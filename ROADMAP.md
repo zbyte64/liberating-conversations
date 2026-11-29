@@ -9,10 +9,10 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 ## 1. Principles
 
 1. **Nothing persists server-side.** The backend handles rendezvous and relays ciphertext. It never stores or logs conversation content, participant names, or session history.
-2. **Free to host.** The whole deployment fits in Cloudflare's free tier (Pages, Workers, Durable Objects). Anyone can self-host it on their own account.
+2. **Free to host.** The whole deployment fits in Cloudflare's free tier (Pages, Workers, Durable Objects). The public instance runs at `libcon.zbyte64.com`. Anyone can self-host on their own account: the domain is configuration, not code.
 3. **The browser is the runtime.** The flow engine, state, timers, and exports all run client-side.
 4. **Companion, not replacement.** Voice and video stay in Zoom, Meet, or Teams. This app provides the structure: steps, prompts, groupings, timers, and captured output.
-5. **Agents are visible, admitted participants.** An agent never joins silently. It has a badge, scoped capabilities, and the host can remove it at any time.
+5. **Agents are visible, admitted participants.** An agent never joins silently. It has a badge and scoped capabilities, and the host can revoke those capabilities or remove the agent at any time, including any host duties delegated to it.
 6. **Structures are data.** Every LS is a declarative definition interpreted by one engine. Adding a structure should not require new engine code.
 
 ## 2. Decisions
@@ -23,14 +23,18 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 | Group size (v1) | Up to ~30 peers | Star topology is enough; mesh is not required |
 | Signaling | Cloudflare Worker + one Durable Object (DO) per room, WebSocket, memory only | Never call DO storage APIs; the room disappears when the DO is evicted |
 | Topology | Star around an authoritative **state host**, with host migration | One source of truth for steps, timers, and groupings; migration is a first-class feature |
-| Facilitation | Human or agent can facilitate, including fully agent-run sessions | "Facilitator" (who drives) and "state host" (who holds state) are separate roles |
+| Facilitation | Human or agent can facilitate, including fully agent-run sessions. Handing facilitation to an agent needs only the host's approval | "Facilitator" (who drives) and "state host" (who holds state) are separate roles |
+| Host delegation | The host may delegate their host-only duties (admission, capability grants, kick, session settings) to an agent | Host-only actions are capabilities like any other, so they can be delegated and revoked |
+| Identity | Free-text display names only; avatars and colors come after v1 | No identity data beyond a name chosen per session |
 | LLM agents | External peers only, joining through a local **MCP bridge** | The app ships no LLM keys or inference; agent cost and choice belong to whoever runs the bridge |
 | Access | Invite link with a secret in the URL fragment, end-to-end encryption, host lobby | The Worker sees only room IDs and ciphertext |
 | Outputs | Markdown/JSON export, plus opt-in local history in IndexedDB | No cloud history; each participant owns their own copy |
 | Frontend | SvelteKit + `adapter-cloudflare`, Svelte 5 runes | Pages and the signaling Worker ship as one deployment |
 | v1 structures | 1-2-4-All, Impromptu Networking, What So What Now What, 15% Solutions | Together these exercise pairs, rotation, small groups, and multi-phase debriefs |
 | Integrations (v1) | `.ics` / invite text generation, compact "companion mode" layout | No native Zoom/Meet/Teams apps in v1 |
-| Licensing | Open-source code (MIT or Apache-2.0); all structure content written in our own words, with attribution and links to liberatingstructures.com | Keeps a hosted or commercial option open, which LS's CC BY-NC text license would otherwise block |
+| Licensing | Code under **GPLv3**; all structure content written in our own words, with attribution and links to liberatingstructures.com | LS's CC BY-NC text license is incompatible with GPLv3, so we can't copy its text. GPLv3 doesn't require hosts of modified copies to publish their source (that would take AGPLv3) |
+| Distribution | Public instance at `libcon.zbyte64.com`; self-hosting fully supported | The origin comes from one deploy-time variable; invite links carry the origin, so clients and the bridge work against any instance |
+| Public spec | A public, versioned spec of the wire protocol, structure schema, and agent peer interface | Third parties can build agents and clients without the bridge; schemas are generated from `packages/protocol`, so the spec and the code can't drift |
 | Roadmap format | Phases with exit criteria, no dates | — |
 
 ## 3. Architecture
@@ -71,6 +75,7 @@ flowchart LR
 | `packages/structures` | Declarative structure definitions and LS string templates (our own wording) |
 | `packages/transport` | Peer connection management over WebRTC with fallback to the DO relay. Runs in both browser and Node |
 | `packages/mcp-bridge` | Node CLI/MCP server that joins a room as a peer and exposes room tools to agents |
+| `spec/` | Versioned public spec: protocol messages, structure and string JSON Schemas, agent peer interface, conformance tests |
 
 ### Core model
 
@@ -90,7 +95,12 @@ flowchart LR
   - timer end timestamps
   - artifacts
   - a monotonic `seq`
-- **Roles**: `state-host` (exactly one), `facilitator` (one or more, human or agent), `participant`, `agent` (a participant flag with a capability scope).
+- **Roles**:
+  - `host`: exactly one session owner. Holds the host-only capabilities (admit/deny, grant/revoke capabilities, kick, session settings) and may delegate any of them to an agent.
+  - `state-host`: exactly one peer holding authoritative state. A technical role, independent of `host`.
+  - `facilitator`: one or more, human or agent.
+  - `participant`.
+  - `agent`: a participant flag with a capability scope.
 - **Commands → events**:
   1. Peers send commands (`advanceStep`, `postNote`, `vote`, …) to the state host.
   2. The host validates them against roles and capabilities, applies them, and broadcasts sequenced events.
@@ -100,7 +110,7 @@ flowchart LR
 
 - The room creator generates a 256-bit room key. The link looks like `/r/<roomId>#k=<key>`; the fragment never reaches the server.
 - Keys are derived with HKDF. Everything over the DO relay (signaling payloads and fallback data) is AES-GCM encrypted. WebRTC data channels also carry the app-layer envelope encryption, so the threat model does not change if TURN or the relay path is used.
-- A **lobby** applies to everyone, agents included. Having the key lets you knock; the host or a facilitator admits you.
+- A **lobby** applies to everyone, agents included. Having the key lets you knock; the host, or an agent the host has delegated admission to, admits you.
 - The DO keeps only per-socket opaque peer IDs. It never logs payloads, and Workers observability is configured to exclude message bodies.
 
 ---
@@ -112,11 +122,13 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 ### Phase 0: Foundations
 
 - Monorepo (pnpm, TypeScript strict, ESLint, Prettier), SvelteKit app skeleton, Worker skeleton, and a `wrangler` config targeting free-tier features only.
+- Deploy configuration: the public origin comes from one variable (`PUBLIC_ORIGIN`), with no hard-coded domain anywhere. The production target is `libcon.zbyte64.com`.
 - CI: typecheck, lint, Vitest unit tests, Playwright with multiple browser contexts, and preview deploys to Pages.
-- `LICENSE`, `NOTICE` (LS attribution), and a content guideline: "describe structures in our own words, link to the canonical LS page."
+- `LICENSE` (GPLv3), `NOTICE` (LS attribution), and a content guideline: "describe structures in our own words, link to the canonical LS page."
 - An ADR folder (`docs/adr/`) recording the decisions in §2.
+- `spec/` skeleton with the versioning policy (semver; minor versions are additive, major versions are breaking).
 
-**Exit:** `pnpm dev` runs the app and Worker locally; CI is green on an empty app; a preview deploy URL works.
+**Exit:** `pnpm dev` runs the app and Worker locally; CI is green on an empty app; a preview deploy URL works; deploying the same build under a second domain works with nothing changed except `PUBLIC_ORIGIN`.
 
 ### Phase 1: Rooms and connectivity
 
@@ -127,8 +139,8 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
   - ICE with public STUN and Cloudflare TURN where available
   - automatic fallback to the DO relay when P2P fails
   - reconnect with backoff
-- `packages/protocol` v0: envelope `{v, roomId, from, seq, type, payload}`, encryption, and schema validation on receive.
-- Lobby: knock, then admit or deny. Display names come from the participant, are stored locally, and have no accounts behind them.
+- `packages/protocol` v0: envelope `{v, roomId, from, seq, type, payload}`, encryption, and schema validation on receive. JSON Schemas are generated from the protocol types into `spec/` as a draft.
+- Lobby: knock, then admit or deny. Display names are free text chosen per session and stored locally, with no accounts behind them.
 - Clock sync: ping-based offset estimate per peer, used later for timers.
 - A swarm harness: N headless Node peers (using the transport package) join a room for load testing.
 
@@ -141,6 +153,8 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 ### Phase 2: Flow engine and first structure
 
 - `packages/engine`: structure interpreter, session state machine, command validation, event sourcing, and snapshots. It is pure and takes an injected clock and RNG so tests are deterministic.
+- Permission model: every command maps to a capability. Host-only capabilities (admit, grant/revoke, kick, settings) are ordinary capabilities held by `host` and can be delegated. Delegates can never grant capabilities they don't hold, change their own scope, or act against the host.
+- Structure and LS string JSON Schemas published to `spec/` as a draft.
 - Grouping algorithms:
   - pairs with odd-count trios
   - pair→quad merge that keeps pairs intact
@@ -157,6 +171,7 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 **Exit:**
 - A 12-person session completes 1-2-4-All with correct groupings for every roster size from 2 to 30. This is property-tested in the engine and run end-to-end in Playwright for a sample.
 - Timers agree across peers to within 1 second.
+- Permission tests: every command is rejected without its capability, and delegation rules hold (no self-escalation, no acting against the host).
 
 ### Phase 3: Structure library v1 and LS strings
 
@@ -211,8 +226,10 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
   - `observe`: read the current step, prompts, and artifacts visible to the agent
   - `contribute`: post notes and synthesize in the All view
   - `organize`: cluster or tag artifacts, propose groupings
-  - `facilitate`: advance steps, adjust timers, post prompts
+  - `facilitate`: advance steps, adjust timers, post prompts. Granting it needs only the host's approval.
   - `design`: propose LS strings
+  - `host:*`: delegated host-only duties (`host:admit`, `host:grant`, `host:kick`, `host:settings`), granted one by one or all together
+- The host sees an audit list of every action taken through a delegated capability, with one-click revoke.
 - MCP surface:
   - **resources**: session state, current step, artifacts, structure catalog and schema
   - **tools**: `post_note`, `cluster_artifacts`, `summarize_step`, `advance_step`, `set_timer`, `propose_string`, `ask_group`
@@ -224,13 +241,16 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 - **Agent-run sessions**: the bridge can hold the state host role (the engine is isomorphic), so a session can run with an agent facilitator and no human host. Migration prefers a browser deputy when one exists.
 - **Design mode**: a room with no participants where a human and an agent co-design an LS string. `propose_string` shows up in the builder as a diff the human accepts or rejects.
 - Rate limits and command validation are enforced by the state host, the same as for human peers.
+- **Agent peer interface spec**: the MCP surface and the raw peer protocol an agent uses are documented in `spec/`, so third parties can build agents that join directly without the bridge.
 
 **Exit:**
 - Using a reference agent config (e.g. Claude Desktop or Claude Code with the bridge as its MCP server):
   - (a) an agent assists a human-hosted 1-2-4-All by clustering notes
   - (b) an agent facilitates a full string with no human host
   - (c) an agent proposes a string in design mode, the human accepts it, and the session runs it
-- An agent without `facilitate` cannot advance steps; this is tested.
+  - (d) the host delegates `host:admit` to an agent, the agent admits a participant from the lobby, and the host revokes it
+- An agent without `facilitate` cannot advance steps, and an agent with delegated host duties cannot escalate its own scope or kick the host; both are tested.
+- A test agent written only from `spec/`, without importing the bridge, joins and posts a note.
 
 ### Phase 7: Integrations and companion mode
 
@@ -260,13 +280,19 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
   - "self-host on your Cloudflare account" guide
   - bridge/agent setup guide
   - structure-authoring guide for contributors
-  - privacy statement that describes exactly what the Worker sees
+  - privacy statement that describes exactly what the Worker sees, published on the public instance
 - Versioned protocol: peers on different minor versions negotiate, and major mismatches are refused with a clear message.
+- **Spec 1.0**: protocol, structure/string schemas, and agent peer interface frozen at 1.0 and published at `/spec` on every instance, with a conformance test suite third parties can run.
+- **Public instance launch** at `libcon.zbyte64.com`:
+  - per-IP rate limits on room creation and joins at the Worker, to protect the free-tier quota
+  - a clear "instance at capacity" message, with a pointer to self-hosting
 
 **Exit:**
 - The threat model's mitigations are implemented or explicitly accepted.
 - An a11y audit passes.
 - A self-host guide is verified on a fresh Cloudflare account.
+- The production deploy at `libcon.zbyte64.com` passes a 30-person load test.
+- The reference client, bridge, and test agent pass the spec 1.0 conformance suite.
 - v1.0 is tagged.
 
 ---
@@ -274,6 +300,7 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 ## 5. After v1.0 (backlog, unordered)
 
 - More structures: TRIZ, Troika Consulting, 25/10 Crowd Sourcing, Min Specs, Ecocycle Planning, Wise Crowds, Shift & Share, Drawing Together.
+- Avatars and colors for participants, stored locally only.
 - Groups larger than 30: relay trees or multiple sub-hosts per breakout group.
 - CRDT-backed shared content (e.g. Yjs) for richer co-editing, with flow control still host-authoritative.
 - Optional audio/video for small breakouts (mesh of 6 or fewer).
@@ -297,16 +324,15 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 | State host on a weak device or connection | Lag for everyone | Deputy replication; voluntary handoff; prefer stable peers for the host role |
 | Host loss in the middle of a step | Lost work or confusion | Event-sourced state, deputy promotion, chaos tests (Phase 4) |
 | Agent leaks private small-group content to its LLM provider | Privacy breach | Capability scopes, "agents excluded" steps, visible badges, explicit consent at admission |
+| Agent with delegated host duties misbehaves (admits strangers, kicks people) | Disruption or uninvited joiners | Host keeps revoke; audit list of delegated actions; delegates can't escalate their own scope or act against the host |
+| Public instance exhausts free-tier quota | Outages for everyone on `libcon.zbyte64.com` | Per-IP limits; usage monitoring without payload logging; "at capacity" page pointing to self-hosting |
 | Malicious peer floods commands or spoofs roles | Disruption | Host-side validation, per-peer rate limits, signed envelopes keyed per peer at admission, kick/ban |
 | Leaked invite link | Uninvited joiners | Lobby admission; host can rotate the key and re-invite |
-| LS content licensing (CC BY-NC 3.0) | Blocks a commercial option | All content in our own words; attribution and links only; review in Phase 0 and Phase 8 |
+| LS content licensing (CC BY-NC 3.0, incompatible with GPLv3) | Copied text would be unlicensable in the repo | All content in our own words; attribution and links only; review in Phase 0 and Phase 8 |
 | Node WebRTC libraries are immature | Bridge is unreliable | Phase 6 spike; DO relay fallback for the bridge |
 | Users expect "the server saved it" | Lost outputs | Clear end-of-session export prompt; opt-in local history; plain-language privacy UI |
 
 ## 8. Open questions
 
-1. Display identity: free-text names only, or optional avatars/colors persisted locally?
-2. Should facilitator handoff to an agent require consent from all participants, or only the host's approval?
-3. Is a hosted public instance planned, and under what name or domain, or is self-host the primary distribution?
-4. Exact license choice: MIT or Apache-2.0 (Apache adds a patent grant)?
-5. Do we want a public, versioned spec of the protocol and structure schema so third parties can build agents and clients without the bridge?
+1. Spec license: should `spec/` (schemas and docs) use a permissive license such as CC BY 4.0 or MIT, so third-party clients can copy the schemas without GPLv3 obligations, or stay under GPLv3?
+2. Should actions taken through delegated host capabilities be visible to all participants, or only to the host?
