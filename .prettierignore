@@ -1,0 +1,19 @@
+node_modules/
+pnpm-lock.yaml
+build/
+dist/
+.output/
+.svelte-kit/
+.wrangler/
+coverage/
+playwright-report/
+test-results/
+.cache/
+*.tsbuildinfo
+# Markdown is prose: keep line breaks as authored (no reflowing of docs or tables).
+*.md
+!README.md
+# Plain-text notices and legal texts are not reflowed either.
+LICENSE
+NOTICE
+*.txt

@@ -1,0 +1,47 @@
+Liberating Conversations — notices and attribution
+==================================================
+
+Code license
+------------
+
+The code in this repository (everything outside `spec/`) is licensed under the GNU
+General Public License, version 3 or later. The full text is in `LICENSE`.
+
+The content of `spec/` — the protocol description, JSON Schemas and agent peer interface
+— is licensed under the MIT License, see `spec/LICENSE`. The JSON Schemas in `spec/` are
+generated from `packages/protocol`, which therefore has to be offered under MIT as well;
+see `CONTRIBUTING.md`.
+
+Liberating Structures attribution
+---------------------------------
+
+This project builds on Liberating Structures, a repertoire of interaction patterns
+created by Keith McCandless and Henri Lipmanowicz and maintained by the Liberating
+Structures community:
+
+- https://www.liberatingstructures.com/ (canonical site)
+- https://www.liberatingstructures.com/ls-menu/ (the structures menu)
+
+Structure names such as "1-2-4-All", "Impromptu Networking", "What, So What, Now What?"
+and "15% Solutions" are used to identify the structures we support, and every structure
+entry links to its canonical page on liberatingstructures.com.
+
+How we handle Liberating Structures text
+----------------------------------------
+
+The explanatory text on liberatingstructures.com is published under Creative Commons
+BY-NC (non-commercial), which is not compatible with the GPLv3 license of this project
+and is not compatible with redistributing this software commercially either.
+
+Therefore:
+
+- We do not copy, mirror, translate or paraphrase verbatim any text, prompts, step
+  descriptions or illustrations from liberatingstructures.com or from the Liberating
+  Structures book.
+- Every structure description in this repository is written in our own words, aimed at
+  what the software needs (steps, groupings, durations, prompts we author ourselves).
+- We link to the canonical page for each structure so people can read the original.
+- The exact wording we use is reviewed against `docs/CONTENT_GUIDELINE.md`.
+
+See `docs/CONTENT_GUIDELINE.md` for the rule contributors follow, and
+`docs/adr/0012-licensing.md` for the licensing decisions behind all of this.

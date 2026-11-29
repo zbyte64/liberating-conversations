@@ -1,0 +1,30 @@
+# Cloudflare config for the signaling Worker (free tier only).
+#
+# - Durable Objects on the free plan require SQLite-backed classes, hence
+#   `new_sqlite_classes`. The Room DO still never calls storage APIs: the class is
+#   allocated as SQLite-backed because the plan demands it, not because we persist.
+# - `workers_dev` stays off so the same code can be bound to any hostname; the public
+#   origin is deployment configuration (`PUBLIC_ORIGIN`), never code.
+# - Workers Logs (`observability`) keep message bodies out: only request metadata.
+#   See ROADMAP §3 Security model.
+name = "libcon-signaling"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+workers_dev = false
+
+[observability]
+enabled = true
+head_sampling_rate = 1.0
+
+[durable_objects]
+bindings = [{ name = "ROOMS", class_name = "RoomDurableObject" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDurableObject"]
+
+[vars]
+# Local development default. Production and preview values are supplied by the deploy
+# step (`wrangler deploy --var PUBLIC_ORIGIN:...`) and are not stored in this repo.
+PUBLIC_ORIGIN = "http://localhost:5173"

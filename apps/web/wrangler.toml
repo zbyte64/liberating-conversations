@@ -1,0 +1,26 @@
+# Cloudflare target for the SvelteKit app — Workers with static assets (free tier only).
+#
+# `@sveltejs/adapter-cloudflare` v9 builds a Worker that serves the prerendered/static
+# assets plus the SSR handler (Workers Static Assets) and sets the Worker entry itself.
+# No `pages_build_output_dir` and no `main`: Pages is no longer supported by the adapter.
+# Deploy with:
+#   wrangler deploy --config apps/web/wrangler.toml
+# and pass the origin for this deployment only:
+#   --var PUBLIC_ORIGIN:https://<this-deployment's-origin>
+# Nothing about a hostname is compiled in, so the same build works under any domain.
+# See docs/adr/0013-deployment-origin.md.
+name = "libcon"
+compatibility_date = "2025-11-01"
+
+workers_dev = true
+
+[assets]
+directory = ".svelte-kit/cloudflare"
+binding = "ASSETS"
+
+[observability]
+enabled = true
+
+# No `[vars]` block on purpose: this config only shapes the build and the local emulator.
+# `PUBLIC_ORIGIN` is supplied per deployment (`--var PUBLIC_ORIGIN:...`) or per dev run
+# (`apps/web/.dev.vars`), so no origin is ever checked in with the code.

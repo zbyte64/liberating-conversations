@@ -1,0 +1,40 @@
+{
+  // SvelteKit 3 generates route types into .svelte-kit/types on sync/dev/build.
+  // `pnpm typecheck` runs `svelte-kit sync` before svelte-check, so they always exist.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "moduleDetection": "force",
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "noEmit": true,
+    "types": ["$app/types", "node"],
+    "rootDirs": [".", "./.svelte-kit/types"],
+    "paths": {
+      "$app/types": ["./.svelte-kit/types/$app/index.d.ts"],
+      "#lib/*": ["./src/lib/*"]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.js",
+    "src/**/*.svelte",
+    "test/**/*.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    ".svelte-kit/types/**/*.d.ts",
+    "node_modules/$app/types/**/*.d.ts"
+  ],
+  "exclude": ["node_modules", "build", ".svelte-kit/output"]
+}

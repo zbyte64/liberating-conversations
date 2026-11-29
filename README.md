@@ -1,0 +1,129 @@
+# Liberating Conversations
+
+A browser-first meeting space that walks a group through
+[Liberating Structures](https://www.liberatingstructures.com/). The flow engine, the state
+and the exports run in participants' browsers; the backend only introduces peers to each
+other and never stores the conversation. It is designed to fit entirely inside
+Cloudflare's free tier and to sit next to the video and calendar tools a group already uses.
+
+TypeScript, Svelte 5 (SvelteKit), WebRTC data channels, a Cloudflare Worker with one
+memory-only Durable Object per room, and an MCP bridge so LLM agents can join as visible
+participants.
+
+> **Status: Phase 0 (foundations).** Monorepo, app and signaling skeletons, CI, licensing
+> and the public spec skeleton exist; rooms and the flow engine arrive in Phases 1–3. See
+> [`docs/PROGRESS.md`](docs/PROGRESS.md) for an honest per-phase status and
+> [`ROADMAP.md`](ROADMAP.md) for the plan.
+
+## Quickstart
+
+Requirements: Node 22.17+ and pnpm 11 (`corepack enable` works too).
+
+```bash
+pnpm install
+pnpm dev            # web app http://localhost:5173 + signaling Worker http://localhost:8787
+```
+
+Other scripts:
+
+| Command                | What it does                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `pnpm build`           | SvelteKit app (Cloudflare adapter) + signaling Worker dry-run bundle           |
+| `pnpm typecheck`       | `tsc` for every package and Worker, `svelte-check` for the app                 |
+| `pnpm lint`            | ESLint (flat config, typescript-eslint, eslint-plugin-svelte) + Prettier check |
+| `pnpm test`            | Vitest unit tests across the workspace, single run                             |
+| `pnpm test:e2e`        | Playwright; includes a test with two independent browser contexts              |
+| `pnpm check:origin`    | fails on a hard-coded production origin; proves one build serves two origins   |
+| `pnpm smoke:signaling` | starts the Worker in workerd and joins a room over WebSocket                   |
+| `pnpm format`          | Prettier write                                                                 |
+
+`pnpm dev` runs `vite dev` (the app, including SSR through the Cloudflare adapter) and
+`wrangler dev` (the Worker) in parallel. The Worker's origin variable for local work lives
+in `workers/signaling/wrangler.toml` (`http://localhost:5173`).
+
+## Self-hosting on your own Cloudflare account
+
+Everything is deploy-time configuration; the domain is not in the code.
+
+1. Create the API token (Workers Scripts: Edit, plus Durable Objects: Edit) and note your
+   account ID. CI expects them as the secrets `CLOUDFLARE_API_TOKEN` and
+   `CLOUDFLARE_ACCOUNT_ID`.
+2. Build, then deploy the app with **your** origin:
+
+   ```bash
+   pnpm install && pnpm build
+   pnpm exec wrangler deploy \
+     --config apps/web/.svelte-kit/cloudflare/worker/wrangler.json \
+     --name libcon --var PUBLIC_ORIGIN:https://your.domain
+   ```
+
+3. Deploy the signaling Worker with the same variable:
+
+   ```bash
+   pnpm --filter @libcon/signaling exec wrangler deploy --var PUBLIC_ORIGIN:https://your.domain
+   ```
+
+4. For local work, put the same value in `apps/web/.dev.vars` and/or
+   `workers/signaling/.dev.vars` (gitignored); see the `*.example` files next to them.
+
+### `PUBLIC_ORIGIN` — the single origin variable
+
+`PUBLIC_ORIGIN` is the only place an instance's public origin is configured. The app
+resolves it per request (variable → platform origin → request origin) so the **same build
+artefact** works on a preview URL, a custom domain, or someone else's Cloudflare account.
+Invite links, the signaling WebSocket URL and the bridge all derive from it. Nothing about
+a hostname is compiled in, and `pnpm check:origin` enforces that:
+
+- it scans source and config for the production domain and fails if it appears outside
+  documentation and the deploy records that name the variable;
+- it serves the same build under two different `PUBLIC_ORIGIN` values and fails unless the
+  only difference in the served page is the origin itself.
+
+Every deployment must pass its own origin: a preview deploy that inherits the production
+value would mint invite links pointing at the wrong instance.
+
+## Project layout
+
+```
+apps/web/              SvelteKit app (Svelte 5 runes), deployed with @sveltejs/adapter-cloudflare
+workers/signaling/     Worker + Room Durable Object (memory only, never touches DO storage)
+packages/protocol/     Message envelope, schemas, versioning, crypto helpers
+packages/engine/       Isomorphic flow engine: interpreter, state machine, grouping, timers
+packages/structures/   Declarative structure definitions and LS string templates (our wording)
+packages/transport/    WebRTC peer connections with fallback to the DO relay (browser + Node)
+packages/mcp-bridge/   Node MCP bridge that joins as a peer and exposes room tools to agents
+spec/                  Public versioned spec (MIT): protocol, schemas, agent interface, conformance
+docs/                  Progress tracker, content guideline, ADRs
+scripts/               Build/serve wrappers, origin check, smoke tests
+e2e/                   Playwright tests
+```
+
+Workspace packages are consumed as TypeScript source (no library build step); `pnpm build`
+builds the two deployable units.
+
+## Licensing and content
+
+- Code: **GPLv3 or later** — [`LICENSE`](LICENSE).
+- Public spec in [`spec/`](spec/): **MIT** — [`spec/LICENSE`](spec/LICENSE). Contributions
+  to `packages/protocol` and `spec/` are offered under both licenses, because the spec's
+  schemas are generated from that package — see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- Liberating Structures: descriptions are in our own words and link to the canonical pages
+  on [liberatingstructures.com](https://www.liberatingstructures.com/); the LS text itself
+  is CC BY-NC and is not copied — see [`NOTICE`](NOTICE) and
+  [`docs/CONTENT_GUIDELINE.md`](docs/CONTENT_GUIDELINE.md).
+
+## Privacy in one paragraph
+
+The backend handles rendezvous and relays ciphertext. Room keys live in the URL fragment
+(`…/r/<roomId>#k=<key>`), which browsers never send to a server; payloads are end-to-end
+encrypted; the Room Durable Object keeps only opaque peer IDs in memory and is destroyed when
+it is evicted. Exports and any local history stay in each participant's browser. A fuller
+statement ships with the public instance in Phase 8.
+
+## Documentation
+
+- [`ROADMAP.md`](ROADMAP.md) — principles, decisions, architecture, phases with exit criteria
+- [`docs/PROGRESS.md`](docs/PROGRESS.md) — per-phase status and the command that proves it
+- [`docs/adr/`](docs/adr/) — the architecture decision records behind §2
+- [`spec/README.md`](spec/README.md) — spec versioning policy
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to run, test and license contributions

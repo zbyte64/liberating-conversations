@@ -1,0 +1,2 @@
+# Local only (gitignored). Copy to .dev.vars and set your instance origin.
+PUBLIC_ORIGIN=http://localhost:5173

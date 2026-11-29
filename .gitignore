@@ -1,0 +1,36 @@
+# Dependency and build output
+node_modules/
+.pnpm-store/
+.pnpm-debug.log*
+
+# Build output
+build/
+dist/
+.output/
+.svelte-kit/
+.wrangler/
+.vercel/
+
+# Test output
+coverage/
+playwright-report/
+test-results/
+blob-report/
+*.tsbuildinfo
+
+# Local tooling
+.cache/
+.eslintcache
+.env
+.env.*
+!.env.example
+.dev.vars
+!.dev.vars.example
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
