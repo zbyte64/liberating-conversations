@@ -32,9 +32,9 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 | Frontend | SvelteKit + `adapter-cloudflare`, Svelte 5 runes | Pages and the signaling Worker ship as one deployment |
 | v1 structures | 1-2-4-All, Impromptu Networking, What So What Now What, 15% Solutions | Together these exercise pairs, rotation, small groups, and multi-phase debriefs |
 | Integrations (v1) | `.ics` / invite text generation, compact "companion mode" layout | No native Zoom/Meet/Teams apps in v1 |
-| Licensing | Code under **GPLv3**; all structure content written in our own words, with attribution and links to liberatingstructures.com | LS's CC BY-NC text license is incompatible with GPLv3, so we can't copy its text. GPLv3 doesn't require hosts of modified copies to publish their source (that would take AGPLv3) |
+| Licensing | Code under **GPLv3**; `spec/` under **MIT**; all structure content written in our own words, with attribution and links to liberatingstructures.com | LS's CC BY-NC text license is incompatible with GPLv3, so we can't copy its text. GPLv3 doesn't require hosts of modified copies to publish their source (that would take AGPLv3). The MIT spec lets third parties copy the schemas into clients under any license |
 | Distribution | Public instance at `libcon.zbyte64.com`; self-hosting fully supported | The origin comes from one deploy-time variable; invite links carry the origin, so clients and the bridge work against any instance |
-| Public spec | A public, versioned spec of the wire protocol, structure schema, and agent peer interface | Third parties can build agents and clients without the bridge; schemas are generated from `packages/protocol`, so the spec and the code can't drift |
+| Public spec | A public, versioned spec of the wire protocol, structure schema, and agent peer interface, MIT licensed | Third parties can build agents and clients without the bridge; schemas are generated from `packages/protocol`, so the spec and the code can't drift, which means `packages/protocol` contributions must also be offered under MIT |
 | Roadmap format | Phases with exit criteria, no dates | — |
 
 ## 3. Architecture
@@ -75,7 +75,7 @@ flowchart LR
 | `packages/structures` | Declarative structure definitions and LS string templates (our own wording) |
 | `packages/transport` | Peer connection management over WebRTC with fallback to the DO relay. Runs in both browser and Node |
 | `packages/mcp-bridge` | Node CLI/MCP server that joins a room as a peer and exposes room tools to agents |
-| `spec/` | Versioned public spec: protocol messages, structure and string JSON Schemas, agent peer interface, conformance tests |
+| `spec/` | Versioned public spec (MIT): protocol messages, structure and string JSON Schemas, agent peer interface, conformance tests |
 
 ### Core model
 
@@ -124,7 +124,8 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 - Monorepo (pnpm, TypeScript strict, ESLint, Prettier), SvelteKit app skeleton, Worker skeleton, and a `wrangler` config targeting free-tier features only.
 - Deploy configuration: the public origin comes from one variable (`PUBLIC_ORIGIN`), with no hard-coded domain anywhere. The production target is `libcon.zbyte64.com`.
 - CI: typecheck, lint, Vitest unit tests, Playwright with multiple browser contexts, and preview deploys to Pages.
-- `LICENSE` (GPLv3), `NOTICE` (LS attribution), and a content guideline: "describe structures in our own words, link to the canonical LS page."
+- `LICENSE` (GPLv3) at the root, `spec/LICENSE` (MIT), `NOTICE` (LS attribution), and a content guideline: "describe structures in our own words, link to the canonical LS page."
+- `CONTRIBUTING.md`: contributions to `packages/protocol` and `spec/` are licensed under both MIT and GPLv3, because the spec's schemas are generated from that package.
 - An ADR folder (`docs/adr/`) recording the decisions in §2.
 - `spec/` skeleton with the versioning policy (semver; minor versions are additive, major versions are breaking).
 
@@ -229,7 +230,7 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
   - `facilitate`: advance steps, adjust timers, post prompts. Granting it needs only the host's approval.
   - `design`: propose LS strings
   - `host:*`: delegated host-only duties (`host:admit`, `host:grant`, `host:kick`, `host:settings`), granted one by one or all together
-- The host sees an audit list of every action taken through a delegated capability, with one-click revoke.
+- Every action taken through a delegated capability is announced to all participants (e.g. "Agent X admitted Sam") and recorded in a session activity log everyone can see. The host can revoke with one click.
 - MCP surface:
   - **resources**: session state, current step, artifacts, structure catalog and schema
   - **tools**: `post_note`, `cluster_artifacts`, `summarize_step`, `advance_step`, `set_timer`, `propose_string`, `ask_group`
@@ -248,7 +249,7 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
   - (a) an agent assists a human-hosted 1-2-4-All by clustering notes
   - (b) an agent facilitates a full string with no human host
   - (c) an agent proposes a string in design mode, the human accepts it, and the session runs it
-  - (d) the host delegates `host:admit` to an agent, the agent admits a participant from the lobby, and the host revokes it
+  - (d) the host delegates `host:admit` to an agent, the agent admits a participant from the lobby, every participant sees the announcement, and the host revokes it
 - An agent without `facilitate` cannot advance steps, and an agent with delegated host duties cannot escalate its own scope or kick the host; both are tested.
 - A test agent written only from `spec/`, without importing the bridge, joins and posts a note.
 
@@ -282,7 +283,7 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
   - structure-authoring guide for contributors
   - privacy statement that describes exactly what the Worker sees, published on the public instance
 - Versioned protocol: peers on different minor versions negotiate, and major mismatches are refused with a clear message.
-- **Spec 1.0**: protocol, structure/string schemas, and agent peer interface frozen at 1.0 and published at `/spec` on every instance, with a conformance test suite third parties can run.
+- **Spec 1.0**: protocol, structure/string schemas, and agent peer interface frozen at 1.0 and published (MIT) at `/spec` on every instance, with a conformance test suite third parties can run.
 - **Public instance launch** at `libcon.zbyte64.com`:
   - per-IP rate limits on room creation and joins at the Worker, to protect the free-tier quota
   - a clear "instance at capacity" message, with a pointer to self-hosting
@@ -324,15 +325,10 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 | State host on a weak device or connection | Lag for everyone | Deputy replication; voluntary handoff; prefer stable peers for the host role |
 | Host loss in the middle of a step | Lost work or confusion | Event-sourced state, deputy promotion, chaos tests (Phase 4) |
 | Agent leaks private small-group content to its LLM provider | Privacy breach | Capability scopes, "agents excluded" steps, visible badges, explicit consent at admission |
-| Agent with delegated host duties misbehaves (admits strangers, kicks people) | Disruption or uninvited joiners | Host keeps revoke; audit list of delegated actions; delegates can't escalate their own scope or act against the host |
+| Agent with delegated host duties misbehaves (admits strangers, kicks people) | Disruption or uninvited joiners | Host keeps revoke; every delegated action is visible to all participants; delegates can't escalate their own scope or act against the host |
 | Public instance exhausts free-tier quota | Outages for everyone on `libcon.zbyte64.com` | Per-IP limits; usage monitoring without payload logging; "at capacity" page pointing to self-hosting |
 | Malicious peer floods commands or spoofs roles | Disruption | Host-side validation, per-peer rate limits, signed envelopes keyed per peer at admission, kick/ban |
 | Leaked invite link | Uninvited joiners | Lobby admission; host can rotate the key and re-invite |
 | LS content licensing (CC BY-NC 3.0, incompatible with GPLv3) | Copied text would be unlicensable in the repo | All content in our own words; attribution and links only; review in Phase 0 and Phase 8 |
 | Node WebRTC libraries are immature | Bridge is unreliable | Phase 6 spike; DO relay fallback for the bridge |
 | Users expect "the server saved it" | Lost outputs | Clear end-of-session export prompt; opt-in local history; plain-language privacy UI |
-
-## 8. Open questions
-
-1. Spec license: should `spec/` (schemas and docs) use a permissive license such as CC BY 4.0 or MIT, so third-party clients can copy the schemas without GPLv3 obligations, or stay under GPLv3?
-2. Should actions taken through delegated host capabilities be visible to all participants, or only to the host?
