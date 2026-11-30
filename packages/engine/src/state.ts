@@ -152,6 +152,66 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.banned = next.banned.includes(event.peer) ? next.banned : [...next.banned, event.peer];
       return next;
     }
+    case 'identityChanged': {
+      // The person re-joining under a new relay socket: their member entry moves to the new
+      // id, keeping role capabilities, admission order and kind — so the roster, their "my
+      // group" and everything they wrote keep naming them.
+      const previous = next.roster.find((member) => member.peer === event.from);
+      if (!previous || event.from === event.peer) return next;
+      const moved: SessionMember = {
+        ...previous,
+        peer: event.peer,
+        joinedAt: event.at,
+        ...(event.name !== undefined ? { name: event.name } : {}),
+      };
+      next.roster = next.roster.map((member) =>
+        member.peer === event.from ? moved : member.peer === event.peer ? previous : member,
+      );
+      next.lobby = next.lobby.map((knock) =>
+        knock.peer === event.from ? { ...knock, peer: event.peer } : knock,
+      );
+      // Their own artifacts move with them. Group-scoped values stay where they are: a
+      // group's output belongs to the group id, not to whoever wrote it.
+      next.artifacts = next.artifacts.map((artifact) =>
+        artifact.owner === event.from && artifact.scope === 'participant'
+          ? { ...artifact, owner: event.peer }
+          : artifact,
+      );
+      // The grouping of the current step follows the person into their new socket id.
+      next.groups = next.groups.map((group) =>
+        group.members.includes(event.from)
+          ? {
+              ...group,
+              members: group.members.map((peer) => (peer === event.from ? event.peer : peer)),
+            }
+          : group,
+      );
+      if (next.rotation && next.rotation.seats.includes(event.from)) {
+        next.rotation = cloneRotation({
+          ...next.rotation,
+          seats: next.rotation.seats.map((peer) => (peer === event.from ? event.peer : peer)),
+          seen: next.rotation.seen.map(
+            ([first, second]) =>
+              [
+                first === event.from ? event.peer : first,
+                second === event.from ? event.peer : second,
+              ] as [string, string],
+          ),
+        });
+      }
+      // A summary screen's values name their owner the same way.
+      if (next.summary) {
+        next.summary = {
+          ...next.summary,
+          artifacts: next.summary.artifacts.map((artifact) =>
+            artifact.owner === event.from && artifact.scope === 'participant'
+              ? { ...artifact, owner: event.peer }
+              : artifact,
+          ),
+        };
+      }
+      return next;
+    }
     case 'memberLeft': {
       next.roster = next.roster.filter((member) => member.peer !== event.peer);
       next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);

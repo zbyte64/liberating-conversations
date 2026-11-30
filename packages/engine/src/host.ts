@@ -14,7 +14,7 @@
  * number it did not expect knows it missed something and asks for a snapshot.
  */
 import { validateCommand } from './commands.js';
-import { applyEvent, createSession } from './state.js';
+import { applyEvent, cloneState, createSession } from './state.js';
 import type {
   Command,
   Event,
@@ -111,6 +111,24 @@ export class SessionHost {
   }
 
   /**
+   * Admit a member directly, without going through the lobby's `admit` command: the room's own
+   * admission (a browser that connects and is let in by the state host). Numbered like every
+   * other event, so the seq never skips a number a replica is waiting for.
+   */
+  admitMember(member: SessionMember): SequencedEvent | null {
+    // An upsert, not an insert: a node that takes over the state host role replaces its own
+    // participant entry (capabilities, name), and every replica learns it from this event.
+    const existing = this.#state.roster.find((candidate) => candidate.peer === member.peer);
+    if (existing && existing.name === member.name) {
+      const missing = member.capabilities.filter(
+        (capability) => !existing.capabilities.includes(capability),
+      );
+      if (missing.length === 0) return null;
+    }
+    return this.#append({ type: 'memberJoined', member }, 'host');
+  }
+
+  /**
    * Record a knock in the lobby. A knock is not a command: it is the transport telling the
    * state host that somebody with the room key is waiting, so it carries no capability.
    * A banned peer's knock is ignored by the reducer.
@@ -120,6 +138,7 @@ export class SessionHost {
     readonly name: string;
     readonly agent?: boolean;
     readonly requested?: readonly string[];
+    readonly kind?: string;
   }): SequencedEvent {
     return this.#append(
       {
@@ -130,10 +149,53 @@ export class SessionHost {
           agent: knock.agent ?? false,
           requested: [...(knock.requested ?? [])],
           at: this.#clock.now(),
+          ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
         },
       },
       knock.peer,
     );
+  }
+
+  /**
+   * Move an admitted member to the relay id of a fresh socket, keeping who they are.
+   *
+   * The room hands every socket a new opaque id, so after a refresh or a network change the
+   * person is `newPeer` and nobody else knows it. The engine needs the move recorded as an
+   * event (not a rewrite of state) so every replica — including one that promotes itself
+   * later — agrees on which ids are one person and on which group that person is in.
+   */
+  rekey(previous: string, newPeer: string, name?: string): SequencedEvent | null {
+    if (previous === newPeer) return null;
+    if (!this.#state.roster.some((member) => member.peer === previous)) return null;
+    return this.#append(
+      {
+        type: 'identityChanged',
+        from: previous,
+        peer: newPeer,
+        ...(name !== undefined ? { name } : {}),
+        at: this.#clock.now(),
+      },
+      'host',
+    );
+  }
+
+  /**
+   * Change an admitted member's display name (an admission that arrives after the knock, or a
+   * person who re-joins with a new name). Numbered like any other event, so no seq is lost.
+   */
+  rename(peer: string, name: string): SequencedEvent | null {
+    const member = this.#state.roster.find((candidate) => candidate.peer === peer);
+    if (!member || member.name === name) return null;
+    return this.#append({ type: 'memberJoined', member: { ...member, name } }, 'host');
+  }
+
+  /**
+   * Continue a session from a snapshot the host received from its predecessor: the deputy
+   * adopts the state verbatim (including its seq) and then numbers its own events after it.
+   * Only a promoted deputy calls this, and only with the snapshot it was replicating.
+   */
+  adopt(state: SessionState): void {
+    this.#state = cloneState(state);
   }
 
   /** Number, apply and record one event produced outside the command path. */

@@ -31,6 +31,11 @@ export interface SessionMember {
   readonly agent: boolean;
   /** Admission order, used to pick deterministic tie-breaks (e.g. a new host). */
   readonly joinedAt: number;
+  /**
+   * How the peer joined (`browser`, `node`, `bridge`), from its knock. Phase 4's deputy rule
+   * prefers browser peers; absent means unknown, which ranks with the non-browsers.
+   */
+  readonly kind?: string;
 }
 
 /** Where the session is in its structure: an index into the structure's steps. */
@@ -288,6 +293,8 @@ export interface PendingKnock {
   readonly agent: boolean;
   readonly requested: readonly string[];
   readonly at: number;
+  /** The knock's `kind` (`browser`, `node`, `bridge`), kept so admission can record it. */
+  readonly kind?: string;
 }
 
 /** The capability a command needs; `none` means any admitted participant may send it. */
@@ -360,6 +367,21 @@ export type Event =
     }
   | { readonly type: 'lobbyJoined'; readonly knock: PendingKnock }
   | { readonly type: 'lobbyDenied'; readonly peer: string }
+  /**
+   * A person re-joined under a new relay id (a tab refresh, a network change). The room gives
+   * every socket a fresh opaque id, so this event is how the session keeps one person one
+   * member: their entry moves from `from` to `peer`, and so do their own artifacts, their
+   * place in the current grouping and in a running rotation.
+   */
+  | {
+      readonly type: 'identityChanged';
+      readonly from: string;
+      readonly peer: string;
+      /** The name they knocked with this time, when it is known. */
+      readonly name?: string;
+      /** When the new socket was admitted (their new admission order). */
+      readonly at: number;
+    }
   | { readonly type: 'memberLeft'; readonly peer: string; readonly rotation: RotationState | null }
   | { readonly type: 'kicked'; readonly peer: string; readonly rotation: RotationState | null }
   | {

@@ -132,3 +132,17 @@ export {
   type FlowInbound,
   type FlowTransport,
 } from './room.js';
+export {
+  DeputyReplica,
+  HostResilience,
+  missingRange,
+  pickDeputy,
+  rankDeputies,
+  reconcile,
+  ResilientSession,
+  RESILIENCE_TIMING,
+  type PeerLivenessView,
+  type PromotionInfo,
+  type ResilienceLink,
+  type ResilienceTiming,
+} from './resilience.js';

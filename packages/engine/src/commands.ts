@@ -157,6 +157,7 @@ function admit(
     capabilities: unique(requested),
     agent: knock.agent,
     joinedAt: state.roster.length,
+    ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
   };
   // A late joiner is appended to a running rotation's seats (see `extendedRotation`).
   const rotation = extendedRotation(state.rotation, [...state.roster, member]);

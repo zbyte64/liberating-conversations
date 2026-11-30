@@ -63,9 +63,34 @@ export function planString(
 export class FlowHost {
   readonly #host: SessionHost;
   readonly #transport: FlowTransport;
-  readonly #log: SequencedEvent[] = [];
   /** The peer that admitted everybody else: the first to connect as the host. */
   #stateHostPeer: string | null = null;
+  /**
+   * Every event this host produced, in seq order — the replication backlog. Not `readonly`:
+   * a deputy that has just promoted itself adopts a state that already happened (see
+   * `adopt`), and its log continues from there.
+   */
+  #log: SequencedEvent[] = [];
+  /** Commands handed on to the commit rule before they are broadcast (Phase 4). */
+  #commit: ((events: readonly SequencedEvent[]) => boolean | Promise<boolean>) | null = null;
+
+  /** The events the state host produced, in order. */
+  get log(): readonly SequencedEvent[] {
+    return this.#log;
+  }
+
+  /**
+   * Install the commit rule (ADR 0026): a command from *another* peer is validated and
+   * numbered here, then handed to the deputy before it is broadcast to the room. The hook is
+   * the resilience layer's and returns whether it already broadcast the events (so the
+   * engine neither duplicates the log entry nor sends them twice); the engine stays free of
+   * I/O.
+   */
+  setCommitHook(
+    hook: ((events: readonly SequencedEvent[]) => boolean | Promise<boolean>) | null,
+  ): void {
+    this.#commit = hook;
+  }
 
   constructor(options: {
     readonly sessionId: string;
@@ -74,29 +99,72 @@ export class FlowHost {
     readonly clock?: Clock;
     /** The host's display name, shown in the roster (defaults to its peer id). */
     readonly stateHostName?: string;
+    /** The events already produced, when this host continues from a snapshot it replicated. */
+    readonly log?: readonly SequencedEvent[];
   }) {
     this.#transport = options.transport;
     this.#stateHostPeer = options.stateHost;
+    if (options.log) this.#log = [...options.log];
     this.#host = new SessionHost({
       sessionId: options.sessionId,
       stateHost: options.stateHost,
       clock: options.clock ?? fixedClock(0),
     });
-    this.#host.addMember({
+    const bootstrap = this.#host.addMember({
       peer: options.stateHost,
       name: options.stateHostName ?? options.stateHost,
       capabilities: [...HOST_CAPABILITIES],
       agent: false,
       joinedAt: 0,
     });
+    // The host's own admission is an event like any other: it belongs in the log, so the
+    // deputy that is elected later is owed it (ADR 0026).
+    this.#appendToLog([bootstrap]);
   }
 
   get state(): SessionState {
     return this.#host.state;
   }
 
-  get log(): readonly SequencedEvent[] {
-    return this.#log;
+  /**
+   * Continue from a snapshot: a deputy that just promoted itself adopts the state it was
+   * replicating, seq and all, and numbers its own events after it (ADR 0026). The log is
+   * what it holds (the events it replicated), so a promoted host still has its history.
+   */
+  adopt(state: SessionState, log?: readonly SequencedEvent[]): void {
+    this.#host.adopt(state);
+    if (log !== undefined) this.#log = [...log];
+    // The node that continues as the state host holds the host capabilities under its own
+    // id: the room admits the state host with them at start, and a promoted deputy inherits
+    // the role — without this the new host could not run a single host command. A peer that
+    // was already a participant is upgraded in place (same entry, same history).
+    const self = this.#stateHostPeer;
+    if (self !== null) {
+      const joined = this.#host.admitMember({
+        peer: self,
+        name: self,
+        capabilities: [...HOST_CAPABILITIES],
+        agent: false,
+        joinedAt: state.roster.length,
+      });
+      if (joined) this.#appendToLog([joined]);
+    }
+  }
+
+  /**
+   * Admit a member directly (the room's own admission: the state host lets somebody in
+   * without a lobby command). Numbered like every other event and published under the commit
+   * rule, so no seq is skipped and the deputy is owed it.
+   */
+  admitMember(member: {
+    readonly peer: string;
+    readonly name: string;
+    readonly capabilities: readonly string[];
+    readonly agent: boolean;
+    readonly kind?: string;
+  }): void {
+    const joined = this.#host.admitMember({ ...member, joinedAt: this.#host.state.roster.length });
+    if (joined) this.publish([joined]);
   }
 
   /** Change the capabilities of an admitted peer (the host delegating to a delegate). */
@@ -130,24 +198,48 @@ export class FlowHost {
       // Admission can arrive after the lobby entry (a race with the participant's own
       // knock), so the name is adopted here too rather than left at the placeholder.
       if (missing.length === 0 && existing.name !== name) {
-        const renamed = this.#host.addMember({ ...existing, name });
-        this.broadcast([renamed]);
+        // A rename is its own numbered event, never `SessionHost.addMember`: that call moves the
+        // seq forward without producing an event, and a stream with a hole at that seq makes every
+        // replica ask for a snapshot for nothing.
+        const renamed = this.#host.rename(peer, name);
+        if (renamed) this.broadcast([renamed]);
       }
       if (missing.length === 0) return;
       const result = this.#host.run(from, { type: 'grant', peer, capabilities: missing });
       if (result.accepted) this.broadcast(result.events);
       return;
     }
-    if (!this.#host.state.lobby.some((knock) => knock.peer === peer)) {
-      this.#host.knock({ peer, name, agent: options.agent ?? false });
+    const knock = this.#host.state.lobby.find((entry) => entry.peer === peer);
+    if (!knock) {
+      // No knock on file (the room's own admission path, a browser that never knocked): the
+      // member is admitted directly, numbered like any event so no seq is skipped.
+      this.admitMember({
+        peer,
+        name,
+        capabilities,
+        agent: options.agent ?? false,
+      });
+      return;
     }
     const result = this.#host.run(from, { type: 'admit', peer, capabilities });
-    if (result.accepted) this.broadcast(result.events);
+    if (result.accepted) this.publish(result.events);
+  }
+
+  /**
+   * Move an admitted member to the relay id of a fresh socket (a refresh, a network change).
+   * The room gives every socket a new opaque id; without this the person would come back as
+   * a stranger and their group and notes would be orphaned under the old id.
+   */
+  rekey(previous: string, peer: string, name?: string): boolean {
+    const event = this.#host.rekey(previous, peer, name);
+    if (!event) return false;
+    this.broadcast([event]);
+    return true;
   }
 
   /** Broadcast events to every peer, keeping them in the log for snapshots. */
   broadcast(events: readonly SequencedEvent[]): void {
-    this.#log.push(...events);
+    this.#appendToLog(events);
     this.#transport.broadcast({ type: 'flow-event', events });
   }
 
@@ -159,13 +251,72 @@ export class FlowHost {
   run(
     from: string,
     command: Command,
+    options: { readonly commit?: boolean } = {},
   ): { readonly accepted: boolean; readonly reason?: string; readonly detail?: string } {
     const result = this.#host.run(from, command);
     if (result.accepted) {
-      this.broadcast(result.events);
+      if (options.commit === false) return { accepted: true };
+      this.publish(result.events);
       return { accepted: true };
     }
     return { accepted: false, reason: result.reason, detail: result.detail };
+  }
+
+  /**
+   * Publish events this host produced itself (its browser's commands, an admission): the
+   * commit rule applies to them too — the deputy is owed them — but they are broadcast at
+   * once, because a browser cannot block its own click handler on a network round trip.
+   * They stay uncommitted until the deputy acknowledges them (`HostResilience.pending`).
+   */
+  publish(events: readonly SequencedEvent[]): void {
+    this.#appendToLog(events);
+    if (this.#commit !== null) void this.#commit(events);
+    this.#transport.broadcast({ type: 'flow-event', events });
+  }
+
+  /**
+   * Add events to the host's log once each, in seq order. A command path can publish an event
+   * and then broadcast it again on its way out; the log is the deputy's backlog, so a seq
+   * appears in it exactly once.
+   */
+  #appendToLog(events: readonly SequencedEvent[]): void {
+    for (const event of events) {
+      if (this.#log.some((candidate) => candidate.seq === event.seq)) continue;
+      this.#log.push(event);
+    }
+    this.#log.sort((first, second) => first.seq - second.seq);
+  }
+
+  /**
+   * Run a command that arrived from another peer and commit it before answering (ADR 0026):
+   * the events reach the deputy first, then the room. Resolves once both happened; a refusal
+   * goes back to the sender only.
+   */
+  async runRemote(
+    from: string,
+    command: Command,
+  ): Promise<
+    | { readonly accepted: true; readonly events: readonly SequencedEvent[] }
+    | {
+        readonly accepted: false;
+        readonly reason?: string;
+        readonly detail?: string;
+      }
+  > {
+    const result = this.#host.run(from, command);
+    if (!result.accepted) {
+      return { accepted: false, reason: result.reason, detail: result.detail };
+    }
+    // The events enter the log before anybody is told: the log is the stream the commit rule
+    // and the deputy replication read, and an event that is committed but not logged would
+    // never be sent to the deputy at all.
+    this.#appendToLog(result.events);
+    // The hook replicates and waits for the deputy; `true` means it already broadcast.
+    const broadcastByHook = this.#commit !== null ? await this.#commit(result.events) : false;
+    if (!broadcastByHook) {
+      this.#transport.broadcast({ type: 'flow-event', events: result.events });
+    }
+    return { accepted: true, events: result.events };
   }
 
   /** Handle one inbound flow body from `from`. */
@@ -175,13 +326,32 @@ export class FlowHost {
       case 'flow-knock': {
         const requested = body['requested'];
         const list = Array.isArray(requested) ? requested.filter(isCapability) : [];
-        this.#host.knock({ peer: from, name: String(body['name'] ?? from), requested: list });
+        const kind = body['kind'];
+        this.#host.knock({
+          peer: from,
+          name: String(body['name'] ?? from),
+          requested: list,
+          ...(typeof kind === 'string' ? { kind } : {}),
+        });
         return;
       }
       case 'flow-command': {
         const payload = body['payload'];
         if (typeof payload !== 'object' || payload === null) return;
         const command = payload as Command;
+        if (this.#commit !== null) {
+          // The commit rule: answer the sender (and the room) only after the deputy has it.
+          void this.runRemote(from, command).then((outcome) => {
+            if (outcome.accepted) return;
+            this.#transport.send(from, {
+              type: 'flow-refusal',
+              command: String(command.type ?? ''),
+              reason: outcome.reason,
+              detail: outcome.detail,
+            });
+          });
+          return;
+        }
         const result = this.#host.run(from, command);
         if (result.accepted) {
           this.broadcast(result.events);
@@ -214,6 +384,8 @@ export class FlowPeer {
   #replica: Replica;
   /** How many snapshot requests this peer has sent (diagnostics and tests). */
   snapshotRequests = 0;
+  /** The events applied by the most recent `receive` (the resilience layer keeps the log). */
+  lastApplied: SequencedEvent[] = [];
   /** The last refusal the host sent this peer, if any. */
   lastRefusal: { readonly command: string; readonly reason: string } | null = null;
   readonly #listeners = new Set<(state: SessionState) => void>();
@@ -225,6 +397,7 @@ export class FlowPeer {
     readonly initial?: SessionState;
   }) {
     this.#transport = options.transport;
+    this.peerId = options.stateHost;
     this.#replica = new Replica(
       options.initial ??
         createSession({
@@ -242,6 +415,14 @@ export class FlowPeer {
     return this.#replica.expected;
   }
 
+  /** The host this replica addresses (its own id when it is the state host). */
+  peerId: string;
+
+  /** The transport this peer sends on (the app reuses it for the resilience bodies). */
+  get transportForTests(): FlowTransport {
+    return this.#transport;
+  }
+
   onChange(listener: (state: SessionState) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
@@ -252,8 +433,12 @@ export class FlowPeer {
   }
 
   /** Ask the host for a capability (the room's knock already happened at the transport). */
-  knock(requested: readonly string[] = []): void {
-    this.#transport.send('host', { type: 'flow-knock', requested: [...requested] });
+  knock(requested: readonly string[] = [], kind?: string): void {
+    this.#transport.send('host', {
+      type: 'flow-knock',
+      requested: [...requested],
+      ...(kind !== undefined ? { kind } : {}),
+    });
   }
 
   /** Send a command on behalf of this browser: the host runs it, a participant sends it. */
@@ -275,6 +460,7 @@ export class FlowPeer {
 
   /** Handle one inbound flow body. */
   receive(inbound: FlowInbound): void {
+    this.lastApplied = [];
     const { body } = inbound;
     switch (body['type']) {
       case 'flow-event': {
@@ -282,6 +468,7 @@ export class FlowPeer {
         if (!Array.isArray(events)) return;
         for (const event of events as SequencedEvent[]) {
           const outcome = this.#replica.apply(event);
+          if (outcome.kind === 'applied') this.lastApplied.push(event);
           if (outcome.kind === 'gap') {
             this.snapshotRequests += 1;
             this.#transport.send('host', {
@@ -295,6 +482,10 @@ export class FlowPeer {
         return;
       }
       case 'flow-snapshot': {
+        // The target host answers a replica, a promoted deputy re-broadcasts, and a fresh
+        // host serves a rejoining peer: all three are the same message.
+        const host = body['from'];
+        if (typeof host === 'string' && host !== '' && host !== 'host') this.peerId = host;
         const snapshot = body['snapshot'];
         if (typeof snapshot !== 'object' || snapshot === null) return;
         this.#replica.adopt(snapshot as Parameters<Replica['adopt']>[0]);
