@@ -27,8 +27,20 @@ describe('the page trace', () => {
       at: TRACE_LIMIT + 24,
       source: 'test',
       detail: `${TRACE_LIMIT + 24}`,
+      count: 1,
     });
     expect(all[0]?.detail).toBe('25');
+  });
+
+  it('folds a repeated event into one line with a count', () => {
+    // A feedback loop repeats the same event hundreds of times a second. Recorded flat, it
+    // would evict the history that explains it; recorded once with a count, it is the clue.
+    for (let index = 1; index <= 300; index += 1) trace('send', 'p2:flow-knock', index);
+    trace('page', 'mount', 301);
+    expect(traceTail()).toHaveLength(2);
+    expect(traceTail()[0]).toMatchObject({ source: 'send', count: 300, at: 300 });
+    expect(traceText(1)).toBe('301 page mount');
+    expect(traceText()).toContain('300 send p2:flow-knock (x300)');
   });
 
   it('flattens an object detail, so one event is one line', () => {
@@ -44,7 +56,7 @@ describe('the page trace', () => {
     exposeDiagnostics(target);
     trace('promote', { peer: 'p2', term: 2 }, 10);
     expect(target.__libcon?.tail()).toEqual([
-      { at: 10, source: 'promote', detail: '{"peer":"p2","term":2}' },
+      { at: 10, source: 'promote', detail: '{"peer":"p2","term":2}', count: 1 },
     ]);
     expect(target.__libcon?.text(1)).toBe('10 promote {"peer":"p2","term":2}');
   });

@@ -11,9 +11,9 @@ import { test, type Page } from '@playwright/test';
  * host-loss tests) stops delivering them.
  *
  * So a spec calls `traceOnFailure()` once, `watch(page)` for every page it opens, and
- * `captureTraces()` in its `finally` *before* closing contexts. A closed page has no trace to
- * read, so the capture is the last moment it exists; the report waits for the runner to say
- * the test failed.
+ * `captureTraces()` while the pages it will lose are still alive (right after a kill) — the
+ * last readable snapshot of each page is kept, and a failing test prints and attaches them.
+ * Every capture is cheap: one `evaluate` per page, a few kilobytes.
  */
 
 declare global {
@@ -24,8 +24,8 @@ declare global {
 }
 
 const watched: Page[] = [];
-/** What the test captured from its pages before they closed, one block per page. */
-let captured: string[] = [];
+/** The last readable snapshot of each watched page, by index (a closed page keeps its last). */
+const captured = new Map<number, string>();
 
 /** Register a page whose trace a failing test should attach. */
 export function watch(page: Page): Page {
@@ -44,16 +44,16 @@ export async function traceOf(page: Page, limit = 60): Promise<string> {
 }
 
 /**
- * Read every watched page's trace now (the test's `finally`, before its contexts close).
+ * Snapshot every watched page that is still alive (call after a kill, and in `finally`).
  *
- * Cheap enough to always run: a page's trace is a few kilobytes, and the read is one
- * `evaluate`. Whether anything is *reported* is decided later, from the test's status.
+ * A page already captured is not overwritten by a later unreadable read: its last live
+ * snapshot is the evidence.
  */
 export async function captureTraces(): Promise<void> {
-  captured = [];
   for (const [index, page] of watched.entries()) {
     const text = await traceOf(page);
-    captured.push(`--- trace page ${index} ---\n${text}`);
+    if (text.startsWith('(trace unavailable')) continue;
+    captured.set(index, `--- trace page ${index} ---\n${text}`);
   }
 }
 
@@ -61,15 +61,15 @@ export async function captureTraces(): Promise<void> {
 export function traceOnFailure(): void {
   test.beforeEach(() => {
     watched.length = 0;
-    captured = [];
+    captured.clear();
   });
   // Playwright requires the fixtures parameter to be destructured, even when it is not used.
   // eslint-disable-next-line no-empty-pattern
   test.afterEach(async ({}, testInfo) => {
     if (testInfo.status === testInfo.expectedStatus) return;
-    // A test that left its pages open (no `finally`) still gets a trace.
-    if (captured.length === 0) await captureTraces();
-    for (const [index, block] of captured.entries()) {
+    // A test that left its pages open (no `finally`, no kill) still gets a trace.
+    if (captured.size === 0) await captureTraces();
+    for (const [index, block] of [...captured.entries()].sort(([a], [b]) => a - b)) {
       // The attachment survives in a report; the printed copy is what a terminal run shows.
       console.log(`\n${block}\n`);
       await testInfo.attach(`trace-page-${index}.log`, {

@@ -248,18 +248,23 @@ export function flowLinkFor(transport: {
     send: (peer, body) => {
       trace('send', `${peer}:${String(body['type'])}`);
       // A send that cannot be made (the transport is closing) is not the caller's failure: the
-      // resilience layer is fire-and-forget, and the room it names is going away anyway.
+      // resilience layer is fire-and-forget, and the room it names is going away anyway. It is
+      // traced, though: a swallowed rejection looks exactly like a successful send.
       const sent = transport.appTo
         ? transport.appTo(peer, FLOW_TOPIC, body)
         : transport.app?.(FLOW_TOPIC, body);
-      void sent?.catch(() => undefined);
+      void sent?.catch((error: unknown) => {
+        trace('send-fail', `${peer}:${String(body['type'])}:${String(error)}`);
+      });
     },
     broadcast: (body) => {
       trace('broadcast', String(body['type']));
       const sent = transport.appAll
         ? transport.appAll(FLOW_TOPIC, body)
         : transport.app?.(FLOW_TOPIC, body);
-      void sent?.catch(() => undefined);
+      void sent?.catch((error: unknown) => {
+        trace('broadcast-fail', `${String(body['type'])}:${String(error)}`);
+      });
     },
   };
 }

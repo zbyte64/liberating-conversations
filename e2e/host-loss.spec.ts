@@ -152,6 +152,9 @@ test.describe('host loss in the browser', () => {
         survivor.page.getByTestId('state-host-name'),
         `survivor console: ${survivor.logs.join(' | ')}`,
       ).toHaveText('Ada', { timeout: RESUME_BUDGET_MS });
+      // The promoted host's own trace is the evidence for who won and what it sent; snapshot it
+      // while the page is still alive.
+      await captureTraces();
 
       // --- The room carries on: the promoted browser commands the next step and everybody
       // reaches it. This is the resumption the budget is about.
@@ -301,6 +304,8 @@ test.describe('three kills in one string', () => {
       ).toHaveText('Ada', { timeout: RESUME_BUDGET_MS });
       const firstResume = Date.now() - killedAt;
       expect(firstResume, `resume took ${firstResume} ms`).toBeLessThan(RESUME_BUDGET_MS);
+      // Ada's page is the promoted host from here on; snapshot it while it lives.
+      await captureTraces();
       await expect(ada.page.getByTestId('facilitator-console')).toBeVisible({
         timeout: RESUME_BUDGET_MS,
       });
@@ -324,6 +329,8 @@ test.describe('three kills in one string', () => {
       ).toHaveText('Bo', { timeout: RESUME_BUDGET_MS });
       const secondResume = Date.now() - killedAt;
       expect(secondResume, `resume took ${secondResume} ms`).toBeLessThan(RESUME_BUDGET_MS);
+      // Bo is the promoted host now; keep its trace before Bo dies too.
+      await captureTraces();
       await bo.page.getByTestId('advance-step').click();
       await expect(cy.page.getByTestId('step-title')).toHaveText('All — Harvest together', {
         timeout: RESUME_BUDGET_MS,

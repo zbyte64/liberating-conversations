@@ -25,6 +25,11 @@ export interface TraceEntry {
   readonly source: string;
   /** The detail, already flattened to one string (a socket id, a step title, a reason). */
   readonly detail: string;
+  /**
+   * How many times this exact event repeated in a row. A feedback loop must not evict the
+   * history that explains it: the burst becomes one line, and the count is the diagnosis.
+   */
+  readonly count: number;
 }
 
 const entries: TraceEntry[] = [];
@@ -40,13 +45,19 @@ function flatten(detail: string | Record<string, unknown> | undefined): string {
   }
 }
 
-/** Record one event. Older entries fall off the front; nothing else happens. */
+/** Record one event. A repeat of the previous event folds into it; older entries age out. */
 export function trace(
   source: string,
   detail?: string | Record<string, unknown>,
   now = Date.now(),
 ): void {
-  entries.push({ at: now, source, detail: flatten(detail) });
+  const line = flatten(detail);
+  const last = entries.at(-1);
+  if (last !== undefined && last.source === source && last.detail === line) {
+    entries[entries.length - 1] = { ...last, at: now, count: last.count + 1 };
+    return;
+  }
+  entries.push({ at: now, source, detail: line, count: 1 });
   if (entries.length > TRACE_LIMIT) entries.splice(0, entries.length - TRACE_LIMIT);
 }
 
@@ -59,7 +70,10 @@ export function traceTail(limit = 60): TraceEntry[] {
 /** The last `limit` events as one line each (what a failure attachment wants). */
 export function traceText(limit = 60): string {
   return traceTail(limit)
-    .map((entry) => `${entry.at} ${entry.source} ${entry.detail}`.trimEnd())
+    .map((entry) => {
+      const line = `${entry.at} ${entry.source} ${entry.detail}`.trimEnd();
+      return entry.count > 1 ? `${line} (x${entry.count})` : line;
+    })
     .join('\n');
 }
 
