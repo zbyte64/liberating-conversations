@@ -109,6 +109,9 @@ importers:
         specifier: workspace:*
         version: link:../structures
     devDependencies:
+      '@libcon/transport':
+        specifier: workspace:*
+        version: link:../transport
       fast-check:
         specifier: ^4.11.0
         version: 4.11.0

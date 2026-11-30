@@ -1,0 +1,165 @@
+/**
+ * Timers under skewed clocks (Phase 2 exit criterion 2.2): "timers agree across peers to
+ * within 1 second".
+ *
+ * The state host broadcasts end timestamps on its own clock. Each peer renders with its own
+ * clock and its own estimate of the host's offset, which Phase 1's clock sync produces from
+ * ping/pong samples. This test builds a real skew (each peer's wall clock is minutes off),
+ * measures the offset the way `packages/transport/src/clock.ts` does, and asserts that the
+ * remaining time every peer renders agrees within 1 s of the host's, and with each other.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { estimateOffset, type ClockSample } from '@libcon/transport';
+
+import {
+  fixedClock,
+  formatRemaining,
+  remainingForClient,
+  remainingOnHostClock,
+  SessionHost,
+  type TimerState,
+} from '../src/index.js';
+import { lookup, ONE_TWO_FOUR_ALL } from './fixtures.js';
+
+/** One simulated peer: a wall clock that is `skewMs` off the host's, and a network delay. */
+interface Peer {
+  readonly name: string;
+  readonly localNow: () => number;
+  readonly offset: number;
+}
+
+/**
+ * Estimate a peer's offset to the host the way the transport does: it pings, the host answers
+ * `t1` on its clock, the peer records `t3` on its own, and the median of a few samples is the
+ * estimate. Each exchange has a latency `delay`.
+ */
+function estimatePeerOffset(
+  hostNow: () => number,
+  localNow: () => number,
+  delay: number,
+  samples = 5,
+): number {
+  const measured: ClockSample[] = [];
+  for (let index = 0; index < samples; index += 1) {
+    const t0 = localNow();
+    // The ping arrives `delay` later; the host answers with its own time.
+    const t1 = hostNow() + delay;
+    const t3 = t0 + delay * 2;
+    measured.push({ t0, t1, t3 });
+  }
+  const estimate = estimateOffset(measured);
+  if (!estimate) throw new Error('no clock estimate');
+  return estimate.offset;
+}
+
+function peersAround(hostNow: () => number, skews: readonly number[]): Peer[] {
+  return skews.map((skew, index) => {
+    const localNow = (): number => hostNow() + skew;
+    return {
+      name: `peer-${index}`,
+      localNow,
+      offset: estimatePeerOffset(hostNow, localNow, 10 + index),
+    };
+  });
+}
+
+describe('timers agree across peers to within one second', () => {
+  it('every peer renders the same remaining time as the host, with clocks minutes apart', () => {
+    const clock = fixedClock(1_700_000_000_000);
+    const host = new SessionHost({
+      sessionId: 'timers',
+      structure: ONE_TWO_FOUR_ALL,
+      stateHost: 'host',
+      clock,
+      lookup,
+    });
+    host.addMember({
+      peer: 'host',
+      name: 'Host',
+      capabilities: ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'],
+      agent: false,
+      joinedAt: 0,
+    });
+    host.run('host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    host.run('host', { type: 'startTimer' });
+
+    // Clocks off by ±minute-scale amounts, and one peer a full 12 hours behind.
+    const peers = peersAround(() => clock.now(), [0, 3_700, -8_200, 42_000, -43_200_000]);
+    for (const peer of peers) {
+      const rendered = remainingForClient(host.state.timer, peer.offset, peer.localNow());
+      const expected = remainingOnHostClock(host.state.timer, clock.now());
+      // The offset estimate is within a millisecond of the true skew with symmetric delays,
+      // so the rendered time must be too.
+      expect(
+        Math.abs(rendered - expected),
+        `${peer.name} offset ${peer.offset}`,
+      ).toBeLessThanOrEqual(1_000);
+    }
+
+    // Run the timer forward and check again part-way, at the pause, and after a resume.
+    clock.advance(90_000);
+    for (const peer of peers) {
+      const rendered = remainingForClient(host.state.timer, peer.offset, peer.localNow());
+      expect(Math.abs(rendered - 150_000), `${peer.name} at 90 s`).toBeLessThanOrEqual(1_000);
+    }
+    host.run('host', { type: 'pauseTimer' });
+    clock.advance(30_000);
+    for (const peer of peers) {
+      // A paused timer is a fixed number: every peer shows exactly the same value.
+      expect(remainingForClient(host.state.timer, peer.offset, peer.localNow())).toBe(150_000);
+    }
+    host.run('host', { type: 'resumeTimer' });
+    clock.advance(30_000);
+    for (const peer of peers) {
+      const rendered = remainingForClient(host.state.timer, peer.offset, peer.localNow());
+      expect(Math.abs(rendered - 120_000), `${peer.name} after resume`).toBeLessThanOrEqual(1_000);
+    }
+  });
+
+  it('two peers with different skews agree with each other', () => {
+    const clock = fixedClock(500_000);
+    const timer: TimerState = { round: 1, durationMs: 300_000, endsAt: clock.now() + 120_000 };
+    const fast = peersAround(() => clock.now(), [125_000])[0] as Peer;
+    const slow = peersAround(() => clock.now(), [-240_000])[0] as Peer;
+    const a = remainingForClient(timer, fast.offset, fast.localNow());
+    const b = remainingForClient(timer, slow.offset, slow.localNow());
+    expect(Math.abs(a - b)).toBeLessThanOrEqual(1_000);
+    expect(formatRemaining(a)).toBe('2:00');
+    expect(formatRemaining(b)).toBe('2:00');
+  });
+
+  it('an unskewed peer at the moment of expiry renders zero, never a negative time', () => {
+    const timer: TimerState = { round: 1, durationMs: 60_000, endsAt: 1_000 };
+    expect(remainingForClient(timer, 0, 1_000)).toBe(0);
+    expect(remainingForClient(timer, 0, 5_000)).toBe(0);
+    expect(formatRemaining(0)).toBe('0:00');
+  });
+
+  it('extend and skip reach every peer as one new end timestamp', () => {
+    const clock = fixedClock(2_000_000);
+    const host = new SessionHost({
+      sessionId: 'timers-2',
+      structure: ONE_TWO_FOUR_ALL,
+      stateHost: 'host',
+      clock,
+      lookup,
+    });
+    host.addMember({
+      peer: 'host',
+      name: 'Host',
+      capabilities: ['facilitate', 'host:settings'],
+      agent: false,
+      joinedAt: 0,
+    });
+    host.run('host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    host.run('host', { type: 'startTimer' });
+    const peer = peersAround(() => clock.now(), [9_000])[0] as Peer;
+    const before = remainingForClient(host.state.timer, peer.offset, peer.localNow());
+    host.run('host', { type: 'extendTimer', byMs: 60_000 });
+    const after = remainingForClient(host.state.timer, peer.offset, peer.localNow());
+    expect(after - before).toBe(60_000);
+    host.run('host', { type: 'skipTimer' });
+    expect(remainingForClient(host.state.timer, peer.offset, peer.localNow())).toBe(0);
+  });
+});
