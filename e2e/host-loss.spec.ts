@@ -1,5 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
+import { captureTraces, traceOnFailure, watch } from './support/trace';
+
 /**
  * Host loss in the browser (Phase 4 exit criterion 4.1, the Playwright half) and a refresh
  * rejoin (4.3).
@@ -20,10 +22,22 @@ import { expect, test, type Browser, type BrowserContext, type Page } from '@pla
  * **Refresh rejoin.** A participant mid-step reloads the page: the tab's identity token in
  * sessionStorage claims the person it was, the host records the move (`identityChanged`), and
  * the page lands back in the same group with their notes.
+ *
+ * **Three kills.** Four browsers run 1-2-4-All; the host, Ada and Bo are closed in turn and
+ * each survivor becomes the state host within the budget, follows the next step and, at the
+ * end, closes the structure — the note Ada wrote in step 1 is still in the summary.
+ *
+ * A failing run attaches each page's own trace (`apps/web/src/lib/diagnostics.ts`, read through
+ * `window.__libcon`): who won an election, which socket the page followed, what the transport
+ * was asked to send. The DOM cannot say any of that, and a killed page stops reporting.
  */
 
 /** The five seconds the roadmap allows from a host's loss to the session's resumption. */
 const RESUME_BUDGET_MS = 5_000;
+
+// A failing run attaches each page's own trace (`apps/web/src/lib/diagnostics.ts`): who won
+// the election, which socket the page followed, whether the claim reached the host.
+traceOnFailure();
 
 /** Everything a page logged, for a failure message that says what the app did. */
 interface Logged {
@@ -35,7 +49,7 @@ interface Logged {
 /** Open the invite link in a fresh context and knock. */
 async function knocker(browser: Browser, invite: string, name: string): Promise<Logged> {
   const context = await browser.newContext();
-  const page = await context.newPage();
+  const page = watch(await context.newPage());
   const logs: string[] = [];
   page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
   page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
@@ -49,7 +63,7 @@ async function knocker(browser: Browser, invite: string, name: string): Promise<
 /** Create the room as its host, open it, and return the invite link. */
 async function openAsHost(browser: Browser): Promise<Logged & { invite: string }> {
   const context = await browser.newContext();
-  const page = await context.newPage();
+  const page = watch(await context.newPage());
   const logs: string[] = [];
   page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
   page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
@@ -165,6 +179,7 @@ test.describe('host loss in the browser', () => {
         { timeout: RESUME_BUDGET_MS },
       );
     } finally {
+      await captureTraces();
       for (const guest of guests) await guest.context.close();
       // The host's context may already be closed (that is the test).
       await host.context.close().catch(() => undefined);
@@ -201,21 +216,16 @@ test.describe('refresh rejoin', () => {
       expect(groupBefore).toContain('Ada');
       const peerBefore = (await ada.page.getByTestId('own-peer-id').textContent()) ?? '';
 
-      // --- The page refreshes mid-step: the tab comes back as nobody yet, remembers the person
-      // it was (sessionStorage survives a reload; localStorage does not, and is not asked to),
-      // types the same name again, chooses to join and knocks — and the rejoin claim moves that
-      // person, their group and their notes to the new socket.
+      // --- The page refreshes mid-step: the tab comes back as the person it was. The token that
+      // says so lives in sessionStorage, which a reload keeps; the page auto-joins — no role
+      // buttons, no knock click — and the room's own host lets the returning person back in.
       await ada.page.reload();
       await expect(
         ada.page.getByTestId('display-name'),
         `rejoin console: ${ada.logs.join(' | ')}`,
       ).toHaveValue('Ada');
-      await ada.page.getByTestId('join-button').click();
-      await ada.page.getByTestId('start-button').click();
-      // The room's own host lets the returning person back in (the room drops a departed
-      // socket, and a refresh is a new one).
-      await expect(host.page.getByTestId('roster-name')).toHaveCount(3, { timeout: 15_000 });
-      if ((await host.page.getByTestId('knock').count()) > 0) await admit(host.page, 'Ada');
+      await expect(host.page.getByTestId('knock')).toHaveCount(1, { timeout: 15_000 });
+      await admit(host.page, 'Ada');
       await expect(
         ada.page.getByTestId('own-name'),
         `rejoin console: ${ada.logs.join(' | ')}`,
@@ -236,7 +246,111 @@ test.describe('refresh rejoin', () => {
       });
       expect(bo.logs.filter((line) => line.startsWith('pageerror'))).toEqual([]);
     } finally {
+      await captureTraces();
       for (const guest of guests) await guest.context.close();
+      await host.context.close().catch(() => undefined);
+    }
+  });
+});
+
+test.describe('three kills in one string', () => {
+  test('each survivor promotes in turn and the string still finishes', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const host = await openAsHost(browser);
+    const guests: Logged[] = [];
+    try {
+      // Ada is admitted first, so she is the host's deputy; then Bo, then Cy (ADR 0026 ranks
+      // deputies by admission order among stable browsers).
+      const names = ['Ada', 'Bo', 'Cy'];
+      for (const name of names) guests.push(await knocker(browser, host.invite, name));
+      await expect(host.page.getByTestId('knock')).toHaveCount(3);
+      for (const name of names) await admit(host.page, name);
+      for (const [index, guest] of guests.entries()) {
+        await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
+      }
+      await host.page.getByTestId('start-session').click();
+      await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      for (const guest of guests) {
+        await expect(
+          guest.page.getByTestId('step-title'),
+          `guest console: ${guest.logs.join(' | ')}`,
+        ).toHaveText('1 — Think alone');
+      }
+      const [ada, bo, cy] = guests as [Logged, Logged, Logged];
+      // Ada's solo note is the payload that must survive every promotion: the string carries
+      // it from step to step, so it is still there when the last survivor closes the structure.
+      await postNote(ada.page, 'Ada’s note, carried through every kill');
+
+      // --- Step 2 on the host, so the room is mid-string when it dies.
+      await host.page.getByTestId('advance-step').click();
+      await expect(host.page.getByTestId('step-title')).toHaveText('2 — Pair up');
+      for (const guest of guests) {
+        await expect(guest.page.getByTestId('step-title')).toHaveText('2 — Pair up');
+      }
+
+      // --- Kill 1: the room's host and state host. Ada promotes on her own socket.
+      let killedAt = Date.now();
+      await host.context.close();
+      await expect(
+        ada.page.getByTestId('own-role'),
+        `Ada console: ${ada.logs.join(' | ')}`,
+      ).toHaveText('state host', { timeout: RESUME_BUDGET_MS });
+      await expect(
+        bo.page.getByTestId('state-host-name'),
+        `Bo console: ${bo.logs.join(' | ')}`,
+      ).toHaveText('Ada', { timeout: RESUME_BUDGET_MS });
+      const firstResume = Date.now() - killedAt;
+      expect(firstResume, `resume took ${firstResume} ms`).toBeLessThan(RESUME_BUDGET_MS);
+      await expect(ada.page.getByTestId('facilitator-console')).toBeVisible({
+        timeout: RESUME_BUDGET_MS,
+      });
+      await ada.page.getByTestId('advance-step').click();
+      for (const page of [bo.page, cy.page]) {
+        await expect(page.getByTestId('step-title')).toHaveText('4 — Join another pair', {
+          timeout: RESUME_BUDGET_MS,
+        });
+      }
+
+      // --- Kill 2: Ada. Bo is next in admission order and promotes.
+      killedAt = Date.now();
+      await ada.context.close();
+      await expect(
+        bo.page.getByTestId('own-role'),
+        `Bo console: ${bo.logs.join(' | ')}`,
+      ).toHaveText('state host', { timeout: RESUME_BUDGET_MS });
+      await expect(
+        cy.page.getByTestId('state-host-name'),
+        `Cy console: ${cy.logs.join(' | ')}`,
+      ).toHaveText('Bo', { timeout: RESUME_BUDGET_MS });
+      const secondResume = Date.now() - killedAt;
+      expect(secondResume, `resume took ${secondResume} ms`).toBeLessThan(RESUME_BUDGET_MS);
+      await bo.page.getByTestId('advance-step').click();
+      await expect(cy.page.getByTestId('step-title')).toHaveText('All — Harvest together', {
+        timeout: RESUME_BUDGET_MS,
+      });
+
+      // --- Kill 3: Bo. Cy is the only survivor left, so the promoted host has no deputy and
+      // commits on append (a host alone needs no acknowledgement).
+      killedAt = Date.now();
+      await bo.context.close();
+      await expect(
+        cy.page.getByTestId('own-role'),
+        `Cy console: ${cy.logs.join(' | ')}`,
+      ).toHaveText('state host', { timeout: RESUME_BUDGET_MS });
+      const thirdResume = Date.now() - killedAt;
+      expect(thirdResume, `resume took ${thirdResume} ms`).toBeLessThan(RESUME_BUDGET_MS);
+      await cy.page.getByTestId('finish-structure').click();
+      await expect(cy.page.getByTestId('summary-screen')).toBeVisible({
+        timeout: RESUME_BUDGET_MS,
+      });
+      await expect(cy.page.getByTestId('summary-last')).toBeVisible({ timeout: RESUME_BUDGET_MS });
+      // Every step carried the note, and the closing summary still names it.
+      await expect(cy.page.getByTestId('summary-artifact-text')).toContainText(
+        'Ada’s note, carried through every kill',
+      );
+    } finally {
+      await captureTraces();
+      for (const guest of guests) await guest.context.close().catch(() => undefined);
       await host.context.close().catch(() => undefined);
     }
   });
