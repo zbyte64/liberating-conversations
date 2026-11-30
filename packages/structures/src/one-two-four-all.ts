@@ -1,0 +1,160 @@
+/**
+ * The 1-2-4-All structure, as data (ROADMAP Phase 2, "Flow engine and first structure").
+ *
+ * **Our own words.** The text below describes the pattern; it is not copied from
+ * liberatingstructures.com (whose content is CC BY-NC, incompatible with GPLv3 — see
+ * `NOTICE` and `docs/CONTENT_GUIDELINE.md`). Attribution and the canonical link travel with
+ * the definition so a reader can go to the source.
+ *
+ * The shape: one question, worked on alone, then in pairs, then in foursomes, then harvested
+ * by the whole group. Each person's own notes follow them into the larger group, which is
+ * what makes the last step a harvest of many voices rather than a report from the loudest.
+ */
+import { structureDefinitionSchema } from './schema.js';
+import type { StructureDefinition, StructureInput } from './schema.js';
+
+/** Canonical Liberating Structures page for 1-2-4-All. */
+export const ONE_TWO_FOUR_ALL_URL = 'https://www.liberatingstructures.com/1-1-2-4-all/';
+
+/** The structure id used in sessions, strings and exports. */
+export const ONE_TWO_FOUR_ALL_ID = '1-2-4-all';
+
+/**
+ * 1-2-4-All.
+ *
+ * Steps: solo reflection → pairs → foursomes → all-group harvest. The solo step's `notes`
+ * artifact carries `own`, so every participant keeps "my notes" through the pairs and
+ * foursomes and can bring one idea to the harvest.
+ */
+export const oneTwoFourAll: StructureInput = {
+  id: ONE_TWO_FOUR_ALL_ID,
+  title: '1-2-4-All',
+  summary:
+    'Work one question four ways: alone, in pairs, in foursomes, then with everyone. Each larger group starts from what the smaller ones wrote, so the whole room contributes before anyone decides.',
+  attribution: {
+    authors: 'Henri Lipmanowicz and Keith McCandless',
+    url: ONE_TWO_FOUR_ALL_URL,
+    note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
+  },
+  invitation:
+    'What is one thing we could each do, starting this week, to make our meetings worth the time they take?',
+  totalDurationMs: 240_000 + 300_000 + 300_000 + 300_000,
+  steps: [
+    {
+      id: 'solo',
+      title: '1 — Think alone',
+      prompt:
+        'Write down your own first answers to the question. Anything goes: a habit to drop, a change to try, a thing you would say if asked. Nobody sees these notes unless you bring them.',
+      facilitatorNote:
+        'Protect the silence. Say the question once, then stay quiet; the solo step is what gives quieter people their opening.',
+      grouping: { kind: 'solo', source: 'own' },
+      durationMs: 240_000,
+      rounds: 1,
+      artifacts: [
+        {
+          id: 'notes',
+          kind: 'notes',
+          scope: 'participant',
+          carry: 'own',
+          label: 'My notes',
+        },
+      ],
+      visibility: 'agents-excluded',
+      views: ['participant', 'facilitator'],
+    },
+    {
+      id: 'pairs',
+      title: '2 — Pair up',
+      prompt:
+        'Take turns. Each person reads one or two ideas from their own notes and says what made them pick those. Listen for the idea your partner says differently from you.',
+      facilitatorNote:
+        'Keep the pairs short and time-boxed; a trio where the count is odd works fine.',
+      grouping: { kind: 'pairs', across: 'adjacent' },
+      durationMs: 300_000,
+      rounds: 1,
+      artifacts: [
+        {
+          id: 'notes',
+          kind: 'notes',
+          scope: 'participant',
+          carry: 'own',
+          label: 'My notes',
+        },
+      ],
+      visibility: 'agents-excluded',
+      views: ['participant', 'facilitator'],
+    },
+    {
+      id: 'foursomes',
+      title: '4 — Join another pair',
+      prompt:
+        'Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four work out which one or two you would bring to the whole room — and why that one.',
+      facilitatorNote:
+        'Pairs stay together inside the foursome. Ask for one idea per foursome rather than a list.',
+      grouping: { kind: 'merge', size: 4, max: 5 },
+      durationMs: 300_000,
+      rounds: 1,
+      artifacts: [
+        {
+          id: 'notes',
+          kind: 'notes',
+          scope: 'participant',
+          carry: 'own',
+          label: 'My notes',
+        },
+        {
+          id: 'group-point',
+          kind: 'notes',
+          scope: 'group',
+          carry: 'group',
+          label: "Our foursome's pick",
+        },
+      ],
+      visibility: 'agents-excluded',
+      views: ['participant', 'facilitator'],
+    },
+    {
+      id: 'all',
+      title: 'All — Harvest together',
+      prompt:
+        'Each foursome offers its one idea, in a sentence, to the room. Bring what your own notes started with, so the suggestion can be traced back to a person.',
+      facilitatorNote:
+        'Take one idea per group, write it where everyone can see it, and look for the pattern across groups before asking "what now?".',
+      grouping: { kind: 'all' },
+      durationMs: 300_000,
+      rounds: 1,
+      artifacts: [
+        {
+          id: 'notes',
+          kind: 'notes',
+          scope: 'participant',
+          carry: 'own',
+          label: 'My notes',
+        },
+        {
+          id: 'harvest',
+          kind: 'notes',
+          scope: 'group',
+          carry: 'none',
+          label: 'Harvest',
+        },
+      ],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+    },
+  ],
+};
+
+/**
+ * The library shipped with this version, validated once at load: a definition that does not
+ * match the schema throws here rather than halfway through a session. Phase 3 adds the rest
+ * of the v1 structures to this list.
+ */
+export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
+  structureDefinitionSchema.parse(oneTwoFourAll),
+]);
+
+/** Look a structure up by id. */
+export function findStructure(id: string): StructureDefinition | undefined {
+  return STRUCTURES.find((structure) => structure.id === id);
+}
