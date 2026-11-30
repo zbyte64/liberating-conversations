@@ -203,25 +203,36 @@ export class Participant {
    * waits for its own `welcome` before anything else goes out.
    */
   async #welcomeOnCurrentSocket(): Promise<void> {
+    // The socket this caller is speaking on. Waiting on the *current* promise is wrong when
+    // the transport moves to a new socket meanwhile: the new socket's welcome would release
+    // this caller, which would then seal its frame with an address the room never gave it.
     const socket = this.socket;
     if (!socket) return;
     await this.#socketReady?.catch(() => undefined);
-    if (this.socket !== socket) return; // a newer socket replaced this one
+    if (this.socket !== socket) return; // already replaced: this socket's welcome is moot
     await this.#welcomeArrived;
   }
 
-  /** Resolves when the socket `welcomeSync()` registered a wait for is greeted. */
+  /** Resolves when the greeting below arrives; rejects when its socket is replaced. */
   #welcomeArrived: Promise<void> = Promise.resolve();
   #welcomeDelivered: (() => void) | null = null;
+  #welcomeCancelled: ((reason: Error) => void) | null = null;
 
   /**
    * Register the wait for the *next* `welcome` on a fresh socket, synchronously in `connect`,
    * so the first sends on that socket (identity, knock) are sealed with its own address.
+   *
+   * A waiter left over from the previous socket is **cancelled**, not resolved: there is no
+   * `welcome` coming for a socket that has been replaced, and pretending there is would let
+   * the caller seal with the wrong address.
    */
   #welcomeSync(): void {
-    this.#welcomeDelivered?.();
-    this.#welcomeArrived = new Promise<void>((resolve) => {
+    this.#welcomeCancelled?.(new Error('the socket was replaced before its welcome arrived'));
+    this.#welcomeDelivered = null;
+    this.#welcomeCancelled = null;
+    this.#welcomeArrived = new Promise<void>((resolve, reject) => {
       this.#welcomeDelivered = resolve;
+      this.#welcomeCancelled = reject;
     });
   }
 
@@ -229,20 +240,71 @@ export class Participant {
    * Wait until the relay leg can carry a frame: open, and (for a reconnect) the address of
    * this socket known. Rejects when the participant is closed or the socket never opens.
    */
-  async #legOpen(): Promise<void> {
+  async #legOpen(needsAdmission = false): Promise<void> {
     if (this.#closed) throw new Error('participant is closed');
-    await this.#waitOpen();
+    // "Between sockets" is a transient state, not a failure: a caller that said something
+    // in the moment a drop was noticed waits for the reconnect instead of losing the line.
+    const leg = await this.#currentLeg(10_000);
+    await this.#waitOpen(leg);
     const channel = this.#openDataChannel();
     if (channel) return;
     await this.#welcomeOnCurrentSocket();
+    // An application line for a participant that was admitted before its socket dropped must
+    // wait to be admitted again: the new socket's `welcome` cleared the host's address, and
+    // only the host's answer supplies the current one. Without the wait the line would be
+    // sealed for an address the room no longer has. Lobby traffic never asks for this — its
+    // knock is what triggers the admission (see `#send`).
+    if (needsAdmission && this.#admittedOnce && this.#hubPeerId === null) {
+      await this.#admittedAgain(10_000);
+    }
+  }
+
+  /** True once the host has admitted this participant at least once. */
+  #admittedOnce = false;
+
+  /**
+   * Wait until the host admits this participant again (or give up after `timeoutMs`).
+   *
+   * Polling a single field keeps this free of waiter bookkeeping: the condition is one
+   * assignment made by the host's answer, and a 10 ms granularity is irrelevant next to a
+   * reconnect's backoff.
+   */
+  async #admittedAgain(timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (this.#hubPeerId === null && !this.#closed && Date.now() < deadline) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 10);
+        timer.unref?.();
+      });
+    }
   }
 
   /**
-   * Wait until the current socket is open. Rejects if there is no leg, or if the socket closes
-   * before it opens — the rejection a reconnect attempt listens to (see `#reconnect`).
+   * The leg this participant will speak on. Returns at once when one is open; otherwise waits
+   * for the next leg the reconnect installs (or fails after `timeoutMs`).
    */
-  async #waitOpen(): Promise<void> {
-    const leg = this.#leg;
+  async #currentLeg(timeoutMs: number): Promise<RelayLeg> {
+    const open = this.#leg;
+    if (open?.isOpen) return open;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (this.#closed) throw new Error('participant is closed');
+      const leg = this.#leg;
+      if (leg?.isOpen) return leg;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 10);
+        timer.unref?.();
+      });
+    }
+    if (this.#closed) throw new Error('participant is closed');
+    throw new Error('the relay leg did not reopen in time');
+  }
+
+  /**
+   * Wait until `leg` is open. Rejects if the socket closes before it opens — the rejection a
+   * reconnect attempt listens to (see `#reconnect`).
+   */
+  async #waitOpen(leg: RelayLeg = this.#leg as RelayLeg): Promise<void> {
     if (!leg) throw new Error('relay leg is not open');
     await Promise.race([
       leg.waitForOpen(10_000),
@@ -295,8 +357,10 @@ export class Participant {
   async knock(): Promise<void> {
     // The identity body of a fresh socket goes first, so the hub always knows this
     // participant's current address before it hears the knock — and both wait until the
-    // socket's own `welcome` has named that address.
-    await this.#welcomeOnCurrentSocket();
+    // socket's own `welcome` has named that address. If the socket is replaced while this
+    // waits (a drop during the knock), the knock belongs on the new one: `#send` waits for
+    // whichever socket is current, so a cancelled wait simply falls through to it.
+    await this.#welcomeOnCurrentSocket().catch(() => undefined);
     await this.#announcing;
     // Read through `setDisplayName`'s accessor, not the copy captured at construction: the
     // page sets the typed name after the participant exists, and a knock with an empty name
@@ -482,6 +546,9 @@ export class Participant {
         // the participant addressed its first bodies to the hub ID from its own memory, and
         // this answer — whose sender is the hub's current address — is the correction.
         this.#hubPeerId = from;
+        // From now on, a send that finds itself without a hub address (a new socket whose
+        // `welcome` cleared it) waits for this message rather than addressing a stale ID.
+        this.#admittedOnce = true;
         this.#events.onAdmitted?.();
         // A re-admission on a new socket reuses the existing connection (`#startOffer`
         // returns early when one exists), so this never doubles the star.
@@ -571,10 +638,18 @@ export class Participant {
   // ---------------------------------------------------------------- transport
 
   async #send(body: MessageBody): Promise<void> {
-    // A reconnecting participant may be asked to talk before its new socket is open (the
-    // swarm says something the moment the peer is back). Wait for it rather than throwing:
-    // an open socket is what every body needs.
-    if (body.type !== 'identity') await this.#legOpen();
+    // An application line waits until the transport can carry it *and* the host can be
+    // addressed again (a reconnect clears the host's address until the host re-admits this
+    // participant). Lobby traffic and `identity` must never wait for admission: the knock is
+    // what asks for it, so waiting there would deadlock — the peer would be silent while the
+    // host waits for its knock.
+    const needsAdmission = body.type === 'chat' || body.type === 'ping' || body.type === 'pong';
+    if (body.type !== 'identity') await this.#legOpen(needsAdmission);
+    // The recipient is read *after* the wait: a reconnect clears the hub's address when its
+    // new `welcome` arrives, and the host's `admit` sets it again. Reading it before the wait
+    // would seal the frame for the host's pre-reconnect address — and the room refuses a
+    // targeted frame for an address it no longer has, so nobody would ever see it.
+    //
     // Everyone but the hub is addressed to the hub. The `identity` body is the exception: its
     // whole purpose is to reach a hub that may still hold this participant's *old* relay
     // address, and a targeted frame to an address the room no longer has is refused before
@@ -593,11 +668,10 @@ export class Participant {
       data.channel.send(JSON.stringify(envelope));
       return;
     }
-    // The leg can have closed between the wait above and this line (the socket dropped
-    // again); wait once more rather than failing a message the caller already asked for.
-    if (!this.#leg?.isOpen) await this.#legOpen();
-    if (!this.#leg?.isOpen) throw new Error('relay leg closed before the frame could be sent');
-    this.#leg.send({ type: 'chat', envelope });
+    // The leg may have been replaced between the wait above and this line (the socket dropped
+    // and the reconnect installed another one); `#currentLeg` waits for whichever is live.
+    const leg = await this.#currentLeg(10_000);
+    leg.send({ type: 'chat', envelope });
   }
 
   async #sendSignal(body: SignalBody): Promise<void> {
@@ -803,14 +877,20 @@ export class Participant {
       // timeout) schedules another attempt; only the first failure after a failure reschedules.
       if (this.#closed || this.#reconnecting) return;
       this.#reconnecting = true;
-      // If this attempt's leg drops while it is waiting for its `welcome`, nothing else will
-      // schedule the next one: `#onLegClosed` bails out precisely because this flag is set.
-      // The `close` event therefore queues another attempt, applied once this one finishes.
-      void this.#waitOpen().catch(() => {
+      // If *this attempt's* socket closes before it opens, nothing else will schedule the next
+      // attempt: `#onLegClosed` bails out precisely because this flag is set. The attempt's own
+      // socket is picked up here, before `connect()` replaces the leg — watching the leg field
+      // afterwards would watch the *next* socket and read its healthy life as a failure.
+      const attempt = this.connect();
+      const socket = this.socket;
+      void (socket === null
+        ? Promise.reject(new Error('no socket'))
+        : socketOpened(socket)
+      ).catch(() => {
         if (this.#closed) return;
         this.#retryAfterAttempt = true;
       });
-      await this.connect();
+      await attempt;
       this.#reconnecting = false;
       if (this.#retryAfterAttempt) {
         this.#retryAfterAttempt = false;
