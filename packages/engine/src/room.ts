@@ -564,6 +564,14 @@ export class FlowPeer {
   }
 
   /**
+   * Address another host from now on: after a migration, the peer's replica follows the
+   * promoted deputy (the same person's socket is the host's).
+   */
+  setHost(peer: string): void {
+    this.peerId = peer;
+  }
+
+  /**
    * Tell the host that this person came back under a new socket id (a tab refresh, a network
    * change): `previousPeerId` is the id the room knew them by. The host records it as an
    * `identityChanged` event, so the person keeps their member entry, group and notes.

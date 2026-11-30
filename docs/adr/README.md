@@ -24,6 +24,7 @@ and marking the old one superseded; decisions are not edited away.
 | 16  | v1 structures: 1-2-4-All, Impromptu Networking, What So What Now What, 15% Solutions | [0016](0016-v1-structures.md)                           |
 | 17  | Integrations (v1): .ics/invite text and companion mode                               | [0017](0017-integrations-v1.md)                         |
 | 18  | Signaling topology: same origin in a deployment, two origins in local runs           | [0025](0025-same-origin-signaling-and-local-origins.md) |
+| 19  | Committed events: replication before broadcast, and how a deputy takes over          | [0026](0026-committed-events-and-migration.md)          |
 
 ## Format
 
