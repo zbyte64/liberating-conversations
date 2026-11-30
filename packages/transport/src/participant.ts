@@ -254,10 +254,17 @@ export class Participant {
     this.#welcomeCancelled?.(new Error('the socket was replaced before its welcome arrived'));
     this.#welcomeDelivered = null;
     this.#welcomeCancelled = null;
-    this.#welcomeArrived = new Promise<void>((resolve, reject) => {
+    const cancelled = new Promise<void>((resolve, reject) => {
       this.#welcomeDelivered = resolve;
       this.#welcomeCancelled = reject;
     });
+    // A cancelled wait is a transition, not an error: the socket it belonged to was replaced
+    // and its callers move on to the next one (`#legOpen` retries on the live socket). Node
+    // treats a rejected promise with no listener as an unhandled rejection the moment it is
+    // rejected, which would be true here even though every real awaiter handles it, so the
+    // rejection is marked as observed at the source.
+    cancelled.catch(() => undefined);
+    this.#welcomeArrived = cancelled;
   }
 
   /**
@@ -272,7 +279,23 @@ export class Participant {
     await this.#waitOpen(leg);
     const channel = this.#openDataChannel();
     if (channel) return;
-    await this.#welcomeOnCurrentSocket();
+    // The socket this caller was waiting on can be replaced mid-wait (another reconnect
+    // installed the next one). That is the same transient state as above, not a failure: the
+    // caller retries on the socket that replaced it, rather than rejecting a line that was
+    // only waiting for a transport to carry it.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const socket = this.socket;
+      if (socket === null) break;
+      try {
+        await this.#welcomeOnCurrentSocket();
+        break;
+      } catch (error) {
+        if (this.#closed) throw error;
+        if (this.socket === socket) throw error;
+        await this.#currentLeg(10_000);
+        await this.#waitOpen(this.#leg as RelayLeg);
+      }
+    }
     // An application line for a participant that was admitted before its socket dropped must
     // wait to be admitted again: the new socket's `welcome` cleared the host's address, and
     // only the host's answer supplies the current one. Without the wait the line would be
