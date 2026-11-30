@@ -7,24 +7,25 @@
   import { RoomSession, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
   import { build, loadLocally } from '#lib/builder';
+  import { DEFAULT_STRUCTURE, FLOW_TOPIC, planForString, type FlowView } from '#lib/flow-session';
+  import type { ResilientFlow, DegradationView } from '#lib/resilient-flow.js';
   import {
-    DEFAULT_STRUCTURE,
-    FLOW_TOPIC,
-    flowTransportFor,
-    planForString,
-    type FlowView,
-  } from '#lib/flow-session';
-  import { ResilientFlow, type DegradationView } from '#lib/resilient-flow';
+    attachFlow,
+    bannerFor,
+    readRejoinContext,
+    roleView,
+    selfTitle,
+    type AttachOptions,
+    type RejoinContext,
+    type RoleView,
+  } from '#lib/room-runtime.js';
   import {
-    clearRejoinToken,
     indexedDbSessionStore,
-    loadRejoinToken,
-    restoreEnabled,
     saveRejoinToken,
     setRestoreEnabled,
     type RestoredSession,
     type SessionStore,
-  } from '#lib/rejoin';
+  } from '#lib/rejoin.js';
 
   let { data } = $props();
 
@@ -79,8 +80,12 @@
   let watchdog: ReturnType<typeof setInterval> | null = null;
   /** The IndexedDB store the opt-in restore uses (opened once). */
   let store: SessionStore | null = null;
-  /** The identity this tab had in this room before a refresh (sessionStorage). */
-  let previousPeerId = '';
+  /** What this tab knew before it loaded: its identity, and the opt-in restore's cache. */
+  let context: RejoinContext = { previousPeerId: '', restoreOn: false, restored: null };
+  /** Who holds what, as the page shows it: the room's host and the session's state host. */
+  let roles = $state<RoleView | null>(null);
+  /** The socket the room's roster named as the host, once a guest has heard a heartbeat. */
+  let roomHostPeer = $state<string | null>(null);
 
   /** Persist the opt-in cache: the last state this browser saw, for the restore offer. */
   function cacheSession(): void {
@@ -99,70 +104,80 @@
   }
 
   /**
+   * Who holds what, derived once per change by `lib/room-runtime.ts`: the room's admitting
+   * host (this browser's choice, confirmed by the transport) and the session's state host
+   * (whoever the resilience layer addresses — the room's host, or a deputy that promoted
+   * itself). The page only renders the answer.
+   */
+  function deriveRoles(): void {
+    roles = roleView({
+      ownPeerId: session?.state.ownPeerId ?? '',
+      hostPeer: flow?.hostPeerId ?? '',
+      hostName: '',
+      flow: flow?.view() ?? null,
+      roomHostPeer: isHost ? null : roomHostPeer,
+      ownName: session?.state.name ?? '',
+    });
+  }
+
+  /**
    * Attach the flow session once this browser is admitted: the resilient session (deputy
    * replication, migration, rejoin, degradation) wraps the same `FlowSession` the page
    * rendered in Phase 2/3, so the views do not change shape.
    *
-   * The state host's browser is the host; a participant follows whoever the room says is the
-   * host. A participant does not know the host's socket id before the first heartbeat, so the
-   * resilience layer learns it from that heartbeat (an empty `hostPeerId`).
+   * The composition — which role this browser creates, which host it addresses, what a reload
+   * claims — is `attachFlow` in `lib/room-runtime.ts`, so it is unit-tested without a browser.
    */
-  function attachFlow(): void {
-    if (flow || !session) return;
-    const transport = session.transport;
-    if (!transport) return;
-    const role = session.state.isHost ? 'state-host' : 'participant';
+  function attach(): void {
+    if (flow || !session || !session.transport) return;
     const ownPeerId = session.state.ownPeerId;
-    const presencePeers = (): Array<{ peer: string; kind: string; stable: boolean }> => {
-      const peers = (session?.state.roster ?? []).map((entry) => ({
-        peer: entry.peerId,
-        kind: 'browser',
-        stable: true,
-      }));
-      return peers.filter((peer) => peer.peer !== ownPeerId);
-    };
-    const created = new ResilientFlow({
-      role,
-      ownPeerId,
-      sessionId: data.roomId,
-      transport: flowTransportFor(transport),
+    const mounted = session;
+    const attached = attachFlow({
+      roomId: data.roomId,
+      room: {
+        get state() {
+          return mounted.state;
+        },
+        get transport() {
+          return mounted.transport;
+        },
+      },
+      choice: isHost ? 'host' : 'guest',
+      roomHostPeer: isHost ? null : roomHostPeer,
       ownName: session.state.name,
-      // Nobody yet: the host's first `flow-election` names it (see ResilientFlow.receive).
-      hostPeerId: role === 'state-host' ? ownPeerId : '',
-      presence: presencePeers,
-      present: (peer) =>
-        peer === ownPeerId || (session?.state.roster ?? []).some((entry) => entry.peerId === peer),
-      ...(previousPeerId !== '' && role !== 'state-host' ? { previousPeerId } : {}),
-    });
+      context,
+      stores: { sessionStorage: window.sessionStorage, localStorage: window.localStorage },
+    } satisfies AttachOptions);
+    const created = attached.flow;
     flow = created;
     flowView = created.view();
     created.onChange((next) => {
       flowView = next;
+      // A guest learns the state host's socket from the first heartbeat (or a migration).
+      if (!isHost && created.hostPeerId !== '' && created.hostPeerId !== roomHostPeer) {
+        roomHostPeer = created.hostPeerId;
+      }
+      deriveRoles();
       cacheSession();
     });
-    if (role === 'state-host') {
-      // The state host already knows itself (with its display name); it admits everybody the
-      // room admits as they arrive.
-      created.admitPeer(ownPeerId || 'host', session.state.name || 'Host');
-      // A host is the person this tab was, and no longer needs the token.
-      clearRejoinToken(data.roomId);
-    } else {
-      // The rejoin: claim the identity this tab had before the refresh, then ask for the
-      // state missed in between (the host moves the person, their group and notes to the new
-      // socket). Nothing to claim on a first join.
-      if (previousPeerId !== '' && previousPeerId !== ownPeerId) {
-        created.rejoin(previousPeerId);
-        rejoinClaimed = true;
-      }
+    if (!isHost) {
+      // The rejoin claimed the identity this tab had before the refresh (the host moved the
+      // person, their group and notes to the new socket); say so on the page.
+      rejoinClaimed =
+        context.previousPeerId !== '' && context.previousPeerId !== ownPeerId && ownPeerId !== '';
       saveRejoinToken(data.roomId, { peerId: ownPeerId, name: session.state.name });
+    } else {
+      rejoinClaimed = false;
     }
-    // The degradation watchdog: the store's answer to "can we reach the host?" drives the
-    // banner (last known step and timer), and is refreshed on a timer, not per frame.
+    deriveRoles();
+    // The degradation watchdog: the session's answer to "can we reach the host?" drives the
+    // banner (last known step and timer), refreshed on a timer rather than every frame.
     if (watchdog !== null) clearInterval(watchdog);
     watchdog = setInterval(() => {
       if (!flow) return;
       flow.checkHostLoss();
-      degradation = flow.degradation();
+      degradation = bannerFor(flow);
+      deriveRoles();
     }, 250);
   }
 
@@ -195,14 +210,16 @@
     stripKeyFromAddress(window.location.hash);
     // Rejoin: the identity this tab had before a refresh (sessionStorage), and the opt-in
     // session cache (IndexedDB) offered back for display. Both are local; neither is sent.
-    previousPeerId = loadRejoinToken(data.roomId)?.peerId ?? '';
-    restoreOn = restoreEnabled(data.roomId);
     store = indexedDbSessionStore();
-    if (restoreOn) {
-      void store.load(data.roomId).then((saved) => {
-        if (saved !== null) restored = saved;
-      });
-    }
+    void readRejoinContext({
+      roomId: data.roomId,
+      stores: { sessionStorage: window.sessionStorage, localStorage: window.localStorage },
+      store,
+    }).then((read) => {
+      context = read;
+      restoreOn = read.restoreOn;
+      restored = read.restored;
+    });
     const created = roomSessionFor(setup, {
       name: loadDisplayName(),
       inviteUrl,
@@ -222,8 +239,11 @@
     const stop = created.onChange((next) => {
       const wasAdmitted = view?.phase === 'admitted';
       view = next;
+      // `isHost` follows the role this browser chose (the buttons set it before the session
+      // started): the page's own decision, never the session's neutral default.
+      if (next.isHost !== isHost && next.phase === 'admitted') isHost = next.isHost;
       // The first moment this browser is in the room is when the flow session can start.
-      if (!wasAdmitted && next.phase === 'admitted') attachFlow();
+      if (!wasAdmitted && next.phase === 'admitted') attach();
       // A participant tells the state host it is here and then asks for the state it missed
       // before it joined. The knock is repeated a few times: the first one may race the
       // room's own admission and the host's flow hears it only once it is listening. Knocking
@@ -383,6 +403,19 @@
         <span data-testid="relay-info">{view.relaySockets}</span>{#if view.isHost}
           , {view.knocks.length} waiting to be let in{/if}.
       </p>
+
+      {#if roles}
+        <p class="muted">
+          You are here as <strong data-testid="own-role">
+            {roles.stateHost ? selfTitle('state-host') : selfTitle('participant')}
+          </strong>. The session runs on
+          <strong data-testid="state-host-name">{roles.hostName || 'nobody yet'}</strong>
+          ({roles.stateHost ? 'this browser' : 'another browser'}); this room was opened by
+          <strong data-testid="room-host-name">
+            {roles.roomHost ? 'this browser' : 'another browser'}
+          </strong>.
+        </p>
+      {/if}
 
       {#if view.isHost}
         <section class="card" aria-labelledby="lobby-heading">

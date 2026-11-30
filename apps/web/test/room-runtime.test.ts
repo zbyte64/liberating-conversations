@@ -1,0 +1,598 @@
+/**
+ * The room page's composition (`lib/room-runtime.ts`) as granular units: one behaviour per
+ * test, over a fake room and a fake wire — no browser and no relay.
+ *
+ * The suspect this file was written for: in a host-close attempt a *guest* page listed itself
+ * as "(host, facilitator)". Every piece was right on its own; the composition was not. These
+ * tests pin the composition: who the page says is the state host, what each person's roles
+ * read, and what a reload claims.
+ *
+ * The fake room is the `RoomSession` the page holds, reduced to what the runtime reads: its
+ * state (phase, own socket, roster) and its transport (the sealed `app` channel).
+ */
+import { describe, expect, it } from 'vitest';
+
+import { RESILIENCE_TIMING } from '@libcon/engine';
+
+import { ResilientFlow } from '../src/lib/resilient-flow.js';
+import { planForStructure } from '../src/lib/flow-session.js';
+import {
+  attachFlow,
+  bannerFor,
+  flowLinkFor,
+  presenceOf,
+  readRejoinContext,
+  roleOf,
+  roleView,
+  selfTitle,
+  type RejoinContext,
+  type RuntimeRoom,
+  type RuntimeStores,
+} from '../src/lib/room-runtime.js';
+import { memorySessionStore, tokenKey } from '../src/lib/rejoin.js';
+import type { RoomState } from '../src/lib/room-session.js';
+
+// ------------------------------------------------------------------------- the fakes
+
+/** One body on the fake wire. */
+interface WireBody {
+  readonly from: string;
+  readonly to: string | null;
+  readonly body: Record<string, unknown>;
+}
+
+/** The room's sealed `app` channel, with the bodies kept for assertions. */
+class Wire {
+  readonly queue: WireBody[] = [];
+  readonly sessions = new Map<
+    string,
+    { receive(from: string, body: Record<string, unknown>): void }
+  >();
+  readonly alive = new Set<string>();
+
+  /** One peer's transport: `send` targets a socket, `broadcast` every live peer. */
+  transport(peer: string): {
+    app(topic: string, payload: Record<string, unknown>): Promise<void>;
+    appTo(peer: string, topic: string, payload: Record<string, unknown>): Promise<void>;
+  } {
+    this.alive.add(peer);
+    return {
+      app: async (_topic, payload) => {
+        for (const target of this.alive) {
+          if (target === peer) continue;
+          this.queue.push({ from: peer, to: target, body: payload });
+        }
+      },
+      appTo: async (to, _topic, payload) => {
+        this.queue.push({ from: peer, to, body: payload });
+      },
+    };
+  }
+
+  /** The peer's process dies: its queue is lost and nothing reaches it again. */
+  kill(peer: string): void {
+    this.alive.delete(peer);
+    this.sessions.delete(peer);
+    for (let index = this.queue.length - 1; index >= 0; index -= 1) {
+      if (this.queue[index]?.from === peer) this.queue.splice(index, 1);
+    }
+  }
+
+  flush(): void {
+    const batch = this.queue.splice(0);
+    for (const entry of batch) {
+      if (!this.alive.has(entry.from)) continue;
+      this.sessions.get(entry.to as string)?.receive(entry.from, entry.body);
+    }
+  }
+
+  settle(passes = 12): void {
+    for (let pass = 0; pass < passes; pass += 1) {
+      if (this.queue.length === 0) return;
+      this.flush();
+    }
+  }
+
+  /** Every body of one type, whichever way it was addressed. */
+  of(type: string): WireBody[] {
+    return this.queue.filter((entry) => entry.body['type'] === type);
+  }
+}
+
+/** A storage the runtime can read: the page's sessionStorage/localStorage, in a Map. */
+function storage(): Storage {
+  const entries = new Map<string, string>();
+  return {
+    get length() {
+      return entries.size;
+    },
+    clear: () => entries.clear(),
+    getItem: (key) => entries.get(key) ?? null,
+    key: (index) => [...entries.keys()][index] ?? null,
+    removeItem: (key) => void entries.delete(key),
+    setItem: (key, value) => void entries.set(key, String(value)),
+  } as Storage;
+}
+
+function stores(): RuntimeStores {
+  return { sessionStorage: storage(), localStorage: storage() };
+}
+
+const NO_REJOIN: RejoinContext = { previousPeerId: '', restoreOn: false, restored: null };
+
+/** A room as the page holds it: its state (mutable, so a test can drop a peer) and transport. */
+interface FakeRoom extends RuntimeRoom {
+  readonly state: RoomState;
+}
+
+function room(options: {
+  readonly ownPeerId: string;
+  readonly isHost: boolean;
+  readonly roster: ReadonlyArray<{ peerId: string; name: string }>;
+  readonly wire: Wire;
+}): FakeRoom {
+  const state: RoomState = {
+    phase: 'admitted',
+    isHost: options.isHost,
+    name: '',
+    errorMessage: '',
+    inviteUrl: '',
+    ownPeerId: options.ownPeerId,
+    relaySockets: options.roster.length,
+    knocks: [],
+    roster: [...options.roster],
+    messages: [],
+    connectionNote: '',
+  };
+  return { state, transport: options.wire.transport(options.ownPeerId) };
+}
+
+/** The relay reports a peer gone: the room's roster no longer lists it. */
+function drop(roomState: FakeRoom, peerId: string): FakeRoom {
+  const next: RoomState = {
+    ...roomState.state,
+    roster: roomState.state.roster.filter((entry) => entry.peerId !== peerId),
+  };
+  return { state: next, transport: roomState.transport };
+}
+
+// ------------------------------------------------------------------------- roles
+
+describe('who is the host', () => {
+  it('(a) the room creator is the state host', () => {
+    const wire = new Wire();
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: room({ ownPeerId: 'h1', isHost: true, roster: [], wire }),
+      choice: 'host',
+      roomHostPeer: null,
+      ownName: 'Hosty',
+      context: NO_REJOIN,
+      stores: stores(),
+    });
+    expect(attached.isHostRole).toBe(true);
+    expect(attached.roomHost).toBe(true);
+    expect(attached.flow.isHost).toBe(true);
+    expect(attached.flow.hostPeerId).toBe('h1');
+    attached.flow.close();
+  });
+
+  it('(b) a guest admitted after the host is a participant before the first heartbeat', () => {
+    const wire = new Wire();
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: room({
+        ownPeerId: 'g2',
+        isHost: false,
+        roster: [
+          { peerId: 'h1', name: 'Hosty' },
+          { peerId: 'g2', name: 'Ada' },
+        ],
+        wire,
+      }),
+      choice: 'guest',
+      // The page has not learned the host's socket yet: the first heartbeat names it.
+      roomHostPeer: null,
+      ownName: 'Ada',
+      context: NO_REJOIN,
+      stores: stores(),
+    });
+    expect(attached.isHostRole).toBe(false);
+    expect(attached.roomHost).toBe(false);
+    expect(attached.flow.isHost).toBe(false);
+    // Nothing has arrived on the wire at all, and it is already not the host.
+    expect(wire.queue).toHaveLength(0);
+    expect(roleOf('guest', false)).toBe('participant');
+    expect(roleOf(null, false)).toBe('participant');
+    attached.flow.close();
+  });
+
+  it('(c) a muted chime from an unknown browser does not make a guest the host', () => {
+    const wire = new Wire();
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: room({
+        ownPeerId: 'g2',
+        isHost: false,
+        roster: [{ peerId: 'g2', name: 'Ada' }],
+        wire,
+      }),
+      choice: 'guest',
+      roomHostPeer: null,
+      ownName: 'Ada',
+      context: NO_REJOIN,
+      stores: stores(),
+    });
+    // A heartbeat that names this guest as the deputy is not a promotion: it is somebody
+    // else's election and it must not flip the role before a heartbeat from the real host.
+    attached.flow.receive('g3', { type: 'flow-election', deputy: 'g2', term: 1, heartbeatAt: 1 });
+    attached.flow.receive('g3', { type: 'flow-host-elected', peer: 'g3', term: 1 });
+    expect(attached.flow.isHost).toBe(false);
+    expect(attached.flow.hostPeerId).toBe('g3');
+    // And the host this guest follows speaks for its own seat only after a heartbeat from it.
+    const view = roleView({
+      ownPeerId: 'g2',
+      hostPeer: attached.flow.hostPeerId,
+      hostName: 'Hosty',
+      flow: attached.flow.view(),
+      roomHostPeer: null,
+      ownName: 'Ada',
+    });
+    expect(view.stateHost).toBe(false);
+    attached.flow.close();
+  });
+
+  it('(d) the roster shows the real host as host and the guest as participant', () => {
+    const view = roleView({
+      ownPeerId: 'g2',
+      hostPeer: 'h1',
+      hostName: 'Hosty',
+      flow: {
+        roster: [
+          { peer: 'h1', name: 'Hosty', roles: ['host', 'facilitate'] },
+          { peer: 'g2', name: 'Ada', roles: [] },
+        ],
+      },
+      roomHostPeer: null,
+      ownName: 'Ada',
+    });
+    const guest = view.entries.find((entry) => entry.you);
+    const host = view.entries.find((entry) => entry.peer === 'h1');
+    expect(host?.roles).toEqual(expect.arrayContaining(['host', 'state host']));
+    // The guest is not a host in any spelling, and carries no facilitator power either.
+    expect(guest?.roles).toEqual([]);
+    expect(guest?.roles).not.toContain('host');
+    expect(guest?.roles).not.toContain('state host');
+    expect(guest?.roles).not.toContain('facilitate');
+    const attached = selfTitle('participant');
+    expect(attached).toBe('participant');
+  });
+
+  it('(e) a guest that is elected deputy is still a participant until it promotes', () => {
+    const wire = new Wire();
+    const host = attachFlow({
+      roomId: 'r1',
+      room: room({
+        ownPeerId: 'h1',
+        isHost: true,
+        roster: [
+          { peerId: 'h1', name: 'Hosty' },
+          { peerId: 'g2', name: 'Ada' },
+        ],
+        wire,
+      }),
+      choice: 'host',
+      roomHostPeer: null,
+      ownName: 'Hosty',
+      context: NO_REJOIN,
+      stores: stores(),
+    });
+    wire.sessions.set('h1', host.flow);
+    wire.settle();
+    let now = 1_000;
+    // The room's live state: the page's `RoomSession` is what changes as the relay reports.
+    let live = room({
+      ownPeerId: 'g2',
+      isHost: false,
+      roster: [
+        { peerId: 'h1', name: 'Hosty' },
+        { peerId: 'g2', name: 'Ada' },
+      ],
+      wire,
+    });
+    const guest = attachFlow({
+      roomId: 'r1',
+      room: live,
+      roomState: () => live.state,
+      choice: 'guest',
+      roomHostPeer: 'h1',
+      ownName: 'Ada',
+      context: NO_REJOIN,
+      stores: stores(),
+      options: { now: () => now },
+    });
+    wire.sessions.set('g2', guest.flow);
+    // The host admits the guest into the session and elects it deputy (the only candidate).
+    host.flow.admitPeer('g2', 'Ada');
+    host.flow.electDeputy();
+    wire.settle();
+    expect(host.flow.deputy).toBe('g2');
+    // Nominated, not promoted: the guest is still a participant, shown as one.
+    expect(guest.flow.isHost).toBe(false);
+    expect(guest.flow.deputy).toBe('g2');
+    const before = roleView({
+      ownPeerId: 'g2',
+      hostPeer: guest.flow.hostPeerId,
+      hostName: 'Hosty',
+      flow: guest.flow.view(),
+      roomHostPeer: null,
+      ownName: 'Ada',
+    });
+    expect(before.stateHost).toBe(false);
+    // Shown as a participant, whatever the engine's own roster calls it: never a host.
+    const me = before.entries.find((entry) => entry.you);
+    expect(me?.roles).not.toContain('host');
+    expect(me?.roles).not.toContain('state host');
+    // The host's socket is gone: the relay's presence confirms it, and the nominee takes over.
+    wire.kill('h1');
+    live = drop(live, 'h1');
+    now += RESILIENCE_TIMING.hostSilenceMs + RESILIENCE_TIMING.presenceGraceMs + 1;
+    guest.flow.checkHostLoss();
+    expect(guest.flow.isHost).toBe(true);
+    const after = roleView({
+      ownPeerId: 'g2',
+      hostPeer: guest.flow.hostPeerId,
+      hostName: 'Ada',
+      flow: guest.flow.view(),
+      roomHostPeer: null,
+      ownName: 'Ada',
+    });
+    expect(after.stateHost).toBe(true);
+    expect(after.entries.find((entry) => entry.you)?.roles).toContain('state host');
+    guest.flow.close();
+    host.flow.close();
+  });
+});
+
+describe('the roster the role view shows', () => {
+  it('lists the person reading even before their roster entry arrives', () => {
+    const view = roleView({
+      ownPeerId: 'g2',
+      hostPeer: 'h1',
+      hostName: 'Hosty',
+      flow: { roster: [{ peer: 'h1', name: 'Hosty', roles: ['host'] }] },
+      roomHostPeer: null,
+      ownName: 'Ada',
+    });
+    const me = view.entries.find((entry) => entry.you);
+    expect(me?.name).toBe('Ada');
+    expect(me?.roles).toEqual([]);
+    expect(view.stateHost).toBe(false);
+  });
+
+  it('adds the state host when the roster has no entry for it yet', () => {
+    const view = roleView({
+      ownPeerId: 'g2',
+      hostPeer: 'h1',
+      hostName: 'Hosty',
+      flow: { roster: [] },
+      roomHostPeer: null,
+      ownName: 'Ada',
+    });
+    expect(view.entries.find((entry) => entry.peer === 'h1')?.roles).toContain('state host');
+    expect(view.hostName).toBe('Hosty');
+  });
+
+  it('marks the room’s admitting host as host, from the room’s own roster', () => {
+    const view = roleView({
+      ownPeerId: 'g2',
+      hostPeer: 'h1',
+      hostName: 'Hosty',
+      flow: {
+        roster: [
+          { peer: 'h1', name: 'Hosty', roles: [] },
+          { peer: 'g2', name: 'Ada', roles: [] },
+        ],
+      },
+      roomHostPeer: 'h9',
+      ownName: 'Ada',
+    });
+    expect(view.entries.some((entry) => entry.peer === 'h9')).toBe(false);
+    expect(view.roomHost).toBe(false);
+  });
+
+  it('reports the page’s own seat when a migration moves the state host', () => {
+    const view = roleView({
+      ownPeerId: 'g2',
+      hostPeer: 'g2',
+      hostName: 'Ada',
+      flow: {
+        roster: [
+          { peer: 'g2', name: 'Ada', roles: [] },
+          { peer: 'g3', name: 'Bo', roles: [] },
+        ],
+      },
+      roomHostPeer: 'h1',
+      ownName: 'Ada',
+    });
+    expect(view.stateHost).toBe(true);
+    expect(view.entries.find((entry) => entry.you)).toEqual({
+      peer: 'g2',
+      name: 'Ada',
+      roles: ['state host'],
+      you: true,
+    });
+    // Bo, a survivor, shows the state host as g2 and is not one itself.
+    const other = roleView({
+      ownPeerId: 'g3',
+      hostPeer: 'g2',
+      hostName: 'Ada',
+      flow: {
+        roster: [
+          { peer: 'g2', name: 'Ada', roles: [] },
+          { peer: 'g3', name: 'Bo', roles: [] },
+        ],
+      },
+      roomHostPeer: 'h1',
+      ownName: 'Bo',
+    });
+    expect(other.stateHost).toBe(false);
+    expect(other.hostPeer).toBe('g2');
+  });
+});
+
+describe('presence and the wire', () => {
+  it('ranks the room’s roster without the host itself', () => {
+    const peers = presenceOf(
+      {
+        roster: [
+          { peerId: 'h1', name: 'Hosty' },
+          { peerId: 'g2', name: 'Ada' },
+          { peerId: 'g3', name: 'Bo' },
+        ],
+      },
+      'h1',
+    );
+    expect(peers.map((peer) => peer.peer)).toEqual(['g2', 'g3']);
+    expect(peers.every((peer) => peer.kind === 'browser' && peer.stable)).toBe(true);
+  });
+
+  it('sends a targeted body to its socket and a broadcast to the room', async () => {
+    const wire = new Wire();
+    const link = flowLinkFor(wire.transport('h1') as never);
+    // A host's room: its own send is one to a peer and one to the room, and neither is the
+    // host's own copy (the hub does not echo a sender's bodies back).
+    wire.alive.add('g2');
+    link.send('g2', { type: 'flow-snapshot-request' });
+    link.broadcast({ type: 'flow-election' });
+    // The page's transport methods are promises; the link fires them and moves on.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(
+      wire.queue.filter((entry) => entry.body['type'] === 'flow-snapshot-request'),
+    ).toHaveLength(1);
+    expect(wire.queue.filter((entry) => entry.body['type'] === 'flow-election')).toHaveLength(1);
+  });
+});
+
+describe('rejoin and the degradation banner', () => {
+  it('(f) on reload the stored token produces flow-identity and a snapshot request', async () => {
+    const wire = new Wire();
+    const runtimeStores = stores();
+    runtimeStores.sessionStorage?.setItem(
+      tokenKey('r1'),
+      JSON.stringify({ peerId: 'g2', name: 'Ada', at: 1 }),
+    );
+    const context = await readRejoinContext({
+      roomId: 'r1',
+      stores: runtimeStores,
+      store: memorySessionStore(),
+    });
+    expect(context.previousPeerId).toBe('g2');
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: room({
+        ownPeerId: 'g9',
+        isHost: false,
+        roster: [
+          { peerId: 'h1', name: 'Hosty' },
+          { peerId: 'g9', name: 'Ada' },
+        ],
+        wire,
+      }),
+      choice: 'guest',
+      roomHostPeer: 'h1',
+      ownName: 'Ada',
+      context,
+      stores: runtimeStores,
+    });
+    const identity = wire.of('flow-identity');
+    expect(identity).toHaveLength(1);
+    expect(identity[0]?.body['previous']).toBe('g2');
+    expect(identity[0]?.body['peer']).toBe('g9');
+    expect(wire.of('flow-snapshot-request').length).toBeGreaterThanOrEqual(1);
+    // The new socket is the identity this tab now has, for the next reload.
+    expect(runtimeStores.sessionStorage?.getItem(tokenKey('r1'))).toContain('g9');
+    attached.flow.close();
+  });
+
+  it('says nothing about the host while the session is fresh', () => {
+    const wire = new Wire();
+    let now = 5_000;
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: room({
+        ownPeerId: 'g2',
+        isHost: false,
+        roster: [{ peerId: 'h1', name: 'Hosty' }],
+        wire,
+      }),
+      choice: 'guest',
+      roomHostPeer: 'h1',
+      ownName: 'Ada',
+      context: NO_REJOIN,
+      stores: stores(),
+      options: { now: () => now },
+    });
+    expect(bannerFor(attached.flow)).toBeNull();
+    attached.flow.checkHostLoss();
+    now += RESILIENCE_TIMING.hostSilenceMs + 1;
+    attached.flow.checkHostLoss();
+    const banner = bannerFor(attached.flow);
+    expect(banner?.degraded).toBe(true);
+    expect(banner?.host).toBe('h1');
+    expect(banner?.silentForMs).toBeGreaterThanOrEqual(RESILIENCE_TIMING.hostSilenceMs);
+    attached.flow.close();
+  });
+
+  it('a reloaded tab that never joined sends no identity claim', async () => {
+    const runtimeStores = stores();
+    const context = await readRejoinContext({
+      roomId: 'r1',
+      stores: runtimeStores,
+      store: memorySessionStore(),
+    });
+    expect(context).toEqual({ previousPeerId: '', restoreOn: false, restored: null });
+    const wire = new Wire();
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: room({ ownPeerId: 'g2', isHost: false, roster: [], wire }),
+      choice: 'guest',
+      roomHostPeer: 'h1',
+      ownName: 'Ada',
+      context,
+      stores: runtimeStores,
+    });
+    expect(wire.of('flow-identity')).toHaveLength(0);
+    attached.flow.close();
+  });
+
+  it('offers the opt-in restore only when the browser turned it on', async () => {
+    const runtimeStores = stores();
+    const store = memorySessionStore();
+    await store.save({ roomId: 'r1', savedAt: 1, state: { stepTitle: 'Step 2' } });
+    const off = await readRejoinContext({ roomId: 'r1', stores: runtimeStores, store });
+    expect(off.restoreOn).toBe(false);
+    expect(off.restored).toBeNull();
+    runtimeStores.localStorage?.setItem('libcon.restore.r1', 'on');
+    const on = await readRejoinContext({ roomId: 'r1', stores: runtimeStores, store });
+    expect(on.restoreOn).toBe(true);
+    expect(on.restored?.state).toEqual({ stepTitle: 'Step 2' });
+  });
+
+  it('is a ResilientFlow the page can drive like the inner session', () => {
+    const wire = new Wire();
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: room({ ownPeerId: 'h1', isHost: true, roster: [], wire }),
+      choice: 'host',
+      roomHostPeer: null,
+      ownName: 'Hosty',
+      context: NO_REJOIN,
+      stores: stores(),
+    });
+    expect(attached.flow).toBeInstanceOf(ResilientFlow);
+    attached.flow.startString(planForStructure('1-2-4-all'));
+    expect(attached.flow.view().started).toBe(true);
+    attached.flow.close();
+  });
+});

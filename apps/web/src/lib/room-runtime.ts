@@ -1,0 +1,335 @@
+/**
+ * The room page's composition: which flow session this browser creates, who it says the host
+ * is, how the roster's roles are derived from the room and from the session's own roster, and
+ * how rejoin and the degradation banner are read.
+ *
+ * The page (`routes/r/[...roomId]/+page.svelte`) is a thin view over this module: it owns the
+ * browser parts (the key in the fragment, the address bar, local storage) and forwards user
+ * actions here. Everything that decides *who is the host* lives in one plain, testable place,
+ * because that decision spans three objects — the room session (the lobby), `ResilientFlow`
+ * (the resilience layer) and the transport (the relay's presence) — and a mistake in it (a
+ * guest that shows itself as the host) is invisible to every one of them alone.
+ *
+ * The two roles are distinct and this module keeps them apart:
+ *
+ * - **the room's host** — the browser that created the room and admits people in the lobby.
+ *   The page decides it (the role buttons) and the transport confirms it.
+ * - **the session's state host** — the browser whose engine numbers the events. It is the
+ *   room's host when the room's host happens to join the session as one, and it moves on a
+ *   migration: the deputy promotes itself and *only* that browser learns it is the state host.
+ *
+ * A browser that created no room is never the state host, whatever arrives on the wire before
+ * the first heartbeat.
+ */
+import {
+  ResilientFlow,
+  type DegradationView,
+  type PresenceView,
+  type ResilientFlowOptions,
+} from './resilient-flow.js';
+import { FLOW_TOPIC, type FlowView } from './flow-session.js';
+import type { RestoredSession, RejoinToken, SessionStore } from './rejoin.js';
+import { loadRejoinToken, restoreEnabled, saveRejoinToken } from './rejoin.js';
+import type { RoomState } from './room-session.js';
+
+/** The role this browser chose in the lobby (`null` before it chose). */
+export type RoomChoice = 'host' | 'guest' | null;
+
+/** One person, as the page's role view lists them. */
+export interface RoleEntry {
+  /** The id the roster names: the opaque relay id a member is shown by. */
+  readonly peer: string;
+  readonly name: string;
+  readonly roles: string[];
+  /** True when this is the person reading the page. */
+  readonly you: boolean;
+}
+
+/** What the page shows about who holds what. */
+export interface RoleView {
+  /** True when this browser holds the session's state host role (before or after a migration). */
+  readonly stateHost: boolean;
+  /** True when this browser created the room (the lobby's host). */
+  readonly roomHost: boolean;
+  /** The socket id of the session's state host, as far as this browser knows. */
+  readonly hostPeer: string;
+  /** The host's display name, when the room names it. */
+  readonly hostName: string;
+  /** Everybody the page can list, with the roles each one is shown with. */
+  readonly entries: readonly RoleEntry[];
+}
+
+/** The browser stores the page's rejoin and restore features use (injectable for tests). */
+export interface RuntimeStores {
+  readonly sessionStorage: Storage | null;
+  readonly localStorage: Storage | null;
+}
+
+/** A `ResilientFlow` options object without the fields the runtime decides. */
+export type RuntimeFlowOptions = Partial<
+  Omit<
+    ResilientFlowOptions,
+    | 'role'
+    | 'ownPeerId'
+    | 'sessionId'
+    | 'hostPeerId'
+    | 'ownName'
+    | 'transport'
+    | 'presence'
+    | 'present'
+  >
+>;
+
+/** What the runtime needs from the room session (the page's `RoomSession`). */
+export interface RuntimeRoom {
+  readonly state: RoomState;
+  readonly transport: {
+    app?(topic: string, payload: Record<string, unknown>): Promise<void>;
+  } | null;
+}
+
+/**
+ * The role rules, as pure questions. *Only* the browser that created the room, or one that
+ * the resilience layer promoted, is a state host: a guest is a participant from the moment
+ * the page knows its role, not from the first heartbeat it hears.
+ */
+export function roleOf(choice: RoomChoice, roomIsHost: boolean): 'state-host' | 'participant' {
+  return choice === 'host' && roomIsHost ? 'state-host' : 'participant';
+}
+
+/** The title the page shows for this browser's part in the session. */
+export function selfTitle(role: 'state-host' | 'participant'): string {
+  return role === 'state-host' ? 'state host' : 'participant';
+}
+
+/**
+ * The roster as the role view shows it. The engine's own roster carries the capabilities a
+ * member holds (`host`, `facilitate`, …) and names them by socket; the page adds the one role
+ * the engine does not carry — who holds the session's state — and names the room's own host.
+ *
+ * A member whose entry names `host` keeps it: the lobby's host is whoever created the room,
+ * whatever else the session shows. A promoted browser is never retitled here: the state host
+ * is the browser the resilience layer says addresses the room.
+ */
+export function roleView(options: {
+  readonly ownPeerId: string;
+  readonly hostPeer: string;
+  readonly hostName: string;
+  readonly flow: Pick<FlowView, 'roster'> | null;
+  /** The room's admitting host: the member's own id, or `null` when this browser is it. */
+  readonly roomHostPeer: string | null;
+  /** This browser's name, when the roster has no entry for it yet. */
+  readonly ownName?: string;
+}): RoleView {
+  const entries: RoleEntry[] = [];
+  const seen = new Set<string>();
+  for (const member of options.flow?.roster ?? []) {
+    if (seen.has(member.peer)) continue;
+    seen.add(member.peer);
+    entries.push({
+      peer: member.peer,
+      name: member.name,
+      roles: [...new Set(member.roles)],
+      you: member.peer === options.ownPeerId,
+    });
+  }
+  // The state host is named by the resilience layer, which can know the host's socket before
+  // the roster carries a member for it (a guest that has not caught up yet).
+  const hostIndex = entries.findIndex((entry) => entry.peer === options.hostPeer);
+  const hostEntry: RoleEntry = {
+    peer: options.hostPeer,
+    name:
+      hostIndex >= 0
+        ? (entries[hostIndex] as RoleEntry).name
+        : options.hostName !== ''
+          ? options.hostName
+          : options.hostPeer,
+    roles: [
+      ...new Set([
+        ...(hostIndex >= 0 ? (entries[hostIndex] as RoleEntry).roles : []),
+        'state host',
+      ]),
+    ],
+    you: options.hostPeer === options.ownPeerId,
+  };
+  if (hostIndex >= 0) entries[hostIndex] = hostEntry;
+  else if (options.hostPeer !== '') entries.push(hostEntry);
+  // This browser always appears: a guest before its first snapshot has no roster entry yet,
+  // and the page must still say who it is and what it is not.
+  if (!entries.some((entry) => entry.you)) {
+    entries.push({
+      peer: options.ownPeerId,
+      name: options.ownName ?? options.ownPeerId,
+      roles: [],
+      you: true,
+    });
+  }
+  // The room's admitting host is the lobby's role, not the session's.
+  if (options.roomHostPeer !== null && options.roomHostPeer !== options.hostPeer) {
+    const index = entries.findIndex((entry) => entry.peer === options.roomHostPeer);
+    if (index >= 0) {
+      const entry = entries[index] as RoleEntry;
+      entries[index] = { ...entry, roles: [...new Set([...entry.roles, 'host'])] };
+    }
+  }
+  return {
+    stateHost: options.hostPeer === options.ownPeerId,
+    roomHost: options.roomHostPeer === null,
+    hostPeer: options.hostPeer,
+    hostName: hostEntry.name,
+    entries,
+  };
+}
+
+/**
+ * The people the state host ranks for a deputy: the room's roster, as browsers on a stable
+ * connection. The transport's roster is admission order, which is what `rankDeputies` reads
+ * after the stability tier (ADR 0026).
+ */
+export function presenceOf(room: Pick<RoomState, 'roster'>, ownPeerId: string): PresenceView[] {
+  const peers: PresenceView[] = [];
+  for (const entry of room.roster) {
+    if (entry.peerId === '' || entry.peerId === ownPeerId) continue;
+    peers.push({ peer: entry.peerId, kind: 'browser', stable: true });
+  }
+  return peers;
+}
+
+/**
+ * How the flow session sends: the room's sealed `app` channel. A host addresses one peer with
+ * `appTo` and everyone with `app`; a participant has only the hub to address.
+ */
+export function flowLinkFor(transport: {
+  app?(topic: string, payload: Record<string, unknown>): Promise<void>;
+  appTo?(peer: string, topic: string, payload: Record<string, unknown>): Promise<void>;
+}): ResilientFlowOptions['transport'] {
+  return {
+    send: (peer, body) => {
+      if (transport.appTo) {
+        void transport.appTo(peer, FLOW_TOPIC, body);
+      } else {
+        void transport.app?.(FLOW_TOPIC, body);
+      }
+    },
+    broadcast: (body) => {
+      void transport.app?.(FLOW_TOPIC, body);
+    },
+  };
+}
+
+/** What the runtime remembers from before a refresh. */
+export interface RejoinContext {
+  /** The id this tab held in the room before a refresh (sessionStorage), if any. */
+  readonly previousPeerId: string;
+  /** True when this browser turned the opt-in restore on for this room. */
+  readonly restoreOn: boolean;
+  /** The saved state the browser offers back (a display cache), when the opt-in is on. */
+  readonly restored: RestoredSession | null;
+}
+
+/** Read this tab's rejoin context (before the room opens). */
+export async function readRejoinContext(options: {
+  readonly roomId: string;
+  readonly stores: RuntimeStores;
+  readonly store: SessionStore;
+}): Promise<RejoinContext> {
+  const token: RejoinToken | null = loadRejoinToken(options.roomId, options.stores.sessionStorage);
+  const restoreOn = restoreEnabled(options.roomId, options.stores.localStorage);
+  const restored = restoreOn ? await options.store.load(options.roomId) : null;
+  return { previousPeerId: token?.peerId ?? '', restoreOn, restored };
+}
+
+/** Everything the runtime tells the page after the room admitted this browser. */
+export interface AttachOptions {
+  readonly roomId: string;
+  readonly room: RuntimeRoom;
+  /** The role this browser chose (the page's own decision; `null` before it chose). */
+  readonly choice: RoomChoice;
+  /** The room's own host id (`null` when this browser is it, or when it does not know yet). */
+  readonly roomHostPeer: string | null;
+  /** This browser's own display name. */
+  readonly ownName: string;
+  /**
+   * The room as this browser finds it, when the state host is not on the wire yet (the page's
+   * own roster, read live). When it is omitted the room object is read on every question.
+   */
+  readonly roomState?: () => Pick<RoomState, 'roster'>;
+  /** The rejoin context read before the room opened. */
+  readonly context: RejoinContext;
+  readonly stores: RuntimeStores;
+  readonly options?: RuntimeFlowOptions;
+}
+
+/** The attached composition the page holds. */
+export interface Attached {
+  readonly flow: ResilientFlow;
+  /** True when this browser created the room. */
+  readonly roomHost: boolean;
+  /** True when this session is (or starts as) the state host. */
+  readonly isHostRole: boolean;
+}
+
+/**
+ * Create this browser's flow session once the room admitted it.
+ *
+ * - The room's creator is the state host. It admits itself into the session and elects its
+ *   deputy from the room's roster.
+ * - Everybody else is a participant, even before the first heartbeat. It is given the host's
+ *   socket id when the page knows it (else it learns it from the first heartbeat), claims the
+ *   identity it had before a refresh, and saves the identity it has now.
+ *
+ * The choice is authoritative: a browser that chose to join is a participant for as long as
+ * the page lives unless the resilience layer promotes it, so nothing it receives before the
+ * first heartbeat can make it a state host.
+ */
+export function attachFlow(options: AttachOptions): Attached {
+  const room = options.room;
+  const transport = room.transport;
+  if (!transport || typeof transport.app !== 'function') {
+    throw new Error('the room session has no flow channel');
+  }
+  const ownPeerId = room.state.ownPeerId;
+  const live = options.roomState ?? (() => room.state);
+  const choice: RoomChoice = options.choice === 'host' ? 'host' : 'guest';
+  const roomHost = choice === 'host';
+  const role = roleOf(choice, roomHost);
+  const previous = options.context.previousPeerId;
+  const hostPeerId = role === 'state-host' ? ownPeerId : (options.roomHostPeer ?? '');
+  const created = new ResilientFlow({
+    ...(options.options ?? {}),
+    role,
+    ownPeerId,
+    sessionId: options.roomId,
+    transport: flowLinkFor(transport),
+    ownName: options.ownName,
+    hostPeerId,
+    presence: () => presenceOf(live(), ownPeerId),
+    present: (peer) => peer === ownPeerId || live().roster.some((entry) => entry.peerId === peer),
+    ...(previous !== '' && role !== 'state-host' ? { previousPeerId: previous } : {}),
+  });
+  if (role === 'state-host') {
+    // The state host admits itself with the capabilities of the facilitator's console (the
+    // room's own admission of the host happens at the transport).
+    created.admitPeer(ownPeerId || 'host', options.ownName || 'Host');
+  } else {
+    // The rejoin: claim the identity this tab had before the refresh, then ask for the state
+    // missed in between (the host moves the person, their group and notes to the new socket).
+    if (previous !== '' && previous !== ownPeerId) created.rejoin(previous);
+    saveRejoinToken(
+      options.roomId,
+      { peerId: ownPeerId, name: options.ownName },
+      options.stores.sessionStorage,
+    );
+  }
+  return { flow: created, roomHost, isHostRole: role === 'state-host' };
+}
+
+/** What the page's degradation line shows (the same object the banner binds to). */
+export type Banner = DegradationView;
+
+/** The banner for a session, if it has one. */
+export function bannerFor(flow: ResilientFlow | null): Banner | null {
+  if (!flow) return null;
+  const view = flow.degradation();
+  return view.degraded ? view : null;
+}

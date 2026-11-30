@@ -176,6 +176,20 @@ export class ResilientFlow {
     return this.#hostPeer;
   }
 
+  /**
+   * Learn the host's address when the room learns it (a guest that was created before anyone
+   * was admitted). A participant that was told at construction keeps that host until a
+   * heartbeat or a migration moves it: a late hint must not make it drop the stream it is
+   * following.
+   */
+  setHostHint(peer: string): void {
+    if (this.#host !== null || this.#hostPeer !== '' || peer === '' || peer === this.#ownPeer) {
+      return;
+    }
+    this.#hostPeer = peer;
+    this.inner.followHost(peer);
+  }
+
   get term(): number {
     return this.#term;
   }
@@ -589,6 +603,10 @@ export class ResilientFlow {
       case 'flow-election': {
         const nominated = typeof body['deputy'] === 'string' ? body['deputy'] : null;
         const heartbeatAt = Number(body['heartbeatAt'] ?? 0);
+        // A heartbeat from a browser that is not the host is somebody else's election (a new
+        // host's first beat, or a stale frame): only the host this node follows speaks for
+        // the room's heartbeat.
+        if (this.#host === null && this.#hostPeer !== '' && from !== this.#hostPeer) return;
         this.#election = { deputy: nominated, heartbeatAt };
         // The heartbeat is the host's proof of life. A peer that has not been told which host
         // to follow yet learns it from the first one that beats; a node that already knows its
