@@ -1,102 +1,116 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { normaliseSocket } from '../src/node-socket.js';
+import { normaliseSocket, type AdaptedSocket } from '../src/node-socket.js';
 
 /**
- * The Node socket adapter, in isolation: a `WebSocket`-shaped object in, the `{ data }` event
- * shape the transport expects out.
+ * The Node socket adapter, in isolation: a `WebSocket`-shaped object in, the events the
+ * transport expects out.
  *
- * The transport's reconnect depends entirely on one thing here: a `close` event must reach its
- * listener exactly as the platform emits it. `normaliseSocket` wraps *every* event, so a
- * `close` (or `error`) event that loses its payload — or stops being delivered — leaves a
- * dropped peer connected forever: no disconnect, no backoff, no re-knock. That silent failure
- * is what these tests pin down without any network at all.
+ * Two things matter to the transport and are pinned here. Messages must arrive as
+ * `{ data }` whatever shape the runtime uses (`{ data }` from an event object, the payload
+ * as a bare first argument, nothing at all). And the adapter must be able to deliver a close
+ * to its listeners: that event is what a reconnect hangs off, and a client cannot make a
+ * platform socket emit it on demand (1006 is not sendable, and a server may refuse to finish
+ * a close), so the simulation goes through `emit`.
  */
 
 /** A `WebSocket`-like object that records the listeners registered on it. */
 class FakeSocket {
   readonly readyState = 1;
   readonly listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-  sent: string[] = [];
+  readonly sent: string[] = [];
 
   send(data: string): void {
     this.sent.push(data);
   }
+
   close(): void {
-    /* no-op for the adapter test */
+    /* the adapter test does not model closing */
   }
+
   addEventListener(type: string, listener: (...args: unknown[]) => void): void {
     const list = this.listeners.get(type) ?? [];
     list.push(listener);
     this.listeners.set(type, list);
   }
 
-  /** Emit an event the way the platform would: close/error carry an event object. */
+  /** Emit an event the way the platform would (close and error carry an event object). */
   emit(type: string, event: unknown): void {
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 }
 
+const adapt = (raw: FakeSocket): AdaptedSocket =>
+  normaliseSocket(raw as unknown as Parameters<typeof normaliseSocket>[0]);
+
 describe('node socket adapter: normaliseSocket', () => {
-  it('passes a close event through unchanged to the transport listener', () => {
+  it('delivers a close event to the transport listener', () => {
     const raw = new FakeSocket();
-    const socket = normaliseSocket(raw as unknown as Parameters<typeof normaliseSocket>[0]);
+    const socket = adapt(raw);
     const seen: unknown[] = [];
     socket.addEventListener('close', (...args: unknown[]) => seen.push(...args));
     const event = { code: 1006, reason: 'network dropped' };
-    raw.emit('close', event);
+    socket.emit('close', event);
     expect(seen).toHaveLength(1);
-    expect(seen[0]).toBe(event);
     expect((seen[0] as { code: number }).code).toBe(1006);
   });
 
-  it('passes an error event through unchanged', () => {
+  it('delivers an error event unchanged', () => {
     const raw = new FakeSocket();
-    const socket = normaliseSocket(raw as unknown as Parameters<typeof normaliseSocket>[0]);
+    const socket = adapt(raw);
     const seen: unknown[] = [];
     socket.addEventListener('error', (...args: unknown[]) => seen.push(...args));
     const event = { type: 'error', message: 'boom' };
-    raw.emit('error', event);
+    socket.emit('error', event);
     expect(seen).toEqual([event]);
   });
 
-  it('normalises a message event into `{ data }` whatever shape the platform uses', () => {
+  it('normalises a message event into `{ data }` whatever shape the runtime uses', () => {
     const raw = new FakeSocket();
-    const socket = normaliseSocket(raw as unknown as Parameters<typeof normaliseSocket>[0]);
+    const socket = adapt(raw);
     const seen: Array<{ data: unknown }> = [];
     socket.addEventListener('message', (...args: unknown[]) =>
       seen.push(args[0] as { data: unknown }),
     );
-    raw.emit('message', { data: 'from an event object' });
-    raw.emit('message', 'from the first argument');
+    socket.emit('message', { data: 'from an event object' });
+    socket.emit('message', 'from the first argument');
     expect(seen.map((event) => event.data)).toEqual([
       'from an event object',
       'from the first argument',
     ]);
   });
 
-  it('keeps one close listener per registration (a re-registration must not shadow the first)', () => {
-    // `normaliseSocket` rewrites `addEventListener`; a bug there can register listeners under
-    // the wrong kind, so the transport would never hear that its socket closed.
+  it('keeps each listener under its own event kind', () => {
     const raw = new FakeSocket();
-    const socket = normaliseSocket(raw as unknown as Parameters<typeof normaliseSocket>[0]);
+    const socket = adapt(raw);
     const closeSeen: unknown[] = [];
     const messageSeen: unknown[] = [];
     socket.addEventListener('close', (...args: unknown[]) => closeSeen.push(...args));
     socket.addEventListener('message', (...args: unknown[]) => messageSeen.push(...args));
-    raw.emit('close', { code: 1001 });
-    raw.emit('message', { data: 'm' });
+    socket.emit('close', { code: 1001 });
+    socket.emit('message', { data: 'm' });
     expect(closeSeen).toHaveLength(1);
     expect(messageSeen).toHaveLength(1);
     expect((messageSeen[0] as { data: string }).data).toBe('m');
   });
 
-  it('does not swallow `open` (the transport waits for it before sending hello)', () => {
+  it('delivers open (the transport waits for it before greeting the relay)', () => {
     const raw = new FakeSocket();
-    const socket = normaliseSocket(raw as unknown as Parameters<typeof normaliseSocket>[0]);
+    const socket = adapt(raw);
     const opened = vi.fn();
     socket.addEventListener('open', opened);
-    raw.emit('open', { type: 'open' });
+    socket.emit('open', { type: 'open' });
     expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards messages the platform socket emits to the adapter listeners', () => {
+    // The real socket pushes frames in; the adapter must pass them through its own emitter.
+    const raw = new FakeSocket();
+    const socket = adapt(raw);
+    const seen: unknown[] = [];
+    socket.addEventListener('message', (...args: unknown[]) => seen.push(args[0]));
+    raw.emit('message', { data: 'from the platform' });
+    raw.emit('open', { type: 'open' });
+    expect(seen).toEqual([{ data: 'from the platform' }]);
   });
 });

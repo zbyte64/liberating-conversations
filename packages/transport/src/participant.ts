@@ -193,14 +193,15 @@ export class Participant {
   }
 
   /**
-   * Simulate a network cut for this peer: the relay socket is closed and the data channel is
-   * torn down. Reconnection is the transport's job, exactly as it would be after a real outage
-   * or a sleeping laptop.
+   * Simulate a network cut for this peer: the relay socket dies and the data channel is torn
+   * down. Reconnection is then the transport's own job, exactly as after a real outage.
    *
-   * A browser and Node both reject `close(1006)` (`InvalidAccessError`: 1005/1006 are reserved
-   * for "the connection was lost", never sent by a caller), so the cut is a normal close(4000,
-   * "network dropped") — the observable effect a peer sees is the same: the leg closes and the
-   * transport reconnects with backoff.
+   * On the wire, "the connection died" is an abnormal close (1006) reported by the platform.
+   * A client may not *send* 1006 (browsers and Node reject `close(1006)` with
+   * `InvalidAccessError`, and a rejected close closes nothing) and some servers — including
+   * workerd's dev server — never complete a half-close, so the cut is delivered to the
+   * transport the way the platform would deliver it: as the socket's own close event. The
+   * socket is then closed as far as the platform allows.
    */
   dropNetwork(): void {
     const socket = this.socket as unknown as {
@@ -210,25 +211,14 @@ export class Participant {
     } | null;
     this.#teardownP2p();
     if (!socket) return;
-    // A test double that can emit the platform's own event shape gets one `close` event.
-    socket.emit?.('close', { code: 4000, reason: 'network dropped' });
-    // Then a real close. A browser and Node both reject `close(1006)` (`InvalidAccessError`:
-    // 1005/1006 mean "the connection was lost" and are never sent by a caller), and a rejected
-    // close throws *without closing anything* — the peer would stay "connected" forever and the
-    // reconnect would never start. 4000 is an application code, so the close is real. The
-    // platform reports it as 1006 (abnormal) because nothing on the wire acknowledged it,
-    // which is exactly what a cut network looks like to the transport. If the platform refuses
-    // an immediate close (the socket is still CONNECTING), it is terminated first.
+    // The event the transport listens for, with the code the platform uses for a lost
+    // connection. A real socket has no way to fire one from outside, so it is emitted here;
+    // anything else (closing a socket that a server refuses to close) cannot simulate a cut.
+    socket.emit?.('close', { code: 1006, reason: 'network dropped' });
     try {
-      socket.close(4000, 'network dropped');
-      return;
+      socket.close(1000, 'bye');
     } catch {
-      // Fall through to the terminate path below.
-    }
-    try {
-      (socket as unknown as { terminate?: () => void }).terminate?.();
-    } catch {
-      // Nothing left to cut.
+      // Already closed.
     }
   }
 
