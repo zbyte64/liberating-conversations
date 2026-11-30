@@ -130,4 +130,13 @@ describe('the opt-in session restore', () => {
     await store.save({ roomId: 'room_a', savedAt: 1, state: { seq: 1 } });
     expect((await store.load('room_a'))?.savedAt).toBe(1);
   });
+
+  it('clears every cached room at once', async () => {
+    const store = memorySessionStore();
+    await store.save({ roomId: 'room_a', savedAt: 5, state: { seq: 3 } });
+    await store.save({ roomId: 'room_b', savedAt: 6, state: { seq: 4 } });
+    await store.clearAll();
+    expect(await store.load('room_a')).toBeNull();
+    expect(await store.load('room_b')).toBeNull();
+  });
 });

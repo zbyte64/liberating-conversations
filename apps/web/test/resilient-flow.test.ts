@@ -715,3 +715,73 @@ describe('views', () => {
     }
   });
 });
+
+describe('the event log', () => {
+  /** Every number from `first` to `last` appears exactly once, in ascending order. */
+  function expectContiguous(seqs: readonly number[]): void {
+    expect(seqs.length).toBeGreaterThan(0);
+    seqs.forEach((seq, index) => {
+      expect(seq).toBe((seqs[0] as number) + index);
+    });
+  }
+
+  it('the host holds its whole log, contiguous from the first event', async () => {
+    const b = await bench({ peers: ['p2'] });
+    try {
+      const log = b.host.log;
+      expectContiguous(log.map((event) => event.seq));
+      expect(log[0]?.seq).toBe(1);
+      expect(log.at(-1)?.seq).toBe(hostState(b.host).seq);
+      // The getter is the host's own replication backlog, not a copy.
+      expect(log).toBe((b.host.hostForShare as FlowHost).log);
+    } finally {
+      b.close();
+    }
+  });
+
+  it('a participant holds what it applied, contiguous and current with its state', async () => {
+    const b = await bench({ peers: ['p2'] });
+    try {
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      // A late joiner adopted a snapshot: what it holds starts at the first event after it.
+      const before = p2.log.length;
+      p2.command({ type: 'postNote', artifactId: 'notes', text: 'from p2' });
+      for (let round = 0; round < 5; round += 1) {
+        await tick();
+        settle(b.bus);
+      }
+      expect(p2.log.length).toBe(before + 1);
+      expectContiguous(p2.log.map((event) => event.seq));
+      expect(p2.log.at(-1)?.seq).toBe(p2.state.seq);
+      // The participant's stream is a tail of the host's, never a re-numbering of it.
+      const hostSeqs = new Set(b.host.log.map((event) => event.seq));
+      for (const event of p2.log) expect(hostSeqs.has(event.seq)).toBe(true);
+    } finally {
+      b.close();
+    }
+  });
+
+  it('a promoted host keeps the pre-promotion history and appends contiguously', async () => {
+    const b = await bench({ peers: ['p2'] });
+    try {
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const before = p2.log.map((event) => event.seq);
+      killHost(b);
+      p2.checkHostLoss();
+      expect(p2.isHost).toBe(true);
+      const afterPromotion = p2.log.map((event) => event.seq);
+      expectContiguous(afterPromotion);
+      for (const seq of before) expect(afterPromotion).toContain(seq);
+      // A new command on the promoted host appends after the takeover's own admission.
+      p2.command({ type: 'advanceStep' });
+      await tick();
+      settle(b.bus);
+      const afterCommand = p2.log.map((event) => event.seq);
+      expectContiguous(afterCommand);
+      expect(afterCommand.length).toBeGreaterThan(afterPromotion.length);
+      expect(afterCommand.at(-1)).toBe(p2.state.seq);
+    } finally {
+      b.close();
+    }
+  });
+});

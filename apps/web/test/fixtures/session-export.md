@@ -1,0 +1,101 @@
+# Golden session
+
+A scripted session for export golden files.
+
+- Room: room_golden_0001
+- Exported: 2023-11-14T22:28:20.000Z
+- Participants: Hosty, Ada, Bo, Cy
+- Local saving: allowed
+
+## Agenda
+
+1. 1-2-4-All (4 steps, 19 min)
+2. 15% Solutions (3 steps, 9 min)
+
+## 1. 1-2-4-All
+
+Invitation: What is one thing we could each do, starting this week, to make our meetings worth the time they take?
+
+Work one question four ways: alone, in pairs, in foursomes, then with everyone. Each larger group starts from what the smaller ones wrote, so the whole room contributes before anyone decides.
+
+Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingstructures.com/1-1-2-4-all/
+
+### 1 — Think alone
+
+Write down your own first answers to the question. Anything goes: a habit to drop, a change to try, a thing you would say if asked. Nobody sees these notes unless you bring them.
+
+#### notes (notes, participant)
+
+- Hosty: note-Hosty
+
+- Ada: note-Ada
+
+- Bo: note-Bo
+
+- Cy: note-Cy
+
+### 2 — Pair up
+
+Take turns. Each person reads one or two ideas from their own notes and says what made them pick those. Listen for the idea your partner says differently from you.
+
+### 4 — Join another pair
+
+Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four work out which one or two you would bring to the whole room — and why that one.
+
+#### group-point (notes, group)
+
+- g3-1: foursome pick
+
+### All — Harvest together
+
+Each foursome offers its one idea, in a sentence, to the room. Bring what your own notes started with, so the suggestion can be traced back to a person.
+
+#### harvest (notes, group)
+
+- g4-1: harvest idea
+
+## 2. 15% Solutions
+
+Invitation: What is something you care about that you could move forward this month?
+
+Find the part of a problem you can act on yourself, then get help making that first move better. Small, permitted actions add up; the structure turns a big concern into one commitment per person.
+
+Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingstructures.com/7-15-solutions/
+
+### What can you do on your own?
+
+Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.
+
+#### solo-notes (notes, participant)
+
+- Bo: my fifteen
+
+### Ask your group for help
+
+One at a time: read your first move, then ask "what would make this easier?" Take what is useful and leave the rest. Add the commitment you land on to the shared view.
+
+#### commitments (list, group)
+
+- g2-1:
+  1. commit to try
+
+### Share what you committed to
+
+Add your next step, in one line, to the shared view. Then look for two things: who is working on something similar, and what help they might need.
+
+#### my-next-step (commitment, participant)
+
+- Hosty: next-Hosty
+
+- Ada: next-Ada
+
+- Bo: next-Bo
+
+- Cy: next-Cy
+
+## Commitments
+
+- Hosty: next-Hosty
+- Ada: next-Ada
+- Bo: next-Bo
+- Cy: next-Cy

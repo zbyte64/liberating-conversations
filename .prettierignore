@@ -22,3 +22,6 @@ NOTICE
 # and a test fails when the committed files drift from it. Never hand- or tool-format them.
 spec/protocol/schemas/
 spec/schemas/
+
+# Golden export files: byte-for-byte the exporter's output, compared by a test.
+apps/web/test/fixtures/

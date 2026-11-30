@@ -1,0 +1,1520 @@
+{
+  "format": "libcon.session",
+  "version": "0.1",
+  "roomId": "room_golden_0001",
+  "exportedAt": 1700000900000,
+  "snapshot": {
+    "seq": 28,
+    "at": 1700000840000,
+    "state": {
+      "sessionId": "room_golden_0001",
+      "string": {
+        "id": "golden-string",
+        "title": "Golden session",
+        "summary": "A scripted session for export golden files.",
+        "invitation": "What should we export?",
+        "steps": [
+          {
+            "structureId": "1-2-4-all",
+            "run": "full",
+            "carryOver": []
+          },
+          {
+            "structureId": "fifteen-percent-solutions",
+            "run": "full",
+            "carryOver": [
+              {
+                "fromArtifact": "notes",
+                "toArtifact": "solo-notes",
+                "scope": "own"
+              }
+            ]
+          }
+        ],
+        "structures": [
+          {
+            "id": "1-2-4-all",
+            "title": "1-2-4-All",
+            "summary": "Work one question four ways: alone, in pairs, in foursomes, then with everyone. Each larger group starts from what the smaller ones wrote, so the whole room contributes before anyone decides.",
+            "invitation": "What is one thing we could each do, starting this week, to make our meetings worth the time they take?",
+            "attribution": {
+              "authors": "Henri Lipmanowicz and Keith McCandless",
+              "url": "https://www.liberatingstructures.com/1-1-2-4-all/"
+            },
+            "steps": [
+              {
+                "id": "solo",
+                "title": "1 — Think alone",
+                "prompt": "Write down your own first answers to the question. Anything goes: a habit to drop, a change to try, a thing you would say if asked. Nobody sees these notes unless you bring them.",
+                "grouping": {
+                  "kind": "solo"
+                },
+                "durationMs": 240000,
+                "rounds": 1,
+                "timer": {
+                  "pausable": true,
+                  "extendable": true,
+                  "skippable": true
+                },
+                "artifacts": [
+                  {
+                    "id": "notes",
+                    "kind": "notes",
+                    "scope": "participant",
+                    "carry": "own"
+                  }
+                ]
+              },
+              {
+                "id": "pairs",
+                "title": "2 — Pair up",
+                "prompt": "Take turns. Each person reads one or two ideas from their own notes and says what made them pick those. Listen for the idea your partner says differently from you.",
+                "grouping": {
+                  "kind": "pairs"
+                },
+                "durationMs": 300000,
+                "rounds": 1,
+                "timer": {
+                  "pausable": true,
+                  "extendable": true,
+                  "skippable": true
+                },
+                "artifacts": [
+                  {
+                    "id": "notes",
+                    "kind": "notes",
+                    "scope": "participant",
+                    "carry": "own"
+                  }
+                ]
+              },
+              {
+                "id": "foursomes",
+                "title": "4 — Join another pair",
+                "prompt": "Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four work out which one or two you would bring to the whole room — and why that one.",
+                "grouping": {
+                  "kind": "merge",
+                  "max": 5,
+                  "size": 4
+                },
+                "durationMs": 300000,
+                "rounds": 1,
+                "timer": {
+                  "pausable": true,
+                  "extendable": true,
+                  "skippable": true
+                },
+                "artifacts": [
+                  {
+                    "id": "notes",
+                    "kind": "notes",
+                    "scope": "participant",
+                    "carry": "own"
+                  },
+                  {
+                    "id": "group-point",
+                    "kind": "notes",
+                    "scope": "group",
+                    "carry": "group"
+                  }
+                ]
+              },
+              {
+                "id": "all",
+                "title": "All — Harvest together",
+                "prompt": "Each foursome offers its one idea, in a sentence, to the room. Bring what your own notes started with, so the suggestion can be traced back to a person.",
+                "grouping": {
+                  "kind": "all"
+                },
+                "durationMs": 300000,
+                "rounds": 1,
+                "timer": {
+                  "pausable": true,
+                  "extendable": true,
+                  "skippable": true
+                },
+                "artifacts": [
+                  {
+                    "id": "notes",
+                    "kind": "notes",
+                    "scope": "participant",
+                    "carry": "own"
+                  },
+                  {
+                    "id": "harvest",
+                    "kind": "notes",
+                    "scope": "group",
+                    "carry": "none"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "fifteen-percent-solutions",
+            "title": "15% Solutions",
+            "summary": "Find the part of a problem you can act on yourself, then get help making that first move better. Small, permitted actions add up; the structure turns a big concern into one commitment per person.",
+            "invitation": "What is something you care about that you could move forward this month?",
+            "attribution": {
+              "authors": "Henri Lipmanowicz and Keith McCandless",
+              "url": "https://www.liberatingstructures.com/7-15-solutions/"
+            },
+            "steps": [
+              {
+                "id": "solo",
+                "title": "What can you do on your own?",
+                "prompt": "Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.",
+                "grouping": {
+                  "kind": "solo"
+                },
+                "durationMs": 180000,
+                "rounds": 1,
+                "timer": {
+                  "pausable": true,
+                  "extendable": true,
+                  "skippable": true
+                },
+                "artifacts": [
+                  {
+                    "id": "solo-notes",
+                    "kind": "notes",
+                    "scope": "participant",
+                    "carry": "own"
+                  }
+                ]
+              },
+              {
+                "id": "consultation",
+                "title": "Ask your group for help",
+                "prompt": "One at a time: read your first move, then ask \"what would make this easier?\" Take what is useful and leave the rest. Add the commitment you land on to the shared view.",
+                "grouping": {
+                  "kind": "groupsOf",
+                  "min": 3,
+                  "max": 4
+                },
+                "durationMs": 240000,
+                "rounds": 1,
+                "timer": {
+                  "pausable": true,
+                  "extendable": true,
+                  "skippable": true
+                },
+                "artifacts": [
+                  {
+                    "id": "solo-notes",
+                    "kind": "notes",
+                    "scope": "participant",
+                    "carry": "own"
+                  },
+                  {
+                    "id": "commitments",
+                    "kind": "list",
+                    "scope": "group",
+                    "carry": "none"
+                  }
+                ]
+              },
+              {
+                "id": "share",
+                "title": "Share what you committed to",
+                "prompt": "Add your next step, in one line, to the shared view. Then look for two things: who is working on something similar, and what help they might need.",
+                "grouping": {
+                  "kind": "all"
+                },
+                "durationMs": 120000,
+                "rounds": 1,
+                "timer": {
+                  "pausable": true,
+                  "extendable": true,
+                  "skippable": true
+                },
+                "artifacts": [
+                  {
+                    "id": "my-next-step",
+                    "kind": "commitment",
+                    "scope": "participant",
+                    "carry": "own"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "stateHost": "p0",
+      "roster": [
+        {
+          "peer": "p0",
+          "name": "Hosty",
+          "capabilities": [
+            "host:admit",
+            "host:grant",
+            "host:kick",
+            "host:settings",
+            "facilitate"
+          ],
+          "agent": false,
+          "joinedAt": 0
+        },
+        {
+          "peer": "p1",
+          "name": "Ada",
+          "capabilities": [],
+          "agent": false,
+          "joinedAt": 1
+        },
+        {
+          "peer": "p2",
+          "name": "Bo",
+          "capabilities": [],
+          "agent": false,
+          "joinedAt": 2
+        },
+        {
+          "peer": "p3",
+          "name": "Cy",
+          "capabilities": [],
+          "agent": false,
+          "joinedAt": 3
+        }
+      ],
+      "lobby": [],
+      "stringIndex": 1,
+      "current": null,
+      "groups": [],
+      "artifacts": [
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p0",
+          "scope": "participant",
+          "text": "next-Hosty",
+          "updatedAt": 1700000720000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p1",
+          "scope": "participant",
+          "text": "next-Ada",
+          "updatedAt": 1700000750000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p2",
+          "scope": "participant",
+          "text": "next-Bo",
+          "updatedAt": 1700000780000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p3",
+          "scope": "participant",
+          "text": "next-Cy",
+          "updatedAt": 1700000810000
+        }
+      ],
+      "outputs": [
+        {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p0",
+          "scope": "participant",
+          "text": "note-Hosty",
+          "updatedAt": 1700000270000
+        },
+        {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p1",
+          "scope": "participant",
+          "text": "note-Ada",
+          "updatedAt": 1700000300000
+        },
+        {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p2",
+          "scope": "participant",
+          "text": "note-Bo",
+          "updatedAt": 1700000330000
+        },
+        {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p3",
+          "scope": "participant",
+          "text": "note-Cy",
+          "updatedAt": 1700000360000
+        },
+        {
+          "stepId": "foursomes",
+          "artifactId": "group-point",
+          "owner": "g3-1",
+          "scope": "group",
+          "text": "foursome pick",
+          "updatedAt": 1700000450000
+        },
+        {
+          "stepId": "all",
+          "artifactId": "harvest",
+          "owner": "g4-1",
+          "scope": "group",
+          "text": "harvest idea",
+          "updatedAt": 1700000510000
+        },
+        {
+          "stepId": "solo",
+          "artifactId": "solo-notes",
+          "owner": "p2",
+          "scope": "participant",
+          "text": "my fifteen",
+          "updatedAt": 1700000600000
+        },
+        {
+          "stepId": "consultation",
+          "artifactId": "commitments",
+          "owner": "g2-1",
+          "scope": "group",
+          "text": "[\"commit to try\"]",
+          "updatedAt": 1700000660000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p0",
+          "scope": "participant",
+          "text": "next-Hosty",
+          "updatedAt": 1700000720000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p1",
+          "scope": "participant",
+          "text": "next-Ada",
+          "updatedAt": 1700000750000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p2",
+          "scope": "participant",
+          "text": "next-Bo",
+          "updatedAt": 1700000780000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p3",
+          "scope": "participant",
+          "text": "next-Cy",
+          "updatedAt": 1700000810000
+        }
+      ],
+      "timer": null,
+      "summary": {
+        "stringIndex": 1,
+        "structureId": "fifteen-percent-solutions",
+        "title": "Looking back, looking ahead",
+        "prompt": "Before we move on: what came out of 15% Solutions that the end of the string should build on?",
+        "artifacts": [
+          {
+            "stepId": "share",
+            "artifactId": "my-next-step",
+            "owner": "p0",
+            "scope": "participant",
+            "text": "next-Hosty",
+            "updatedAt": 1700000720000
+          },
+          {
+            "stepId": "share",
+            "artifactId": "my-next-step",
+            "owner": "p1",
+            "scope": "participant",
+            "text": "next-Ada",
+            "updatedAt": 1700000750000
+          },
+          {
+            "stepId": "share",
+            "artifactId": "my-next-step",
+            "owner": "p2",
+            "scope": "participant",
+            "text": "next-Bo",
+            "updatedAt": 1700000780000
+          },
+          {
+            "stepId": "share",
+            "artifactId": "my-next-step",
+            "owner": "p3",
+            "scope": "participant",
+            "text": "next-Cy",
+            "updatedAt": 1700000810000
+          }
+        ],
+        "last": true
+      },
+      "rotation": null,
+      "stopped": true,
+      "banned": [],
+      "settings": {},
+      "updatedAt": 1700000840000,
+      "seq": 28
+    }
+  },
+  "events": [
+    {
+      "seq": 1,
+      "at": 1700000030000,
+      "by": "host",
+      "event": {
+        "type": "memberJoined",
+        "member": {
+          "peer": "p0",
+          "name": "Hosty",
+          "capabilities": [
+            "host:admit",
+            "host:grant",
+            "host:kick",
+            "host:settings",
+            "facilitate"
+          ],
+          "agent": false,
+          "joinedAt": 0
+        }
+      }
+    },
+    {
+      "seq": 2,
+      "at": 1700000060000,
+      "by": "p1",
+      "event": {
+        "type": "lobbyJoined",
+        "knock": {
+          "peer": "p1",
+          "name": "Ada",
+          "agent": false,
+          "requested": [],
+          "at": 1700000060000
+        }
+      }
+    },
+    {
+      "seq": 3,
+      "at": 1700000090000,
+      "by": "p0",
+      "event": {
+        "type": "memberJoined",
+        "member": {
+          "peer": "p1",
+          "name": "Ada",
+          "capabilities": [],
+          "agent": false,
+          "joinedAt": 1
+        }
+      }
+    },
+    {
+      "seq": 4,
+      "at": 1700000120000,
+      "by": "p2",
+      "event": {
+        "type": "lobbyJoined",
+        "knock": {
+          "peer": "p2",
+          "name": "Bo",
+          "agent": false,
+          "requested": [],
+          "at": 1700000120000
+        }
+      }
+    },
+    {
+      "seq": 5,
+      "at": 1700000150000,
+      "by": "p0",
+      "event": {
+        "type": "memberJoined",
+        "member": {
+          "peer": "p2",
+          "name": "Bo",
+          "capabilities": [],
+          "agent": false,
+          "joinedAt": 2
+        }
+      }
+    },
+    {
+      "seq": 6,
+      "at": 1700000180000,
+      "by": "p3",
+      "event": {
+        "type": "lobbyJoined",
+        "knock": {
+          "peer": "p3",
+          "name": "Cy",
+          "agent": false,
+          "requested": [],
+          "at": 1700000180000
+        }
+      }
+    },
+    {
+      "seq": 7,
+      "at": 1700000210000,
+      "by": "p0",
+      "event": {
+        "type": "memberJoined",
+        "member": {
+          "peer": "p3",
+          "name": "Cy",
+          "capabilities": [],
+          "agent": false,
+          "joinedAt": 3
+        }
+      }
+    },
+    {
+      "seq": 8,
+      "at": 1700000240000,
+      "by": "p0",
+      "event": {
+        "type": "sessionStarted",
+        "string": {
+          "id": "golden-string",
+          "title": "Golden session",
+          "summary": "A scripted session for export golden files.",
+          "invitation": "What should we export?",
+          "steps": [
+            {
+              "structureId": "1-2-4-all",
+              "run": "full",
+              "carryOver": []
+            },
+            {
+              "structureId": "fifteen-percent-solutions",
+              "run": "full",
+              "carryOver": [
+                {
+                  "fromArtifact": "notes",
+                  "toArtifact": "solo-notes",
+                  "scope": "own"
+                }
+              ]
+            }
+          ],
+          "structures": [
+            {
+              "id": "1-2-4-all",
+              "title": "1-2-4-All",
+              "summary": "Work one question four ways: alone, in pairs, in foursomes, then with everyone. Each larger group starts from what the smaller ones wrote, so the whole room contributes before anyone decides.",
+              "invitation": "What is one thing we could each do, starting this week, to make our meetings worth the time they take?",
+              "attribution": {
+                "authors": "Henri Lipmanowicz and Keith McCandless",
+                "url": "https://www.liberatingstructures.com/1-1-2-4-all/"
+              },
+              "steps": [
+                {
+                  "id": "solo",
+                  "title": "1 — Think alone",
+                  "prompt": "Write down your own first answers to the question. Anything goes: a habit to drop, a change to try, a thing you would say if asked. Nobody sees these notes unless you bring them.",
+                  "grouping": {
+                    "kind": "solo"
+                  },
+                  "durationMs": 240000,
+                  "rounds": 1,
+                  "timer": {
+                    "pausable": true,
+                    "extendable": true,
+                    "skippable": true
+                  },
+                  "artifacts": [
+                    {
+                      "id": "notes",
+                      "kind": "notes",
+                      "scope": "participant",
+                      "carry": "own"
+                    }
+                  ]
+                },
+                {
+                  "id": "pairs",
+                  "title": "2 — Pair up",
+                  "prompt": "Take turns. Each person reads one or two ideas from their own notes and says what made them pick those. Listen for the idea your partner says differently from you.",
+                  "grouping": {
+                    "kind": "pairs"
+                  },
+                  "durationMs": 300000,
+                  "rounds": 1,
+                  "timer": {
+                    "pausable": true,
+                    "extendable": true,
+                    "skippable": true
+                  },
+                  "artifacts": [
+                    {
+                      "id": "notes",
+                      "kind": "notes",
+                      "scope": "participant",
+                      "carry": "own"
+                    }
+                  ]
+                },
+                {
+                  "id": "foursomes",
+                  "title": "4 — Join another pair",
+                  "prompt": "Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four work out which one or two you would bring to the whole room — and why that one.",
+                  "grouping": {
+                    "kind": "merge",
+                    "max": 5,
+                    "size": 4
+                  },
+                  "durationMs": 300000,
+                  "rounds": 1,
+                  "timer": {
+                    "pausable": true,
+                    "extendable": true,
+                    "skippable": true
+                  },
+                  "artifacts": [
+                    {
+                      "id": "notes",
+                      "kind": "notes",
+                      "scope": "participant",
+                      "carry": "own"
+                    },
+                    {
+                      "id": "group-point",
+                      "kind": "notes",
+                      "scope": "group",
+                      "carry": "group"
+                    }
+                  ]
+                },
+                {
+                  "id": "all",
+                  "title": "All — Harvest together",
+                  "prompt": "Each foursome offers its one idea, in a sentence, to the room. Bring what your own notes started with, so the suggestion can be traced back to a person.",
+                  "grouping": {
+                    "kind": "all"
+                  },
+                  "durationMs": 300000,
+                  "rounds": 1,
+                  "timer": {
+                    "pausable": true,
+                    "extendable": true,
+                    "skippable": true
+                  },
+                  "artifacts": [
+                    {
+                      "id": "notes",
+                      "kind": "notes",
+                      "scope": "participant",
+                      "carry": "own"
+                    },
+                    {
+                      "id": "harvest",
+                      "kind": "notes",
+                      "scope": "group",
+                      "carry": "none"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "fifteen-percent-solutions",
+              "title": "15% Solutions",
+              "summary": "Find the part of a problem you can act on yourself, then get help making that first move better. Small, permitted actions add up; the structure turns a big concern into one commitment per person.",
+              "invitation": "What is something you care about that you could move forward this month?",
+              "attribution": {
+                "authors": "Henri Lipmanowicz and Keith McCandless",
+                "url": "https://www.liberatingstructures.com/7-15-solutions/"
+              },
+              "steps": [
+                {
+                  "id": "solo",
+                  "title": "What can you do on your own?",
+                  "prompt": "Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.",
+                  "grouping": {
+                    "kind": "solo"
+                  },
+                  "durationMs": 180000,
+                  "rounds": 1,
+                  "timer": {
+                    "pausable": true,
+                    "extendable": true,
+                    "skippable": true
+                  },
+                  "artifacts": [
+                    {
+                      "id": "solo-notes",
+                      "kind": "notes",
+                      "scope": "participant",
+                      "carry": "own"
+                    }
+                  ]
+                },
+                {
+                  "id": "consultation",
+                  "title": "Ask your group for help",
+                  "prompt": "One at a time: read your first move, then ask \"what would make this easier?\" Take what is useful and leave the rest. Add the commitment you land on to the shared view.",
+                  "grouping": {
+                    "kind": "groupsOf",
+                    "min": 3,
+                    "max": 4
+                  },
+                  "durationMs": 240000,
+                  "rounds": 1,
+                  "timer": {
+                    "pausable": true,
+                    "extendable": true,
+                    "skippable": true
+                  },
+                  "artifacts": [
+                    {
+                      "id": "solo-notes",
+                      "kind": "notes",
+                      "scope": "participant",
+                      "carry": "own"
+                    },
+                    {
+                      "id": "commitments",
+                      "kind": "list",
+                      "scope": "group",
+                      "carry": "none"
+                    }
+                  ]
+                },
+                {
+                  "id": "share",
+                  "title": "Share what you committed to",
+                  "prompt": "Add your next step, in one line, to the shared view. Then look for two things: who is working on something similar, and what help they might need.",
+                  "grouping": {
+                    "kind": "all"
+                  },
+                  "durationMs": 120000,
+                  "rounds": 1,
+                  "timer": {
+                    "pausable": true,
+                    "extendable": true,
+                    "skippable": true
+                  },
+                  "artifacts": [
+                    {
+                      "id": "my-next-step",
+                      "kind": "commitment",
+                      "scope": "participant",
+                      "carry": "own"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "stringIndex": 0,
+        "structureId": "1-2-4-all",
+        "stepIndex": 0,
+        "groups": [
+          {
+            "id": "g1-1",
+            "members": [
+              "p0"
+            ]
+          },
+          {
+            "id": "g1-2",
+            "members": [
+              "p1"
+            ]
+          },
+          {
+            "id": "g1-3",
+            "members": [
+              "p2"
+            ]
+          },
+          {
+            "id": "g1-4",
+            "members": [
+              "p3"
+            ]
+          }
+        ],
+        "artifacts": [],
+        "timer": {
+          "round": 1,
+          "rounds": 1,
+          "durationMs": 240000
+        },
+        "rotation": null
+      }
+    },
+    {
+      "seq": 9,
+      "at": 1700000270000,
+      "by": "p0",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p0",
+          "scope": "participant",
+          "text": "note-Hosty",
+          "updatedAt": 1700000270000
+        }
+      }
+    },
+    {
+      "seq": 10,
+      "at": 1700000300000,
+      "by": "p1",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p1",
+          "scope": "participant",
+          "text": "note-Ada",
+          "updatedAt": 1700000300000
+        }
+      }
+    },
+    {
+      "seq": 11,
+      "at": 1700000330000,
+      "by": "p2",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p2",
+          "scope": "participant",
+          "text": "note-Bo",
+          "updatedAt": 1700000330000
+        }
+      }
+    },
+    {
+      "seq": 12,
+      "at": 1700000360000,
+      "by": "p3",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p3",
+          "scope": "participant",
+          "text": "note-Cy",
+          "updatedAt": 1700000360000
+        }
+      }
+    },
+    {
+      "seq": 13,
+      "at": 1700000390000,
+      "by": "p0",
+      "event": {
+        "type": "stepStarted",
+        "structureId": "1-2-4-all",
+        "stepIndex": 1,
+        "stringIndex": 0,
+        "from": "step",
+        "groups": [
+          {
+            "id": "g2-1",
+            "members": [
+              "p0",
+              "p1"
+            ]
+          },
+          {
+            "id": "g2-2",
+            "members": [
+              "p2",
+              "p3"
+            ]
+          }
+        ],
+        "artifacts": [
+          {
+            "stepId": "pairs",
+            "artifactId": "notes",
+            "owner": "p0",
+            "scope": "participant",
+            "text": "note-Hosty",
+            "updatedAt": 1700000270000
+          },
+          {
+            "stepId": "pairs",
+            "artifactId": "notes",
+            "owner": "p1",
+            "scope": "participant",
+            "text": "note-Ada",
+            "updatedAt": 1700000300000
+          },
+          {
+            "stepId": "pairs",
+            "artifactId": "notes",
+            "owner": "p2",
+            "scope": "participant",
+            "text": "note-Bo",
+            "updatedAt": 1700000330000
+          },
+          {
+            "stepId": "pairs",
+            "artifactId": "notes",
+            "owner": "p3",
+            "scope": "participant",
+            "text": "note-Cy",
+            "updatedAt": 1700000360000
+          }
+        ],
+        "timer": {
+          "round": 1,
+          "rounds": 1,
+          "durationMs": 300000
+        },
+        "rotation": null
+      }
+    },
+    {
+      "seq": 14,
+      "at": 1700000420000,
+      "by": "p0",
+      "event": {
+        "type": "stepStarted",
+        "structureId": "1-2-4-all",
+        "stepIndex": 2,
+        "stringIndex": 0,
+        "from": "step",
+        "groups": [
+          {
+            "id": "g3-1",
+            "members": [
+              "p0",
+              "p1",
+              "p2",
+              "p3"
+            ]
+          }
+        ],
+        "artifacts": [
+          {
+            "stepId": "foursomes",
+            "artifactId": "notes",
+            "owner": "p0",
+            "scope": "participant",
+            "text": "note-Hosty",
+            "updatedAt": 1700000270000
+          },
+          {
+            "stepId": "foursomes",
+            "artifactId": "notes",
+            "owner": "p1",
+            "scope": "participant",
+            "text": "note-Ada",
+            "updatedAt": 1700000300000
+          },
+          {
+            "stepId": "foursomes",
+            "artifactId": "notes",
+            "owner": "p2",
+            "scope": "participant",
+            "text": "note-Bo",
+            "updatedAt": 1700000330000
+          },
+          {
+            "stepId": "foursomes",
+            "artifactId": "notes",
+            "owner": "p3",
+            "scope": "participant",
+            "text": "note-Cy",
+            "updatedAt": 1700000360000
+          }
+        ],
+        "timer": {
+          "round": 1,
+          "rounds": 1,
+          "durationMs": 300000
+        },
+        "rotation": null
+      }
+    },
+    {
+      "seq": 15,
+      "at": 1700000450000,
+      "by": "p0",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "foursomes",
+          "artifactId": "group-point",
+          "owner": "g3-1",
+          "scope": "group",
+          "text": "foursome pick",
+          "updatedAt": 1700000450000
+        }
+      }
+    },
+    {
+      "seq": 16,
+      "at": 1700000480000,
+      "by": "p0",
+      "event": {
+        "type": "stepStarted",
+        "structureId": "1-2-4-all",
+        "stepIndex": 3,
+        "stringIndex": 0,
+        "from": "step",
+        "groups": [
+          {
+            "id": "g4-1",
+            "members": [
+              "p0",
+              "p1",
+              "p2",
+              "p3"
+            ]
+          }
+        ],
+        "artifacts": [
+          {
+            "stepId": "all",
+            "artifactId": "notes",
+            "owner": "p0",
+            "scope": "participant",
+            "text": "note-Hosty",
+            "updatedAt": 1700000270000
+          },
+          {
+            "stepId": "all",
+            "artifactId": "notes",
+            "owner": "p1",
+            "scope": "participant",
+            "text": "note-Ada",
+            "updatedAt": 1700000300000
+          },
+          {
+            "stepId": "all",
+            "artifactId": "notes",
+            "owner": "p2",
+            "scope": "participant",
+            "text": "note-Bo",
+            "updatedAt": 1700000330000
+          },
+          {
+            "stepId": "all",
+            "artifactId": "notes",
+            "owner": "p3",
+            "scope": "participant",
+            "text": "note-Cy",
+            "updatedAt": 1700000360000
+          }
+        ],
+        "timer": {
+          "round": 1,
+          "rounds": 1,
+          "durationMs": 300000
+        },
+        "rotation": null
+      }
+    },
+    {
+      "seq": 17,
+      "at": 1700000510000,
+      "by": "p1",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "all",
+          "artifactId": "harvest",
+          "owner": "g4-1",
+          "scope": "group",
+          "text": "harvest idea",
+          "updatedAt": 1700000510000
+        }
+      }
+    },
+    {
+      "seq": 18,
+      "at": 1700000540000,
+      "by": "p0",
+      "event": {
+        "type": "summarized",
+        "summary": {
+          "stringIndex": 0,
+          "structureId": "1-2-4-all",
+          "title": "Looking back, looking ahead",
+          "prompt": "Before we move on: what came out of 1-2-4-All that 15% Solutions should build on?",
+          "artifacts": [
+            {
+              "stepId": "all",
+              "artifactId": "notes",
+              "owner": "p0",
+              "scope": "participant",
+              "text": "note-Hosty",
+              "updatedAt": 1700000270000
+            },
+            {
+              "stepId": "all",
+              "artifactId": "notes",
+              "owner": "p1",
+              "scope": "participant",
+              "text": "note-Ada",
+              "updatedAt": 1700000300000
+            },
+            {
+              "stepId": "all",
+              "artifactId": "notes",
+              "owner": "p2",
+              "scope": "participant",
+              "text": "note-Bo",
+              "updatedAt": 1700000330000
+            },
+            {
+              "stepId": "all",
+              "artifactId": "notes",
+              "owner": "p3",
+              "scope": "participant",
+              "text": "note-Cy",
+              "updatedAt": 1700000360000
+            },
+            {
+              "stepId": "all",
+              "artifactId": "harvest",
+              "owner": "g4-1",
+              "scope": "group",
+              "text": "harvest idea",
+              "updatedAt": 1700000510000
+            }
+          ],
+          "last": false
+        }
+      }
+    },
+    {
+      "seq": 19,
+      "at": 1700000570000,
+      "by": "p0",
+      "event": {
+        "type": "stepStarted",
+        "structureId": "fifteen-percent-solutions",
+        "stepIndex": 0,
+        "stringIndex": 1,
+        "from": "next",
+        "groups": [
+          {
+            "id": "g1-1",
+            "members": [
+              "p0"
+            ]
+          },
+          {
+            "id": "g1-2",
+            "members": [
+              "p1"
+            ]
+          },
+          {
+            "id": "g1-3",
+            "members": [
+              "p2"
+            ]
+          },
+          {
+            "id": "g1-4",
+            "members": [
+              "p3"
+            ]
+          }
+        ],
+        "artifacts": [
+          {
+            "stepId": "solo",
+            "artifactId": "solo-notes",
+            "owner": "p0",
+            "scope": "participant",
+            "text": "note-Hosty",
+            "updatedAt": 1700000270000
+          },
+          {
+            "stepId": "solo",
+            "artifactId": "solo-notes",
+            "owner": "p1",
+            "scope": "participant",
+            "text": "note-Ada",
+            "updatedAt": 1700000300000
+          },
+          {
+            "stepId": "solo",
+            "artifactId": "solo-notes",
+            "owner": "p2",
+            "scope": "participant",
+            "text": "note-Bo",
+            "updatedAt": 1700000330000
+          },
+          {
+            "stepId": "solo",
+            "artifactId": "solo-notes",
+            "owner": "p3",
+            "scope": "participant",
+            "text": "note-Cy",
+            "updatedAt": 1700000360000
+          }
+        ],
+        "timer": {
+          "round": 1,
+          "rounds": 1,
+          "durationMs": 180000
+        },
+        "rotation": null
+      }
+    },
+    {
+      "seq": 20,
+      "at": 1700000600000,
+      "by": "p2",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "solo",
+          "artifactId": "solo-notes",
+          "owner": "p2",
+          "scope": "participant",
+          "text": "my fifteen",
+          "updatedAt": 1700000600000
+        }
+      }
+    },
+    {
+      "seq": 21,
+      "at": 1700000630000,
+      "by": "p0",
+      "event": {
+        "type": "stepStarted",
+        "structureId": "fifteen-percent-solutions",
+        "stepIndex": 1,
+        "stringIndex": 1,
+        "from": "step",
+        "groups": [
+          {
+            "id": "g2-1",
+            "members": [
+              "p0",
+              "p1",
+              "p2",
+              "p3"
+            ]
+          }
+        ],
+        "artifacts": [
+          {
+            "stepId": "consultation",
+            "artifactId": "solo-notes",
+            "owner": "p0",
+            "scope": "participant",
+            "text": "note-Hosty",
+            "updatedAt": 1700000270000
+          },
+          {
+            "stepId": "consultation",
+            "artifactId": "solo-notes",
+            "owner": "p1",
+            "scope": "participant",
+            "text": "note-Ada",
+            "updatedAt": 1700000300000
+          },
+          {
+            "stepId": "consultation",
+            "artifactId": "solo-notes",
+            "owner": "p3",
+            "scope": "participant",
+            "text": "note-Cy",
+            "updatedAt": 1700000360000
+          },
+          {
+            "stepId": "consultation",
+            "artifactId": "solo-notes",
+            "owner": "p2",
+            "scope": "participant",
+            "text": "my fifteen",
+            "updatedAt": 1700000600000
+          }
+        ],
+        "timer": {
+          "round": 1,
+          "rounds": 1,
+          "durationMs": 240000
+        },
+        "rotation": null
+      }
+    },
+    {
+      "seq": 22,
+      "at": 1700000660000,
+      "by": "p0",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "consultation",
+          "artifactId": "commitments",
+          "owner": "g2-1",
+          "scope": "group",
+          "text": "[\"commit to try\"]",
+          "updatedAt": 1700000660000
+        }
+      }
+    },
+    {
+      "seq": 23,
+      "at": 1700000690000,
+      "by": "p0",
+      "event": {
+        "type": "stepStarted",
+        "structureId": "fifteen-percent-solutions",
+        "stepIndex": 2,
+        "stringIndex": 1,
+        "from": "step",
+        "groups": [
+          {
+            "id": "g3-1",
+            "members": [
+              "p0",
+              "p1",
+              "p2",
+              "p3"
+            ]
+          }
+        ],
+        "artifacts": [],
+        "timer": {
+          "round": 1,
+          "rounds": 1,
+          "durationMs": 120000
+        },
+        "rotation": null
+      }
+    },
+    {
+      "seq": 24,
+      "at": 1700000720000,
+      "by": "p0",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p0",
+          "scope": "participant",
+          "text": "next-Hosty",
+          "updatedAt": 1700000720000
+        }
+      }
+    },
+    {
+      "seq": 25,
+      "at": 1700000750000,
+      "by": "p1",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p1",
+          "scope": "participant",
+          "text": "next-Ada",
+          "updatedAt": 1700000750000
+        }
+      }
+    },
+    {
+      "seq": 26,
+      "at": 1700000780000,
+      "by": "p2",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p2",
+          "scope": "participant",
+          "text": "next-Bo",
+          "updatedAt": 1700000780000
+        }
+      }
+    },
+    {
+      "seq": 27,
+      "at": 1700000810000,
+      "by": "p3",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p3",
+          "scope": "participant",
+          "text": "next-Cy",
+          "updatedAt": 1700000810000
+        }
+      }
+    },
+    {
+      "seq": 28,
+      "at": 1700000840000,
+      "by": "p0",
+      "event": {
+        "type": "summarized",
+        "summary": {
+          "stringIndex": 1,
+          "structureId": "fifteen-percent-solutions",
+          "title": "Looking back, looking ahead",
+          "prompt": "Before we move on: what came out of 15% Solutions that the end of the string should build on?",
+          "artifacts": [
+            {
+              "stepId": "share",
+              "artifactId": "my-next-step",
+              "owner": "p0",
+              "scope": "participant",
+              "text": "next-Hosty",
+              "updatedAt": 1700000720000
+            },
+            {
+              "stepId": "share",
+              "artifactId": "my-next-step",
+              "owner": "p1",
+              "scope": "participant",
+              "text": "next-Ada",
+              "updatedAt": 1700000750000
+            },
+            {
+              "stepId": "share",
+              "artifactId": "my-next-step",
+              "owner": "p2",
+              "scope": "participant",
+              "text": "next-Bo",
+              "updatedAt": 1700000780000
+            },
+            {
+              "stepId": "share",
+              "artifactId": "my-next-step",
+              "owner": "p3",
+              "scope": "participant",
+              "text": "next-Cy",
+              "updatedAt": 1700000810000
+            }
+          ],
+          "last": true
+        }
+      }
+    }
+  ]
+}

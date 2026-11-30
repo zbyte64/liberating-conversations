@@ -99,11 +99,15 @@ export interface SessionStore {
   load(roomId: string): Promise<RestoredSession | null>;
   save(session: RestoredSession): Promise<void>;
   clear(roomId: string): Promise<void>;
+  /** Forget every room's cached state (the history page's "delete everything"). */
+  clearAll(): Promise<void>;
 }
 
 const DB_NAME = 'libcon.sessions';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE = 'sessions';
+/** The local session history's store: one entry per room, keyed by `roomId`. */
+export const HISTORY_STORE = 'history';
 
 /** An in-memory store (tests, and browsers without IndexedDB). */
 export function memorySessionStore(): SessionStore & {
@@ -119,16 +123,23 @@ export function memorySessionStore(): SessionStore & {
     clear: async (roomId) => {
       entries.delete(roomId);
     },
+    clearAll: async () => {
+      entries.clear();
+    },
   };
 }
 
-/** Open (once) the IndexedDB database the restore cache lives in. */
-function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
+/** Open the IndexedDB database the restore cache and the session history live in. */
+export function openLibconDatabase(factory: IDBFactory): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = factory.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const database = request.result;
       if (!database.objectStoreNames.contains(STORE)) database.createObjectStore(STORE);
+      // The history is keyed by room: one saved entry per room, replaced on save.
+      if (!database.objectStoreNames.contains(HISTORY_STORE)) {
+        database.createObjectStore(HISTORY_STORE, { keyPath: 'roomId' });
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error('IndexedDB unavailable'));
@@ -147,7 +158,7 @@ export function indexedDbSessionStore(
     mode: IDBTransactionMode,
     work: (store: IDBObjectStore) => IDBRequest<T>,
   ): Promise<T> => {
-    const database = await openDatabase(factory);
+    const database = await openLibconDatabase(factory);
     try {
       return await new Promise<T>((resolve, reject) => {
         const transaction = database.transaction(STORE, mode);
@@ -180,6 +191,13 @@ export function indexedDbSessionStore(
     clear: async (roomId) => {
       try {
         await run('readwrite', (store) => store.delete(roomId));
+      } catch {
+        // Nothing to clear.
+      }
+    },
+    clearAll: async () => {
+      try {
+        await run('readwrite', (store) => store.clear());
       } catch {
         // Nothing to clear.
       }

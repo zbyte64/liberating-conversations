@@ -120,6 +120,11 @@ export class ResilientFlow {
   #lastStepRemainingMs: number | null = null;
   /** Bodies already handed to the inner session through `receive` (its own resilience). */
   readonly #stopped = { value: false };
+  /**
+   * The events this browser holds as a participant: everything its replica actually applied
+   * since it joined. The host's own log lives in `FlowHost`; the getter below picks one.
+   */
+  #log: SequencedEvent[] = [];
 
   /** How many snapshot requests this session sent (diagnostics and tests). */
   snapshotRequests = 0;
@@ -171,6 +176,15 @@ export class ResilientFlow {
 
   get ownPeerId(): string {
     return this.#ownPeer;
+  }
+
+  /**
+   * The events this browser holds: the host's full log, or a participant's collected stream
+   * (from its join). A participant that adopted a snapshot starts after that seq — the export
+   * stays complete because the snapshot's `outputs` carries the whole record.
+   */
+  get log(): readonly SequencedEvent[] {
+    return this.#host ? this.#host.log : this.#log;
   }
 
   /** True when this browser carries the state host role now (it may have been promoted). */
@@ -457,7 +471,7 @@ export class ResilientFlow {
     // reach that state by keeping every event (a deputy holds the state, not a log), so the
     // promoted host's log resumes at the adopted seq — the whole history before it is inside
     // the snapshot it holds (ADR 0026).
-    this.inner.promoteToHost(this.#ownPeer, replica.state, this.#term);
+    this.inner.promoteToHost(this.#ownPeer, replica.state, this.#term, this.#log);
     this.#host = this.inner.hostForShare;
     // The promoted browser runs its host commands through this layer too: the same commit
     // rule, the same election, one log.
@@ -771,6 +785,8 @@ export class ResilientFlow {
         if (owner !== '' && owner !== this.#hostPeer) this.#hostPeer = owner;
       }
       this.inner.receive(from, body);
+      const peer = this.inner.peerForShare;
+      if (peer) for (const event of peer.lastApplied) this.#log.push(event);
       if (from === this.#hostPeer || type === 'flow-snapshot') {
         this.#lastHeardAt = this.#now();
         this.#degraded = false;

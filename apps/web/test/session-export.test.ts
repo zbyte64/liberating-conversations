@@ -1,0 +1,340 @@
+/**
+ * Session export golden files: a scripted, deterministic session rendered to Markdown and
+ * JSON, compared byte for byte with the files under `test/fixtures/`. The script drives the
+ * real engine with a fixed clock and records every event it numbers, so the JSON golden is
+ * the same event log a browser would hold.
+ *
+ * Regenerate with `UPDATE_GOLDEN=1 pnpm vitest run apps/web/test/session-export.test.ts`,
+ * then review the diff before committing the fixtures.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  Replica,
+  SessionHost,
+  createSession,
+  fixedClock,
+  replay,
+  snapshotOf,
+  type Command,
+  type LsStringPlan,
+  type SequencedEvent,
+  type SessionMember,
+  type SessionState,
+} from '@libcon/engine';
+import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
+
+import { add, build, newBuilder, setCarryOver, suggestionFor } from '../src/lib/builder.js';
+import { planForString } from '../src/lib/flow-session.js';
+import {
+  exportSessionJson,
+  exportSessionMarkdown,
+  importSessionJson,
+  sessionSummaryText,
+} from '../src/lib/session-export.js';
+
+const MARKDOWN_GOLDEN = new URL('./fixtures/session-export.md', import.meta.url);
+const JSON_GOLDEN = new URL('./fixtures/session-export.json', import.meta.url);
+const UPDATE = process.env['UPDATE_GOLDEN'] !== undefined;
+
+const EXPORTED_AT = 1_700_000_900_000;
+const ROOM = 'room_golden_0001';
+
+const HOST_CAPS = ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'];
+
+/** The scripted string: 1-2-4-All, then 15% Solutions, with the session's own words. */
+function goldenString(): LsStringPlan {
+  let draft = newBuilder({ id: 'golden-string' });
+  draft = add(draft, '1-2-4-all');
+  draft = add(draft, 'fifteen-percent-solutions');
+  // The builder suggests the previous structure's last artifact; this session carries each
+  // person's solo notes into the 15% solo step instead.
+  const suggestion = suggestionFor(draft, 1);
+  if (suggestion) draft = setCarryOver(draft, 1, suggestion, false);
+  draft = setCarryOver(
+    draft,
+    1,
+    { fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' },
+    true,
+  );
+  const built = build(draft);
+  if (!built.ok) {
+    throw new Error(`the golden string does not build: ${built.issues[0]?.message ?? 'unknown'}`);
+  }
+  const plan = planForString(built.string);
+  return {
+    ...plan,
+    id: 'golden-string',
+    title: 'Golden session',
+    summary: 'A scripted session for export golden files.',
+    invitation: 'What should we export?',
+  };
+}
+
+interface Scripted {
+  readonly host: SessionHost;
+  readonly log: SequencedEvent[];
+}
+
+/** Run the golden session: everyone acts in a fixed order, the clock moves 30 s per action. */
+function script(): Scripted {
+  const clock = fixedClock(1_700_000_000_000);
+  const host = new SessionHost({ sessionId: ROOM, stateHost: 'p0', clock });
+  const log: SequencedEvent[] = [];
+  const act = (from: string, command: Command): void => {
+    clock.advance(30_000);
+    const result = host.run(from, command);
+    if (!result.accepted) throw new Error(`${command.type}: ${result.reason} — ${result.detail}`);
+    log.push(...result.events);
+  };
+  const admit = (peer: string, name: string): void => {
+    clock.advance(30_000);
+    log.push(host.knock({ peer, name }));
+    act('p0', { type: 'admit', peer });
+  };
+
+  const first: SessionMember = {
+    peer: 'p0',
+    name: 'Hosty',
+    capabilities: [...HOST_CAPS],
+    agent: false,
+    joinedAt: 0,
+  };
+  clock.advance(30_000);
+  log.push(host.addMember(first));
+  admit('p1', 'Ada');
+  admit('p2', 'Bo');
+  admit('p3', 'Cy');
+
+  act('p0', { type: 'start', string: goldenString() });
+  // Solo: one note each.
+  act('p0', { type: 'postNote', artifactId: 'notes', text: 'note-Hosty' });
+  act('p1', { type: 'postNote', artifactId: 'notes', text: 'note-Ada' });
+  act('p2', { type: 'postNote', artifactId: 'notes', text: 'note-Bo' });
+  act('p3', { type: 'postNote', artifactId: 'notes', text: 'note-Cy' });
+  // Pairs: no writes.
+  act('p0', { type: 'advanceStep' });
+  // Foursomes: one group value.
+  act('p0', { type: 'advanceStep' });
+  act('p0', { type: 'postNote', artifactId: 'group-point', text: 'foursome pick' });
+  // All: a harvest, then the structure's summary.
+  act('p0', { type: 'advanceStep' });
+  act('p1', { type: 'postNote', artifactId: 'harvest', text: 'harvest idea' });
+  act('p0', { type: 'finishStructure' });
+  act('p0', { type: 'nextStructure' });
+  // 15% solo: Bo overwrites the carried note.
+  act('p2', { type: 'postNote', artifactId: 'solo-notes', text: 'my fifteen' });
+  // Consultation: one group list.
+  act('p0', { type: 'advanceStep' });
+  act('p0', { type: 'postNote', artifactId: 'commitments', list: ['commit to try'] });
+  // Share: one commitment each, then the closing summary.
+  act('p0', { type: 'advanceStep' });
+  act('p0', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Hosty' });
+  act('p1', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Ada' });
+  act('p2', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Bo' });
+  act('p3', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Cy' });
+  act('p0', { type: 'finishStructure' });
+  return { host, log };
+}
+
+/** Compare with a golden file, or rewrite it when UPDATE_GOLDEN is set. */
+function golden(path: URL, actual: string): void {
+  if (UPDATE) {
+    writeFileSync(path, actual);
+    return;
+  }
+  expect(actual).toBe(readFileSync(path, 'utf8'));
+}
+
+function staleRoom(): SessionState {
+  return createSession({ sessionId: ROOM, stateHost: 'p0' });
+}
+
+describe('session export: the scripted golden session', () => {
+  it('renders the Markdown golden file', () => {
+    const { host } = script();
+    const markdown = exportSessionMarkdown({
+      roomId: ROOM,
+      state: host.state,
+      exportedAt: EXPORTED_AT,
+    });
+    golden(MARKDOWN_GOLDEN, markdown);
+    expect(markdown.endsWith('\n')).toBe(true);
+    expect(markdown).not.toContain('```');
+  });
+
+  it('writes the JSON golden file and imports it back to the same state', () => {
+    const { host, log } = script();
+    const json = exportSessionJson({
+      roomId: ROOM,
+      state: host.state,
+      events: log,
+      exportedAt: EXPORTED_AT,
+    });
+    golden(JSON_GOLDEN, json);
+    const imported = importSessionJson(json);
+    if (!imported.ok) throw new Error(imported.error);
+    expect(imported.file.roomId).toBe(ROOM);
+    expect(imported.file.events.map((event) => event.seq)).toEqual(
+      log.map((event) => event.seq).sort((first, second) => first - second),
+    );
+    expect(imported.state).toEqual(host.state);
+  });
+
+  it('replays the recorded log onto an empty session into the live state', () => {
+    const { host, log } = script();
+    expect(replay(staleRoom(), log)).toEqual(host.state);
+  });
+
+  it('has all the content the golden pins, independent of the files', () => {
+    const { host } = script();
+    const markdown = exportSessionMarkdown({
+      roomId: ROOM,
+      state: host.state,
+      exportedAt: EXPORTED_AT,
+    });
+    for (const text of ['note-Hosty', 'note-Ada', 'note-Bo', 'note-Cy']) {
+      expect(markdown).toContain(text);
+    }
+    const commitments = markdown.split('## Commitments')[1] ?? '';
+    for (const text of ['next-Hosty', 'next-Ada', 'next-Bo', 'next-Cy']) {
+      expect(commitments).toContain(text);
+    }
+    // The agenda is in string order, not structure-library order.
+    expect(markdown.indexOf('1. 1-2-4-All')).toBeLessThan(markdown.indexOf('2. 15% Solutions'));
+    const fifteen = markdown.slice(
+      markdown.indexOf('## 2. 15% Solutions'),
+      markdown.indexOf('### Ask your group for help'),
+    );
+    expect(fifteen).toContain('my fifteen');
+    expect(fifteen).not.toContain('note-Bo');
+    // The clipboard summary is the short form of the same facts.
+    const summary = sessionSummaryText(host.state);
+    expect(summary).toContain('Golden session — 4 participants');
+    expect(summary).toContain('Commitments:');
+    expect(summary).toContain('next-Ada');
+  });
+
+  it('carries every output through a snapshot: a late joiner exports the same Markdown', () => {
+    const { host } = script();
+    const late = new Replica(staleRoom());
+    expect(late.adopt(snapshotOf(host.state, host.state.updatedAt))).toBe(true);
+    const hostText = exportSessionMarkdown({
+      roomId: ROOM,
+      state: host.state,
+      exportedAt: EXPORTED_AT,
+    });
+    const lateText = exportSessionMarkdown({
+      roomId: ROOM,
+      state: late.state,
+      exportedAt: EXPORTED_AT,
+    });
+    expect(lateText).toBe(hostText);
+  });
+});
+
+describe('session export: validation and votes', () => {
+  it('refuses text that is not a session export, in the documented order', () => {
+    const cases: Array<[string, string]> = [
+      ['not json', 'That file is not JSON.'],
+      ['null', 'That file is not a session export.'],
+      [JSON.stringify({ format: 'other' }), 'That file is not a session export.'],
+      [
+        JSON.stringify({ format: 'libcon.session', version: '2.0' }),
+        'Unsupported session file version 2.0.',
+      ],
+      [
+        JSON.stringify({ format: 'libcon.session', version: '0.1', snapshot: null }),
+        'That file has no valid snapshot.',
+      ],
+      [
+        JSON.stringify({
+          format: 'libcon.session',
+          version: '0.1',
+          snapshot: { seq: 0, at: 0, state: { sessionId: 'x', seq: 0 } },
+          events: [{ seq: 2 }, { seq: 1 }],
+        }),
+        'That file has an invalid event log.',
+      ],
+    ];
+    for (const [text, error] of cases) {
+      const read = importSessionJson(text);
+      expect(read.ok, text).toBe(false);
+      if (!read.ok) expect(read.error).toBe(error);
+    }
+  });
+
+  it('renders voting totals as one line per target, most-voted first', () => {
+    const definition = structureDefinitionSchema.parse({
+      id: 'vote-fixture',
+      title: 'Vote fixture',
+      summary: 'One step that takes a note and some dots.',
+      attribution: { authors: 'Tests', url: 'https://example.test/vote-fixture' },
+      invitation: 'Which note would you back?',
+      steps: [
+        {
+          id: 'pick',
+          title: 'Pick',
+          prompt: 'Write a note, then put your dots on the note you back.',
+          grouping: { kind: 'solo' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'notes',
+              kind: { kind: 'notes' },
+              label: 'Note',
+              scope: 'participant',
+              carry: 'none',
+            },
+            {
+              id: 'dots',
+              kind: { kind: 'votes', allocation: 3 },
+              label: 'Dots',
+              scope: 'participant',
+              carry: 'none',
+            },
+          ],
+        },
+      ],
+    });
+    const plan = summarizeStructure(definition);
+    const string: LsStringPlan = {
+      id: 'vote-check',
+      title: 'Vote check',
+      summary: 'One step, then close.',
+      invitation: definition.invitation,
+      steps: [{ structureId: 'vote-fixture', run: 'full', carryOver: [] }],
+      structures: [plan],
+    };
+    const clock = fixedClock(1_000);
+    const host = new SessionHost({ sessionId: 'room-votes', stateHost: 'p0', clock });
+    host.addMember({
+      peer: 'p0',
+      name: 'Hosty',
+      capabilities: [...HOST_CAPS],
+      agent: false,
+      joinedAt: 0,
+    });
+    host.knock({ peer: 'p1', name: 'Ada' });
+    const admitted = host.run('p0', { type: 'admit', peer: 'p1' });
+    if (!admitted.accepted) throw new Error(admitted.reason);
+    const start = host.run('p0', { type: 'start', string });
+    if (!start.accepted) throw new Error(start.reason);
+    const run = (from: string, command: Command): void => {
+      const result = host.run(from, command);
+      if (!result.accepted) throw new Error(`${command.type}: ${result.reason}`);
+    };
+    run('p0', { type: 'postNote', artifactId: 'notes', text: 'a note to back' });
+    run('p1', { type: 'postNote', artifactId: 'notes', text: 'another note' });
+    run('p0', { type: 'vote', artifactId: 'dots', forOwner: 'p0', forId: 'notes', side: 'yes' });
+    run('p1', { type: 'vote', artifactId: 'dots', forOwner: 'p0', forId: 'notes', side: 'yes' });
+    const markdown = exportSessionMarkdown({
+      roomId: 'room-votes',
+      state: host.state,
+      exportedAt: 1_000,
+    });
+    expect(markdown).toContain('- Hosty (notes): 2 dot(s)');
+  });
+});

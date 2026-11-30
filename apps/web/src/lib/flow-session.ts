@@ -217,6 +217,8 @@ export interface FlowView {
   readonly timerPaused: boolean;
   readonly canFacilitate: boolean;
   readonly canHost: boolean;
+  /** True when the host asked everyone not to keep a local copy of this session. */
+  readonly localSavingDisabled: boolean;
   readonly refusal: string;
 }
 
@@ -589,6 +591,7 @@ export class FlowSession {
       timerPaused: state.timer !== null && state.timer.remainingMs !== undefined,
       canFacilitate: me?.capabilities.includes('facilitate') ?? false,
       canHost: me?.capabilities.includes('host:settings') ?? false,
+      localSavingDisabled: state.settings.disableLocalSaving === true,
       refusal: this.#refusal,
     };
   }
