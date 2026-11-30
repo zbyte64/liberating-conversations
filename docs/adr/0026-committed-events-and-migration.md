@@ -59,7 +59,10 @@ and the next election replicates it again. A missing deputy is not a missing roo
    the host silent at every replica, and the room's UI says so (last known step and timer).
 2. **Presence.** The deputy waits `presenceGraceMs` (400 ms) and then checks the relay's own
    `presence` frame: a host the room still lists is alive (busy, slow, or only the heartbeat
-   was lost), and nobody claims. A host the room no longer lists is gone.
+   was lost), and nobody claims. A host the room no longer lists is gone. Presence is a
+   projection of the room's socket list, though, and a socket that closes without a clean
+   close can stay in it: listing the host is a hint, not proof, and it delays the takeover by
+   at most `presenceConfirmMs` (1 s) past the grace period.
 3. **Promotion.** The nominated deputy promotes itself in a new term, keeps the state it
    replicated (seq and all — nothing is renumbered), and broadcasts `flow-host-elected`
    followed by `flow-snapshot` (the latest snapshot it holds).
@@ -67,10 +70,18 @@ and the next election replicates it again. A missing deputy is not a missing roo
    snapshot; each reconciles by seq: a peer behind adopts the snapshot, a peer that already
    has the state only learns the address. A peer that missed events while the succession
    happened gets them from the snapshot, so no committed event is lost and none is applied
-   twice (the seq is the identity).
+   twice (the seq is the identity). A snapshot from the current host is adopted at the
+   replica's own seq as well (`Replica.adopt` accepts `seq >=` its own): the promoted host can
+   hold the same seq and a different state when the dead host's last own command was broadcast
+   and never acknowledged (the own-command window above), and the current host's snapshot is
+   the authoritative one. Only a strictly older snapshot is ignored.
 
 The rule holds for any number of migrations: the promoted host elects its own deputy from the
-survivors, and the same commit rule applies from its first command.
+survivors, and the same commit rule applies from its first command. A browser that has been
+replaced as state host is not nominated again: the promoted host keeps the host it took over
+from out of its deputy candidates (both the engine roster and the relay's presence can keep a
+departed peer), so the next deputy is chosen among the survivors — and with nobody left, the
+host commits on append.
 
 Voluntary host **handoff** (`HostResilience.handoff`) is the same move on purpose: the host
 sends `flow-handoff` with its snapshot, the deputy promotes in the next term and announces

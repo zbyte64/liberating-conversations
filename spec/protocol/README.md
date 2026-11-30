@@ -107,21 +107,22 @@ The engine's messages travel on the sealed `app` topic `flow`. Phase 2 defined c
 events, snapshots, knocks and refusals; Phase 4 adds the resilience set (ADR 0026), which
 carries the state host, its deputy and the rest of the room through a host loss.
 
-| `type`                  | Fields                          | Sent by                  | Meaning                                                                                                   |
-| ----------------------- | ------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `flow-command`          | `command`, `payload`            | peer → state host        | Run one command.                                                                                          |
-| `flow-event`            | `events: [SequencedEvent]`      | state host → room        | Committed events, in seq order.                                                                           |
-| `flow-snapshot-request` | `afterSeq`                      | peer → state host        | "Send me the state; I am behind."                                                                         |
-| `flow-snapshot`         | `snapshot: { seq, at, state }`  | state host → peer / room | The whole state.                                                                                          |
-| `flow-knock`            | `requested`, `kind?`, `name?`   | peer → state host        | A lobby fact (not a command).                                                                             |
-| `flow-refusal`          | `command`, `reason`, `detail`   | state host → sender      | A command was refused; refusals are not events.                                                           |
-| `flow-replicate`        | `snapshot?`, `events`           | state host → deputy      | The replication stream. A new deputy gets the snapshot once, then the events after it.                    |
-| `flow-replica-ack`      | `throughSeq`                    | deputy → state host      | "I hold everything up to here." **The commit rule: nothing is broadcast to the room until this arrives.** |
-| `flow-replica-snapshot` | `snapshot`                      | deputy → state host      | What the replica already holds, when a new host asks.                                                     |
-| `flow-replica-gap`      | `afterSeq`                      | deputy → state host      | The stream skipped a number; resend after `afterSeq`.                                                     |
-| `flow-election`         | `deputy`, `term`, `heartbeatAt` | state host → room        | Heartbeat: "I am alive, and this is my deputy." Silence past the window starts a takeover.                |
-| `flow-handoff`          | `term`, `snapshot`              | state host → deputy      | Voluntary handoff: the deputy becomes the state host for `term`.                                          |
-| `flow-host-elected`     | `peer`, `term`                  | promoted deputy → room   | "I am the state host now." Peers address their commands to `peer` and reconcile by seq.                   |
+| `type`                  | Fields                          | Sent by                     | Meaning                                                                                                   |
+| ----------------------- | ------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `flow-command`          | `command`, `payload`            | peer → state host           | Run one command.                                                                                          |
+| `flow-event`            | `events: [SequencedEvent]`      | state host → room           | Committed events, in seq order.                                                                           |
+| `flow-snapshot-request` | `afterSeq`                      | peer → state host           | "Send me the state; I am behind."                                                                         |
+| `flow-snapshot`         | `snapshot: { seq, at, state }`  | state host → peer / room    | The whole state.                                                                                          |
+| `flow-knock`            | `requested`, `kind?`, `name?`   | peer → state host           | A lobby fact (not a command).                                                                             |
+| `flow-refusal`          | `command`, `reason`, `detail`   | state host → sender         | A command was refused; refusals are not events.                                                           |
+| `flow-replicate`        | `snapshot?`, `events`           | state host → deputy         | The replication stream. A new deputy gets the snapshot once, then the events after it.                    |
+| `flow-replica-ack`      | `throughSeq`                    | deputy → state host         | "I hold everything up to here." **The commit rule: nothing is broadcast to the room until this arrives.** |
+| `flow-replica-snapshot` | `snapshot`                      | deputy → state host         | What the replica already holds, when a new host asks.                                                     |
+| `flow-replica-gap`      | `afterSeq`                      | deputy → state host         | The stream skipped a number; resend after `afterSeq`.                                                     |
+| `flow-identity`         | `previous`, `peer`, `name?`     | rejoining peer → state host | "I am the person you knew as `previous`, now on this socket." The host records `identityChanged`.         |
+| `flow-election`         | `deputy`, `term`, `heartbeatAt` | state host → room           | Heartbeat: "I am alive, and this is my deputy." Silence past the window starts a takeover.                |
+| `flow-handoff`          | `term`, `snapshot`              | state host → deputy         | Voluntary handoff: the deputy becomes the state host for `term`.                                          |
+| `flow-host-elected`     | `peer`, `term`                  | promoted deputy → room      | "I am the state host now." Peers address their commands to `peer` and reconcile by seq.                   |
 
 **The commit rule.** An event enters the host's log, is replicated to the deputy, and is
 broadcast to the room only after `flow-replica-ack` names it. A command from another peer is
@@ -134,9 +135,17 @@ the deputy does not also hold.
 silence past the window, plus the relay's own `presence` no longer listing the host (or the
 grace period), the deputy promotes itself: it announces `flow-host-elected` and re-broadcasts
 its snapshot. Peers follow, request a snapshot, and reconcile by `seq`; the star re-forms
-around the new host without anybody re-joining. The Room Durable Object is untouched by all
-of this: it still sees opaque peer ids and ciphertext, and its `presence` is the only signal
-it contributes.
+around the new host without anybody re-joining. A snapshot from the current state host is
+adopted at the replica's own `seq` too (`seq >=`); only a strictly older one is ignored, and
+the current host's snapshot is authoritative when the two sides hold the same number but
+different state. The Room Durable Object is untouched by all of this: it still sees opaque
+peer ids and ciphertext, and its `presence` is the only signal it contributes.
+
+A **rejoining peer** (a reload, a network change) sends `flow-identity` with the socket id it
+had, then `flow-snapshot-request`. The state host records `identityChanged`, which moves the
+member entry, their own notes and their group slot to the new socket, so a refresh keeps the
+person's place; a claim sent before the tab has heard a heartbeat goes to the whole room,
+because the host is the only peer that acts on it.
 
 ## 4. Signaling
 
