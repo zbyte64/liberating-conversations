@@ -1,0 +1,253 @@
+/**
+ * The permission matrix (Phase 2 exit criterion 2.3): every command is refused without the
+ * capability it needs, and the delegation rules hold.
+ *
+ * The matrix is generated from `COMMAND_CAPABILITY`, so a command added to the engine without
+ * a permission decision fails here rather than slipping through. Each command gets two tests:
+ * refused from a participant holding nothing, and permitted once the sender holds exactly the
+ * capability the command needs (the command's own rules are covered in `engine.test.ts`).
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  CAPABILITIES,
+  COMMAND_CAPABILITY,
+  COMMAND_TYPES,
+  fixedClock,
+  SessionHost,
+  type Command,
+  type SessionMember,
+} from '../src/index.js';
+import { lookup, ONE_TWO_FOUR_ALL } from './fixtures.js';
+
+const HOST_CAPABILITIES = [...CAPABILITIES];
+
+/** Every command type with a request that is valid in the seeded session for a capable peer. */
+const SAMPLE: Record<Command['type'], Command> = {
+  admit: { type: 'admit', peer: 'knocker' },
+  deny: { type: 'deny', peer: 'knocker' },
+  grant: { type: 'grant', peer: 'mate', capabilities: ['facilitate'] },
+  // `mate` holds `facilitate` in the seed, so revoking it from `mate` is a valid revoke
+  // for a sender that holds `facilitate` and `host:grant`.
+  revoke: { type: 'revoke', peer: 'mate', capabilities: ['facilitate'] },
+  kick: { type: 'kick', peer: 'mate' },
+  settings: { type: 'settings', settings: { structureId: ONE_TWO_FOUR_ALL } },
+  start: { type: 'start', structureId: 'engine-fixture' },
+  advanceStep: { type: 'advanceStep' },
+  startTimer: { type: 'startTimer' },
+  pauseTimer: { type: 'pauseTimer' },
+  resumeTimer: { type: 'resumeTimer' },
+  extendTimer: { type: 'extendTimer', byMs: 30_000 },
+  skipTimer: { type: 'skipTimer' },
+  postNote: { type: 'postNote', artifactId: 'notes', text: 'a note' },
+};
+
+/**
+ * The state each command needs to be plausible, beyond the sender's capabilities. The matrix
+ * grants the capability to the sender and then only checks that the refusal was not
+ * `missing-capability`, but a few commands need a lobby entry or a running timer to be valid
+ * at all, so the seeded session provides them:
+ *
+ * - `admit`/`deny`: a `knocker` waits in the lobby;
+ * - `pauseTimer`: a running timer (the default seed pauses, so `resume` is valid too);
+ * - everything else: the structure has started at the solo step, where notes are collected.
+ */
+function seeded(
+  options: { readonly started?: boolean; readonly running?: boolean } = {},
+): SessionHost {
+  const clock = fixedClock(5_000);
+  const host = new SessionHost({
+    sessionId: 'matrix',
+    structure: ONE_TWO_FOUR_ALL,
+    stateHost: 'alice',
+    clock,
+    lookup,
+  });
+  const alice: SessionMember = {
+    peer: 'alice',
+    name: 'Alice',
+    capabilities: [...HOST_CAPABILITIES],
+    agent: false,
+    joinedAt: 0,
+  };
+  host.addMember(alice);
+  host.knock({ peer: 'mate', name: 'Mate' });
+  host.knock({ peer: 'waiting', name: 'Waiting' });
+  host.run('alice', { type: 'admit', peer: 'mate', capabilities: ['facilitate'] });
+  host.run('alice', { type: 'admit', peer: 'waiting' });
+  if (options.started !== false) {
+    host.run('alice', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    host.run('alice', { type: 'startTimer' });
+    if (options.running !== true) host.run('alice', { type: 'pauseTimer' });
+  }
+  // Somebody for `admit` and `deny` to act on. Knocking is not a command, so it needs no
+  // capability: the matrix is about what the *sender* may ask for.
+  host.knock({ peer: 'knocker', name: 'Knocker' });
+  return host;
+}
+
+/** A participant with no capabilities. */
+function bystander(host: SessionHost): void {
+  host.knock({ peer: 'plain', name: 'Plain' });
+  host.run('alice', { type: 'admit', peer: 'plain' });
+}
+
+describe('permission matrix: every command needs its capability', () => {
+  it('assigns a capability decision to every command type', () => {
+    expect([...COMMAND_TYPES].sort()).toEqual(Object.keys(COMMAND_CAPABILITY).sort());
+    expect(Object.keys(SAMPLE).sort()).toEqual([...COMMAND_TYPES].sort());
+  });
+
+  for (const type of COMMAND_TYPES) {
+    const capability = COMMAND_CAPABILITY[type];
+    if (capability === null) {
+      it(`${type}: needs no capability, but needs admission`, () => {
+        const host = seeded();
+        bystander(host);
+        expect(host.run('plain', SAMPLE[type]).accepted, `${type} without capability`).toBe(true);
+
+        const second = seeded();
+        const refused = second.run('stranger', SAMPLE[type]);
+        expect(refused.accepted).toBe(false);
+        if (!refused.accepted) expect(refused.reason).toBe('not-member');
+      });
+      continue;
+    }
+
+    it(`${type}: refused from an admitted participant without ${capability}`, () => {
+      const host = seeded();
+      bystander(host);
+      const result = host.run('plain', SAMPLE[type]);
+      expect(result.accepted, `${type} must need ${capability}`).toBe(false);
+      if (!result.accepted) expect(result.reason).toBe('missing-capability');
+    });
+
+    it(`${type}: permitted once the sender holds every capability the command needs`, () => {
+      const host = seeded({
+        started: type === 'start' ? false : true,
+        running: type === 'pauseTimer',
+      });
+      // `grant`/`revoke` need `host:grant` to send *and* the capability being handed out;
+      // the others need exactly the one capability the command asks for.
+      const handed = 'capabilities' in SAMPLE[type] ? (SAMPLE[type].capabilities ?? []) : [];
+      const needed = [
+        ...new Set(capability === 'host:grant' ? [capability, ...handed] : [capability]),
+      ];
+      host.run('alice', { type: 'grant', peer: 'waiting', capabilities: needed });
+      const result = host.run('waiting', SAMPLE[type]);
+      expect(
+        result.accepted,
+        `${type} with ${needed.join('+')}: ${'reason' in result ? result.reason : 'accepted'}`,
+      ).toBe(true);
+    });
+  }
+});
+
+describe('delegation rules', () => {
+  it('a delegate cannot grant what it does not hold', () => {
+    const host = seeded();
+    host.run('alice', { type: 'grant', peer: 'mate', capabilities: ['host:grant'] });
+    const result = host.run('mate', {
+      type: 'grant',
+      peer: 'waiting',
+      capabilities: ['host:settings'],
+    });
+    expect(result.accepted).toBe(false);
+    if (!result.accepted) expect(result.reason).toBe('cannot-grant-unheld');
+  });
+
+  it('a delegate cannot revoke what it does not hold', () => {
+    const host = seeded();
+    host.run('alice', { type: 'grant', peer: 'mate', capabilities: ['host:grant'] });
+    const result = host.run('mate', {
+      type: 'revoke',
+      peer: 'alice',
+      capabilities: ['host:settings'],
+    });
+    expect(result.accepted).toBe(false);
+    if (!result.accepted) expect(result.reason).toBe('cannot-grant-unheld');
+  });
+
+  it('nobody can change their own scope, however capable they are', () => {
+    const host = seeded();
+    host.run('alice', { type: 'grant', peer: 'mate', capabilities: ['host:grant'] });
+    for (const peer of ['alice', 'mate']) {
+      const result = host.run(peer, { type: 'grant', peer, capabilities: ['facilitate'] });
+      expect(result.accepted, `${peer} self-grant`).toBe(false);
+      if (!result.accepted) expect(result.reason).toBe('cannot-change-own-scope');
+      const revoke = host.run(peer, { type: 'revoke', peer, capabilities: ['facilitate'] });
+      expect(revoke.accepted, `${peer} self-revoke`).toBe(false);
+      if (!revoke.accepted) expect(revoke.reason).toBe('cannot-change-own-scope');
+    }
+  });
+
+  it('a delegate cannot kick the host, even holding host:kick', () => {
+    const host = seeded();
+    host.run('alice', { type: 'grant', peer: 'mate', capabilities: ['host:kick'] });
+    const result = host.run('mate', { type: 'kick', peer: 'alice' });
+    expect(result.accepted).toBe(false);
+    if (!result.accepted) expect(result.reason).toBe('cannot-target-host');
+    expect(host.state.roster.some((member) => member.peer === 'alice')).toBe(true);
+  });
+
+  it('the host can delegate every host capability, and each one works when used', () => {
+    const host = seeded();
+    host.run('alice', { type: 'grant', peer: 'mate', capabilities: [...CAPABILITIES] });
+    const delegated = host.state.roster.find((member) => member.peer === 'mate');
+    expect([...(delegated?.capabilities ?? [])].sort()).toEqual([...CAPABILITIES].sort());
+    host.knock({ peer: 'agent', name: 'Agent', agent: true });
+    expect(host.run('mate', { type: 'admit', peer: 'agent' }).accepted).toBe(true);
+    expect(host.state.roster.find((member) => member.peer === 'agent')?.agent).toBe(true);
+    expect(host.run('mate', { type: 'advanceStep' }).accepted).toBe(true);
+    expect(
+      host.run('mate', { type: 'settings', settings: { structureId: ONE_TWO_FOUR_ALL } }).accepted,
+    ).toBe(true);
+    expect(host.run('mate', { type: 'kick', peer: 'agent' }).accepted).toBe(true);
+  });
+
+  it('an agent without facilitate cannot advance the session', () => {
+    const host = seeded();
+    host.knock({ peer: 'agent', name: 'Agent', agent: true });
+    // An agent admitted with a host capability, but not `facilitate`.
+    expect(
+      host.run('alice', { type: 'admit', peer: 'agent', capabilities: ['host:admit'] }).accepted,
+    ).toBe(true);
+    const result = host.run('agent', { type: 'advanceStep' });
+    expect(result.accepted).toBe(false);
+    if (!result.accepted) expect(result.reason).toBe('missing-capability');
+  });
+
+  it('an agent admitted with host duties still cannot kick the host', () => {
+    const host = seeded();
+    host.knock({ peer: 'agent', name: 'Agent', agent: true });
+    expect(
+      host.run('alice', { type: 'admit', peer: 'agent', capabilities: ['host:kick'] }).accepted,
+    ).toBe(true);
+    const result = host.run('agent', { type: 'kick', peer: 'alice' });
+    expect(result.accepted).toBe(false);
+    if (!result.accepted) expect(result.reason).toBe('cannot-target-host');
+  });
+
+  it('revoking a delegated host capability stops it working immediately', () => {
+    const host = seeded();
+    host.run('alice', { type: 'grant', peer: 'mate', capabilities: ['host:admit'] });
+    host.knock({ peer: 'later', name: 'Later' });
+    host.run('mate', { type: 'admit', peer: 'later' });
+    host.run('alice', { type: 'revoke', peer: 'mate', capabilities: ['host:admit'] });
+    host.knock({ peer: 'latest', name: 'Latest' });
+    const result = host.run('mate', { type: 'admit', peer: 'latest' });
+    expect(result.accepted).toBe(false);
+    if (!result.accepted) expect(result.reason).toBe('missing-capability');
+  });
+
+  it('a kicked peer cannot come back by knocking again', () => {
+    const host = seeded();
+    host.run('alice', { type: 'kick', peer: 'waiting' });
+    host.knock({ peer: 'waiting', name: 'Waiting' });
+    // The knocked-upon peer is not in the lobby (the pre-seeded knocker is).
+    expect(host.state.lobby.map((knock) => knock.peer)).toEqual(['knocker']);
+    const result = host.run('alice', { type: 'admit', peer: 'waiting' });
+    expect(result.accepted).toBe(false);
+    if (!result.accepted) expect(result.reason).toBe('unknown-peer');
+  });
+});
