@@ -62,7 +62,7 @@ and the next election replicates it again. A missing deputy is not a missing roo
    was lost), and nobody claims. A host the room no longer lists is gone. Presence is a
    projection of the room's socket list, though, and a socket that closes without a clean
    close can stay in it: listing the host is a hint, not proof, and it delays the takeover by
-   at most `presenceConfirmMs` (1 s) past the grace period.
+   at most `presenceConfirmMs` (600 ms) past the grace period.
 3. **Promotion.** The nominated deputy promotes itself in a new term, keeps the state it
    replicated (seq and all — nothing is renumbered), and broadcasts `flow-host-elected`
    followed by `flow-snapshot` (the latest snapshot it holds).

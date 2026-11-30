@@ -11,8 +11,9 @@ import { test, type Page } from '@playwright/test';
  * host-loss tests) stops delivering them.
  *
  * So a spec calls `traceOnFailure()` once, `watch(page)` for every page it opens, and
- * `captureTraces()` in its `finally` *before* closing contexts (a closed page has no trace to
- * read).
+ * `captureTraces()` in its `finally` *before* closing contexts. A closed page has no trace to
+ * read, so the capture is the last moment it exists; the report waits for the runner to say
+ * the test failed.
  */
 
 declare global {
@@ -23,6 +24,8 @@ declare global {
 }
 
 const watched: Page[] = [];
+/** What the test captured from its pages before they closed, one block per page. */
+let captured: string[] = [];
 
 /** Register a page whose trace a failing test should attach. */
 export function watch(page: Page): Page {
@@ -40,30 +43,39 @@ export async function traceOf(page: Page, limit = 60): Promise<string> {
   }
 }
 
-/** Print and attach every watched page's trace that can still be read. */
+/**
+ * Read every watched page's trace now (the test's `finally`, before its contexts close).
+ *
+ * Cheap enough to always run: a page's trace is a few kilobytes, and the read is one
+ * `evaluate`. Whether anything is *reported* is decided later, from the test's status.
+ */
 export async function captureTraces(): Promise<void> {
-  const info = test.info();
-  // Only a failing test wants its trace: a passing run stays quiet.
-  if (info.errors.length === 0) return;
+  captured = [];
   for (const [index, page] of watched.entries()) {
     const text = await traceOf(page);
-    // A closed page (the host this test killed) has nothing to read, and that is expected.
-    if (text.startsWith('(trace unavailable')) continue;
-    // The attachment survives in a report; the printed copy is what a terminal run shows.
-    console.log(`\n--- trace page ${index} ---\n${text}\n--- end trace page ${index} ---\n`);
-    await info.attach(`trace-page-${index}.log`, { body: text, contentType: 'text/plain' });
+    captured.push(`--- trace page ${index} ---\n${text}`);
   }
 }
 
-/** Reset the registry per test, and attach what a failing test left open. */
+/** Reset the registry per test; on failure, print and attach what it captured. */
 export function traceOnFailure(): void {
   test.beforeEach(() => {
     watched.length = 0;
+    captured = [];
   });
   // Playwright requires the fixtures parameter to be destructured, even when it is not used.
   // eslint-disable-next-line no-empty-pattern
   test.afterEach(async ({}, testInfo) => {
     if (testInfo.status === testInfo.expectedStatus) return;
-    await captureTraces();
+    // A test that left its pages open (no `finally`) still gets a trace.
+    if (captured.length === 0) await captureTraces();
+    for (const [index, block] of captured.entries()) {
+      // The attachment survives in a report; the printed copy is what a terminal run shows.
+      console.log(`\n${block}\n`);
+      await testInfo.attach(`trace-page-${index}.log`, {
+        body: block,
+        contentType: 'text/plain',
+      });
+    }
   });
 }

@@ -248,6 +248,25 @@ describe('who is the host', () => {
     expect(roleFor('host', { phase: 'admitted', isHost: false })).toBe('host');
   });
 
+  it('(b4) the room’s creator that heard a promoted deputy attaches as a follower', () => {
+    // The page re-opened the room's Hub (so people can be admitted again), but a beat from a
+    // promoted deputy arrived before that and the page chose `guest`: an explicit choice is
+    // authoritative, so the returning host does not become a second state host.
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: room({ ownPeerId: 'h1', isHost: true, roster: [], wire: new Wire() }),
+      choice: 'guest',
+      roomHostPeer: null,
+      ownName: 'Hosty',
+      context: NO_REJOIN,
+      stores: stores(),
+    });
+    expect(attached.roomHost).toBe(false);
+    expect(attached.isHostRole).toBe(false);
+    expect(attached.flow.isHost).toBe(false);
+    attached.flow.close();
+  });
+
   it('(c) a muted chime from an unknown browser does not make a guest the host', () => {
     const wire = new Wire();
     const attached = attachFlow({
