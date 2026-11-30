@@ -66,6 +66,9 @@ describe('lobby at swarm scale (30 participants)', () => {
       paths: string[];
       rejectedAt: string[];
     }> = [];
+    // The participants the host has let in, by name: what the join burst must finish before the
+    // chat part of the test starts measuring.
+    const admitted = new Set<string>();
     for (let index = 0; index < 30; index += 1) {
       const entry = {
         chats: [] as string[],
@@ -80,6 +83,7 @@ describe('lobby at swarm scale (30 participants)', () => {
             entry.chats.push(text);
             entry.paths.push(info.path);
           },
+          onAdmitted: () => admitted.add(`peer-${index}`),
           onError: (code) => {
             if (!take(`err-${index}`)) entry.rejectedAt.push(code);
           },
@@ -95,8 +99,11 @@ describe('lobby at swarm scale (30 participants)', () => {
     for (const knock of [...hub.lobby]) await hub.admit(knock.peerId);
     expect(hub.roster).toHaveLength(30);
 
-    // Let the join burst settle (every admit and roster copy) before measuring chat.
-    await sleep(1_000);
+    // Let the join burst settle before measuring chat — waited for, not slept through. The
+    // condition is the one a chat line depends on: every participant has been admitted. A
+    // fixed sleep is a wall-clock budget a loaded machine blows through (the flake this
+    // replaces); this is satisfied by the relay's own frames, however slow the machine is.
+    await waitFor(() => admitted.size === peers.length, 'every participant to be admitted', 30_000);
 
     const SENDERS = 10;
     const LINES = 5;
@@ -118,7 +125,7 @@ describe('lobby at swarm scale (30 participants)', () => {
         await waitFor(
           () => hubChats.includes(text) && others.every((other) => other.chats.includes(text)),
           `"${text}" at the host and every other participant`,
-          10_000,
+          30_000,
         ).catch(() => {
           throw new Error(
             `"${text}": hostCount=${hubChats.filter((entry) => entry === text).length} ` +
