@@ -30,7 +30,7 @@ Supporting Phase 0 items (not exit criteria, listed for completeness):
 | --- | --- | --- |
 | pnpm workspace, TypeScript strict, ESLint flat config, Prettier | `done-verified-locally` | `pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint` |
 | SvelteKit app + signaling Worker skeletons, free-tier-only wrangler configs | `done-verified-locally` | `pnpm build` (app adapter output + Worker dry-run bundle) |
-| Vitest across the workspace (157 tests at the end of Phase 0; 309 with two skipped after Phase 2; 486 with two skipped after Phase 3; 581 with two skipped after Phase 4) and Playwright (6 tests at the end of Phase 2, 10 after Phase 3, 13 after Phase 4, incl. four browser contexts and three host-loss scenarios) | `done-verified-locally` | `pnpm test`, `pnpm test:e2e` |
+| Vitest across the workspace (157 tests at the end of Phase 0; 309 with two skipped after Phase 2; 486 with two skipped after Phase 3; 583 with two skipped after Phase 4) and Playwright (6 tests at the end of Phase 2, 10 after Phase 3, 13 after Phase 4, incl. four browser contexts and three host-loss scenarios) | `done-verified-locally` | `pnpm test`, `pnpm test:e2e` |
 | `LICENSE` (GPLv3), `spec/LICENSE` (MIT), `NOTICE`, content guideline | `done-verified-locally` | files at the paths named in the brief; `spec/VERSION` = `0.1.0-draft` |
 | `CONTRIBUTING.md` (dual licensing of `packages/protocol` and `spec/`) | `done-verified-locally` | `CONTRIBUTING.md` § "Licensing of contributions" |
 | ADRs for all §2 decisions | `done-verified-locally` | `docs/adr/` — 17 records plus an index |
