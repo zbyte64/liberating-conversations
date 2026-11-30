@@ -265,10 +265,14 @@
       onRememberHosting: (roomId) => rememberHostedRoom(roomId),
     });
     // Flow bodies from other peers go straight to this browser's flow session, and the socket
-    // each of them arrives from is evidence of who chairs the room (a heartbeat is the host's).
+    // each of them arrives from is evidence of who chairs the room (a heartbeat is the host's):
+    // a beat from another socket moves this page and its replica to the node the room runs on.
     const stopApp = created.onApp((from, topic, payload) => {
       if (topic !== FLOW_TOPIC || !flow) return;
-      const named = hostFromElection(from, payload);
+      const named = hostFromElection(from, payload, {
+        host: electedHost,
+        follow: (peer) => flow?.follow(peer),
+      });
       if (named !== null) electedHost = named;
       flow.receive(from, payload);
     });
@@ -341,7 +345,10 @@
     view = created.state;
     const stopApp = created.onApp((from, topic, payload) => {
       if (topic !== FLOW_TOPIC || !flow) return;
-      const named = hostFromElection(from, payload);
+      const named = hostFromElection(from, payload, {
+        host: electedHost,
+        follow: (peer) => flow?.follow(peer),
+      });
       if (named !== null) electedHost = named;
       flow.receive(from, payload);
     });

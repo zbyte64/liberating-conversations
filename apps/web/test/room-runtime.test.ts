@@ -209,6 +209,35 @@ describe('who is the host', () => {
     attached.flow.close();
   });
 
+  it('(b3) a reloaded tab with a rejoin token is never host, even when the page says it opened a hub', () => {
+    // The regression the browser test hit: after `page.reload()` the tab re-opened its room and
+    // `RoomSession` reported it as the admitting host (`isHost: true`), so with no explicit
+    // choice the runtime made it a state host and it presented itself as the session's host to
+    // the person it was rejoining as. A tab carrying a rejoin token is the participant that was
+    // there: it never becomes the room's admitting host again.
+    expect(roleFor(null, { phase: 'admitted', isHost: true })).toBe('host');
+    expect(roleFor(null, { phase: 'admitted', isHost: true }, true)).toBe('guest');
+    expect(roleFor('host', { phase: 'admitted', isHost: true }, true)).toBe('guest');
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: room({
+        ownPeerId: 'p9',
+        isHost: true,
+        roster: [{ peerId: 'p9', name: 'Ada' }],
+        wire: new Wire(),
+      }),
+      choice: null,
+      roomHostPeer: 'p1',
+      ownName: 'Ada',
+      context: { previousPeerId: 'p2', restoreOn: false, restored: null },
+      stores: stores(),
+    });
+    expect(attached.isHostRole).toBe(false);
+    expect(attached.roomHost).toBe(false);
+    expect(attached.flow.isHost).toBe(false);
+    attached.flow.close();
+  });
+
   it('(b2) a page that let the session decide still starts as host only when it opened a hub', () => {
     // The room page's own choice is authoritative when it says something; when it does not,
     // `RoomSession`'s answer (which transport it opened) decides — never a heartbeat.
@@ -616,5 +645,80 @@ describe('rejoin and the degradation banner', () => {
     attached.flow.startString(planForStructure('1-2-4-all'));
     expect(attached.flow.view().started).toBe(true);
     attached.flow.close();
+  });
+});
+
+describe('a migration, as the page sees it', () => {
+  it('(g) the survivor’s derived host names the promoted person, not its old socket', () => {
+    const wire = new Wire();
+    const roster = [
+      { peerId: 'p1', name: 'Hosty' },
+      { peerId: 'p2', name: 'Ada' },
+      { peerId: 'p3', name: 'Bo' },
+    ];
+    // The room's roster as the page holds it, without the departed host: the relay reported it
+    // gone, and the promoted browser is a member under its own socket.
+    const roomState: RoomState = {
+      phase: 'admitted',
+      isHost: false,
+      name: 'Bo',
+      errorMessage: '',
+      inviteUrl: '',
+      ownPeerId: 'p3',
+      relaySockets: 2,
+      knocks: [],
+      roster: roster.filter((entry) => entry.peerId !== 'p1'),
+      messages: [],
+      connectionNote: '',
+    };
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: { state: roomState, transport: wire.transport('p3') },
+      choice: 'guest',
+      roomHostPeer: 'p1',
+      ownName: 'Bo',
+      context: NO_REJOIN,
+      stores: stores(),
+    });
+    try {
+      // The head of the page: the socket a heartbeat arrives from is the room's state host, and a
+      // beat from another socket moves this page (and its replica) to it.
+      let elected = '';
+      const heads = (from: string, body: Record<string, unknown>): void => {
+        const named = hostFromElection(from, body, {
+          host: elected,
+          follow: (peer) => attached.flow.follow(peer),
+        });
+        if (named !== null) elected = named;
+        attached.flow.receive(from, body);
+      };
+      // A heartbeat from the host the room has, then a nomination of Ada as deputy.
+      heads('p1', { type: 'flow-election', deputy: 'p2', term: 1, heartbeatAt: 1 });
+      expect(elected).toBe('p1');
+      // Ada promotes itself (its own beats follow the promotion): they arrive from Ada's
+      // socket, and the page must switch to it.
+      heads('p2', { type: 'flow-election', deputy: null, term: 2, heartbeatAt: 2 });
+      expect(elected).toBe('p2');
+      // What the survivor's role line says: the state host is Ada, by her display name, and
+      // her roster entry carries the state-host role — never this page's own socket (`p3`),
+      // which is what a replica's `_resilient` address would have said.
+      const view = roleView({
+        ownPeerId: 'p3',
+        hostPeer: elected,
+        hostName: roster.find((entry) => entry.peerId === elected)?.name ?? '',
+        flow: null,
+        roomHostPeer: 'p1',
+        ownName: 'Bo',
+      });
+      expect(view.hostPeer).toBe('p2');
+      expect(view.hostName).toBe('Ada');
+      expect(view.stateHost).toBe(false);
+      expect(view.entries.find((entry) => entry.peer === 'p2')?.roles).toContain('state host');
+      expect(view.entries.find((entry) => entry.you)?.roles).not.toContain('state host');
+      // The follower's own replica never points at itself or at the dead socket.
+      expect(attached.flow.hostPeerId).toBe('p2');
+    } finally {
+      attached.flow.close();
+    }
   });
 });

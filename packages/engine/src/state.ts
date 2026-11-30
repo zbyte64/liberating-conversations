@@ -123,14 +123,74 @@ function cloneString(string: LsStringPlan): LsStringPlan {
   };
 }
 
+/**
+ * Everything one socket owned moves to another: their own notes (never a group's output, which
+ * belongs to the group id), their place in the current grouping and in a running rotation, and
+ * the values a summary screen names. Used when a person comes back on a new socket, whether the
+ * move is the identity claim itself or the admission that preceded it.
+ */
+function moveOwnership(state: Draft, from: string, to: string): Draft {
+  state.artifacts = state.artifacts.map((artifact) =>
+    artifact.owner === from && artifact.scope === 'participant'
+      ? { ...artifact, owner: to }
+      : artifact,
+  );
+  state.groups = state.groups.map((group) =>
+    group.members.includes(from)
+      ? { ...group, members: group.members.map((peer) => (peer === from ? to : peer)) }
+      : group,
+  );
+  if (state.rotation && state.rotation.seats.includes(from)) {
+    state.rotation = cloneRotation({
+      ...state.rotation,
+      seats: state.rotation.seats.map((peer) => (peer === from ? to : peer)),
+      seen: state.rotation.seen.map(
+        ([first, second]) =>
+          [first === from ? to : first, second === from ? to : second] as [string, string],
+      ),
+    });
+  }
+  if (state.summary) {
+    state.summary = {
+      ...state.summary,
+      artifacts: state.summary.artifacts.map((artifact) =>
+        artifact.owner === from && artifact.scope === 'participant'
+          ? { ...artifact, owner: to }
+          : artifact,
+      ),
+    };
+  }
+  return state;
+}
+
 /** Apply one event at host time `at`; returns the new state (the input is not mutated). */
 export function applyEvent(state: SessionState, event: Event, at: number): SessionState {
   const next: Draft = cloneState(state);
   next.updatedAt = at;
   switch (event.type) {
     case 'memberJoined': {
-      const others = next.roster.filter((member) => member.peer !== event.member.peer);
-      next.roster = [...others, { ...event.member, capabilities: [...event.member.capabilities] }];
+      // A person is one member: when the same display name is already in the roster under the
+      // old socket of a person who re-joined (a refresh puts the new socket in the lobby's
+      // admission before, or instead of, the identity claim), the new member takes the old
+      // entry's capabilities and admission order, and everything the old socket owned moves to
+      // the new one — so the roster, the group and the notes name one person, never two.
+      const previous = next.roster.find(
+        (member) => member.peer !== event.member.peer && member.name === event.member.name,
+      );
+      const others = next.roster.filter(
+        (member) => member.peer !== event.member.peer && member !== previous,
+      );
+      next.roster = [
+        ...others,
+        {
+          ...event.member,
+          capabilities: [
+            ...new Set([...(previous?.capabilities ?? []), ...event.member.capabilities]),
+          ],
+          ...(previous !== undefined ? { joinedAt: previous.joinedAt } : {}),
+        },
+      ];
+      if (previous !== undefined) moveOwnership(next, previous.peer, event.member.peer);
       next.lobby = next.lobby.filter((knock) => knock.peer !== event.member.peer);
       next.banned = next.banned.filter((peer) => peer !== event.member.peer);
       // A late joiner is appended to a running rotation's seats (see `extendedRotation`): the

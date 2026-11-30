@@ -100,9 +100,16 @@ export function roleOf(choice: RoomChoice, roomIsHost: boolean): 'state-host' | 
 /**
  * The role this browser's session starts with. The page's choice is used when it says
  * something; otherwise the room session's answer (`RoomState.isHost`, which is how the
- * transport was opened) decides. A guest is a participant either way.
+ * transport was opened) decides. A guest is a participant either way — and so is a tab that
+ * carries a rejoin token: it is the person who was in the room, never its admitting host again
+ * (`rejoining`), whatever transport the page happened to open for it.
  */
-export function roleFor(choice: RoomChoice, room: Pick<RoomState, 'isHost' | 'phase'>): RoomChoice {
+export function roleFor(
+  choice: RoomChoice,
+  room: Pick<RoomState, 'isHost' | 'phase'>,
+  rejoining = false,
+): RoomChoice {
+  if (rejoining) return 'guest';
   if (choice === 'host') return 'host';
   if (choice === 'guest') return 'guest';
   return room.phase === 'admitted' && room.isHost ? 'host' : 'guest';
@@ -113,10 +120,19 @@ export function roleFor(choice: RoomChoice, room: Pick<RoomState, 'isHost' | 'ph
  * its `flow-election` beats name (`from`). A deputy keeps its own `_resilient` address while
  * it is only a replica, so its `hostPeerId` is not evidence of who chairs the room — the beats
  * are, and whoever beats last through a `flow-election` is the room's host.
+ *
+ * A beat from a socket that is not the host this page follows is a *new* host (a promoted
+ * deputy's first beats): following it is what moves the page and its replica to the node the
+ * room now runs on, instead of leaving both on the socket that went away.
  */
-export function hostFromElection(from: string, body: Record<string, unknown>): string | null {
-  if (body['type'] !== 'flow-election') return null;
-  return from === '' ? null : from;
+export function hostFromElection(
+  from: string,
+  body: Record<string, unknown>,
+  current: { readonly host: string; readonly follow?: (peer: string) => void } = { host: '' },
+): string | null {
+  if (body['type'] !== 'flow-election' || from === '') return null;
+  if (current.host !== '' && from !== current.host) current.follow?.(from);
+  return from;
 }
 
 /** The title the page shows for this browser's part in the session. */
@@ -312,14 +328,15 @@ export function attachFlow(options: AttachOptions): Attached {
   }
   const ownPeerId = room.state.ownPeerId;
   const live = options.roomState ?? (() => room.state);
+  const previous = options.context.previousPeerId;
   // The role follows the page's choice *or* the room session's own answer once it is admitted
   // (`RoomSession` says which role it opened the transport with). The choice is authoritative
   // only while it says something; a page that let the session decide is still not a host
-  // unless the session says it opened a hub.
-  const choice = roleFor(options.choice, room.state);
+  // unless the session says it opened a hub — and a tab carrying a rejoin token is the person
+  // who was here, never the room's admitting host.
+  const choice = roleFor(options.choice, room.state, previous !== '');
   const roomHost = choice === 'host';
   const role = roleOf(choice, roomHost);
-  const previous = options.context.previousPeerId;
   const hostPeerId = role === 'state-host' ? ownPeerId : (options.roomHostPeer ?? '');
   const created = new ResilientFlow({
     ...(options.options ?? {}),

@@ -501,6 +501,9 @@ export class ResilientFlow {
   /** Follow another peer's promotion: address it, and ask for the state this node missed. */
   follow(host: string): void {
     if (host === this.#ownPeer || this.#host !== null) return;
+    // A candidate is no longer the host: whoever beats is the room's state host now, and a
+    // replica left on its old nomination would take over after the new host's first silence.
+    this.#latestElection = null;
     this.#hostPeer = host;
     this.#degraded = false;
     this.#lastHeardAt = this.#now();
