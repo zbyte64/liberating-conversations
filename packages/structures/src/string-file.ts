@@ -66,6 +66,14 @@ export interface StructurePlan {
   readonly summary: string;
   readonly invitation: string;
   readonly attribution: { readonly authors: string; readonly url: string };
+  /**
+   * The screen shown between this structure and the next one (Phase 3). Optional: a structure
+   * that declares none gets the engine's own default wording.
+   */
+  readonly summaryScreen?: {
+    readonly title: string;
+    readonly prompt: string;
+  };
   readonly steps: ReadonlyArray<StructureStepSummary>;
 }
 
@@ -76,6 +84,11 @@ export interface ResolvableStructure {
   readonly summary: string;
   readonly invitation: string;
   readonly attribution: { readonly authors: string; readonly url: string };
+  /** The screen between this structure and the next, when the definition declares one. */
+  readonly summaryScreen?: {
+    readonly title: string;
+    readonly prompt: string;
+  };
   readonly steps: ReadonlyArray<{
     readonly id: string;
     readonly title: string;
@@ -125,6 +138,14 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
     summary: structure.summary,
     invitation: structure.invitation,
     attribution: { authors: structure.attribution.authors, url: structure.attribution.url },
+    ...(structure.summaryScreen
+      ? {
+          summaryScreen: {
+            title: structure.summaryScreen.title,
+            prompt: structure.summaryScreen.prompt,
+          },
+        }
+      : {}),
     steps: structure.steps.map((step) => ({
       id: step.id,
       title: step.title,
@@ -250,6 +271,7 @@ function readPlans(
       };
     });
     const attribution = (record['attribution'] ?? {}) as Record<string, unknown>;
+    const screen = record['summaryScreen'];
     plans.push({
       id,
       title: String(record['title'] ?? id),
@@ -259,6 +281,16 @@ function readPlans(
         authors: String(attribution['authors'] ?? ''),
         url: String(attribution['url'] ?? ''),
       },
+      // A structure file records the screen only when the definition declared one; absent, the
+      // engine's own default wording is used.
+      ...(typeof screen === 'object' && screen !== null
+        ? {
+            summaryScreen: {
+              title: String((screen as Record<string, unknown>)['title'] ?? ''),
+              prompt: String((screen as Record<string, unknown>)['prompt'] ?? ''),
+            },
+          }
+        : {}),
       steps: normalized,
     });
   }

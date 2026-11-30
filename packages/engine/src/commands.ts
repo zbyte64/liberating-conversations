@@ -381,7 +381,9 @@ function advanceStep(state: SessionState): CommandResult {
           stringIndex: index,
           from: 'round',
           groups: groupsForStep(step, state.roster, state.groups, currentIndex, rotation),
-          artifacts: [],
+          // A round is the same step again: its artifacts stay (with the same ids the step
+          // declares, so a running list keeps growing) rather than starting over.
+          artifacts: carryArtifacts(step, state.artifacts, [], index),
           timer: timerOf(step, round + 1),
           rotation,
         },
@@ -403,8 +405,8 @@ function advanceStep(state: SessionState): CommandResult {
         stepIndex: nextIndex,
         stringIndex: index,
         from: 'step',
-        // The step just finished supplies the units an `exact`/`merge` rule folds (1-2-4-All:
-        // pairs → foursomes); every other rule ignores them and works from the roster.
+        // The step just finished supplies the units an `exact`/`merge` rule folds (a pair step's
+        // pairs into foursomes); every other rule ignores them and works from the roster.
         groups: groupsForStep(next, state.roster, state.groups, nextIndex, rotation),
         artifacts: carryArtifacts(next, state.artifacts, [], index),
         timer: timerOf(next, 1),
@@ -777,9 +779,13 @@ export function carryArtifacts(
   };
   for (const declared of step.artifacts) {
     if (declared.kind === 'votes' || declared.carry === 'none') continue;
-    for (const artifact of previous) {
-      if (artifact.artifactId === declared.id) push(artifact, declared.id, declared.scope);
+    // 1 — the step declares an id that already exists (in any earlier step of this session):
+    // it starts from the latest value, so a structure can reopen a person's note in a later
+    // step without losing it. "Latest" is the highest `updatedAt` for that owner.
+    for (const artifact of latestOf(previous, declared.id)) {
+      push(artifact, declared.id, declared.scope);
     }
+    // 2 — the string's carry-overs move one artifact id into another across entries.
     for (const carry of carryOver) {
       if (carry.toArtifact !== declared.id) continue;
       for (const artifact of previous) {
@@ -790,6 +796,17 @@ export function carryArtifacts(
     }
   }
   return carried;
+}
+
+/** The newest value of one artifact id per owner, in first-seen order. */
+function latestOf(previous: readonly Artifact[], artifactId: string): Artifact[] {
+  const newest = new Map<string, Artifact>();
+  for (const artifact of previous) {
+    if (artifact.artifactId !== artifactId) continue;
+    const current = newest.get(artifact.owner);
+    if (!current || artifact.updatedAt >= current.updatedAt) newest.set(artifact.owner, artifact);
+  }
+  return [...newest.values()];
 }
 
 /** Read the entries a list (or note) artifact holds. */

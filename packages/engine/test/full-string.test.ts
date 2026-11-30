@@ -212,9 +212,12 @@ describe('all four structures run back to back in one session', () => {
     expect(summary).not.toBeNull();
     expect(summary?.structureId).toBe(ONE_TWO_FOUR_ALL);
     expect(summary?.last).toBe(false);
-    // The summary names both structures in its prompt.
-    expect(summary?.prompt).toContain('1-2-4-All');
+    // The summary names the next structure: the definition's own screen says "What did the
+    // foursomes pick, and how should {next} use it?", so `{next}` is filled in and no
+    // placeholder is left behind.
     expect(summary?.prompt).toContain('Impromptu Networking');
+    expect(summary?.prompt).not.toContain('{next}');
+    expect(summary?.prompt).not.toContain('{structure}');
     // Nothing is running while the summary is up.
     expect(room.host.state.current).toBeNull();
     expect(room.host.state.groups).toEqual([]);
