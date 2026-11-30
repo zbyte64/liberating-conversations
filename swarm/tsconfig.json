@@ -9,7 +9,9 @@
     "allowImportingTsExtensions": true,
     "paths": {
       "@libcon/protocol": ["../packages/protocol/src/index.ts"],
-      "@libcon/transport": ["../packages/transport/src/index.ts"]
+      "@libcon/transport": ["../packages/transport/src/index.ts"],
+      "@libcon/engine": ["../packages/engine/src/index.ts"],
+      "@libcon/structures": ["../packages/structures/src/index.ts"]
     }
   },
   "include": ["**/*.ts"]
