@@ -201,6 +201,18 @@ export class Participant {
         () => this.socket as SocketLike,
       );
       this.#leg = leg;
+      // An attempt whose socket is refused (or dies) before it ever opens must *fail*, not
+      // hang: without this rejection the join promise never settles, the reconnect loop's
+      // "one attempt at a time" flag never clears, and the transport stops retrying for good.
+      void this.#socketReady.catch((error: Error) => {
+        if (this.#leg !== leg) return;
+        if (this.#joinWant === null) return;
+        clearTimeout(timer);
+        this.#joinWant = null;
+        this.#joinTimer = null;
+        this.#leg = null;
+        reject(error);
+      });
       void this.#onSocketReady();
     });
   }
@@ -957,7 +969,12 @@ export class Participant {
       void (socket === null ? Promise.reject(new Error('no socket')) : socketOpened(socket)).catch(
         () => {
           if (this.#closed) return;
+          // This attempt's socket died before it ever opened, so `connect()`'s join promise
+          // will not settle: waiting on it would hold the loop's "one attempt at a time" flag
+          // forever and the transport would never retry. Release the flag here and schedule
+          // the next attempt instead of waiting for a promise nobody will resolve.
           this.#retryAfterAttempt = true;
+          this.#reconnecting = false;
         },
       );
       await attempt;
@@ -986,9 +1003,18 @@ export class Participant {
 
 export { PROTOCOL_VERSION };
 
-/** Resolve when the socket opens (immediately when it already is). */
+/**
+ * Resolve when the socket opens (immediately when it already is), reject when it closes first.
+ *
+ * A socket handed back already closed has no `open` event left to wait for: without the
+ * `readyState` check below the promise would never settle, and a reconnect attempt watching it
+ * would stay "in progress" forever — the transport would never try again.
+ */
 function socketOpened(socket: SocketLike): Promise<void> {
   if (socket.readyState === 1) return Promise.resolve();
+  if (socket.readyState === 2 || socket.readyState === 3) {
+    return Promise.reject(new Error('socket was closed before it opened'));
+  }
   return new Promise((resolve, reject) => {
     socket.addEventListener?.('open', () => resolve());
     socket.addEventListener?.('close', () => reject(new Error('socket closed before opening')));
