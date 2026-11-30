@@ -610,6 +610,22 @@ describe('rejoin', () => {
 });
 
 describe('views', () => {
+  it('a follower accepts the promoted host’s replication while it is deputy too', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      // The host nominates p2, and p2's replica is the deputy. p3 is behind it.
+      expect(b.host.deputy).toBe('p2');
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      // The survivor's own beats name the socket its replica follows — the host's — and its
+      // inner replica reads the host's stream from there, not from the role it plays in the
+      // absence of one.
+      expect(p2.hostPeerId).toBe(b.hostPeer);
+      expect((p2.inner.peerForShare as { peerId: string } | null)?.peerId).toBe(b.hostPeer);
+    } finally {
+      b.close();
+    }
+  });
+
   it('the inner session is the same one the page renders', async () => {
     const b = await bench({ peers: ['p2'] });
     try {

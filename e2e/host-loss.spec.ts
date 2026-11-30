@@ -1,6 +1,243 @@
-import { test } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
-// Host loss and refresh rejoin are parked in `.cache/wip-phase4/host-loss.spec.ts` while the
-// granular units pin the rules (see the lead's order): this file exists only so the suite keeps
-// a stable count until they move back into `e2e/`.
-test.skip('host loss and rejoin (parked: covered by units until moved back)', () => {});
+/**
+ * Host loss in the browser (Phase 4 exit criterion 4.1, the Playwright half) and a refresh
+ * rejoin (4.3).
+ *
+ * The granular units in `packages/engine/test/resilience.test.ts` and
+ * `packages/engine/test/commit-path.test.ts` cover the resilience rules on a fake clock and an
+ * in-memory link; `apps/web/test/room-runtime.test.ts` covers the page's composition (who is
+ * the state host, what each person's roles read, what a reload claims). This spec is the last
+ * confirmation that the same rules hold in real browsers over the real Room Durable Object.
+ *
+ * **Host loss.** The room's host is also the session's state host (the browser that created
+ * the room and started the string). A guest admitted first is its deputy. The test posts a
+ * committed note, closes the host's browser context mid-step, and then asserts on a surviving
+ * page that the deputy took over, that the room carries on (a new step is commanded and
+ * reached), that the note posted before the loss is still there, and that the resume was
+ * measured and shorter than five seconds.
+ *
+ * **Refresh rejoin.** A participant mid-step reloads the page: the tab's identity token in
+ * sessionStorage claims the person it was, the host records the move (`identityChanged`), and
+ * the page lands back in the same group with their notes.
+ */
+
+/** The five seconds the roadmap allows from a host's loss to the session's resumption. */
+const RESUME_BUDGET_MS = 5_000;
+
+/** Everything a page logged, for a failure message that says what the app did. */
+interface Logged {
+  readonly page: Page;
+  readonly context: BrowserContext;
+  readonly logs: string[];
+}
+
+/** Open the invite link in a fresh context and knock. */
+async function knocker(browser: Browser, invite: string, name: string): Promise<Logged> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const logs: string[] = [];
+  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
+  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
+  await page.goto(invite);
+  await page.getByTestId('display-name').fill(name);
+  await page.getByTestId('join-button').click();
+  await page.getByTestId('start-button').click();
+  return { page, context, logs };
+}
+
+/** Create the room as its host, open it, and return the invite link. */
+async function openAsHost(browser: Browser): Promise<Logged & { invite: string }> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const logs: string[] = [];
+  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
+  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.getByTestId('home-name').fill('Hosty');
+  await page.getByTestId('create-room').click();
+  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
+  const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
+  await page.getByTestId('host-button').click();
+  await page.getByTestId('display-name').fill('Hosty');
+  await page.getByTestId('start-button').click();
+  await expect(page.getByTestId('own-name')).toHaveText('Hosty');
+  return { page, context, logs, invite };
+}
+
+/** The host admits the named guest by name (they may all be waiting at once). */
+async function admit(hostPage: Page, name: string): Promise<void> {
+  await hostPage
+    .getByTestId('lobby-list')
+    .getByRole('listitem')
+    .filter({ hasText: name })
+    .getByTestId('admit')
+    .click();
+}
+
+/** Post a note in the current step (the facilitator's note box is `notes`, not `my-notes`). */
+async function postNote(page: Page, text: string): Promise<void> {
+  await page.getByTestId('note-input').fill(text);
+  await page.getByTestId('save-note').click();
+  await expect(page.getByTestId('participant-view')).toBeVisible();
+  await expect(page.getByTestId('my-notes')).toContainText(text);
+}
+
+test.describe('host loss in the browser', () => {
+  test('the deputy takes over and the room carries on within five seconds', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const host = await openAsHost(browser);
+    const guests: Logged[] = [];
+    try {
+      const names = ['Ada', 'Bo'];
+      for (const name of names) guests.push(await knocker(browser, host.invite, name));
+      await expect(host.page.getByTestId('knock')).toHaveCount(2);
+      for (const name of names) await admit(host.page, name);
+      for (const [index, guest] of guests.entries()) {
+        await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
+      }
+
+      // --- The session starts on the host and every page follows it.
+      await expect(host.page.getByTestId('flow-not-started')).toBeVisible();
+      await host.page.getByTestId('start-session').click();
+      await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      for (const guest of guests) {
+        await expect(
+          guest.page.getByTestId('step-title'),
+          `guest console: ${guest.logs.join(' | ')}`,
+        ).toHaveText('1 — Think alone');
+      }
+      // The roles compose as the runtime says: the room's host is the state host, and the
+      // first-admitted guest is its deputy (the next peer by admission order).
+      await expect(host.page.getByTestId('own-role')).toHaveText('state host');
+      const deputy = guests[0] as Logged;
+      const survivor = guests[1] as Logged;
+      await expect(deputy.page.getByTestId('own-role')).toHaveText('participant');
+      await expect(survivor.page.getByTestId('own-role')).toHaveText('participant');
+
+      // --- Ada writes the note that must survive the loss.
+      await postNote(deputy.page, 'a note posted before the host left');
+
+      // --- Step 2 (pairs) on the host, so the room is mid-string when it dies.
+      await host.page.getByTestId('advance-step').click();
+      await expect(host.page.getByTestId('step-title')).toHaveText('2 — Pair up');
+      await expect(deputy.page.getByTestId('step-title')).toHaveText('2 — Pair up');
+
+      // --- The host's browser goes away mid-step. (The survivors are the deputy and one other
+      // guest; a host's own page is gone with it, so the degradation banner is not what this
+      // test can see — that is a network partition, covered by the unit tests.)
+      const killedAt = Date.now();
+      await host.context.close();
+
+      // --- The deputy promotes itself: the surviving pages show a new state host.
+      await expect(
+        deputy.page.getByTestId('own-role'),
+        `deputy console: ${deputy.logs.join(' | ')}`,
+      ).toHaveText('state host', { timeout: RESUME_BUDGET_MS });
+      await expect(
+        survivor.page.getByTestId('state-host-name'),
+        `survivor console: ${survivor.logs.join(' | ')}`,
+      ).toHaveText('Ada', { timeout: RESUME_BUDGET_MS });
+
+      // --- The room carries on: the promoted browser commands the next step and everybody
+      // reaches it. This is the resumption the budget is about.
+      await expect(deputy.page.getByTestId('facilitator-console')).toBeVisible({
+        timeout: RESUME_BUDGET_MS,
+      });
+      await deputy.page.getByTestId('advance-step').click();
+      await expect(
+        deputy.page.getByTestId('step-title'),
+        `deputy console: ${deputy.logs.join(' | ')}`,
+      ).toHaveText(/Join another pair|Foursome|4 —/, { timeout: RESUME_BUDGET_MS });
+      const resumedIn = Date.now() - killedAt;
+      expect(resumedIn, `resume took ${resumedIn} ms (budget ${RESUME_BUDGET_MS} ms)`).toBeLessThan(
+        RESUME_BUDGET_MS,
+      );
+      // The other survivor follows the new host to the same step.
+      await expect(
+        survivor.page.getByTestId('step-title'),
+        `survivor console: ${survivor.logs.join(' | ')}`,
+      ).toHaveText(/Join another pair|Foursome|4 —/, { timeout: RESUME_BUDGET_MS });
+
+      // --- The note posted before the loss is still in the room.
+      await expect(deputy.page.getByTestId('my-notes')).toContainText(
+        'a note posted before the host left',
+        { timeout: RESUME_BUDGET_MS },
+      );
+    } finally {
+      for (const guest of guests) await guest.context.close();
+      // The host's context may already be closed (that is the test).
+      await host.context.close().catch(() => undefined);
+    }
+  });
+});
+
+test.describe('refresh rejoin', () => {
+  test('a participant reloads mid-step and lands back in their group with their notes', async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    const host = await openAsHost(browser);
+    const guests: Logged[] = [];
+    try {
+      const names = ['Ada', 'Bo'];
+      for (const name of names) guests.push(await knocker(browser, host.invite, name));
+      await expect(host.page.getByTestId('knock')).toHaveCount(2);
+      for (const name of names) await admit(host.page, name);
+      for (const [index, guest] of guests.entries()) {
+        await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
+      }
+      await host.page.getByTestId('start-session').click();
+      await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+
+      const ada = guests[0] as Logged;
+      const bo = guests[1] as Logged;
+      await postNote(ada.page, 'Ada’s solo note');
+      // The group the pair step puts Ada in, as the room sees it before the refresh.
+      await host.page.getByTestId('advance-step').click();
+      await expect(host.page.getByTestId('step-title')).toHaveText('2 — Pair up');
+      await expect(ada.page.getByTestId('my-group')).toBeVisible();
+      const groupBefore = (await ada.page.getByTestId('my-group').textContent()) ?? '';
+      expect(groupBefore).toContain('Ada');
+      const peerBefore = (await ada.page.getByTestId('own-peer-id').textContent()) ?? '';
+
+      // --- The page refreshes mid-step: the tab comes back as nobody yet, remembers the person
+      // it was (sessionStorage survives a reload; localStorage does not, and is not asked to),
+      // types the same name again, chooses to join and knocks — and the rejoin claim moves that
+      // person, their group and their notes to the new socket.
+      await ada.page.reload();
+      await expect(
+        ada.page.getByTestId('display-name'),
+        `rejoin console: ${ada.logs.join(' | ')}`,
+      ).toHaveValue('Ada');
+      await ada.page.getByTestId('join-button').click();
+      await ada.page.getByTestId('start-button').click();
+      // The room's own host lets the returning person back in (the room drops a departed
+      // socket, and a refresh is a new one).
+      await expect(host.page.getByTestId('roster-name')).toHaveCount(3, { timeout: 15_000 });
+      if ((await host.page.getByTestId('knock').count()) > 0) await admit(host.page, 'Ada');
+      await expect(
+        ada.page.getByTestId('own-name'),
+        `rejoin console: ${ada.logs.join(' | ')}`,
+      ).toHaveText('Ada', { timeout: RESUME_BUDGET_MS * 4 });
+      await expect(ada.page.getByTestId('rejoin-note')).toBeVisible();
+      const peerAfter = (await ada.page.getByTestId('own-peer-id').textContent()) ?? '';
+      expect(peerAfter).not.toBe(peerBefore);
+      await expect(
+        ada.page.getByTestId('my-group'),
+        `rejoin console: ${ada.logs.join(' | ')}`,
+      ).toHaveText(groupBefore.trim(), { timeout: RESUME_BUDGET_MS * 4 });
+      await expect(ada.page.getByTestId('my-notes')).toContainText('Ada’s solo note', {
+        timeout: RESUME_BUDGET_MS * 4,
+      });
+      // The rest of the room still lists Ada once, in the same pair.
+      await expect(host.page.getByTestId('groups')).toContainText('Ada', {
+        timeout: RESUME_BUDGET_MS * 4,
+      });
+      expect(bo.logs.filter((line) => line.startsWith('pageerror'))).toEqual([]);
+    } finally {
+      for (const guest of guests) await guest.context.close();
+      await host.context.close().catch(() => undefined);
+    }
+  });
+});
