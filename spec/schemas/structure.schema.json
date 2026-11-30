@@ -44,7 +44,14 @@
           }
         }
       },
-      "required": ["id", "title", "summary", "attribution", "invitation", "steps"]
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "attribution",
+        "invitation",
+        "steps"
+      ]
     },
     "Attribution": {
       "type": "object",
@@ -65,7 +72,10 @@
           "maxLength": 400
         }
       },
-      "required": ["authors", "url"]
+      "required": [
+        "authors",
+        "url"
+      ]
     },
     "StructureStep": {
       "type": "object",
@@ -146,7 +156,13 @@
           }
         }
       },
-      "required": ["id", "title", "prompt", "grouping", "durationMs"]
+      "required": [
+        "id",
+        "title",
+        "prompt",
+        "grouping",
+        "durationMs"
+      ]
     },
     "GroupingRule": {
       "oneOf": [
@@ -160,10 +176,15 @@
             "source": {
               "default": "own",
               "type": "string",
-              "enum": ["own", "merge"]
+              "enum": [
+                "own",
+                "merge"
+              ]
             }
           },
-          "required": ["kind"],
+          "required": [
+            "kind"
+          ],
           "title": "SoloGrouping"
         },
         {
@@ -176,10 +197,15 @@
             "across": {
               "default": "adjacent",
               "type": "string",
-              "enum": ["adjacent", "free"]
+              "enum": [
+                "adjacent",
+                "free"
+              ]
             }
           },
-          "required": ["kind"],
+          "required": [
+            "kind"
+          ],
           "title": "PairsGrouping"
         },
         {
@@ -200,7 +226,11 @@
               "maximum": 30
             }
           },
-          "required": ["kind", "min", "max"],
+          "required": [
+            "kind",
+            "min",
+            "max"
+          ],
           "title": "GroupsOfGrouping"
         },
         {
@@ -221,7 +251,10 @@
               "maximum": 30
             }
           },
-          "required": ["kind", "size"],
+          "required": [
+            "kind",
+            "size"
+          ],
           "title": "MergeGrouping"
         },
         {
@@ -238,7 +271,9 @@
               "maximum": 20
             }
           },
-          "required": ["kind"],
+          "required": [
+            "kind"
+          ],
           "title": "RotatePairsGrouping"
         },
         {
@@ -249,7 +284,9 @@
               "const": "all"
             }
           },
-          "required": ["kind"],
+          "required": [
+            "kind"
+          ],
           "title": "AllGrouping"
         }
       ]
@@ -277,7 +314,11 @@
           "maxLength": 64
         }
       },
-      "required": ["id", "kind", "label"]
+      "required": [
+        "id",
+        "kind",
+        "label"
+      ]
     },
     "ArtifactId": {
       "type": "string",
@@ -286,24 +327,44 @@
     },
     "ArtifactKind": {
       "type": "string",
-      "enum": ["none", "notes", "votes", "ranked"],
+      "enum": [
+        "none",
+        "notes",
+        "votes",
+        "ranked"
+      ],
       "description": "What a step collects from participants."
     },
     "ArtifactScope": {
       "type": "string",
-      "enum": ["participant", "group"]
+      "enum": [
+        "participant",
+        "group"
+      ]
     },
     "ArtifactCarry": {
       "type": "string",
-      "enum": ["none", "own", "group"]
+      "enum": [
+        "none",
+        "own",
+        "group"
+      ]
     },
     "StepVisibility": {
       "type": "string",
-      "enum": ["all", "group", "agents-excluded"]
+      "enum": [
+        "all",
+        "group",
+        "agents-excluded"
+      ]
     },
     "StepView": {
       "type": "string",
-      "enum": ["facilitator", "participant", "all"]
+      "enum": [
+        "facilitator",
+        "participant",
+        "all"
+      ]
     }
   }
 }

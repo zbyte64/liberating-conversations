@@ -37,7 +37,13 @@
           }
         }
       },
-      "required": ["id", "title", "summary", "invitation", "steps"]
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "invitation",
+        "steps"
+      ]
     },
     "StringStep": {
       "type": "object",
@@ -61,7 +67,9 @@
           }
         }
       },
-      "required": ["structureId"]
+      "required": [
+        "structureId"
+      ]
     },
     "CarryOver": {
       "type": "object",
@@ -77,10 +85,16 @@
         "scope": {
           "default": "own",
           "type": "string",
-          "enum": ["own", "group"]
+          "enum": [
+            "own",
+            "group"
+          ]
         }
       },
-      "required": ["fromArtifact", "toArtifact"]
+      "required": [
+        "fromArtifact",
+        "toArtifact"
+      ]
     }
   }
 }
