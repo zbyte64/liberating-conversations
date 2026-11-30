@@ -97,7 +97,11 @@ export class ResilientFlow {
   readonly #presence: () => readonly PresenceView[];
   readonly #present: (peer: string) => boolean;
   readonly #link: ResilienceLink;
-  readonly #inner: FlowSession;
+  readonly #transport: {
+    send(peer: string, body: Record<string, unknown>): void;
+    broadcast(body: Record<string, unknown>): void;
+  };
+  readonly inner: FlowSession;
   readonly #previous: string | undefined;
   readonly #listeners = new Set<(view: FlowView) => void>();
   readonly #promotionListeners = new Set<(info: PromotionInfo) => void>();
@@ -126,16 +130,17 @@ export class ResilientFlow {
     this.#now = options.now ?? Date.now;
     this.#presence = options.presence ?? (() => []);
     this.#present = options.present ?? (() => true);
+    this.#transport = options.transport;
     this.#previous = options.previousPeerId;
     this.#hostPeer = options.role === 'state-host' ? options.ownPeerId : (options.hostPeerId ?? '');
     this.#lastHeardAt = this.#now();
     this.#link = {
-      send: (peer, body) => options.transport.send(peer, body),
-      broadcast: (body) => options.transport.broadcast(body),
+      send: (peer, body) => this.send(peer, body),
+      broadcast: (body) => this.broadcast(body),
     };
     // The view layer: the same session the page rendered in Phase 2/3. Its engine objects are
     // reused by the resilience layer below (one replica, not two).
-    this.#inner = new FlowSession({
+    this.inner = new FlowSession({
       role: options.role,
       ownPeerId: options.ownPeerId,
       sessionId: options.sessionId,
@@ -143,12 +148,12 @@ export class ResilientFlow {
       ownName: options.ownName,
       now: options.now,
     });
-    this.#inner.onChange((view) => {
-      this.#captureStep(this.#inner.state);
+    this.inner.onChange((view) => {
+      this.#captureStep(this.inner.state);
       for (const listener of this.#listeners) listener(view);
     });
     if (options.role === 'state-host') {
-      this.#host = this.#inner.hostForShare;
+      this.#host = this.inner.hostForShare;
       if (this.#host) this.#startHost();
     } else {
       this.#watch();
@@ -184,12 +189,12 @@ export class ResilientFlow {
 
   /** The session state this browser holds. */
   get state(): SessionState {
-    return this.#inner.state;
+    return this.inner.state;
   }
 
   /** The current view (the same object `onChange` delivers). */
   view(): FlowView {
-    return this.#inner.view();
+    return this.inner.view();
   }
 
   /** Commands this host has not yet had acknowledged by the deputy. */
@@ -226,6 +231,20 @@ export class ResilientFlow {
 
   // ------------------------------------------------------------------ host
 
+  /**
+   * One body leaving this session towards `peer`: the page's sealed `app` channel, then the
+   * room (Playwright) or the other sessions (tests). The same entry point is the host's and
+   * the participant's, so nothing can be sent from a path the other side does not know.
+   */
+  send(peer: string, body: Record<string, unknown>): void {
+    this.#transport.send(peer, body);
+  }
+
+  /** One body leaving this session for the whole room. */
+  broadcast(body: Record<string, unknown>): void {
+    this.#transport.broadcast(body);
+  }
+
   #startHost(): void {
     const host = this.#host;
     if (!host) return;
@@ -242,16 +261,21 @@ export class ResilientFlow {
       if (events.length > 0) {
         this.#pending.push({ seqs: events.map((event) => event.seq), at: this.#now() });
       }
-      // The wait for the deputy is bounded (commitTimeoutMs): a deputy lost in that window
-      // must not hold the room's commands, and the events stay uncommitted until an
-      // acknowledgement arrives or the next election replicates them again.
-      await resilience.commit(events, { timeoutMs: RESILIENCE_TIMING.commitTimeoutMs });
+      // Replicate first, whatever happens next: the deputy is owed these events, and a
+      // command that is answered (or refused) before they go out would leave the replication
+      // of the same events to a later flush.
+      resilience.onLocalEvents(events);
+      // The wait is bounded: a deputy that does not answer must not hold the room's commands.
+      // The events stay uncommitted until an acknowledgement arrives or the next election
+      // replicates them again.
+      if (resilience.deputy !== null && !resilience.committed) {
+        await resilience.commit(events, { timeoutMs: RESILIENCE_TIMING.commitTimeoutMs });
+      }
       this.#settlePending();
-      // Committed: the room (and this host's own view) applies them now. The engine appends
-      // them to its log itself, so this host reads the events without logging them twice.
-      if (events.length > 0) this.#inner.applyBroadcast(this.#ownPeer, events);
-      // The engine broadcasts at once: the events are already committed, and the room's own
-      // view is applied here rather than from the round trip through the transport.
+      // Committed: the host's own view applies them now. The engine logs and broadcasts them
+      // after this hook returns — a page cannot broadcast for itself, because the room would
+      // see two different messages where there is one event.
+      if (events.length > 0) this.inner.applyBroadcast(this.#ownPeer, events);
       return false;
     });
     this.#hostPeer = this.#ownPeer;
@@ -333,7 +357,7 @@ export class ResilientFlow {
     this.promotions.push({ ...info, at: this.#now() });
     for (const listener of this.#promotionListeners) listener(info);
     // The inner session becomes the host: same socket, the state it replicated.
-    this.#inner.promoteToHost(this.#ownPeer, replica.state, this.#term);
+    this.inner.promoteToHost(this.#ownPeer, replica.state, this.#term);
     this.#replica = null;
     this.#startHost();
     // Re-form the star: announce the new host and re-broadcast the snapshot it holds.
@@ -361,14 +385,14 @@ export class ResilientFlow {
     this.#hostPeer = host;
     this.#degraded = false;
     this.#lastHeardAt = this.#now();
-    this.#inner.followHost(host);
+    this.inner.followHost(host);
     this.resync();
   }
 
   /** Ask the host for a snapshot (a rejoin, a gap, a new host). */
   resync(): void {
     this.snapshotRequests += 1;
-    this.#inner.resync();
+    this.inner.resync();
   }
 
   /**
@@ -394,26 +418,26 @@ export class ResilientFlow {
       this.#settlePending();
       return;
     }
-    this.#inner.command(command);
+    this.inner.command(command);
   }
 
   start(structureId: string, plan?: LsStringPlan): void {
-    if (plan) this.#inner.startString(plan);
-    else this.#inner.start(structureId);
+    if (plan) this.inner.startString(plan);
+    else this.inner.start(structureId);
   }
 
   startString(plan: LsStringPlan): void {
-    this.#inner.startString(plan);
+    this.inner.startString(plan);
   }
 
   knock(requested: readonly string[] = []): void {
     if (this.#host) return;
-    this.#inner.knock(requested);
+    this.inner.knock(requested);
   }
 
   /** The state host admits a peer (the room's own admission); the resilience layer follows. */
   admitPeer(peer: string, name: string, capabilities: readonly string[] = []): void {
-    this.#inner.admitPeer(peer, name, capabilities);
+    this.inner.admitPeer(peer, name, capabilities);
     this.electDeputy();
   }
 
@@ -444,7 +468,7 @@ export class ResilientFlow {
         if (this.#hostPeer === '' || this.#hostPeer === from) this.#lastHeardAt = this.#now();
         if (this.#hostPeer === '') {
           this.#hostPeer = from;
-          this.#inner.followHost(from);
+          this.inner.followHost(from);
         }
         this.#term = Math.max(this.#term, Number(body['term'] ?? 0));
         if (from === this.#hostPeer) this.#degraded = false;
@@ -475,6 +499,11 @@ export class ResilientFlow {
       this.#announce();
       return;
     }
+    // A participant's view layer applies the room's events from its host replica.
+    if (this.inner.peerForShare) {
+      this.inner.receive(from, body);
+      return;
+    }
     if (this.#host) {
       if (this.#resilience?.receive({ from, body })) {
         this.#settlePending();
@@ -482,7 +511,7 @@ export class ResilientFlow {
       }
       // The host's own engine: commands go through the commit rule, the rest is applied (a
       // knock, a command, a snapshot request). Announce through the view layer either way.
-      this.#inner.receive(from, body);
+      this.inner.receive(from, body);
       this.#settlePending();
       return;
     }
@@ -498,7 +527,7 @@ export class ResilientFlow {
       this.#lastHeardAt = this.#now();
       this.#degraded = false;
     }
-    this.#inner.receive(from, body);
+    this.inner.receive(from, body);
     // Whatever this body applied, the rest of the room hears it from the host now: a
     // non-deputy settles nothing itself, but a host that has just taken over may already be
     // owed a replication for what it acknowledged.
@@ -515,7 +544,7 @@ export class ResilientFlow {
   }
 
   #announce(): void {
-    const view = this.#inner.view();
+    const view = this.inner.view();
     for (const listener of this.#listeners) listener(view);
   }
 
@@ -526,7 +555,7 @@ export class ResilientFlow {
     this.#watchdog = null;
     this.#listeners.clear();
     this.#promotionListeners.clear();
-    this.#inner.close();
+    this.inner.close();
   }
 }
 

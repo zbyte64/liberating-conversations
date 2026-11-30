@@ -613,9 +613,18 @@ export class FlowSession {
     return this.#state();
   }
 
-  /** Address another host after a promotion (a participant only). */
+  /** The replica this participant keeps (null for the state host). */
+  get peerForShare(): FlowPeer | null {
+    return this.#peer;
+  }
+
+  /**
+   * Address another host from now on (a participant). The replica's own sends — a command, a
+   * knock, a snapshot request — go to whoever is the host, so a migration must move this
+   * address as well as the view's.
+   */
   followHost(peer: string): void {
-    if (this.#peer) this.#peer.peerId = peer;
+    if (this.#peer) this.#peer.setHost(peer);
   }
 
   /**

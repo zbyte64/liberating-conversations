@@ -330,6 +330,12 @@ export class FlowHost {
   #appendToLog(events: readonly SequencedEvent[]): void {
     for (const event of events) {
       if (this.#log.some((candidate) => candidate.seq === event.seq)) continue;
+      // A numbered seq is never invented for a gap: the events between the log's end and this
+      // one are missing from this host's history (a promoted deputy that replicated a stream
+      // whose earlier numbers it never saw), and a log with a hole in it makes every deputy
+      // chase a gap that cannot be filled. The stream starts at what the host holds.
+      const last = this.#log.at(-1);
+      if (last !== undefined && event.seq > last.seq + 1) continue;
       this.#log.push(event);
     }
     this.#log.sort((first, second) => first.seq - second.seq);

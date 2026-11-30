@@ -164,6 +164,11 @@ export class HostResilience {
     return this.#deputy;
   }
 
+  /** The candidates the last election ranked (diagnostics). */
+  lastCandidates: readonly PeerLivenessView[] = [];
+  /** Whether the last election kept the deputy it had (diagnostics). */
+  lastKept = false;
+
   get term(): number {
     return this.#term;
   }
@@ -206,6 +211,11 @@ export class HostResilience {
     const keep = candidates.some(
       (candidate) => candidate.peer === this.#deputy && candidate.stable,
     );
+    // Diagnostics (tests): which peers were ranked, and which one the rule keeps. A kept
+    // deputy changes nothing; a *lost* deputy silently stops the stream, and a stream that
+    // stops is invisible from the outside.
+    this.lastCandidates = [...candidates];
+    this.lastKept = keep;
     const picked = keep
       ? (candidates.find((candidate) => candidate.peer === this.#deputy) ?? null)
       : pickDeputy(candidates, { exclude: [this.#ownPeer] });
