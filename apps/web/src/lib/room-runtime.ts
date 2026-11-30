@@ -108,6 +108,17 @@ export function roleFor(choice: RoomChoice, room: Pick<RoomState, 'isHost' | 'ph
   return room.phase === 'admitted' && room.isHost ? 'host' : 'guest';
 }
 
+/**
+ * The socket the room's state host speaks from, as far as this browser has heard: the socket
+ * its `flow-election` beats name (`from`). A deputy keeps its own `_resilient` address while
+ * it is only a replica, so its `hostPeerId` is not evidence of who chairs the room — the beats
+ * are, and whoever beats last through a `flow-election` is the room's host.
+ */
+export function hostFromElection(from: string, body: Record<string, unknown>): string | null {
+  if (body['type'] !== 'flow-election') return null;
+  return from === '' ? null : from;
+}
+
 /** The title the page shows for this browser's part in the session. */
 export function selfTitle(role: 'state-host' | 'participant'): string {
   return role === 'state-host' ? 'state host' : 'participant';

@@ -107,10 +107,16 @@ export class ResilientFlow {
   #hostPeer: string;
   #term = 0;
   #watchdog: ReturnType<typeof setInterval> | null = null;
+  /** The host's heartbeat timer (this browser carries the state host role). */
+  #heartbeat: ReturnType<typeof setInterval> | null = null;
   #lastHeardAt: number;
   #degraded = false;
   #lastStep = '';
   #lastRemainingMs: number | null = null;
+  /** When the step line was last read from the host's state (the fake clock's time). */
+  #lastStepAt: number | null = null;
+  /** The timer as it stood at that moment (the remaining time the person last saw). */
+  #lastStepRemainingMs: number | null = null;
   /** Bodies already handed to the inner session through `receive` (its own resilience). */
   readonly #stopped = { value: false };
 
@@ -217,6 +223,11 @@ export class ResilientFlow {
     return this.#host ? this.#host.state : this.inner.state;
   }
 
+  /** The opaque socket this session speaks from (the room's id for this browser). */
+  get ownSocket(): string {
+    return this.#ownPeer;
+  }
+
   /**
    * The engine host this session runs, when it carries the state host role (the host's own
    * browser, or this browser after a promotion). Null for a participant, and the one object
@@ -249,11 +260,15 @@ export class ResilientFlow {
 
   /** The degradation line the page shows. */
   degradation(): DegradationView {
+    // The timer is what the person last saw, frozen at the moment the step line was read from
+    // the host's state — not recomputed while the page asks: the host said what it said, and
+    // a page that asks a second later must not claim the step had a second less.
+    const remaining = this.#lastStepAt === null ? this.#lastRemainingMs : this.#lastStepRemainingMs;
     return {
       degraded: this.#degraded,
       lastStep: this.#lastStep,
-      lastRemainingMs: this.#lastRemainingMs,
-      lastRemaining: this.#lastRemainingMs === null ? null : formatRemaining(this.#lastRemainingMs),
+      lastRemainingMs: remaining,
+      lastRemaining: remaining === null ? null : formatRemaining(remaining),
       silentForMs: Math.max(0, this.#now() - this.#lastHeardAt),
       host: this.#hostPeer,
     };
@@ -319,6 +334,22 @@ export class ResilientFlow {
     this.#degraded = false;
     this.#lastHeardAt = this.#now();
     this.electDeputy();
+    // The heartbeat: the room's proof of life and the announcement of the deputy. Every
+    // replica starts its takeover from the last beat it heard, so a host that never beats is a
+    // host every replica believes dead after the silence window.
+    this.#stopHeartbeat();
+    this.#heartbeat = setInterval(
+      () => this.#resilience?.heartbeat(),
+      Math.max(20, Math.round(RESILIENCE_TIMING.heartbeatMs / 2)),
+    );
+    const timer = this.#heartbeat as unknown as { unref?: () => void };
+    timer.unref?.();
+    this.#resilience.heartbeat();
+  }
+
+  #stopHeartbeat(): void {
+    if (this.#heartbeat !== null) clearInterval(this.#heartbeat);
+    this.#heartbeat = null;
   }
 
   /** Every event this host has committed (the log's last seq). */
@@ -605,28 +636,29 @@ export class ResilientFlow {
       case 'flow-election': {
         const nominated = typeof body['deputy'] === 'string' ? body['deputy'] : null;
         const heartbeatAt = Number(body['heartbeatAt'] ?? 0);
-        // A heartbeat from a browser that is not the host is somebody else's election (a new
-        // host's first beat, or a stale frame): only the host this node follows speaks for
-        // the room's heartbeat.
-        if (this.#host === null && this.#hostPeer !== '' && from !== this.#hostPeer) return;
-        this.#election = { deputy: nominated, heartbeatAt };
-        // The heartbeat is the host's proof of life. A peer that has not been told which host
-        // to follow yet learns it from the first one that beats; a node that already knows its
-        // host accepts only that host's heartbeats (a stale frame from a departed host is not
-        // news).
+        const mine = this.#host !== null;
+        const fromHost = mine || this.#hostPeer === '' || from === this.#hostPeer;
+        // A browser that was told who it follows listens to that host and no one else; its own
+        // beats as a host are the room's. A browser that was not told learns its host from the
+        // first beat that names it (or nominates it, if it is a rejoining deputy).
+        if (!fromHost) return;
         if (this.#hostPeer === '') this.#hostPeer = from;
-        if (from !== this.#hostPeer) return;
-        this.#lastHeardAt = this.#now();
-        this.#degraded = false;
-        this.#term = Math.max(this.#term, Number(body['term'] ?? 0));
-        const latest = this.#latestElection;
+        this.#election = { deputy: nominated, heartbeatAt };
+        // A heartbeat stamped after the last one this node accepted is proof of life; an older
+        // one is a frame still in flight from an earlier moment.
+        if (this.#latestElection === null || heartbeatAt >= this.#latestElection.at) {
+          this.#lastHeardAt = this.#now();
+          this.#degraded = false;
+        }
         // Heartbeats carry the host's own timestamp: only a newer one supersedes the last, so
         // a late frame from an earlier host cannot undo the current host's nomination. (A
         // host's first heartbeat can share its timestamp with the session's start, so a
         // different nomination at the same instant still counts as newer.)
+        const latest = this.#latestElection;
         if (latest === null || heartbeatAt > latest.at || latest.deputy !== nominated) {
           this.#latestElection = { deputy: nominated, at: heartbeatAt };
         }
+        this.#term = Math.max(this.#term, Number(body['term'] ?? 0));
         // The replication stream goes first: a body that belongs to the replica (an ack, a
         // snapshot for this node, a gap report) is consumed there, never by the view layer.
         if (this.#replica?.receive({ from, body })) {
@@ -642,6 +674,9 @@ export class ResilientFlow {
         this.#lastHeardAt = this.#now();
         this.#degraded = false;
         this.follow(peer);
+        // The page learns the new host from this callback, not only from the next heartbeat
+        // (the promoted host's first beat can be a second away).
+        this.#announce();
         return;
       }
       default:
@@ -667,17 +702,14 @@ export class ResilientFlow {
     // A participant: the host's own room bodies (its events, its snapshot answers, its
     // refusals) go to the engine's replica, which is what the page renders.
     if (this.inner.peerForShare) {
-      // A snapshot answer names its host in `from`: a browser that never learned which socket
-      // the host speaks from learns it here, and anything the host sent before this frame is
-      // answered by the snapshot itself.
-      const named = body['from'];
-      if (
-        type === 'flow-snapshot' &&
-        typeof named === 'string' &&
-        named !== '' &&
-        named !== this.#hostPeer
-      ) {
-        this.#hostPeer = named;
+      // A snapshot answer says whose it is: this session's own `from` when it was sent, and —
+      // for a host that stamps nothing — the socket it arrived from. A browser that never
+      // learned which socket the host speaks from learns it here, and anything the host sent
+      // before this frame is answered by the snapshot itself.
+      if (type === 'flow-snapshot') {
+        const stamped = typeof body['host'] === 'string' ? body['host'] : '';
+        const owner = stamped !== '' ? stamped : from;
+        if (owner !== '' && owner !== this.#hostPeer) this.#hostPeer = owner;
       }
       this.inner.receive(from, body);
       if (from === this.#hostPeer || type === 'flow-snapshot') {
@@ -712,6 +744,10 @@ export class ResilientFlow {
         : `Step ${current.stepIndex + 1} of ${state.string.steps.length} · ${current.structureId}`;
     this.#lastRemainingMs =
       state.timer?.endsAt !== undefined ? Math.max(0, state.timer.endsAt - this.#now()) : null;
+    // And the step line is a reading of the host's own state as this browser last saw it: the
+    // host is silent from `#lastHeardAt` on, and the timer it saw must not tick past that.
+    this.#lastStepAt = this.#now();
+    this.#lastStepRemainingMs = this.#lastRemainingMs;
   }
 
   /** The view the page renders: the host's own engine view, or the participant replica's. */
@@ -726,6 +762,7 @@ export class ResilientFlow {
     this.#stopped.value = true;
     if (this.#watchdog !== null) clearInterval(this.#watchdog);
     this.#watchdog = null;
+    this.#stopHeartbeat();
     this.#listeners.clear();
     this.#promotionListeners.clear();
     this.inner.close();

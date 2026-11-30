@@ -20,6 +20,7 @@ import {
   attachFlow,
   bannerFor,
   flowLinkFor,
+  hostFromElection,
   presenceOf,
   readRejoinContext,
   roleOf,
@@ -366,6 +367,16 @@ describe('who is the host', () => {
 });
 
 describe('the roster the role view shows', () => {
+  it('names the host from the socket its beats arrive from', () => {
+    // A heartbeat is the host's own: the socket it arrives from is the room's state host, and
+    // a replica's own `hostPeerId` (its _resilient address) never contradicts that.
+    expect(hostFromElection('p1', { type: 'flow-election', deputy: 'p2' })).toBe('p1');
+    expect(hostFromElection('p2', { type: 'flow-election', deputy: null })).toBe('p2');
+    // Only a beat answers this question: a command, a snapshot or a promotion is not evidence
+    // of who holds the session (the promotion is, but the new host's first beat follows it).
+    expect(hostFromElection('p1', { type: 'flow-event' })).toBeNull();
+    expect(hostFromElection('', { type: 'flow-election' })).toBeNull();
+  });
   it('lists the person reading even before their roster entry arrives', () => {
     const view = roleView({
       ownPeerId: 'g2',

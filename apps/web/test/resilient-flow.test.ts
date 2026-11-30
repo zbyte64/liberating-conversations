@@ -288,6 +288,33 @@ describe('heartbeats and silence', () => {
     }
   });
 
+  it('the host beats, so its replicas hear from it before the silence window', async () => {
+    // The beat is on the session's own timer (real time), which is what a browser has; the
+    // fake clock here only stamps it.
+    const b = await bench({ peers: ['p2'] });
+    try {
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const beats = (): number =>
+        b.received.get('p2')?.filter((e) => e.type === 'flow-election').length ?? 0;
+      const before = beats();
+      // Hold the wire: the beat is queued for the room, not delivered.
+      const started = Date.now();
+      while (b.bus.pending('p2', 'flow-election').length === 0 && Date.now() - started < 3_000) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const beat = b.bus.pending('p2', 'flow-election').find((entry) => entry.from === b.hostPeer);
+      expect(beat).toBeDefined();
+      // The beat names the host's nominee, and the room applies it as proof of life.
+      expect(beat?.body['deputy']).toBe('p2');
+      b.bus.flush();
+      b.bus.flush();
+      expect(beats()).toBeGreaterThan(before);
+      expect(p2.hostPeerId).toBe(b.hostPeer);
+    } finally {
+      b.close();
+    }
+  });
+
   it('reports the last known step and the timer left while the host is silent', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
@@ -375,6 +402,38 @@ describe('promotion', () => {
       const snapshot = b.bus.pending(null, 'flow-snapshot').filter((entry) => entry.from === 'p2');
       expect(elected.map((entry) => entry.body['peer'])).toEqual(['p2']);
       expect(snapshot).toHaveLength(1);
+    } finally {
+      b.close();
+    }
+  });
+
+  it('ignores a heartbeat from a browser that is not its host', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      expect(p3.hostPeerId).toBe('p1');
+      // Some other browser's beat (its own election, or a frame queued before it had an
+      // address): it is not the host this node follows, so it moves nothing.
+      p3.receive('p7', { type: 'flow-election', deputy: 'p7', term: 1, heartbeatAt: 9_999 });
+      expect(p3.hostPeerId).toBe('p1');
+      expect(p3.isHost).toBe(false);
+    } finally {
+      b.close();
+    }
+  });
+
+  it('announces the re-target to the page as soon as the new host is elected', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      const seen: Array<string> = [];
+      p3.onChange(() => seen.push(p3.hostPeerId));
+      // The promotion reaches this follower as one body; the page must learn the new host from
+      // it (the next heartbeat can be a second away, and a page that waits for it shows the
+      // old host in the meantime).
+      p3.receive('p2', { type: 'flow-host-elected', peer: 'p2', term: 2 });
+      expect(p3.hostPeerId).toBe('p2');
+      expect(seen.at(-1)).toBe('p2');
     } finally {
       b.close();
     }

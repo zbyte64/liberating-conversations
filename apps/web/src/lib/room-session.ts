@@ -236,6 +236,13 @@ export class RoomSession {
     }
   }
 
+  /** Knock again (a rejoining tab whose seat the room dropped when its socket went away). */
+  async knockAgain(): Promise<void> {
+    const transport = this.#transport;
+    if (!transport?.knock || this.#state.phase !== 'lobby') return;
+    await transport.knock();
+  }
+
   /** Host: let a knocking participant in. */
   async admit(peerId: string): Promise<void> {
     const transport = this.#transport;
