@@ -10,15 +10,38 @@ against any instance.
 
 ## What lives here
 
-| Path                                   | Contents                                                                                                  | Filled in |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------- |
-| [`protocol/`](protocol/)               | Wire protocol: envelope, message types, encryption, sequencing                                            | Phase 1   |
-| [`schemas/`](schemas/)                 | JSON Schemas for structure definitions, LS strings and session state — generated from `packages/protocol` | Phase 2–3 |
-| [`agent-interface/`](agent-interface/) | The MCP surface and the raw peer protocol an agent uses                                                   | Phase 6   |
-| [`conformance/`](conformance/)         | Fixtures and checks third parties run to prove compatibility                                              | Phase 8   |
+| Path                                   | Contents                                                                                     | Filled in |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- | --------- |
+| [`protocol/`](protocol/)               | Wire protocol: envelope, message types, encryption, sequencing                               | Phase 1   |
+| [`schemas/`](schemas/)                 | JSON Schemas for structure definitions and LS strings — generated from `packages/structures` | Phase 2   |
+| [`agent-interface/`](agent-interface/) | The MCP surface and the raw peer protocol an agent uses                                      | Phase 6   |
+| [`conformance/`](conformance/)         | Fixtures and checks third parties run to prove compatibility                                 | Phase 8   |
 
-Every directory currently holds a `README.md` placeholder describing what will go there.
-Adding files is an additive (minor) change; there is no content yet to break.
+### Schemas (Phase 2)
+
+Every document under `schemas/` and `protocol/schemas/` is **generated**, never hand-edited,
+from the same Zod definitions the code validates against. `pnpm generate:schemas` writes
+them; `pnpm test` regenerates them in memory and fails when the committed copies are stale,
+so this directory cannot describe a structure format the engine does not accept.
+
+| Document                                                                     | Source                                 | What it describes                                                                                                                                                                                   |
+| ---------------------------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`schemas/structure.schema.json`](schemas/structure.schema.json)             | `packages/structures/src/schema.ts`    | One Liberating Structure as data: metadata, invitation, attribution (with the canonical https page), and ordered steps with their grouping rule, duration, prompts, artifacts and carry-over rules. |
+| [`schemas/string.schema.json`](schemas/string.schema.json)                   | `packages/structures/src/string.ts`    | An **LS string**: an ordered list of structures with the carry-over mappings between them.                                                                                                          |
+| [`schemas/expanded-string.schema.json`](schemas/expanded-string.schema.json) | `packages/structures/src/string.ts`    | The same string with its structure definitions inlined, for export/import without depending on a particular library version.                                                                        |
+| [`protocol/schemas/`](protocol/schemas/)                                     | `packages/protocol/src/json-schema.ts` | The wire envelope and plaintext message bodies (Phase 1).                                                                                                                                           |
+
+Grouping rules a structure may declare, exactly as the schema spells them: `solo`, `pairs`,
+`groupsOf` (`min`/`max`), `merge` (`size`, optional `max` — the 1-2-4 move), `rotatePairs`
+(`avoidRounds`), and `all`. An agent that can read these documents can design and validate a
+structure without importing any application code.
+
+The first structure published here is **1-2-4-All** (`packages/structures/src/one-two-four-all.ts`),
+described in our own words with attribution to Henri Lipmanowicz and Keith McCandless and a
+link to its canonical page. See `../NOTICE` and `../docs/CONTENT_GUIDELINE.md`.
+
+The remaining directories (`agent-interface/`, `conformance/`) still hold `README.md`
+placeholders describing what will go there. Adding files is an additive (minor) change.
 
 ## Versioning policy
 

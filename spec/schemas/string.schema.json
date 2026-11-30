@@ -1,0 +1,86 @@
+{
+  "$id": "spec/schemas/string.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Liberating Conversations v0: string",
+  "$ref": "#/$defs/LsString",
+  "$defs": {
+    "LsString": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "invitation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "steps": {
+          "minItems": 1,
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StringStep"
+          }
+        }
+      },
+      "required": ["id", "title", "summary", "invitation", "steps"]
+    },
+    "StringStep": {
+      "type": "object",
+      "properties": {
+        "structureId": {
+          "type": "string",
+          "minLength": 2,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "invitation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "carryOver": {
+          "default": [],
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CarryOver"
+          }
+        }
+      },
+      "required": ["structureId"]
+    },
+    "CarryOver": {
+      "type": "object",
+      "properties": {
+        "fromArtifact": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "toArtifact": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "scope": {
+          "default": "own",
+          "type": "string",
+          "enum": ["own", "group"]
+        }
+      },
+      "required": ["fromArtifact", "toArtifact"]
+    }
+  }
+}

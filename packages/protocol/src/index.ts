@@ -104,4 +104,4 @@ export {
   type SealedMessage,
   type UnsealedMessage,
 } from './messages-codec.js';
-export { schemaEntries, toJsonSchemas } from './json-schema.js';
+export { schemaEntries, toJsonSchema, toJsonSchemas } from './json-schema.js';

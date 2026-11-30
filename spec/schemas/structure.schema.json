@@ -1,0 +1,309 @@
+{
+  "$id": "spec/schemas/structure.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Liberating Conversations v0: structure",
+  "$ref": "#/$defs/StructureDefinition",
+  "$defs": {
+    "StructureDefinition": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "Stable id, e.g. `1-2-4-all`."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "attribution": {
+          "$ref": "#/$defs/Attribution"
+        },
+        "invitation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "totalDurationMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 3600000
+        },
+        "steps": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StructureStep"
+          }
+        }
+      },
+      "required": ["id", "title", "summary", "attribution", "invitation", "steps"]
+    },
+    "Attribution": {
+      "type": "object",
+      "properties": {
+        "authors": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "url": {
+          "type": "string",
+          "format": "starts_with",
+          "pattern": "^https:\\/\\/.*"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        }
+      },
+      "required": ["authors", "url"]
+    },
+    "StructureStep": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "description": "Stable id within the structure, e.g. `solo`."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "facilitatorNote": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "grouping": {
+          "$ref": "#/$defs/GroupingRule"
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 3600000
+        },
+        "rounds": {
+          "default": 1,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "timer": {
+          "default": {
+            "pausable": true,
+            "extendable": true,
+            "skippable": true
+          },
+          "type": "object",
+          "properties": {
+            "pausable": {
+              "default": true,
+              "type": "boolean"
+            },
+            "extendable": {
+              "default": true,
+              "type": "boolean"
+            },
+            "skippable": {
+              "default": true,
+              "type": "boolean"
+            }
+          }
+        },
+        "artifacts": {
+          "default": [],
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepArtifact"
+          }
+        },
+        "visibility": {
+          "default": "group",
+          "$ref": "#/$defs/StepVisibility"
+        },
+        "views": {
+          "minItems": 1,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepView"
+          }
+        }
+      },
+      "required": ["id", "title", "prompt", "grouping", "durationMs"]
+    },
+    "GroupingRule": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "solo"
+            },
+            "source": {
+              "default": "own",
+              "type": "string",
+              "enum": ["own", "merge"]
+            }
+          },
+          "required": ["kind"],
+          "title": "SoloGrouping"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pairs"
+            },
+            "across": {
+              "default": "adjacent",
+              "type": "string",
+              "enum": ["adjacent", "free"]
+            }
+          },
+          "required": ["kind"],
+          "title": "PairsGrouping"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "groupsOf"
+            },
+            "min": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "required": ["kind", "min", "max"],
+          "title": "GroupsOfGrouping"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "merge"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 30
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 30
+            }
+          },
+          "required": ["kind", "size"],
+          "title": "MergeGrouping"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "rotatePairs"
+            },
+            "avoidRounds": {
+              "default": 3,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          },
+          "required": ["kind"],
+          "title": "RotatePairsGrouping"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "all"
+            }
+          },
+          "required": ["kind"],
+          "title": "AllGrouping"
+        }
+      ]
+    },
+    "StepArtifact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "scope": {
+          "default": "participant",
+          "$ref": "#/$defs/ArtifactScope"
+        },
+        "carry": {
+          "default": "own",
+          "$ref": "#/$defs/ArtifactCarry"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "kind", "label"]
+    },
+    "ArtifactId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "Stable id of an artifact within one structure."
+    },
+    "ArtifactKind": {
+      "type": "string",
+      "enum": ["none", "notes", "votes", "ranked"],
+      "description": "What a step collects from participants."
+    },
+    "ArtifactScope": {
+      "type": "string",
+      "enum": ["participant", "group"]
+    },
+    "ArtifactCarry": {
+      "type": "string",
+      "enum": ["none", "own", "group"]
+    },
+    "StepVisibility": {
+      "type": "string",
+      "enum": ["all", "group", "agents-excluded"]
+    },
+    "StepView": {
+      "type": "string",
+      "enum": ["facilitator", "participant", "all"]
+    }
+  }
+}

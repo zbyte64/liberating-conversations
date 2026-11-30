@@ -48,3 +48,4 @@ export {
   type LsString,
   type StringStep,
 } from './string.js';
+export { schemaEntries, toJsonSchemas } from './json-schema.js';

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -6,16 +6,22 @@ import { describe, expect, it } from 'vitest';
 // The room DO is loaded through `cloudflare:workers`, which only exists inside workerd.
 // A static import would fail here, so the module text is inspected instead.
 /**
- * Every source file of the Worker (the DO, its entry point and its limits), after comments
- * are stripped: the scan covers the whole Worker, not just one file.
+ * Every TypeScript source file of the Worker, found by listing `src/` rather than by naming
+ * files: a new file (such as `protocol.ts`, which an explicit list once missed) is scanned
+ * the moment it exists, and a removed one cannot leave a stale entry behind.
  */
-const readWorkerSources = (): Array<{ file: string; code: string }> =>
-  ['room.ts', 'index.ts', 'limits.ts', 'env.ts'].map((file) => ({
-    file,
-    code: stripComments(
-      readFileSync(fileURLToPath(new URL(`../src/${file}`, import.meta.url)), 'utf8'),
-    ),
-  }));
+const readWorkerSources = (): Array<{ file: string; code: string }> => {
+  const dir = fileURLToPath(new URL('../src/', import.meta.url));
+  return readdirSync(dir)
+    .filter((file) => file.endsWith('.ts'))
+    .sort()
+    .map((file) => ({
+      file,
+      code: stripComments(
+        readFileSync(fileURLToPath(new URL(`../src/${file}`, import.meta.url)), 'utf8'),
+      ),
+    }));
+};
 
 /** Strip comments so documentation that names the forbidden APIs does not trip the scan. */
 const stripComments = (source: string): string =>
@@ -24,6 +30,16 @@ const stripComments = (source: string): string =>
 describe('Room Durable Object is memory only', () => {
   const sources = readWorkerSources();
   const room = sources.find((source) => source.file === 'room.ts')?.code ?? '';
+
+  it('scans every Worker source file, including ones added later', () => {
+    const files = sources.map((source) => source.file);
+    // The files that exist today…
+    expect(files).toEqual(
+      expect.arrayContaining(['env.ts', 'index.ts', 'limits.ts', 'protocol.ts', 'room.ts']),
+    );
+    // …and every one of them was read, not just listed.
+    for (const source of sources) expect(source.code.length, source.file).toBeGreaterThan(0);
+  });
 
   it('never touches Durable Object storage, in any Worker file', () => {
     const forbidden = [
