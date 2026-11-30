@@ -91,3 +91,4 @@ export {
   remainingForClient,
   remainingOnHostClock,
 } from './timers.js';
+export { capabilityFor, FlowHost, FlowPeer, type FlowInbound, type FlowTransport } from './room.js';
