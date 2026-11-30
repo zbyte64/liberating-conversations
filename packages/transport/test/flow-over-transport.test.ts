@@ -12,8 +12,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { generateRoomKey } from '@libcon/protocol';
-import { FlowHost, FlowPeer, type FlowTransport } from '@libcon/engine';
-import { findStructure } from '@libcon/structures';
+import { FlowHost, FlowPeer, type Command, type FlowTransport } from '@libcon/engine';
+import { findStructure, summarizeStructure } from '@libcon/structures';
 
 import { Hub } from '../src/hub.js';
 import { Participant } from '../src/participant.js';
@@ -23,7 +23,29 @@ import { fakeRoom } from './fake-relay.js';
 const ROOM_ID = 'room_flow_00000001';
 const FLOW = 'flow';
 const STRUCTURE = '1-2-4-all';
-const lookup = (id: string): ReturnType<typeof findStructure> => findStructure(id);
+
+/**
+ * The `start` command the facilitator sends: the engine holds no structure library, so the
+ * session learns its structure from the plans the command carries (the app builds them the
+ * same way, with `summarizeStructure`).
+ */
+function startCommand(): Extract<Command, { type: 'start' }> {
+  const definition = findStructure(STRUCTURE);
+  if (!definition) throw new Error(`no structure ${STRUCTURE}`);
+  const plan = summarizeStructure(definition);
+  return {
+    type: 'start',
+    structureId: STRUCTURE,
+    string: {
+      id: STRUCTURE,
+      title: plan.title,
+      summary: plan.summary,
+      invitation: plan.invitation,
+      steps: [{ structureId: STRUCTURE, run: 'full', carryOver: [] }],
+      structures: [plan],
+    },
+  };
+}
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -71,9 +93,7 @@ async function room(count: number): Promise<Room> {
   const deliver = (name: string): boolean => !blocked.has(name);
   const host = new FlowHost({
     sessionId: ROOM_ID,
-    structure: STRUCTURE,
     stateHost: 'host',
-    lookup,
     transport: {
       send: (peer, body) => transport?.send(peer, body),
       broadcast: (body) => transport?.broadcast(body),
@@ -131,7 +151,6 @@ async function room(count: number): Promise<Room> {
     );
     const peer = new FlowPeer({
       sessionId: ROOM_ID,
-      structure: STRUCTURE,
       stateHost: 'host',
       // A peer's participant knows its own relay id only after connecting; the transport
       // sends to the hub and the hub learns the sender from the envelope, so `from` is not
@@ -206,7 +225,7 @@ describe('1-2-4-All over the real transport (hub and participants)', () => {
         'the facilitator grant',
       );
 
-      facilitatorPeer.command({ type: 'start', structureId: STRUCTURE });
+      facilitatorPeer.command(startCommand());
       await waitFor(
         () => [...room1.peers.values()].every((peer) => peer.state.current?.stepIndex === 0),
         'the solo step on every peer',
@@ -257,7 +276,7 @@ describe('1-2-4-All over the real transport (hub and participants)', () => {
             ?.capabilities.includes('facilitate') ?? false,
         'the facilitator grant',
       );
-      facilitator.command({ type: 'start', structureId: STRUCTURE });
+      facilitator.command(startCommand());
       await waitFor(() => other.state.current?.stepIndex === 0, 'the start on both peers');
 
       // The other participant misses the next step change entirely.

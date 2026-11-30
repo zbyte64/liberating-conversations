@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { STRUCTURES } from '@libcon/structures';
 import type { FlowTransport } from '@libcon/engine';
 
 import { FlowSession } from '#lib/flow-session';
@@ -13,9 +12,6 @@ import { FlowSession } from '#lib/flow-session';
  * participant view (my group, prompt, my notes, time left) and the shared All view. A failing
  * e2e then points at the browser plumbing instead of the view logic.
  */
-
-const lookup = (id: string): (typeof STRUCTURES)[number] | undefined =>
-  STRUCTURES.find((structure) => structure.id === id);
 
 /** One room: a state-host session and a participant session on a loopback transport. */
 function room(): {
@@ -40,18 +36,14 @@ function room(): {
     role: 'state-host',
     ownPeerId: 'host',
     sessionId: 'room_flow_00000001',
-    structure: '1-2-4-all',
     transport: toParticipant,
-    lookup,
     now: () => 1_000,
   });
   const participant = new FlowSession({
     role: 'participant',
     ownPeerId: 'p1',
     sessionId: 'room_flow_00000001',
-    structure: '1-2-4-all',
     transport: toHost,
-    lookup,
     now: () => 1_000,
   });
   hostSession = host;
@@ -131,19 +123,15 @@ describe('flow session: facilitator console', () => {
       role: 'state-host',
       ownPeerId: 'host',
       sessionId: 'room_flow_00000001',
-      structure: '1-2-4-all',
       transport: toPlain,
-      lookup,
       now: () => 1_000,
     });
     plain = new FlowSession({
       role: 'participant',
       ownPeerId: 'p2',
       sessionId: 'room_flow_00000001',
-      structure: '1-2-4-all',
       // Commands from the plain participant go back to the host and are refused there.
       transport: { send: () => undefined, broadcast: () => undefined },
-      lookup,
       now: () => 1_010,
     });
     host.admitPeer('p2', 'Bo', []);
@@ -187,9 +175,7 @@ describe('flow session: participant view', () => {
       role: 'participant',
       ownPeerId: participantId,
       sessionId: 'room_flow_00000001',
-      structure: '1-2-4-all',
       transport: { send: () => undefined, broadcast: () => undefined },
-      lookup,
       now: () => 1_030,
       hostOffset: () => -30_000,
     });

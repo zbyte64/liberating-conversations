@@ -21,21 +21,93 @@ import {
   rolesOf,
   type Command,
   type FlowTransport,
+  type LsStringPlan,
   type SessionState,
-  type StructureLookup,
 } from '@libcon/engine';
-import { findStructure } from '@libcon/structures';
+import {
+  findStructure,
+  lsStringSchema,
+  plansFor,
+  type LsString,
+  type StructureDefinition,
+} from '@libcon/structures';
 
 import type { RoomTransport } from './room-session.js';
 
 /** The topic flow bodies travel on. */
 export const FLOW_TOPIC = 'flow';
 
-/** The structure lookup the engine uses: the library the app ships. */
-export const structureLookup: StructureLookup = (id) => findStructure(id);
-
-/** The structure the Phase 2 UI runs. */
+/**
+ * The structure the Phase 2 UI runs when nothing else is chosen: a string of one entry. A
+ * facilitator can pass another string (the builder's, or a template's) to `startString`.
+ */
 export const DEFAULT_STRUCTURE = '1-2-4-all';
+
+/** The library the app ships, as a resolver for `plansFor`. */
+function resolve(id: string): StructureDefinition | undefined {
+  return findStructure(id);
+}
+
+/**
+ * The plan the engine runs for an LS string: the string's own text, its entries, and the
+ * summary of every structure it names. The engine holds no library, so this is how a session
+ * learns them — the app does the lookup, the engine stays structure-agnostic.
+ *
+ * Two builder fields are applied here rather than in the engine: an entry's `durationMs` is a
+ * per-use scale of that structure's step durations, and an entry's `prompt`/`invitation`
+ * override the structure's own for this use.
+ */
+export function planForString(string: LsString): LsStringPlan {
+  const plans = plansFor(string, resolve);
+  const structures = plans.map((plan) => {
+    const entry = string.steps.find((step) => step.structureId === plan.id);
+    const steps = plan.steps.map((step) =>
+      entry?.durationMs === undefined
+        ? step
+        : { ...step, durationMs: Math.round((step.durationMs * entry.durationMs) / 100) },
+    );
+    return {
+      id: plan.id,
+      title: plan.title,
+      summary: plan.summary,
+      invitation: entry?.invitation ?? plan.invitation,
+      attribution: plan.attribution,
+      steps,
+    };
+  });
+  return {
+    id: string.id,
+    title: string.title,
+    summary: string.summary,
+    invitation: string.invitation,
+    steps: string.steps.map((step) => ({
+      structureId: step.structureId,
+      ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
+      ...(step.prompt !== undefined ? { prompt: step.prompt } : {}),
+      run: step.run,
+      carryOver: step.carryOver.map((carry) => ({ ...carry })),
+    })),
+    structures,
+  };
+}
+
+/** The plan for running one structure on its own: a string of one full entry. */
+export function planForStructure(id: string): LsStringPlan {
+  const definition = resolve(id);
+  if (!definition) throw new Error(`no structure ${id}`);
+  return planForString(
+    lsStringSchema.parse({
+      id,
+      title: definition.title,
+      summary: definition.summary,
+      invitation: definition.invitation,
+      steps: [{ structureId: id }],
+    }),
+  );
+}
+
+/** The library the app ships, exposed so the UI can list structures without importing twice. */
+export { findStructure };
 
 /**
  * Bridge the room transport's generic `app` channel to the engine's `FlowTransport`.
@@ -110,9 +182,7 @@ export interface FlowSessionOptions {
   readonly role: FlowRole;
   readonly ownPeerId: string;
   readonly sessionId: string;
-  readonly structure: string;
   readonly transport: FlowTransport;
-  readonly lookup: StructureLookup;
   /** This browser's clock (default `Date.now`). */
   readonly now?: () => number;
   /**
@@ -131,7 +201,6 @@ export class FlowSession {
   readonly #ownPeerId: string;
   readonly #host: FlowHost | null;
   readonly #peer: FlowPeer | null;
-  readonly #lookup: StructureLookup;
   readonly #now: () => number;
   readonly #hostOffset: () => number;
   readonly #listeners = new Set<(view: FlowView) => void>();
@@ -140,16 +209,13 @@ export class FlowSession {
 
   constructor(options: FlowSessionOptions) {
     this.#ownPeerId = options.ownPeerId;
-    this.#lookup = options.lookup;
     this.#now = options.now ?? Date.now;
     this.#hostOffset = options.hostOffset ?? (() => 0);
     if (options.role === 'state-host') {
       this.#host = new FlowHost({
         sessionId: options.sessionId,
-        structure: options.structure,
         stateHost: options.ownPeerId,
         transport: options.transport,
-        lookup: options.lookup,
         clock: { now: options.hostNow ?? options.now ?? Date.now },
         stateHostName: options.ownName ?? options.ownPeerId,
       });
@@ -158,7 +224,6 @@ export class FlowSession {
       this.#host = null;
       this.#peer = new FlowPeer({
         sessionId: options.sessionId,
-        structure: options.structure,
         stateHost: 'host',
         transport: options.transport,
       });
@@ -230,8 +295,38 @@ export class FlowSession {
 
   // ------------------------------------------------------------ commands
 
+  /** Start a session on one structure (a string of one entry). */
   start(structureId: string): void {
-    this.command({ type: 'start', structureId });
+    this.startString(planForStructure(structureId));
+  }
+
+  /**
+   * Start a session on an LS string: the builder's plan, or a template's. The host sends the
+   * plans with the command, so every peer can run a structure it has never heard of.
+   */
+  startString(plan: LsStringPlan): void {
+    this.command({ type: 'start', string: plan });
+  }
+
+  /** Finish the running structure: its summary screen appears (facilitator, `finishStructure`). */
+  finishStructure(): void {
+    this.command({ type: 'finishStructure' });
+  }
+
+  /** Leave a summary screen: start the next structure, or the next step of this one. */
+  nextStructure(): void {
+    this.command({ type: 'nextStructure' });
+  }
+
+  /** One dot for somebody's entry (`vote`), or the same command to take it back. */
+  vote(options: {
+    readonly artifactId: string;
+    readonly forOwner: string;
+    readonly forId: string;
+    readonly side?: 'yes' | 'no';
+    readonly allocation?: number;
+  }): void {
+    this.command({ type: 'vote', side: 'yes', ...options });
   }
 
   advance(): void {
@@ -269,7 +364,9 @@ export class FlowSession {
   view(): FlowView {
     const state = this.#state();
     const me = state.roster.find((member) => member.peer === this.#ownPeerId);
-    const structure = state.current ? this.#lookup(state.current.structureId) : undefined;
+    const structure = state.current
+      ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
+      : undefined;
     const step = state.current ? structure?.steps[state.current.stepIndex] : undefined;
     const nameOf = (peer: string): string =>
       state.roster.find((member) => member.peer === peer)?.name ?? peer;

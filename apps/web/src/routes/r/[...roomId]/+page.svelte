@@ -11,7 +11,6 @@
     FLOW_TOPIC,
     FlowSession,
     flowTransportFor,
-    structureLookup,
     type FlowView,
   } from '#lib/flow-session';
 
@@ -53,9 +52,7 @@
       role,
       ownPeerId: session.state.ownPeerId,
       sessionId: data.roomId,
-      structure: DEFAULT_STRUCTURE,
       transport: flowTransportFor(transport),
-      lookup: structureLookup,
       ownName: session.state.name,
       // Timers are compared on the host's clock; the Phase 1 clock sync supplies the offset
       // for a participant (the state host's offset to itself is zero).
