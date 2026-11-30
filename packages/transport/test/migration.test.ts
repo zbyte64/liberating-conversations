@@ -34,7 +34,13 @@ import type { SocketFactory } from '../src/envelope-box.js';
 const ROOM = 'room_fake_0000001';
 const RELAY = `ws://127.0.0.1:0/room/${ROOM}`;
 
-const waitFor = async (predicate: () => boolean, what: string, ms = 5_000): Promise<void> => {
+/**
+ * Wait for a condition. The budget is generous because this file runs beside the rest of the
+ * suite: the room's own work is milliseconds, but a reporter machine running fifty test files
+ * at once can starve a timer for seconds. The *assertions* about the five-second budget use
+ * their own measurement (`Date.now()` around the kill), never this wait.
+ */
+const waitFor = async (predicate: () => boolean, what: string, ms = 20_000): Promise<void> => {
   const start = Date.now();
   while (!predicate()) {
     if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}`);
