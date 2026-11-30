@@ -196,6 +196,7 @@ export type {
   FlowEventBody,
   FlowHandoffBody,
   FlowHostElectedBody,
+  FlowIdentityBody,
   FlowKnockBody,
   FlowRefusalBody,
   FlowReplicaAckBody,

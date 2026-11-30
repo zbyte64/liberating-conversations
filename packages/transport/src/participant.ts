@@ -126,6 +126,8 @@ export class Participant {
   >();
   #closed = false;
   #disconnectedAt: number | null = null;
+  /** What an inbound `app` body means; swappable, because a promoted peer keeps its socket. */
+  #appHandler: ParticipantEvents['onApp'] | null = null;
   #socketReady: Promise<void> | null = null;
   #joinWant: {
     readonly resolve: (value: { peerId: string; roomId: string }) => void;
@@ -399,6 +401,48 @@ export class Participant {
     await this.#send({ type: 'app', seq: 0, clock: this.#stamp(0), topic, payload });
   }
 
+  /**
+   * Send an application message to one peer (Phase 4: a promoted host addresses a replica's
+   * acknowledgement or a rejoin's snapshot answer at one socket).
+   *
+   * A targeted frame is refused by the room when the address is gone (a peer that left, or a
+   * socket that was replaced), so `delivered` is false in that case rather than throwing into
+   * the caller's send loop: a resilience body aimed at a departed peer must not disturb the
+   * rest of the room.
+   */
+  async appTo(
+    peerId: string,
+    topic: string,
+    payload: Record<string, unknown>,
+  ): Promise<{ delivered: boolean }> {
+    await this.#legOpen(true);
+    const body: MessageBody = {
+      type: 'app',
+      seq: 0,
+      clock: this.#stamp(0),
+      topic,
+      payload,
+    };
+    const envelope = await this.#box.seal('relay', body, peerId);
+    const leg = await this.#currentLeg(10_000);
+    return leg.deliver({ type: 'chat', envelope });
+  }
+
+  /**
+   * Swap what an inbound `app` body means without rebuilding the participant. The page wires
+   * `onApp` at construction; a promoted deputy is the same participant with a new role, so it
+   * points the handler at the host's interpretation.
+   */
+  setAppHandler(handler: ParticipantEvents['onApp'] | null): void {
+    this.#appHandler = handler;
+  }
+
+  /** The host address a promoted participant addresses from now on (see `#hubPeerId`). */
+  setHostAddress(peerId: string): void {
+    this.#hubPeerId = peerId;
+    this.#admittedOnce = true;
+  }
+
   /** One clock-sync round trip to the hub. The estimate appears in `clockEstimate`. */
   async ping(): Promise<void> {
     const id = Math.floor(this.#now() * 1000) % 1_000_000_000;
@@ -586,7 +630,9 @@ export class Participant {
       case 'app': {
         // An application message from the state host: the app decides what it means.
         const receivedAt = this.#now();
-        this.#events.onApp?.(from, body.topic, body.payload, { receivedAt, path });
+        const info = { receivedAt, path };
+        this.#events.onApp?.(from, body.topic, body.payload, info);
+        this.#appHandler?.(from, body.topic, body.payload, info);
         return;
       }
       case 'ping':

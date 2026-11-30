@@ -242,6 +242,23 @@ export const flowHostElectedMessageSchema = z
   })
   .meta({ id: 'FlowHostElectedBody' });
 
+/**
+ * Peer → state host: "I am the same person the room knew as `previous`, now on this socket."
+ * The room gives every socket a new opaque id, so after a refresh or a network change a
+ * rejoin is only recognisable by what the person says. The host records it as an
+ * `identityChanged` event; `peer` must be the sender's own current id.
+ */
+export const flowIdentityMessageSchema = z
+  .object({
+    type: z.literal('flow-identity'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    previous: peerIdSchema,
+    peer: peerIdSchema,
+    name: z.string().trim().min(1).max(64).optional(),
+  })
+  .meta({ id: 'FlowIdentityBody' });
+
 export type FlowReplicateBody = z.infer<typeof flowReplicateMessageSchema>;
 export type FlowReplicaAckBody = z.infer<typeof flowReplicaAckMessageSchema>;
 export type FlowReplicaSnapshotBody = z.infer<typeof flowReplicaSnapshotMessageSchema>;
@@ -249,6 +266,7 @@ export type FlowReplicaGapBody = z.infer<typeof flowReplicaGapMessageSchema>;
 export type FlowElectionBody = z.infer<typeof flowElectionMessageSchema>;
 export type FlowHandoffBody = z.infer<typeof flowHandoffMessageSchema>;
 export type FlowHostElectedBody = z.infer<typeof flowHostElectedMessageSchema>;
+export type FlowIdentityBody = z.infer<typeof flowIdentityMessageSchema>;
 
 /** The flow bodies, for the protocol's discriminated union. */
 export const flowMessageSchemas = [
@@ -265,4 +283,5 @@ export const flowMessageSchemas = [
   flowElectionMessageSchema,
   flowHandoffMessageSchema,
   flowHostElectedMessageSchema,
+  flowIdentityMessageSchema,
 ] as const;

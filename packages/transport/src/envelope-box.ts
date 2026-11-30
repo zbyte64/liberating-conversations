@@ -186,6 +186,18 @@ export class RelayLeg {
     this.#socket.send(JSON.stringify(value));
   }
 
+  /**
+   * Send one frame and report whether the room took it. A targeted frame for an address the
+   * room no longer has is answered with an `unknown_recipient` error instead of being routed;
+   * the caller (`Participant.appTo`) needs that as a value, not as an exception thrown into a
+   * send loop that must go on serving the rest of the room.
+   */
+  deliver(value: unknown): { delivered: boolean } {
+    if (!this.isOpen) return { delivered: false };
+    this.#socket.send(JSON.stringify(value));
+    return { delivered: true };
+  }
+
   close(): void {
     this.#closed = true;
     try {

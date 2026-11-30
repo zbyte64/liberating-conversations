@@ -66,6 +66,15 @@ export class FlowHost {
   /** The peer that admitted everybody else: the first to connect as the host. */
   #stateHostPeer: string | null = null;
   /**
+   * The opaque address of the socket this host sends on — the first one, or the one a
+   * promoted deputy kept when it took over. `FlowPeer.peerId` on the participant side holds
+   * the same thing: the id a reply is addressed to. A host that has no such id (a test with
+   * symbolic names) leaves it empty and keeps the `'host'` speak-easy label.
+   */
+  readonly #self: string;
+  /** How this host addresses a peer in the room. */
+  readonly #to: (peer: string) => string;
+  /**
    * Every event this host produced, in seq order — the replication backlog. Not `readonly`:
    * a deputy that has just promoted itself adopts a state that already happened (see
    * `adopt`), and its log continues from there.
@@ -101,9 +110,18 @@ export class FlowHost {
     readonly stateHostName?: string;
     /** The events already produced, when this host continues from a snapshot it replicated. */
     readonly log?: readonly SequencedEvent[];
+    /**
+     * The opaque address of the socket this host sends from. When given, bodies are addressed
+     * to peers by socket id (`addressTo`) and a body that arrives back from it is ignored.
+     */
+    readonly selfPeerId?: string;
+    /** How to address a peer (the socket id the room gave it); identity by default. */
+    readonly addressTo?: (peer: string) => string;
   }) {
     this.#transport = options.transport;
     this.#stateHostPeer = options.stateHost;
+    this.#self = options.selfPeerId ?? '';
+    this.#to = options.addressTo ?? ((peer) => peer);
     if (options.log) this.#log = [...options.log];
     this.#host = new SessionHost({
       sessionId: options.sessionId,
@@ -126,23 +144,53 @@ export class FlowHost {
     return this.#host.state;
   }
 
+  /** The opaque address this host's bodies leave from (empty for symbolic names). */
+  get selfPeerId(): string {
+    return this.#self;
+  }
+
+  /** Send one flow body to one peer, addressed the way this room addresses peers. */
+  sendTo(peer: string, body: Record<string, unknown>): void {
+    this.#transport.send(this.#to(peer), body);
+  }
+
   /**
    * Continue from a snapshot: a deputy that just promoted itself adopts the state it was
    * replicating, seq and all, and numbers its own events after it (ADR 0026). The log is
    * what it holds (the events it replicated), so a promoted host still has its history.
    */
-  adopt(state: SessionState, log?: readonly SequencedEvent[]): void {
+  adopt(
+    state: SessionState,
+    log?: readonly SequencedEvent[],
+    options: { readonly name?: string } = {},
+  ): void {
     this.#host.adopt(state);
-    if (log !== undefined) this.#log = [...log];
+    // The log is the events this node saw; adopting a state *newer* than the log would leave
+    // the promoted host without the history it must now replicate. Take the adopted state's
+    // seq as the floor: everything up to it is inside the snapshot itself.
+    const floor = state.seq;
+    const kept = (log ?? this.#log).filter((event) => event.seq <= floor);
+    this.#log = [...kept];
+    if (log !== undefined) {
+      for (const event of [...log].sort((first, second) => first.seq - second.seq)) {
+        if (event.seq <= floor && !this.#log.some((candidate) => candidate.seq === event.seq)) {
+          this.#log.push(event);
+        }
+      }
+      this.#log.sort((first, second) => first.seq - second.seq);
+    }
     // The node that continues as the state host holds the host capabilities under its own
     // id: the room admits the state host with them at start, and a promoted deputy inherits
     // the role — without this the new host could not run a single host command. A peer that
     // was already a participant is upgraded in place (same entry, same history).
     const self = this.#stateHostPeer;
     if (self !== null) {
+      // The name the state host already had (a promoted deputy is a person in the room), so
+      // the admission is an upgrade in place rather than a rename to its opaque id.
+      const held = state.roster.find((member) => member.peer === self)?.name;
       const joined = this.#host.admitMember({
         peer: self,
-        name: self,
+        name: held ?? options.name ?? self,
         capabilities: [...HOST_CAPABILITIES],
         agent: false,
         joinedAt: state.roster.length,
@@ -311,17 +359,36 @@ export class FlowHost {
     // and the deputy replication read, and an event that is committed but not logged would
     // never be sent to the deputy at all.
     this.#appendToLog(result.events);
-    // The hook replicates and waits for the deputy; `true` means it already broadcast.
-    const broadcastByHook = this.#commit !== null ? await this.#commit(result.events) : false;
-    if (!broadcastByHook) {
-      this.#transport.broadcast({ type: 'flow-event', events: result.events });
-    }
+    // The commit rule, in the order the promise chain guarantees rather than the order the
+    // executor happens to run: replicate, wait for the deputy, then broadcast. The hook is
+    // started here, after the log entry, and nothing is broadcast before it settles.
+    const committed: Promise<boolean> =
+      this.#commit !== null
+        ? Promise.resolve(this.#commit(result.events)).catch(() => true)
+        : Promise.resolve(true);
+    void committed.then((broadcastByHook: boolean) => {
+      if (!broadcastByHook) {
+        this.#transport.broadcast({ type: 'flow-event', events: result.events });
+      }
+    });
     return { accepted: true, events: result.events };
+  }
+
+  /**
+   * Send the deputy whatever it has not acknowledged yet (a host that just took over
+   * discovers it has a deputy and owes it the history the room already saw).
+   */
+  resendToDeputy(): void {
+    this.#commit?.([]);
   }
 
   /** Handle one inbound flow body from `from`. */
   receive(inbound: FlowInbound): void {
     const { from, body } = inbound;
+    // A body that came back to its sender (a broadcast through a relay that does not exclude
+    // the source, or a promoted host re-reading its own admission) was already dealt with
+    // when it was sent.
+    if (from === this.#self) return;
     switch (body['type']) {
       case 'flow-knock': {
         const requested = body['requested'];
@@ -343,7 +410,7 @@ export class FlowHost {
           // The commit rule: answer the sender (and the room) only after the deputy has it.
           void this.runRemote(from, command).then((outcome) => {
             if (outcome.accepted) return;
-            this.#transport.send(from, {
+            this.sendTo(from, {
               type: 'flow-refusal',
               command: String(command.type ?? ''),
               reason: outcome.reason,
@@ -356,7 +423,7 @@ export class FlowHost {
         if (result.accepted) {
           this.broadcast(result.events);
         } else {
-          this.#transport.send(from, {
+          this.sendTo(from, {
             type: 'flow-refusal',
             command: String(command.type ?? ''),
             reason: result.reason,
@@ -366,10 +433,23 @@ export class FlowHost {
         return;
       }
       case 'flow-snapshot-request': {
-        this.#transport.send(from, {
+        this.sendTo(from, {
           type: 'flow-snapshot',
           snapshot: snapshotOf(this.#host.state, this.#host.state.updatedAt),
         });
+        return;
+      }
+      case 'flow-identity': {
+        // The room gave this person a new opaque socket id (a refresh, a network change).
+        // The engine records the move as an event, so every replica — including one that
+        // promotes itself later — agrees on which ids are the same person, in which group
+        // and with which notes (ROADMAP §4 "Rejoin").
+        const previous = body['previous'];
+        const peer = body['peer'];
+        if (typeof previous === 'string' && typeof peer === 'string' && previous !== peer) {
+          const name = typeof body['name'] === 'string' ? body['name'] : undefined;
+          this.rekey(previous, peer, name);
+        }
         return;
       }
       default:
@@ -382,12 +462,18 @@ export class FlowHost {
 export class FlowPeer {
   readonly #transport: FlowTransport;
   #replica: Replica;
+  /** The room's symbolic label for the state host, when the room has no symbolic address. */
+  readonly #hostLabel: string;
+  /** How this peer addresses the room (the hub's socket id, or `'host'`). */
+  readonly #to: (peer: string) => string;
   /** How many snapshot requests this peer has sent (diagnostics and tests). */
   snapshotRequests = 0;
   /** The events applied by the most recent `receive` (the resilience layer keeps the log). */
   lastApplied: SequencedEvent[] = [];
   /** The last refusal the host sent this peer, if any. */
   lastRefusal: { readonly command: string; readonly reason: string } | null = null;
+  /** This person's own opaque socket id, when the room gives it one (rejoin mapping). */
+  readonly #self: string;
   readonly #listeners = new Set<(state: SessionState) => void>();
 
   constructor(options: {
@@ -395,8 +481,18 @@ export class FlowPeer {
     readonly stateHost: string;
     readonly transport: FlowTransport;
     readonly initial?: SessionState;
+    /** The opaque id of this peer's own socket (a participant). */
+    readonly selfPeerId?: string;
+    /**
+     * How to address the host: by the host's socket id. Without it (a test with symbolic
+     * names) the `stateHost` label travels unchanged.
+     */
+    readonly addressHost?: (label: string) => string;
   }) {
     this.#transport = options.transport;
+    this.#hostLabel = options.stateHost;
+    this.#self = options.selfPeerId ?? '';
+    this.#to = options.addressHost ?? ((label) => label);
     this.peerId = options.stateHost;
     this.#replica = new Replica(
       options.initial ??
@@ -405,6 +501,11 @@ export class FlowPeer {
           stateHost: options.stateHost,
         }),
     );
+  }
+
+  /** The opaque id of this peer's own socket (empty when the room names peers symbolically). */
+  get ownPeerId(): string {
+    return this.#self;
   }
 
   get state(): SessionState {
@@ -434,7 +535,7 @@ export class FlowPeer {
 
   /** Ask the host for a capability (the room's knock already happened at the transport). */
   knock(requested: readonly string[] = [], kind?: string): void {
-    this.#transport.send('host', {
+    this.#transport.send(this.#to(this.#hostLabel), {
       type: 'flow-knock',
       requested: [...requested],
       ...(kind !== undefined ? { kind } : {}),
@@ -443,7 +544,11 @@ export class FlowPeer {
 
   /** Send a command on behalf of this browser: the host runs it, a participant sends it. */
   command(command: Command): void {
-    this.#transport.send('host', { type: 'flow-command', command: command.type, payload: command });
+    this.#transport.send(this.#to(this.#hostLabel), {
+      type: 'flow-command',
+      command: command.type,
+      payload: command,
+    });
   }
 
   /**
@@ -452,9 +557,24 @@ export class FlowPeer {
    */
   resync(): void {
     this.snapshotRequests += 1;
-    this.#transport.send('host', {
+    this.#transport.send(this.#to(this.#hostLabel), {
       type: 'flow-snapshot-request',
       afterSeq: this.#replica.state.seq,
+    });
+  }
+
+  /**
+   * Tell the host that this person came back under a new socket id (a tab refresh, a network
+   * change): `previousPeerId` is the id the room knew them by. The host records it as an
+   * `identityChanged` event, so the person keeps their member entry, group and notes.
+   */
+  identity(previousPeerId: string, name?: string): void {
+    if (this.#self === '') return;
+    this.#transport.send(this.#to(this.#hostLabel), {
+      type: 'flow-identity',
+      previous: previousPeerId,
+      peer: this.#self,
+      ...(name !== undefined ? { name } : {}),
     });
   }
 
@@ -471,7 +591,7 @@ export class FlowPeer {
           if (outcome.kind === 'applied') this.lastApplied.push(event);
           if (outcome.kind === 'gap') {
             this.snapshotRequests += 1;
-            this.#transport.send('host', {
+            this.#transport.send(this.#to(this.#hostLabel), {
               type: 'flow-snapshot-request',
               afterSeq: this.#replica.state.seq,
             });

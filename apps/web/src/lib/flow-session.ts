@@ -37,6 +37,9 @@ import type { RoomTransport } from './room-session.js';
 /** The topic flow bodies travel on. */
 export const FLOW_TOPIC = 'flow';
 
+/** The engine's transport contract, re-exported so a page can type a flow link without it. */
+export type { FlowTransport };
+
 /**
  * The structure the Phase 2 UI runs when nothing else is chosen: a string of one entry. A
  * facilitator can pass another string (the builder's, or a template's) to `startString`.
