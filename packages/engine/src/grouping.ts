@@ -291,14 +291,20 @@ function groupPairs(groups: readonly (readonly string[])[]): string[][] {
 /**
  * One round of the circle method for a given seat order.
  *
- * The first seat is a fixed pivot. Everybody else stands on a circle and faces the person
- * opposite; seat `1 + k` pairs with seat `n - 1 - k`, and with p pairs that is `k < p`.
+ * Seat 0 is a fixed pivot; seats 1..n−1 (`rest`) stand on a circle, and a seat faces the one
+ * at `n−1 − (seat − 1) − 1` in the rest — that is, `rest[k]` faces `rest[n−2−k]`.
  *
- * - Even count: `rest` has an odd number of seats, the middle one would face itself, so it
- *   joins the pivot as a trio. Every seat is in exactly one group.
- * - Odd count: `rest` is even, every seat finds a partner, and one person sits this round
- *   out. The seat that sits out shifts with the rotation (it is the last seat when the order
- *   is unrotated), so over `n` rounds everybody has sat once.
+ * - **Even roster:** `rest` has n−1 (odd) seats, so the middle one, `rest[(n−1)/2]`, would face
+ *   itself. It joins the pivot instead: the round is `n/2` groups, one pair on the pivot and
+ *   n/2 − 1 pairs across.
+ * - **Odd roster:** `rest` has an even number of seats. The middle seat `rest[(n−1)/2]` takes
+ *   the trio with the pivot, and the remaining n−3 seats (a multiple of 4) pair across:
+ *   `rest[k] ↔ rest[n−2−k]` for k < (n−3)/2. Every round has one trio, the rest pairs — nobody
+ *   sits out, no group of one.
+ *
+ * Because the across-pairing is a fixed-point-free involution and {@link roundRobinRounds}
+ * turns `rest` by successive offsets, no two rounds of one epoch repeat a partnership — the
+ * property `test/rotation.test.ts` checks for every size 3–30.
  */
 export function pairingsOfCircle(order: readonly string[]): string[][] {
   const seats = [...order];
@@ -307,29 +313,26 @@ export function pairingsOfCircle(order: readonly string[]): string[][] {
   if (n <= 2) return [seats];
   const pivot = seats[0] as string;
   const rest = seats.slice(1);
-  const groups: string[][] = [];
-  // Names of the seats in `rest`: T0 is the first, L the last, M the middle.
-  //
-  // Odd total: the pivot takes both ends of `rest` (one extra seat), then seats 1..M-1 pair
-  // with their opposites, the innermost being (M-1, M+1). Even total: the middle seat M has
-  // nobody opposite, so it pairs with the pivot, then seats 0..M-1 pair with their opposites
-  // and the innermost pair is (M-1, M+1).
-  const odd = n % 2 === 1;
-  const last = rest.length - 1;
-  const middle = Math.floor(rest.length / 2);
-  let from: number;
-  if (odd) {
-    groups.push([pivot, rest[last] as string, rest[0] as string]);
-    from = 1;
-  } else {
-    groups.push([pivot, rest[middle] as string]);
-    from = 0;
+  const pairs: string[][] = [];
+  if (n % 2 === 0) {
+    // Even roster: `rest` has n−1 (odd) seats. The middle one, `rest[(n−2)/2]`, would face
+    // itself, so it pairs with the pivot; the seats before it pair across inward.
+    const middle = (n - 2) / 2;
+    for (let index = 0; index < middle; index += 1) {
+      pairs.push([rest[index] as string, rest[rest.length - 1 - index] as string]);
+    }
+    pairs.push([pivot, rest[middle] as string]);
+    return pairs;
   }
-  const to = odd ? middle - 1 : middle - 1;
-  for (let index = from; index <= to; index += 1) {
-    groups.push([rest[index] as string, rest[last - index] as string]);
+  // Odd roster: `rest` has n−1 (even) seats. The two ends of `rest` join the pivot in a trio,
+  // which leaves n−3 seats (a multiple of 4) to pair across: `rest[k] ↔ rest[n−2−k]` for
+  // 1 ≤ k < n/2. Nobody sits out and no group is a group of one.
+  const trio = (n - 1) / 2;
+  for (let index = 1; index < trio; index += 1) {
+    pairs.push([rest[index] as string, rest[n - 2 - index] as string]);
   }
-  return groups;
+  pairs.push([pivot, rest[rest.length - 1] as string, rest[0] as string]);
+  return pairs;
 }
 
 /** Order the roster by a seeded per-person hash, so the seed decides seats only. */

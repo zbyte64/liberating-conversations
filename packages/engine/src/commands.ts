@@ -16,15 +16,7 @@
  * (`state.string`), so it names no structure and imports no definition.
  */
 import { HOST_CAPABILITIES, holds, isCapability, type CapabilityName } from './capabilities.js';
-import {
-  callers,
-  core,
-  exactGroups,
-  groupsOf,
-  pairs,
-  pairingsOfCircle,
-  rotatePairs,
-} from './grouping.js';
+import { callers, core, exactGroups, groupsOf, pairs, pairingsOfCircle } from './grouping.js';
 import { memberOf, unique } from './state.js';
 import type {
   Artifact,
@@ -32,10 +24,11 @@ import type {
   CarryOver,
   Command,
   CommandResult,
+  Event,
   Group,
-  GroupingHistory,
   LsStringPlan,
   RejectionReason,
+  RotationState,
   SessionMember,
   SessionState,
   StepPlan,
@@ -157,7 +150,13 @@ function admit(
     agent: knock.agent,
     joinedAt: state.roster.length,
   };
-  return { ok: true, events: [{ type: 'memberJoined', member }] };
+  // A late joiner is appended to a running rotation's seats (see `extendedRotation`).
+  const rotation = extendedRotation(state.rotation, [...state.roster, member]);
+  const event: Event =
+    rotation === state.rotation
+      ? { type: 'memberJoined', member }
+      : { type: 'memberJoined', member, rotation };
+  return { ok: true, events: [event] };
 }
 
 function deny(state: SessionState, command: Extract<Command, { type: 'deny' }>): CommandResult {
@@ -239,7 +238,12 @@ function kick(
   // themself may hand over the room by leaving, but no delegate can remove them.
   if (target.peer === sender.peer) return reject('cannot-target-host', 'kick yourself');
   if (isHost(target)) return reject('cannot-target-host', 'the host cannot be kicked');
-  return { ok: true, events: [{ type: 'kicked', peer: target.peer }] };
+  // A kicked participant leaves the running rotation's seats like anyone departing.
+  const rotation = extendedRotation(
+    state.rotation,
+    state.roster.filter((member) => member.peer !== target.peer),
+  );
+  return { ok: true, events: [{ type: 'kicked', peer: target.peer, rotation }] };
 }
 
 function settings(command: Extract<Command, { type: 'settings' }>): CommandResult {
@@ -291,6 +295,8 @@ function start(state: SessionState, command: Extract<Command, { type: 'start' }>
   const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
   const stepIndex = firstStepIndex(entry, structure);
+  const step = structure.steps[stepIndex] as StepPlan;
+  const rotation = rotationAtStart(step, state, 0, structure.id, stepIndex);
   return {
     ok: true,
     events: [
@@ -300,18 +306,34 @@ function start(state: SessionState, command: Extract<Command, { type: 'start' }>
         stringIndex: 0,
         structureId: structure.id,
         stepIndex,
-        groups: groupsForStep(
-          structure.steps[stepIndex] as StepPlan,
-          state.roster,
-          [],
-          stepIndex,
-          [],
-        ),
+        groups: groupsForStep(step, state.roster, [], stepIndex, rotation),
         artifacts: [],
-        timer: timerOf(structure.steps[stepIndex] as StepPlan, 1),
+        timer: timerOf(step, 1),
+        rotation,
       },
     ],
   };
+}
+
+/**
+ * The rotation state a step starts with: seats fixed by the roster now (nobody has played a
+ * round yet), or null for any other kind of step. The only state a grouping rule carries.
+ */
+function rotationAtStart(
+  step: StepPlan,
+  state: SessionState,
+  stringIndex: number,
+  structureId: string,
+  stepIndex: number,
+): RotationState | null {
+  if (step.grouping.kind !== 'rotatePairs') return null;
+  return beginRotation({
+    step,
+    stringIndex,
+    structureId,
+    stepIndex,
+    seats: seatRotation(state.roster.map((member) => member.peer)),
+  });
 }
 
 function advanceStep(state: SessionState): CommandResult {
@@ -324,8 +346,14 @@ function advanceStep(state: SessionState): CommandResult {
   if (!entry || !structure || !step) return reject('invalid', 'the current step is gone');
   const round = state.timer?.round ?? 1;
   if (entry.run !== 'next-step' && round < step.rounds) {
-    // The next round of the same step: nothing carried, a fresh grouping from the history.
+    // The next round of the same step: nothing carried, and for a rotation the next turn of
+    // the circle over the seats the step fixed at its start.
     const currentIndex = state.current?.stepIndex ?? 0;
+    const current = state.rotation ?? null;
+    const rotation =
+      current && step.grouping.kind === 'rotatePairs'
+        ? recordRound(current, state.groups)
+        : current;
     return {
       ok: true,
       events: [
@@ -335,19 +363,10 @@ function advanceStep(state: SessionState): CommandResult {
           stepIndex: currentIndex,
           stringIndex: index,
           from: 'round',
-          ended: { stringIndex: index, structureId: structure.id, stepIndex: currentIndex },
-          // The grouping being replaced is the history this round must avoid.
-          groups: groupsForStep(
-            step,
-            state.roster,
-            state.groups,
-            currentIndex,
-            state.pastGroups,
-            round,
-            { stringIndex: index, structureId: structure.id, stepIndex: currentIndex },
-          ),
+          groups: groupsForStep(step, state.roster, state.groups, currentIndex, rotation),
           artifacts: [],
           timer: timerOf(step, round + 1),
+          rotation,
         },
       ],
     };
@@ -357,6 +376,7 @@ function advanceStep(state: SessionState): CommandResult {
     return reject('not-last-step', 'the structure is finished; use finishStructure');
   }
   const next = structure.steps[nextIndex] as StepPlan;
+  const rotation = rotationAtStart(next, state, index, structure.id, nextIndex);
   return {
     ok: true,
     events: [
@@ -366,18 +386,10 @@ function advanceStep(state: SessionState): CommandResult {
         stepIndex: nextIndex,
         stringIndex: index,
         from: 'step',
-        ended: {
-          stringIndex: index,
-          structureId: structure.id,
-          stepIndex: state.current?.stepIndex ?? 0,
-        },
-        groups: groupsForStep(next, state.roster, [], nextIndex, [], 1, {
-          stringIndex: index,
-          structureId: structure.id,
-          stepIndex: nextIndex,
-        }),
+        groups: groupsForStep(next, state.roster, [], nextIndex, rotation),
         artifacts: carryArtifacts(next, state.artifacts, [], index),
         timer: timerOf(next, 1),
+        rotation,
       },
     ],
   };
@@ -421,6 +433,7 @@ export function nextStructure(state: SessionState): CommandResult {
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
   const stepIndex = firstStepIndex(entry, structure);
   const step = structure.steps[stepIndex] as StepPlan;
+  const rotation = rotationAtStart(step, state, index, structure.id, stepIndex);
   return {
     ok: true,
     events: [
@@ -430,18 +443,10 @@ export function nextStructure(state: SessionState): CommandResult {
         stepIndex,
         stringIndex: index,
         from: 'next',
-        ended: {
-          stringIndex: state.summary.stringIndex,
-          structureId: state.summary.structureId,
-          stepIndex: 0,
-        },
-        groups: groupsForStep(step, state.roster, [], stepIndex, state.pastGroups, 1, {
-          stringIndex: index,
-          structureId: structure.id,
-          stepIndex,
-        }),
+        groups: groupsForStep(step, state.roster, [], stepIndex, rotation),
         artifacts: carryArtifacts(step, state.artifacts, entry.carryOver, index),
         timer: timerOf(step, 1),
+        rotation,
       },
     ],
   };
@@ -479,15 +484,12 @@ export function currentStep(state: SessionState): StepPlan | undefined {
 // ------------------------------------------------------------------ grouping
 
 /**
- * The grouping for a step, from the roster and what happened before:
+ * The grouping for a step, from the roster and what happened before. Pure: everything a rule
+ * needs beyond the roster is passed in, and nothing here remembers earlier steps.
  *
  * - `solo`, `pairs`, `groupsOf`, `merge`, `all` work from the roster or the previous step;
- * - `rotatePairs` runs `round`s of pairs, and every round avoids the partnerships of the
- *   rounds before it. The rounds of a rotation form an *epoch*: the circle method's roster
- *   order (a fixed pivot, everybody else turning one seat per round) gives `n − 1` repeat-free
- *   rounds for an even roster. Nothing about that order is stored — the engine recovers it
- *   from the history alone (see {@link rotationFor}) — so the plan carries no state and every
- *   replica computes the same grouping;
+ * - `rotatePairs` turns the circle over the rotation's seats (see {@link rotationRound}).
+ *   `rotation.round` is the 0-based index of the turn, so the first round of a step is turn 0;
  * - `exact` makes groups of exactly `size` (a trio structure), leaving one smaller group;
  * - `callout` makes `count` one-person groups (whoever calls) and one group of everybody else.
  */
@@ -496,9 +498,7 @@ export function groupsForStep(
   roster: readonly SessionMember[],
   previous: readonly Group[],
   stepIndex: number,
-  pastRounds: readonly GroupingHistory[] = [],
-  round = 1,
-  historyTarget?: GroupingHistory['target'],
+  rotation: RotationState | null = null,
 ): Group[] {
   const people = roster.map((member) => member.peer);
   const rule = step.grouping;
@@ -540,7 +540,9 @@ export function groupsForStep(
       break;
     }
     case 'rotatePairs':
-      raw.push(...rotationFor(people, pastRounds, round, historyTarget));
+      raw.push(
+        ...rotationRound(rotation?.seats ?? people, rotation?.round ?? 0, rotation?.seen ?? []),
+      );
       break;
     case 'exact':
       raw.push(...exactGroups(people, rule.size ?? 3));
@@ -578,219 +580,140 @@ export function partnershipsOf(rounds: readonly (readonly Group[])[]): [string, 
   return met;
 }
 
+// ------------------------------------------------------------------ rotation
+
+/** Who sits where, and where the circle has got to: the session state of one round. */
+export interface RotationOptions {
+  /** People not yet seated (late joiners), appended at the end of the seats. */
+  readonly appended?: readonly string[];
+  /** People to take out of the seats (departures). */
+  readonly removed?: readonly string[];
+}
+
 /**
- * The next round of a pair rotation.
- *
- * A rotation is a **rota**: the rounds of one `rotatePairs` step are the turns of one circle
- * (the pivot stays, everyone else moves one seat per turn), so an even roster gets `n − 1`
- * rounds with no partner twice. The engine stores no seats: a rota's seat order is recovered
- * from the round itself (see {@link rotaOrder}), and every round avoids the partnerships of
- * this step's earlier rounds, which the session keeps as `pastGroups`.
- *
- * - **Continuing a rota** (round 2..n−1, nobody joined or left): recover the order the last
- *   round was built from and turn it one more seat.
- * - **A new rota** (the first round, a newcomer, a departure, or an order that no longer
- *   fits): seat people by what they have already met, keeping the newcomer as the pivot when
- *   there is one, and pick the first turn of the circle that repeats nothing.
- *
- * If the history already forbids every pairing (only possible when a roster allows fewer
- * partnerships than there are rounds), the round repeats as few as it can.
+ * Seat a rotation: the canonical order of `people`, optionally with late joiners appended and
+ * departures removed. Seats that stay keep their place, so the circle goes on from where it is.
+ * This is the only place `seats` is born, and it is a pure function of its arguments.
  */
-export function rotationFor(
-  people: readonly string[],
-  pastRounds: readonly GroupingHistory[] = [],
-  round: number = 1,
-  historyTarget?: GroupingHistory['target'],
+export function seatRotation(people: readonly string[], options: RotationOptions = {}): string[] {
+  const removed = new Set(options.removed ?? []);
+  const seats = people.filter((peer) => !removed.has(peer));
+  for (const peer of options.appended ?? []) {
+    if (!seats.includes(peer)) seats.push(peer);
+  }
+  // Attempt 0 is the canonical order itself: seating does not shuffle, only the choice of
+  // turn in `rotationRound` differs, so the order of a `rotatePairs` roster is predictable.
+  return seats;
+}
+
+/**
+ * One round of pairs for a rotation.
+ *
+ * The round is the `turn`th turn of the circle over `seats`: the pivot seat stays put and
+ * everybody else moves one seat per turn. For an even roster that is `n − 1` turns in which
+ * nobody meets the same partner twice; an odd roster gets a trio around the pivot (see
+ * {@link pairingsOfCircle}), so nobody sits out.
+ *
+ * After a change of roster the natural turn can repeat a partnership `seen` already holds.
+ * Then — and only then — the next few turns and the mirrored seat orders are tried and the
+ * one repeating least wins (ties keep the earliest, so the choice is deterministic). This is a
+ * small bounded scan, never a search: at most `turns + alternatives` candidates, each scored
+ * in one pass.
+ */
+export function rotationRound(
+  seats: readonly string[],
+  turn: number,
+  seen: readonly (readonly [string, string])[] = [],
 ): string[][] {
-  const roster = [...people];
+  const roster = [...seats];
   if (roster.length === 0) return [];
   if (roster.length <= 2) return [roster];
-  // Only the rounds of *this* step count: the session keeps every grouping it has made as
-  // history, and another step's grouping says nothing about who has met whom in this rotation.
-  // A history entry without a target (a hand-built fixture) counts as belonging to it.
-  const inRotation = pastRounds.filter(
-    (history) =>
-      historyTarget === undefined ||
-      history.target === undefined ||
-      (history.target.structureId === historyTarget.structureId &&
-        history.target.stepIndex === historyTarget.stepIndex),
-  );
-  const history = partnershipsOf(inRotation);
-  const met = metSet(history);
-  const last = inRotation[inRotation.length - 1] ?? [];
-
-  // 1 — continue the running rota when the last round was played by exactly this roster.
-  if (sameRoster(last, roster)) {
-    const order = rotaOrder(last);
-    if (order) {
-      const groups = pairingsOfCircle(turnSeats(order, 1));
-      if (!repeatsPartnership(groups, met)) return groups;
+  const met = new Set(seen.map(([first, second]) => pair(first, second)));
+  let best: string[][] = [];
+  let bestRepeats = Number.POSITIVE_INFINITY;
+  for (let offset = 0; offset < roster.length; offset += 1) {
+    const round = pairingsOfCircle(turnSeats(roster, turn + offset));
+    const repeats = countRepeats(round, met);
+    if (repeats < bestRepeats) {
+      best = round;
+      bestRepeats = repeats;
     }
+    if (repeats === 0) return round;
   }
+  return best;
+}
 
-  // 2 — a new rota: seat people by what they have already met.
-  const seats = seatByHistory(roster, met);
-  for (let turn = 0; turn < seats.length; turn += 1) {
-    const groups = pairingsOfCircle(turnSeats(seats, turn));
-    if (!repeatsPartnership(groups, met)) return groups;
-  }
-  void round;
-  // Nothing repeat-free is left (more rounds than the roster allows partnerships): the
-  // seeded rotation at least minimises the repeats.
-  return rotatePairs(roster, history);
+/** A rotation state for a step starting now, on the given seats. */
+export function beginRotation(options: {
+  readonly step: StepPlan;
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly stepIndex: number;
+  readonly seats: readonly string[];
+}): RotationState {
+  return {
+    stepId: options.step.id,
+    stringIndex: options.stringIndex,
+    structureId: options.structureId,
+    stepIndex: options.stepIndex,
+    id: `${options.stringIndex}:${options.structureId}:${options.stepIndex}`,
+    seats: [...options.seats],
+    round: 0,
+    seen: [],
+  };
 }
 
 /**
- * The seat order a round was built from, recovered from the round itself.
- *
- * A round of the circle is `[pivot, triangle]` for an odd roster (the pivot, the far end and
- * the near end of the rest) and pairs everywhere else. Rather than derive seat arithmetic, this
- * tries every seat order the round allows — the pivot, and the rest of the circle chained from
- * the pivot's group — and keeps the first whose `pairingsOfCircle` gives exactly this round's
- * partnerships. The check *is* the definition, so it cannot be off by a seat.
+ * The rotation state after one round has been played: the round number goes up by one and the
+ * round's partnerships (a trio's three) join `seen`, so the next round can avoid them.
  */
-function rotaOrder(round: readonly Group[]): string[] | null {
-  const n = round.reduce((total, group) => total + group.members.length, 0);
-  if (n < 4) return null;
-  const observed = keysOfRound(round);
-  const partner = partnersOf(round);
-  const people = [...new Set(round.flatMap((group) => group.members))];
-  const pivotGroup = round.find((group) => group.members.length === (n % 2 === 0 ? 2 : 3));
-  if (!pivotGroup) return null;
-  // Every member of the pivot's group is a candidate pivot (the round does not say which is
-  // which); the first order that reproduces the round wins.
-  for (const pivot of pivotGroup.members) {
-    const order = invert(round, partner, people, pivot, n);
-    if (order && samePartnerships(pairingsOfCircle(order), observed)) return order;
-  }
-  return null;
+export function recordRound(rotation: RotationState, groups: readonly Group[]): RotationState {
+  return {
+    ...rotation,
+    seats: [...rotation.seats],
+    round: rotation.round + 1,
+    seen: [...rotation.seen, ...partnershipsOf([groups])],
+  };
 }
 
 /**
- * Seat everybody for a round whose pivot is `pivot`.
+ * The rotation state after the roster changed: a newcomer is appended to the seats, somebody
+ * who left is taken out. The number of rounds played is kept — the circle goes on, it does not
+ * start over — so the newcomer is woven in by {@link rotationRound}'s choice of turn.
  *
- * `pairingsOfCircle` (verified numerically for every size in `test/rotation.test.ts`) seats the
- * pivot at 0 and pairs seats like this:
- *
- * - even roster: 0 ↔ n/2, and j ↔ n − j for 1 ≤ j ≤ n/2, j ↔ n/2 − j + 1 for n/2 < j < n;
- * - odd roster: the pivot's trio at n−1 and 1, and j ↔ n − j for 2 ≤ j < n−1.
- *
- * Filling each seat pair with the round's actual pair, seat by seat, therefore rebuilds the
- * order. Returns null when the round does not fit that shape.
+ * Returns the state unchanged (same object) when nothing changed or when the step is not a
+ * rotation, so callers can skip emitting an event.
  */
-function invert(
-  round: readonly Group[],
-  partner: Map<string, string>,
-  people: readonly string[],
-  pivot: string,
-  n: number,
-): string[] | null {
-  const odd = n % 2 === 1;
-  const seats: Array<string | undefined> = new Array<string | undefined>(n).fill(undefined);
-  seats[0] = pivot;
-  const pivotGroup = round.find((group) => group.members.includes(pivot)) as Group;
-  if (odd) {
-    const ends = pivotGroup.members.filter((peer) => peer !== pivot);
-    if (ends.length !== 2) return null;
-    // `pairingsOfCircle` lists the trio as `[pivot, seat n−1, seat 1]`.
-    seats[n - 1] = ends[0] as string;
-    seats[1] = ends[1] as string;
-  } else {
-    const mate = partner.get(pivot);
-    if (mate === undefined) return null;
-    seats[n / 2] = mate;
-  }
-  for (const person of people) {
-    if (seats.includes(person)) continue;
-    const mate = partner.get(person);
-    if (mate === undefined || seats.includes(mate)) return null;
-    // Place this pair at the first seat pair where both seats are free.
-    const placed = placePair(seats, person, mate, n, odd);
-    if (!placed) return null;
-  }
-  return seats.some((person) => person === undefined) ? null : (seats as string[]);
+export function extendedRotation(
+  rotation: RotationState | null,
+  roster: readonly SessionMember[],
+): RotationState | null {
+  if (!rotation) return rotation;
+  const people = roster.map((member) => member.peer);
+  const inSeats = new Set(rotation.seats);
+  const present = new Set(people);
+  const appended = people.filter((peer) => !inSeats.has(peer));
+  const removed = rotation.seats.filter((peer) => !present.has(peer));
+  if (appended.length === 0 && removed.length === 0) return rotation;
+  return {
+    ...rotation,
+    seats: seatRotation(rotation.seats, { appended, removed }),
+    seen: rotation.seen,
+    round: rotation.round,
+  };
 }
 
-/** Put `first` and `mate` at the first free seat pair; true when it fit. */
-function placePair(
-  seats: Array<string | undefined>,
-  first: string,
-  mate: string,
-  n: number,
-  odd: boolean,
-): boolean {
-  const facing = (seat: number): number =>
-    odd ? n - seat : seat <= n / 2 ? n - seat : n / 2 - seat + 1;
-  for (let seat = 1; seat < n; seat += 1) {
-    const other = facing(seat);
-    if (other <= 0 || other >= n || other === seat) continue;
-    if (seats[seat] !== undefined || seats[other] !== undefined) continue;
-    seats[seat] = first;
-    seats[other] = mate;
-    return true;
-  }
-  return false;
-}
-
-/** The partner of every person, from the round's two-person groups. */
-function partnersOf(round: readonly Group[]): Map<string, string> {
-  const partner = new Map<string, string>();
-  for (const group of round) {
-    if (group.members.length !== 2) continue;
-    const [first, second] = group.members as [string, string];
-    partner.set(first, second);
-    partner.set(second, first);
-  }
-  return partner;
-}
-function keysOfRound(groups: readonly { readonly members: readonly string[] }[]): Set<string> {
-  const keys = new Set<string>();
+/** How many partnerships of `round` are in `met`. */
+function countRepeats(groups: readonly (readonly string[])[], met: ReadonlySet<string>): number {
+  let repeats = 0;
   for (const group of groups) {
-    for (let first = 0; first < group.members.length; first += 1) {
-      for (let second = first + 1; second < group.members.length; second += 1) {
-        keys.add(pair(group.members[first] as string, group.members[second] as string));
+    for (let first = 0; first < group.length; first += 1) {
+      for (let second = first + 1; second < group.length; second += 1) {
+        if (met.has(pair(group[first] as string, group[second] as string))) repeats += 1;
       }
     }
   }
-  return keys;
-}
-
-/** True when two rounds partner exactly the same pairs. */
-function samePartnerships(a: readonly (readonly string[])[], b: ReadonlySet<string>): boolean {
-  const keys = keysOfRound(a.map((members) => ({ members })));
-  if (keys.size !== b.size) return false;
-  for (const key of keys) if (!b.has(key)) return false;
-  return true;
-}
-
-/** The partnerships already met, as a set of canonical `first|second` keys (sorted). */
-function metSet(history: readonly (readonly [string, string])[]): Set<string> {
-  return new Set(history.map(([first, second]) => pair(first, second)));
-}
-
-/** True when any group of `groups` repeats a partnership in `met`. */
-function repeatsPartnership(
-  groups: readonly (readonly string[])[],
-  met: ReadonlySet<string>,
-): boolean {
-  return groups.some((group) =>
-    group.some((person, index) =>
-      group.slice(index + 1).some((other) => met.has(pair(person, other))),
-    ),
-  );
-}
-
-/** True when the last round was played by exactly these people. */
-function sameRoster(round: readonly Group[], roster: readonly string[]): boolean {
-  if (round.length === 0) return false;
-  const played = new Set(round.flatMap((group) => group.members));
-  return played.size === roster.length && roster.every((peer) => played.has(peer));
-}
-
-/** True when any partnership in `met` mentions `peer`. */
-function metHas(met: ReadonlySet<string>, peer: string): boolean {
-  for (const key of met) if (key === peer || key.includes(`${peer}|`)) return true;
-  return false;
+  return repeats;
 }
 
 /** The canonical key for a partnership: the two ids in sorted order. */
@@ -798,46 +721,13 @@ function pair(first: string, second: string): string {
   return first < second ? `${first}|${second}` : `${second}|${first}`;
 }
 
-/** Turn the rota by `turns` seats: the pivot stays, everybody else moves along. */
+/** Turn the circle by `turns` seats: the pivot stays, everybody else moves along. */
 function turnSeats(order: readonly string[], turns: number): string[] {
   const seats = [...order];
   if (seats.length <= 1) return seats;
   const rest = seats.slice(1);
-  const turn = (((turns % rest.length) + rest.length) % rest.length) as number;
+  const turn = ((turns % rest.length) + rest.length) % rest.length;
   return [seats[0] as string, ...rest.slice(turn), ...rest.slice(0, turn)];
-}
-
-/**
- * Seat people for a new rota, given what they have already met: the newest arrival becomes the
- * pivot (they need to meet everybody), and everybody else takes the free seat that repeats the
- * fewest partnerships. Ties keep roster order, so the result is deterministic.
- */
-function seatByHistory(roster: readonly string[], met: ReadonlySet<string>): string[] {
-  const seats: Array<string | undefined> = new Array<string | undefined>(roster.length).fill(
-    undefined,
-  );
-  const newcomers = roster.filter((peer) => !metHas(met, peer));
-  const pivot = newcomers[newcomers.length - 1] ?? (roster[roster.length - 1] as string);
-  seats[0] = pivot;
-  const rest = roster.length - 1;
-  const middleSeat = 1 + Math.floor(rest / 2);
-  for (const peer of roster.filter((candidate) => candidate !== pivot)) {
-    let bestIndex = -1;
-    let bestScore = Number.POSITIVE_INFINITY;
-    for (let index = 1; index < roster.length; index += 1) {
-      if (seats[index] !== undefined) continue;
-      // What this seat costs: the person it faces in the first turn of the circle.
-      const facing = seats[middleSeat];
-      const score = facing !== undefined && met.has(pair(peer, facing)) ? 1 : 0;
-      if (score < bestScore) {
-        bestScore = score;
-        bestIndex = index;
-      }
-      if (bestScore === 0) break;
-    }
-    if (bestIndex > 0) seats[bestIndex] = peer;
-  }
-  return seats.map((peer) => peer as string);
 }
 
 function timerOf(step: StepPlan, round: number): TimerState {

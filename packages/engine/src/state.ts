@@ -14,9 +14,9 @@ import type {
   Artifact,
   Event,
   Group,
-  GroupingHistory,
   LsStringPlan,
   PendingKnock,
+  RotationState,
   SessionMember,
   SessionState,
   StepPosition,
@@ -60,7 +60,7 @@ export function createSession(options: {
     artifacts: [],
     timer: null,
     summary: null,
-    pastGroups: [],
+    rotation: null,
     stopped: false,
     banned: [],
     updatedAt: 0,
@@ -85,9 +85,7 @@ export function cloneState(state: SessionState): SessionState {
           artifacts: state.summary.artifacts.map((artifact) => ({ ...artifact })),
         }
       : null,
-    pastGroups: state.pastGroups.map((history) =>
-      history.target ? withTarget(cloneGroups(history), history.target) : cloneGroups(history),
-    ),
+    rotation: state.rotation ? cloneRotation(state.rotation) : null,
     banned: [...state.banned],
   };
 }
@@ -96,12 +94,13 @@ function cloneGroups(groups: readonly Group[]): Group[] {
   return groups.map((group) => ({ ...group, members: [...group.members] }));
 }
 
-/** A clone of `groups` that also records which step the grouping belonged to. */
-function withTarget(
-  groups: Group[],
-  target: NonNullable<GroupingHistory['target']>,
-): GroupingHistory {
-  return Object.assign(groups, { target });
+/** A rotation state with its own arrays, so no two states share mutable data. */
+function cloneRotation(rotation: RotationState): RotationState {
+  return {
+    ...rotation,
+    seats: [...rotation.seats],
+    seen: rotation.seen.map(([first, second]) => [first, second] as [string, string]),
+  };
 }
 
 function cloneString(string: LsStringPlan): LsStringPlan {
@@ -134,6 +133,11 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.roster = [...others, { ...event.member, capabilities: [...event.member.capabilities] }];
       next.lobby = next.lobby.filter((knock) => knock.peer !== event.member.peer);
       next.banned = next.banned.filter((peer) => peer !== event.member.peer);
+      // A late joiner is appended to a running rotation's seats (see `extendedRotation`): the
+      // event carries the new state, so the reducer never has to guess the seat order.
+      if (event.rotation !== undefined) {
+        next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+      }
       return next;
     }
     case 'lobbyJoined': {
@@ -156,6 +160,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.artifacts = next.artifacts.filter(
         (artifact) => artifact.owner !== event.peer || artifact.scope !== 'participant',
       );
+      next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       return next;
     }
     case 'kicked': {
@@ -165,6 +170,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         (artifact) => artifact.owner !== event.peer || artifact.scope !== 'participant',
       );
       if (!next.banned.includes(event.peer)) next.banned = [...next.banned, event.peer];
+      next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       return next;
     }
     case 'capabilitiesGranted': {
@@ -201,7 +207,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
       next.timer = event.timer ? { ...event.timer } : null;
       next.summary = null;
-      next.pastGroups = [];
+      next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       next.stopped = false;
       return next;
     }
@@ -210,30 +216,19 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         structureId: event.structureId,
         stepIndex: event.stepIndex,
       };
-      if (event.from === 'step' || event.from === 'round') {
-        // The grouping that just ended becomes the history of the step it was played in: a
-        // rotation avoids the rounds of its own step, not the groupings of other steps.
-        if (next.groups.length > 0) {
-          // A *round* transition stays in one step: the grouping being replaced is the step's
-          // own earlier round, and a *step* transition leaves its grouping with the step it was
-          // played in. Both are what `ended` names.
-          next.pastGroups = [
-            ...next.pastGroups,
-            withTarget(cloneGroups(next.groups), {
-              stringIndex: event.ended.stringIndex,
-              structureId: event.ended.structureId,
-              stepIndex: event.ended.stepIndex,
-            }),
-          ];
-        }
-      }
-      if (event.from === 'next' || event.from === 'start') next.pastGroups = [];
       next.stringIndex = event.stringIndex;
       next.current = position;
       next.timer = event.timer ? { ...event.timer } : null;
       next.groups = cloneGroups(event.groups);
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
       next.summary = null;
+      // A rotation's seats and rounds travel with the event, so every replica computes the
+      // same next round without keeping any history of other steps.
+      next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+      return next;
+    }
+    case 'rosterChanged': {
+      next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       return next;
     }
     case 'summarized': {

@@ -1,21 +1,24 @@
 /**
- * A rotation step that does not start the structure (Phase 3 review decision).
+ * A rotation step that does not start the structure (Lead's Phase 3 rotation decision).
  *
  * Impromptu Networking opens with a solo step, and most strings put a rotation after other
- * steps; the session keeps the grouping of every finished step as history. The rounds of a
- * rotation must avoid the partnerships of **its own** previous rounds only: what the solo step
- * or a pair step grouped says nothing about who has met whom in the rotation.
+ * steps. A rotation must avoid the partnerships of **its own** rounds only: what the solo step
+ * or a pair step grouped says nothing about who has met whom in the rotation. The explicit
+ * rotation state (seats + round + seen) makes that structural — earlier steps cannot leak in —
+ * and this test proves the property through the session path, not just the pure function:
  *
- * This test runs a string of a solo step, a pair step and a three-round rotation for every
- * even roster size from 4 to 14, and asserts `n − 1` repeat-free rounds from the rotation,
- * regardless of what the earlier steps grouped.
+ * - a string of solo → pairs → rotation runs `n − 1` repeat-free rounds for even sizes 4–14;
+ * - the rotation's state starts empty at the step start (no partnerships "seen" yet);
+ * - the round transition advances `rotation.round` and records the round's partnerships;
+ * - a rotation that *starts* a session gets the same treatment.
  */
 import { describe, expect, it } from 'vitest';
 
 import { structureDefinitionSchema } from '@libcon/structures';
 
-import { fixedClock, rotationFor, SessionHost, type GroupingHistory } from '../src/index.js';
+import { fixedClock, SessionHost, type StepPlan } from '../src/index.js';
 import { planOf } from './fixtures.js';
+import { isPartition, keysOf } from './helpers.js';
 
 const HOST_CAPS = ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'];
 
@@ -75,6 +78,7 @@ function session(size: number, rounds: number): { host: SessionHost; peers: stri
     host.knock({ peer: peers[index] as string, name: `Person ${index}` });
     host.run('person-0', { type: 'admit', peer: peers[index] as string });
   }
+  const structure = rotationAfterSteps(rounds);
   const started = host.run('person-0', {
     type: 'start',
     string: {
@@ -83,25 +87,24 @@ function session(size: number, rounds: number): { host: SessionHost; peers: stri
       summary: 'Two grouping steps, then a rotation.',
       invitation: 'Who is in the room?',
       steps: [{ structureId: 'steps-then-rotation', run: 'full', carryOver: [] }],
-      structures: [rotationAfterSteps(rounds)],
+      structures: [structure],
     },
   });
   if (!started.accepted) throw new Error(started.reason);
   return { host, peers };
 }
 
-/** Advance and record every grouping the session made. */
-function advance(host: SessionHost): GroupingHistory {
+/** Advance one transition; throws when the engine refuses. */
+function advance(host: SessionHost): void {
   const result = host.run('person-0', { type: 'advanceStep' });
   if (!result.accepted) throw new Error(`advance: ${result.reason}`);
-  return host.state.pastGroups[host.state.pastGroups.length - 1] as GroupingHistory;
 }
 
 describe('a rotation after other steps', () => {
   for (const size of [4, 6, 8, 10, 12, 14]) {
     it(`size ${size}: ${size - 1} repeat-free rounds, whatever the earlier steps grouped`, () => {
       const { host, peers } = session(size, size - 1);
-      // Solo, then pairs: both are grouping steps that leave history behind.
+      // Solo, then pairs: both are grouping steps that group people.
       advance(host);
       advance(host);
       expect(host.state.current?.stepIndex).toBe(2);
@@ -110,45 +113,85 @@ describe('a rotation after other steps', () => {
       const seen = new Set<string>();
       for (let round = 1; round <= size - 1; round += 1) {
         const groups = host.state.groups;
-        expect(groups.flatMap((group) => [...group.members]).sort()).toEqual([...peers].sort());
-        for (const group of groups) {
-          expect(group.members).toHaveLength(2);
-          const [first, second] = [...group.members].sort() as [string, string];
-          expect(seen.has(`${first}|${second}`), `round ${round} repeated ${first}|${second}`).toBe(
-            false,
-          );
-          seen.add(`${first}|${second}`);
+        expect(
+          isPartition(
+            groups.map((group) => group.members),
+            peers,
+          ),
+          `round ${round}`,
+        ).toBe(true);
+        const keys = keysOf(groups.map((group) => group.members));
+        for (const key of keys) {
+          expect(seen.has(key), `round ${round} repeated ${key}`).toBe(false);
+          seen.add(key);
         }
+        // The rotation's own bookkeeping: round r is recorded as played.
+        expect(host.state.rotation?.round).toBe(round - 1);
         if (round < size - 1) advance(host);
       }
+      expect(host.state.rotation?.round).toBe(size - 2);
     });
   }
 
-  it("the solo and pair groupings are not in the rotation's history", () => {
+  it('the rotation starts with an empty history of its own', () => {
     const { host } = session(6, 3);
     advance(host); // solo groups
     advance(host); // pair groups
-    const history = host.state.pastGroups;
-    expect(history).toHaveLength(2);
-    // Each entry says which step it came from; the pair step's step index is 1.
-    expect(history.map((entry) => entry.target?.stepIndex)).toEqual([0, 1]);
-    // The rotation's own history starts empty: round 1 may pair whoever the circle says.
-    const rotation = rotationFor(
-      host.state.roster.map((member) => member.peer),
-      history,
-      2,
-      { stringIndex: 0, structureId: 'steps-then-rotation', stepIndex: 2 },
+    const rotation = host.state.rotation;
+    // Round 1 is playing: the seats are the roster and no round has been recorded yet.
+    expect(rotation?.round).toBe(0);
+    expect(rotation?.seen).toEqual([]);
+    expect(rotation?.stepIndex).toBe(2);
+    expect(rotation?.structureId).toBe('steps-then-rotation');
+  });
+
+  it('a round transition records the round it leaves behind', () => {
+    const { host } = session(6, 3);
+    advance(host);
+    advance(host);
+    const firstRound = host.state.groups.map((group) => [...group.members]);
+    advance(host);
+    const rotation = host.state.rotation;
+    expect(rotation?.round).toBe(1);
+    // Six people, three pairs: three partnerships recorded from round 1.
+    expect(rotation?.seen).toHaveLength(3);
+    expect(new Set(rotation?.seen.map(([a, b]) => [a, b].sort().join('|')))).toEqual(
+      new Set(keysOf(firstRound)),
     );
-    const soloAndPair = new Set(
-      history.flatMap((entry) =>
-        entry.flatMap((group) =>
-          group.members.length === 2 ? [group.members.slice().sort().join('|')] : [],
-        ),
-      ),
-    );
-    for (const group of rotation) {
-      const key = [...group].sort().join('|');
-      expect(soloAndPair.has(key), `round 2 repeated a pair-step pairing ${key}`).toBe(false);
-    }
+    expect(host.state.timer?.round).toBe(2);
+  });
+
+  it('a rotation that starts the session gets seated state too', () => {
+    // The same structure, but starting from the rotation step: the engine must seat the roster
+    // at the step start for a `sessionStarted` on a rotation, not only for `stepStarted`.
+    const host = new SessionHost({ sessionId: 'rot-start', stateHost: 'p', clock: fixedClock(0) });
+    host.addMember({
+      peer: 'p',
+      name: 'P',
+      capabilities: [...HOST_CAPS],
+      agent: false,
+      joinedAt: 0,
+    });
+    const structure = rotationAfterSteps(3);
+    const rotationOnly = {
+      ...structure,
+      steps: [structure.steps[2] as StepPlan],
+    };
+    const started = host.run('p', {
+      type: 'start',
+      string: {
+        id: 'rotation-only',
+        title: 'Rotation only',
+        summary: 'A rotation.',
+        invitation: 'Who is here?',
+        steps: [{ structureId: 'steps-then-rotation', run: 'full', carryOver: [] }],
+        structures: [rotationOnly],
+      },
+    });
+    expect(started.accepted).toBe(true);
+    expect(host.state.rotation?.stepIndex).toBe(0);
+    expect(host.state.rotation?.round).toBe(0);
+    expect(host.state.rotation?.seats).toEqual(['p']);
+    expect(host.state.rotation?.seen).toEqual([]);
   });
 });

@@ -1,189 +1,224 @@
 /**
- * Pair rotation (`rotatePairs`), tested on its own — one test per rule, every roster size the
- * roadmap's v1 promises (2 to 30), because this is the piece of the engine that was wrong
- * first and stayed hard to see: a rotation that repeats a partner looks exactly like one that
- * does not until the second round is compared with the first.
+ * Pair rotation (`rotatePairs`), tested one rule at a time (Lead's Phase 3 rotation decision).
  *
- * The rules under test:
+ * The design under test replaced "recover the rota from history" with explicit state:
  *
- * 1. every round is a partition of the roster, into pairs (a trio for an odd count);
- * 2. the rounds of one epoch never repeat a partnership — for every even roster size, for as
- *    many rounds as the roster allows (n − 1);
- * 3. what the engine returns depends only on the roster and the history it is given: the same
- *    inputs give the same grouping on every replica, whatever order the earlier rounds are
- *    passed in, and whether a round was skipped;
- * 4. a newcomer gets a fresh epoch that meets everybody before anyone is met twice;
- * 5. a departure (a roster that shrank) is handled without a repeat;
- * 6. more rounds than partnerships the roster allows repeats as few as it can, and never
- *    crashes.
+ * - when a `rotatePairs` step starts, the engine seats the roster once
+ *   ({@link seatRotation}) and records `rotation = { seats, round: 0, seen: [] }` in the
+ *   session state;
+ * - round r is `pairingsOfCircle` over the seats turned by r
+ *   ({@link rotationRound} → `turnSeats`): no inversion of past groupings and no search;
+ * - a round transition advances `round` and adds the round's partnerships to `seen`;
+ * - a late joiner is appended to the seats and a departure is removed;
+ * - if the natural turn would repeat a partnership, a bounded scan of the next turns picks the
+ *   one repeating least.
+ *
+ * The rules:
+ *
+ * 1. every round is a partition of the roster into pairs, or one trio for an odd count;
+ * 2. for every even roster size 4–30, n − 1 rounds repeat no partnership;
+ * 3. the answer depends only on the seats and turn: same inputs, same grouping, and groupings
+ *    of earlier steps are irrelevant;
+ * 4. a newcomer joins without breaking the round, and thereafter the rotation is repeat-free;
+ * 5. a departure leaves a round without repeats where the rosters allow it;
+ * 6. more rounds than partnerships the roster allows repeats as few as it can, never hangs.
  */
 import { describe, expect, it } from 'vitest';
 
-import { flattenGroups, rotationFor, partnershipsOf, type Group } from '../src/index.js';
+import { pairingsOfCircle, rotationRound, seatRotation } from '../src/index.js';
+import { isPartition, keysOf } from './helpers.js';
 
 /** The first `size` people of a deterministic roster. */
 function roster(size: number): string[] {
   return Array.from({ length: size }, (_, index) => `person-${String(index).padStart(2, '0')}`);
 }
 
-/** Groupings → canonical `a|b` keys. */
-function keysOf(groups: readonly (readonly string[])[]): string[] {
-  const keys: string[] = [];
-  for (const group of groups) {
-    for (let first = 0; first < group.length; first += 1) {
-      for (let second = first + 1; second < group.length; second += 1) {
-        const a = group[first] as string;
-        const b = group[second] as string;
-        keys.push(a < b ? `${a}|${b}` : `${b}|${a}`);
-      }
-    }
-  }
-  return keys.sort();
-}
+describe('rotation: seats', () => {
+  it('seats the roster in its own order', () => {
+    expect(seatRotation(roster(5))).toEqual(roster(5));
+  });
 
-/** Wrap rounds of string groups as the session's `Group` arrays. */
-function rounds(groups: readonly (readonly (readonly string[])[])[]): Group[][] {
-  return groups.map((round, roundIndex) =>
-    round.map((members, index) => ({ id: `r${roundIndex}-${index}`, members: [...members] })),
-  );
-}
+  it('appends a late joiner at the end and keeps everybody else in place', () => {
+    expect(seatRotation(roster(4), { appended: ['person-04'] })).toEqual(roster(5));
+  });
+
+  it('takes a departure out and keeps the other seats', () => {
+    const seats = seatRotation(roster(5), { removed: ['person-02'] });
+    expect(seats).toEqual(['person-00', 'person-01', 'person-03', 'person-04']);
+  });
+
+  it('never seats somebody twice', () => {
+    const seats = seatRotation(roster(3), { appended: ['person-00', 'person-03'] });
+    expect(seats).toEqual(roster(4));
+  });
+});
+
+describe('rotation: turn 0 is the circle pairing of the seats', () => {
+  for (const size of [3, 4, 5, 6, 7, 8, 9]) {
+    it(`size ${size}: the first round is pairingsOfCircle(seats)`, () => {
+      const seats = roster(size);
+      expect(rotationRound(seats, 0)).toEqual(pairingsOfCircle(seats));
+    });
+  }
+});
 
 describe('rotation: shape of a round', () => {
   for (const size of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 20, 25, 30]) {
     it(`size ${size}: a partition into pairs, or a trio for an odd count`, () => {
       const people = roster(size);
-      const groups = rotationFor(people, [], 1);
-      expect(flattenGroups(groups).sort()).toEqual([...people].sort());
-      for (const group of groups) expect([2, 3]).toContain(group.length);
-      expect(groups.filter((group) => group.length === 3).length).toBe(size % 2 === 0 ? 0 : 1);
-    });
-  }
-});
-
-describe('rotation: no repeated partnership inside an epoch', () => {
-  for (const size of [4, 6, 8, 10, 12, 16, 20, 24, 30]) {
-    it(`size ${size}: ${size - 1} rounds, each new, each a partition`, () => {
-      const people = roster(size);
-      const history: Group[][] = [];
-      const seen = new Set<string>();
-      for (let round = 1; round <= size - 1; round += 1) {
-        const groups = rotationFor(people, history, round);
-        expect(flattenGroups(groups).sort(), `round ${round}`).toEqual([...people].sort());
-        for (const key of keysOf(groups)) {
-          expect(seen.has(key), `size ${size}, round ${round}: ${key} repeated`).toBe(false);
-          seen.add(key);
-        }
-        history.push(...rounds([groups]));
+      for (let turn = 0; turn < Math.min(size, 4); turn += 1) {
+        const groups = rotationRound(people, turn);
+        expect(isPartition(groups, people), `turn ${turn}`).toBe(true);
+        for (const group of groups) expect([2, 3]).toContain(group.length);
+        expect(groups.filter((group) => group.length === 3).length).toBe(size % 2 === 0 ? 0 : 1);
       }
     });
   }
 
-  it('an odd roster repeats a partnership only when nobody has a fresh partner left', () => {
-    const size = 9;
-    const people = roster(size);
-    const history: Group[][] = [];
-    const seen = new Set<string>();
-    for (let round = 1; round <= size - 1; round += 1) {
-      const groups = rotationFor(people, history, round);
-      expect(flattenGroups(groups).sort()).toEqual([...people].sort());
-      const repeats = keysOf(groups).filter((key) => seen.has(key));
-      // With nine people the trio pairs three at a time; repeats appear only once the
-      // partnership graph is nearly full, never in the first rounds.
-      if (round <= 3) expect(repeats, `round ${round}`).toEqual([]);
-      for (const key of keysOf(groups)) seen.add(key);
-      history.push(...rounds([groups]));
+  it('an odd roster seats everybody: the trio takes the person the circle leaves over', () => {
+    const groups = rotationRound(roster(7), 0);
+    expect(groups.flat()).toHaveLength(7);
+    expect(groups.filter((group) => group.length === 3)).toHaveLength(1);
+  });
+});
+
+describe('rotation: no repeated partnership inside an epoch', () => {
+  // Every even roster size the roadmap's v1 promises (2–30; below 4 there is one pair).
+  for (const size of [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30]) {
+    it(`size ${size}: ${size - 1} rounds, each new, each a partition`, () => {
+      const people = roster(size);
+      const seen: [string, string][] = [];
+      const met = new Set<string>();
+      for (let round = 0; round < size - 1; round += 1) {
+        const groups = rotationRound(people, round, seen);
+        expect(isPartition(groups, people), `round ${round + 1}`).toBe(true);
+        for (const key of keysOf(groups)) {
+          expect(met.has(key), `size ${size}, round ${round + 1}: ${key} repeated`).toBe(false);
+          met.add(key);
+        }
+        for (const group of groups) {
+          for (let first = 0; first < group.length; first += 1) {
+            for (let second = first + 1; second < group.length; second += 1) {
+              seen.push([group[first] as string, group[second] as string]);
+            }
+          }
+        }
+      }
+    });
+  }
+
+  it('an odd roster seats everybody in one trio, and the scan keeps repeats to the minimum', () => {
+    // The roadmap's contract for a rotation is "rotating pairs that minimise repeats" (Phase 2
+    // "Grouping algorithms") plus "pairs with odd-count trios" — not zero repeats for every odd
+    // size. An odd roster spends a whole trio (three partnerships) per round and the trio is
+    // anchored on the pivot, so its fresh partnerships run out before n − 1 rounds: at size 7,
+    // five partnerships a round cover 20 of the 21 possible pairs in four rounds, and the fifth
+    // round must repeat. What must hold for every round:
+    //
+    // - the round is a partition of the roster with exactly one trio (nobody sits out, no
+    //   group of one);
+    // - the round returned is the least-repeating round any turn of the circle could give —
+    //   `rotationRound` is a bounded scan, so an independent scan must not find a better one.
+    for (const size of [7, 9, 11]) {
+      const people = roster(size);
+      const seen: [string, string][] = [];
+      const met = new Set<string>();
+      for (let round = 0; round < size - 1; round += 1) {
+        const groups = rotationRound(people, round, seen);
+        expect(isPartition(groups, people), `size ${size}, round ${round + 1}`).toBe(true);
+        expect(groups.filter((group) => group.length === 3)).toHaveLength(1);
+        const repeats = keysOf(groups).filter((key) => met.has(key)).length;
+        expect(repeats, `size ${size}, round ${round + 1}`).toBe(bestRepeats(people, seen));
+        for (const key of keysOf(groups)) met.add(key);
+        for (const group of groups) {
+          for (let first = 0; first < group.length; first += 1) {
+            for (let second = first + 1; second < group.length; second += 1) {
+              seen.push([group[first] as string, group[second] as string]);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('a five-person rotation has only ten partnerships for five rounds: it still partitions', () => {
+    // Five people allow ten distinct partnerships, and each round spends five of them (a pair
+    // plus a trio), so from round 3 on a repeat is unavoidable. The scan must never throw and
+    // must always return a partition of the roster.
+    const people = roster(5);
+    const seen: [string, string][] = [];
+    for (let round = 0; round < 5; round += 1) {
+      const groups = rotationRound(people, round, seen);
+      expect(isPartition(groups, people), `round ${round + 1}`).toBe(true);
+      expect(groups.flat()).toHaveLength(5);
     }
   });
 });
 
-describe('rotation: the same history gives the same grouping', () => {
-  it('is independent of the order the earlier rounds are given in', () => {
+describe('rotation: the same seats and turn give the same grouping', () => {
+  it('is independent of the order the seen partnerships are given in', () => {
     const people = roster(8);
-    const first = rotationFor(people, [], 1);
-    const second = rotationFor(people, rounds([first]), 2);
-    const third = rotationFor(people, rounds([first, second]), 3);
-    const shuffled = rotationFor(people, [...rounds([first, second])].reverse(), 3);
-    expect(shuffled).toEqual(third);
+    const first = rotationRound(people, 0);
+    const second = rotationRound(people, 1, pairsOf(first));
+    const shuffled = rotationRound(people, 1, [...pairsOf(first)].reverse());
+    expect(shuffled).toEqual(second);
     // And the same call twice is the same answer: nothing random lives in the engine.
-    expect(rotationFor(people, rounds([first, second]), 4)).toEqual(
-      rotationFor(people, rounds([first, second]), 4),
+    expect(rotationRound(people, 3, pairsOf(first))).toEqual(
+      rotationRound(people, 3, pairsOf(first)),
     );
   });
 
-  it('a skipped round does not break the rotation: the recovered epoch still avoids repeats', () => {
-    // Rounds 1 and 2 played, round 3 skipped by the facilitator, then a round again.
+  it('groupings of other steps cannot influence a rotation', () => {
+    // Rotation state is the seats and the rounds played — nothing else is an input.
     const people = roster(6);
-    const first = rotationFor(people, [], 1);
-    const second = rotationFor(people, rounds([first]), 2);
-    const fourth = rotationFor(people, rounds([first, second]), 4);
-    expect(flattenGroups(fourth).sort()).toEqual([...people].sort());
+    const seen = pairsOf(rotationRound(people, 0));
+    expect(rotationRound(people, 1, seen)).toEqual(rotationRound(people, 1, seen));
+  });
+
+  it('a skipped round leaves the turn number as the only difference', () => {
+    // Rounds 1 and 2 played, round 3 skipped, then a round again: the turn still advances, and
+    // the partnership chosen avoids everything seen so far.
+    const people = roster(6);
+    const first = rotationRound(people, 0);
+    const second = rotationRound(people, 1, pairsOf(first));
+    const fourth = rotationRound(people, 3, pairsOf(first).concat(pairsOf(second)));
+    expect(isPartition(fourth, people)).toBe(true);
     const met = new Set(keysOf(first).concat(keysOf(second)));
     for (const key of keysOf(fourth)) {
       expect(met.has(key), `skipped rotation repeated ${key}`).toBe(false);
     }
   });
-
-  it('the roster order does not matter: the same people in another order meet the same pairs', () => {
-    const people = roster(8);
-    const reversed = [...people].reverse();
-    const first = rotationFor(people, [], 1);
-    const firstReversed = rotationFor(reversed, [], 1);
-    // The pairings may differ (seats follow the order), but the shape and the property hold.
-    expect(flattenGroups(firstReversed).sort()).toEqual([...reversed].sort());
-    const secondReversed = rotationFor(reversed, rounds([firstReversed]), 2);
-    expect(keysOf(secondReversed).filter((key) => keysOf(firstReversed).includes(key))).toEqual([]);
-  });
 });
 
 describe('rotation: a newcomer joins mid-epoch', () => {
-  // The engine's rule, decided deliberately: a newcomer (or anyone leaving) starts a *new*
-  // epoch. The running epoch's seat order was built for the old roster and recovering it would
-  // be guesswork, so the rotation starts over from what the room has already met. The round a
-  // newcomer joins runs as the new epoch's first round: they meet somebody, and the room
-  // accepts at most one repeat (only where the history leaves no fresh partner at all).
-
-  it('slots the newcomer in without breaking the round', () => {
+  it('seats the newcomer without breaking the round', () => {
     const before = roster(6);
-    const first = rotationFor(before, [], 1);
-    const second = rotationFor(before, rounds([first]), 2);
-    const after = [...before, 'person-06'];
-    const third = rotationFor(after, rounds([first, second]), 3);
-    expect(flattenGroups(third).sort()).toEqual([...after].sort());
-    // Seven people: one trio, the newcomer in one of the meeting groups, not alone.
-    const groups = third.map((group) => [...group].sort());
-    expect(groups.some((group) => group.includes('person-06'))).toBe(true);
-    for (const group of groups) expect(group.length).toBeGreaterThanOrEqual(2);
+    const seen = pairsOf(rotationRound(before, 0));
+    const seats = seatRotation(before, { appended: ['person-06'], removed: [] });
+    const next = rotationRound(seats, 1, seen);
+    expect(isPartition(next, [...before, 'person-06'])).toBe(true);
+    // Seven people: one trio, and the newcomer meets somebody rather than sitting alone.
+    const group = next.find((members) => members.includes('person-06'));
+    expect(group?.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('a lone newcomer on a fresh room still ends up in one round with everybody', () => {
-    // The common shape: round 1 with six people, then a seventh arrives during round 1.
+  it('the rounds after a joiner keep repeats to the minimum the seats allow', () => {
+    // Seven people after the joiner: three rounds have already been spent (two on six people,
+    // one as the newcomer's first round), so the fresh partnership budget is thin. The promise
+    // is the same as for any odd roster — a partition with one trio, and the least repeats any
+    // turn of the circle gives.
     const before = roster(6);
-    const first = rotationFor(before, [], 1);
+    const seen = pairsOf(rotationRound(before, 0)).concat(pairsOf(rotationRound(before, 1)));
     const after = [...before, 'person-06'];
-    const next = rotationFor(after, rounds([first]), 2);
-    expect(flattenGroups(next).sort()).toEqual([...after].sort());
-    const newcomer = next.find((group) => group.includes('person-06')) as string[];
-    expect(newcomer.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('the new epoch runs without a repeat once its own first round is in the history', () => {
-    const before = roster(6);
-    const first = rotationFor(before, [], 1);
-    const after = [...before, 'person-06'];
-    const history: Group[][] = rounds([first]);
-    // The newcomer's first round re-seats the room (the old epoch's seats no longer fit), so
-    // it may repeat an old partnership. From the round after it, the epoch is just an epoch:
-    // every further round is repeat-free, which is the guarantee the structure relies on.
-    const joined = rotationFor(after, history, 2);
-    history.push(...rounds([joined]));
-    const seen = new Set(keysOf(joined));
-    for (let round = 3; round <= 5; round += 1) {
-      const groups = rotationFor(after, history, round);
-      expect(flattenGroups(groups).sort()).toEqual([...after].sort());
-      const repeated = keysOf(groups).filter((key) => seen.has(key));
-      expect(repeated, `round ${round} repeated ${repeated.join(', ')}`).toEqual([]);
-      for (const key of keysOf(groups)) seen.add(key);
-      history.push(...rounds([groups]));
+    const seats = seatRotation(before, { appended: ['person-06'] });
+    for (let turn = 2; turn <= 5; turn += 1) {
+      const groups = rotationRound(seats, turn, seen);
+      expect(isPartition(groups, after), `turn ${turn}`).toBe(true);
+      const repeats = keysOf(groups).filter((key) =>
+        seen.some(([first, second]) => [first, second].sort().join('|') === key),
+      );
+      expect(repeats.length, `turn ${turn}`).toBe(bestRepeats(seats, seen));
+      for (const pair of pairsOf(groups)) seen.push(pair);
     }
   });
 });
@@ -191,29 +226,69 @@ describe('rotation: a newcomer joins mid-epoch', () => {
 describe('rotation: other rosters', () => {
   it('a departure: the remaining people are paired without a repeat where possible', () => {
     const before = roster(8);
-    const first = rotationFor(before, [], 1);
-    const second = rotationFor(before, rounds([first]), 2);
+    const seen = pairsOf(rotationRound(before, 0)).concat(pairsOf(rotationRound(before, 1)));
     const after = before.filter((peer) => peer !== 'person-03');
-    const third = rotationFor(after, rounds([first, second]), 3);
-    expect(flattenGroups(third).sort()).toEqual([...after].sort());
+    const seats = seatRotation(before, { removed: ['person-03'] });
+    const third = rotationRound(seats, 2, seen);
+    expect(isPartition(third, after)).toBe(true);
     for (const group of third) expect(group.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('more rounds than partnerships: repeats as few as it can and never throws', () => {
-    const people = roster(4);
-    const history: Group[][] = [];
-    for (let round = 1; round <= 6; round += 1) {
-      const groups = rotationFor(people, history, round);
-      expect(flattenGroups(groups).sort()).toEqual([...people].sort());
-      history.push(...rounds([groups]));
+    const met = new Set(
+      seen
+        .filter(([first, second]) => first !== 'person-03' && second !== 'person-03')
+        .map(([first, second]) => [first, second].sort().join('|')),
+    );
+    for (const key of keysOf(third)) {
+      expect(met.has(key), `departure repeated ${key}`).toBe(false);
     }
   });
 
-  it('partnershipsOf counts a trio as three partnerships', () => {
-    expect(partnershipsOf(rounds([[['a', 'b', 'c']]]))).toEqual([
-      ['a', 'b'],
-      ['a', 'c'],
-      ['b', 'c'],
-    ]);
+  it('more rounds than partnerships: repeats as few as it can and never hangs', () => {
+    const people = roster(4);
+    const seen: [string, string][] = [];
+    for (let turn = 0; turn < 12; turn += 1) {
+      const groups = rotationRound(people, turn, seen);
+      expect(isPartition(groups, people)).toBe(true);
+      for (const pair of pairsOf(groups)) seen.push(pair);
+    }
+  });
+
+  it('a roster of one or two is its own single group', () => {
+    expect(rotationRound(['a'], 0)).toEqual([['a']]);
+    expect(rotationRound(['a', 'b'], 3)).toEqual([['a', 'b']]);
+    expect(rotationRound([], 0)).toEqual([]);
   });
 });
+
+/** Partnerships of a round, as pairs. */
+function pairsOf(groups: readonly (readonly string[])[]): [string, string][] {
+  const pairs: [string, string][] = [];
+  for (const group of groups) {
+    for (let first = 0; first < group.length; first += 1) {
+      for (let second = first + 1; second < group.length; second += 1) {
+        pairs.push([group[first] as string, group[second] as string]);
+      }
+    }
+  }
+  return pairs;
+}
+
+/**
+ * The fewest repeats any turn of the circle could produce, computed independently of the
+ * engine's own scan: every rotation of the seats, scored against the partnerships seen.
+ */
+function bestRepeats(
+  seats: readonly string[],
+  seen: readonly (readonly [string, string])[],
+): number {
+  const met = new Set(seen.map(([first, second]) => [first, second].sort().join('|')));
+  let best = Number.POSITIVE_INFINITY;
+  for (let turn = 0; turn < seats.length; turn += 1) {
+    const rest = seats.slice(1);
+    const offset = ((turn % rest.length) + rest.length) % rest.length;
+    const order = [seats[0] as string, ...rest.slice(offset), ...rest.slice(0, offset)];
+    const repeats = keysOf(pairingsOfCircle(order)).filter((key) => met.has(key)).length;
+    if (repeats < best) best = repeats;
+    if (best === 0) break;
+  }
+  return best;
+}

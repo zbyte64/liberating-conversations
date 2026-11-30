@@ -212,11 +212,11 @@ export interface SessionState {
    */
   readonly summary: SummaryState | null;
   /**
-   * Every grouping the session has finished, with the step it was played in. A rotation
-   * avoids the partnerships of its own step's rounds (see {@link GroupingHistory.target}); the
-   * current round is not in the history.
+   * A `rotatePairs` step's own rotation state, fixed when the step starts; null in any other
+   * step. It is what makes a rotation avoid repeating a partner without remembering anything
+   * about other steps (see {@link RotationState}).
    */
-  readonly pastGroups: readonly GroupingHistory[];
+  readonly rotation: RotationState | null;
   /**
    * True once the string's closing summary is up: the session has run out of structures. The
    * roster and the artifacts stay, so the room can still read what it produced.
@@ -233,14 +233,29 @@ export interface SessionState {
   readonly seq: number;
 }
 
-/** One finished grouping: the groups, and the step whose rounds they belong to. */
-export interface GroupingHistory extends ReadonlyArray<Group> {
-  /** The step the grouping was made in (the step that started next). */
-  readonly target?: {
-    readonly stringIndex: number;
-    readonly structureId: string;
-    readonly stepIndex: number;
-  };
+/**
+ * The rotation state of a `rotatePairs` step, in session state (Phase 3 rotation decision).
+ *
+ * The seat order is fixed once, at step start, by the injected randomness (`seats`); round
+ * `round` is then computed directly as the `round`th turn of the circle over those seats. So
+ * the engine stores no past groupings: earlier steps cannot affect a rotation, and replaying
+ * the same events gives the same grouping.
+ *
+ * - `seats` is a permutation of the rotation's participants. A late joiner is appended, a
+ *   departure is removed — nobody else changes seat, so the circle goes on from where it is.
+ * - `round` is how many rounds of this step have been played (0 before the first).
+ * - `seen` is every partnership (and every trio, as its three pairs) the step has used, so
+ *   the round after a change of roster can avoid repeating one.
+ */
+export interface RotationState {
+  readonly stepId: string;
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly stepIndex: number;
+  readonly id: string;
+  readonly seats: readonly string[];
+  readonly round: number;
+  readonly seen: readonly (readonly [string, string])[];
 }
 
 /** The summary screen between two structures, as the session holds it. */
@@ -328,11 +343,16 @@ export interface SessionSettings {
 
 /** One applyable fact, written by the engine from a permitted, valid command. */
 export type Event =
-  | { readonly type: 'memberJoined'; readonly member: SessionMember }
+  | {
+      readonly type: 'memberJoined';
+      readonly member: SessionMember;
+      /** A running rotation's state with the newcomer appended; omitted when none runs. */
+      readonly rotation?: RotationState | null;
+    }
   | { readonly type: 'lobbyJoined'; readonly knock: PendingKnock }
   | { readonly type: 'lobbyDenied'; readonly peer: string }
-  | { readonly type: 'memberLeft'; readonly peer: string }
-  | { readonly type: 'kicked'; readonly peer: string }
+  | { readonly type: 'memberLeft'; readonly peer: string; readonly rotation: RotationState | null }
+  | { readonly type: 'kicked'; readonly peer: string; readonly rotation: RotationState | null }
   | {
       readonly type: 'capabilitiesGranted';
       readonly peer: string;
@@ -355,8 +375,13 @@ export type Event =
       readonly groups: readonly Group[];
       readonly artifacts: readonly Artifact[];
       readonly timer: TimerState | null;
+      /** The rotation state when entry 0 starts on a `rotatePairs` step; null otherwise. */
+      readonly rotation?: RotationState | null;
     }
-  /** The session entered one step; `from` lets the reducer roll the previous round into history. */
+  /**
+   * The session entered one step: the next step of the structure, the next round of the same
+   * step, or the first step of the next entry of the string.
+   */
   | {
       readonly type: 'stepStarted';
       readonly structureId: string;
@@ -365,16 +390,13 @@ export type Event =
       readonly stringIndex: number;
       /** `step`: the next step of the structure; `round`: the next round of the same step. */
       readonly from: 'start' | 'step' | 'round' | 'next';
-      /** Where the session was: the step whose grouping is being replaced (its history). */
-      readonly ended: {
-        readonly stringIndex: number;
-        readonly structureId: string;
-        readonly stepIndex: number;
-      };
       readonly groups: readonly Group[];
       readonly artifacts: readonly Artifact[];
       readonly timer: TimerState | null;
+      /** The rotation state of the step being entered, or null when it is not a rotation. */
+      readonly rotation: RotationState | null;
     }
+  | { readonly type: 'rosterChanged'; readonly rotation: RotationState | null }
   /** The structure ended: its summary screen is now showing. */
   | { readonly type: 'summarized'; readonly summary: SummaryState }
   | { readonly type: 'timerChanged'; readonly timer: TimerState | null }

@@ -291,16 +291,23 @@ describe('the circle method (pairingsOfCircle)', () => {
   });
 
   it('leaves the circle method honest: the first seat is the pivot', () => {
-    // Three seats: one trio, the pivot with both ends.
-    expect(pairingsOfCircle(['a', 'b', 'c'])).toEqual([['a', 'c', 'b']]);
-    // Four seats: the middle of the rest has nobody opposite, so it pairs with the pivot.
-    expect(pairingsOfCircle(['a', 'b', 'c', 'd'])).toEqual([
+    // Three seats: one trio — the pivot and both ends of the rest. Group order is not part of
+    // the contract (the engine numbers groups when it builds a step), so compare as sets.
+    expect(sortedGroups(pairingsOfCircle(['a', 'b', 'c']))).toEqual([['a', 'b', 'c']]);
+    // Four seats: the middle of the rest has nobody opposite, so it pairs with the pivot, and
+    // the remaining seats face across.
+    expect(sortedGroups(pairingsOfCircle(['a', 'b', 'c', 'd']))).toEqual([
       ['a', 'c'],
       ['b', 'd'],
     ]);
     expect(pairingsOfCircle(['a', 'b'])).toEqual([['a', 'b']]);
   });
 });
+
+/** Groups as sorted member lists, sorted by first member: order-free comparison. */
+function sortedGroups(groups: readonly (readonly string[])[]): string[][] {
+  return groups.map((group) => [...group].sort()).sort((a, b) => a.join().localeCompare(b.join()));
+}
 
 describe('rotatePairs (minimising repeats)', () => {
   it('pairs everybody for every size 3..30, with pairs or one trio', () => {
