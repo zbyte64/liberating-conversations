@@ -17,6 +17,7 @@
   <nav aria-label="Main">
     <a href="/">Home</a>
     <a href="/build">Build a string</a>
+    <a href="/history">History</a>
     <a href="/about">About</a>
   </nav>
 </header>

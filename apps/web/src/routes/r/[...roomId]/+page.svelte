@@ -12,6 +12,9 @@
   import { resolveRoomKey, roomSessionFor, stripKeyFromAddress } from '#lib/room-client';
   import { RoomSession, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
+  import SessionExport from '#lib/SessionExport.svelte';
+  import { indexedDbHistoryStore, type HistoryStore } from '#lib/history.js';
+  import { exportSessionJson, type SessionFile } from '#lib/session-export.js';
   import { build, loadLocally } from '#lib/builder';
   import { DEFAULT_STRUCTURE, FLOW_TOPIC, planForString, type FlowView } from '#lib/flow-session';
   import type { ResilientFlow, DegradationView } from '#lib/resilient-flow.js';
@@ -73,7 +76,7 @@
   let name = $state('');
   let draft = $state('');
   let session: RoomSession | null = null;
-  let flow: ResilientFlow | null = null;
+  let flow = $state.raw<ResilientFlow | null>(null);
   let flowView = $state<FlowView | null>(null);
   /** What the page shows when the state host cannot be reached (Phase 4). */
   let degradation = $state<DegradationView | null>(null);
@@ -89,6 +92,10 @@
   let watchdog: ReturnType<typeof setInterval> | null = null;
   /** The IndexedDB store the opt-in restore uses (opened once). */
   let store: SessionStore | null = null;
+  /** The local session history store, opened beside the restore cache. */
+  let historyStore: HistoryStore | null = null;
+  /** The export panel's save result or error. */
+  let exportStatus = $state('');
   /** What this tab knew before it loaded: its identity, and the opt-in restore's cache. */
   let context: RejoinContext = { previousPeerId: '', restoreOn: false, restored: null };
   /** Who holds what, as the page shows it: the room's host and the session's state host. */
@@ -105,6 +112,7 @@
   function cacheSession(): void {
     if (!restoreOn || store === null || flow === null) return;
     const current = flow.view();
+    if (current.localSavingDisabled) return;
     void store.save({
       roomId: data.roomId,
       savedAt: Date.now(),
@@ -212,10 +220,15 @@
     if (attached.isHostRole) electedHost = ownPeerId;
     flowView = created.view();
     created.onChange((next) => {
+      const wasStopped = flowView?.stopped ?? false;
       flowView = next;
       if (created.isHost) electedHost = created.ownSocket;
       deriveRoles();
       cacheSession();
+      // The string just ended: save it once, when this device opted in and the host allows it.
+      if (next.stopped && !wasStopped && restoreOn && !next.localSavingDisabled) {
+        void saveHistory();
+      }
     });
     if (!isHost) {
       // The rejoin claimed the identity this tab had before the refresh (the host moved the
@@ -270,6 +283,7 @@
     // Rejoin: the identity this tab had before a refresh (sessionStorage), and the opt-in
     // session cache (IndexedDB) offered back for display. Both are local; neither is sent.
     store = indexedDbSessionStore();
+    historyStore = indexedDbHistoryStore();
     // A refresh keeps this tab's storage, so the token read here is synchronous and is what
     // decides whether this page is a rejoining participant (it opens the room and knocks by
     // itself, as the person it was) or a first visit (which asks who is there).
@@ -424,6 +438,45 @@
     }
     // Turning it on now offers today's session on the next visit, not just future ones.
     cacheSession();
+  }
+
+  /**
+   * Save the finished session to this device's history. Only called when this device opted
+   * in and the host allows local copies; the export document is the same one the download
+   * button writes.
+   */
+  async function saveHistory(): Promise<void> {
+    if (!flow || !restoreOn || !historyStore) return;
+    if (flow.view().localSavingDisabled) return;
+    try {
+      const file = JSON.parse(
+        exportSessionJson({
+          roomId: data.roomId,
+          state: flow.state,
+          events: flow.log,
+          exportedAt: Date.now(),
+        }),
+      ) as SessionFile;
+      await historyStore.save({
+        roomId: data.roomId,
+        title: flow.state.string.title,
+        savedAt: Date.now(),
+        participantCount: flow.state.roster.length,
+        file,
+      });
+      exportStatus = 'Saved to history on this device.';
+    } catch (error) {
+      exportStatus = error instanceof Error ? error.message : 'Could not save this session.';
+    }
+  }
+
+  /** The host's local-saving choice: one `settings` command every peer applies. */
+  function toggleSavingConsent(event: Event): void {
+    const allowed = (event.currentTarget as HTMLInputElement).checked;
+    flow?.command({
+      type: 'settings',
+      settings: { ...flow.state.settings, disableLocalSaving: !allowed },
+    });
   }
 
   async function never(): Promise<never> {
@@ -601,17 +654,29 @@
         </p>
       {/if}
 
-      {#if view.isHost}
+      <label class="field">
+        <input
+          type="checkbox"
+          data-testid="restore-toggle"
+          checked={restoreOn}
+          onchange={toggleRestore}
+        />
+        <span> Keep a copy of this session on this device (restore offer and local history) </span>
+      </label>
+
+      {#if flowView?.canHost}
         <label class="field">
           <input
             type="checkbox"
-            data-testid="restore-toggle"
-            checked={restoreOn}
-            onchange={toggleRestore}
+            data-testid="saving-consent"
+            checked={!flowView.localSavingDisabled}
+            onchange={toggleSavingConsent}
           />
-          <span>Keep a copy of this session on this device so a refresh can offer it back</span>
+          <span>Allow everyone to keep a local copy of this session</span>
         </label>
-      {:else if restoreOn && restored !== null}
+      {/if}
+
+      {#if !view.isHost && restoreOn && restored !== null}
         <p class="muted" data-testid="restored-session">
           This device still has the session you last saw: {restored.state &&
           typeof restored.state === 'object' &&
@@ -641,6 +706,17 @@
           onSkipTimer={() => flow?.skipTimer()}
           onSaveNote={(artifact, text) => flow?.saveNote(artifact, text)}
           onVote={(options) => flow?.vote(options)}
+        />
+      {/if}
+
+      {#if flow && flowView && flowView.structureCount > 0 && (flowView.stopped || flowView.canFacilitate)}
+        <SessionExport
+          {flow}
+          roomId={data.roomId}
+          historyOn={restoreOn}
+          savingAllowed={!flowView.localSavingDisabled}
+          status={exportStatus}
+          onSaveHistory={saveHistory}
         />
       {/if}
 
