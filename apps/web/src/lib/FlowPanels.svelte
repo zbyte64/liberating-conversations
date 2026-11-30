@@ -1,10 +1,13 @@
 <script lang="ts">
   import type { FlowView } from '#lib/flow-session';
+  import ArtifactPanels from '#lib/ArtifactPanels.svelte';
+  import SummaryScreen from '#lib/SummaryScreen.svelte';
 
-  // The room's facilitator console, participant view and shared All view (Phase 2 UI).
+  // The room's facilitator console, participant view and shared All view (Phase 2 UI), plus
+  // the Phase 3 pieces: the summary screen between structures and what the step collects.
   //
-  // All three render from one `FlowView` (`lib/flow-session.ts`), so this component only
-  // sorts the same state into three panels. Which panels a person gets depends on their
+  // All of it renders from one `FlowView` (`lib/flow-session.ts`), so this component only
+  // sorts the same state into panels. Which panels a person gets depends on their
   // capabilities, not on a separate role switch: the facilitator console appears for anyone
   // holding `facilitate`, the All view whenever the current step is the shared harvest, and
   // every participant always has "my group, prompt, my notes, time left".
@@ -13,24 +16,30 @@
     readonly view: FlowView;
     readonly onStart: () => void;
     readonly onAdvance: () => void;
+    readonly onFinishStructure: () => void;
+    readonly onNextStructure: () => void;
     readonly onStartTimer: () => void;
     readonly onPauseTimer: () => void;
     readonly onResumeTimer: () => void;
     readonly onExtendTimer: () => void;
     readonly onSkipTimer: () => void;
-    readonly onSaveNote: (text: string) => void;
+    readonly onSaveNote: (artifact: string, text: string) => void;
+    readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
   }
 
   let {
     view,
     onStart,
     onAdvance,
+    onFinishStructure,
+    onNextStructure,
     onStartTimer,
     onPauseTimer,
     onResumeTimer,
     onExtendTimer,
     onSkipTimer,
     onSaveNote,
+    onVote,
   }: Props = $props();
 
   let draft = $state('');
@@ -40,12 +49,27 @@
     event.preventDefault();
     const text = draft.trim();
     if (text === '') return;
-    onSaveNote(text);
+    onSaveNote('notes', text);
     draft = '';
   }
 
   const isHarvest = $derived(view.stepId === 'all');
 </script>
+
+{#if view.summary}
+  <SummaryScreen
+    summary={view.summary}
+    canFacilitate={view.canFacilitate}
+    onNext={onNextStructure}
+  />
+{/if}
+
+{#if view.stopped && !view.summary}
+  <section class="card" data-testid="string-over">
+    <h2>The string is over</h2>
+    <p class="muted">Every structure has run. The room can still read what it produced.</p>
+  </section>
+{/if}
 
 <section class="card flow" aria-labelledby="flow-heading" data-testid="flow">
   <h2 id="flow-heading">The session</h2>
@@ -57,11 +81,19 @@
     {/if}
   {:else}
     <p class="muted" data-testid="flow-step">
-      Step <span data-testid="step-index">{view.stepIndex + 1}</span> of
+      <span data-testid="flow-structure">{view.structureTitle}</span>
+      (<span data-testid="structure-index">{view.structureIndex + 1}</span> of
+      <span data-testid="structure-count">{view.structureCount}</span> in this string) — step
+      <span data-testid="step-index">{view.stepIndex + 1}</span> of
       <span data-testid="step-count">{view.stepCount}</span>:
       <strong data-testid="step-title">{view.stepTitle}</strong>
+      {#if view.rounds > 1}
+        <span class="muted" data-testid="round">round {view.round} of {view.rounds}</span>
+      {/if}
     </p>
     <p data-testid="step-prompt">{view.prompt}</p>
+
+    <ArtifactPanels artifacts={view.artifacts} dots={view.dots} {onSaveNote} {onVote} />
 
     {#if view.canFacilitate}
       <section
@@ -76,7 +108,9 @@
         </p>
         <div class="choices">
           {#if view.timerRunning}
-            <button type="button" data-testid="pause-timer" onclick={onPauseTimer}>Pause</button>
+            {#if view.timerPolicy.pausable}
+              <button type="button" data-testid="pause-timer" onclick={onPauseTimer}>Pause</button>
+            {/if}
           {:else if view.timerPaused}
             <button type="button" data-testid="resume-timer" onclick={onResumeTimer}>Resume</button>
           {:else}
@@ -84,11 +118,18 @@
               Start timer
             </button>
           {/if}
-          <button type="button" data-testid="extend-timer" onclick={onExtendTimer}>
-            +1 minute
-          </button>
-          <button type="button" data-testid="skip-timer" onclick={onSkipTimer}>Skip</button>
+          {#if view.timerPolicy.extendable}
+            <button type="button" data-testid="extend-timer" onclick={onExtendTimer}>
+              +1 minute
+            </button>
+          {/if}
+          {#if view.timerPolicy.skippable}
+            <button type="button" data-testid="skip-timer" onclick={onSkipTimer}>Skip</button>
+          {/if}
           <button type="button" data-testid="advance-step" onclick={onAdvance}>Next step</button>
+          <button type="button" data-testid="finish-structure" onclick={onFinishStructure}>
+            Finish this structure
+          </button>
         </div>
       </section>
 

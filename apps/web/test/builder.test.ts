@@ -20,19 +20,23 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  BUILDER_STORAGE_KEY,
   DURATION_MAX,
   DURATION_MIN,
   FULL_DURATION,
   add,
   artifactsOf,
   build,
+  clearLocally,
   draftFromTemplate,
   exportDraft,
   importDraft,
+  loadLocally,
   move,
   newBuilder,
   palette,
   remove,
+  saveLocally,
   setCarryOver,
   setDuration,
   setInvitation,
@@ -40,6 +44,7 @@ import {
   suggestCarryOvers,
   suggestionFor,
   templateDrafts,
+  type BuilderStorage,
 } from '#lib/builder';
 
 const ONE_TWO_FOUR_ALL = '1-2-4-all';
@@ -298,6 +303,61 @@ describe('builder: export and import', () => {
     const read = importDraft(exportDraft(draft));
     expect(read.ok).toBe(true);
     if (read.ok) expect(read.draft.entries[1]?.carryOver).toContainEqual(carry);
+  });
+});
+
+describe('builder: the browser copy', () => {
+  /** An in-memory `Storage`, so the test never touches a real browser. */
+  function memoryStorage(): BuilderStorage & { readonly values: Map<string, string> } {
+    const values = new Map<string, string>();
+    return {
+      values,
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => {
+        values.set(key, value);
+      },
+      removeItem: (key) => {
+        values.delete(key);
+      },
+    };
+  }
+
+  it('saves a draft and loads it back as the same draft', () => {
+    const storage = memoryStorage();
+    let draft = draftOf(ONE_TWO_FOUR_ALL, FIFTEEN);
+    draft = setStringField(draft, 'title', 'Saved string');
+    expect(saveLocally(draft, storage)).toBeUndefined();
+    const loaded = loadLocally(storage);
+    expect(loaded?.title).toBe('Saved string');
+    expect(loaded?.entries.map((entry) => entry.structureId)).toEqual([ONE_TWO_FOUR_ALL, FIFTEEN]);
+  });
+
+  it('loads nothing when nothing was saved', () => {
+    expect(loadLocally(memoryStorage())).toBeUndefined();
+  });
+
+  it('loads nothing from a value that is not a string file', () => {
+    const storage = memoryStorage();
+    storage.setItem(BUILDER_STORAGE_KEY, '{"nonsense":true}');
+    expect(loadLocally(storage)).toBeUndefined();
+  });
+
+  it('forgets the saved draft', () => {
+    const storage = memoryStorage();
+    saveLocally(draftOf(ONE_TWO_FOUR_ALL), storage);
+    clearLocally(storage);
+    expect(loadLocally(storage)).toBeUndefined();
+  });
+
+  it('reports a storage that refuses to write instead of throwing', () => {
+    const storage: BuilderStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota exceeded');
+      },
+      removeItem: () => undefined,
+    };
+    expect(saveLocally(draftOf(ONE_TWO_FOUR_ALL), storage)).toBe('quota exceeded');
   });
 });
 

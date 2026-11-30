@@ -16,6 +16,7 @@
   <a class="brand" href="/">Liberating Conversations</a>
   <nav aria-label="Main">
     <a href="/">Home</a>
+    <a href="/build">Build a string</a>
     <a href="/about">About</a>
   </nav>
 </header>

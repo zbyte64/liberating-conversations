@@ -306,12 +306,15 @@
           view={flowView}
           onStart={() => flow?.start(DEFAULT_STRUCTURE)}
           onAdvance={() => flow?.advance()}
+          onFinishStructure={() => flow?.finishStructure()}
+          onNextStructure={() => flow?.nextStructure()}
           onStartTimer={() => flow?.startTimer()}
           onPauseTimer={() => flow?.pauseTimer()}
           onResumeTimer={() => flow?.resumeTimer()}
           onExtendTimer={() => flow?.extendTimer(60_000)}
           onSkipTimer={() => flow?.skipTimer()}
-          onSaveNote={(text) => flow?.saveNote('notes', text)}
+          onSaveNote={(artifact, text) => flow?.saveNote(artifact, text)}
+          onVote={(options) => flow?.vote(options)}
         />
       {/if}
 
