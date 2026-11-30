@@ -266,8 +266,13 @@ export interface FlowSessionOptions {
 /** The flow session behind one room page. */
 export class FlowSession {
   readonly #ownPeerId: string;
-  readonly #host: FlowHost | null;
-  readonly #peer: FlowPeer | null;
+  /** The engine host, when this browser is the state host (Phase 4 may make it one). */
+  #host: FlowHost | null;
+  /** The replica, for participants (Phase 4 may hand over the role from it). */
+  #peer: FlowPeer | null;
+  readonly #transport: FlowTransport;
+  readonly #sessionId: string;
+  readonly #ownName: string;
   readonly #now: () => number;
   readonly #hostOffset: () => number;
   readonly #listeners = new Set<(view: FlowView) => void>();
@@ -278,6 +283,9 @@ export class FlowSession {
     this.#ownPeerId = options.ownPeerId;
     this.#now = options.now ?? Date.now;
     this.#hostOffset = options.hostOffset ?? (() => 0);
+    this.#transport = options.transport;
+    this.#sessionId = options.sessionId;
+    this.#ownName = options.ownName ?? options.ownPeerId;
     if (options.role === 'state-host') {
       this.#host = new FlowHost({
         sessionId: options.sessionId,
@@ -285,6 +293,12 @@ export class FlowSession {
         transport: options.transport,
         clock: { now: options.hostNow ?? options.now ?? Date.now },
         stateHostName: options.ownName ?? options.ownPeerId,
+        // The socket this host speaks from, and how it addresses peers: by their own socket
+        // id. A host that left these at their symbolic defaults would send every reply to
+        // `'host'`, an address the app channel cannot resolve — the election, the snapshot
+        // answers and every refusal would be dropped after the first round.
+        selfPeerId: options.ownPeerId,
+        addressTo: (peer) => peer,
       });
       this.#peer = null;
     } else {
@@ -293,6 +307,10 @@ export class FlowSession {
         sessionId: options.sessionId,
         stateHost: 'host',
         transport: options.transport,
+        // A participant addresses its own socket id and sends to whoever is the host now
+        // (`followHost`), which the resilience layer keeps current across a migration.
+        selfPeerId: options.ownPeerId,
+        addressHost: () => this.#peer?.peerId ?? 'host',
       });
       this.#unsubscribe = this.#peer.onChange(() => this.#announce());
     }
@@ -337,6 +355,16 @@ export class FlowSession {
   admitPeer(peer: string, name: string, capabilities: readonly string[] = []): void {
     this.#host?.admitPeer(peer, name, { capabilities: [...capabilities] });
     this.#announce();
+  }
+
+  /**
+   * Every peer reads the events the host broadcasts, once the host's local commit rule has
+   * let them through (ADR 0026). A page — or a resilience layer standing in for one — calls
+   * this after the replicated events were committed, so the room's view moves at the same
+   * moment the events reach the wire.
+   */
+  applyBroadcast(from: string, events: readonly unknown[]): void {
+    this.receive(from, { type: 'flow-event', events: [...events] });
   }
 
   /** Send a command; a refusal is remembered for the view. */
@@ -567,6 +595,51 @@ export class FlowSession {
     this.#unsubscribe?.();
     this.#unsubscribe = null;
     this.#listeners.clear();
+  }
+
+  // ------------------------------------------------- host handover (Phase 4)
+
+  /**
+   * The `FlowHost` this session runs, when it is the state host. The resilience layer
+   * attaches its commit rule and its replication to exactly this object: one engine host, so
+   * a command is numbered once.
+   */
+  get hostForShare(): FlowHost | null {
+    return this.#host;
+  }
+
+  /** The state this browser holds (for the replication stream's seed). */
+  get state(): SessionState {
+    return this.#state();
+  }
+
+  /** Address another host after a promotion (a participant only). */
+  followHost(peer: string): void {
+    if (this.#peer) this.#peer.peerId = peer;
+  }
+
+  /**
+   * Take the state host role over: a promoted deputy becomes the host on its own socket with
+   * the state it replicated, seq and all (ADR 0026). The views this session renders do not
+   * change shape — only who they are computed from.
+   */
+  promoteToHost(peer: string, state: SessionState, term: number): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = null;
+    void term;
+    const host = new FlowHost({
+      sessionId: this.#sessionId,
+      stateHost: peer,
+      transport: this.#transport,
+      clock: { now: this.#now },
+      stateHostName: this.#ownName,
+      selfPeerId: peer,
+      addressTo: (candidate) => candidate,
+    });
+    host.adopt(state);
+    this.#host = host;
+    this.#peer = null;
+    this.#announce();
   }
 }
 
