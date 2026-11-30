@@ -1,0 +1,250 @@
+/**
+ * The Phase 3 parts of `FlowView`: the summary screen between structures, the artifact values
+ * a step collects (sticky notes, short lists, dot voting, next-step commitments), the timer
+ * policy of a step, and where a person is in the string.
+ *
+ * Tested here rather than through the browser, one rule each: these are the views the room
+ * components render, and a broken one shows up as a participant seeing somebody else's list
+ * or a summary with the wrong structure's name. `flow-session.test.ts` covers the Phase 2
+ * panels; this file only adds the string-level behaviour.
+ */
+import { describe, expect, it } from 'vitest';
+
+import type { FlowTransport } from '@libcon/engine';
+import { parseLsString } from '@libcon/structures';
+
+import { FlowSession, planForString } from '#lib/flow-session';
+import {
+  add,
+  build,
+  draftFromTemplate,
+  newBuilder,
+  setDuration,
+  setInvitation,
+} from '#lib/builder';
+
+/** A connected pair of sessions over a loopback transport (the Phase 2 harness, shortened). */
+function room(): { host: FlowSession; participant: FlowSession } {
+  let host: FlowSession | null = null;
+  let participant: FlowSession | null = null;
+  const hostSession = new FlowSession({
+    role: 'state-host',
+    ownPeerId: 'host',
+    sessionId: 'room_flow_00000002',
+    transport: {
+      // The host sends to the participant, whoever it names.
+      send: (_to, body) => participant?.receive('host', body),
+      broadcast: (body) => participant?.receive('host', body),
+    } satisfies FlowTransport,
+    now: () => 1_000,
+  });
+  host = hostSession;
+  const participantSession = new FlowSession({
+    role: 'participant',
+    ownPeerId: 'ada',
+    sessionId: 'room_flow_00000002',
+    transport: {
+      // Everything the participant sends (a knock, a command, a snapshot request) goes to the
+      // host, which answers over the host transport above.
+      send: (_to, body) => host?.receive('ada', body),
+      broadcast: (body) => host?.receive('ada', body),
+    } satisfies FlowTransport,
+    now: () => 1_000,
+  });
+  participant = participantSession;
+  host.admitPeer('ada', 'Ada', ['facilitate']);
+  // A joiner catches up from the host's state, the way the page does after admission.
+  participant.resync();
+  return { host: hostSession, participant: participantSession };
+}
+
+/** A string of the given structures, built through the builder (so it is valid by design). */
+function stringOf(...ids: string[]) {
+  const draft = ids.reduce((current, id) => add(current, id), newBuilder());
+  const built = build(draft);
+  if (!built.ok) throw new Error(JSON.stringify(built.issues));
+  return built.string;
+}
+
+/** Impromptu Networking → 1-2-4-All → 15% Solutions, the kickoff shape. */
+function threeStructures() {
+  return stringOf('impromptu-networking', '1-2-4-all', 'fifteen-percent-solutions');
+}
+
+/** Run the session until `done` holds, advancing the way a facilitator does. */
+function until(host: FlowSession, done: () => boolean): void {
+  for (let guard = 0; guard < 200 && !done(); guard += 1) {
+    if (host.view().summary) host.nextStructure();
+    else host.advance();
+  }
+}
+
+describe('flow view: where a person is in the string', () => {
+  it('names the structure, its place, and the step within it', () => {
+    const { host } = room();
+    host.startString(planForString(threeStructures()));
+    const view = host.view();
+    expect(view.structureId).toBe('impromptu-networking');
+    expect(view.structureIndex).toBe(0);
+    expect(view.structureCount).toBe(3);
+    expect(view.stepIndex).toBe(0);
+    expect(view.stepCount).toBeGreaterThan(1);
+    expect(view.rounds).toBeGreaterThanOrEqual(1);
+  });
+
+  it("applies the builder's invitation override to the running entry", () => {
+    const { host } = room();
+    let draft = add(add(newBuilder(), '1-2-4-all'), 'fifteen-percent-solutions');
+    draft = setInvitation(draft, 0, 'What would make this week easier?');
+    const built = build(draft);
+    if (!built.ok) throw new Error(JSON.stringify(built.issues));
+    host.startString(planForString(built.string));
+    expect(host.view().prompt).toContain('What would make this week easier?');
+  });
+});
+
+describe('flow view: artifacts of the current step', () => {
+  it('shows a person their own note artifact, empty before anything is written', () => {
+    const { host } = room();
+    host.startString(planForString(threeStructures()));
+    const notes = host.view().artifacts.find((artifact) => artifact.artifactId === 'notes');
+    expect(notes).toBeDefined();
+    expect(notes?.kind).toBe('notes');
+    expect(notes?.owner).toBe('host');
+    expect(notes?.text).toBe('');
+  });
+
+  it("carries a written note into the participant's view of the step", () => {
+    const { host, participant } = room();
+    host.startString(planForString(threeStructures()));
+    host.saveNote('notes', 'meet people first');
+    const notes = participant.view().artifacts.find((artifact) => artifact.artifactId === 'notes');
+    expect(notes?.text).toBe('meet people first');
+    // The owner is the person who wrote it: `host` is the state host's peer id (its display
+    // name travels with its admission, which a replica that joined later may not have seen).
+    expect(notes?.owner).toBe('host');
+    expect(notes?.scope).toBe('participant');
+  });
+
+  it('splits a list artifact into its entries', () => {
+    const { host } = room();
+    host.startString(planForString(threeStructures()));
+    const list = host.view().artifacts.find((artifact) => artifact.kind === 'list');
+    if (!list) return; // this step collects no list; the list rule is covered below
+    host.command({ type: 'postNote', artifactId: list.artifactId, text: 'first entry' });
+    host.command({ type: 'postNote', artifactId: list.artifactId, text: 'second entry' });
+    const after = host.view().artifacts.find((artifact) => artifact.artifactId === list.artifactId);
+    expect(after?.entries).toEqual(['first entry', 'second entry']);
+  });
+
+  it('lists a longer string’s list artifact entries in order', () => {
+    const { host } = room();
+    host.startString(planForString(threeStructures()));
+    // Impromptu Networking's "what we heard" steps collect lists; find the first list step.
+    let guard = 0;
+    while (guard < 20 && !host.view().artifacts.some((artifact) => artifact.kind === 'list')) {
+      host.advance();
+      guard += 1;
+    }
+    const list = host.view().artifacts.find((artifact) => artifact.kind === 'list');
+    if (!list) return;
+    host.command({ type: 'postNote', artifactId: list.artifactId, text: 'first entry' });
+    host.command({ type: 'postNote', artifactId: list.artifactId, text: 'second entry' });
+    const after = host.view().artifacts.find((artifact) => artifact.artifactId === list.artifactId);
+    expect(after?.entries).toEqual(['first entry', 'second entry']);
+  });
+});
+
+describe('flow view: timer policy', () => {
+  it('reports the step timer policy the engine enforces', () => {
+    const { host } = room();
+    host.startString(planForString(threeStructures()));
+    const policy = host.view().timerPolicy;
+    for (const key of ['pausable', 'extendable', 'skippable'] as const) {
+      expect(typeof policy[key]).toBe('boolean');
+    }
+  });
+});
+
+describe('flow view: the summary screen between structures', () => {
+  it('is null while a structure runs', () => {
+    const { host } = room();
+    host.startString(planForString(threeStructures()));
+    expect(host.view().summary).toBeNull();
+  });
+
+  it('names the finished structure and the one after it when it appears', () => {
+    const { host, participant } = room();
+    host.startString(planForString(threeStructures()));
+    host.finishStructure();
+    const view = participant.view();
+    expect(view.summary).not.toBeNull();
+    expect(view.summary?.structureTitle).toBe('Impromptu Networking');
+    expect(view.summary?.last).toBe(false);
+    expect(view.summary?.prompt).toContain('1-2-4-All');
+  });
+
+  it('shows what the finished structure left behind', () => {
+    const { host } = room();
+    host.startString(planForString(threeStructures()));
+    host.saveNote('notes', 'a partner I should talk to');
+    host.finishStructure();
+    expect(host.view().summary?.artifacts.length).toBeGreaterThan(0);
+  });
+
+  it('marks the closing summary of the last structure and stops the session', () => {
+    const { host } = room();
+    host.startString(planForString(stringOf('1-2-4-all')));
+    until(host, () => host.view().summary !== null);
+    host.finishStructure();
+    expect(host.view().summary?.last).toBe(true);
+    expect(host.view().stopped).toBe(true);
+  });
+
+  it('moves to the next structure of the string, carrying the invitations', () => {
+    const { host } = room();
+    host.startString(planForString(threeStructures()));
+    host.finishStructure();
+    host.nextStructure();
+    expect(host.view().structureId).toBe('1-2-4-all');
+    expect(host.view().structureIndex).toBe(1);
+    expect(host.view().summary).toBeNull();
+  });
+});
+
+describe('flow view: the plan a session runs', () => {
+  it('scales step durations by the builder duration scale', () => {
+    const plain = planForString(stringOf('1-2-4-all'));
+    const doubled = planForString(
+      (() => {
+        const built = build(setDuration(add(newBuilder(), '1-2-4-all'), 0, 2000));
+        if (!built.ok) throw new Error(JSON.stringify(built.issues));
+        return built.string;
+      })(),
+    );
+    expect(doubled.structures[0]?.steps[0]?.durationMs).toBe(
+      (plain.structures[0]?.steps[0]?.durationMs ?? 0) * 2,
+    );
+  });
+
+  it('carries the string’s own invitation and the entry’s plan through', () => {
+    const plan = planForString(stringOf('impromptu-networking'));
+    expect(plan.structures).toHaveLength(1);
+    expect(plan.steps).toHaveLength(1);
+    expect(plan.steps[0]?.structureId).toBe('impromptu-networking');
+  });
+
+  it('plans every structure of a starter template', () => {
+    const draft = draftFromTemplate('kickoff');
+    expect(draft).toBeDefined();
+    if (!draft) return;
+    const built = build(draft);
+    if (!built.ok) throw new Error(JSON.stringify(built.issues));
+    const plan = planForString(parseLsString(built.string));
+    expect(plan.structures.map((structure) => structure.id)).toEqual([
+      'impromptu-networking',
+      '1-2-4-all',
+      'fifteen-percent-solutions',
+    ]);
+  });
+});

@@ -155,20 +155,83 @@ export interface HarvestEntry {
   readonly text: string;
 }
 
+/** One value a step collects, as the view shows it. */
+export interface ArtifactView {
+  /** The declaration in the current step: `notes`, `list`, `votes`, `commitment`. */
+  readonly artifactId: string;
+  readonly kind: string;
+  readonly scope: 'participant' | 'group';
+  /** The label the structure gives it ("My 15%", "What we saw"). */
+  readonly label: string;
+  /** The id to send back with `postNote`/`vote`: the same declaration id. */
+  readonly owner: string;
+  /** A person's or group's value: text for a note, entries for a list, dots for votes. */
+  readonly text: string;
+  readonly entries: readonly string[];
+  /** The writer's display name (a person, or "Group g1-1"). */
+  readonly ownerName: string;
+}
+
+/** A dot count on one entry in a voting step. */
+export interface DotCount {
+  readonly forOwner: string;
+  readonly forId: string;
+  readonly dots: number;
+}
+
+/** A timer button the step allows (the structure's own policy, enforced by the engine). */
+export interface TimerPolicyView {
+  readonly pausable: boolean;
+  readonly extendable: boolean;
+  readonly skippable: boolean;
+}
+
+/** The summary screen between two structures. */
+export interface SummaryView {
+  readonly title: string;
+  readonly prompt: string;
+  readonly structureTitle: string;
+  readonly last: boolean;
+  /** Artifacts the structure left behind, named for the screen. */
+  readonly artifacts: readonly {
+    readonly label: string;
+    readonly ownerName: string;
+    readonly text: string;
+  }[];
+}
+
 /** What the page binds to. */
 export interface FlowView {
   /** True once the state host has started the structure. */
   readonly started: boolean;
+  /** True once the whole string is over (the closing summary is up). */
+  readonly stopped: boolean;
   readonly stepId: string;
   readonly stepTitle: string;
   readonly prompt: string;
   readonly stepIndex: number;
   readonly stepCount: number;
+  /** The structure running, and its place in the string. */
+  readonly structureId: string;
+  readonly structureTitle: string;
+  readonly structureIndex: number;
+  readonly structureCount: number;
+  /** The round of the step (1-based) and how many the step runs. */
+  readonly round: number;
+  readonly rounds: number;
   readonly roster: readonly RosterView[];
   readonly groups: readonly GroupView[];
   readonly myGroup: GroupView | null;
   readonly myNotes: string;
   readonly harvest: readonly HarvestEntry[];
+  /** What the current step collects, as this person sees it. */
+  readonly artifacts: readonly ArtifactView[];
+  /** Dot counts for a `votes` artifact of this step. */
+  readonly dots: readonly DotCount[];
+  /** Timer actions the current step allows. */
+  readonly timerPolicy: TimerPolicyView;
+  /** The summary screen, when one is showing. */
+  readonly summary: SummaryView | null;
   readonly timeLeft: string;
   readonly remainingMs: number;
   readonly timerRunning: boolean;
@@ -403,13 +466,72 @@ export class FlowSession {
       .map((artifact) => ({ name: nameOfOwner(artifact.owner), text: artifact.text }));
 
     const remainingMs = remainingForClient(state.timer, this.#hostOffset(), this.#now());
+    const entry = state.stringIndex === null ? undefined : state.string.steps[state.stringIndex];
+    const structureIndex = state.stringIndex ?? 0;
+    const summary = state.summary
+      ? {
+          title: state.summary.title,
+          prompt: state.summary.prompt,
+          structureTitle:
+            state.string.structures.find((candidate) => candidate.id === state.summary?.structureId)
+              ?.title ?? state.summary.structureId,
+          last: state.summary.last,
+          artifacts: state.summary.artifacts.map((artifact) => ({
+            label: artifact.artifactId,
+            ownerName: nameOfOwner(artifact.owner),
+            text: artifact.text,
+          })),
+        }
+      : null;
+    // What this step collects, as this person sees it: the whole step's values when the step
+    // is shared, otherwise their own (and their group's) values.
+    const declared = step?.artifacts ?? [];
+    const artifacts: ArtifactView[] = [];
+    for (const artifact of declared) {
+      if (artifact.kind === 'none') continue;
+      const mine = state.artifacts.filter(
+        (value) => value.artifactId === artifact.id && value.stepId === step?.id,
+      );
+      const shown = mine.length > 0 ? mine : [undefined];
+      for (const value of shown) {
+        const owner = value?.owner ?? (artifact.scope === 'group' ? '' : this.#ownPeerId);
+        artifacts.push({
+          artifactId: artifact.id,
+          kind: artifact.kind,
+          scope: artifact.scope,
+          // The plan carries no label: the artifact id is what a person reads in the plan
+          // view, and the structure's own wording lives in the definition.
+          label: artifact.id,
+          owner,
+          text: value?.text ?? '',
+          entries: kindIsList(artifact.kind) ? listOf(value) : [],
+          ownerName: owner === '' ? '' : nameOfOwner(owner),
+        });
+      }
+    }
+    const votes = declared.find((artifact) => artifact.kind === 'votes');
+    const dots: DotCount[] = votes
+      ? countDots(
+          state.artifacts.filter(
+            (value) => value.artifactId === votes.id && value.stepId === step?.id,
+          ),
+        )
+      : [];
+    const timer = step?.timer;
     return {
       started: state.current !== null,
+      stopped: state.stopped,
       stepId: step?.id ?? '',
       stepTitle: step?.title ?? '',
-      prompt: step?.prompt ?? '',
+      prompt: entry?.invitation ?? entry?.prompt ?? step?.prompt ?? '',
       stepIndex: state.current?.stepIndex ?? 0,
       stepCount: structure?.steps.length ?? 0,
+      structureId: structure?.id ?? '',
+      structureTitle: structure?.title ?? '',
+      structureIndex,
+      structureCount: state.string.steps.length,
+      round: state.timer?.round ?? 1,
+      rounds: state.timer?.rounds ?? step?.rounds ?? 1,
       roster: state.roster.map((member) => ({
         peer: member.peer,
         name: member.name,
@@ -419,6 +541,14 @@ export class FlowSession {
       myGroup: myGroup ?? null,
       myNotes: ownNotes.join('\n\n'),
       harvest,
+      artifacts,
+      dots,
+      timerPolicy: {
+        pausable: timer?.pausable ?? true,
+        extendable: timer?.extendable ?? true,
+        skippable: timer?.skippable ?? true,
+      },
+      summary,
       timeLeft: formatRemaining(remainingMs),
       remainingMs,
       timerRunning: state.timer?.endsAt !== undefined,
@@ -435,6 +565,51 @@ export class FlowSession {
     this.#unsubscribe = null;
     this.#listeners.clear();
   }
+}
+
+/** True when an artifact kind holds a list of entries. */
+function kindIsList(kind: string): boolean {
+  return kind === 'list';
+}
+
+/** The entries of a list artifact ("a short list"), or none for an empty value. */
+function listOf(value: { readonly text: string } | undefined): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value.text) as unknown;
+    if (Array.isArray(parsed))
+      return parsed.filter((entry): entry is string => typeof entry === 'string');
+  } catch {
+    // Not JSON: the text is its own single entry.
+  }
+  return value.text === '' ? [] : [value.text];
+}
+
+/** How many dots each entry of a voting step has drawn. */
+function countDots(artifacts: readonly { readonly text: string }[]): DotCount[] {
+  const counts = new Map<string, DotCount & { dots: number }>();
+  for (const artifact of artifacts) {
+    let dots: unknown;
+    try {
+      dots = JSON.parse(artifact.text) as unknown;
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(dots)) continue;
+    for (const dot of dots) {
+      if (typeof dot !== 'object' || dot === null) continue;
+      const record = dot as Record<string, unknown>;
+      if (typeof record['entry'] !== 'string' || typeof record['for'] !== 'string') continue;
+      const key = `${record['for']}\u0000${record['entry']}`;
+      const current = counts.get(key);
+      counts.set(key, {
+        forOwner: record['for'],
+        forId: record['entry'],
+        dots: (current?.dots ?? 0) + 1,
+      });
+    }
+  }
+  return [...counts.values()];
 }
 
 /** The capability a command needs, exposed for the UI's disabled states. */
