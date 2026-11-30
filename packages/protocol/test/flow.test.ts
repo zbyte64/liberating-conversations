@@ -4,9 +4,16 @@ import {
   appMessageSchema,
   FLOW_TOPIC,
   flowCommandMessageSchema,
+  flowElectionMessageSchema,
   flowEventMessageSchema,
+  flowHandoffMessageSchema,
+  flowHostElectedMessageSchema,
   flowKnockMessageSchema,
   flowRefusalMessageSchema,
+  flowReplicaAckMessageSchema,
+  flowReplicaGapMessageSchema,
+  flowReplicaSnapshotMessageSchema,
+  flowReplicateMessageSchema,
   flowSnapshotMessageSchema,
   flowSnapshotRequestMessageSchema,
   messageBodySchema,
@@ -148,6 +155,88 @@ describe('flow engine bodies (Phase 2 wiring)', () => {
         command: 'x',
         payload: {},
       }).success,
+    ).toBe(false);
+  });
+});
+
+/**
+ * Phase 4 resilience bodies (ADR 0026): replication, acknowledgement, snapshots, gaps,
+ * election, handoff and promotion. Every one travels on the same sealed `app` topic as the
+ * Phase 2 flow bodies and is validated by the same discriminated union.
+ */
+describe('resilience bodies (Phase 4)', () => {
+  const state = { sessionId: 's', seq: 4, roster: [] };
+  const snapshot = { seq: 4, at: 10, state };
+  const event = { seq: 5, at: 11, by: 'host', event: { type: 'lobbyDenied', peer: 'p' } };
+
+  it('replicates a snapshot and the events after it', () => {
+    const body = {
+      type: 'flow-replicate',
+      seq: 1,
+      clock,
+      snapshot,
+      events: [event],
+    };
+    expect(flowReplicateMessageSchema.safeParse(body).success).toBe(true);
+    expect(parseMessageBody(body)).toMatchObject({ type: 'flow-replicate' });
+    // The events default to none, so a snapshot-only message is valid.
+    expect(
+      flowReplicateMessageSchema.safeParse({ type: 'flow-replicate', seq: 1, clock, snapshot })
+        .success,
+    ).toBe(true);
+  });
+
+  it('acknowledges through a seq the deputy now holds', () => {
+    const body = { type: 'flow-replica-ack', seq: 1, clock, throughSeq: 5 };
+    expect(flowReplicaAckMessageSchema.safeParse(body).success).toBe(true);
+    expect(parseMessageBody(body)).toMatchObject({ type: 'flow-replica-ack', throughSeq: 5 });
+    expect(
+      flowReplicaAckMessageSchema.safeParse({ type: 'flow-replica-ack', seq: 1, clock }).success,
+    ).toBe(false);
+  });
+
+  it('answers a host with the replica it already holds, and reports a hole', () => {
+    expect(
+      flowReplicaSnapshotMessageSchema.safeParse({
+        type: 'flow-replica-snapshot',
+        seq: 1,
+        clock,
+        snapshot,
+      }).success,
+    ).toBe(true);
+    // A gap names the last seq the replica applied: the host resends after it.
+    const gap = { type: 'flow-replica-gap', seq: 1, clock, afterSeq: 3 };
+    expect(flowReplicaGapMessageSchema.safeParse(gap).success).toBe(true);
+    expect(parseMessageBody(gap)).toMatchObject({ type: 'flow-replica-gap', afterSeq: 3 });
+  });
+
+  it('announces the deputy and the heartbeat, and promotes by election', () => {
+    const election = {
+      type: 'flow-election',
+      seq: 1,
+      clock,
+      deputy: 'peer-abc',
+      term: 2,
+      heartbeatAt: 1_000,
+    };
+    expect(flowElectionMessageSchema.safeParse(election).success).toBe(true);
+    // No eligible deputy is a real state (the host is alone), not an error.
+    expect(flowElectionMessageSchema.safeParse({ ...election, deputy: null }).success).toBe(true);
+    const elected = { type: 'flow-host-elected', seq: 1, clock, peer: 'peer-abc', term: 3 };
+    expect(flowHostElectedMessageSchema.safeParse(elected).success).toBe(true);
+    expect(parseMessageBody(elected)).toMatchObject({
+      type: 'flow-host-elected',
+      peer: 'peer-abc',
+      term: 3,
+    });
+  });
+
+  it('hands the state over with the next term', () => {
+    const handoff = { type: 'flow-handoff', seq: 1, clock, term: 3, snapshot };
+    expect(flowHandoffMessageSchema.safeParse(handoff).success).toBe(true);
+    expect(parseMessageBody(handoff)).toMatchObject({ type: 'flow-handoff', term: 3 });
+    expect(
+      flowHandoffMessageSchema.safeParse({ type: 'flow-handoff', seq: 1, clock, term: 3 }).success,
     ).toBe(false);
   });
 });

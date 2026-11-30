@@ -101,6 +101,43 @@ tells the participant which address to use from now on. A `ping` from an unknown
 the same effect for the reply, which is why a reconnected participant can answer the host's
 clock probe immediately.
 
+### 3.1 Flow bodies (the session engine, `topic: 'flow'`)
+
+The engine's messages travel on the sealed `app` topic `flow`. Phase 2 defined commands,
+events, snapshots, knocks and refusals; Phase 4 adds the resilience set (ADR 0026), which
+carries the state host, its deputy and the rest of the room through a host loss.
+
+| `type`                  | Fields                          | Sent by                  | Meaning                                                                                                   |
+| ----------------------- | ------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `flow-command`          | `command`, `payload`            | peer → state host        | Run one command.                                                                                          |
+| `flow-event`            | `events: [SequencedEvent]`      | state host → room        | Committed events, in seq order.                                                                           |
+| `flow-snapshot-request` | `afterSeq`                      | peer → state host        | "Send me the state; I am behind."                                                                         |
+| `flow-snapshot`         | `snapshot: { seq, at, state }`  | state host → peer / room | The whole state.                                                                                          |
+| `flow-knock`            | `requested`, `kind?`, `name?`   | peer → state host        | A lobby fact (not a command).                                                                             |
+| `flow-refusal`          | `command`, `reason`, `detail`   | state host → sender      | A command was refused; refusals are not events.                                                           |
+| `flow-replicate`        | `snapshot?`, `events`           | state host → deputy      | The replication stream. A new deputy gets the snapshot once, then the events after it.                    |
+| `flow-replica-ack`      | `throughSeq`                    | deputy → state host      | "I hold everything up to here." **The commit rule: nothing is broadcast to the room until this arrives.** |
+| `flow-replica-snapshot` | `snapshot`                      | deputy → state host      | What the replica already holds, when a new host asks.                                                     |
+| `flow-replica-gap`      | `afterSeq`                      | deputy → state host      | The stream skipped a number; resend after `afterSeq`.                                                     |
+| `flow-election`         | `deputy`, `term`, `heartbeatAt` | state host → room        | Heartbeat: "I am alive, and this is my deputy." Silence past the window starts a takeover.                |
+| `flow-handoff`          | `term`, `snapshot`              | state host → deputy      | Voluntary handoff: the deputy becomes the state host for `term`.                                          |
+| `flow-host-elected`     | `peer`, `term`                  | promoted deputy → room   | "I am the state host now." Peers address their commands to `peer` and reconcile by seq.                   |
+
+**The commit rule.** An event enters the host's log, is replicated to the deputy, and is
+broadcast to the room only after `flow-replica-ack` names it. A command from another peer is
+answered after that acknowledgement; a command the state host ran in its own browser is
+broadcast at once (its UI cannot block a click on a round trip) but stays uncommitted until
+the acknowledgement arrives. A host that dies therefore never leaves the room with a change
+the deputy does not also hold.
+
+**Migration.** Every replica watches `flow-election` heartbeats against the host's clock. On
+silence past the window, plus the relay's own `presence` no longer listing the host (or the
+grace period), the deputy promotes itself: it announces `flow-host-elected` and re-broadcasts
+its snapshot. Peers follow, request a snapshot, and reconcile by `seq`; the star re-forms
+around the new host without anybody re-joining. The Room Durable Object is untouched by all
+of this: it still sees opaque peer ids and ciphertext, and its `presence` is the only signal
+it contributes.
+
 ## 4. Signaling
 
 `type: 'signal'` envelopes carry WebRTC negotiation between a participant and the host:

@@ -192,9 +192,16 @@ export type IdentityBody = z.infer<typeof identityMessageSchema>;
 /** Flow-engine bodies (Phase 2): commands, events, snapshots and lobby facts. */
 export type {
   FlowCommandBody,
+  FlowElectionBody,
   FlowEventBody,
+  FlowHandoffBody,
+  FlowHostElectedBody,
   FlowKnockBody,
   FlowRefusalBody,
+  FlowReplicaAckBody,
+  FlowReplicaGapBody,
+  FlowReplicaSnapshotBody,
+  FlowReplicateBody,
   FlowSnapshotBody,
   FlowSnapshotRequestBody,
   SequencedEventWire,

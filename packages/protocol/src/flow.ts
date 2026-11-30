@@ -13,7 +13,7 @@
  */
 import { z } from 'zod';
 
-import { senderClockSchema } from './frames.js';
+import { senderClockSchema, peerIdSchema } from './frames.js';
 
 /** The structure id a session runs, e.g. `1-2-4-all`. */
 export const structureIdSchema = z
@@ -124,6 +124,132 @@ export type FlowKnockBody = z.infer<typeof flowKnockMessageSchema>;
 export type FlowRefusalBody = z.infer<typeof flowRefusalMessageSchema>;
 export type SequencedEventWire = z.infer<typeof sequencedEventSchema>;
 
+// ---------------------------------------------------------------- resilience (Phase 4)
+
+/**
+ * The snapshot shape as it travels inside a resilience body. It is the engine's `Snapshot`
+ * (`seq`, host-clock `at`, the whole `SessionState`), passed through untouched: the state is
+ * validated by the engine, and the protocol only insists on the envelope.
+ */
+export const replicateSnapshotSchema = z
+  .object({
+    seq: z.number().int().min(0),
+    at: z.number().int(),
+    state: z.record(z.string(), z.unknown()),
+  })
+  .meta({ id: 'ReplicateSnapshot' });
+
+/**
+ * State host → deputy: the replication stream (ADR 0026).
+ *
+ * One message carries an optional snapshot and the events after it. A new deputy receives
+ * the snapshot once and then the stream from there; an established deputy receives batches
+ * of events, in seq order. The host sends nothing to *any* other peer until the deputy has
+ * acknowledged the batch with `flow-replica-ack` — that is the commit rule.
+ */
+export const flowReplicateMessageSchema = z
+  .object({
+    type: z.literal('flow-replicate'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    snapshot: replicateSnapshotSchema.optional(),
+    events: z.array(sequencedEventSchema).max(256).default([]),
+  })
+  .meta({ id: 'FlowReplicateBody' });
+
+/** Deputy → host: "I hold everything up to `throughSeq`." The commit rule, deputy side. */
+export const flowReplicaAckMessageSchema = z
+  .object({
+    type: z.literal('flow-replica-ack'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    throughSeq: z.number().int().min(0),
+  })
+  .meta({ id: 'FlowReplicaAckBody' });
+
+/**
+ * Deputy → host: what this replica holds right now (a new host asking a candidate what it
+ * already replicated before the host starts sending). The snapshot follows the same shape as
+ * in `flow-replicate`.
+ */
+export const flowReplicaSnapshotMessageSchema = z
+  .object({
+    type: z.literal('flow-replica-snapshot'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    snapshot: replicateSnapshotSchema,
+  })
+  .meta({ id: 'FlowReplicaSnapshotBody' });
+
+/**
+ * Deputy → host: the stream skipped a number (a lost frame). `afterSeq` is the last number
+ * this replica applied; the host resends from there instead of from the top.
+ */
+export const flowReplicaGapMessageSchema = z
+  .object({
+    type: z.literal('flow-replica-gap'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    afterSeq: z.number().int().min(0),
+  })
+  .meta({ id: 'FlowReplicaGapBody' });
+
+/**
+ * State host → room: "I am alive, and this is my deputy." Sent on every heartbeat and
+ * whenever the deputy changes. `heartbeatAt` is on the host's clock; a replica that has not
+ * seen one for the silence window starts the takeover (heartbeat timeout), and the relay's
+ * own presence tells it whether the host is really gone.
+ */
+export const flowElectionMessageSchema = z
+  .object({
+    type: z.literal('flow-election'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    /** The deputy's opaque peer id, or null while no candidate is eligible. */
+    deputy: peerIdSchema.nullable(),
+    term: z.number().int().min(1),
+    heartbeatAt: z.number().int(),
+  })
+  .meta({ id: 'FlowElectionBody' });
+
+/**
+ * Outgoing state host → deputy: voluntary host handoff (the state moves, not any capability).
+ * The snapshot is the last word from the old host; `term` is the term the deputy will run.
+ */
+export const flowHandoffMessageSchema = z
+  .object({
+    type: z.literal('flow-handoff'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    term: z.number().int().min(1),
+    snapshot: replicateSnapshotSchema,
+  })
+  .meta({ id: 'FlowHandoffBody' });
+
+/**
+ * A promoted deputy → room: "I am the state host from term `term`." Peers address their
+ * commands to `peer` from now on and ask it for a snapshot; each one reconciles by seq, so a
+ * peer that is behind catches up and a peer that already has the state only learns the
+ * address.
+ */
+export const flowHostElectedMessageSchema = z
+  .object({
+    type: z.literal('flow-host-elected'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    peer: peerIdSchema,
+    term: z.number().int().min(1),
+  })
+  .meta({ id: 'FlowHostElectedBody' });
+
+export type FlowReplicateBody = z.infer<typeof flowReplicateMessageSchema>;
+export type FlowReplicaAckBody = z.infer<typeof flowReplicaAckMessageSchema>;
+export type FlowReplicaSnapshotBody = z.infer<typeof flowReplicaSnapshotMessageSchema>;
+export type FlowReplicaGapBody = z.infer<typeof flowReplicaGapMessageSchema>;
+export type FlowElectionBody = z.infer<typeof flowElectionMessageSchema>;
+export type FlowHandoffBody = z.infer<typeof flowHandoffMessageSchema>;
+export type FlowHostElectedBody = z.infer<typeof flowHostElectedMessageSchema>;
+
 /** The flow bodies, for the protocol's discriminated union. */
 export const flowMessageSchemas = [
   flowCommandMessageSchema,
@@ -132,4 +258,11 @@ export const flowMessageSchemas = [
   flowSnapshotMessageSchema,
   flowKnockMessageSchema,
   flowRefusalMessageSchema,
+  flowReplicateMessageSchema,
+  flowReplicaAckMessageSchema,
+  flowReplicaSnapshotMessageSchema,
+  flowReplicaGapMessageSchema,
+  flowElectionMessageSchema,
+  flowHandoffMessageSchema,
+  flowHostElectedMessageSchema,
 ] as const;

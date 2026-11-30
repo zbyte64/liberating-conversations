@@ -368,10 +368,10 @@ export class HostResilience {
         return true;
       }
       case 'flow-replica-gap': {
-        // The deputy could not apply part of the stream: resend the whole backlog after its
-        // snapshot point, which is what an idempotent replica needs.
-        const seq = Number(body['seq'] ?? 0);
-        this.#deputyStartSeq = Math.min(this.#deputyStartSeq, seq);
+        // The deputy could not apply part of the stream: resend from the last seq it applied
+        // (`afterSeq`), which is what an idempotent replica needs.
+        const after = Number(body['afterSeq'] ?? 0);
+        this.#deputyStartSeq = Math.min(this.#deputyStartSeq, after);
         this.#unsent = this.#unsent.filter((event) => event.seq > this.#deputyStartSeq);
         this.#flush();
         return true;
@@ -525,7 +525,7 @@ export class DeputyReplica {
   #reportGap(host: string, expected: number): void {
     if (this.#reported.has(expected)) return;
     this.#reported.add(expected);
-    this.#link.send(host, { type: 'flow-replica-gap', seq: expected - 1 });
+    this.#link.send(host, { type: 'flow-replica-gap', afterSeq: expected - 1 });
   }
 
   /**
@@ -770,7 +770,6 @@ export class ResilientSession {
       type: 'flow-host-elected',
       peer: this.#ownPeer,
       term: this.#term,
-      seq: this.#peer.state.seq,
     });
     this.#link.broadcast({
       type: 'flow-snapshot',

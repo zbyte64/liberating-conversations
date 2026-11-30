@@ -59,6 +59,27 @@
         },
         {
           "$ref": "#/$defs/FlowRefusalBody"
+        },
+        {
+          "$ref": "#/$defs/FlowReplicateBody"
+        },
+        {
+          "$ref": "#/$defs/FlowReplicaAckBody"
+        },
+        {
+          "$ref": "#/$defs/FlowReplicaSnapshotBody"
+        },
+        {
+          "$ref": "#/$defs/FlowReplicaGapBody"
+        },
+        {
+          "$ref": "#/$defs/FlowElectionBody"
+        },
+        {
+          "$ref": "#/$defs/FlowHandoffBody"
+        },
+        {
+          "$ref": "#/$defs/FlowHostElectedBody"
         }
       ]
     },
@@ -714,6 +735,257 @@
         "clock",
         "command",
         "reason"
+      ]
+    },
+    "FlowReplicateBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-replicate"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/ReplicateSnapshot"
+        },
+        "events": {
+          "default": [],
+          "maxItems": 256,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SequencedEvent"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock"
+      ]
+    },
+    "ReplicateSnapshot": {
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "seq",
+        "at",
+        "state"
+      ]
+    },
+    "FlowReplicaAckBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-replica-ack"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "throughSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "throughSeq"
+      ]
+    },
+    "FlowReplicaSnapshotBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-replica-snapshot"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/ReplicateSnapshot"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "snapshot"
+      ]
+    },
+    "FlowReplicaGapBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-replica-gap"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "afterSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "afterSeq"
+      ]
+    },
+    "FlowElectionBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-election"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "deputy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PeerId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "term": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "heartbeatAt": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "deputy",
+        "term",
+        "heartbeatAt"
+      ]
+    },
+    "FlowHandoffBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-handoff"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "term": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/ReplicateSnapshot"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "term",
+        "snapshot"
+      ]
+    },
+    "FlowHostElectedBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-host-elected"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "peer": {
+          "$ref": "#/$defs/PeerId"
+        },
+        "term": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "peer",
+        "term"
       ]
     }
   }
