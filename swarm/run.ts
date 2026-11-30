@@ -1,5 +1,6 @@
 /**
- * `pnpm test:swarm` — the Phase 1 connectivity evidence, run entirely on this machine.
+ * `pnpm test:swarm` — the Phase 1 connectivity evidence, run entirely on this machine, and
+ * **read-only**: it never touches a tracked file.
  *
  * 1. starts the signaling Worker in real workerd (`wrangler dev`), told to count one room;
  * 2. a state host plus participants totalling thirty join one room: headless Node peers
@@ -9,8 +10,9 @@
  * 4. one participant's network is cut (relay socket closed, data channel destroyed): it
  *    reconnects with backoff, is re-admitted and talks again, and nobody else reconnects;
  * 5. the same run with P2P disabled (`forceRelay`) passes;
- * 6. relay counters (in-memory, added for this measurement only) are read and
- *    `docs/FREE_TIER_USAGE.md` is generated from them;
+ * 6. the measured numbers are written to the gitignored `.cache/swarm-usage.json` and
+ *    printed; `pnpm swarm:report` runs the same phases and regenerates
+ *    `docs/FREE_TIER_USAGE.md` from them;
  * 7. exits non-zero on any failure, and always kills the child processes it started.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -34,6 +36,14 @@ const TOTAL_PEERS = Number(process.env['SWARM_PEERS'] ?? 30);
 const BROWSERS = Number(process.env['SWARM_BROWSERS'] ?? 2);
 const SKEW_MS = Number(process.env['SWARM_SKEW_MS'] ?? 30_000);
 const REPORT = path.join(ROOT, 'docs/FREE_TIER_USAGE.md');
+/**
+ * Where the check leaves its numbers: a gitignored file under `.cache/`. The check itself
+ * writes nothing tracked (an acceptance run must leave `git status` untouched); the
+ * document is regenerated only by `pnpm swarm:report`.
+ */
+const MEASUREMENTS = path.join(ROOT, '.cache', 'swarm-usage.json');
+/** `pnpm swarm:report`: additionally regenerate `docs/FREE_TIER_USAGE.md`. */
+const WRITE_REPORT = process.env['SWARM_WRITE_REPORT'] === '1';
 const started = new Set<ChildProcess>();
 /** Process trees of every spawned child (wrangler → workerd). */
 const trees = new Map<ChildProcess, Set<number>>();
@@ -528,7 +538,8 @@ function extrapolate(report: PhaseReport): { in: number; out: number; windowMs: 
 }
 
 /** Write the measured-and-extrapolated usage report. */
-function writeReport(reports: PhaseReport[]): void {
+/** Render `docs/FREE_TIER_USAGE.md` from a measured run. Pure: it writes nothing. */
+function renderReport(reports: PhaseReport[]): string {
   const generated = new Date().toISOString().slice(0, 10);
   const rows = reports
     .map((report) => {
@@ -651,14 +662,19 @@ ${comparison.join('\n')}
 ## Reproduce
 
 \`\`\`bash
-pnpm test:swarm            # both phases, writes this file
-SWARM_BROWSERS=0 pnpm test:swarm   # headless only
+pnpm swarm:report                # both phases, then regenerates this file
+pnpm test:swarm                  # the same phases, read-only (writes .cache/swarm-usage.json)
+SWARM_BROWSERS=0 pnpm test:swarm # headless only
 \`\`\`
+
+\`pnpm test:swarm\` is what the acceptance checks run: it never modifies a tracked file, so a
+run leaves \`git status\` clean. The document you are reading is produced from such a run by
+\`pnpm swarm:report\` and committed.
 
 The harness prints a summary, exits non-zero on any failure, and kills every child process it
 started (the Worker is stopped in a \`finally\` block, and a process-exit guard kills the rest).
 `;
-  writeFileSync(REPORT, content);
+  return content;
 }
 
 async function main(): Promise<void> {
@@ -681,8 +697,27 @@ async function main(): Promise<void> {
     `swarm: ${relayOnly.name}: joined ${relayOnly.participants} in ${relayOnly.joinMs} ms, ` +
       `messages received ${relayOnly.messages.received}, path ${relayOnly.path}`,
   );
-  writeReport([p2p, relayOnly]);
-  log(`swarm: wrote ${path.relative(ROOT, REPORT)}`);
+  const reports = [p2p, relayOnly];
+  // Always leave the numbers behind in a gitignored place (a report run, or a human
+  // re-rendering the document later, needs them), and print the summary of the whole run.
+  mkdirSync(path.dirname(MEASUREMENTS), { recursive: true });
+  writeFileSync(
+    MEASUREMENTS,
+    `${JSON.stringify({ generatedAt: new Date().toISOString(), reports }, null, 2)}\n`,
+  );
+  for (const report of reports) {
+    const hour = extrapolate(report);
+    log(
+      `swarm: ${report.name}: one-hour room extrapolation ${hour.in} frames in / ${hour.out} out`,
+    );
+  }
+  log(`swarm: measurements written to ${path.relative(ROOT, MEASUREMENTS)}`);
+  if (WRITE_REPORT) {
+    writeFileSync(REPORT, renderReport(reports));
+    log(`swarm: wrote ${path.relative(ROOT, REPORT)}`);
+  } else {
+    log('swarm: read-only run (no tracked file touched); `pnpm swarm:report` regenerates the doc');
+  }
   log('swarm: OK');
 }
 

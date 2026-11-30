@@ -30,7 +30,8 @@
     "check:schemas": "node scripts/generate-schemas.mjs --check",
     "e2e:signaling": "node scripts/wrangler.mjs dev --config workers/signaling/wrangler.toml --port 8788 --ip 127.0.0.1",
     "test:swarm": "node scripts/run-node-ts.mjs swarm/run.ts",
-    "swarm": "node scripts/run-node-ts.mjs swarm/run.ts"
+    "swarm": "node scripts/run-node-ts.mjs swarm/run.ts",
+    "swarm:report": "SWARM_WRITE_REPORT=1 node scripts/run-node-ts.mjs swarm/run.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
