@@ -64,14 +64,24 @@ export type HostResult =
 export class SessionHost {
   #state: SessionState;
   readonly #clock: Clock;
+  /**
+   * Every event this host numbers is handed here, in order, the moment it is numbered and
+   * applied — whatever path produced it (a command, an admission, a rename, a rekey). It is
+   * how `FlowHost` keeps its log contiguous (ADR 0026): the log is not a list of things that
+   * happened to be broadcast, it is every seq this host ever issued, exactly once.
+   */
+  readonly #onNumbered: ((event: SequencedEvent) => void) | null;
 
   constructor(options: {
     readonly sessionId: string;
     readonly stateHost: string;
     readonly clock: Clock;
+    /** Called once per numbered event, in seq order (see above). */
+    readonly onNumbered?: (event: SequencedEvent) => void;
   }) {
     this.#state = createSession(options);
     this.#clock = options.clock;
+    this.#onNumbered = options.onNumbered ?? null;
   }
 
   get state(): SessionState {
@@ -96,7 +106,11 @@ export class SessionHost {
     for (const event of result.events) {
       const seq = state.seq + 1;
       state = { ...applyEvent(state, event, now), seq };
-      events.push({ seq, at: now, by: from, event });
+      const sequenced: SequencedEvent = { seq, at: now, by: from, event };
+      events.push(sequenced);
+      // Reported as it is numbered, so a host that keeps a log has it contiguous even when a
+      // command produces several events at once.
+      this.#onNumbered?.(sequenced);
     }
     this.#state = state;
     return { accepted: true, events, state };
@@ -204,6 +218,7 @@ export class SessionHost {
     const seq = this.#state.seq + 1;
     const sequenced: SequencedEvent = { seq, at: now, by, event };
     this.#state = { ...applyEvent(this.#state, event, now), seq };
+    this.#onNumbered?.(sequenced);
     return sequenced;
   }
 }

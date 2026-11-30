@@ -80,6 +80,12 @@ export class FlowHost {
    * `adopt`), and its log continues from there.
    */
   #log: SequencedEvent[] = [];
+  /**
+   * The seq an adopted state's log starts *after*, when the node did not reach that state by
+   * replication: everything up to it is inside the snapshot it adopted, so its log resumes at
+   * the next number instead of pretending to hold a history it never saw.
+   */
+  #logFloor = 0;
   /** Commands handed on to the commit rule before they are broadcast (Phase 4). */
   #commit: ((events: readonly SequencedEvent[]) => boolean | Promise<boolean>) | null = null;
 
@@ -91,9 +97,9 @@ export class FlowHost {
   /**
    * Install the commit rule (ADR 0026): a command from *another* peer is validated and
    * numbered here, then handed to the deputy before it is broadcast to the room. The hook is
-   * the resilience layer's and returns whether it already broadcast the events (so the
-   * engine neither duplicates the log entry nor sends them twice); the engine stays free of
-   * I/O.
+   * the resilience layer's; its answer says whether the events were committed (the deputy
+   * holds them), which the host does not need to decide whether to broadcast — it always
+   * does, after the hook settles. The engine stays free of I/O.
    */
   setCommitHook(
     hook: ((events: readonly SequencedEvent[]) => boolean | Promise<boolean>) | null,
@@ -127,6 +133,11 @@ export class FlowHost {
       sessionId: options.sessionId,
       stateHost: options.stateHost,
       clock: options.clock ?? fixedClock(0),
+      // Every seq this host issues lands in the log as it is numbered (ADR 0026). `run`,
+      // `admitMember`, `rename` and `rekey` all number events themselves, and a log built only
+      // from broadcasts would skip the admissions — a hole that stops every replica for good,
+      // because a replica may never apply an event past a missing seq.
+      onNumbered: (event) => this.#appendToLog([event]),
     });
     const bootstrap = this.#host.addMember({
       peer: options.stateHost,
@@ -136,7 +147,8 @@ export class FlowHost {
       joinedAt: 0,
     });
     // The host's own admission is an event like any other: it belongs in the log, so the
-    // deputy that is elected later is owed it (ADR 0026).
+    // deputy that is elected later is owed it (ADR 0026). Appending it explicitly keeps the
+    // ordering obvious; the sink above drops it as a duplicate.
     this.#appendToLog([bootstrap]);
   }
 
@@ -179,6 +191,15 @@ export class FlowHost {
       }
       this.#log.sort((first, second) => first.seq - second.seq);
     }
+    // A node that adopted a state it did not reach by replication (a promotion with no
+    // history, a snapshot from a host whose earlier seqs were never on this socket) starts
+    // its log at the adopted seq. Everything up to it is inside the snapshot the deputy
+    // holds; what follows is contiguous from here, which is what a new deputy needs. The
+    // constructor's own bootstrap entry is not history the room saw (it was numbered before
+    // this node adopted anything), so a log holding only that entry counts as empty.
+    const bootstrapOnly = this.#log.length <= 1 && (this.#log[0]?.seq ?? 0) <= 1;
+    this.#logFloor = this.#log.length === 0 || bootstrapOnly ? floor : 0;
+    if (bootstrapOnly) this.#log = [];
     // The node that continues as the state host holds the host capabilities under its own
     // id: the room admits the state host with them at start, and a promoted deputy inherits
     // the role — without this the new host could not run a single host command. A peer that
@@ -188,13 +209,24 @@ export class FlowHost {
       // The name the state host already had (a promoted deputy is a person in the room), so
       // the admission is an upgrade in place rather than a rename to its opaque id.
       const held = state.roster.find((member) => member.peer === self)?.name;
-      const joined = this.#host.admitMember({
-        peer: self,
-        name: held ?? options.name ?? self,
-        capabilities: [...HOST_CAPABILITIES],
-        agent: false,
-        joinedAt: state.roster.length,
-      });
+      let joined: SequencedEvent | null;
+      try {
+        joined = this.#host.admitMember({
+          peer: self,
+          name: held ?? options.name ?? self,
+          capabilities: [...HOST_CAPABILITIES],
+          agent: false,
+          joinedAt: state.roster.length,
+        });
+      } catch (error) {
+        // A node that adopted a state it did not reach by replication (a promotion with no
+        // history, a snapshot from a host whose earlier seqs were never on this socket) owns a
+        // log that starts at the adopted seq: the numbering jumps the seqs in between, and
+        // that is the accepted case ADR 0026 names. Numbering an event there is not a reason
+        // to fail a takeover.
+        joined = null;
+        void error;
+      }
       // An adopted state can jump past the events this node saw (it replicated a stream whose
       // earlier numbers were never on this socket): the log takes the event where it is, and
       // the hole stays visible — a deputy that needs it gets this host's snapshot.
@@ -340,8 +372,27 @@ export class FlowHost {
    */
   #publishNumbered(events: readonly SequencedEvent[]): void {
     this.#appendToLog(events, { repair: true });
-    if (this.#commit !== null) void this.#commit(events);
+    // The host's own browser cannot block its click handler on the deputy: the events go out
+    // at once and stay `pending` until the acknowledgement arrives (ADR 0026). The hook still
+    // replicates them; its answer is about commitment, not about who broadcasts.
+    if (this.#commit !== null) void Promise.resolve(this.#commit(events)).catch(() => undefined);
     this.#transport.broadcast({ type: 'flow-event', events });
+  }
+
+  /**
+   * Replicate `events` and wait for the deputy, then broadcast — the commit rule for a command
+   * from another peer (ADR 0026). The broadcast happens here, after the hook settles, whether
+   * or not the deputy acknowledged: an unacknowledged command is still logged and still goes
+   * out, and the next election reconciles it.
+   */
+  #commitThenBroadcast(events: readonly SequencedEvent[]): void {
+    const committed: Promise<unknown> =
+      this.#commit !== null
+        ? Promise.resolve(this.#commit(events)).catch(() => false)
+        : Promise.resolve(true);
+    void committed.then(() => {
+      this.#transport.broadcast({ type: 'flow-event', events });
+    });
   }
 
   /**
@@ -365,6 +416,19 @@ export class FlowHost {
   ): void {
     for (const event of [...events].sort((first, second) => first.seq - second.seq)) {
       const last = this.#log.at(-1);
+      if (last === undefined && this.#logFloor > 0) {
+        // A promoted host whose adopted snapshot is the whole history before `#logFloor`:
+        // its first numbered event continues from there, so the log resumes where the state
+        // did rather than pretending to hold events it never saw.
+        if (event.seq <= this.#logFloor) continue;
+        if (event.seq !== this.#logFloor + 1 && !options.repair) {
+          throw new Error(
+            `flow-host: event ${event.seq} leaves a hole after the adopted seq ${this.#logFloor}`,
+          );
+        }
+        this.#log.push(event);
+        continue;
+      }
       if (last !== undefined && event.seq <= last.seq) {
         // Already in the log: a path that appends and then publishes, or a broadcast of events
         // that were numbered here.
@@ -416,17 +480,10 @@ export class FlowHost {
     this.#appendToLog(result.events, { repair: true });
 
     // The commit rule, in the order the promise chain guarantees rather than the order the
-    // executor happens to run: replicate, wait for the deputy, then broadcast. The hook is
-    // started here, after the log entry, and nothing is broadcast before it settles.
-    const committed: Promise<boolean> =
-      this.#commit !== null
-        ? Promise.resolve(this.#commit(result.events)).catch(() => true)
-        : Promise.resolve(true);
-    void committed.then((broadcastByHook: boolean) => {
-      if (!broadcastByHook) {
-        this.#transport.broadcast({ type: 'flow-event', events: result.events });
-      }
-    });
+    // executor happens to run: replicate, wait for the deputy, then broadcast. Nothing is
+    // broadcast before the hook settles, and the hook's answer says whether the deputy
+    // committed — the broadcast is this host's job on both paths (`#commitThenBroadcast`).
+    this.#commitThenBroadcast(result.events);
     return { accepted: true, events: result.events };
   }
 

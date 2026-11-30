@@ -22,6 +22,7 @@ import {
   type Command,
   type FlowTransport,
   type LsStringPlan,
+  type SequencedEvent,
   type SessionState,
 } from '@libcon/engine';
 import {
@@ -250,6 +251,12 @@ export interface FlowSessionOptions {
   readonly ownPeerId: string;
   readonly sessionId: string;
   readonly transport: FlowTransport;
+  /**
+   * The state host's socket id (a participant). Without it a replica starts out addressing the
+   * symbolic label and may never accept the host's stream: the room's flow bodies arrive from
+   * the host's own socket, which is the id its events and snapshot answers carry.
+   */
+  readonly hostPeerId?: string;
   /** This browser's clock (default `Date.now`). */
   readonly now?: () => number;
   /**
@@ -278,6 +285,8 @@ export class FlowSession {
   readonly #listeners = new Set<(view: FlowView) => void>();
   #refusal = '';
   #unsubscribe: (() => void) | null = null;
+  /** Where a host's commands go when the resilience layer owns the command path. */
+  #commandHost: ((command: Command) => void) | null = null;
 
   constructor(options: FlowSessionOptions) {
     this.#ownPeerId = options.ownPeerId;
@@ -305,7 +314,9 @@ export class FlowSession {
       this.#host = null;
       this.#peer = new FlowPeer({
         sessionId: options.sessionId,
-        stateHost: 'host',
+        // The host's own socket when the page knows it; the label is only a placeholder for a
+        // replica that has not heard a heartbeat yet (a heartbeat or snapshot names the host).
+        stateHost: options.hostPeerId ?? 'host',
         transport: options.transport,
         // A participant addresses its own socket id and sends to whoever is the host now
         // (`followHost`), which the resilience layer keeps current across a migration.
@@ -371,6 +382,14 @@ export class FlowSession {
   command(command: Command): void {
     this.#refusal = '';
     if (this.#host) {
+      // The resilience layer owns the host's command path (a promoted deputy, the commit
+      // rule, the election): it runs the command on exactly this host through
+      // `ResilientFlow.command`. A second `FlowHost.run` here would number events the
+      // resilience layer never saw.
+      if (this.#commandHost) {
+        this.#commandHost(command);
+        return;
+      }
       const result = this.#host.run(this.#ownPeerId, command);
       if (!result.accepted) this.#refusal = result.reason ?? 'invalid';
     } else {
@@ -386,6 +405,15 @@ export class FlowSession {
       }
     }
     this.#announce();
+  }
+
+  /**
+   * Run this host's commands through the resilience layer instead of the engine directly.
+   * `ResilientFlow` installs it before it wraps the session, so there is one command path for
+   * every host — the page's own browser and a browser that promoted itself alike.
+   */
+  setCommandHost(run: ((command: Command) => void) | null): void {
+    this.#commandHost = run;
   }
 
   // ------------------------------------------------------------ commands
@@ -632,7 +660,12 @@ export class FlowSession {
    * the state it replicated, seq and all (ADR 0026). The views this session renders do not
    * change shape — only who they are computed from.
    */
-  promoteToHost(peer: string, state: SessionState, term: number): void {
+  promoteToHost(
+    peer: string,
+    state: SessionState,
+    term: number,
+    log?: readonly SequencedEvent[],
+  ): void {
     this.#unsubscribe?.();
     this.#unsubscribe = null;
     void term;
@@ -645,7 +678,10 @@ export class FlowSession {
       selfPeerId: peer,
       addressTo: (candidate) => candidate,
     });
-    host.adopt(state);
+    // The events this node replicated are its history: handing them over lets the promoted
+    // host keep replicating it to its own deputy (ADR 0026), rather than starting a log that
+    // skips everything the room already saw.
+    host.adopt(state, log);
     this.#host = host;
     this.#peer = null;
     this.#announce();

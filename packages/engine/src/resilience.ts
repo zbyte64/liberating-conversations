@@ -332,10 +332,13 @@ export class HostResilience {
         });
         return;
       }
-      const deadline = this.#now() + timeoutMs;
+      const deadline = Date.now() + timeoutMs;
       const poll = (): void => {
         if (!this.#commitWaiters.has(waiter)) return;
-        if (this.#deputy === null || this.#now() >= deadline) {
+        // The bound is measured on the wall clock, not on the session clock: the session
+        // clock is the host's and can stand still (a paused room, a fake clock in a test), and
+        // a bound that never arrives is a room that never answers a command.
+        if (this.#deputy === null || Date.now() >= deadline) {
           this.#commitWaiters.delete(waiter);
           resolve(this.#deputy === null ? true : this.#ackedSeq >= through);
           return;
@@ -480,6 +483,23 @@ export class DeputyReplica {
   receive(inbound: FlowInbound): boolean {
     const { from, body } = inbound;
     switch (body['type']) {
+      case 'flow-replica-ack': {
+        // A replicated state to commit to, handed over by the node that nominated this deputy
+        // (ADR 0026). A nomination can reach a browser before the host's own stream does, and
+        // a deputy that promoted from what it happened to hold at that instant would take
+        // over an empty room. The ack names the state the room already has: everything up to
+        // `throughSeq` is settled, and from there the host's stream continues.
+        const snapshot = body['snapshot'];
+        if (typeof snapshot === 'object' && snapshot !== null) {
+          this.#replica.adopt(snapshot as Snapshot);
+          if (this.#host === null) this.#host = from;
+          this.#link.send(from, {
+            type: 'flow-replica-ack',
+            throughSeq: this.#replica.state.seq,
+          });
+        }
+        return true;
+      }
       case 'flow-replicate': {
         this.#host = from;
         const rawSnapshot = body['snapshot'];
