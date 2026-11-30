@@ -472,9 +472,9 @@ describe('promotion', () => {
       settle(b.bus);
       expect(p2.isHost).toBe(true);
       expect(p2.deputy).toBe('p3');
-      // The new host's first beats leave before its `flow-host-elected` reaches the room, so
-      // the survivor hears the nomination on the next one (the real heartbeat repeats it).
-      p3.receive('p2', { type: 'flow-election', deputy: 'p3', term: 1, heartbeatAt: b.clock.now });
+      // The announcement reaches the survivor before the new host's first election, so the
+      // nomination is accepted (an election that overtook `flow-host-elected` would be
+      // dropped by a follower that still addresses the dead host).
       expect(p3.hostPeerId).toBe('p2');
 
       // p2 dies too, and the room's presence keeps naming it: a socket that closes without a
@@ -592,6 +592,14 @@ describe('the commit rule', () => {
       expect(b.bus.pending(null, 'flow-replicate').length).toBeGreaterThan(0);
       await new Promise((resolve) => setTimeout(resolve, RESILIENCE_TIMING.commitTimeoutMs + 300));
       expect(elect).toHaveBeenCalled();
+      // A deputy that never acknowledged is not a candidate while it stays silent: the host
+      // nominates the other survivor, so the next command does not wait on it too.
+      expect(b.host.deputy).toBe('p3');
+      // A frame from it proves it was slow, not gone: it comes back as a candidate.
+      b.presence.splice(1);
+      b.host.receive('p2', { type: 'flow-snapshot-request', afterSeq: 0 });
+      b.host.electDeputy();
+      expect(b.host.deputy).toBe('p2');
     } finally {
       b.close();
     }

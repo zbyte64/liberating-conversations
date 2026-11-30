@@ -77,11 +77,15 @@ and the next election replicates it again. A missing deputy is not a missing roo
    the authoritative one. Only a strictly older snapshot is ignored.
 
 The rule holds for any number of migrations: the promoted host elects its own deputy from the
-survivors, and the same commit rule applies from its first command. A browser that has been
-replaced as state host is not nominated again: the promoted host keeps the host it took over
-from out of its deputy candidates (both the engine roster and the relay's presence can keep a
-departed peer), so the next deputy is chosen among the survivors — and with nobody left, the
-host commits on append.
+survivors, and the same commit rule applies from its first command. Two ordering rules keep the
+chain moving: the promotion announcement (`flow-host-elected`) goes out *before* the new host's
+first election, because a follower accepts an election only from the host it follows; and a
+deputy that fails to acknowledge a command within the commit bound loses candidacy until it
+speaks again, so the host nominates a survivor rather than waiting on a silent peer twice. A
+browser that has been replaced as state host is not nominated again: the promoted host keeps
+the host it took over from out of its deputy candidates (both the engine roster and the
+relay's presence can keep a departed peer), so the next deputy is chosen among the survivors —
+and with nobody left, the host commits on append.
 
 Voluntary host **handoff** (`HostResilience.handoff`) is the same move on purpose: the host
 sends `flow-handoff` with its snapshot, the deputy promotes in the next term and announces

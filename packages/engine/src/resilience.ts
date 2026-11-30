@@ -95,6 +95,10 @@ export const RESILIENCE_TIMING = Object.freeze({
    * the takeover goes ahead anyway. The relay's presence is a projection of its socket list,
    * and a browser that dies without a clean close can stay in it (the runtime reports no
    * close event for it); listing the host is therefore a hint, not proof of life.
+   *
+   * One heartbeat: a real host that lost a beat would be heard again within one, and a socket
+   * that is merely listed is not evidence of anything. Worst case takeover is then silence +
+   * grace + this = 2.8 s, inside the five-second budget with the relay round trips.
    */
   presenceConfirmMs: 600,
   /** The highest-ranked replica waits this long before claiming, so its betters can. */

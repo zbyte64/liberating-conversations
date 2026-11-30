@@ -336,8 +336,10 @@ export class ResilientFlow {
       });
       if (!outcome) {
         // The deputy did not answer in time. The command is not lost — it is logged and the
-        // engine puts it on the wire — but the deputy may be gone: nominate another and let
-        // the next command (or the heartbeat) reconcile it.
+        // engine puts it on the wire — but the deputy may be gone: it loses candidacy (a frame
+        // from it restores it in `receive`) and another is nominated.
+        const unresponsive = this.deputy;
+        if (unresponsive !== null) this.#gone.add(unresponsive);
         this.electDeputy();
       }
       return outcome;
@@ -461,14 +463,19 @@ export class ResilientFlow {
     // rule, the same election, one log.
     this.inner.setCommandHost((command) => this.#runHostCommand(command));
     this.#replica = null;
-    this.#startHost();
-    // Re-form the star: announce the new host and re-broadcast the snapshot it holds.
+    // Re-form the star: announce the new host and re-broadcast the snapshot it holds. This
+    // goes out *before* the first election, which `#startHost` sends: a follower accepts an
+    // election only from the host it follows, so an election that overtook the announcement
+    // would be dropped and the room's deputy would arrive one heartbeat late.
     this.#link.broadcast({ type: 'flow-host-elected', peer: this.#ownPeer, term: this.#term });
     this.#link.broadcast({
       type: 'flow-snapshot',
       from: this.#ownPeer,
       snapshot: snapshotOf(replica.state, replica.state.updatedAt),
     });
+    // Now take the host role: this elects the first deputy (among the peers the announcement
+    // has just reached) and starts the heartbeat.
+    this.#startHost();
     this.#announce();
   }
 
@@ -671,6 +678,9 @@ export class ResilientFlow {
   /** Handle one inbound flow body from `from` (the page's `onApp`). */
   receive(from: string, body: Record<string, unknown>): void {
     if (this.#stopped.value) return;
+    // A peer that speaks again is not gone: a deputy that lost candidacy on a commit timeout
+    // comes back the moment it answers.
+    this.#gone.delete(from);
     const type = String(body['type'] ?? '');
     switch (type) {
       case 'flow-election': {
