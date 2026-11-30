@@ -43,6 +43,12 @@ export class HubPeer {
   readonly peerId: string;
   /** Name from the knock; the hub keeps it in memory only and never relays it. */
   displayName = '';
+  /**
+   * In the star through the room's `presence` rather than through an admit: a reconnected
+   * participant that has not knocked again yet. It knows no name, and its knock is still
+   * expected, so the hub must not treat it as already admitted.
+   */
+  adopted = false;
   readonly #options: HubPeerOptions;
   readonly #channels = new Map<ChannelName, SocketLike>();
   #connection: RtcConnection | null = null;

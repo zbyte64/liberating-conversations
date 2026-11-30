@@ -110,6 +110,28 @@ export const resyncMessageSchema = z
   .object({ type: z.literal('resync'), ...messageBase, since: z.number().int().min(0) })
   .meta({ id: 'ResyncBody' });
 
+/**
+ * A participant tells its hub its current relay peer ID (and the name it used in its last
+ * knock).
+ *
+ * The room hands out a **new** peer ID on every socket. A hub adopted through `presence`
+ * learns that a participant is back but not which ID it now holds, and it keeps writing to
+ * the ID it knew — which the room refuses with `unknown_recipient`. Crucially this happens
+ * before the re-knock: a reconnected participant addresses its hub with the ID from the
+ * `welcome` it just received, and only the hub's answer can teach it otherwise. This body is
+ * that answer's request; it is sent on every socket, right after `hello`.
+ */
+export const identityMessageSchema = z
+  .object({
+    type: z.literal('identity'),
+    ...messageBase,
+    /** The sender's current relay peer ID. */
+    peer: peerIdSchema,
+    /** The name from its last knock, so a hub that lost the participant can match it. */
+    name: displayNameSchema.optional(),
+  })
+  .meta({ id: 'IdentityBody' });
+
 /** Body of a `signal` envelope. */
 export const signalBodySchema = z
   .object({
@@ -146,6 +168,7 @@ export const messageBodySchema = z
     clockPingMessageSchema,
     clockPongMessageSchema,
     resyncMessageSchema,
+    identityMessageSchema,
   ])
   .meta({ id: 'MessageBody' });
 
@@ -162,6 +185,7 @@ export type RosterBody = z.infer<typeof rosterMessageSchema>;
 export type ClockPingBody = z.infer<typeof clockPingMessageSchema>;
 export type ClockPongBody = z.infer<typeof clockPongMessageSchema>;
 export type ResyncBody = z.infer<typeof resyncMessageSchema>;
+export type IdentityBody = z.infer<typeof identityMessageSchema>;
 export type MessageBody = z.infer<typeof messageBodySchema>;
 export type SignalBody = z.infer<typeof signalBodySchema>;
 /** Any plaintext that can be sealed: an application message or a signaling body. */

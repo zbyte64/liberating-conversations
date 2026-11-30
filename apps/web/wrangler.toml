@@ -21,6 +21,23 @@ binding = "ASSETS"
 [observability]
 enabled = true
 
-# No `[vars]` block on purpose: this config only shapes the build and the local emulator.
-# `PUBLIC_ORIGIN` is supplied per deployment (`--var PUBLIC_ORIGIN:...`) or per dev run
-# (`apps/web/.dev.vars`), so no origin is ever checked in with the code.
+# Same origin as the app: `/room/:roomId` is handed to the signaling Worker through this
+# binding, so a browser's WebSocket to `ws(s)://<app origin>/room/<roomId>` reaches the
+# room's Durable Object without any second hostname. `SIGNALING_BASE` tells the proxy
+# which request paths belong to it; it is a path, never a host.
+#
+# Local development points the same proxy at a separately started signaling emulator with
+# `SIGNALING_ORIGIN` (see `playwright.config.ts`; `docs/adr/0025-same-origin-signaling-and-local-origins.md`
+# explains why a local run uses two origins while a deployment uses one).
+[[services]]
+binding = "SIGNALING"
+service = "libcon-signaling"
+
+[vars]
+# The path prefix the signaling Worker owns on this origin (ROADMAP §2 "Frontend": one
+# deployment, one origin, one TLS certificate).
+SIGNALING_BASE = "/room/"
+
+# No origin `[vars]` on purpose: `PUBLIC_ORIGIN` is supplied per deployment
+# (`--var PUBLIC_ORIGIN:...`) or per dev run (`apps/web/.dev.vars`), so no origin is ever
+# checked in with the code.

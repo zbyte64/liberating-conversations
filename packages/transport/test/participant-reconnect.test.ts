@@ -174,7 +174,14 @@ describe('participant: a lost socket drives reconnect', () => {
     await sleep(80);
     expect(relay.sockets.length).toBeGreaterThanOrEqual(2);
     const second = relay.sockets[1]!;
-    expect(second.sent.map((frame) => (frame as { type: string }).type)).toEqual(['hello', 'chat']);
+    // A reconnected socket greets the relay, then says who it is (its new relay address, so
+    // a hub that lost it can address it again), then knocks afresh. Both bodies are sealed,
+    // so they arrive as `chat` frames after the `hello` handle.
+    expect(second.sent.map((frame) => (frame as { type: string }).type)).toEqual([
+      'hello',
+      'chat',
+      'chat',
+    ]);
     participant.close();
   }, 10_000);
 });

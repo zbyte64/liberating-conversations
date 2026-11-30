@@ -19,6 +19,7 @@ import {
 
 import { rememberRoomKey, recallRoomKey } from './urls';
 import { loadDisplayName } from './identity';
+import { RoomSession, type RoomTransport } from './room-session';
 
 /** Settings the page resolves from the instance and the invite link. */
 export interface RoomSetup {
@@ -104,4 +105,100 @@ export function createParticipant(
 /** The name field's starting value: what this device used last time. */
 export function defaultName(): string {
   return loadDisplayName();
+}
+
+/**
+ * Adapt a `Hub` or a `Participant` to the surface {@link RoomSession} drives. Both transports
+ * report the same events under slightly different names (`onKnock`/`onChat`/`onAdmitted`), so
+ * the adapter is the one place that knows which is which; the session itself stays free of
+ * transport details and is unit-tested with a fake.
+ */
+export function sessionTransport(
+  role: 'host' | 'participant',
+  transport: Hub | Participant,
+): RoomTransport {
+  if (role === 'host') {
+    const hub = transport as Hub;
+    return {
+      connect: () => hub.connect(),
+      close: () => hub.close(),
+      chat: (text) => hub.chat(text),
+      admit: (peerId) => hub.admit(peerId),
+      deny: (peerId) => hub.deny(peerId),
+      lobby: () => [...hub.lobby],
+      members: () => [...hub.roster],
+    };
+  }
+  const participant = transport as Participant;
+  return {
+    connect: () => participant.connect(),
+    close: () => participant.close(),
+    chat: (text) => participant.chat(text),
+    // The session sets the name before it connects, so the knock that `connect()` triggers on
+    // a reconnect already carries it; this keeps an explicit knock in step too.
+    setName: (next) => participant.setDisplayName(next),
+    knock: () => participant.knock(),
+  };
+}
+
+/**
+ * The page's transport factory: one {@link RoomSession} per page, with every event the
+ * session needs wired to the transport it creates.
+ */
+export function roomSessionFor(
+  setup: RoomSetup,
+  options: {
+    readonly name: string;
+    readonly inviteUrl?: string;
+    readonly forceRelay?: boolean;
+    /** Inject the socket factory (tests and local harnesses); defaults to the platform one. */
+    readonly webSocket?: SocketFactory;
+    readonly onRememberName?: (name: string) => void;
+    readonly onRememberHosting?: (roomId: string) => void;
+  },
+): RoomSession {
+  return new RoomSession({
+    ...(options.inviteUrl ? { inviteUrl: options.inviteUrl } : {}),
+    name: options.name,
+    host: {
+      ...(options.onRememberName ? { rememberName: options.onRememberName } : {}),
+      ...(options.onRememberHosting ? { rememberHosting: options.onRememberHosting } : {}),
+    },
+    create: (role, events) => {
+      const extra = options.forceRelay ? { forceRelay: true } : {};
+      const socket = options.webSocket ? { webSocket: options.webSocket } : {};
+      const transport =
+        role === 'host'
+          ? createHub(
+              setup,
+              options.name,
+              {
+                onJoined: (info) => events.onJoined?.(info),
+                onPresence: (peers) => events.onPresence?.(peers),
+                onKnock: () => events.onKnock?.(),
+                onAdmitted: (entry) => events.onAdmittedToRoom?.(entry),
+                onChat: (from, text, info) => events.onChat?.(from, text, info),
+                onDisconnected: (retryInMs) => events.onDisconnected?.(retryInMs),
+                onError: (code, message) => events.onError?.(code, message),
+              },
+              { ...extra, ...socket },
+            )
+          : createParticipant(
+              setup,
+              options.name,
+              {
+                onJoined: (info) => events.onJoined?.(info),
+                onPresence: (peers) => events.onPresence?.(peers),
+                onAdmitted: () => events.onAdmitted?.(),
+                onDenied: () => events.onDenied?.(),
+                onChat: (from, text, info) => events.onChat?.(from, text, info),
+                onDisconnected: (retryInMs) => events.onDisconnected?.(retryInMs),
+                onError: (code, message) => events.onError?.(code, message),
+              },
+              { ...extra, ...socket },
+            );
+      // A knock has no payload for the session: the lists come from the hub itself.
+      return sessionTransport(role, transport);
+    },
+  });
 }

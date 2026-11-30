@@ -114,10 +114,20 @@ export interface LegHandlers {
 export class RelayLeg {
   readonly #socket: SocketLike;
   #closed = false;
+  /**
+   * Whether the platform reported `open`. Recorded from a listener attached in the
+   * constructor, because reading `socket.readyState` from outside gives the platform a turn
+   * of the event loop — and a browser's `WebSocket` hands frames that arrive in that turn to
+   * the listeners registered *then*, which would be none: the room's `welcome` and `presence`
+   * are written the moment the upgrade is answered and would be lost.
+   */
+  #opened = false;
 
   constructor(url: string, handlers: LegHandlers, factory: SocketFactory = defaultSocketFactory()) {
     this.#socket = factory(url);
 
+    // Every listener the leg needs is attached here, synchronously, before anything can
+    // read the socket: `message` first, so not even the first frame can slip past.
     this.#socket.addEventListener?.('message', (event) => {
       const data = (event as { data?: unknown }).data;
       const text = typeof data === 'string' ? data : '';
@@ -131,6 +141,9 @@ export class RelayLeg {
       // Delivered outside the parse guard: an exception from a handler is a real error,
       // not a malformed frame.
       handlers.onFrame(frame);
+    });
+    this.#socket.addEventListener?.('open', () => {
+      this.#opened = true;
     });
     this.#socket.addEventListener?.('close', (event) => {
       if (this.#closed) return;
@@ -147,9 +160,14 @@ export class RelayLeg {
     return this.#socket.readyState === OPEN;
   }
 
-  /** Wait until the socket is open (or fail). */
+  /**
+   * Wait until the socket is open (or fail).
+   *
+   * No `readyState` read: a socket this leg created is open only after the platform says so,
+   * and the leg already has its listeners — a frame can arrive before this resolves.
+   */
   waitForOpen(timeoutMs = 10_000): Promise<void> {
-    if (this.isOpen) return Promise.resolve();
+    if (this.#opened) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('timed out opening the socket')), timeoutMs);
       this.#socket.addEventListener?.('open', () => {

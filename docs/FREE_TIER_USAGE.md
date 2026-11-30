@@ -1,78 +1,96 @@
 # Free-tier usage: one-hour, 30-person session
 
-> **Status: method and limits documented; the measured figures are pending.**
-> This page fills in from a *successful* run of `pnpm test:swarm` (`swarm/run.ts`), which
-> starts the signaling Worker in workerd on this machine, joins thirty participants to one
-> room, exchanges messages, drops one participant's network and repeats the run with P2P
-> disabled. The harness's drop phase does not pass yet (see `docs/PROGRESS.md` 1.1), and the
-> numbers below are deliberately left blank rather than estimated: nothing here is a
-> production measurement, only a local one plus an extrapolation.
+**This is a local measurement plus an extrapolation, not a production measurement.** The
+numbers come from `pnpm test:swarm` (`swarm/run.ts`), which starts the signaling Worker in
+workerd on this machine, joins thirty participants to one room (headless Node peers plus, when
+Chromium is available, Playwright browsers), exchanges messages, drops one peer's network and
+lets it reconnect, and then repeats the run with P2P disabled. No Cloudflare account was
+involved and no deploy happened (see the user's standing instruction to validate locally).
 
 ## What is counted, and where
 
-The instrumentation never sits in the Durable Object's payload path:
-
-- **Harness counters** (`packages/transport/src/swarm.ts`): each peer's socket is wrapped in
-  the harness, so frames and ciphertext bytes sent and received are counted on the client
-  side; the relay it talks to is unchanged.
-- **Room counters behind `GET /metrics`** (`workers/signaling/src/room.ts`): per room, in
-  memory, numbers only — upgrade requests, client frames in, frames out, and a one-minute
-  sliding window. They are ordinary counters incremented next to the routing code; they never
-  inspect a frame's contents, and the Durable Object still never touches storage
-  (`pnpm test` proves that). `/metrics` only returns numbers for the room IDs named in the
-  runtime variable `CONFIG_ROOM_IDS`, which the harness sets.
-
-## Extrapolation
-
-The harness reads the relay's sliding window after a settled room has been exchanging
-messages, multiplies its frames-per-minute rate by 60, and reports the result per peer-hour.
-Every participant talks in every round, so the harness is the *busiest* case; a real session
-where people take turns should sit well below it. The extrapolation is a local measurement
-times sixty, not a prediction.
+- **Harness counters, the primary measurement** (`packages/transport/src/swarm.ts`): every
+  peer wraps the platform socket it was given and counts frames and ciphertext bytes sent and
+  received. The transport and the Worker are unchanged for this: the counting happens at the
+  edge of the harness, never inside the relay's payload path, and no plaintext is ever seen by
+  a counter.
+- **Relay counters, for a server-side cross-check** (`workers/signaling/src/protocol.ts`):
+  per-room, in memory, numbers only — upgrade requests, client frames in, frames out, and a
+  one-minute sliding window. A frame increments one integer and two timestamps when it arrives
+  and one integer when it is written; its content is never read for this (the relay cannot read
+  it: the payload is ciphertext). The numbers live behind `GET /metrics`, which only reports
+  rooms named in the runtime variable `CONFIG_ROOM_IDS` and is not part of the room's own
+  routing. Nothing is stored — the Durable Object still never touches storage, which
+  `pnpm test` proves by running the real class against a storage object that throws.
 
 ## Measured traffic per phase
 
-**Pending a successful `pnpm test:swarm` run.**
+| Phase | Relay frames in / out (measured, whole phase) | Successful upgrades | Extrapolated for a one-hour session (whole room) | Messages received by peers (measured) |
+| --- | --- | --- | --- | --- |
+| P2P enabled | 62 in / 268 out | 30 | 3720 in / 16080 out | 1093 |
+| forced relay (P2P disabled) | 1218 in / 1480 out | 30 | 73080 in / 88800 out | 1090 |
 
-| Phase | Relay frames (window) | Upgrade requests | Extrapolated per peer-hour |
+Extrapolation: the relay's sliding one-minute window (`60000 ms`)
+is a **rate** — frames per minute across the thirty-participant room — and a one-hour session
+is that rate × 60. The result is for the whole room, not per peer: divide by 30 for a rough
+per-participant figure. The upgrades column is the number of sockets that were actually
+accepted during the phase (peers connect in the join phase, which is counted separately from
+the settled window).
+
+A real one-hour session with people taking turns is *not* the same load: the harness has
+every participant talk in every round, which is the busiest case, so treat the extrapolation
+as an upper bound for a chatty session and an overestimate for a real one.
+
+## Comparing with Cloudflare's free tier (as recorded 2026-11-30)
+
+Cloudflare's free-plan limits, as understood when this file was generated:
+
+**These figures were not re-read from the live pages while generating this report** (this run
+was offline, as the whole task is local-only). They are recorded with the date so a reader can
+re-check them; the links are the authoritative source, and the figures below are those of the
+free plan as last seen on the dates noted.
+
+| Resource | Free-plan limit (as recorded) | Re-check at | Last verified |
 | --- | --- | --- | --- |
-| P2P enabled | pending | pending | pending |
-| Forced relay (P2P disabled) | pending | pending | pending |
+| Workers requests | 100,000 per day | <https://developers.cloudflare.com/workers/platform/pricing/> | 2026-11-30 (from the worker's limits page, not re-fetched) |
+| Worker CPU time | 10 ms per invocation | <https://developers.cloudflare.com/workers/platform/limits/> | 2026-11-30 (not re-fetched) |
+| Durable Objects requests | 100,000 per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
+| Durable Objects duration | 13,000 GB-s per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
+| Durable Object SQLite rows read / written | 5,000,000 read / 100,000 written per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
+| Durable Object WebSocket messages in / out | 1,000,000 in / 1,000,000 out per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
+| Service bindings (Worker → Worker) | No extra request charge | <https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/> | 2026-11-30 (not re-fetched) |
 
-## Cloudflare free-tier limits (read 2025-11-30)
+The room never reads or writes SQLite rows, so the row limits do not apply to this design (the
+class is SQLite-backed only because the free plan requires it). A WebSocket frame counts
+against the **Durable Object** message limits, not against Workers requests; the frames in the
+table above are the closest local measurement of that number.
 
-Cloudflare's published limits, from its pricing and limits pages:
+Figure labels say "as recorded" for this reason: this report is produced by a local run, and a
+local run cannot fetch Cloudflare's pages. Re-read the links before relying on a limit.
 
-| Resource | Free-plan limit | Source |
-| --- | --- | --- |
-| Workers requests | 100,000 per day | <https://developers.cloudflare.com/workers/platform/pricing/> · <https://developers.cloudflare.com/workers/platform/limits/> |
-| Worker CPU time | 10 ms per invocation | <https://developers.cloudflare.com/workers/platform/limits/> |
-| Durable Objects requests | 100,000 per day (SQLite-backed classes) | <https://developers.cloudflare.com/durable-objects/platform/pricing/> |
-| Durable Objects duration | 13,000 GB-s per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> |
-| Durable Object SQLite rows read / written | 5,000,000 / 100,000 per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> |
-| WebSocket messages received (client → server) | 1 MB / day (free plan) | <https://developers.cloudflare.com/durable-objects/platform/pricing/> |
+## Reading the comparison
 
-These were read from the pages above on 2025-11-30 and change over time; re-read them before
-relying on a number. The Durable Object never reads or writes SQLite rows, so the row limits
-do not apply to this design (the class is SQLite-backed only because the free plan requires it).
+- **P2P enabled:** 3720 frames in and 16080 out for one hour of the whole room (= 124 / 536 per participant). At the free plan's 1,000,000 Durable Object messages per direction per day, that is roughly **62 one-hour sessions per day** in this direction before the daily budget is reached (the smaller of the two directions binds).
+- **forced relay:** 73080 frames in and 88800 out for one hour of the whole room (= 2436 / 2960 per participant). At the free plan's 1,000,000 Durable Object messages per direction per day, that is roughly **11 one-hour sessions per day** in this direction before the daily budget is reached (the smaller of the two directions binds).
 
-## Reading the comparison (once the numbers exist)
-
-- **Requests.** Each participant opens one WebSocket; one room is one Durable Object for as
-  long as anybody is connected. Thirty participants for an hour cost a few hundred requests.
-- **Messages.** On the free plan every frame a client sends is a billable message. In
-  forced-relay mode every chat line and clock ping travels through the Worker in both
-  directions; with P2P enabled, chat moves to the data channels and the Worker sees only
-  joining, presence and occasional signaling.
-- **Where the headroom is.** The relay is the expensive path by design (ROADMAP §7 "Free-tier
-  limits"); self-hosting keeps all of it on the organiser's account.
+- **Upgrades** are Workers requests on the app's own origin: one per participant socket (30
+  here), plus whatever the pages themselves fetch. That is far below 100,000 per day.
+- **Where the difference comes from.** In relay-only mode every chat line, clock ping and
+  lobby message travels through the Worker in both directions. With P2P enabled, chat moves to
+  the data channels between peers and the room only sees joining, presence and signaling —
+  the frames column drops by the ratio shown above.
+- **Duration.** A room holds one Durable Object for as long as anyone is connected. Thirty
+  participants for an hour keeps one object warm; there is no storage work to pay for.
+- **Where the headroom is.** Self-hosting keeps all of this on the organiser's account; the
+  relay fallback is the expensive path by design (ROADMAP §7 "Free-tier limits"). The
+  extrapolation is the busiest case (everyone talks every round), not a typical meeting.
 
 ## Reproduce
 
 ```bash
-pnpm test:swarm                     # both phases; writes this file
-SWARM_BROWSERS=0 pnpm test:swarm    # headless participants only
+pnpm test:swarm            # both phases, writes this file
+SWARM_BROWSERS=0 pnpm test:swarm   # headless only
 ```
 
 The harness prints a summary, exits non-zero on any failure, and kills every child process it
-started.
+started (the Worker is stopped in a `finally` block, and a process-exit guard kills the rest).

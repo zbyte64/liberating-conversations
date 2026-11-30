@@ -5,6 +5,13 @@
   "description": "Signaling Worker: one memory-only Room Durable Object per room (never uses DO storage).",
   "license": "GPL-3.0-or-later",
   "type": "module",
+  "exports": {
+    ".": "./src/protocol.ts"
+  },
+  "types": "./src/protocol.ts",
+  "files": [
+    "src"
+  ],
   "scripts": {
     "dev": "node ../../scripts/wrangler.mjs dev --port 8787 --ip 127.0.0.1",
     "build": "node ../../scripts/wrangler.mjs deploy --dry-run --outdir dist",

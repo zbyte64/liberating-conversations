@@ -343,6 +343,12 @@ export class SwarmHost {
         onKnock: () => {
           void this.#admitAll();
         },
+        // A participant that reconnected can come back through the hub's membership rather
+        // than through a new admission (its knock under a new relay ID is matched to the
+        // member the room no longer lists). The room's size is what the harness counts.
+        onAdmitted: () => {
+          this.admitted = this.hub.roster.length;
+        },
         onError: (code, message) => {
           this.lastError = `${code}: ${message}`;
         },
@@ -362,8 +368,13 @@ export class SwarmHost {
 
   async #admitAll(): Promise<void> {
     for (const knock of this.hub.lobby) {
-      await this.hub.admit(knock.peerId);
-      this.admitted += 1;
+      const admitted = await this.hub.admit(knock.peerId).then(
+        () => true,
+        () => false,
+      );
+      // A knock can be gone by now: the same event can deliver two knocks and the loop
+      // reads the lobby once, or the peer left between the event and this call.
+      if (admitted) this.admitted += 1;
     }
   }
 

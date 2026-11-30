@@ -1,6 +1,15 @@
 import { generateRoomKey } from '@libcon/protocol';
 import { describe, expect, it } from 'vitest';
 
+/** Wait for a condition (bounded), for tests that would otherwise race a slow scheduler. */
+async function waitUntil(predicate: () => boolean, what: string, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 import { Backoff } from '../src/backoff.js';
 import { ClockSync, estimateOffset, median, sampleFrom } from '../src/clock.js';
 import { Hub } from '../src/hub.js';
@@ -215,16 +224,17 @@ describe('WebRTC path (injected implementation)', () => {
     );
     await participant.connect();
     await participant.knock();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    // Wait for the knock to arrive instead of assuming the scheduler was quick: under load
+    // a fixed sleep is a coin toss and fails as a timeout, not as a rule violation.
+    await waitUntil(() => hub.lobby.length === 1, 'the knock');
     await hub.admit(hub.lobby[0]!.peerId);
-    await new Promise((resolve) => setTimeout(resolve, 20));
     // The connection exists but never opens a channel: give up on it.
     await participant.giveUpOnDirectPath();
 
     expect(paths).toContain('relay');
     expect(participant.path).toBe('relay');
     await participant.chat('still here over the relay');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await waitUntil(() => hubChats.length > 0, 'the line at the host');
     expect(hubChats).toEqual(['still here over the relay']);
 
     participant.close();

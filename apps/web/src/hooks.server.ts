@@ -1,17 +1,30 @@
 import { env as runtimeEnv } from 'cloudflare:workers';
 import type { RequestEvent } from '@sveltejs/kit';
 
+import {
+  SIGNALING_PATH_PREFIX,
+  forwardSignaling,
+  isSignalingPath,
+  signalingTarget,
+} from '#lib/signaling-proxy';
 import { resolvePublicOrigin } from '#lib/urls';
 
 /**
  * Environment values this app reads. Every one of them is deploy configuration:
  * `PUBLIC_ORIGIN` is the single variable that names the public origin of an instance,
  * and no hostname ever appears in source (enforced by `pnpm check:origin`).
+ *
+ * Signaling arrives through the `SIGNALING` service binding (deployments and the local
+ * Workers runtime) or, where two Workers cannot run together, through `SIGNALING_ORIGIN`;
+ * `SIGNALING_BASE` is the path prefix the rooms live under.
  */
 export interface PlatformEnv extends Record<string, unknown> {
   PUBLIC_ORIGIN?: string;
   /** Set by the local dev server; used as a secondary hint. */
   ORIGIN?: string;
+  SIGNALING?: unknown;
+  SIGNALING_ORIGIN?: string;
+  SIGNALING_BASE?: string;
 }
 
 /** Narrow one binding to a non-empty string, ignoring non-string values. */
@@ -50,5 +63,16 @@ export async function handle({
   const platformEnv = { ...((event.platform?.env ?? {}) as PlatformEnv), ...bindings };
   const configured = text(platformEnv['PUBLIC_ORIGIN']) ?? text(platformEnv['ORIGIN']);
   event.locals.publicOrigin = resolvePublicOrigin(configured, event.url);
+
+  // Signaling lives on this same origin: hand `/room/:roomId` to the signaling Worker before
+  // SvelteKit routes it. The browser never learns a second hostname, and the room key stays
+  // in the fragment (which is not part of the request at all).
+  const prefix = text(platformEnv['SIGNALING_BASE']) ?? SIGNALING_PATH_PREFIX;
+  if (isSignalingPath(event.url.pathname, prefix)) {
+    const response = await forwardSignaling(event.request, signalingTarget(platformEnv));
+    if (response) return response;
+    return new Response('Signaling is not configured on this instance', { status: 503 });
+  }
+
   return resolve(event);
 }

@@ -24,7 +24,7 @@
     "test:e2e": "node scripts/prepare-playwright.mjs",
     "check:origin": "node scripts/check-origin.mjs",
     "test:e2e:ci": "playwright test",
-    "e2e:serve": "node scripts/build-web.mjs && node scripts/serve-web.mjs --port 4173 --strictPort --host 127.0.0.1",
+    "e2e:serve": "node scripts/build-web.mjs && node scripts/test-server.mjs --port 4173 --ip 127.0.0.1",
     "smoke:signaling": "node scripts/smoke-signaling.mjs",
     "generate:schemas": "node scripts/generate-schemas.mjs",
     "check:schemas": "node scripts/generate-schemas.mjs --check",

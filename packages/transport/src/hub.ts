@@ -144,27 +144,37 @@ export class Hub {
       // the instance, not a variable still being initialised.
       this.#leg = leg;
     });
-    // The join resolves from the welcome frame, once the socket is open; waiting for the
-    // socket first also covers a relay that delivers its welcome before it reports `open`.
-    const settled = Promise.all([leg?.waitForOpen(15_000).catch(() => undefined), joined]).then(
-      () => {
-        if (!accepted) throw new Error('the relay did not accept the join');
-        return accepted;
-      },
-    );
+    // The join resolves from the welcome frame. A `presence` the room broadcasts for this hub
+    // can arrive *before* the hub has adopted its own new peer ID; `#onPresenceFrame` adopts it
+    // rather than treating it as a peer that left, so the join does not have to wait for more.
+    const settled = (async () => {
+      await Promise.all([leg?.waitForOpen(15_000).catch(() => undefined), joined]);
+      if (!accepted) throw new Error('the relay did not accept the join');
+      return accepted;
+    })();
     this.#joining = settled.finally(() => {
       this.#joining = null;
     });
     return this.#joining;
   }
 
-  /** Admit a knock: the participant may now negotiate a star connection. */
+  /**
+   * Admit a knock: the participant may now negotiate a star connection.
+   *
+   * A participant that reconnects has a **new** relay peer ID, so its re-knock arrives under
+   * a new key: the name is looked up once and used for the admit, the roster and the event,
+   * because by the time those have run the knock is gone from the lobby.
+   */
   async admit(peerId: string): Promise<void> {
     const knock = this.#knocks.get(peerId);
     if (!knock) throw new Error(`no knock from ${peerId}`);
+    const name = knock.name;
     this.#knocks.delete(peerId);
-    const peer = this.#createPeer(peerId);
-    peer.displayName = knock.name;
+    // A peer adopted through `presence` (a reconnected participant) already has its slot;
+    // admitting it fills in the name rather than replacing the star connection.
+    const peer = this.#peers.get(peerId) ?? this.#createPeer(peerId);
+    peer.displayName = name;
+    peer.adopted = false;
     this.#peers.set(peerId, peer);
     await this.#sendTo(peerId, {
       type: 'admit',
@@ -173,7 +183,31 @@ export class Hub {
       peer: peerId,
     });
     await this.#broadcastRoster();
-    this.#events.onAdmitted?.({ peerId, name: knock.name });
+    this.#events.onAdmitted?.({ peerId, name });
+  }
+
+  /**
+   * Take a peer that is already admitted into this hub's membership and quietly send it the
+   * current roster.
+   *
+   * Needed in exactly two situations, both of them about a `presence` frame that names a
+   * socket this hub has not stored yet:
+   * - the hub's **own** new peer ID (the room lists it before the hub finished joining — it
+   *   must not read its own fresh socket as a departed peer and tear it down);
+   * - a participant that reconnected: the room assigns a new ID, the peer is in the star, and
+   *   its knock (with its name) is on its way. Until that knock arrives the hub keeps no
+   *   record of it under the new ID, so a re-knock is still recognised as a knock.
+   *
+   * Nothing is admitted by this call — the room's `presence` never admits anyone — and the
+   * hub's own socket is never a `HubPeer`.
+   */
+  adopt(peerId: string): void {
+    if (peerId === this.#peerId) return;
+    if (this.#peers.has(peerId)) return;
+    const peer = this.#createPeer(peerId);
+    peer.adopted = true;
+    this.#peers.set(peerId, peer);
+    void this.#sendRosterTo(peer);
   }
 
   /** Refuse a knock. */
@@ -309,31 +343,50 @@ export class Hub {
     const peer = this.#peers.get(from);
     const typed = body as MessageBody;
     if (typed.type === 'knock') {
-      if (peer) return;
+      // A participant whose socket went away re-knocks under the new ID the room gave it,
+      // before the hub has learned that this is the same person. If its name matches exactly
+      // one member the room no longer lists, this knock is that member returning: hand the
+      // person back to the hub's lobby rather than admitting a stranger alongside a ghost.
+      const returning = this.#peerForName(typed.name, from);
+      if (returning) {
+        this.#peers.delete(returning.peerId);
+        returning.close();
+        this.#events.onLeft?.(returning.peerId);
+      } else if (peer && !peer.adopted) {
+        // A peer the hub has actually admitted ignores a repeat knock; one it only knows
+        // through `presence` still has to knock — that is how its name arrives.
+        return;
+      }
       this.#knocks.set(from, { peerId: from, name: typed.name, kind: typed.kind, at: this.#now() });
       this.#events.onKnock?.(this.#knocks.get(from) as Knock);
       return;
     }
     if (!peer) {
       this.lastDropReason = 'not-admitted';
+      // A body from an ID this hub does not hold may be a participant that reconnected (the
+      // room gives every socket a new ID). It says who it is in its `identity` body, and any
+      // body it sends carries that same name in a chat/knock-free form only through identity,
+      // so this path handles `identity` — the first thing the participant sends on a socket.
+      if (typed.type === 'identity' && this.#reregister(from, typed.name)) {
+        this.#peers.get(from)?.relayed(typed);
+      }
       return; // Only admitted participants are heard.
     }
     // The same body may arrive over the direct path and the relay (a path switch around the
-    // moment it was sent); it is one message either way.
+    // moment it was sent); it is one message either way. `accepted()` is the single place
+    // that acts on a body — announcing it to the app and fanning a chat line out exactly
+    // once — so both entry points call it and neither fans out itself.
     if (!this.#dedupe.accept(from, envelope.seq)) return;
     peer.relayed(typed);
-    // A fan-out body from any participant reaches everyone: the relay leg is not a private
-    // line to the hub, so the hub applies the same rule as for its own messages.
-    if (typed.type === 'chat') void this.#broadcastChat(typed.body, from);
   }
 
-  /** Handle a body from an admitted peer that arrived over a data channel. */
+  /** Handle a body from an admitted peer, whichever path it arrived on. */
   accepted(peerId: string, body: MessageBody, path: PathKind): void {
     if (!this.#peers.has(peerId)) return;
     switch (body.type) {
       case 'chat':
-        // Same fan-out as the relay path: the hub hears it and passes it on; the sender's own
-        // line is not echoed back to the sender (its UI already shows it).
+        // The sender's own line is not echoed back to it (its UI already shows it); every
+        // other participant gets exactly one copy.
         this.#events.onChat?.(peerId, body.body, { receivedAt: this.#now(), path });
         void this.#broadcastChat(body.body, peerId);
         return;
@@ -398,17 +451,74 @@ export class Hub {
   }
 
   async #broadcastRoster(): Promise<void> {
-    const entries = [...this.#peers.values()].map((peer) => ({
-      peer: peer.peerId,
-      name: peer.displayName,
-    }));
     // One copy per participant, each with its own sequence number: the roster is the same
     // content, but every participant tracks the hub's numbers in one stream.
-    await Promise.all(
-      [...this.#peers.values()].map(async (peer) =>
-        peer.send({ type: 'roster', seq: this.#nextSeq(), clock: this.#stamp(), entries }),
-      ),
+    await Promise.all([...this.#peers.values()].map((peer) => this.#sendRosterTo(peer)));
+  }
+
+  /** One roster copy to one participant. */
+  async #sendRosterTo(peer: { send(body: MessageBody): Promise<unknown> }): Promise<void> {
+    const entries = [...this.#peers.values()].map((entry) => ({
+      peer: entry.peerId,
+      name: entry.displayName,
+    }));
+    await peer.send({ type: 'roster', seq: this.#nextSeq(), clock: this.#stamp(), entries });
+  }
+
+  /**
+   * Move a participant whose socket went away to the ID it reconnected under.
+   *
+   * The room assigns a new opaque ID to every socket. A hub learns who is present from
+   * `presence`, but it has no mapping from that new ID to the person it had admitted, and it
+   * keeps writing to the ID it knew — which the room answers with `unknown_recipient`. The
+   * participant says who it is in the `identity` body (and in the name of its body), and that
+   * name is the only link a hub needs: exactly one member with that name, and the room no
+   * longer listing that member's old socket, means it is the same person on a new socket.
+   *
+   * Returns true when `from` now names a member of this hub.
+   */
+  #reregister(from: string, name: string | undefined): boolean {
+    if (this.#peers.has(from) || from === this.#peerId) return false;
+    const previous = this.#peerForName(name, from);
+    if (!previous) return false;
+    this.#peers.delete(previous.peerId);
+    previous.close();
+    const peer = this.#createPeer(from);
+    peer.displayName = previous.displayName;
+    this.#peers.set(from, peer);
+    this.#events.onLeft?.(previous.peerId);
+    // Re-greet: the admit is what tells a participant which hub address to use from now on.
+    void this.#sendTo(from, {
+      type: 'admit',
+      seq: this.#nextSeq(),
+      clock: this.#stamp(),
+      peer: from,
+    });
+    void this.#broadcastRoster();
+    return true;
+  }
+
+  #lastPresence: readonly string[] | null = null;
+
+  /** The room's last reported membership (opaque relay IDs). Diagnostics and harnesses. */
+  get presence(): readonly string[] {
+    return this.#lastPresence ?? [];
+  }
+
+  /**
+   * The one member `name` refers to, when that member's socket is gone: a participant that
+   * reconnected under a new relay ID. Free-text names are not unique, so a match only counts
+   * when exactly one member has the name and the room no longer lists it.
+   */
+  #peerForName(name: string | undefined, from: string): HubPeer | null {
+    const reported = (name ?? '').trim();
+    if (reported === '' || from === this.#peerId) return null;
+    const present = new Set(this.#lastPresence ?? []);
+    if (present.has(from)) return null;
+    const stale = [...this.#peers.values()].filter(
+      (peer) => peer.displayName === reported && !present.has(peer.peerId),
     );
+    return stale.length === 1 ? (stale[0] as HubPeer) : null;
   }
 
   /**
@@ -418,6 +528,11 @@ export class Hub {
    */
   #onPresenceFrame(peers: readonly string[]): void {
     this.#events.onPresence?.(peers);
+    this.#lastPresence = peers;
+    // A `presence` that names this hub's own peer ID arrives before the hub has adopted that
+    // ID (the room reports membership the moment the socket is accepted). Adopt it, so the
+    // hub does not read its own fresh socket as a departed peer and tear it down.
+    if (this.#peerId !== null && peers.includes(this.#peerId)) this.adopt(this.#peerId);
     const present = new Set(peers);
     for (const [peerId, peer] of [...this.#peers]) {
       if (present.has(peerId)) continue;

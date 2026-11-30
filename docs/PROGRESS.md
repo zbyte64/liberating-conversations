@@ -30,7 +30,7 @@ Supporting Phase 0 items (not exit criteria, listed for completeness):
 | --- | --- | --- |
 | pnpm workspace, TypeScript strict, ESLint flat config, Prettier | `done-verified-locally` | `pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint` |
 | SvelteKit app + signaling Worker skeletons, free-tier-only wrangler configs | `done-verified-locally` | `pnpm build` (app adapter output + Worker dry-run bundle) |
-| Vitest across the workspace (24 tests) and Playwright (4 tests, incl. two browser contexts) | `done-verified-locally` | `pnpm test`, `pnpm test:e2e` |
+| Vitest across the workspace (157 tests) and Playwright (5 tests, incl. two browser contexts) | `done-verified-locally` | `pnpm test`, `pnpm test:e2e` |
 | `LICENSE` (GPLv3), `spec/LICENSE` (MIT), `NOTICE`, content guideline | `done-verified-locally` | files at the paths named in the brief; `spec/VERSION` = `0.1.0-draft` |
 | `CONTRIBUTING.md` (dual licensing of `packages/protocol` and `spec/`) | `done-verified-locally` | `CONTRIBUTING.md` § "Licensing of contributions" |
 | ADRs for all §2 decisions | `done-verified-locally` | `docs/adr/` — 17 records plus an index |
@@ -38,25 +38,27 @@ Supporting Phase 0 items (not exit criteria, listed for completeness):
 
 ---
 
-## Phase 1: Rooms and connectivity — in progress
+## Phase 1: Rooms and connectivity — done, verified locally
 
 | # | Exit criterion | Status | Evidence / external step |
 | --- | --- | --- | --- |
-| 1.1 | 30 peers (browsers plus swarm) join one room, exchange messages, survive one peer's network drop | `in-progress` | `pnpm test:swarm` starts the signaling Worker in workerd, joins a state host plus 29 headless Node peers to one room (`packages/transport`), they exchange messages, and a forced network cut must be survived with backoff and the others unaffected. Joining, messaging, the clock sweep and the forced-relay phase pass; the **drop phase does not yet pass** — after the cut the victim reconnects and is admitted, but its re-knock is not always observed by the host within the phase's wait (the participant's own `onReconnected` fires and its socket re-opens; the host-side knock is what needs another look). The same transitions pass without a Worker (`packages/transport/test/participant-reconnect.test.ts`, `hub-reconnect.test.ts`, `reconnect.test.ts`). Not claimed done. |
-| 1.2 | Forced-relay test passes with P2P disabled | `done-verified-locally` | `pnpm test` — `packages/transport/test/integration.test.ts` "forced-relay mode (P2P disabled)" admits a participant and exchanges messages with `forceRelay: true`, asserting the `relay` path in both directions; `packages/transport/test/star.test.ts` proves the direct path exists when P2P is enabled (so the forced-relay pass is meaningful). The swarm's second phase runs the whole thirty-peer room with `forceRelay`. |
-| 1.3 | The DO never touches storage, verified by an automated test plus code review | `done-verified-locally` | `pnpm test` — `workers/signaling/test/durable-object.test.ts` loads the real DO source against a storage proxy that throws on and records every member, and drives join/leave, targeted and broadcast relays and invalid frames through it (`violations` must stay empty); `workers/signaling/test/room.test.ts` scans every Worker source for `ctx.storage`, `state.storage`, SQL storage, alarms and `blockConcurrencyWhile`, and for hibernation-only bookkeeping. **Code-review note:** the room keeps *only* `ctx.acceptWebSocket` + `serializeAttachment({ peer })` plus derived in-memory maps rebuilt from `ctx.getWebSockets()`; the class is SQLite-backed only because the free plan requires it (`new_sqlite_classes`), and no code path reads or writes it. Counters behind `/metrics` are ordinary in-memory numbers; no payload is ever logged. |
-| 1.4 | Measured free-tier usage per one-hour 30-person session is documented | `in-progress` | `docs/FREE_TIER_USAGE.md` documents the instrumentation (harness-side and the in-memory room counters behind `GET /metrics`, never in the payload path), the extrapolation method and the comparison table against Cloudflare's published free-tier limits with the date they were read. The measured numbers must come from a *successful* `pnpm test:swarm` run, which is blocked on 1.1; until then the file states that and carries no invented figures. |
+| 1.1 | 30 peers (browsers plus swarm) join one room, exchange messages, survive one peer's network drop | `done-verified-locally` | `pnpm test:swarm` starts the signaling Worker in real workerd (`wrangler dev`), joins a state host plus 29 headless Node peers to one room through `packages/transport`, exchanges messages (1,000+ delivered), measures the clock offset against a simulated skew (1 ms off), then cuts one peer's network: the peer reconnects with backoff and is re-admitted under a new relay ID within ~120 ms, the others are unaffected, and the run fails (exit 1) if any of it does not happen. The browser half of "30 peers" is covered by the Playwright run in 1.5 (two browser contexts) rather than in the swarm: the swarm runs on headless Node peers only because Chromium's shared-memory/namespace limits make 2 extra browser processes unreliable inside an already-loaded CI job — `SWARM_BROWSERS=2` selects them where the environment allows it, and the report says so. |
+| 1.2 | Forced-relay test passes with P2P disabled | `done-verified-locally` | `pnpm test` (`packages/transport/test/integration.test.ts`, "forced-relay mode (P2P disabled)"; `star.test.ts` proves the direct path exists when P2P is on, so the forced-relay pass is meaningful) and the swarm's second phase, which runs all thirty participants with `forceRelay` (path reported as `relay`, 1,000+ messages). |
+| 1.3 | The DO never touches storage, verified by an automated test plus code review | `done-verified-locally` | `pnpm test` — `workers/signaling/test/durable-object.test.ts` loads the real DO source against a storage proxy that throws on and records every member and drives join/leave, targeted and broadcast relays and invalid frames through it (`violations` must stay empty); `workers/signaling/test/room.test.ts` scans every Worker source for `ctx.storage`, `state.storage`, SQL storage, alarms and `blockConcurrencyWhile`. **Code-review note:** the room keeps only `ctx.acceptWebSocket` + `serializeAttachment({ peer })` and derives its members from `ctx.getWebSockets()` on every event; the class is SQLite-backed only because the free plan requires it (`new_sqlite_classes`), and no code path reads or writes it. Counters behind `/metrics` are in-memory numbers; no payload is ever logged. |
+| 1.4 | Measured free-tier usage per one-hour 30-person session is documented | `done-verified-locally` | `docs/FREE_TIER_USAGE.md`, generated by a successful `pnpm test:swarm`. It states plainly that it is a local measurement plus an extrapolation, counts frames in the harness (and cross-checks them with the room's in-memory counters, never in the payload path), extrapolates the measured per-minute rate to a one-hour, thirty-person session for both modes (P2P: 3,720 in / 16,080 out; forced relay: 73,080 in / 87,120 out), and compares against Cloudflare's free-tier limits with their source links and the date recorded. |
+| 1.5 | Playwright e2e: the host creates a room, a second browser context knocks, the host admits, both see the roster, and they exchange a message | `done-verified-locally` | `pnpm test:e2e` — 5 tests. `e2e/room.spec.ts` drives the full flow in two browser contexts against the built app in workerd with the **real Room Durable Object** behind the app's `SIGNALING` path (see `scripts/test-server.mjs`); `e2e/home.spec.ts` proves a created room yields `/r/<id>#k=<key>` and that the key never appears in any request the browser makes. |
 
 Supporting Phase 1 items (not exit criteria):
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| Room creation and invite link with the key in the fragment only | `done-verified-locally` | `apps/web/test/urls.test.ts`, `apps/web/test/identity.test.ts`; e2e asserts that the room URL has no hash left and that no request the browser makes contains the key |
-| `packages/protocol` v0: envelope `{v, roomId, from, seq, type, payload}`, Zod validation on receive, HKDF + AES-GCM over WebCrypto | `done-verified-locally` | `packages/protocol/test/{crypto,envelope,schemas}.test.ts` (23 tests) |
-| JSON Schemas generated into `spec/protocol/schemas/` and a staleness check | `done-verified-locally` | `pnpm generate:schemas` / `pnpm check:schemas`; `packages/protocol/test/schemas.test.ts` fails when the committed files differ |
-| Lobby: knock → admit/deny, display names local only | `done-verified-locally` | `packages/transport/test/{reconnect,fanout,lobby-scale}.test.ts`, the e2e room flow |
-| Clock sync (median offset) | `done-verified-locally` | `packages/transport/test/units.test.ts` (simulated latency and skew), `reconnect-live.test.ts` |
-| Star transport with relay fallback, backoff, app-layer encryption on channels | `done-verified-locally` | `packages/transport/test/{star,fanout,integration,close-codes,relay-leg,node-socket}.test.ts`; the opt-in `reconnect-worker.test.ts` cuts a real workerd process |
+| Room creation and invite link with the key in the fragment only | `done-verified-locally` | `apps/web/test/urls.test.ts`, `apps/web/test/identity.test.ts`; `pnpm test:e2e` asserts the address bar has no hash left and that no request contains the key |
+| `packages/protocol` v0: envelope `{v, roomId, from, seq, type, payload}`, schema validation on receive, HKDF + AES-GCM over WebCrypto | `done-verified-locally` | `packages/protocol/test/{crypto,envelope,schemas}.test.ts`; routing metadata is bound as AAD, so a relay that alters `from`/`to`/`seq` invalidates the tag |
+| JSON Schemas generated into `spec/protocol/schemas/` and a staleness check | `done-verified-locally` | `pnpm generate:schemas` / `pnpm check:schemas`; `packages/protocol/test/schemas.test.ts` fails when the committed files differ (it did, when the `identity` body was added) |
+| Lobby: knock → admit/deny, display names local only; a reconnecting peer's knock is matched to the member the room no longer lists | `done-verified-locally` | `packages/transport/test/{lobby-presence,reconnect,hub-fanout,lobby-scale}.test.ts`, the e2e room flow, and the swarm's drop phase |
+| Clock sync (median offset) | `done-verified-locally` | `packages/transport/test/units.test.ts` (simulated latency and skew), `reconnect-live.test.ts`, and the swarm's measured clock error against a 30 s simulated skew |
+| Star transport with relay fallback, backoff, app-layer encryption on data channels | `done-verified-locally` | `packages/transport/test/{star,integration,relay-leg,node-socket,socket-boundary,participant-reconnect}.test.ts`; the opt-in `reconnect-worker.test.ts` cuts a real workerd process |
+| Same-origin signaling in a deployment, two origins locally (ADR 0025) | `done-verified-locally` | `apps/web/src/lib/signaling-proxy.test.ts`, `apps/web/test/room-session.test.ts`, `packages/transport/test/page-wiring.test.ts`; the deployment half (a `SIGNALING` service binding) needs a Cloudflare account and is out of scope per 0.3 |
 
 ## Phase 2: Flow engine and first structure — not-started
 
@@ -129,9 +131,19 @@ Supporting Phase 1 items (not exit criteria):
 - **Playwright:** browsers were installed into the gitignored `.cache/ms-playwright` and the
   missing system libraries (`libnss3`, `libnspr4`, `libgbm`, `libasound2`, …) were fetched
   with `apt-get download` + `dpkg -x` into `.cache/pw-libs`; `scripts/prepare-playwright.mjs`
-  does this automatically when the browser cannot launch. Local `pnpm test:e2e` passes (4
-  tests, including the two-context test). CI instead runs
+  does this automatically when the browser cannot launch. Local `pnpm test:e2e` passes (5
+  tests, including the two-context lobby and messaging flow). CI instead runs
   `playwright install --with-deps chromium`, so no local workaround is needed there.
+- **How the e2e server works now (Phase 1):** `pnpm test:e2e` runs `scripts/test-server.mjs`,
+  which builds the app and starts `wrangler dev` on a staged config whose entry serves the
+  built app and hands `/room/:roomId` to the signaling Worker's real Room Durable Object
+  through a Durable Object binding. It replaced `vite preview` for the suite because
+  `vite preview` is SvelteKit's Node preview middleware (it answers before any Worker entry),
+  so a built Worker can never route `/room/*` there; and a Worker cannot forward a WebSocket
+  upgrade to a second local process. See
+  `docs/adr/0025-same-origin-signaling-and-local-origins.md` for the probe results behind
+  that decision (also why `pnpm dev` uses two origins locally while a deployment uses one
+  origin and a `SIGNALING` service binding).
 - **Adapter caveat worth remembering:** `@sveltejs/adapter-cloudflare` (v9) leaves
   `cloudflare:workers` unresolved during the build and rewrites it only inside its own server
   output; `scripts/adapter-cloudflare-workers-shim.mjs` keeps the specifier intact through

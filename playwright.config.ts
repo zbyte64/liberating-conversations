@@ -1,14 +1,25 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * End-to-end tests run against the production build served by the Cloudflare adapter
- * (workerd via `vite preview`), not the dev server, so what CI exercises is what ships.
+ * End-to-end tests run against the production build in real workerd, not the dev server, so
+ * what CI exercises is what ships.
+ *
+ * **One server, one origin.** `pnpm run e2e:serve` builds the app and starts
+ * `scripts/test-server.mjs`, which runs `wrangler dev` with an entry that (a) serves the
+ * built app and (b) hands `/room/:roomId` to the signaling Worker's Room Durable Object
+ * through a Durable Object binding — the deployed shape of the room path, with the room's
+ * real code. The browser opens `ws://<origin>/room/<id>` on the app's own origin.
+ *
+ * (`vite preview` cannot serve this: it is SvelteKit's Node preview middleware, which
+ * answers before any Worker entry, and a Worker cannot forward a WebSocket upgrade to
+ * another local process. `docs/adr/0025-same-origin-signaling-and-local-origins.md` has the
+ * details and the probe results.)
  *
  * Set `PLAYWRIGHT_BASE_URL` to test an already-running instance (e.g. a preview deploy).
  */
 const PORT = Number(process.env['E2E_PORT'] ?? 4173);
-const SIGNALING_PORT = Number(process.env['E2E_SIGNALING_PORT'] ?? 8788);
-const baseURL = process.env['PLAYWRIGHT_BASE_URL'] ?? `http://localhost:${PORT}`;
+const HOST = process.env['E2E_HOST'] ?? 'localhost';
+const baseURL = process.env['PLAYWRIGHT_BASE_URL'] ?? `http://${HOST}:${PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -23,31 +34,20 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  // Two servers, both local: the app (the built Worker served by Vite preview, which the
-  // Cloudflare adapter wires to workerd) and the signaling Worker (real workerd through
-  // `wrangler dev`). `PUBLIC_ORIGIN` is the app's own origin, so the app builds its
-  // signaling URL against the second server without any hostname in the code.
   webServer: process.env['PLAYWRIGHT_BASE_URL']
     ? undefined
     : [
-        {
-          command: `node scripts/wrangler.mjs dev --config workers/signaling/wrangler.toml --port ${SIGNALING_PORT} --ip 127.0.0.1 --var PUBLIC_ORIGIN:${baseURL}`,
-          cwd: process.cwd(),
-          url: `http://127.0.0.1:${SIGNALING_PORT}/health`,
-          reuseExistingServer: !process.env['CI'],
-          timeout: 120_000,
-          stdout: 'ignore',
-          stderr: 'pipe',
-        },
         {
           command: `pnpm run e2e:serve -- --port ${PORT}`,
           cwd: process.cwd(),
           url: baseURL,
           reuseExistingServer: !process.env['CI'],
-          timeout: 180_000,
+          timeout: 240_000,
           env: {
             XDG_CONFIG_HOME: process.env['XDG_CONFIG_HOME'] ?? '/tmp',
+            // The instance's own origin: invite links and the room URL both use it.
             PUBLIC_ORIGIN: baseURL,
+            CLOUDFLARE_ROOT: process.cwd(),
           },
         },
       ],

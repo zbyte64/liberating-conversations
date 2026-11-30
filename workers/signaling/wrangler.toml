@@ -26,10 +26,20 @@ bindings = [{ name = "ROOMS", class_name = "RoomDurableObject" }]
 tag = "v1"
 new_sqlite_classes = ["RoomDurableObject"]
 
-# Service binding used by the web app: the Worker routes /room/:roomId to it, so the app
-# and the relay share one origin in production and in `pnpm dev` (one deployment, ROADMAP
-# §2 "Frontend"). Declared here as documentation; the binding itself lives in the web
-# app's generated wrangler config.
+# The web Worker mounts this Worker under its own origin with a service binding: a request
+# for `/room/:roomId` on the app's origin is handed to this fetch handler unchanged, so the
+# browser's WebSocket to `ws(s)://<app origin>/room/<roomId>` reaches this room object.
+#
+#   [[services]]          binding = "SIGNALING", service = "libcon-signaling"
+#
+# The binding lives in the *app's* wrangler config (`apps/web/wrangler.toml`), because the
+# app is the side that calls it. The name here is the deployed service name that binding
+# must point at, so both sides agree without a hostname in any source file.
+#
+# Local runs (`pnpm dev`, `pnpm test:e2e`): the app emulator is given a
+# `SIGNALING_ORIGIN` variable naming the separately started signaling emulator, and its
+# `/room/*` handler proxies there (see `apps/web/src/lib/signaling-proxy.ts`). Either way
+# the browser sees one origin, and the room key (in the fragment) never leaves it.
 [vars]
 # Local development default. Production and preview values are supplied by the deploy
 # step (`wrangler deploy --var PUBLIC_ORIGIN:...`) and are not stored in this repo.

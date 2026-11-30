@@ -1,80 +1,218 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
 import { describe, expect, it } from 'vitest';
 
+import { MAX_FRAME_BYTES, RELAY_VERSION } from '../src/limits.js';
+import { RoomProtocol, type RelaySocket } from '../src/protocol.js';
+
 /**
- * The relay's forwarding rules, read from the DO source: each client frame type must reach
- * exactly the sockets the protocol says, with the payload untouched.
+ * The relay's forwarding rules, driven through the room protocol the Durable Object runs
+ * (and that the app Worker's local relay runs too), against fake sockets.
  *
- * The storage-never test drives the same class end to end; this file states the routing
- * contract itself in terms the protocol uses (targeted vs broadcast, presence on join and
- * leave, error codes), so a change in routing shows up as a named failure rather than as a
- * timeout in the swarm harness.
+ * Each rule is one test, so a routing change fails here by name instead of as a timeout in
+ * the swarm harness: targeted vs broadcast delivery, verbatim ciphertext, hello/hello-ack,
+ * room mismatch, version mismatch, the per-socket budget, presence on join and leave, and
+ * frames refused by shape only.
  */
 
-const source = readFileSync(fileURLToPath(new URL('../src/room.ts', import.meta.url)), 'utf8');
+const ROOM_ID = 'room_relay_rules_test';
 
-/** The body of one method, from its signature to the next `#`/`override`/`async` member. */
-function methodBody(name: string): string {
-  const start = source.indexOf(name);
-  expect(start, `${name} is missing from the Room DO`).toBeGreaterThan(-1);
-  const rest = source.slice(start + name.length);
-  // Members are indented two spaces; a method body's own block is never split here because
-  // only the next member declaration at that indentation ends it.
-  const end = rest.search(/\n {2}(?:override |async |#|get |static |constructor)/);
-  return end === -1 ? rest : rest.slice(0, end);
+interface Sent {
+  readonly text: string;
+}
+
+/** A fake socket: records what the room writes and returns a fixed opaque ID. */
+function socket(peer: string | null): RelaySocket & { sent: Sent[] } {
+  const sent: Sent[] = [];
+  return {
+    sent,
+    send: (text: string) => sent.push({ text }),
+    peerId: () => peer,
+  };
+}
+
+const frames = (s: RelaySocket & { sent: Sent[] }): Array<Record<string, unknown>> =>
+  s.sent.map((entry) => JSON.parse(entry.text) as Record<string, unknown>);
+
+const lastFrame = (s: RelaySocket & { sent: Sent[] }): Record<string, unknown> =>
+  frames(s).at(-1) ?? {};
+
+function envelope(from: string, to?: string, extra: Record<string, unknown> = {}) {
+  return {
+    v: '0.1',
+    roomId: ROOM_ID,
+    from,
+    ...(to ? { to } : {}),
+    seq: 1,
+    type: 'relay',
+    payload: { iv: 'A'.repeat(16), epoch: 1, ct: 'ciphertext-only' },
+    ...extra,
+  };
+}
+
+/** A room with three joined sockets: `a` (p1), `b` (p2) and a late joiner `c` (p3). */
+function room(): {
+  protocol: RoomProtocol;
+  a: ReturnType<typeof socket>;
+  b: ReturnType<typeof socket>;
+  c: ReturnType<typeof socket>;
+  join: (id: string) => ReturnType<typeof socket>;
+} {
+  const protocol = new RoomProtocol(ROOM_ID);
+  const a = socket('p1');
+  const b = socket('p2');
+  const c = socket('p3');
+  protocol.setSockets([a, b, c]);
+  return { protocol, a, b, c, join: (id) => socket(id) };
 }
 
 describe('room relay: forwarding rules', () => {
-  const message = methodBody('override webSocketMessage(');
+  it('mints opaque IDs and never repeats one already in the room', () => {
+    const protocol = new RoomProtocol(ROOM_ID);
+    expect(protocol.mintPeerId()).toBe('p1');
+    protocol.setSockets([socket('p2')]);
+    expect(protocol.mintPeerId()).toBe('p3');
+    expect(protocol.peerIds()).toEqual(['p2']);
+  });
 
   it('forwards targeted frames to the named peer and to nobody else', () => {
-    expect(message).toMatch(/envelope\.to !== undefined/);
-    expect(message).toMatch(/const target = this\.#sockets\(\)\.get\(envelope\.to\)/);
-    expect(message).toMatch(/if \(!target\) \{\s*this\.#sendError\(ws, 'unknown_recipient'/);
-    expect(message).toMatch(/#send\(target, outgoing\)/);
+    const { protocol, a, b, c } = room();
+    protocol.receive(a, JSON.stringify({ type: 'chat', envelope: envelope('p1', 'p2') }));
+    expect(frames(b).map((frame) => frame['type'])).toEqual(['chat']);
+    expect(lastFrame(b)['envelope']).toEqual(envelope('p1', 'p2'));
+    expect(a.sent).toEqual([]);
+    expect(c.sent).toEqual([]);
+  });
+
+  it('answers a targeted frame for an absent peer with unknown_recipient, and delivers nothing', () => {
+    const { protocol, a, b } = room();
+    protocol.receive(a, JSON.stringify({ type: 'chat', envelope: envelope('p1', 'p9') }));
+    expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'unknown_recipient' });
+    expect(b.sent).toEqual([]);
   });
 
   it('forwards broadcast frames to every peer except the sender', () => {
-    const loop = message.slice(message.indexOf('for (const [id, socket] of this.#sockets())'));
-    expect(loop).toMatch(/if \(id === peer\) continue;/);
-    expect(loop).toMatch(/#send\(socket, outgoing\)/);
+    const { protocol, a, b, c } = room();
+    protocol.receive(a, JSON.stringify({ type: 'chat', envelope: envelope('p1') }));
+    expect(frames(b)).toHaveLength(1);
+    expect(frames(c)).toHaveLength(1);
+    expect(a.sent).toEqual([]);
   });
 
   it('relays the ciphertext verbatim (the outgoing envelope is the incoming one)', () => {
-    expect(message).toMatch(/const outgoing = frame\(\{ type: 'chat', envelope \}\)/);
-    // Nothing in the relay rewrites, opens or logs the payload.
-    expect(message).not.toMatch(/payload\.(ct|iv|epoch)\s*=/);
-    expect(message).not.toMatch(/console\./);
+    const { protocol, a, b } = room();
+    const incoming = envelope('p1');
+    protocol.receive(a, JSON.stringify({ type: 'chat', envelope: incoming }));
+    expect(lastFrame(b)['envelope']).toEqual(incoming);
+    // The room only ever writes JSON frames; it never inspects or rewrites the payload.
+    for (const entry of b.sent) expect(() => JSON.parse(entry.text)).not.toThrow();
   });
 
   it('answers hello with hello-ack, and a major mismatch with an error', () => {
-    const version = source.slice(source.indexOf('#checkVersion('));
-    expect(version).toMatch(/type: 'hello-ack'/);
-    expect(version).toMatch(/'major_mismatch'/);
+    const { protocol, a } = room();
+    protocol.receive(a, JSON.stringify({ type: 'hello', v: RELAY_VERSION }));
+    expect(lastFrame(a)).toMatchObject({ type: 'hello-ack', v: RELAY_VERSION });
+    protocol.receive(a, JSON.stringify({ type: 'hello', v: '9.0' }));
+    expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'major_mismatch' });
   });
 
-  it('refuses an envelope for another room and an unsupported major version', () => {
-    expect(message).toMatch(/'invalid_envelope'[\s\S]*Envelope room does not match/);
-    expect(message).toMatch(/'major_mismatch'[\s\S]*Unsupported envelope major/);
+  it('refuses an envelope for another room, and an unsupported major version', () => {
+    const { protocol, a, b } = room();
+    protocol.receive(
+      a,
+      JSON.stringify({
+        type: 'chat',
+        envelope: envelope('p1', 'p2', { roomId: 'room_other_00001' }),
+      }),
+    );
+    expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'invalid_envelope' });
+    protocol.receive(
+      a,
+      JSON.stringify({ type: 'chat', envelope: envelope('p1', 'p2', { v: '9.0' }) }),
+    );
+    expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'major_mismatch' });
+    expect(b.sent).toEqual([]);
+  });
+
+  it('refuses an envelope whose sender is not an opaque peer ID', () => {
+    const { protocol, a, b } = room();
+    protocol.receive(a, JSON.stringify({ type: 'chat', envelope: envelope('Ann Smith', 'p2') }));
+    expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'invalid_message' });
+    expect(b.sent).toEqual([]);
   });
 
   it('rate-limits per socket and reports it as `rate_limited`', () => {
-    expect(message).toMatch(/if \(!bucket\.take\(\)\)/);
-    expect(message).toMatch(/'rate_limited'/);
+    const { protocol, a, b } = room();
+    // The bucket holds 300 frames; the 301st in one burst is refused.
+    for (let index = 0; index < 300; index += 1) {
+      protocol.receive(a, JSON.stringify({ type: 'hello', v: RELAY_VERSION }));
+    }
+    expect(lastFrame(a)).toMatchObject({ type: 'hello-ack' });
+    protocol.receive(a, JSON.stringify({ type: 'hello', v: RELAY_VERSION }));
+    expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'rate_limited' });
+    expect(b.sent).toEqual([]);
   });
 
   it('sends presence to everyone on join and on leave', () => {
-    const join = source.slice(source.indexOf('override async fetch('));
-    expect(join).toMatch(/this\.#broadcastPresence\(\)/);
-    expect(join).toMatch(/type: 'welcome'/);
-    const leave = source.slice(source.indexOf('#forget(ws: WebSocket): void {'));
-    expect(leave.slice(0, 400)).toMatch(/this\.#broadcastPresence\(\)/);
+    const protocol = new RoomProtocol(ROOM_ID);
+    const a = socket('p1');
+    protocol.setSockets([a]);
+    protocol.welcome(a, 'p1');
+    protocol.broadcastPresence();
+    expect(frames(a)[0]).toMatchObject({ type: 'welcome', peerId: 'p1', peers: [] });
+
+    // p2 joins: welcome names the other peer, presence lists both to both.
+    const b = socket('p2');
+    protocol.setSockets([a, b]);
+    protocol.welcome(b, 'p2');
+    protocol.broadcastPresence();
+    expect(frames(b)[0]).toMatchObject({ type: 'welcome', peerId: 'p2', peers: ['p1'] });
+    expect(lastFrame(a)).toMatchObject({ type: 'presence', peers: ['p1', 'p2'] });
+    expect(lastFrame(b)).toMatchObject({ type: 'presence', peers: ['p1', 'p2'] });
+
+    // p2 leaves: the runtime's list no longer has it, so presence is just p1.
+    protocol.setSockets([a]);
+    protocol.broadcastPresence();
+    expect(lastFrame(a)).toMatchObject({ type: 'presence', peers: ['p1'] });
   });
 
-  it('refuses oversized frames and binary frames by shape only', () => {
-    expect(message).toMatch(/typeof raw !== 'string' \|\| message\.length > MAX_FRAME_BYTES/);
-    expect(message).toMatch(/'invalid_message'/);
+  it('never writes to a socket the runtime already dropped from its list', () => {
+    const { protocol, a, b, c } = room();
+    // `b` closed: the caller rebuilds the list from the runtime's sockets before each frame.
+    protocol.setSockets([a, c]);
+    protocol.receive(a, JSON.stringify({ type: 'chat', envelope: envelope('p1') }));
+    expect(frames(c)).toHaveLength(1);
+    expect(b.sent).toEqual([]);
+  });
+
+  it('ignores frames from a socket without an opaque ID', () => {
+    const { protocol, b } = room();
+    const anonymous = socket(null);
+    protocol.setSockets([anonymous, b]);
+    protocol.receive(anonymous, JSON.stringify({ type: 'hello', v: RELAY_VERSION }));
+    expect(anonymous.sent).toEqual([]);
+    expect(b.sent).toEqual([]);
+  });
+
+  it('refuses oversized and binary frames by shape only', () => {
+    const { protocol, a, b } = room();
+    protocol.receive(a, JSON.stringify({ type: 'hello', v: 'x'.repeat(MAX_FRAME_BYTES) }));
+    expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'invalid_message' });
+    protocol.receive(a, new TextEncoder().encode('binary').buffer);
+    expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'invalid_message' });
+    expect(b.sent).toEqual([]);
+  });
+
+  it('counts frames and upgrades in memory only (numbers, never payloads)', () => {
+    const { protocol, a, b } = room();
+    protocol.countUpgrade();
+    protocol.receive(a, JSON.stringify({ type: 'hello', v: RELAY_VERSION }));
+    protocol.receive(a, JSON.stringify({ type: 'chat', envelope: envelope('p1', 'p2') }));
+    const usage = protocol.usage(3);
+    expect(usage).toMatchObject({ rooms: 1, sockets: 3, upgradeRequests: 1, framesIn: 2 });
+    // One hello-ack to the sender, one chat to the recipient.
+    expect(usage.framesOut).toBe(2);
+    expect(usage.recent.framesInPerMinute).toBe(2);
+    protocol.resetUsage();
+    expect(protocol.usage(3)).toMatchObject({ upgradeRequests: 0, framesIn: 0, framesOut: 0 });
+    expect(b.sent).toHaveLength(1);
   });
 });

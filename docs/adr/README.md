@@ -4,25 +4,26 @@ One record per decision in [`ROADMAP.md` §2](../../ROADMAP.md#2-decisions). Eac
 short: context, decision, consequences. Superseding a decision means adding a new record
 and marking the old one superseded; decisions are not edited away.
 
-| #   | Decision                                                                             | ADR                                           |
-| --- | ------------------------------------------------------------------------------------ | --------------------------------------------- |
-| 1   | Media: data channels only, no audio/video                                            | [0001](0001-media-data-channels-only.md)      |
-| 2   | Group size (v1): up to ~30 peers                                                     | [0002](0002-group-size-v1.md)                 |
-| 3   | Signaling: Worker + one DO per room, memory only                                     | [0003](0003-signaling-memory-only.md)         |
-| 4   | Topology: star around an authoritative state host, with migration                    | [0004](0004-topology-star-state-host.md)      |
-| 5   | Facilitation: human or agent, separate from holding state                            | [0005](0005-facilitation-roles.md)            |
-| 6   | Host delegation: host-only duties are capabilities                                   | [0006](0006-host-delegation.md)               |
-| 7   | Identity: free-text display names only                                               | [0007](0007-identity-free-text-names.md)      |
-| 8   | LLM agents: external peers through a local MCP bridge                                | [0008](0008-llm-agents-external-peers.md)     |
-| 9   | Access: invite link with a URL-fragment secret, E2E encryption, lobby                | [0009](0009-access-invite-key-lobby.md)       |
-| 10  | Outputs: Markdown/JSON export and opt-in local history                               | [0010](0010-outputs-export-local-history.md)  |
-| 11  | Frontend: SvelteKit + adapter-cloudflare, Svelte 5 runes                             | [0011](0011-frontend-sveltekit-cloudflare.md) |
-| 12  | Licensing: GPLv3 code, MIT spec, our own words for LS content                        | [0012](0012-licensing.md)                     |
-| 13  | Distribution: public instance, self-hosting, one origin variable                     | [0013](0013-deployment-origin.md)             |
-| 14  | Public spec: versioned, MIT, generated from packages/protocol                        | [0014](0014-public-versioned-spec.md)         |
-| 15  | Roadmap format: phases with exit criteria, no dates                                  | [0015](0015-roadmap-format.md)                |
-| 16  | v1 structures: 1-2-4-All, Impromptu Networking, What So What Now What, 15% Solutions | [0016](0016-v1-structures.md)                 |
-| 17  | Integrations (v1): .ics/invite text and companion mode                               | [0017](0017-integrations-v1.md)               |
+| #   | Decision                                                                             | ADR                                                     |
+| --- | ------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| 1   | Media: data channels only, no audio/video                                            | [0001](0001-media-data-channels-only.md)                |
+| 2   | Group size (v1): up to ~30 peers                                                     | [0002](0002-group-size-v1.md)                           |
+| 3   | Signaling: Worker + one DO per room, memory only                                     | [0003](0003-signaling-memory-only.md)                   |
+| 4   | Topology: star around an authoritative state host, with migration                    | [0004](0004-topology-star-state-host.md)                |
+| 5   | Facilitation: human or agent, separate from holding state                            | [0005](0005-facilitation-roles.md)                      |
+| 6   | Host delegation: host-only duties are capabilities                                   | [0006](0006-host-delegation.md)                         |
+| 7   | Identity: free-text display names only                                               | [0007](0007-identity-free-text-names.md)                |
+| 8   | LLM agents: external peers through a local MCP bridge                                | [0008](0008-llm-agents-external-peers.md)               |
+| 9   | Access: invite link with a URL-fragment secret, E2E encryption, lobby                | [0009](0009-access-invite-key-lobby.md)                 |
+| 10  | Outputs: Markdown/JSON export and opt-in local history                               | [0010](0010-outputs-export-local-history.md)            |
+| 11  | Frontend: SvelteKit + adapter-cloudflare, Svelte 5 runes                             | [0011](0011-frontend-sveltekit-cloudflare.md)           |
+| 12  | Licensing: GPLv3 code, MIT spec, our own words for LS content                        | [0012](0012-licensing.md)                               |
+| 13  | Distribution: public instance, self-hosting, one origin variable                     | [0013](0013-deployment-origin.md)                       |
+| 14  | Public spec: versioned, MIT, generated from packages/protocol                        | [0014](0014-public-versioned-spec.md)                   |
+| 15  | Roadmap format: phases with exit criteria, no dates                                  | [0015](0015-roadmap-format.md)                          |
+| 16  | v1 structures: 1-2-4-All, Impromptu Networking, What So What Now What, 15% Solutions | [0016](0016-v1-structures.md)                           |
+| 17  | Integrations (v1): .ics/invite text and companion mode                               | [0017](0017-integrations-v1.md)                         |
+| 18  | Signaling topology: same origin in a deployment, two origins in local runs           | [0025](0025-same-origin-signaling-and-local-origins.md) |
 
 ## Format
 

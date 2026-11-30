@@ -8,6 +8,8 @@
  *
  * Extra CLI arguments are forwarded (`--port 4173 --strictPort --host 127.0.0.1`).
  * Set `PUBLIC_ORIGIN` to exercise a specific origin (it is runtime configuration).
+ * Set `SIGNALING_ORIGIN` to point `/room/*` at a running signaling Worker (the app forwards
+ * there through `SIGNALING_ORIGIN`, see `apps/web/src/lib/signaling-proxy.ts`).
  */
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -45,6 +47,9 @@ const result = spawnSync(
       WRANGLER_SEND_METRICS: 'false',
       // `.dev.vars` always wins in Wrangler, so the emulator is handed the origin explicitly.
       PUBLIC_ORIGIN: process.env['PUBLIC_ORIGIN'] ?? 'http://localhost:5173',
+      ...(process.env['SIGNALING_ORIGIN']
+        ? { SIGNALING_ORIGIN: process.env['SIGNALING_ORIGIN'] }
+        : {}),
     },
   },
 );

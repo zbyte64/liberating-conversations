@@ -40,6 +40,10 @@ room accepts at most 30 sockets.
 **The `welcome`/`presence` problem for reconnecting hosts.** A socket that reconnects gets a
 _new_ opaque ID, so a host that lost its socket must treat itself as the first participant of a
 fresh room (everyone else re-knocks). This is why a reconnect is a new join, not a resume.
+Two details follow from it: a `presence` that names the host's own new ID arrives before the
+host has adopted it, and a host must not read its own fresh socket as a peer that left; and a
+peer the room lists is **not thereby admitted** — `presence` reports who shares the relay, and
+the lobby admits from a knock alone (see the `identity` body in §3).
 
 ## 2. The envelope
 
@@ -58,15 +62,15 @@ signaling alike — travels inside one envelope:
 }
 ```
 
-| Field     | Rule                                                                                                                                                            |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `v`       | `<major>.<minor>`; a minor mismatch is accepted, a major mismatch is refused with `major_mismatch`.                                                             |
-| `roomId`  | The room this envelope belongs to; the relay refuses envelopes for another room.                                                                                |
-| `from`    | The sender's opaque relay ID. Bound into the AAD, so it cannot be rewritten unnoticed.                                                                          |
-| `to`      | Optional recipient. Present = targeted, absent = for every peer in the room.                                                                                    |
-| `seq`     | Per sender, monotonically increasing. Receivers de-duplicate by `(from, seq)`: a frame that arrives over both the data channel and the relay is delivered once. |
-| `type`    | `relay` (application body) or `signal` (WebRTC negotiation).                                                                                                    |
-| `payload` | `iv` (12-byte AES-GCM nonce, base64url), `epoch` (key epoch, ≥ 1), `ct` (ciphertext with the GCM tag, base64url).                                               |
+| Field     | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `v`       | `<major>.<minor>`; a minor mismatch is accepted, a major mismatch is refused with `major_mismatch`.                                                                                                                                                                                                                                                                                                                                                                                  |
+| `roomId`  | The room this envelope belongs to; the relay refuses envelopes for another room.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `from`    | The sender's opaque relay ID. Bound into the AAD, so it cannot be rewritten unnoticed.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `to`      | Optional recipient. Present = targeted, absent = for every peer in the room.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `seq`     | Per sender, strictly increasing. Receivers de-duplicate by `(from, seq)` and keep the highest number seen per sender: a frame that arrives over both the data channel and the relay is delivered once, and an older number is treated as stale. **Consequence for a host:** a participant's own sends and the bodies the host sends to it share one sender identity, so a host must number every body it sends into the participant's stream or its frames will be dropped as stale. |
+| `type`    | `relay` (application body) or `signal` (WebRTC negotiation).                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `payload` | `iv` (12-byte AES-GCM nonce, base64url), `epoch` (key epoch, ≥ 1), `ct` (ciphertext with the GCM tag, base64url).                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## 3. Message bodies (inside the envelope)
 
@@ -81,10 +85,21 @@ signaling alike — travels inside one envelope:
 | `pong`                      | `id`, `t0`, `t1`                           | host → participant                     | Echo of the probe with the host's receive time.                |
 | `clock-ping` / `clock-pong` | `t0` / `t0`, `t1`                          | either direction                       | The same exchange with named fields, for peers that prefer it. |
 | `resync`                    | `since`                                    | participant → host                     | Ask for anything after `since` (after a reconnect).            |
+| `identity`                  | `peer`, `name?`                            | participant → room (broadcast)         | "This is the relay address my current socket answers on."      |
 
 Every body carries `seq` and a `clock` stamp `{ offset, age }`: the sender's estimate of its
 offset to the host and how old that estimate is. Receivers use it for ordering and later for
 timers.
+
+**The `identity` body** exists because the room gives every socket a new opaque address. A
+participant that reconnects announces its new address (and the name it last knocked with) on
+the new socket before it knocks again, as a **broadcast**: a frame addressed to the old hub
+address would be refused by the room (`unknown_recipient`) before the host could read it. A
+host that has lost that participant matches the name against exactly one member the room no
+longer lists, adopts the new address and re-admits the participant; the hub's `admit` then
+tells the participant which address to use from now on. A `ping` from an unknown sender has
+the same effect for the reply, which is why a reconnected participant can answer the host's
+clock probe immediately.
 
 ## 4. Signaling
 

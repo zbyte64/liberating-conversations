@@ -1,0 +1,278 @@
+/**
+ * The room page as a state machine, independent of Svelte and of the browser.
+ *
+ * The page renders this state and nothing else: which phase it is in, what the lobby and the
+ * roster hold, which messages arrived, and the last connection note. The transport is
+ * **injected** — a {@link RoomTransport} in the app (a `Hub` or a `Participant` from
+ * `packages/transport`), a fake in the unit tests — so the flow the e2e exercises (start →
+ * connected → knock in the lobby → admit → roster → message) is covered in `pnpm test`
+ * without a browser, and a failing e2e can be narrowed down here first.
+ *
+ * Security: the state holds display names and message text only in memory. Nothing in this
+ * module talks to a server; everything it hands the transport is sealed by the transport.
+ */
+
+/** Where the browser is in the lobby handshake. */
+export type RoomPhase = 'error' | 'name' | 'lobby' | 'admitted' | 'denied';
+
+/** One admitted participant, as the roster shows it. */
+export interface RosterEntry {
+  readonly peerId: string;
+  readonly name: string;
+}
+
+/** One pending knock, as the host sees it. */
+export interface KnockEntry {
+  readonly peerId: string;
+  readonly name: string;
+  readonly kind: string;
+}
+
+/** One chat line on screen. `path` is `sent` for this browser's own line. */
+export interface ChatEntry {
+  readonly name: string;
+  readonly text: string;
+  readonly path: string;
+}
+
+/** The observable state. The page binds to exactly these fields. */
+export interface RoomState {
+  readonly phase: RoomPhase;
+  readonly isHost: boolean;
+  readonly name: string;
+  readonly errorMessage: string;
+  readonly inviteUrl: string;
+  readonly ownPeerId: string;
+  readonly relaySockets: number;
+  readonly knocks: readonly KnockEntry[];
+  readonly roster: readonly RosterEntry[];
+  readonly messages: readonly ChatEntry[];
+  readonly connectionNote: string;
+}
+
+/** What the session needs from whatever hosts it (the page). */
+export interface RoomHost {
+  /** Persist the name for next time (local, never a server). */
+  rememberName?(name: string): void;
+  /** Persist the fact that this browser hosted this room (local only). */
+  rememberHosting?(roomId: string): void;
+}
+
+/** Events the transport reports, with the subset the session reads. */
+export interface TransportEvents {
+  onJoined?(info: { readonly peerId: string; readonly roomId: string }): void;
+  onPresence?(peers: readonly string[]): void;
+  onKnock?(): void;
+  onAdmittedToRoom?(entry: RosterEntry): void;
+  onChat?(from: string, text: string, info: { readonly path: string }): void;
+  onDisconnected?(retryInMs: number): void;
+  onAdmitted?(): void;
+  onDenied?(): void;
+  onError?(code: string, message: string): void;
+}
+
+/**
+ * The transport surface the session uses. `Hub`-like transports also expose `knocks` and
+ * `roster`; a participant only needs admission.
+ */
+export interface RoomTransport {
+  /** The events the transport calls (wired by the session at construction). */
+  readonly peerId?: string | null;
+  connect(): Promise<{ peerId: string; roomId: string }>;
+  close(): void;
+  /** Participants only. */
+  knock?(): Promise<void>;
+  /** Set the display name before anything (including a reconnect) knocks. */
+  setName?(name: string): void;
+  /** Both. */
+  chat(text: string): Promise<void>;
+  /** Hosts only. */
+  admit?(peerId: string): Promise<void>;
+  deny?(peerId: string): Promise<void>;
+  /** Hosts only: the pending knocks and the current roster. */
+  lobby?(): readonly KnockEntry[];
+  members?(): readonly RosterEntry[];
+}
+
+/** Build the state a page starts from. */
+export function initialState(inviteUrl = ''): RoomState {
+  return {
+    phase: 'name',
+    isHost: false,
+    name: '',
+    errorMessage: '',
+    inviteUrl,
+    ownPeerId: '',
+    relaySockets: 0,
+    knocks: [],
+    roster: [],
+    messages: [],
+    connectionNote: '',
+  };
+}
+
+/** Notifies the page when the state changed (Svelte re-renders on assignment). */
+export type Listener = (state: RoomState) => void;
+
+export class RoomSession {
+  #state: RoomState;
+  #transport: RoomTransport | null = null;
+  readonly #host: RoomHost;
+  readonly #listeners = new Set<Listener>();
+  readonly #create: (role: 'host' | 'participant', events: TransportEvents) => RoomTransport;
+
+  constructor(options: {
+    /** Make the transport for a role; the session wires the events it needs. */
+    readonly create: (role: 'host' | 'participant', events: TransportEvents) => RoomTransport;
+    readonly inviteUrl?: string;
+    readonly host?: RoomHost;
+    readonly name?: string;
+  }) {
+    this.#state = { ...initialState(options.inviteUrl ?? ''), name: options.name ?? '' };
+    this.#host = options.host ?? {};
+    this.#create = options.create;
+  }
+
+  get state(): RoomState {
+    return this.#state;
+  }
+
+  onChange(listener: Listener): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #update(patch: Partial<RoomState>): void {
+    this.#state = { ...this.#state, ...patch };
+    for (const listener of this.#listeners) listener(this.#state);
+  }
+
+  /** The name field changed (free text, per session). */
+  setName(name: string): void {
+    this.#update({ name });
+  }
+
+  /** A link without its key: the room cannot be opened and says why. */
+  setKeyMissing(): void {
+    this.#update({
+      phase: 'error',
+      errorMessage: 'This link has no room key. Ask the host for the full invite link.',
+    });
+  }
+
+  /** Choose the role before starting. */
+  setRole(isHost: boolean): void {
+    if (this.#state.phase !== 'name') return;
+    this.#update({ isHost });
+  }
+
+  /** Open the room as host, or knock as a participant. */
+  async start(isHost: boolean): Promise<void> {
+    const name = this.#state.name.trim();
+    if (name === '' || this.#state.phase !== 'name') return;
+    this.#update({ isHost });
+    this.#host.rememberName?.(name);
+    const transport = this.#create(isHost ? 'host' : 'participant', this.#events(name, isHost));
+    this.#transport = transport;
+    try {
+      // The name goes in before the transport connects: a reconnect knocks by itself, and a
+      // knock with an empty name is rejected by every receiver's schema.
+      transport.setName?.(name);
+      if (isHost) {
+        const joined = await transport.connect();
+        this.#host.rememberHosting?.(joined.roomId);
+        this.#update({
+          phase: 'admitted',
+          ownPeerId: joined.peerId,
+          roster: transport.members?.() ?? [],
+        });
+        return;
+      }
+      await transport.connect();
+      await transport.knock?.();
+      // A transport that admits from inside `connect()`/`knock()` has already moved the
+      // phase; a knock still pending leaves the participant waiting for the host.
+      if (this.#state.phase === 'name') this.#update({ phase: 'lobby' });
+    } catch (error) {
+      transport.close();
+      this.#transport = null;
+      this.#update({
+        phase: 'error',
+        errorMessage: error instanceof Error ? error.message : 'Could not open the room',
+      });
+    }
+  }
+
+  /** Host: let a knocking participant in. */
+  async admit(peerId: string): Promise<void> {
+    const transport = this.#transport;
+    if (!transport?.admit) return;
+    await transport.admit(peerId);
+    this.#syncHostLists();
+  }
+
+  /** Host: refuse a knock. */
+  async deny(peerId: string): Promise<void> {
+    const transport = this.#transport;
+    if (!transport?.deny) return;
+    await transport.deny(peerId);
+    this.#syncHostLists();
+  }
+
+  /** Say something. The line shows locally at once, marked `sent`. */
+  async send(text: string): Promise<void> {
+    const body = text.trim();
+    const transport = this.#transport;
+    if (body === '' || !transport) return;
+    await transport.chat(body);
+    this.#update({
+      messages: [...this.#state.messages, { name: this.#state.name, text: body, path: 'sent' }],
+    });
+  }
+
+  /** Leave the room (page teardown). */
+  close(): void {
+    this.#transport?.close();
+    this.#transport = null;
+  }
+
+  /** The events handed to the transport; every one updates this session's state. */
+  #events(name: string, isHost: boolean): TransportEvents {
+    return {
+      onJoined: (info) => this.#update({ ownPeerId: info.peerId }),
+      onPresence: (peers) => this.#update({ relaySockets: peers.length }),
+      onKnock: () => this.#syncHostLists(),
+      onAdmittedToRoom: () => this.#syncHostLists(),
+      onAdmitted: () => this.#update({ phase: 'admitted' }),
+      onDenied: () => this.#update({ phase: 'denied' }),
+      onDisconnected: () =>
+        this.#update({ connectionNote: 'The relay connection dropped; reconnecting…' }),
+      onError: (code, message) => this.#update({ connectionNote: `${code}: ${message}` }),
+      onChat: (from, text, info) =>
+        this.#update({
+          messages: [
+            ...this.#state.messages,
+            { name: this.#label(from, isHost), text, path: info.path },
+          ],
+        }),
+    };
+  }
+
+  /** The sender's roster name, or a neutral label when it is not (yet) known. */
+  #label(from: string, isHost: boolean): string {
+    const entry = this.#state.roster.find((candidate) => candidate.peerId === from);
+    if (entry) return entry.name;
+    if (from === this.#state.ownPeerId) return this.#state.name;
+    return isHost ? 'Participant' : 'Host';
+  }
+
+  /** Host only: the transport's lobby and roster are the source of truth. */
+  #syncHostLists(): void {
+    const transport = this.#transport;
+    if (!transport) return;
+    this.#update({
+      knocks: transport.lobby ? [...transport.lobby()] : this.#state.knocks,
+      roster: transport.members ? [...transport.members()] : this.#state.roster,
+    });
+  }
+}

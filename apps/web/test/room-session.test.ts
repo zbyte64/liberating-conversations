@@ -1,0 +1,283 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  RoomSession,
+  type KnockEntry,
+  type RoomTransport,
+  type RosterEntry,
+  type TransportEvents,
+} from '#lib/room-session';
+
+/**
+ * The room page's state machine, driven by a **fake transport**.
+ *
+ * This is the flow `e2e/room.spec.ts` exercises in two browsers, asserted step by step here:
+ *
+ *   start as host → connected, roster visible and empty lobby
+ *   → a participant knocks → the knock appears on the host
+ *   → the host admits → the knock leaves the lobby and the roster shows the participant
+ *   → messages travel both ways, and the participant's own line is not echoed back to it
+ *
+ * A failing e2e then points at the browser plumbing (URLs, sockets, rendering) instead of the
+ * transitions, and a failing transition names itself.
+ */
+
+/** A transport that does nothing but record what the session asked of it. */
+class FakeTransport implements RoomTransport {
+  readonly role: 'host' | 'participant';
+  readonly events: TransportEvents;
+  readonly calls: string[] = [];
+  peerId = 'p1';
+  chatRejects = false;
+  #knocks: KnockEntry[] = [];
+  #members: RosterEntry[] = [];
+
+  constructor(role: 'host' | 'participant', events: TransportEvents) {
+    this.role = role;
+    this.events = events;
+  }
+
+  async connect(): Promise<{ peerId: string; roomId: string }> {
+    this.calls.push('connect');
+    // The relay's welcome, as the transport reports it.
+    this.events.onJoined?.({ peerId: this.peerId, roomId: 'room_fake_0000001' });
+    return { peerId: this.peerId, roomId: 'room_fake_0000001' };
+  }
+
+  async knock(): Promise<void> {
+    this.calls.push('knock');
+  }
+
+  async chat(text: string): Promise<void> {
+    if (this.chatRejects) throw new Error('relay leg is not open');
+    this.calls.push(`chat:${text}`);
+  }
+
+  async admit(peerId: string): Promise<void> {
+    this.calls.push(`admit:${peerId}`);
+    this.#members = [...this.#members, { peerId, name: 'Guesty' }];
+    this.#knocks = this.#knocks.filter((knock) => knock.peerId !== peerId);
+    // The transport tells the admitted participant, then the hub.
+    this.events.onAdmittedToRoom?.({ peerId, name: 'Guesty' });
+  }
+
+  async deny(peerId: string): Promise<void> {
+    this.calls.push(`deny:${peerId}`);
+    this.#knocks = this.#knocks.filter((knock) => knock.peerId !== peerId);
+    this.events.onKnock?.();
+  }
+
+  lobby(): readonly KnockEntry[] {
+    return this.#knocks;
+  }
+
+  members(): readonly RosterEntry[] {
+    return this.#members;
+  }
+
+  /** Simulate an arriving event (a knock, admission, chat, a dropped socket). */
+  receive(
+    event:
+      | { kind: 'knock'; knock: KnockEntry }
+      | { kind: 'admitted' }
+      | { kind: 'denied' }
+      | { kind: 'chat'; from: string; text: string; path: string }
+      | { kind: 'disconnected' }
+      | { kind: 'error'; code: string; message: string },
+  ): void {
+    if (event.kind === 'knock') {
+      this.#knocks = [...this.#knocks, event.knock];
+      this.events.onKnock?.();
+      return;
+    }
+    if (event.kind === 'admitted') this.events.onAdmitted?.();
+    else if (event.kind === 'denied') this.events.onDenied?.();
+    else if (event.kind === 'chat')
+      this.events.onChat?.(event.from, event.text, { path: event.path });
+    else if (event.kind === 'disconnected') this.events.onDisconnected?.(10);
+    else this.events.onError?.(event.code, event.message);
+  }
+
+  close(): void {
+    this.calls.push('close');
+  }
+}
+
+function session(name = 'Hosty', inviteUrl = 'https://app.test/r/room_fake_0000001#k=…') {
+  const made: FakeTransport[] = [];
+  const host = { rememberName: vi.fn(), rememberHosting: vi.fn() };
+  const room = new RoomSession({
+    name,
+    inviteUrl,
+    host,
+    create: (role, events) => {
+      const transport = new FakeTransport(role, events);
+      made.push(transport);
+      return transport;
+    },
+  });
+  return { room, made, host };
+}
+
+describe('RoomSession', () => {
+  it('starts as a host: connected, roster visible, nobody knocking', async () => {
+    const { room, made, host } = session();
+    expect(room.state.phase).toBe('name');
+    await room.start(true);
+    expect(room.state).toMatchObject({
+      phase: 'admitted',
+      isHost: true,
+      ownPeerId: 'p1',
+      roster: [],
+      knocks: [],
+      errorMessage: '',
+    });
+    expect(made[0]?.role).toBe('host');
+    expect(made[0]?.calls).toEqual(['connect']);
+    expect(host.rememberName).toHaveBeenCalledWith('Hosty');
+    expect(host.rememberHosting).toHaveBeenCalledWith('room_fake_0000001');
+  });
+
+  it('shows a knock, then admits: the knock leaves and the roster names the participant', async () => {
+    const { room, made } = session();
+    await room.start(true);
+    const transport = made[0]!;
+    const notes: string[] = [];
+    room.onChange((state) => notes.push(state.connectionNote));
+
+    transport.receive({ kind: 'knock', knock: { peerId: 'p4', name: 'Guesty', kind: 'browser' } });
+    expect(room.state.knocks).toEqual([{ peerId: 'p4', name: 'Guesty', kind: 'browser' }]);
+
+    await room.admit('p4');
+    expect(transport.calls).toContain('admit:p4');
+    expect(room.state.knocks).toEqual([]);
+    expect(room.state.roster).toEqual([{ peerId: 'p4', name: 'Guesty' }]);
+    expect(room.state.phase).toBe('admitted');
+    expect(notes.every((note) => note === '')).toBe(true);
+  });
+
+  it('refuses a knock without admitting anyone', async () => {
+    const { room, made } = session();
+    await room.start(true);
+    made[0]!.receive({ kind: 'knock', knock: { peerId: 'p5', name: 'Mallory', kind: 'node' } });
+    await room.deny('p5');
+    expect(made[0]!.calls).toContain('deny:p5');
+    expect(room.state.knocks).toEqual([]);
+    expect(room.state.roster).toEqual([]);
+  });
+
+  it('as a participant: knocks, waits, is admitted, and the own line is not echoed back', async () => {
+    const { room, made } = session('Guesty');
+    await room.start(false);
+    expect(made[0]?.role).toBe('participant');
+    expect(made[0]?.calls).toEqual(['connect', 'knock']);
+    expect(room.state.phase).toBe('lobby');
+
+    made[0]!.receive({ kind: 'admitted' });
+    expect(room.state.phase).toBe('admitted');
+
+    // The host is not in a participant's roster, so its line carries the neutral label and
+    // the transport marks the path; the participant's own line is labelled with its name.
+    made[0]!.receive({ kind: 'chat', from: 'p1', text: 'hello from the host', path: 'relay' });
+    await room.send('hello from the guest');
+    expect(made[0]!.calls).toContain('chat:hello from the guest');
+    expect(room.state.messages).toEqual([
+      { name: 'Guesty', text: 'hello from the host', path: 'relay' },
+      { name: 'Guesty', text: 'hello from the guest', path: 'sent' },
+    ]);
+  });
+
+  it('labels an arriving line with the roster name when the peer is known', async () => {
+    const { room, made } = session();
+    await room.start(true);
+    made[0]!.receive({ kind: 'knock', knock: { peerId: 'p4', name: 'Guesty', kind: 'browser' } });
+    await room.admit('p4');
+    made[0]!.receive({ kind: 'chat', from: 'p4', text: 'hi all', path: 'webrtc' });
+    expect(room.state.messages.at(-1)).toEqual({ name: 'Guesty', text: 'hi all', path: 'webrtc' });
+  });
+
+  it('reports a denied participant instead of leaving them waiting', async () => {
+    const { room, made } = session('Guesty');
+    await room.start(false);
+    made[0]!.receive({ kind: 'denied' });
+    expect(room.state.phase).toBe('denied');
+  });
+
+  it('says the relay dropped, and carries the error code', async () => {
+    const { room, made } = session();
+    await room.start(true);
+    made[0]!.receive({ kind: 'disconnected' });
+    expect(room.state.connectionNote).toMatch(/dropped/);
+    made[0]!.receive({ kind: 'error', code: 'rate_limited', message: 'Too many messages' });
+    expect(room.state.connectionNote).toBe('rate_limited: Too many messages');
+  });
+
+  it('shows the reason when the room cannot be opened, and closes the transport', async () => {
+    const made: FakeTransport[] = [];
+    const failing = new RoomSession({
+      name: 'Hosty',
+      create: (role, events) => {
+        const transport = new FakeTransport(role, events);
+        transport.connect = async () => {
+          throw new Error('timed out joining the room');
+        };
+        made.push(transport);
+        return transport;
+      },
+    });
+    await failing.start(true);
+    expect(failing.state).toMatchObject({
+      phase: 'error',
+      errorMessage: 'timed out joining the room',
+    });
+    expect(made[0]?.calls).toContain('close');
+  });
+
+  it('takes the role from setRole: joining after choosing "I am joining" never opens a hub', async () => {
+    // The page's bug in the e2e: the role buttons set a page flag, but the page copied the
+    // session's state back over it at start-up, so a guest's click was forgotten and the
+    // page tried to open a host. The session is the source of truth for the role.
+    const { room, made } = session('Guesty');
+    room.setRole(false);
+    await room.start(false);
+    expect(made[0]?.role).toBe('participant');
+    expect(room.state.isHost).toBe(false);
+    expect(room.state.phase).toBe('lobby');
+
+    // ...and choosing the host role is honoured just as directly.
+    const asHost = session('Hosty');
+    asHost.room.setRole(true);
+    await asHost.room.start(true);
+    expect(asHost.made[0]?.role).toBe('host');
+    expect(asHost.room.state.phase).toBe('admitted');
+  });
+
+  it('ignores start with no name, and ignores a second start once in the room', async () => {
+    const { room, made } = session('   ');
+    await room.start(true);
+    expect(made).toHaveLength(0);
+    expect(room.state.phase).toBe('name');
+
+    const second = session();
+    await second.room.start(true);
+    await second.room.start(true);
+    expect(second.made).toHaveLength(1);
+  });
+
+  it('explains a link without a key', () => {
+    const { room } = session('');
+    room.setKeyMissing();
+    expect(room.state.phase).toBe('error');
+    expect(room.state.errorMessage).toMatch(/no room key/);
+  });
+
+  it('does not add a line that failed to send, or an empty one', async () => {
+    const { room, made } = session();
+    await room.start(true);
+    made[0]!.chatRejects = true;
+    await expect(room.send('lost')).rejects.toThrow('relay leg is not open');
+    expect(room.state.messages).toEqual([]);
+    await room.send('   ');
+    expect(made[0]!.calls).not.toContain('chat:   ');
+  });
+});

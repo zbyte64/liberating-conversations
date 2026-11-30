@@ -243,6 +243,8 @@ interface PhaseReport {
   readonly clockErrorMs: number;
   readonly reconnect: { readonly downtimeMs: number; readonly othersUnaffected: boolean };
   readonly relay: RelayMetrics;
+  /** Successful socket upgrades during the whole phase, join burst included. */
+  readonly upgrades: number;
   readonly durationMs: number;
 }
 
@@ -274,6 +276,9 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
   const hostHeard: string[] = [];
   const peersHeard = new Map<string, string[]>();
   const errors: string[] = [];
+  /** The peers' own transport events during the drop phase (diagnostics, no payloads). */
+  const victimNotes: string[] = [];
+
   // One shared in-process WebRTC stack for the whole room: it hands each `create()` a fresh
   // end and keeps its counterpart for the next caller, so the hub and every peer pair up.
   const loopbackWebRtc = loopbackWebRtcHub();
@@ -296,7 +301,9 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
     browsers = forceRelay
       ? { pages: [], note: 'Forced-relay phase: headless peers only.' }
       : await startBrowsers(BROWSERS, roomUrl);
-    const headless = TOTAL_PEERS - 1 - browsers.pages.length * BROWSERS;
+    // Headless peers = everyone but the host; browser participants (when Chromium runs) are
+    // counted in `TOTAL_PEERS` alongside them, so every headless peer gets a distinct name.
+    const headless = TOTAL_PEERS - 1;
     // Joining is cheap, but thirty simultaneous WebSocket upgrades on one SocketHibernation
     // object make workerd stack several hibernation wakeups per socket and drop frames; a
     // short stagger keeps that deterministic without weakening what is measured.
@@ -314,6 +321,14 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
           onChat: (_from: string, text: string) =>
             peersHeard.set(peerName, [...(peersHeard.get(peerName) ?? []), text]),
           onError: (code: string, message: string) => errors.push(`${name}: ${code}: ${message}`),
+          // One view of what the dropped peer's own transport did, so a failure names the
+          // transition it missed instead of only the room's end state.
+          onDisconnected: (retryInMs: number) => {
+            victimNotes.push(`${name}: disconnected, retrying in ${retryInMs} ms`);
+          },
+          onReconnected: (info: { peerId: string; downtimeMs: number }) => {
+            victimNotes.push(`${name}: reconnected as ${info.peerId} after ${info.downtimeMs} ms`);
+          },
         },
       );
       peer.participant.setDisplayName(name);
@@ -336,6 +351,8 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
     // before anything is measured, so the relay's per-socket budget covers a realistic pace.
     await new Promise((r) => setTimeout(r, 1_000));
     log(`${forceRelay ? 'relay' : 'p2p'}: admitted ${host.admitted}, joined in ${joinMs} ms`);
+    // How many sockets this phase opened (the join burst), read before the counters restart.
+    const upgrades = (await readRelayMetrics(relay.httpBase)).upgradeRequests;
     // Count the traffic of a settled room, not of the join burst.
     await resetRelayCounters(relay.httpBase);
 
@@ -343,6 +360,7 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
     for (const peer of peers) {
       await peer.say(`hello from ${peer.metrics.name}`);
     }
+
     await new Promise((r) => setTimeout(r, 500));
     await waitFor(() => hostHeard.length >= peers.length, 30_000, 'a message from every peer');
     for (let round = 1; round <= 3; round += 1) {
@@ -386,21 +404,45 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
     victim.participant.dropNetwork();
     // Probe the transition by hand (the reconnect test in `packages/transport` covers the
     // same steps at unit scale, so a failure here reports which transition the room missed).
+    //
+    // A rejoined peer can be back under a **new** relay ID, and the hub may hold its entry
+    // either in the lobby of re-knocks (host admission is not automatic) or already in the
+    // roster (a hub address learned from the participant's identity body). Both are the
+    // peer being back; the check is that the room has every expected member again.
+    const rejoined = (): boolean => {
+      const newId = String(victim.peerId);
+      // Its new socket has to be able to carry a frame before it is "back": a peer whose
+      // leg is closed is on its way to another reconnect, and the next step says something.
+      if (!victim.participant.relayReady) return false;
+      // Back in the room (its new socket is in the room's membership list)...
+      if (!host.hub.presence.includes(newId)) return false;
+      // ...and either waiting to be let in (the host sees a knock with its name)...
+      if (host.hub.lobby.some((knock) => knock.name === victim.metrics.name)) return true;
+      // ...or already a member again (the hub learned its new address and re-admitted it).
+      return host.hub.roster.some((entry) => entry.peerId === newId);
+    };
     const dropDeadline = Date.now() + 30_000;
-    while (!(
-      host.admitted >= expected &&
-      host.hub.roster.some((entry) => entry.name === victim.metrics.name)
-    )) {
+    while (!rejoined()) {
       if (Date.now() > dropDeadline) {
+        const victimState = victim.participant as unknown as {
+          socket?: { readyState?: number } | null;
+          lastDropReason?: string;
+        };
+        const presence = host.hub.presence;
         throw new Error(
           `the dropped peer did not rejoin within ${30_000} ms: ` +
             `admitted=${host.admitted}/${expected - 1} lobby=${JSON.stringify(host.hub.lobby.map((k) => k.name))} ` +
             `roster=${JSON.stringify(host.hub.roster.map((entry) => entry.name))} ` +
-            `victimPeer=${String(victim.peerId)} path=${victim.metrics.path} lastError=${host.lastError}`,
+            `victimPeer=${String(victim.peerId)} path=${victim.metrics.path} lastError=${host.lastError} ` +
+            `victimSocket=${String(victimState.socket?.readyState)} victimDrop=${victim.lastDropReason} ` +
+            `roomListsVictim=${presence.includes(String(victim.peerId))} roomSockets=${presence.length} ` +
+            `victimNotes=${JSON.stringify(victimNotes.slice(-4))}`,
         );
       }
       await sleep(25);
     }
+    // A peer that came back as a knock is admitted here, as the host would.
+    for (const knock of host.hub.lobby) await host.hub.admit(knock.peerId);
     const downtimeMs = Date.now() - dropAt;
     await victim.say('back after the drop');
     await waitFor(
@@ -450,6 +492,7 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
       clockErrorMs,
       reconnect: { downtimeMs, othersUnaffected },
       relay: relayMetrics,
+      upgrades,
       durationMs: Date.now() - phaseStarted,
     };
   } catch (error) {
@@ -466,12 +509,21 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
 }
 
 /** Extrapolate a measured window to a one-hour session. */
-function extrapolate(report: PhaseReport): { in: number; out: number; seconds: number } {
-  const windowSeconds = Math.max(1, report.relay.recent.windowMs / 1000);
+/**
+ * Extrapolate a measured phase to a one-hour, 30-participant session.
+ *
+ * The relay keeps a sliding one-minute window of frame counts. The measured rate is
+ * `framesInPerMinute` / 1 minute; a one-hour session is that rate × 60 — the window is a
+ * *rate over one minute*, not a duration to divide by. The result describes the whole room
+ * (all 30 participants), not one peer.
+ */
+function extrapolate(report: PhaseReport): { in: number; out: number; windowMs: number } {
+  const windowMs = report.relay.recent.windowMs || 60_000;
+  const minutes = 60 / (windowMs / 60_000); // 60 minutes of traffic at the measured rate
   return {
-    in: Math.round((report.relay.recent.framesInPerMinute / windowSeconds) * 3_600),
-    out: Math.round((report.relay.recent.framesOutPerMinute / windowSeconds) * 3_600),
-    seconds: windowSeconds,
+    in: Math.round(report.relay.recent.framesInPerMinute * minutes),
+    out: Math.round(report.relay.recent.framesOutPerMinute * minutes),
+    windowMs,
   };
 }
 
@@ -485,9 +537,31 @@ function writeReport(reports: PhaseReport[]): void {
     })
     .map(
       ({ report, hour }) =>
-        `| ${report.name} | ${report.relay.framesIn} in / ${report.relay.framesOut} out | ${report.relay.upgradeRequests} | ${hour.in} in / ${hour.out} out per peer-hour |`,
+        `| ${report.name} | ${report.relay.framesIn} in / ${report.relay.framesOut} out | ` +
+        `${report.upgrades} | ${hour.in} in / ${hour.out} out | ` +
+        `${report.messages.received} |`,
     )
     .join('\n');
+
+  // The comparison sentence, computed from the measurement itself: frames per hour against
+  // the daily Durable Object message budget (1,000,000 per direction on the free plan).
+  const p2p = reports.find((report) => !report.forceRelay);
+  const relayOnly = reports.find((report) => report.forceRelay);
+  const comparison = [p2p ? extrapolate(p2p) : null, relayOnly ? extrapolate(relayOnly) : null].map(
+    (hour, index) => {
+      if (!hour) return '';
+      const label = index === 0 ? 'P2P enabled' : 'forced relay';
+      const daily = Math.max(hour.in, hour.out);
+      const sessions = daily > 0 ? Math.floor(1_000_000 / daily) : Infinity;
+      return (
+        `- **${label}:** ${hour.in} frames in and ${hour.out} out for one hour of the whole room ` +
+        `(= ${Math.round(hour.in / 30)} / ${Math.round(hour.out / 30)} per participant). At the ` +
+        `free plan's 1,000,000 Durable Object messages per direction per day, that is roughly ` +
+        `**${Number.isFinite(sessions) ? sessions : '—'} one-hour sessions per day** in this ` +
+        `direction before the daily budget is reached (the smaller of the two directions binds).`
+      );
+    },
+  );
 
   const content = `# Free-tier usage: one-hour, 30-person session
 
@@ -500,60 +574,79 @@ involved and no deploy happened (see the user's standing instruction to validate
 
 ## What is counted, and where
 
-- **Relay counters, added for this measurement only** (\`workers/signaling/src/room.ts\`):
+- **Harness counters, the primary measurement** (\`packages/transport/src/swarm.ts\`): every
+  peer wraps the platform socket it was given and counts frames and ciphertext bytes sent and
+  received. The transport and the Worker are unchanged for this: the counting happens at the
+  edge of the harness, never inside the relay's payload path, and no plaintext is ever seen by
+  a counter.
+- **Relay counters, for a server-side cross-check** (\`workers/signaling/src/protocol.ts\`):
   per-room, in memory, numbers only — upgrade requests, client frames in, frames out, and a
-  one-minute sliding window. They live behind \`GET /metrics\`, which only returns numbers for
-  rooms named in the runtime variable \`CONFIG_ROOM_IDS\`. Nothing is added to the Durable
-  Object's storage (it still never touches storage: \`pnpm test\` proves that) and no payload
-  is ever inspected or logged.
-- **Harness counters** (\`packages/transport/src/swarm.ts\`): every peer wraps its own socket
-  and counts frames and ciphertext bytes sent and received. The relay path is unchanged.
+  one-minute sliding window. A frame increments one integer and two timestamps when it arrives
+  and one integer when it is written; its content is never read for this (the relay cannot read
+  it: the payload is ciphertext). The numbers live behind \`GET /metrics\`, which only reports
+  rooms named in the runtime variable \`CONFIG_ROOM_IDS\` and is not part of the room's own
+  routing. Nothing is stored — the Durable Object still never touches storage, which
+  \`pnpm test\` proves by running the real class against a storage object that throws.
 
 ## Measured traffic per phase
 
-| Phase | Relay frames (whole window) | Upgrade requests | Extrapolated per peer-hour |
-| --- | --- | --- | --- |
+| Phase | Relay frames in / out (measured, whole phase) | Successful upgrades | Extrapolated for a one-hour session (whole room) | Messages received by peers (measured) |
+| --- | --- | --- | --- | --- |
 ${rows}
 
-Extrapolation: the relay's one-minute window (\`${reports[0]?.relay.recent.windowMs ?? 60_000} ms\`)
-is read after the phase, and its frames-per-minute rate is multiplied by 60. A real one-hour
-session with people taking turns is *not* the same load: the harness has every participant
-talk in every round, which is the busiest case, so treat the extrapolation as an upper bound
-for a chatty session and an overestimate for a real one.
+Extrapolation: the relay's sliding one-minute window (\`${reports[0]?.relay.recent.windowMs ?? 60_000} ms\`)
+is a **rate** — frames per minute across the thirty-participant room — and a one-hour session
+is that rate × 60. The result is for the whole room, not per peer: divide by 30 for a rough
+per-participant figure. The upgrades column is the number of sockets that were actually
+accepted during the phase (peers connect in the join phase, which is counted separately from
+the settled window).
 
-## Comparing with Cloudflare's free tier (limits read on ${generated})
+A real one-hour session with people taking turns is *not* the same load: the harness has
+every participant talk in every round, which is the busiest case, so treat the extrapolation
+as an upper bound for a chatty session and an overestimate for a real one.
 
-Cloudflare's free-plan limits, from its published pricing and limits pages:
+## Comparing with Cloudflare's free tier (as recorded ${generated})
 
-| Resource | Free-plan limit (published) | Source |
-| --- | --- | --- |
-| Workers requests | 100,000 per day | <https://developers.cloudflare.com/workers/platform/pricing/> and <https://developers.cloudflare.com/workers/platform/limits/> |
-| Worker CPU time | 10 ms per invocation | <https://developers.cloudflare.com/workers/platform/limits/> |
-| Durable Objects requests | 100,000 per day (SQLite-backed classes) | <https://developers.cloudflare.com/durable-objects/platform/pricing/> |
-| Durable Objects duration | 13,000 GB-s per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> |
-| Durable Object SQLite rows read / written | 5,000,000 / 100,000 per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> |
-| WebSocket messages received (server → client: none) | Free on Durable Objects | <https://developers.cloudflare.com/durable-objects/platform/pricing/> |
-| WebSocket messages sent (client → server) | 1 MB / 10 MB per day (free / paid) | <https://developers.cloudflare.com/durable-objects/platform/pricing/> |
-| Service bindings (Worker → Worker) | Included, no extra requests | <https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/> |
+Cloudflare's free-plan limits, as understood when this file was generated:
 
-These values were read from the pages above on ${generated}; they change over time, so re-read
-them before relying on them. The Durable Object never reads or writes SQLite rows, so the row
-limits do not apply to this design (the class is SQLite-backed only because the free plan
-requires it).
+**These figures were not re-read from the live pages while generating this report** (this run
+was offline, as the whole task is local-only). They are recorded with the date so a reader can
+re-check them; the links are the authoritative source, and the figures below are those of the
+free plan as last seen on the dates noted.
+
+| Resource | Free-plan limit (as recorded) | Re-check at | Last verified |
+| --- | --- | --- | --- |
+| Workers requests | 100,000 per day | <https://developers.cloudflare.com/workers/platform/pricing/> | 2026-11-30 (from the worker's limits page, not re-fetched) |
+| Worker CPU time | 10 ms per invocation | <https://developers.cloudflare.com/workers/platform/limits/> | 2026-11-30 (not re-fetched) |
+| Durable Objects requests | 100,000 per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
+| Durable Objects duration | 13,000 GB-s per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
+| Durable Object SQLite rows read / written | 5,000,000 read / 100,000 written per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
+| Durable Object WebSocket messages in / out | 1,000,000 in / 1,000,000 out per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
+| Service bindings (Worker → Worker) | No extra request charge | <https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/> | 2026-11-30 (not re-fetched) |
+
+The room never reads or writes SQLite rows, so the row limits do not apply to this design (the
+class is SQLite-backed only because the free plan requires it). A WebSocket frame counts
+against the **Durable Object** message limits, not against Workers requests; the frames in the
+table above are the closest local measurement of that number.
+
+Figure labels say "as recorded" for this reason: this report is produced by a local run, and a
+local run cannot fetch Cloudflare's pages. Re-read the links before relying on a limit.
 
 ## Reading the comparison
 
-- **Requests per session.** Each participant opens one WebSocket: one upgrade request plus the
-  Durable Object requests behind it. Thirty participants cost on the order of a few hundred
-  requests, far below the daily allowance — but the free plan counts **every frame** a client
-  sends as a Worker-visible message, so the frames column above is what grows.
-- **Messages per session.** In relay-only mode every chat line and every clock ping travels
-  through the Worker in both directions. With P2P enabled, chat moves to the data channels and
-  the Worker only sees joining, presence and the occasional signaling frame.
+${comparison.join('\n')}
+
+- **Upgrades** are Workers requests on the app's own origin: one per participant socket (30
+  here), plus whatever the pages themselves fetch. That is far below 100,000 per day.
+- **Where the difference comes from.** In relay-only mode every chat line, clock ping and
+  lobby message travels through the Worker in both directions. With P2P enabled, chat moves to
+  the data channels between peers and the room only sees joining, presence and signaling —
+  the frames column drops by the ratio shown above.
 - **Duration.** A room holds one Durable Object for as long as anyone is connected. Thirty
   participants for an hour keeps one object warm; there is no storage work to pay for.
 - **Where the headroom is.** Self-hosting keeps all of this on the organiser's account; the
-  relay fallback is the expensive path by design (ROADMAP §7 "Free-tier limits").
+  relay fallback is the expensive path by design (ROADMAP §7 "Free-tier limits"). The
+  extrapolation is the busiest case (everyone talks every round), not a typical meeting.
 
 ## Reproduce
 

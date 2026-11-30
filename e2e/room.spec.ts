@@ -35,13 +35,25 @@ test.describe('rooms, lobby and messaging', () => {
       await hostPage.getByTestId('host-button').click();
       await hostPage.getByTestId('display-name').fill('Hosty');
       await hostPage.getByTestId('start-button').click();
-      await expect(hostPage.getByTestId('roster')).toBeVisible();
+      // First the connection itself (the page says why when it is not in), then the host's
+      // lobby and roster views, which render once the room's welcome has arrived.
+      await expect(
+        hostPage
+          .getByTestId('own-name')
+          .or(hostPage.getByTestId('connection-note'))
+          .or(hostPage.getByTestId('room-error')),
+      ).toBeVisible();
+      await expect(hostPage.getByTestId('own-name')).toHaveText('Hosty');
+      // The roster is the host's own view of the room: empty until someone is admitted, so
+      // it is asserted by its content (the section is always there), not by "visible".
+      await expect(hostPage.getByRole('heading', { name: 'Roster' })).toBeVisible();
       await expect(hostPage.getByTestId('lobby-empty')).toBeVisible();
 
       // --- A second browser opens the invite link and knocks.
       await guestPage.goto(new URL(invite as string).toString());
       await expect(guestPage.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
-      await expect(guestPage.getByTestId('display-name')).toHaveValue('Hosty');
+      // A separate browser context: its storage is its own, so no name is remembered here.
+      await expect(guestPage.getByTestId('display-name')).toHaveValue('');
       await guestPage.getByTestId('display-name').fill('Guesty');
       await guestPage.getByTestId('join-button').click();
       await guestPage.getByTestId('start-button').click();
@@ -58,14 +70,22 @@ test.describe('rooms, lobby and messaging', () => {
       await expect(guestPage.getByTestId('own-name')).toHaveText('Guesty');
 
       // --- They exchange a message.
+      // The guest's own line shows at once (the UI never waits for the round trip); the host
+      // hears it through the room. `first()` because the list keeps every line.
       await guestPage.getByTestId('message-input').fill('hello from the guest');
       await guestPage.getByTestId('send-button').click();
-      await expect(guestPage.getByTestId('message-text')).toContainText('hello from the guest');
-      await expect(hostPage.getByTestId('message-text')).toContainText('hello from the guest');
+      await expect(guestPage.getByTestId('message-text').first()).toHaveText(
+        'hello from the guest',
+      );
+      await expect(hostPage.getByTestId('message-text').first()).toHaveText('hello from the guest');
 
       await hostPage.getByTestId('message-input').fill('hello back from the host');
       await hostPage.getByTestId('send-button').click();
-      await expect(guestPage.getByTestId('message-text')).toContainText('hello back from the host');
+      await expect(guestPage.getByTestId('message-text').last()).toHaveText(
+        'hello back from the host',
+      );
+      // One copy each way: the guest's list holds its own line and the host's, nothing twice.
+      await expect(guestPage.getByTestId('message-text')).toHaveCount(2);
 
       // The app and the relay share this origin, and the room path is the one opened.
       expect(new URL(hostPage.url()).pathname).toBe(roomPath);
