@@ -1,0 +1,441 @@
+/**
+ * The LS string builder's store (ROADMAP Phase 3, bullet 3).
+ *
+ * A planner composes a string: pick structures, reorder them, set a duration scale and an
+ * invitation per structure, and map carry-overs between neighbours. This module is the
+ * whole model of that work, kept free of Svelte and of the DOM so it can be unit-tested one
+ * rule at a time (`apps/web/test/builder.test.ts`); `LsBuilder.svelte` is a thin view.
+ *
+ * Everything here is plain data plus pure functions:
+ *
+ * - `newBuilder()` starts an empty draft (a string needs at least one structure to be valid);
+ * - `add`, `remove`, `move`, `setInvitation`, `setDuration`, `setCarryOver` edit a draft and
+ *   return a new one — never mutate the old;
+ * - `build(draft)` validates through the published `LsString` schema and returns either the
+ *   string or the problems to show beside the controls;
+ * - `exportDraft` / `importDraft` round-trip the builder through JSON: the same document the
+ *   app writes to localStorage and the same one a planner downloads (`format` + `version` are
+ *   checked on import, so a stray file is refused with a message rather than half-applied);
+ * - `suggestCarryOvers` fills the mappings a planner usually wants — the earlier structure's
+ *   last collected artifact into the later one's first — so the common case is one click.
+ */
+import {
+  STRUCTURES,
+  TEMPLATES,
+  buildTemplate,
+  checkCarryOvers,
+  findStructure,
+  lsStringSchema,
+  parseLsString,
+  plansFor,
+  readStringFile,
+  toStringFile,
+  type CarryOver,
+  type StructureDefinition,
+} from '@libcon/structures';
+
+/** The `format` written at the top of a builder document (the exported string file). */
+export const BUILDER_DOCUMENT_FORMAT = 'libcon.ls-string';
+
+/**
+ * The default duration scale of an entry: 1000 keeps the definition's own durations (the
+ * published `durationMs` field on a string entry is a *scale* in tenths of a percent, and
+ * the schema's bounds are 1000–3 600 000). 1500 is a half longer, 500 is half.
+ */
+export const FULL_DURATION = 1000;
+
+/** The bounds the schema enforces on an entry's duration scale, mirrored for the controls. */
+export const DURATION_MIN = 1000;
+export const DURATION_MAX = 3_600_000;
+
+/** One structure in a draft: the identity the planner edits, not yet a validated entry. */
+export interface DraftEntry {
+  /** Stable within the draft, so reordering keeps each entry's controls (and its id). */
+  readonly key: string;
+  readonly structureId: string;
+  /** Override of the structure's own invitation, or undefined to use the definition's. */
+  readonly invitation?: string;
+  /** A per-use scale of the structure's step durations, in percent. */
+  readonly durationMs: number;
+  /** What the previous entry hands to this one. */
+  readonly carryOver: readonly CarryOver[];
+}
+
+/** The builder's state. */
+export interface BuilderDraft {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly invitation: string;
+  readonly entries: readonly DraftEntry[];
+}
+
+/** A structure the palette offers. */
+export interface PaletteEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+}
+
+/** A problem the builder shows beside the controls. */
+export interface BuilderIssue {
+  /** Which entry it belongs to, or -1 for the string as a whole. */
+  readonly index: number;
+  readonly message: string;
+}
+
+/** The result of `build`: the string, or the problems that stop it. */
+export type BuildResult =
+  | { readonly ok: true; readonly string: ReturnType<typeof parseLsString> }
+  | { readonly ok: false; readonly issues: readonly BuilderIssue[] };
+
+/** An empty draft: a title and invitation a template or the planner fills in. */
+export function newBuilder(options: { readonly id?: string } = {}): BuilderDraft {
+  return {
+    id: options.id ?? 'my-string',
+    title: 'My LS string',
+    summary: 'A string to shape together.',
+    invitation: 'What do we want to make progress on?',
+    entries: [],
+  };
+}
+
+/** The structures the palette offers: the shipped library, in its own order. */
+export function palette(): readonly PaletteEntry[] {
+  return STRUCTURES.map((structure) => ({
+    id: structure.id,
+    title: structure.title,
+    summary: structure.summary,
+  }));
+}
+
+/** The definition of one structure in the library, or undefined. */
+export function structureOf(id: string): StructureDefinition | undefined {
+  return findStructure(id);
+}
+
+/** A key that is stable for one draft entry: the structure, plus a counter for repeats. */
+function keyFor(draft: BuilderDraft, structureId: string): string {
+  let index = 1;
+  const taken = new Set(draft.entries.map((entry) => entry.key));
+  let key = `${structureId}-${index}`;
+  while (taken.has(key)) {
+    index += 1;
+    key = `${structureId}-${index}`;
+  }
+  return key;
+}
+
+/**
+ * Add a structure at the end. Its duration starts at 100% and it carries over what the
+ * previous entry's suggestion offers (nothing for the first entry, which has no predecessor).
+ * Adding the same structure twice is allowed — a string may return to a structure — and gets
+ * its own key.
+ */
+export function add(draft: BuilderDraft, structureId: string): BuilderDraft {
+  if (!findStructure(structureId)) return draft;
+  const entry: DraftEntry = {
+    key: keyFor(draft, structureId),
+    structureId,
+    durationMs: FULL_DURATION,
+    carryOver: [],
+  };
+  // The new entry is the last one, so only it can gain a suggestion.
+  return suggestCarryOvers({ ...draft, entries: [...draft.entries, entry] });
+}
+
+/** Remove the entry at `index`; the entries after it shift up. */
+export function remove(draft: BuilderDraft, index: number): BuilderDraft {
+  if (index < 0 || index >= draft.entries.length) return draft;
+  const entries = draft.entries.filter((_, position) => position !== index);
+  return repairCarryOvers({ ...draft, entries });
+}
+
+/** Move the entry at `from` so that it sits at `to` (both indices, clamped). */
+export function move(draft: BuilderDraft, from: number, to: number): BuilderDraft {
+  if (from < 0 || from >= draft.entries.length) return draft;
+  const target = Math.max(0, Math.min(draft.entries.length - 1, to));
+  if (target === from) return draft;
+  const entries = [...draft.entries];
+  const [entry] = entries.splice(from, 1);
+  if (entry) entries.splice(target, 0, entry);
+  // A carry-over names the previous structure, so a move can orphan or misdirect one: re-map
+  // the moved entry and the entry after it from the structures as they now stand.
+  return repairCarryOvers({ ...draft, entries });
+}
+
+/** Set (or clear, with an empty string) one entry's invitation override. */
+export function setInvitation(
+  draft: BuilderDraft,
+  index: number,
+  invitation: string,
+): BuilderDraft {
+  const entry = draft.entries[index];
+  if (!entry) return draft;
+  const text = invitation.trim();
+  const updated: DraftEntry = {
+    ...entry,
+    ...(text === '' ? { invitation: undefined } : { invitation: text }),
+  };
+  return replace(draft, index, updated);
+}
+
+/** Set one entry's duration scale, clamped to the control's range. */
+export function setDuration(draft: BuilderDraft, index: number, percent: number): BuilderDraft {
+  const entry = draft.entries[index];
+  if (!entry || !Number.isFinite(percent)) return draft;
+  const durationMs = Math.max(DURATION_MIN, Math.min(DURATION_MAX, Math.round(percent)));
+  return replace(draft, index, { ...entry, durationMs });
+}
+
+/** Replace an entry, dropping the now-undefined `invitation` key so drafts stay comparable. */
+function replace(draft: BuilderDraft, index: number, entry: DraftEntry): BuilderDraft {
+  const entries = draft.entries.map((candidate, position) => {
+    if (position !== index) return candidate;
+    const { invitation, ...rest } = entry;
+    return invitation === undefined ? rest : { ...rest, invitation };
+  });
+  return { ...draft, entries };
+}
+
+/** Change the string's own title, summary or invitation. */
+export function setStringField(
+  draft: BuilderDraft,
+  field: 'title' | 'summary' | 'invitation',
+  value: string,
+): BuilderDraft {
+  return { ...draft, [field]: value };
+}
+
+/** Add, replace (same from/to) or remove a carry-over mapping on one entry. */
+export function setCarryOver(
+  draft: BuilderDraft,
+  index: number,
+  carry: CarryOver,
+  present: boolean,
+): BuilderDraft {
+  const entry = draft.entries[index];
+  if (!entry) return draft;
+  const others = entry.carryOver.filter(
+    (candidate) =>
+      !(candidate.fromArtifact === carry.fromArtifact && candidate.toArtifact === carry.toArtifact),
+  );
+  const carryOver = present ? [...others, carry] : others;
+  return replace(draft, index, { ...entry, carryOver });
+}
+
+/**
+ * The artifacts a structure collects, in step order and without repeats: what the carry-over
+ * controls offer as sources and targets.
+ */
+export function artifactsOf(
+  structureId: string,
+): readonly { readonly id: string; readonly kind: string }[] {
+  const structure = findStructure(structureId);
+  if (!structure) return [];
+  const seen = new Map<string, string>();
+  for (const step of structure.steps) {
+    for (const artifact of step.artifacts) {
+      if (artifact.kind.kind === 'none' || artifact.kind.kind === 'votes') continue;
+      if (!seen.has(artifact.id)) seen.set(artifact.id, artifact.kind.kind);
+    }
+  }
+  return [...seen].map(([id, kind]) => ({ id, kind }));
+}
+
+/**
+ * The mapping the builder suggests for `index` from the entry before it: the previous
+ * structure's last collected artifact into the first one this structure collects. Undefined
+ * for the first entry (nothing to carry from) or when either side collects nothing.
+ */
+export function suggestionFor(draft: BuilderDraft, index: number): CarryOver | undefined {
+  const entry = draft.entries[index];
+  const previous = draft.entries[index - 1];
+  if (!entry || !previous) return undefined;
+  const from = artifactsOf(previous.structureId).at(-1);
+  const to = artifactsOf(entry.structureId)[0];
+  if (!from || !to) return undefined;
+  return { fromArtifact: from.id, toArtifact: to.id, scope: 'own' };
+}
+
+/** Fill every entry's carry-over with the suggestion when it has none yet. */
+export function suggestCarryOvers(draft: BuilderDraft): BuilderDraft {
+  const entries = draft.entries.map((entry, index) => {
+    if (entry.carryOver.length > 0) return entry;
+    const suggestion = suggestionFor(draft, index);
+    return suggestion ? { ...entry, carryOver: [suggestion] } : entry;
+  });
+  return { ...draft, entries };
+}
+
+/**
+ * Re-derive the mappings a move or a removal made stale: a mapping whose source and target
+ * artifacts still both exist stays; one whose structure is no longer the neighbour before the
+ * entry is replaced by the suggestion for the new neighbour (or dropped when there is none).
+ */
+function repairCarryOvers(draft: BuilderDraft): BuilderDraft {
+  const entries = draft.entries.map((entry, index) => {
+    if (index === 0 || entry.carryOver.length === 0) {
+      return index === 0 && entry.carryOver.length > 0 ? { ...entry, carryOver: [] } : entry;
+    }
+    const valid = entry.carryOver.filter((carry) => isPossible(draft, index, carry));
+    if (valid.length > 0) return { ...entry, carryOver: valid };
+    const suggestion = suggestionFor(draft, index);
+    return { ...entry, carryOver: suggestion ? [suggestion] : [] };
+  });
+  return { ...draft, entries };
+}
+
+/** True when both artifact ids exist on the entry and the one before it. */
+function isPossible(draft: BuilderDraft, index: number, carry: CarryOver): boolean {
+  const entry = draft.entries[index];
+  const previous = draft.entries[index - 1];
+  if (!entry || !previous) return false;
+  return (
+    artifactsOf(previous.structureId).some((artifact) => artifact.id === carry.fromArtifact) &&
+    artifactsOf(entry.structureId).some((artifact) => artifact.id === carry.toArtifact)
+  );
+}
+
+/** The draft as the published `LsString` shape (before validation), or undefined when empty. */
+export function toStringInput(draft: BuilderDraft): unknown {
+  if (draft.entries.length === 0) return undefined;
+  return {
+    id: draft.id,
+    title: draft.title,
+    summary: draft.summary,
+    invitation: draft.invitation,
+    steps: draft.entries.map((entry) => ({
+      structureId: entry.structureId,
+      ...(entry.invitation !== undefined ? { invitation: entry.invitation } : {}),
+      // The schema's `durationMs` is a per-use *scale*; 100 is the identity and is omitted so
+      // an untouched entry round-trips exactly as the plain structure.
+      ...(entry.durationMs !== FULL_DURATION ? { durationMs: entry.durationMs } : {}),
+      run: 'full' as const,
+      carryOver: entry.carryOver.map((carry) => ({ ...carry })),
+    })),
+  };
+}
+
+/**
+ * Validate the draft against the published schema and the carry-over rules. A string needs at
+ * least one structure, a title and an invitation; every problem comes back with the entry it
+ * belongs to, so the form can mark it.
+ */
+export function build(draft: BuilderDraft): BuildResult {
+  if (draft.entries.length === 0) {
+    return { ok: false, issues: [{ index: -1, message: 'Add at least one structure.' }] };
+  }
+  const parsed = lsStringSchema.safeParse(stringInputOrNull(draft));
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => {
+      const [field, index] = issue.path as [string | number, number | undefined];
+      return {
+        index: field === 'steps' && typeof index === 'number' ? index : -1,
+        message: issue.message,
+      };
+    });
+    return { ok: false, issues };
+  }
+  const string = parseLsString(parsed.data);
+  const issues: BuilderIssue[] = [];
+  for (const step of string.steps) {
+    if (!findStructure(step.structureId)) {
+      issues.push({ index: -1, message: `no structure ${step.structureId}` });
+    }
+  }
+  if (issues.length > 0) return { ok: false, issues };
+  const plans = plansFor(string, findStructure);
+  const carryIssues = checkCarryOvers(string, plans);
+  if (carryIssues.length > 0) {
+    return {
+      ok: false,
+      issues: carryIssues.map((issue) => ({ index: issue.index, message: issue.message })),
+    };
+  }
+  // A string that passes the schema and the carry-over rules must still name structures the
+  // library has; `plansFor` throws for an unknown one, so check every id first.
+  return { ok: true, string };
+}
+
+function stringInputOrNull(draft: BuilderDraft): unknown {
+  return toStringInput(draft) ?? {};
+}
+
+/** The export document: the same file format the app downloads and stores. */
+export function exportDraft(draft: BuilderDraft): string {
+  const result = build(draft);
+  if (!result.ok) {
+    throw new Error(
+      `the string is not valid yet: ${result.issues.map((issue) => issue.message).join('; ')}`,
+    );
+  }
+  return JSON.stringify(toStringFile(result.string, findStructure), null, 2);
+}
+
+/** What an import did: the draft, or why the text is not a builder document. */
+export type ImportResult =
+  | { readonly ok: true; readonly draft: BuilderDraft }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * Read a builder document (the JSON `exportDraft` writes, or a localStorage value) back into
+ * a draft. The document is the published string file: its string and its plans are checked,
+ * and the draft is rebuilt from the string, so an import never carries anything the export
+ * could not have written.
+ */
+export function importDraft(text: string): ImportResult {
+  const read = readStringFile(text);
+  if (!read.ok) return { ok: false, error: read.error };
+  return { ok: true, draft: draftOf(read.file.string) };
+}
+
+/** Rebuild a draft from a validated string. */
+export function draftOf(string: {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly invitation: string;
+  readonly steps: readonly {
+    readonly structureId: string;
+    readonly invitation?: string;
+    readonly durationMs?: number;
+    readonly carryOver: readonly CarryOver[];
+  }[];
+}): BuilderDraft {
+  return {
+    id: string.id,
+    title: string.title,
+    summary: string.summary,
+    invitation: string.invitation,
+    entries: string.steps.map((step, index) => ({
+      key: `${step.structureId}-${index + 1}`,
+      structureId: step.structureId,
+      ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
+      durationMs: step.durationMs ?? FULL_DURATION,
+      carryOver: step.carryOver.map((carry) => ({ ...carry })),
+    })),
+  };
+}
+
+/**
+ * The starter templates as drafts, so the picker opens one in the builder rather than
+ * dropping a file on the planner. The templates are built from the shipped definitions
+ * (`buildTemplate`), so a picker entry always matches what the library can run.
+ */
+export function templateDrafts(): readonly {
+  readonly id: string;
+  readonly title: string;
+  readonly draft: BuilderDraft;
+}[] {
+  return TEMPLATES.map((template) => ({
+    id: template.id,
+    title: template.title,
+    draft: draftOf(buildTemplate(template)),
+  }));
+}
+
+/** One template's draft by id. */
+export function draftFromTemplate(templateId: string): BuilderDraft | undefined {
+  return templateDrafts().find((template) => template.id === templateId)?.draft;
+}

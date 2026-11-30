@@ -54,18 +54,19 @@ function resolve(id: string): StructureDefinition | undefined {
  * learns them — the app does the lookup, the engine stays structure-agnostic.
  *
  * Two builder fields are applied here rather than in the engine: an entry's `durationMs` is a
- * per-use scale of that structure's step durations, and an entry's `prompt`/`invitation`
+ * per-use scale of that structure's step durations (in tenths of a percent: 1000 is the
+ * definition unchanged, 1500 is half again as long), and an entry's `prompt`/`invitation`
  * override the structure's own for this use.
  */
 export function planForString(string: LsString): LsStringPlan {
   const plans = plansFor(string, resolve);
   const structures = plans.map((plan) => {
     const entry = string.steps.find((step) => step.structureId === plan.id);
-    const steps = plan.steps.map((step) =>
-      entry?.durationMs === undefined
-        ? step
-        : { ...step, durationMs: Math.round((step.durationMs * entry.durationMs) / 100) },
-    );
+    const scale = entry?.durationMs ?? 1000;
+    const steps = plan.steps.map((step) => ({
+      ...step,
+      durationMs: Math.max(5_000, Math.round((step.durationMs * scale) / 1000)),
+    }));
     return {
       id: plan.id,
       title: plan.title,

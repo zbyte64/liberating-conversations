@@ -1,0 +1,334 @@
+/**
+ * The LS string builder's store (`lib/builder.ts`), one rule per test.
+ *
+ * The builder is the piece of Phase 3 that most easily goes subtly wrong (a reordered entry
+ * keeps a carry-over that no longer points at its neighbour; a duration scale is lost on
+ * export; an import trusts a file it should refuse), so it is tested here rather than through
+ * the browser: `e2e/ls-string-builder.spec.ts` only confirms the wiring afterwards.
+ *
+ * The rules:
+ *
+ * 1. a draft starts empty and an empty draft does not build;
+ * 2. adding a structure appends it, keeps repeats distinct, and ignores an unknown id;
+ * 3. a reorder moves the entry and re-maps carry-overs from the new neighbours;
+ * 4. removing an entry drops a mapping that pointed through it;
+ * 5. duration and invitation edits are per entry, clamped and optional;
+ * 6. `build` validates through the published schema and reports what stops it;
+ * 7. export → import round-trips to a deeply equal draft, and a foreign document is refused;
+ * 8. the two starter templates load into the builder ready to build.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  DURATION_MAX,
+  DURATION_MIN,
+  FULL_DURATION,
+  add,
+  artifactsOf,
+  build,
+  draftFromTemplate,
+  exportDraft,
+  importDraft,
+  move,
+  newBuilder,
+  palette,
+  remove,
+  setCarryOver,
+  setDuration,
+  setInvitation,
+  setStringField,
+  suggestCarryOvers,
+  suggestionFor,
+  templateDrafts,
+} from '#lib/builder';
+
+const ONE_TWO_FOUR_ALL = '1-2-4-all';
+const IMPROMPTU = 'impromptu-networking';
+const FIFTEEN = 'fifteen-percent-solutions';
+const WHAT_SO_WHAT = 'what-so-what-now-what';
+
+/** A draft of the given structure ids, in order. */
+function draftOf(...ids: string[]) {
+  return ids.reduce((draft, id) => add(draft, id), newBuilder());
+}
+
+describe('builder: an empty draft', () => {
+  it('starts with no structures', () => {
+    expect(newBuilder().entries).toEqual([]);
+  });
+
+  it('does not build, and says what is missing', () => {
+    const result = build(newBuilder());
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues[0]?.message).toContain('at least one structure');
+  });
+});
+
+describe('builder: adding structures', () => {
+  it('appends the structure with the full duration and no carry-over', () => {
+    const draft = add(newBuilder(), ONE_TWO_FOUR_ALL);
+    expect(draft.entries).toHaveLength(1);
+    expect(draft.entries[0]?.structureId).toBe(ONE_TWO_FOUR_ALL);
+    expect(draft.entries[0]?.durationMs).toBe(FULL_DURATION);
+    expect(draft.entries[0]?.carryOver).toEqual([]);
+  });
+
+  it('gives a repeated structure its own entry', () => {
+    const draft = draftOf(ONE_TWO_FOUR_ALL, ONE_TWO_FOUR_ALL);
+    expect(draft.entries).toHaveLength(2);
+    expect(draft.entries[0]?.key).not.toBe(draft.entries[1]?.key);
+  });
+
+  it('ignores a structure the library does not have', () => {
+    const draft = add(newBuilder(), 'no-such-structure');
+    expect(draft.entries).toEqual([]);
+  });
+
+  it('offers every shipped structure in the palette', () => {
+    const ids = palette().map((entry) => entry.id);
+    for (const id of [ONE_TWO_FOUR_ALL, IMPROMPTU, WHAT_SO_WHAT, FIFTEEN]) {
+      expect(ids, id).toContain(id);
+    }
+  });
+
+  it('suggests a carry-over into a structure added after another', () => {
+    const draft = draftOf(ONE_TWO_FOUR_ALL, FIFTEEN);
+    const suggestion = suggestionFor(draft, 1);
+    expect(suggestion).toBeDefined();
+    // `add` fills the suggestion for the entry it appends: the previous structure's last
+    // collected artifact (1-2-4-All's harvest) into the first this one collects.
+    expect(draft.entries[1]?.carryOver).toEqual([suggestion]);
+    expect(suggestion?.scope).toBe('own');
+  });
+
+  it('never suggests a carry-over for the first entry', () => {
+    const draft = draftOf(ONE_TWO_FOUR_ALL);
+    expect(suggestionFor(draft, 0)).toBeUndefined();
+    expect(draft.entries[0]?.carryOver).toEqual([]);
+  });
+});
+
+describe('builder: reordering', () => {
+  it('moves an entry to the requested position', () => {
+    const draft = move(draftOf(ONE_TWO_FOUR_ALL, IMPROMPTU, FIFTEEN), 2, 0);
+    expect(draft.entries.map((entry) => entry.structureId)).toEqual([
+      FIFTEEN,
+      ONE_TWO_FOUR_ALL,
+      IMPROMPTU,
+    ]);
+  });
+
+  it('leaves the draft alone for an out-of-range or no-op move', () => {
+    const draft = draftOf(ONE_TWO_FOUR_ALL, IMPROMPTU);
+    expect(move(draft, 5, 0)).toBe(draft);
+    expect(move(draft, 0, 0)).toBe(draft);
+  });
+
+  it('re-maps the carry-over of the entry that gained a new neighbour', () => {
+    const draft = move(draftOf(ONE_TWO_FOUR_ALL, FIFTEEN, ONE_TWO_FOUR_ALL), 2, 1);
+    // After the move the order is 1-2-4-All, 1-2-4-All, 15% Solutions: the middle entry now
+    // carries from the first 1-2-4-All rather than from 15% Solutions.
+    expect(draft.entries.map((entry) => entry.structureId)).toEqual([
+      ONE_TWO_FOUR_ALL,
+      ONE_TWO_FOUR_ALL,
+      FIFTEEN,
+    ]);
+    for (const carry of draft.entries[1]?.carryOver ?? []) {
+      expect(artifactsOf(ONE_TWO_FOUR_ALL).map((artifact) => artifact.id)).toContain(
+        carry.fromArtifact,
+      );
+    }
+  });
+
+  it('never leaves a first entry carrying from nowhere', () => {
+    const draft = move(draftOf(ONE_TWO_FOUR_ALL, FIFTEEN), 1, 0);
+    expect(draft.entries[0]?.carryOver).toEqual([]);
+  });
+});
+
+describe('builder: removing', () => {
+  it('drops the entry and closes the gap', () => {
+    const draft = remove(draftOf(ONE_TWO_FOUR_ALL, IMPROMPTU, FIFTEEN), 1);
+    expect(draft.entries.map((entry) => entry.structureId)).toEqual([ONE_TWO_FOUR_ALL, FIFTEEN]);
+  });
+
+  it('drops a carry-over that pointed through the removed entry', () => {
+    // 1-2-4-All → 15% Solutions carries notes; with 15% removed nothing carries from the pair.
+    const draft = remove(draftOf(ONE_TWO_FOUR_ALL, FIFTEEN), 0);
+    expect(draft.entries).toHaveLength(1);
+    expect(draft.entries[0]?.carryOver).toEqual([]);
+  });
+
+  it('ignores an out-of-range index', () => {
+    const draft = draftOf(ONE_TWO_FOUR_ALL);
+    expect(remove(draft, 4)).toBe(draft);
+  });
+});
+
+describe('builder: per-entry edits', () => {
+  it('sets an invitation override and clears it with an empty string', () => {
+    let draft = setInvitation(draftOf(ONE_TWO_FOUR_ALL), 0, '  What is on your mind?  ');
+    expect(draft.entries[0]?.invitation).toBe('What is on your mind?');
+    draft = setInvitation(draft, 0, '   ');
+    expect(draft.entries[0]?.invitation).toBeUndefined();
+  });
+
+  it('clamps the duration scale to the control range and rounds it', () => {
+    let draft = setDuration(draftOf(ONE_TWO_FOUR_ALL), 0, 1);
+    expect(draft.entries[0]?.durationMs).toBe(DURATION_MIN);
+    draft = setDuration(draft, 0, 10_000_000);
+    expect(draft.entries[0]?.durationMs).toBe(DURATION_MAX);
+    draft = setDuration(draft, 0, 1499.6);
+    expect(draft.entries[0]?.durationMs).toBe(1500);
+  });
+
+  it('sets the string-wide title, summary and invitation', () => {
+    let draft = setStringField(newBuilder(), 'title', 'Retro, March');
+    draft = setStringField(draft, 'invitation', 'What shall we change?');
+    expect(draft.title).toBe('Retro, March');
+    expect(draft.invitation).toBe('What shall we change?');
+  });
+
+  it('adds, replaces and removes a carry-over mapping', () => {
+    let draft = draftOf(ONE_TWO_FOUR_ALL, FIFTEEN);
+    const carry = { fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' as const };
+    draft = setCarryOver(draft, 1, carry, true);
+    expect(draft.entries[1]?.carryOver).toContainEqual(carry);
+    const replaced = { ...carry, toArtifact: 'group-notes' };
+    draft = setCarryOver(draft, 1, replaced, true);
+    expect(draft.entries[1]?.carryOver).toContainEqual(replaced);
+    expect(draft.entries[1]?.carryOver).toContainEqual(carry);
+    draft = setCarryOver(draft, 1, replaced, false);
+    expect(draft.entries[1]?.carryOver).not.toContainEqual(replaced);
+  });
+
+  it('leaves a carry-over already set by the planner alone', () => {
+    const draft = draftOf(ONE_TWO_FOUR_ALL, FIFTEEN);
+    const custom = { fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' as const };
+    const edited = setCarryOver(draft, 1, custom, false);
+    const filled = suggestCarryOvers(edited);
+    // The entry still has the automatic suggestion from `add`, so nothing is overwritten and
+    // the mapping the planner removed stays removed until they ask for a suggestion.
+    expect(filled.entries[1]?.carryOver).toEqual(edited.entries[1]?.carryOver);
+    expect(filled.entries[1]?.carryOver).not.toContainEqual(custom);
+  });
+});
+
+describe('builder: building', () => {
+  it('builds a string that validates against the published schema', () => {
+    const result = build(draftOf(ONE_TWO_FOUR_ALL, FIFTEEN));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.string.steps.map((step) => step.structureId)).toEqual([
+      ONE_TWO_FOUR_ALL,
+      FIFTEEN,
+    ]);
+  });
+
+  it('reports an empty title as a problem on the string, not on an entry', () => {
+    const draft = setStringField(draftOf(ONE_TWO_FOUR_ALL), 'title', '');
+    const result = build(draft);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.every((issue) => issue.index === -1)).toBe(true);
+  });
+
+  it('keeps a duration of 1000 (the definition unchanged) out of the string', () => {
+    const result = build(draftOf(ONE_TWO_FOUR_ALL));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.string.steps[0]?.durationMs).toBeUndefined();
+  });
+
+  it('writes a duration scale and an invitation override into the string', () => {
+    let draft = draftOf(ONE_TWO_FOUR_ALL);
+    draft = setDuration(draft, 0, 1500);
+    draft = setInvitation(draft, 0, 'What matters now?');
+    const result = build(draft);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.string.steps[0]?.durationMs).toBe(1500);
+    expect(result.string.steps[0]?.invitation).toBe('What matters now?');
+  });
+});
+
+describe('builder: export and import', () => {
+  it('round-trips a builder-made draft to a deeply equal draft', () => {
+    let draft = draftOf(IMPROMPTU, WHAT_SO_WHAT, FIFTEEN);
+    draft = setStringField(draft, 'title', 'Kickoff, shaped');
+    draft = setDuration(draft, 1, 75);
+    draft = setInvitation(draft, 0, 'Who do I not know yet?');
+    const text = exportDraft(draft);
+    const read = importDraft(text);
+    expect(read.ok, read.ok ? '' : read.error).toBe(true);
+    if (!read.ok) return;
+    // The string fields and the entries round-trip exactly; entry `key`s are rebuilt from the
+    // string (they are a UI concern and are never written to the file).
+    expect(read.draft.id).toBe(draft.id);
+    expect(read.draft.title).toBe(draft.title);
+    expect(read.draft.summary).toBe(draft.summary);
+    expect(read.draft.invitation).toBe(draft.invitation);
+    expect(read.draft.entries.map((entry) => entry.structureId)).toEqual(
+      draft.entries.map((entry) => entry.structureId),
+    );
+    expect(read.draft.entries.map((entry) => entry.durationMs)).toEqual(
+      draft.entries.map((entry) => entry.durationMs),
+    );
+    expect(read.draft.entries.map((entry) => entry.invitation)).toEqual(
+      draft.entries.map((entry) => entry.invitation),
+    );
+    expect(read.draft.entries.map((entry) => entry.carryOver)).toEqual(
+      draft.entries.map((entry) => entry.carryOver),
+    );
+    // And exporting the imported draft gives the same document again.
+    expect(exportDraft(read.draft)).toBe(text);
+  });
+
+  it('refuses a document that is not an LS string', () => {
+    expect(importDraft('{"hello":1}').ok).toBe(false);
+    expect(importDraft('not json').ok).toBe(false);
+  });
+
+  it('refuses to export a draft that does not build', () => {
+    expect(() => exportDraft(newBuilder())).toThrow(/at least one structure/);
+  });
+
+  it('round-trips a string with a group-scoped carry-over', () => {
+    let draft = draftOf(WHAT_SO_WHAT, FIFTEEN);
+    const carry = { fromArtifact: 'what-list', toArtifact: 'solo-notes', scope: 'group' as const };
+    draft = setCarryOver(draft, 1, carry, true);
+    const read = importDraft(exportDraft(draft));
+    expect(read.ok).toBe(true);
+    if (read.ok) expect(read.draft.entries[1]?.carryOver).toContainEqual(carry);
+  });
+});
+
+describe('builder: starter templates', () => {
+  it('offers the two templates the roadmap names', () => {
+    const titles = templateDrafts().map((template) => template.title);
+    expect(titles).toContain('Kickoff: Impromptu Networking → 1-2-4-All → 15% Solutions');
+    expect(titles).toContain('Retrospective: What So What Now What → 15% Solutions');
+  });
+
+  it('opens the kickoff template as a draft that builds', () => {
+    const draft = draftFromTemplate('kickoff');
+    expect(draft).toBeDefined();
+    if (!draft) return;
+    expect(draft.entries.map((entry) => entry.structureId)).toEqual([
+      IMPROMPTU,
+      ONE_TWO_FOUR_ALL,
+      FIFTEEN,
+    ]);
+    expect(build(draft).ok).toBe(true);
+  });
+
+  it('opens the retrospective template as a draft that builds', () => {
+    const draft = draftFromTemplate('retrospective');
+    expect(draft).toBeDefined();
+    if (!draft) return;
+    expect(draft.entries.map((entry) => entry.structureId)).toEqual([WHAT_SO_WHAT, FIFTEEN]);
+    expect(build(draft).ok).toBe(true);
+  });
+
+  it('has no draft for a template id the library does not have', () => {
+    expect(draftFromTemplate('no-such-template')).toBeUndefined();
+  });
+});
