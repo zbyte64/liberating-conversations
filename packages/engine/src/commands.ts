@@ -361,7 +361,12 @@ function advanceStep(state: SessionState): CommandResult {
   const structure = currentStructure(state);
   const step = currentStep(state);
   if (!entry || !structure || !step) return reject('invalid', 'the current step is gone');
-  const round = state.timer?.round ?? 1;
+  // Which round of the step is running. `skipTimer` ends the round's clock (the timer becomes
+  // null) without ending the round, so the timer alone cannot say it: a rotation keeps its own
+  // count of rounds played, which is the durable answer, and every other step falls back to the
+  // timer (a step without rounds is always round 1).
+  const round =
+    state.rotation?.round !== undefined ? state.rotation.round + 1 : (state.timer?.round ?? 1);
   if (entry.run !== 'next-step' && round < step.rounds) {
     // The next round of the same step: nothing carried, and for a rotation the next turn of
     // the circle over the seats the step fixed at its start.

@@ -6,15 +6,35 @@
   import { resolveRoomKey, roomSessionFor, stripKeyFromAddress } from '#lib/room-client';
   import { RoomSession, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
+  import { build, loadLocally } from '#lib/builder';
   import {
     DEFAULT_STRUCTURE,
     FLOW_TOPIC,
     FlowSession,
     flowTransportFor,
+    planForString,
     type FlowView,
   } from '#lib/flow-session';
 
   let { data } = $props();
+
+  /**
+   * Start the session: on the LS string this browser built (the builder page saves it in
+   * localStorage) when there is one that still reads back, else on the default structure. The
+   * plans travel with the start command, so every peer can run the string.
+   */
+  function startSession(): void {
+    if (!flow) return;
+    const built = typeof localStorage === 'undefined' ? undefined : loadLocally(localStorage);
+    if (built && built.entries.length > 0) {
+      const result = build(built);
+      if (result.ok) {
+        flow.startString(planForString(result.string));
+        return;
+      }
+    }
+    flow.start(DEFAULT_STRUCTURE);
+  }
 
   /**
    * Everything on this page renders from one state machine (`lib/room-session.ts`), which is
@@ -304,7 +324,7 @@
       {#if flowView}
         <FlowPanels
           view={flowView}
-          onStart={() => flow?.start(DEFAULT_STRUCTURE)}
+          onStart={startSession}
           onAdvance={() => flow?.advance()}
           onFinishStructure={() => flow?.finishStructure()}
           onNextStructure={() => flow?.nextStructure()}

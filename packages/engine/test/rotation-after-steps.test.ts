@@ -161,6 +161,42 @@ describe('a rotation after other steps', () => {
     expect(host.state.timer?.round).toBe(2);
   });
 
+  it('a skipped timer does not restart the round: a rotation still moves on', () => {
+    // `skipTimer` ends the round's clock (the timer becomes null), so the round number cannot
+    // be read from the timer alone. Before the rotation state carried its own round count, a
+    // skip made every later advance believe it was on round 1 and restart round 2 forever.
+    const { host, peers } = session(6, 3);
+    advance(host); // solo
+    advance(host); // pairs
+    expect(host.state.current?.stepIndex).toBe(2);
+    const rounds: string[][] = [];
+    for (let round = 1; round <= 3; round += 1) {
+      // The rotation state's own count is the durable record of the round (0 before the first),
+      // and the timer agrees while the round's clock is there.
+      expect(host.state.rotation?.round, `round ${round} starts`).toBe(round - 1);
+      expect(host.state.timer?.round, `round ${round} timer`).toBe(round);
+      rounds.push(host.state.groups.map((group) => [...group.members].sort().join('|')).sort());
+      if (round < 3) {
+        // What a facilitator does at the end of a round: skip the clock, then move on. Before
+        // the rotation carried its own count, the skip made the engine believe it was on round
+        // 1 again and restart round 2 forever.
+        const skipped = host.run('person-0', { type: 'skipTimer' });
+        expect(skipped.accepted, `round ${round} skip`).toBe(true);
+        expect(host.state.timer, `round ${round} clock ended`).toBeNull();
+        advance(host);
+      }
+    }
+    // Three distinct pairings: the rotation really moved through its rounds.
+    expect(new Set(rounds.map((round) => round.join(','))).size).toBe(3);
+    // After the last round the step is finished, so the facilitator finishes the structure
+    // rather than advancing (the engine says so, and the summary screen comes up).
+    expect(host.run('person-0', { type: 'advanceStep' }).accepted).toBe(false);
+    const finished = host.run('person-0', { type: 'finishStructure' });
+    expect(finished.accepted).toBe(true);
+    expect(host.state.summary).not.toBeNull();
+    void peers;
+  });
+
   it('a rotation that starts the session gets seated state too', () => {
     // The same structure, but starting from the rotation step: the engine must seat the roster
     // at the step start for a `sessionStarted` on a rotation, not only for `stepStarted`.
