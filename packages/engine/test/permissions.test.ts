@@ -18,7 +18,7 @@ import {
   type Command,
   type SessionMember,
 } from '../src/index.js';
-import { lookup, ONE_TWO_FOUR_ALL } from './fixtures.js';
+import { FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
 
 const HOST_CAPABILITIES = [...CAPABILITIES];
 
@@ -32,13 +32,21 @@ const SAMPLE: Record<Command['type'], Command> = {
   revoke: { type: 'revoke', peer: 'mate', capabilities: ['facilitate'] },
   kick: { type: 'kick', peer: 'mate' },
   settings: { type: 'settings', settings: { structureId: ONE_TWO_FOUR_ALL } },
-  start: { type: 'start', structureId: 'engine-fixture' },
+  // The engine holds no library, so `start` carries the plan it runs (see `startOf`).
+  start: startOf('engine-fixture'),
   advanceStep: { type: 'advanceStep' },
+  // Phase 3: the summary screen between two structures, and leaving it. Both start from the
+  // fixture's solo step, which `finishStructure` may end and whose summary `nextStructure`
+  // has nothing to leave — so the matrix seeds each one for the state it needs below.
+  finishStructure: { type: 'finishStructure' },
+  nextStructure: { type: 'nextStructure' },
   startTimer: { type: 'startTimer' },
   pauseTimer: { type: 'pauseTimer' },
   resumeTimer: { type: 'resumeTimer' },
   extendTimer: { type: 'extendTimer', byMs: 30_000 },
   skipTimer: { type: 'skipTimer' },
+  // Phase 3 artifacts: a dot for somebody else's note, and a note of one's own.
+  vote: { type: 'vote', artifactId: 'dots', forOwner: 'mate', forId: 'notes', side: 'yes' },
   postNote: { type: 'postNote', artifactId: 'notes', text: 'a note' },
 };
 
@@ -52,16 +60,28 @@ const SAMPLE: Record<Command['type'], Command> = {
  * - `pauseTimer`: a running timer (the default seed pauses, so `resume` is valid too);
  * - everything else: the structure has started at the solo step, where notes are collected.
  */
+/**
+ * The state each command needs to be plausible, beyond the sender's capabilities. The matrix
+ * grants the capability to the sender and then only checks that the refusal was not
+ * `missing-capability`, but a few commands need a lobby entry or a running timer to be valid
+ * at all, so the seeded session provides them:
+ *
+ * - `admit`/`deny`: a `knocker` waits in the lobby;
+ * - `pauseTimer`: a running timer (the default seed pauses, so `resume` is valid too);
+ * - `finishStructure`: the session runs a string of two entries, so finishing the first one
+ *   leaves a summary with something after it, and `nextStructure` succeeds from there;
+ * - `vote`: `mate` has written a `notes` value in the solo step, which a `dots` artifact may
+ *   vote for;
+ * - everything else: the structure has started at the solo step, where notes are collected.
+ */
 function seeded(
   options: { readonly started?: boolean; readonly running?: boolean } = {},
 ): SessionHost {
   const clock = fixedClock(5_000);
   const host = new SessionHost({
     sessionId: 'matrix',
-    structure: ONE_TWO_FOUR_ALL,
     stateHost: 'alice',
     clock,
-    lookup,
   });
   const alice: SessionMember = {
     peer: 'alice',
@@ -76,9 +96,13 @@ function seeded(
   host.run('alice', { type: 'admit', peer: 'mate', capabilities: ['facilitate'] });
   host.run('alice', { type: 'admit', peer: 'waiting' });
   if (options.started !== false) {
-    host.run('alice', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    // Two entries, so `finishStructure` + `nextStructure` are both meaningful: the fixture's
+    // solo step has notes and dots, the same structure runs again as the second entry.
+    host.run('alice', startTwoOf(FIXTURE));
     host.run('alice', { type: 'startTimer' });
     if (options.running !== true) host.run('alice', { type: 'pauseTimer' });
+    // A note for somebody else's dots to land on.
+    host.run('mate', { type: 'postNote', artifactId: 'notes', text: 'mate idea' });
   }
   // Somebody for `admit` and `deny` to act on. Knocking is not a command, so it needs no
   // capability: the matrix is about what the *sender* may ask for.
@@ -127,6 +151,17 @@ describe('permission matrix: every command needs its capability', () => {
         started: type === 'start' ? false : true,
         running: type === 'pauseTimer',
       });
+      if (type === 'nextStructure') {
+        // The command only makes sense with an open summary screen: finish the first entry.
+        host.run('alice', { type: 'finishStructure' });
+      }
+      if (type === 'skipTimer') {
+        // The fixture's solo step is deliberately not skippable; move to its pair step, which
+        // is, so the matrix tests the permission rather than the step's timer policy.
+        host.run('alice', { type: 'advanceStep' });
+        host.run('alice', { type: 'startTimer' });
+        host.run('alice', { type: 'pauseTimer' });
+      }
       // `grant`/`revoke` need `host:grant` to send *and* the capability being handed out;
       // the others need exactly the one capability the command asks for.
       const handed = 'capabilities' in SAMPLE[type] ? (SAMPLE[type].capabilities ?? []) : [];

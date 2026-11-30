@@ -19,7 +19,7 @@ import {
   type SessionMember,
   type SequencedEvent,
 } from '../src/index.js';
-import { lookup, ONE_TWO_FOUR_ALL } from './fixtures.js';
+import { ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
 
 const HOST_CAPS = ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'];
 
@@ -35,10 +35,8 @@ function session(
   const clock = fixedClock(100_000);
   const host = new SessionHost({
     sessionId: `s-${size}`,
-    structure: ONE_TWO_FOUR_ALL,
     stateHost: 'person-0',
     clock,
-    lookup,
   });
   const log: SequencedEvent[] = [];
   const hostMember: SessionMember = {
@@ -58,7 +56,7 @@ function session(
     log.push(...admitted.events);
   }
   // Start, and in the solo step every person writes their own note.
-  const started = host.run('person-0', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+  const started = host.run('person-0', startOf(ONE_TWO_FOUR_ALL));
   if (!started.accepted) throw new Error(started.reason);
   log.push(...started.events);
   if (options.seedNotes !== false) {
@@ -116,10 +114,25 @@ describe('1-2-4-All completes for every roster size from 2 to 30', () => {
       expect(flattenGroups(fourGroups).sort(), `size ${size}`).toEqual(everyone);
       for (const group of fourGroups)
         expect(group.length, `size ${size}`).toBeGreaterThanOrEqual(2);
+      // The merge rule keeps every pair **intact** — a pair is never split across two groups.
+      // It does not promise that each pair has a foursome of its own: the step allows at most
+      // `size + max` (four plus one) people per group, so a leftover pair joins a foursome as a
+      // six... here a five, or forms its own group. An odd roster has a trio, which takes the
+      // third seat, so one pair shares a group with another rather than sitting alone.
       for (const pair of pairGroups) {
-        const kept = fourGroups.some((group) => pair.every((person) => group.includes(person)));
-        expect(kept, `size ${size}: pair ${pair.join('+')} kept together`).toBe(true);
+        const holder = fourGroups.filter((group) => group.includes(pair[0] as string));
+        expect(holder, `size ${size}: ${pair.join('+')} shares one group`).toHaveLength(1);
+        for (const person of pair) {
+          expect((holder[0] as string[]).includes(person), `pair ${pair.join('+')} kept`).toBe(
+            true,
+          );
+        }
       }
+      // Every person is in exactly one foursome-group: the merge partitions the roster.
+      expect(
+        fourGroups.filter((group) => group.length > 5),
+        `size ${size}: no oversized group`,
+      ).toHaveLength(0);
 
       // All — everybody in one group.
       const toAll = host.run('person-0', { type: 'advanceStep' });
@@ -179,9 +192,7 @@ describe('the 12-person session in detail', () => {
   it('a peer that missed events catches up from a snapshot', () => {
     const { host, log } = session(12);
     // A peer that has been offline since the start.
-    const offline = new Replica(
-      createSession({ sessionId: 's-12', structure: ONE_TWO_FOUR_ALL, stateHost: 'person-0' }),
-    );
+    const offline = new Replica(createSession({ sessionId: 's-12', stateHost: 'person-0' }));
     runToEnd(host, log);
     const snapshot = snapshotOf(host.state, 0);
     expect(offline.adopt(snapshot)).toBe(true);
@@ -194,10 +205,7 @@ describe('the 12-person session in detail', () => {
   it('replay from the first event equals the live state, for a 12-person run', () => {
     const { host, log } = session(12);
     runToEnd(host, log);
-    const fromStart = replay(
-      createSession({ sessionId: 's-12', structure: ONE_TWO_FOUR_ALL, stateHost: 'person-0' }),
-      log,
-    );
+    const fromStart = replay(createSession({ sessionId: 's-12', stateHost: 'person-0' }), log);
     expect(fromStart).toEqual(host.state);
     // And a snapshot plus the events after it equals the live state too.
     const split = Math.floor(log.length / 2);
@@ -209,9 +217,7 @@ describe('the 12-person session in detail', () => {
   it('applies the same events in any arrival order at or before the next seq, and agrees', () => {
     const { host, log } = session(8);
     runToEnd(host, log);
-    const replica = new Replica(
-      createSession({ sessionId: 's-8', structure: ONE_TWO_FOUR_ALL, stateHost: 'person-0' }),
-    );
+    const replica = new Replica(createSession({ sessionId: 's-8', stateHost: 'person-0' }));
     for (const event of log) {
       const outcome = replica.apply(event);
       expect(outcome.kind).toBe('applied');
@@ -237,10 +243,7 @@ describe('event sourcing properties', () => {
           const outcome = (commands[choice] as () => ReturnType<typeof host.run>)();
           if (outcome.accepted) log.push(...outcome.events);
         }
-        const replayed = replay(
-          createSession({ sessionId: 's-6', structure: ONE_TWO_FOUR_ALL, stateHost: 'person-0' }),
-          log,
-        );
+        const replayed = replay(createSession({ sessionId: 's-6', stateHost: 'person-0' }), log);
         expect(replayed).toEqual(host.state);
       }),
       { numRuns: 40 },

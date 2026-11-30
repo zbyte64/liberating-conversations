@@ -16,7 +16,15 @@
  * (`state.string`), so it names no structure and imports no definition.
  */
 import { HOST_CAPABILITIES, holds, isCapability, type CapabilityName } from './capabilities.js';
-import { callers, core, exactGroups, groupsOf, pairs, pairingsOfCircle } from './grouping.js';
+import {
+  callers,
+  core,
+  exactGroups,
+  groupsOf,
+  merge,
+  pairingsOfCircle,
+  pairs,
+} from './grouping.js';
 import { memberOf, unique } from './state.js';
 import type {
   Artifact,
@@ -276,6 +284,15 @@ function structureOfPlan(state: SessionState, id: string): StructurePlan | undef
   return state.string.structures.find((structure) => structure.id === id);
 }
 
+/**
+ * Structures a `start` may name with a bare `structureId`. The engine holds no library (that is
+ * what keeps it structure-agnostic): a caller that wants to run a structure it has not started
+ * yet sends the `string` form, and `structureId` names one the session already carries.
+ */
+function carriedStructure(state: SessionState, id: string): StructurePlan | undefined {
+  return structureOfPlan(state, id);
+}
+
 function start(state: SessionState, command: Extract<Command, { type: 'start' }>): CommandResult {
   if (state.current !== null || state.summary !== null || state.stringIndex !== null) {
     return reject('invalid', 'the session has already started');
@@ -285,7 +302,7 @@ function start(state: SessionState, command: Extract<Command, { type: 'start' }>
     if (command.string.steps.length === 0) return reject('invalid', 'a string needs one structure');
     plan = command.string;
   } else if (command.structureId !== undefined) {
-    const structure = structureOfPlan(state, command.structureId);
+    const structure = carriedStructure(state, command.structureId);
     if (!structure) return reject('unknown-structure', `no structure ${command.structureId}`);
     plan = stringFor(structure);
   } else {
@@ -386,7 +403,9 @@ function advanceStep(state: SessionState): CommandResult {
         stepIndex: nextIndex,
         stringIndex: index,
         from: 'step',
-        groups: groupsForStep(next, state.roster, [], nextIndex, rotation),
+        // The step just finished supplies the units an `exact`/`merge` rule folds (1-2-4-All:
+        // pairs → foursomes); every other rule ignores them and works from the roster.
+        groups: groupsForStep(next, state.roster, state.groups, nextIndex, rotation),
         artifacts: carryArtifacts(next, state.artifacts, [], index),
         timer: timerOf(next, 1),
         rotation,
@@ -515,28 +534,13 @@ export function groupsForStep(
       break;
     case 'merge': {
       // Fold the previous step's groups; a solo step's groups are single people, which the
-      // merge treats as units to combine.
+      // merge treats as units to combine. `merge` is the tested unit-preserving algorithm
+      // (`test/grouping.property.test.ts`) — an inline copy here once split a pair.
       const units =
         previous.length > 0 ? previous.map((group) => group.members) : people.map((p) => [p]);
       const target = Math.max(2, rule.size ?? 4);
       const limit = rule.max ?? target + 2;
-      let pending: string[] = [];
-      for (const unit of units) {
-        if (pending.length > 0 && pending.length + unit.length > limit) {
-          raw.push(pending);
-          pending = [];
-        }
-        pending.push(...unit);
-        if (pending.length >= target) {
-          raw.push(pending);
-          pending = [];
-        }
-      }
-      if (pending.length > 0) {
-        const lastGroup = raw[raw.length - 1];
-        if (lastGroup && pending.length === 1) lastGroup.push(pending[0] as string);
-        else raw.push(pending);
-      }
+      raw.push(...merge(units, target, limit));
       break;
     }
     case 'rotatePairs':
@@ -1037,6 +1041,9 @@ function startTimer(state: SessionState, context: CommandContext): CommandResult
 function pauseTimer(state: SessionState, context: CommandContext): CommandResult {
   const timer = state.timer;
   if (!timer || timer.endsAt === undefined) return reject('no-timer', 'no running timer to pause');
+  if (currentStep(state)?.timer?.pausable === false) {
+    return reject('invalid', 'this step does not allow pausing');
+  }
   const remainingMs = Math.max(0, timer.endsAt - context.now);
   return {
     ok: true,
@@ -1082,6 +1089,9 @@ function extendTimer(
   if (!Number.isFinite(command.byMs) || command.byMs <= 0 || command.byMs > 3_600_000) {
     return reject('invalid', 'extend by a positive number of milliseconds, at most one hour');
   }
+  if (currentStep(state)?.timer?.extendable === false) {
+    return reject('invalid', 'this step does not allow extending');
+  }
   const timer = state.timer;
   if (!timer) return reject('no-timer', 'there is no timer to extend');
   if (timer.endsAt !== undefined) {
@@ -1120,6 +1130,11 @@ function extendTimer(
 function skipTimer(state: SessionState): CommandResult {
   if (!state.timer) return reject('no-timer', 'there is no timer to skip');
   if (!state.current) return reject('no-session', 'the session has no current step');
+  // A structure may make a step's timer non-skippable (the fixture's solo step does), so the
+  // facilitator cannot cut it short.
+  if (currentStep(state)?.timer?.skippable === false) {
+    return reject('invalid', 'this step does not allow skipping');
+  }
   return { ok: true, events: [{ type: 'timerChanged', timer: null }] };
 }
 

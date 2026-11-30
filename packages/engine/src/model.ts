@@ -67,6 +67,13 @@ export interface GroupingPlan {
   readonly count?: number;
 }
 
+/** Which timer actions a step allows (a definition declares it; the engine obeys it). */
+export interface TimerPlan {
+  readonly pausable: boolean;
+  readonly extendable: boolean;
+  readonly skippable: boolean;
+}
+
 /**
  * One step of a structure, as the engine interprets it: a summary the caller supplies, so the
  * engine can run any structure without importing a definition.
@@ -80,6 +87,8 @@ export interface StepPlan {
   readonly durationMs: number;
   /** How many rounds the step runs (a rotation of pairs may run three). */
   readonly rounds: number;
+  /** Which timer actions the step allows; absent means every action is allowed. */
+  readonly timer?: TimerPlan;
   readonly artifacts: readonly ArtifactPlan[];
 }
 

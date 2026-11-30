@@ -18,7 +18,7 @@ import {
   SessionHost,
   type TimerState,
 } from '../src/index.js';
-import { lookup, ONE_TWO_FOUR_ALL } from './fixtures.js';
+import { ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
 
 /** One simulated peer: a wall clock that is `skewMs` off the host's, and a network delay. */
 interface Peer {
@@ -78,10 +78,8 @@ describe('timers agree across peers to within one second', () => {
     const clock = fixedClock(1_700_000_000_000);
     const host = new SessionHost({
       sessionId: 'timers',
-      structure: ONE_TWO_FOUR_ALL,
       stateHost: 'host',
       clock,
-      lookup,
     });
     host.addMember({
       peer: 'host',
@@ -90,7 +88,7 @@ describe('timers agree across peers to within one second', () => {
       agent: false,
       joinedAt: 0,
     });
-    host.run('host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
     host.run('host', { type: 'startTimer' });
 
     // Clocks off by ±minute-scale amounts, and one peer a full 12 hours behind.
@@ -128,7 +126,12 @@ describe('timers agree across peers to within one second', () => {
 
   it('two peers with different skews agree with each other', () => {
     const clock = fixedClock(500_000);
-    const timer: TimerState = { round: 1, durationMs: 300_000, endsAt: clock.now() + 120_000 };
+    const timer: TimerState = {
+      round: 1,
+      rounds: 1,
+      durationMs: 300_000,
+      endsAt: clock.now() + 120_000,
+    };
     const fast = peersAround(() => clock.now(), [125_000])[0] as Peer;
     const slow = peersAround(() => clock.now(), [-240_000])[0] as Peer;
     const a = remainingForClient(timer, fast.offset, fast.localNow());
@@ -139,7 +142,7 @@ describe('timers agree across peers to within one second', () => {
   });
 
   it('an unskewed peer at the moment of expiry renders zero, never a negative time', () => {
-    const timer: TimerState = { round: 1, durationMs: 60_000, endsAt: 1_000 };
+    const timer: TimerState = { round: 1, rounds: 1, durationMs: 60_000, endsAt: 1_000 };
     expect(remainingForClient(timer, 0, 1_000)).toBe(0);
     expect(remainingForClient(timer, 0, 5_000)).toBe(0);
     expect(formatRemaining(0)).toBe('0:00');
@@ -149,10 +152,8 @@ describe('timers agree across peers to within one second', () => {
     const clock = fixedClock(2_000_000);
     const host = new SessionHost({
       sessionId: 'timers-2',
-      structure: ONE_TWO_FOUR_ALL,
       stateHost: 'host',
       clock,
-      lookup,
     });
     host.addMember({
       peer: 'host',
@@ -161,7 +162,7 @@ describe('timers agree across peers to within one second', () => {
       agent: false,
       joinedAt: 0,
     });
-    host.run('host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
     host.run('host', { type: 'startTimer' });
     const peer = peersAround(() => clock.now(), [9_000])[0] as Peer;
     const before = remainingForClient(host.state.timer, peer.offset, peer.localNow());

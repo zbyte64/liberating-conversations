@@ -111,7 +111,9 @@ export const whatSoWhatNowWhat: StructureInput = {
           id: 'what-list',
           kind: { kind: 'list' },
           scope: 'group',
-          carry: 'none',
+          // The room step opens with the small groups' lists already on the wall ("each group
+          // reads its list"), so this step carries them rather than starting empty.
+          carry: 'group',
           label: 'What we saw',
         },
       ],

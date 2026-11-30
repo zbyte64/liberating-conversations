@@ -19,7 +19,7 @@ import {
   type FlowTransport,
   type SessionState,
 } from '../src/index.js';
-import { ONE_TWO_FOUR_ALL, lookup } from './fixtures.js';
+import { ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
 
 /** One queued delivery on the fake network. */
 interface Delivery {
@@ -100,10 +100,8 @@ function room(count: number): {
   const hostTransport = network.attach('host', (inbound) => hostHolder.current?.receive(inbound));
   const host = new FlowHost({
     sessionId: 'wired',
-    structure: ONE_TWO_FOUR_ALL,
     stateHost: 'host',
     transport: hostTransport,
-    lookup,
     clock,
   });
   hostHolder.current = host;
@@ -115,7 +113,6 @@ function room(count: number): {
       name,
       new FlowPeer({
         sessionId: 'wired',
-        structure: ONE_TWO_FOUR_ALL,
         stateHost: 'host',
         transport,
       }),
@@ -169,7 +166,7 @@ describe('flow wiring: host and peers over a transport', () => {
     const p1 = peers.get('p1');
     if (!p1) throw new Error('p1 missing');
 
-    p1.command({ type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    p1.command(startOf(ONE_TWO_FOUR_ALL));
     flush();
     for (const peer of peers.values()) {
       expect(peer.state.current, 'started everywhere').toEqual({
@@ -230,7 +227,7 @@ describe('flow wiring: host and peers over a transport', () => {
     const p1 = peers.get('p1');
     const p2 = peers.get('p2');
     if (!p1 || !p2) throw new Error('peers missing');
-    p1.command({ type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    p1.command(startOf(ONE_TWO_FOUR_ALL));
     flush();
     const before = p2.state.seq;
 
@@ -260,7 +257,7 @@ describe('flow wiring: host and peers over a transport', () => {
     const p1 = peers.get('p1');
     const p2 = peers.get('p2');
     if (!p1 || !p2) throw new Error('peers missing');
-    p1.command({ type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    p1.command(startOf(ONE_TWO_FOUR_ALL));
     flush();
     // Drop three broadcasts in a row for p2: each command is delivered, its broadcast is
     // held, then p2's copy is dropped before anything else is delivered.
@@ -286,7 +283,7 @@ describe('flow wiring: host and peers over a transport', () => {
     flush();
     const p2 = peers.get('p2');
     if (!p2) throw new Error('p2 missing');
-    p2.command({ type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    p2.command(startOf(ONE_TWO_FOUR_ALL));
     flush();
     for (let index = 0; index < 6; index += 1) {
       p2.command({ type: 'postNote', artifactId: 'notes', text: `note ${index}` });

@@ -269,7 +269,7 @@ describe('all four structures run back to back in one session', () => {
           room.host.state.current?.structureId === 'impromptu-networking' &&
           room.host.state.current?.stepIndex === 1,
       );
-      const rounds: string[][] = [];
+      const rounds: string[] = [];
       for (let round = 0; round < 3; round += 1) {
         rounds.push(...members(room).map((group) => [...group].sort().join('|')));
         if (round < 2) act(room, 'person-0', { type: 'advanceStep' });
@@ -306,14 +306,15 @@ describe('all four structures run back to back in one session', () => {
         text: `observation from ${peer}`,
       });
     const whatLists = currentArtifacts(room, 'what-list');
-    // One list per group, named by the group: the last writer in each group set its text, and
-    // the value is shared by the whole group.
+    // One list per group, owned by the group: the owner of a group-scoped value is the group's
+    // id (`g2-1`, …), not one of its members' peer ids.
     expect(whatLists).toHaveLength(small.length);
+    const groupIds = room.host.state.groups.map((group) => group.id);
     for (const list of whatLists) {
       expect(list.scope).toBe('group');
-      const group = small.find((candidate) => candidate.includes(list.owner));
-      expect(group, list.owner).toBeDefined();
-      expect(group).toContain(list.owner);
+      const group = room.host.state.groups.find((candidate) => candidate.id === list.owner);
+      expect(group, `list owner ${list.owner} is a group of this step`).toBeDefined();
+      expect(groupIds).toContain(list.owner);
     }
 
     // What — with the room: the room's list is the same artifact, and it is complete.
@@ -388,7 +389,12 @@ describe('the whole string, for several roster sizes', () => {
         }
         if (step.grouping.kind === 'rotatePairs') {
           expect(state.timer?.rounds).toBe(3);
-          for (const group of groups) expect(group).toHaveLength(2);
+          // Pairs, and for an odd roster exactly one trio (the circle never leaves somebody
+          // alone): "rotating pairs" with an odd count always seats one trio per round.
+          for (const group of groups) expect([2, 3]).toContain(group.length);
+          expect(groups.filter((group) => group.length === 3)).toHaveLength(
+            room.peers.length % 2 === 0 ? 0 : 1,
+          );
         }
 
         // Write into the step the way its artifacts ask: a note per person, a commitment per
@@ -422,8 +428,7 @@ describe('the whole string, for several roster sizes', () => {
       // Every structure of the string was visited, in order, at its first step.
       expect(visited[0]).toBe('1-2-4-all/solo#1');
       const order = visited
-        .map((entry) => entry.split('#')[0])
-        .map((entry) => entry.split('/')[0])
+        .map((entry) => (entry.split('#')[0] ?? '').split('/')[0] ?? '')
         .filter((id, index, all) => index === 0 || all[index - 1] !== id);
       expect(order).toEqual(fullOrder());
       // `summaries` counts the screens between structures: three for four structures. The
@@ -440,12 +445,17 @@ describe('the whole string, for several roster sizes', () => {
     const room = started(6);
     everyoneWrites(room, 'notes', (peer) => `note ${peer}`);
     let guard = 0;
-    while (!room.host.state.stopped && guard < 80) {
+    while (!room.host.state.stopped && guard < 200) {
       guard += 1;
-      if (room.host.state.summary) act(room, 'person-0', { type: 'nextStructure' });
-      else if (room.host.state.current?.stepIndex === 3)
-        act(room, 'person-0', { type: 'finishStructure' });
-      else act(room, 'person-0', { type: 'advanceStep' });
+      if (room.host.state.summary) {
+        act(room, 'person-0', { type: 'nextStructure' });
+        continue;
+      }
+      // Advance through the structure's own steps, then finish it: the number of steps differs
+      // between the four structures, so the loop must not assume three.
+      const advanced = room.host.run('person-0', { type: 'advanceStep' });
+      if (advanced.accepted) room.log.push(...advanced.events);
+      else act(room, 'person-0', { type: 'finishStructure' });
     }
     const empty = createSession({ sessionId: 'full-6', stateHost: 'person-0' });
     expect(replay(empty, room.log)).toEqual(room.host.state);

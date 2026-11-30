@@ -41,6 +41,12 @@ export interface StructureStepSummary {
   readonly durationMs: number;
   /** How many rounds the step runs (a rotation of pairs may run three). */
   readonly rounds: number;
+  /** Which timer actions the step allows; absent means every action is allowed. */
+  readonly timer?: {
+    readonly pausable: boolean;
+    readonly extendable: boolean;
+    readonly skippable: boolean;
+  };
   /** What the step collects: id, kind, who owns a value, and how it carries. */
   readonly artifacts: ReadonlyArray<{
     readonly id: string;
@@ -83,6 +89,12 @@ export interface ResolvableStructure {
     };
     readonly durationMs: number;
     readonly rounds: number;
+    /** Which timer actions the step allows; absent means every action is allowed. */
+    readonly timer?: {
+      readonly pausable: boolean;
+      readonly extendable: boolean;
+      readonly skippable: boolean;
+    };
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
       readonly kind: { readonly kind: string };
@@ -120,6 +132,11 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       grouping: groupingOf(step.grouping),
       durationMs: step.durationMs,
       rounds: step.rounds ?? 1,
+      timer: {
+        pausable: step.timer?.pausable ?? true,
+        extendable: step.timer?.extendable ?? true,
+        skippable: step.timer?.skippable ?? true,
+      },
       artifacts: step.artifacts.map((artifact) => ({
         id: artifact.id,
         kind: artifact.kind.kind,
@@ -216,6 +233,9 @@ function readPlans(
         },
         durationMs: Number(value['durationMs'] ?? 0),
         rounds: Number(value['rounds'] ?? 1),
+        // A step that records no timer policy allows every action, which is what the writer
+        // means when it omits the field.
+        timer: readTimer(value['timer']),
         artifacts: artifacts.map((artifact) => {
           const item = artifact as Record<string, unknown>;
           const carry: 'none' | 'own' | 'group' =
@@ -243,6 +263,19 @@ function readPlans(
     });
   }
   return { plans };
+}
+
+/**
+ * The timer policy a step file records. A missing policy means every action is allowed — which
+ * is what the writer means when it omits the field — and an explicitly `false` flag is kept.
+ */
+function readTimer(raw: unknown): NonNullable<StructureStepSummary['timer']> {
+  const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  return {
+    pausable: value['pausable'] !== false,
+    extendable: value['extendable'] !== false,
+    skippable: value['skippable'] !== false,
+  };
 }
 
 /**

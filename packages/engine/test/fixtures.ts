@@ -17,7 +17,7 @@ import {
   type StructureInput,
   type StructurePlan,
 } from '@libcon/structures';
-import type { StepPlan } from '../src/index.js';
+import type { LsStringPlan, StepPlan } from '../src/index.js';
 
 /** A definition, as the engine reads it. */
 export function planOf(structure: StructureDefinition): StructurePlan {
@@ -65,7 +65,7 @@ export function oneStep(options: {
     summary: 'A structure with the steps a test gives it.',
     attribution: { authors: 'Tests', url: 'https://example.test/one-step' },
     invitation: 'What should the engine check?',
-    steps: options.steps,
+    steps: [...options.steps],
   } satisfies StructureInput);
   return planOf(definition);
 }
@@ -101,6 +101,13 @@ export const engineFixture: StructurePlan = planOf(
             label: 'My notes',
             scope: 'participant',
             carry: 'own',
+          },
+          {
+            id: 'dots',
+            kind: { kind: 'votes', allocation: 3 },
+            label: 'Dots',
+            scope: 'participant',
+            carry: 'none',
           },
         ],
         visibility: 'agents-excluded',
@@ -162,6 +169,77 @@ export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
 /** Look any test structure up by id (the fixture included). */
 export function lookupAll(id: string): StructurePlan | undefined {
   return ALL_STRUCTURES.find((structure) => structure.id === id);
+}
+
+/** A `start` command that runs exactly one test structure, as a one-entry LS string. The engine
+ * holds no structure library — a session learns its structures from the `start` command's
+ * `string` — so this is how a test starts a structure, exactly as the app does.
+ */
+export function startOf(id: string): {
+  readonly type: 'start';
+  readonly structureId: string;
+  readonly string: LsStringPlan;
+} {
+  return { ...stringOf([id]), structureId: id };
+}
+
+/** A `start` command running the same structure twice, so a summary sits between two entries. */
+export function startTwoOf(id: string): {
+  readonly type: 'start';
+  readonly string: LsStringPlan;
+} {
+  return stringOf([id, id]);
+}
+
+/** A `start` command carrying a one-entry-per-id string (the app's path to the engine). */
+function stringOf(ids: readonly string[]): {
+  readonly type: 'start';
+  readonly string: LsStringPlan;
+} {
+  const structures = ids.map((id) => {
+    const structure = lookupAll(id);
+    if (!structure) throw new Error(`no test structure ${id}`);
+    return structure;
+  });
+  const first = structures[0] as StructurePlan;
+  return {
+    type: 'start',
+    string: {
+      id: ids.join('+'),
+      title: structures.map((structure) => structure.title).join(' → '),
+      summary: 'A test string.',
+      invitation: first.invitation,
+      steps: ids.map((id) => ({ structureId: id, run: 'full' as const, carryOver: [] })),
+      structures,
+    },
+  };
+}
+
+/**
+ * A `start` command carrying the plans of the given structures as a one-entry-per-structure
+ * string — the engine's only way to learn a structure, since it holds no library.
+ */
+export function startWith(ids: readonly string[]): {
+  readonly type: 'start';
+  readonly string: LsStringPlan;
+} {
+  const structures = ids.map((id) => {
+    const structure = lookupAll(id);
+    if (!structure) throw new Error(`no test structure ${id}`);
+    return structure;
+  });
+  const first = structures[0] as StructurePlan;
+  return {
+    type: 'start',
+    string: {
+      id: `test:${ids.join('+')}`,
+      title: structures.map((structure) => structure.title).join(' → '),
+      summary: 'A test string.',
+      invitation: first.invitation,
+      steps: ids.map((id) => ({ structureId: id, run: 'full' as const, carryOver: [] })),
+      structures,
+    },
+  };
 }
 
 /** One step of a plan, by id (throws when a test names a step its structure lacks). */
