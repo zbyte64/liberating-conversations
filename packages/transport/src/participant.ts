@@ -80,6 +80,16 @@ export interface ParticipantEvents {
     text: string,
     info: { readonly receivedAt: number; readonly path: PathKind },
   ) => void;
+  /**
+   * An application message on `topic` (Phase 2 "Wiring": the flow engine uses `flow`). The
+   * payload is the sender's JSON object, untouched; the consumer validates it.
+   */
+  readonly onApp?: (
+    from: string,
+    topic: string,
+    payload: Readonly<Record<string, unknown>>,
+    info: { readonly receivedAt: number; readonly path: PathKind },
+  ) => void;
   /** Which path is in use to the hub, whenever it changes. */
   readonly onPath?: (path: PathKind) => void;
   /** The relay leg closed and a reconnect is scheduled. */
@@ -381,6 +391,14 @@ export class Participant {
     await this.#send(body);
   }
 
+  /**
+   * Send an application message to the hub/state host (Phase 2 wiring). `topic` names the
+   * consumer; `payload` is opaque to the transport and sealed with everything else.
+   */
+  async app(topic: string, payload: Record<string, unknown>): Promise<void> {
+    await this.#send({ type: 'app', seq: 0, clock: this.#stamp(0), topic, payload });
+  }
+
   /** One clock-sync round trip to the hub. The estimate appears in `clockEstimate`. */
   async ping(): Promise<void> {
     const id = Math.floor(this.#now() * 1000) % 1_000_000_000;
@@ -565,6 +583,12 @@ export class Participant {
         for (const listener of this.#chatListeners) listener?.(from, body.body, info);
         return;
       }
+      case 'app': {
+        // An application message from the state host: the app decides what it means.
+        const receivedAt = this.#now();
+        this.#events.onApp?.(from, body.topic, body.payload, { receivedAt, path });
+        return;
+      }
       case 'ping':
         // A ping is the hub asking for its clock, and it is the one request that can reach a
         // reconnected participant *before* the hub's adverts: seeing it proves this sender is
@@ -643,7 +667,8 @@ export class Participant {
     // participant). Lobby traffic and `identity` must never wait for admission: the knock is
     // what asks for it, so waiting there would deadlock — the peer would be silent while the
     // host waits for its knock.
-    const needsAdmission = body.type === 'chat' || body.type === 'ping' || body.type === 'pong';
+    const needsAdmission =
+      body.type === 'chat' || body.type === 'ping' || body.type === 'pong' || body.type === 'app';
     if (body.type !== 'identity') await this.#legOpen(needsAdmission);
     // The recipient is read *after* the wait: a reconnect clears the hub's address when its
     // new `welcome` arrives, and the host's `admit` sets it again. Reading it before the wait

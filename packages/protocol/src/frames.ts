@@ -21,6 +21,23 @@ export const roomIdSchema = z
   .regex(/^[A-Za-z0-9_-]{16,64}$/)
   .meta({ id: 'RoomId' });
 
+/**
+ * Normalised sender clock, so peers with skewed clocks still order messages:
+ * - `offset`: sender's best estimate of (peer clock − my clock), from clock sync;
+ * - `age`: milliseconds between sending the message and stamping it (retransmit latency).
+ * `sentAt - offset + age` is comparable across peers without trusting any single clock.
+ *
+ * It lives here rather than in `messages.ts` because every body carries one, including the
+ * flow and app bodies in their own modules, and importing `messages.ts` from those would be
+ * a cycle.
+ */
+export const senderClockSchema = z
+  .object({
+    offset: z.number().int().min(-86_400_000).max(86_400_000),
+    age: z.number().int().min(0).max(3_600_000),
+  })
+  .meta({ id: 'SenderClock' });
+
 /** Sent by a client immediately after connecting to say which envelope version it speaks. */
 export const helloClientFrameSchema = z
   .object({

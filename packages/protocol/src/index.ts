@@ -105,3 +105,23 @@ export {
   type UnsealedMessage,
 } from './messages-codec.js';
 export { schemaEntries, toJsonSchema, toJsonSchemas } from './json-schema.js';
+export { appMessageSchema, FLOW_TOPIC, type AppBody } from './app.js';
+export {
+  capabilityNameSchema,
+  flowCommandMessageSchema,
+  flowEventMessageSchema,
+  flowKnockMessageSchema,
+  flowMessageSchemas,
+  flowRefusalMessageSchema,
+  flowSnapshotMessageSchema,
+  flowSnapshotRequestMessageSchema,
+  sequencedEventSchema,
+  structureIdSchema,
+  type FlowCommandBody,
+  type FlowEventBody,
+  type FlowKnockBody,
+  type FlowRefusalBody,
+  type FlowSnapshotBody,
+  type FlowSnapshotRequestBody,
+  type SequencedEventWire,
+} from './flow.js';

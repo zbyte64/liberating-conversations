@@ -45,6 +45,16 @@ export interface HubEvents {
     text: string,
     info: { readonly receivedAt: number; readonly path: PathKind },
   ) => void;
+  /**
+   * An application message on `topic` (Phase 2 "Wiring": the flow engine uses `flow`). The
+   * payload is the sender's JSON object, untouched; the consumer validates it.
+   */
+  readonly onApp?: (
+    from: string,
+    topic: string,
+    payload: Readonly<Record<string, unknown>>,
+    info: { readonly receivedAt: number; readonly path: PathKind },
+  ) => void;
   readonly onPath?: (peerId: string, path: PathKind) => void;
   readonly onDisconnected?: (retryInMs: number) => void;
   readonly onError?: (code: string, message: string) => void;
@@ -227,6 +237,29 @@ export class Hub {
   }
 
   /**
+   * Send an application message to every admitted participant (Phase 2 wiring).
+   *
+   * Same contract as a chat line: one body with one `seq` and one clock stamp, fanned out to
+   * every peer over whichever path is open. `topic` names the consumer; `payload` is opaque
+   * to the transport.
+   */
+  async app(topic: string, payload: Record<string, unknown>): Promise<void> {
+    const body = { type: 'app' as const, seq: this.#seq++, clock: this.#stamp(), topic, payload };
+    await Promise.all([...this.#peers.values()].map((peer) => peer.send(body)));
+  }
+
+  /** Send an application message to one participant (a snapshot answer, a refusal). */
+  async appTo(peerId: string, topic: string, payload: Record<string, unknown>): Promise<void> {
+    await this.#sendTo(peerId, {
+      type: 'app',
+      seq: this.#seq++,
+      clock: this.#stamp(),
+      topic,
+      payload,
+    });
+  }
+
+  /**
    * Fan one chat line out to every admitted peer (over the direct path when it is open).
    *
    * Every copy carries the **same** body — same `seq`, same clock stamp — because it is the
@@ -389,6 +422,11 @@ export class Hub {
         // other participant gets exactly one copy.
         this.#events.onChat?.(peerId, body.body, { receivedAt: this.#now(), path });
         void this.#broadcastChat(body.body, peerId);
+        return;
+      case 'app':
+        // An application message (the flow engine's commands, for one). The hub hands it to
+        // the app with the sender's identity; the app decides what it means.
+        this.#events.onApp?.(peerId, body.topic, body.payload, { receivedAt: this.#now(), path });
         return;
       case 'ping':
         void this.#sendTo(peerId, {

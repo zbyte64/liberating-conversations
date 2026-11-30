@@ -14,7 +14,9 @@
  */
 import { z } from 'zod';
 
+import { appMessageSchema } from './app.js';
 import { peerIdSchema } from './frames.js';
+import { flowMessageSchemas } from './flow.js';
 
 /** A display name typed by a participant for this session. Stored locally only. */
 export const displayNameSchema = z.string().trim().min(1).max(64).meta({ id: 'DisplayName' });
@@ -27,13 +29,12 @@ export const peerKindSchema = z.enum(['browser', 'node', 'bridge']).meta({ id: '
  * - `offset`: sender's best estimate of (peer clock − my clock), from clock sync;
  * - `age`: milliseconds between sending the message and stamping it (retransmit latency).
  * `sentAt - offset + age` is comparable across peers without trusting any single clock.
+ *
+ * Defined in `frames.ts` so the flow and app bodies (which live in their own modules) can
+ * use it without importing this module: that would be a cycle.
  */
-export const senderClockSchema = z
-  .object({
-    offset: z.number().int().min(-86_400_000).max(86_400_000),
-    age: z.number().int().min(0).max(3_600_000),
-  })
-  .meta({ id: 'SenderClock' });
+export { senderClockSchema } from './frames.js';
+import { senderClockSchema } from './frames.js';
 
 const messageBase = {
   /** Per (sender, channel) sequence number; receivers order by it. */
@@ -169,6 +170,8 @@ export const messageBodySchema = z
     clockPongMessageSchema,
     resyncMessageSchema,
     identityMessageSchema,
+    appMessageSchema,
+    ...flowMessageSchemas,
   ])
   .meta({ id: 'MessageBody' });
 
@@ -186,6 +189,16 @@ export type ClockPingBody = z.infer<typeof clockPingMessageSchema>;
 export type ClockPongBody = z.infer<typeof clockPongMessageSchema>;
 export type ResyncBody = z.infer<typeof resyncMessageSchema>;
 export type IdentityBody = z.infer<typeof identityMessageSchema>;
+/** Flow-engine bodies (Phase 2): commands, events, snapshots and lobby facts. */
+export type {
+  FlowCommandBody,
+  FlowEventBody,
+  FlowKnockBody,
+  FlowRefusalBody,
+  FlowSnapshotBody,
+  FlowSnapshotRequestBody,
+  SequencedEventWire,
+} from './flow.js';
 export type MessageBody = z.infer<typeof messageBodySchema>;
 export type SignalBody = z.infer<typeof signalBodySchema>;
 /** Any plaintext that can be sealed: an application message or a signaling body. */
