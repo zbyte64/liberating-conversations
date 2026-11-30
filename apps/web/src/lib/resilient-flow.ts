@@ -35,6 +35,7 @@ import {
   type PeerLivenessView,
   type ResilienceLink,
   type PromotionInfo,
+  type SequencedEvent,
   type SessionState,
 } from '@libcon/engine';
 
@@ -85,12 +86,6 @@ export interface ResilientFlowOptions {
   readonly now?: () => number;
 }
 
-/** A command whose events the host has not yet had acknowledged by the deputy. */
-export interface PendingCommit {
-  readonly seqs: readonly number[];
-  readonly at: number;
-}
-
 export class ResilientFlow {
   readonly #ownPeer: string;
   readonly #now: () => number;
@@ -116,7 +111,6 @@ export class ResilientFlow {
   #degraded = false;
   #lastStep = '';
   #lastRemainingMs: number | null = null;
-  readonly #pending: PendingCommit[] = [];
   /** Bodies already handed to the inner session through `receive` (its own resilience). */
   readonly #stopped = { value: false };
 
@@ -186,6 +180,12 @@ export class ResilientFlow {
   }
 
   #election: { readonly deputy: string | null; readonly heartbeatAt: number } | null = null;
+  /**
+   * The last election heard from the host this node follows. A stale heartbeat from the
+   * previous host (a frame in flight during a succession) must not rewrite who the current
+   * host nominated.
+   */
+  #latestElection: { readonly deputy: string | null; readonly at: number } | null = null;
 
   /** The session state this browser holds. */
   get state(): SessionState {
@@ -197,9 +197,12 @@ export class ResilientFlow {
     return this.inner.view();
   }
 
-  /** Commands this host has not yet had acknowledged by the deputy. */
-  get pending(): readonly PendingCommit[] {
-    return this.#pending;
+  /**
+   * Commands this host has not yet had acknowledged by the deputy: the events the resilience
+   * layer still holds unacknowledged (empty with no deputy — they were committed on append).
+   */
+  get pending(): readonly SequencedEvent[] {
+    return this.#resilience?.pending ?? [];
   }
 
   /** True when this browser has not heard from its host past the silence window. */
@@ -255,33 +258,36 @@ export class ResilientFlow {
       ownPeer: this.#ownPeer,
       term: this.#term,
     });
+    // The commit rule (ADR 0026). Both kinds of command take exactly this path: the events are
+    // already in the host's log (the engine numbers and logs before any of this), the
+    // resilience layer replicates the backlog they complete, and the wait for the deputy is
+    // bounded. With no deputy the wait is nothing: the events were committed when appended.
     host.setCommitHook(async (events) => {
       const resilience = this.#resilience;
       if (!resilience) return false;
-      if (events.length > 0) {
-        this.#pending.push({ seqs: events.map((event) => event.seq), at: this.#now() });
+      const outcome = await resilience.commit(events, {
+        timeoutMs: RESILIENCE_TIMING.commitTimeoutMs,
+      });
+      if (!outcome) {
+        // The deputy did not answer in time. The command is not lost — it is logged and it
+        // goes out — but the deputy may be gone: nominate another and let the next command
+        // (or the heartbeat) reconcile it.
+        this.electDeputy();
       }
-      // Replicate first, whatever happens next: the deputy is owed these events, and a
-      // command that is answered (or refused) before they go out would leave the replication
-      // of the same events to a later flush.
-      resilience.onLocalEvents(events);
-      // The wait is bounded: a deputy that does not answer must not hold the room's commands.
-      // The events stay uncommitted until an acknowledgement arrives or the next election
-      // replicates them again.
-      if (resilience.deputy !== null && !resilience.committed) {
-        await resilience.commit(events, { timeoutMs: RESILIENCE_TIMING.commitTimeoutMs });
-      }
-      this.#settlePending();
-      // Committed: the host's own view applies them now. The engine logs and broadcasts them
-      // after this hook returns — a page cannot broadcast for itself, because the room would
-      // see two different messages where there is one event.
-      if (events.length > 0) this.inner.applyBroadcast(this.#ownPeer, events);
+      // The engine broadcasts after this hook returns. This host's own view has already applied
+      // the events (the engine applies them as it numbers them), and feeding them back would
+      // read them as duplicates — a path that looks correct and does nothing.
       return false;
     });
     this.#hostPeer = this.#ownPeer;
     this.#degraded = false;
     this.#lastHeardAt = this.#now();
     this.electDeputy();
+  }
+
+  /** Every event this host has committed (the log's last seq). */
+  get committedSeq(): number {
+    return this.#host?.state.seq ?? this.state.seq;
   }
 
   /** Choose (or keep) a deputy from the people the transport knows about. */
@@ -305,15 +311,6 @@ export class ResilientFlow {
       });
     }
     return rankDeputies(views, { exclude: [this.#ownPeer] });
-  }
-
-  /** Settle the commands the deputy has acknowledged. */
-  #settlePending(): void {
-    const through = this.#resilience?.acknowledged ?? 0;
-    for (let index = this.#pending.length - 1; index >= 0; index -= 1) {
-      const entry = this.#pending[index];
-      if (entry && (entry.seqs.at(-1) ?? 0) <= through) this.#pending.splice(index, 1);
-    }
   }
 
   // ------------------------------------------------------------------ participant
@@ -343,7 +340,7 @@ export class ResilientFlow {
     if (waited < RESILIENCE_TIMING.hostSilenceMs + RESILIENCE_TIMING.presenceGraceMs) return;
     // The relay is the confirming signal: a host it still lists is alive, just quiet.
     if (this.#hostPeer !== '' && this.#present(this.#hostPeer)) return;
-    if (this.#election?.deputy !== this.#ownPeer) return;
+    if (this.#latestElection?.deputy !== this.#ownPeer) return;
     this.#promote();
   }
 
@@ -376,6 +373,22 @@ export class ResilientFlow {
       link: this.#link,
       ownPeer: this.#ownPeer,
       initial: this.state,
+    });
+    // A deputy starts its replica from the state it already has: everything up to now was on
+    // this browser before the nomination, so the host owes it only what comes after.
+    this.adoptCommitted();
+  }
+
+  /**
+   * Mark the current state as committed in the replication stream this node keeps as a
+   * deputy (ADR 0026: a host's events are committed when their seq is at or below what the
+   * deputy holds). Used when the replica starts from the state itself rather than from the
+   * host's replication.
+   */
+  adoptCommitted(): void {
+    this.#replica?.receive({
+      from: this.#hostPeer,
+      body: { type: 'flow-replica-ack', throughSeq: this.#replica.state.seq },
     });
   }
 
@@ -415,7 +428,6 @@ export class ResilientFlow {
     if (this.#host) {
       const result = this.#host.run(this.#ownPeer, command);
       void result;
-      this.#settlePending();
       return;
     }
     this.inner.command(command);
@@ -461,10 +473,19 @@ export class ResilientFlow {
     const type = String(body['type'] ?? '');
     switch (type) {
       case 'flow-election': {
-        this.#election = {
-          deputy: typeof body['deputy'] === 'string' ? body['deputy'] : null,
-          heartbeatAt: Number(body['heartbeatAt'] ?? 0),
-        };
+        const nominated = typeof body['deputy'] === 'string' ? body['deputy'] : null;
+        const heartbeatAt = Number(body['heartbeatAt'] ?? 0);
+        this.#election = { deputy: nominated, heartbeatAt };
+        if (from === this.#hostPeer) {
+          const latest = this.#latestElection;
+          // Heartbeats carry the host's own timestamp: only a newer one supersedes the last,
+          // so a late frame from an earlier host cannot undo the current host's nomination.
+          // (A host's first heartbeat can share its timestamp with the session's start, so a
+          // different nomination at the same instant still counts as newer.)
+          if (latest === null || heartbeatAt > latest.at || latest.deputy !== nominated) {
+            this.#latestElection = { deputy: nominated, at: heartbeatAt };
+          }
+        }
         if (this.#hostPeer === '' || this.#hostPeer === from) this.#lastHeardAt = this.#now();
         if (this.#hostPeer === '') {
           this.#hostPeer = from;
@@ -478,7 +499,7 @@ export class ResilientFlow {
           this.#announce();
           return;
         }
-        if (this.#election.deputy === this.#ownPeer) this.#becomeDeputy();
+        if (this.#latestElection?.deputy === this.#ownPeer) this.#becomeDeputy();
         return;
       }
       case 'flow-host-elected': {
@@ -506,13 +527,11 @@ export class ResilientFlow {
     }
     if (this.#host) {
       if (this.#resilience?.receive({ from, body })) {
-        this.#settlePending();
         return;
       }
       // The host's own engine: commands go through the commit rule, the rest is applied (a
       // knock, a command, a snapshot request). Announce through the view layer either way.
       this.inner.receive(from, body);
-      this.#settlePending();
       return;
     }
     if (this.#resilience) {
@@ -531,7 +550,6 @@ export class ResilientFlow {
     // Whatever this body applied, the rest of the room hears it from the host now: a
     // non-deputy settles nothing itself, but a host that has just taken over may already be
     // owed a replication for what it acknowledged.
-    this.#settlePending();
   }
 
   /** Remember the last step the room heard of, for the degradation line. */

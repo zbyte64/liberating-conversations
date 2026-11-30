@@ -195,7 +195,10 @@ export class FlowHost {
         agent: false,
         joinedAt: state.roster.length,
       });
-      if (joined) this.#appendToLog([joined]);
+      // An adopted state can jump past the events this node saw (it replicated a stream whose
+      // earlier numbers were never on this socket): the log takes the event where it is, and
+      // the hole stays visible — a deputy that needs it gets this host's snapshot.
+      if (joined) this.#appendToLog([joined], { repair: true });
     }
   }
 
@@ -212,7 +215,7 @@ export class FlowHost {
     readonly kind?: string;
   }): void {
     const joined = this.#host.admitMember({ ...member, joinedAt: this.#host.state.roster.length });
-    if (joined) this.publish([joined]);
+    if (joined) this.#publishNumbered([joined]);
   }
 
   /** Change the capabilities of an admitted peer (the host delegating to a delegate). */
@@ -222,7 +225,7 @@ export class FlowHost {
       peer,
       capabilities: [...capabilities],
     });
-    if (result.accepted) this.broadcast(result.events);
+    if (result.accepted) this.publish(result.events);
   }
 
   /**
@@ -250,11 +253,11 @@ export class FlowHost {
         // seq forward without producing an event, and a stream with a hole at that seq makes every
         // replica ask for a snapshot for nothing.
         const renamed = this.#host.rename(peer, name);
-        if (renamed) this.broadcast([renamed]);
+        if (renamed) this.publish([renamed]);
       }
       if (missing.length === 0) return;
       const result = this.#host.run(from, { type: 'grant', peer, capabilities: missing });
-      if (result.accepted) this.broadcast(result.events);
+      if (result.accepted) this.publish(result.events);
       return;
     }
     const knock = this.#host.state.lobby.find((entry) => entry.peer === peer);
@@ -270,7 +273,7 @@ export class FlowHost {
       return;
     }
     const result = this.#host.run(from, { type: 'admit', peer, capabilities });
-    if (result.accepted) this.publish(result.events);
+    if (result.accepted) this.#publishNumbered(result.events);
   }
 
   /**
@@ -281,13 +284,21 @@ export class FlowHost {
   rekey(previous: string, peer: string, name?: string): boolean {
     const event = this.#host.rekey(previous, peer, name);
     if (!event) return false;
-    this.broadcast([event]);
+    this.publish([event]);
     return true;
   }
 
-  /** Broadcast events to every peer, keeping them in the log for snapshots. */
+  /**
+   * Broadcast events to every peer.
+   *
+   * Every path that numbers events goes through {@link publish} or {@link runRemote}, so a
+   * broadcast here normally carries events the log already holds. A caller that hands over
+   * events the log does not hold (a test driving the host directly, an adapter of its own) is
+   * the one way a seq could be broadcast without ever being logged; the log is repaired with
+   * exactly those events so the invariant behind replication holds regardless of who calls.
+   */
   broadcast(events: readonly SequencedEvent[]): void {
-    this.#appendToLog(events);
+    this.#appendToLog(events, { repair: true });
     this.#transport.broadcast({ type: 'flow-event', events });
   }
 
@@ -317,7 +328,18 @@ export class FlowHost {
    * They stay uncommitted until the deputy acknowledges them (`HostResilience.pending`).
    */
   publish(events: readonly SequencedEvent[]): void {
-    this.#appendToLog(events);
+    this.#publishNumbered(events);
+  }
+
+  /**
+   * Publish events the engine numbered on this host. `SessionHost.run`/`addMember`/`admitMember`
+   * move the state's seq themselves, so an event can arrive that the host log never saw (a
+   * direct admission the session numbered, an upsert after a promotion). Such an event is
+   * broadcast like any other and logged where it is; the log never invents the seqs between it
+   * and the end, and a deputy that needs them gets the host's snapshot (ADR 0026).
+   */
+  #publishNumbered(events: readonly SequencedEvent[]): void {
+    this.#appendToLog(events, { repair: true });
     if (this.#commit !== null) void this.#commit(events);
     this.#transport.broadcast({ type: 'flow-event', events });
   }
@@ -327,18 +349,44 @@ export class FlowHost {
    * and then broadcast it again on its way out; the log is the deputy's backlog, so a seq
    * appears in it exactly once.
    */
-  #appendToLog(events: readonly SequencedEvent[]): void {
-    for (const event of events) {
-      if (this.#log.some((candidate) => candidate.seq === event.seq)) continue;
-      // A numbered seq is never invented for a gap: the events between the log's end and this
-      // one are missing from this host's history (a promoted deputy that replicated a stream
-      // whose earlier numbers it never saw), and a log with a hole in it makes every deputy
-      // chase a gap that cannot be filled. The stream starts at what the host holds.
+  /**
+   * Append numbered events to the log, once each and only where they continue it.
+   *
+   * The log is the single ordered source for replication (ADR 0026): a seq the host numbers is
+   * in this log from the moment it is numbered, whatever its origin — a command, an admission,
+   * the engine's own bootstrap — so a deputy can always be owed everything. This is the one
+   * writer, and it enforces the invariant rather than trusting its callers: an event may only
+   * extend the log by exactly one, and a second copy of an event the log already holds is
+   * dropped. Anything else is a bug in the caller, and it throws.
+   */
+  #appendToLog(
+    events: readonly SequencedEvent[],
+    options: { readonly repair?: boolean } = {},
+  ): void {
+    for (const event of [...events].sort((first, second) => first.seq - second.seq)) {
       const last = this.#log.at(-1);
-      if (last !== undefined && event.seq > last.seq + 1) continue;
+      if (last !== undefined && event.seq <= last.seq) {
+        // Already in the log: a path that appends and then publishes, or a broadcast of events
+        // that were numbered here.
+        if (this.#log.some((candidate) => candidate.seq === event.seq)) continue;
+        throw new Error(
+          `flow-host: event ${event.seq} is behind the host log (ends at ${last.seq}); the log must stay contiguous`,
+        );
+      }
+      if (last !== undefined && event.seq !== last.seq + 1) {
+        if (options.repair) {
+          // The caller broadcast events it numbered elsewhere: they are in the room already, so
+          // they belong in the log. The hole between the log and them stays visible (no event
+          // is invented for it), and a deputy that needs it gets the host's snapshot instead.
+          this.#log.push(event);
+          continue;
+        }
+        throw new Error(
+          `flow-host: event ${event.seq} leaves a hole after ${last.seq}; the log must stay contiguous`,
+        );
+      }
       this.#log.push(event);
     }
-    this.#log.sort((first, second) => first.seq - second.seq);
   }
 
   /**
@@ -363,8 +411,10 @@ export class FlowHost {
     }
     // The events enter the log before anybody is told: the log is the stream the commit rule
     // and the deputy replication read, and an event that is committed but not logged would
-    // never be sent to the deputy at all.
-    this.#appendToLog(result.events);
+    // never be sent to the deputy at all. SessionHost.apply already put them there, so this is
+    // the no-op duplicate check (the duplicate drop, never a hole).
+    this.#appendToLog(result.events, { repair: true });
+
     // The commit rule, in the order the promise chain guarantees rather than the order the
     // executor happens to run: replicate, wait for the deputy, then broadcast. The hook is
     // started here, after the log entry, and nothing is broadcast before it settles.

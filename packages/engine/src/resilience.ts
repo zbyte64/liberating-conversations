@@ -181,9 +181,13 @@ export class HostResilience {
     return this.#heartbeatAt;
   }
 
-  /** True when everything this host produced is acknowledged by the deputy. */
+  /**
+   * True when everything this host produced is acknowledged (ADR 0026). With no deputy there
+   * is nobody to replicate to: an event is committed the moment it is appended, so a host
+   * that is alone is always committed.
+   */
   get committed(): boolean {
-    return this.#uncommitted.length === 0;
+    return this.#deputy === null || this.#uncommitted.length === 0;
   }
 
   /** The events waiting for the deputy's acknowledgement (tests and diagnostics). */
@@ -225,6 +229,11 @@ export class HostResilience {
       this.#deputyStartSeq = 0;
       this.#deputyStarting = deputy !== null;
       this.#unsent = [];
+      // A deputy that left owed nothing more; a deputy that is elected starts from the
+      // snapshot below. Either way the host's own past events are settled here: they belong to
+      // whoever held them when they were numbered (a host loss in that window is unrecoverable
+      // by definition — there was no copy), and the new deputy receives the state itself.
+      this.#uncommitted = [];
       if (deputy !== null) {
         // The deputy's snapshot is the host's whole state: the deputy adopts it (when it is
         // newer than what it holds) and then follows the event stream from there. The
@@ -270,6 +279,10 @@ export class HostResilience {
    */
   onLocalEvents(events: readonly SequencedEvent[]): void {
     if (events.length === 0) return;
+    // With no deputy there is nobody to replicate to: the events are committed by being
+    // appended (ADR 0026). A host that later elects a deputy hands it the state itself, so
+    // nothing is owed twice.
+    if (this.#deputy === null) return;
     this.#uncommitted.push(...events);
     this.#flush();
   }
@@ -284,10 +297,15 @@ export class HostResilience {
     events: readonly SequencedEvent[],
     options: { readonly timeoutMs?: number } = {},
   ): Promise<boolean> {
-    if (events.length === 0) return true;
+    // The host's log is the single ordered source (ADR 0026): a deputy is owed everything
+    // after the snapshot it started from, whatever path numbered the events — so the backlog
+    // is computed from the log, not from the events this call happens to carry. That is what
+    // makes the very first command after an election replicate the host's earlier history
+    // (the bootstrap admission, a run of events from before the election) as one contiguous
+    // stream.
     this.onLocalEvents(events);
     if (this.#deputy === null) return true; // Nobody to commit against: the host is alone.
-    const through = events[events.length - 1]?.seq ?? 0;
+    const through = events.at(-1)?.seq ?? this.#host.state.seq;
     if (this.#ackedSeq >= through) return true;
     // The acknowledgement arrives through the caller's own channel (an in-memory link hands
     // it back on the next delivery), not from the platform's event loop. Waiters are
