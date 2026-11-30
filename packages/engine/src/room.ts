@@ -61,6 +61,8 @@ export class FlowHost {
     readonly transport: FlowTransport;
     readonly lookup: StructureLookup;
     readonly clock?: Clock;
+    /** The host's display name, shown in the roster (defaults to its peer id). */
+    readonly stateHostName?: string;
   }) {
     this.#transport = options.transport;
     this.#stateHostPeer = options.stateHost;
@@ -73,7 +75,7 @@ export class FlowHost {
     });
     this.#host.addMember({
       peer: options.stateHost,
-      name: options.stateHost,
+      name: options.stateHostName ?? options.stateHost,
       capabilities: [...HOST_CAPABILITIES],
       agent: false,
       joinedAt: 0,
@@ -116,6 +118,12 @@ export class FlowHost {
       const missing = capabilities.filter(
         (capability) => !existing.capabilities.includes(capability),
       );
+      // Admission can arrive after the lobby entry (a race with the participant's own
+      // knock), so the name is adopted here too rather than left at the placeholder.
+      if (missing.length === 0 && existing.name !== name) {
+        const renamed = this.#host.addMember({ ...existing, name });
+        this.broadcast([renamed]);
+      }
       if (missing.length === 0) return;
       const result = this.#host.run(from, { type: 'grant', peer, capabilities: missing });
       if (result.accepted) this.broadcast(result.events);
@@ -244,6 +252,18 @@ export class FlowPeer {
   /** Send a command on behalf of this browser: the host runs it, a participant sends it. */
   command(command: Command): void {
     this.#transport.send('host', { type: 'flow-command', command: command.type, payload: command });
+  }
+
+  /**
+   * Ask the host for its state now. A joiner calls this once it is admitted: everything that
+   * happened before it joined is not in its event stream, and the snapshot is how it gets it.
+   */
+  resync(): void {
+    this.snapshotRequests += 1;
+    this.#transport.send('host', {
+      type: 'flow-snapshot-request',
+      afterSeq: this.#replica.state.seq,
+    });
   }
 
   /** Handle one inbound flow body. */

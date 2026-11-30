@@ -1,6 +1,14 @@
 <script lang="ts">
   import type { FlowView } from '#lib/flow-session';
 
+  // The room's facilitator console, participant view and shared All view (Phase 2 UI).
+  //
+  // All three render from one `FlowView` (`lib/flow-session.ts`), so this component only
+  // sorts the same state into three panels. Which panels a person gets depends on their
+  // capabilities, not on a separate role switch: the facilitator console appears for anyone
+  // holding `facilitate`, the All view whenever the current step is the shared harvest, and
+  // every participant always has "my group, prompt, my notes, time left".
+
   interface Props {
     readonly view: FlowView;
     readonly onStart: () => void;
@@ -38,15 +46,6 @@
 
   const isHarvest = $derived(view.stepId === 'all');
 </script>
-
-/** * The room's facilitator console, participant view and shared All view (Phase 2 UI). * * All
-three render from one `FlowView` (`lib/flow-session.ts`), so this component only sorts * the same
-state into three panels. Which panels a person gets depends on their capabilities, * not on a
-separate role switch: the facilitator console appears for anyone holding * `facilitate`, the All
-view whenever the current step is the shared harvest, and every * participant always has "my group,
-prompt, my notes, time left". * * The page owns the transport; this component receives a bound
-`FlowView` and callbacks, so * it can be rendered and asserted in the Playwright run without a
-second implementation. */
 
 <section class="card flow" aria-labelledby="flow-heading" data-testid="flow">
   <h2 id="flow-heading">The session</h2>

@@ -48,6 +48,8 @@ export interface RoomState {
   readonly roster: readonly RosterEntry[];
   readonly messages: readonly ChatEntry[];
   readonly connectionNote: string;
+  /** The most recent peer the host admitted (for the flow engine to admit alongside). */
+  readonly admitted?: RosterEntry;
 }
 
 /** What the session needs from whatever hosts it (the page). */
@@ -123,11 +125,20 @@ export function initialState(inviteUrl = ''): RoomState {
 /** Notifies the page when the state changed (Svelte re-renders on assignment). */
 export type Listener = (state: RoomState) => void;
 
+/** An application body from another peer, on some topic (see `onApp`). */
+export type AppListener = (
+  from: string,
+  topic: string,
+  payload: Readonly<Record<string, unknown>>,
+) => void;
+
 export class RoomSession {
   #state: RoomState;
   #transport: RoomTransport | null = null;
   readonly #host: RoomHost;
   readonly #listeners = new Set<Listener>();
+  /** Application-body listeners (the page's flow session). */
+  readonly #appListeners = new Set<AppListener>();
   readonly #create: (role: 'host' | 'participant', events: TransportEvents) => RoomTransport;
 
   constructor(options: {
@@ -162,7 +173,11 @@ export class RoomSession {
 
   #update(patch: Partial<RoomState>): void {
     this.#state = { ...this.#state, ...patch };
-    for (const listener of this.#listeners) listener(this.#state);
+    // `admitted` is a one-shot signal, not state: it is delivered to the listener for this
+    // update and cleared, so a page that admits people one by one sees each exactly once.
+    if (patch.admitted) this.#state = { ...this.#state, admitted: undefined };
+    for (const listener of this.#listeners)
+      listener(patch.admitted ? { ...this.#state, admitted: patch.admitted } : this.#state);
   }
 
   /** The name field changed (free text, per session). */
@@ -260,7 +275,12 @@ export class RoomSession {
       onJoined: (info) => this.#update({ ownPeerId: info.peerId }),
       onPresence: (peers) => this.#update({ relaySockets: peers.length }),
       onKnock: () => this.#syncHostLists(),
-      onAdmittedToRoom: () => this.#syncHostLists(),
+      onAdmittedToRoom: (entry) => {
+        // A participant the room admitted is in the room for the flow engine too: the page
+        // hears which peer it was and admits it into the flow session.
+        this.#update({ admitted: entry });
+        this.#syncHostLists();
+      },
       onAdmitted: () => this.#update({ phase: 'admitted' }),
       onDenied: () => this.#update({ phase: 'denied' }),
       onDisconnected: () =>
@@ -273,7 +293,18 @@ export class RoomSession {
             { name: this.#label(from, isHost), text, path: info.path },
           ],
         }),
+      // Flow bodies are the page's business, not the room session's: hand them to whichever
+      // listener the page registered.
+      onApp: (from, topic, payload) => {
+        for (const listener of this.#appListeners) listener(from, topic, payload);
+      },
     };
+  }
+
+  /** Subscribe to application bodies (the flow engine's channel). */
+  onApp(listener: AppListener): () => void {
+    this.#appListeners.add(listener);
+    return () => this.#appListeners.delete(listener);
   }
 
   /** The sender's roster name, or a neutral label when it is not (yet) known. */

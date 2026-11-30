@@ -122,6 +122,8 @@ export interface FlowSessionOptions {
   readonly hostNow?: () => number;
   /** This browser's estimate of (host clock − my clock); default 0. */
   readonly hostOffset?: () => number;
+  /** The display name of the state host, when this browser is the state host. */
+  readonly ownName?: string;
 }
 
 /** The flow session behind one room page. */
@@ -149,6 +151,7 @@ export class FlowSession {
         transport: options.transport,
         lookup: options.lookup,
         clock: { now: options.hostNow ?? options.now ?? Date.now },
+        stateHostName: options.ownName ?? options.ownPeerId,
       });
       this.#peer = null;
     } else {
@@ -188,6 +191,14 @@ export class FlowSession {
   /** Tell the host this person is waiting with a capability request (participants only). */
   knock(requested: readonly string[] = []): void {
     this.#peer?.knock(requested);
+  }
+
+  /**
+   * Ask the state host for its state now. A participant calls this after admission (its
+   * replica missed everything that happened before it joined) and whenever it detects a gap.
+   */
+  resync(): void {
+    this.#peer?.resync();
   }
 
   /** The state host admits a peer (the room's own admission; state host only). */
@@ -313,7 +324,7 @@ export class FlowSession {
       timeLeft: formatRemaining(remainingMs),
       remainingMs,
       timerRunning: state.timer?.endsAt !== undefined,
-      timerPaused: state.timer !== null && state.timer.endsAt === undefined,
+      timerPaused: state.timer !== null && state.timer.remainingMs !== undefined,
       canFacilitate: me?.capabilities.includes('facilitate') ?? false,
       canHost: me?.capabilities.includes('host:settings') ?? false,
       refusal: this.#refusal,

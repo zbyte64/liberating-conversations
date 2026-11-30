@@ -36,6 +36,8 @@
   let session: RoomSession | null = null;
   let flow: FlowSession | null = null;
   let flowView = $state<FlowView | null>(null);
+  /** The bounded re-knock loop a participant uses until the state host knows it. */
+  let knockRetry: ReturnType<typeof setInterval> | null = null;
 
   /**
    * Attach the flow session once this browser is admitted. The host's browser is the state
@@ -54,6 +56,7 @@
       structure: DEFAULT_STRUCTURE,
       transport: flowTransportFor(transport),
       lookup: structureLookup,
+      ownName: session.state.name,
       // Timers are compared on the host's clock; the Phase 1 clock sync supplies the offset
       // for a participant (the state host's offset to itself is zero).
       hostOffset: () => 0,
@@ -64,7 +67,8 @@
       flowView = next;
     });
     if (role === 'state-host') {
-      // The state host already knows itself; it admits everybody the room admits.
+      // The state host already knows itself (with its display name); it admits everybody the
+      // room admits as they arrive.
       created.admitPeer(session.state.ownPeerId || 'host', session.state.name || 'Host');
     }
   }
@@ -101,16 +105,11 @@
       inviteUrl,
       onRememberName: (value) => saveDisplayName(value),
       onRememberHosting: (roomId) => rememberHostedRoom(roomId),
-      // Flow bodies from other peers go straight to this browser's flow session.
-      onApp: (from, topic, payload) => {
-        if (topic !== FLOW_TOPIC || !flow) return;
-        // A participant's first knock tells the state host it is waiting; the host's admit
-        // command follows the room's own admission, so the two stay in step.
-        if (payload['type'] === 'flow-knock') {
-          flow.admitPeer(from, from, []);
-        }
-        flow.receive(from, payload);
-      },
+    });
+    // Flow bodies from other peers go straight to this browser's flow session.
+    const stopApp = created.onApp((from, topic, payload) => {
+      if (topic !== FLOW_TOPIC || !flow) return;
+      flow.receive(from, payload);
     });
     session = created;
     view = created.state;
@@ -122,11 +121,37 @@
       view = next;
       // The first moment this browser is in the room is when the flow session can start.
       if (!wasAdmitted && next.phase === 'admitted') attachFlow();
+      // A participant tells the state host it is here and then asks for the state it missed
+      // before it joined. The knock is repeated a few times: the first one may race the
+      // room's own admission and the host's flow hears it only once it is listening. Knocking
+      // is idempotent (the host keeps one lobby entry per peer), so a repeat costs nothing.
+      if (next.phase === 'admitted' && !next.isHost && flow) {
+        flow.knock([]);
+        flow.resync();
+        if (knockRetry !== null) clearInterval(knockRetry);
+        let attempts = 0;
+        knockRetry = setInterval(() => {
+          attempts += 1;
+          if (!flow || attempts > 10 || flow.view().roster.some((m) => m.peer === next.ownPeerId)) {
+            if (knockRetry !== null) clearInterval(knockRetry);
+            knockRetry = null;
+            return;
+          }
+          flow.knock([]);
+        }, 300);
+      }
+      // The host admits each participant the room admits, so the two rosters stay in step.
+      if (next.admitted && flow && next.isHost) {
+        flow.admitPeer(next.admitted.peerId, next.admitted.name, []);
+      }
     });
     return () => {
       stop();
+      stopApp();
       flow?.close();
       flow = null;
+      if (knockRetry !== null) clearInterval(knockRetry);
+      knockRetry = null;
       created.close();
     };
   });
