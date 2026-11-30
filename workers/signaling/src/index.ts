@@ -33,9 +33,13 @@ function json(body: unknown, status = 200): Response {
  * Sum the per-room counters named in `env.CONFIG_ROOM_IDS` (runtime configuration, not
  * code: set by whoever wants the numbers). Returns the configuration echo plus totals.
  */
-async function readUsage(
-  env: Env,
-): Promise<RoomMetrics & { readonly origin: string | null; readonly configured: boolean; readonly roomIds: string[] }> {
+async function readUsage(env: Env): Promise<
+  RoomMetrics & {
+    readonly origin: string | null;
+    readonly configured: boolean;
+    readonly roomIds: string[];
+  }
+> {
   const ids = (env.CONFIG_ROOM_IDS ?? '')
     .split(',')
     .map((entry) => entry.trim())
@@ -98,10 +102,18 @@ export default {
     if (url.pathname === '/metrics') {
       if (request.method === 'POST') {
         // Harness helper: restart the counters so a measurement starts from zero.
-        for (const entry of (env.CONFIG_ROOM_IDS ?? '').split(',').map((value) => value.trim()).filter(Boolean)) {
+        for (const entry of (env.CONFIG_ROOM_IDS ?? '')
+          .split(',')
+          .map((value) => value.trim())
+          .filter(Boolean)) {
           if (!ROOM_ID_PATTERN.test(entry)) continue;
           const stub = env.ROOMS.get(env.ROOMS.idFromName(entry));
-          await stub.fetch(new Request('https://room.internal/reset', { method: 'POST', headers: { 'x-libcon-metrics': 'reset' } }));
+          await stub.fetch(
+            new Request('https://room.internal/reset', {
+              method: 'POST',
+              headers: { 'x-libcon-metrics': 'reset' },
+            }),
+          );
         }
         return json({ ok: true });
       }

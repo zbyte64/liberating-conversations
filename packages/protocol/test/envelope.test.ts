@@ -25,7 +25,12 @@ async function chat(seq: number, body: ChatBody, to?: string) {
 
 describe('envelope', () => {
   it('round-trips an encrypted chat message', async () => {
-    const envelope = await chat(3, { type: 'chat', seq: 3, clock: { offset: 0, age: 0 }, body: 'hi' });
+    const envelope = await chat(3, {
+      type: 'chat',
+      seq: 3,
+      clock: { offset: 0, age: 0 },
+      body: 'hi',
+    });
     expect(envelopeSchema.safeParse(envelope).success).toBe(true);
     // The relay sees only ciphertext.
     expect(JSON.stringify(envelope)).not.toContain('"hi"');
@@ -44,7 +49,12 @@ describe('envelope', () => {
   });
 
   it('rejects a wrong version, wrong type and oversized fields', async () => {
-    const envelope = await chat(1, { type: 'chat', seq: 1, clock: { offset: 0, age: 0 }, body: 'x' });
+    const envelope = await chat(1, {
+      type: 'chat',
+      seq: 1,
+      clock: { offset: 0, age: 0 },
+      body: 'x',
+    });
     expect(parseEnvelope({ ...envelope, v: 'zero' })).toBeNull();
     expect(parseEnvelope({ ...envelope, type: 'unknown' })).toBeNull();
     expect(parseEnvelope({ ...envelope, from: 'has space' })).toBeNull();
@@ -52,7 +62,12 @@ describe('envelope', () => {
   });
 
   it('rejects a tampered ciphertext and a mismatched sender', async () => {
-    const envelope = await chat(1, { type: 'chat', seq: 1, clock: { offset: 0, age: 0 }, body: 'x' });
+    const envelope = await chat(1, {
+      type: 'chat',
+      seq: 1,
+      clock: { offset: 0, age: 0 },
+      body: 'x',
+    });
     const tampered = { ...envelope, payload: { ...envelope.payload, ct: 'AAAA' } };
     const failed = await unsealMessage(roomKey, tampered);
     expect(failed.ok).toBe(false);

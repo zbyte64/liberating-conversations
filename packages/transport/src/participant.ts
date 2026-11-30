@@ -22,7 +22,13 @@ import { ClockSync, type ClockEstimate } from './clock.js';
 import { DeDuplicator } from './ordering.js';
 import type { RtcDescription } from './webrtc.js';
 import type { PathKind } from './hub-peer.js';
-import { RelayLeg, defaultSocketFactory, EnvelopeBox, type SocketFactory, type SocketLike } from './envelope-box.js';
+import {
+  RelayLeg,
+  defaultSocketFactory,
+  EnvelopeBox,
+  type SocketFactory,
+  type SocketLike,
+} from './envelope-box.js';
 import {
   CHANNEL,
   toIceServers,
@@ -51,7 +57,12 @@ export interface ParticipantOptions {
   /** What this peer reports in its knock. */
   readonly kind?: 'browser' | 'node' | 'bridge';
   /** Reconnect timing (tests use small values). */
-  readonly backoff?: { readonly baseMs?: number; readonly maxMs?: number; readonly jitter?: number; readonly resetAfterMs?: number };
+  readonly backoff?: {
+    readonly baseMs?: number;
+    readonly maxMs?: number;
+    readonly jitter?: number;
+    readonly resetAfterMs?: number;
+  };
   /** Milliseconds without a pong before the peer re-probes the direct path. */
   readonly p2pTimeoutMs?: number;
   /** Time source (injectable for deterministic tests). */
@@ -64,7 +75,11 @@ export interface ParticipantEvents {
   readonly onPresence?: (peers: readonly string[]) => void;
   readonly onAdmitted?: () => void;
   readonly onDenied?: () => void;
-  readonly onChat?: (from: string, text: string, info: { readonly receivedAt: number; readonly path: PathKind }) => void;
+  readonly onChat?: (
+    from: string,
+    text: string,
+    info: { readonly receivedAt: number; readonly path: PathKind },
+  ) => void;
   /** Which path is in use to the hub, whenever it changes. */
   readonly onPath?: (path: PathKind) => void;
   /** The relay leg closed and a reconnect is scheduled. */
@@ -91,8 +106,14 @@ export class Participant {
   #peerId: string | null = null;
   #hubPeerId: string | null = null;
   #connection: RtcConnection | null = null;
-  #dataChannel: { readonly channel: { readyState: number; send(data: string): void }; readonly box: EnvelopeBox } | null = null;
-  #clockSeqs = new Map<number, { readonly t0: number; readonly estimateBefore: ClockEstimate | null }>();
+  #dataChannel: {
+    readonly channel: { readyState: number; send(data: string): void };
+    readonly box: EnvelopeBox;
+  } | null = null;
+  #clockSeqs = new Map<
+    number,
+    { readonly t0: number; readonly estimateBefore: ClockEstimate | null }
+  >();
   #closed = false;
   #disconnectedAt: number | null = null;
   #socketReady: Promise<void> | null = null;
@@ -133,6 +154,7 @@ export class Participant {
   /** Open the relay leg. Resolves with the opaque peer ID once the relay says `welcome`. */
   async connect(): Promise<{ peerId: string; roomId: string }> {
     if (this.#closed) throw new Error('participant is closed');
+    // Only a previous connection (a reconnect) closes its leg here.
     this.#leg?.close();
     return new Promise<{ peerId: string; roomId: string }>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('timed out joining the room')), 15_000);
@@ -212,7 +234,13 @@ export class Participant {
 
   /** Knock in the lobby, sealed with the room key. */
   async knock(): Promise<void> {
-    await this.#send({ type: 'knock', seq: 0, clock: this.#stamp(0), name: this.#options.displayName, kind: this.#options.kind ?? 'browser' });
+    await this.#send({
+      type: 'knock',
+      seq: 0,
+      clock: this.#stamp(0),
+      name: this.#options.displayName,
+      kind: this.#options.kind ?? 'browser',
+    });
   }
 
   /** Send a chat line (sealed, over the fastest live path). */
@@ -247,7 +275,15 @@ export class Participant {
     const timer = join?.timer ?? setTimeout(() => undefined, 0);
     if (!join) clearTimeout(timer);
     if (typeof frame !== 'object' || frame === null) return;
-    const typed = frame as { type?: string; peerId?: string; roomId?: string; peers?: string[]; code?: string; message?: string; envelope?: unknown };
+    const typed = frame as {
+      type?: string;
+      peerId?: string;
+      roomId?: string;
+      peers?: string[];
+      code?: string;
+      message?: string;
+      envelope?: unknown;
+    };
     switch (typed.type) {
       case 'welcome': {
         const peerId = typed.peerId ?? '';
@@ -298,14 +334,23 @@ export class Participant {
 
   async #onEnvelope(raw: unknown): Promise<void> {
     const opened = await this.#box.open(raw);
-    if (!opened) { this.#noteDrop('open-failed'); return; } // Not addressed to us, tampered, or unreadable: dropped.
+    if (!opened) {
+      this.#noteDrop('open-failed');
+      return;
+    } // Not addressed to us, tampered, or unreadable: dropped.
     const { envelope, body } = opened;
-    if (envelope.from === this.#peerId) { this.#noteDrop('own-frame'); return; } // Our own frame, echoed by the hub.
+    if (envelope.from === this.#peerId) {
+      this.#noteDrop('own-frame');
+      return;
+    } // Our own frame, echoed by the hub.
     if (envelope.type === 'signal') {
       await this.#onSignal(body as SignalBody);
       return;
     }
-    if (!this.#dedupe.accept(envelope.from, envelope.seq)) { this.#noteDrop('duplicate'); return; }
+    if (!this.#dedupe.accept(envelope.from, envelope.seq)) {
+      this.#noteDrop('duplicate');
+      return;
+    }
     this.#hubPeerId = this.#hubPeerId ?? envelope.from;
     this.#onBody(envelope.from, body as MessageBody, 'relay');
   }
@@ -380,10 +425,15 @@ export class Participant {
         await connection.setRemoteDescription(body.description);
         const answer = await connection.createAnswer();
         const channel = connection.createChannel(CHANNEL.data);
-        const box = new EnvelopeBox(this.#options.roomKey, this.#options.roomId, this.#peerId ?? 'unjoined');
+        const box = new EnvelopeBox(
+          this.#options.roomKey,
+          this.#options.roomId,
+          this.#peerId ?? 'unjoined',
+        );
         this.#dataChannel = { channel, box };
-        channel.addEventListener?.('message', (event) =>
-          void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
+        channel.addEventListener?.(
+          'message',
+          (event) => void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
         );
         await connection.setLocalDescription(answer);
         await this.#sendSignal({ description: answer });
@@ -424,7 +474,10 @@ export class Participant {
 
   async #sendSignal(body: SignalBody): Promise<void> {
     if (!this.#leg?.isOpen) return;
-    this.#leg.send({ type: 'chat', envelope: await this.#box.seal('signal', body, this.#hubPeerId ?? undefined) });
+    this.#leg.send({
+      type: 'chat',
+      envelope: await this.#box.seal('signal', body, this.#hubPeerId ?? undefined),
+    });
   }
 
   /** Participant side of the star: offer to the hub, or stay on the relay. */
@@ -445,12 +498,20 @@ export class Participant {
       await connection.setLocalDescription(offer);
       // The channel exists once RTCPeerConnection has a local description.
       const channel = connection.createChannel(CHANNEL.data);
-      const box = new EnvelopeBox(this.#options.roomKey, this.#options.roomId, this.#peerId ?? 'unjoined');
-      this.#dataChannel = { channel, box };
-      channel.addEventListener?.('message', (event) =>
-        void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
+      const box = new EnvelopeBox(
+        this.#options.roomKey,
+        this.#options.roomId,
+        this.#peerId ?? 'unjoined',
       );
-      await this.#sendSignal({ description: offer, datachannel: { label: CHANNEL.data, ordered: true } });
+      this.#dataChannel = { channel, box };
+      channel.addEventListener?.(
+        'message',
+        (event) => void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
+      );
+      await this.#sendSignal({
+        description: offer,
+        datachannel: { label: CHANNEL.data, ordered: true },
+      });
       const timeout = setTimeout(() => {
         if (!this.#openDataChannel()) {
           this.#teardownP2p();
@@ -480,14 +541,21 @@ export class Participant {
    * ordering a browser stack gives. Implementations without the hook are awaited instead.
    */
   async #answerSynchronously(connection: RtcConnection, sdp: string): Promise<boolean> {
-    const sync = (connection as { answerSync?: (offer: { type: 'offer'; sdp: string }) => RtcDescription }).answerSync;
+    const sync = (
+      connection as { answerSync?: (offer: { type: 'offer'; sdp: string }) => RtcDescription }
+    ).answerSync;
     if (typeof sync !== 'function') return false;
     const answer = sync.call(connection, { type: 'offer', sdp });
     const channel = connection.createChannel(CHANNEL.data);
-    const box = new EnvelopeBox(this.#options.roomKey, this.#options.roomId, this.#peerId ?? 'unjoined');
+    const box = new EnvelopeBox(
+      this.#options.roomKey,
+      this.#options.roomId,
+      this.#peerId ?? 'unjoined',
+    );
     this.#dataChannel = { channel, box };
-    channel.addEventListener?.('message', (event) =>
-      void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
+    channel.addEventListener?.(
+      'message',
+      (event) => void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
     );
     await connection.setLocalDescription(answer);
     await this.#sendSignal({ description: answer });
@@ -505,14 +573,20 @@ export class Participant {
         this.#events.onPath?.('relay');
         return;
       }
-      if (state === 'connected') this.#events.onPath?.(this.#openDataChannel() ? 'webrtc' : 'relay');
+      if (state === 'connected')
+        this.#events.onPath?.(this.#openDataChannel() ? 'webrtc' : 'relay');
     });
     connection.onChannel((name, channel) => {
       if (name !== CHANNEL.data || this.#dataChannel) return;
-      const box = new EnvelopeBox(this.#options.roomKey, this.#options.roomId, this.#peerId ?? 'unjoined');
+      const box = new EnvelopeBox(
+        this.#options.roomKey,
+        this.#options.roomId,
+        this.#peerId ?? 'unjoined',
+      );
       this.#dataChannel = { channel, box };
-      channel.addEventListener?.('message', (event) =>
-        void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
+      channel.addEventListener?.(
+        'message',
+        (event) => void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
       );
     });
   }
@@ -542,7 +616,10 @@ export class Participant {
     this.#onBody(envelope.from, body as MessageBody, 'webrtc');
   }
 
-  #openDataChannel(): { channel: { readyState: number; send(data: string): void }; box: EnvelopeBox } | null {
+  #openDataChannel(): {
+    channel: { readyState: number; send(data: string): void };
+    box: EnvelopeBox;
+  } | null {
     const data = this.#dataChannel;
     return data && data.channel.readyState === 1 ? data : null;
   }

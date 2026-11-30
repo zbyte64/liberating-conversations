@@ -21,7 +21,8 @@ export type PathKind = 'relay' | 'webrtc';
 export interface HubPeerOptions {
   readonly peerId: string;
   /** Create the answering side, or null when this hub has no WebRTC stack. */
-  readonly createConnection: ((onCandidate: (candidate: RtcCandidate) => void) => RtcConnection) | null;
+  readonly createConnection:
+    ((onCandidate: (candidate: RtcCandidate) => void) => RtcConnection) | null;
   /** Send one sealed `signal` body (offer/answer/candidate) to this peer via the relay. */
   readonly sendSignal: (body: unknown) => Promise<void>;
   /** Send one already-sealed envelope to this peer via the relay. */
@@ -74,7 +75,11 @@ export class HubPeer {
         void this.#options.sendSignal({ candidate });
       });
       this.#attach(connection);
-      const sync = (connection as { answerSync?: (offer: { type: 'offer'; sdp: string }) => { type: 'answer'; sdp: string } }).answerSync;
+      const sync = (
+        connection as {
+          answerSync?: (offer: { type: 'offer'; sdp: string }) => { type: 'answer'; sdp: string };
+        }
+      ).answerSync;
       let answer: { type: 'answer' | 'offer' | 'pranswer' | 'rollback'; sdp: string };
       if (typeof sync === 'function') {
         // Synchronous answer: the offerer can create its channel the moment the offer is sent,
@@ -157,8 +162,9 @@ export class HubPeer {
     this.#connection = connection;
     connection.onChannel((name, channel) => {
       this.#channels.set(name, channel);
-      channel.addEventListener?.('message', (event) =>
-        void this.#onChannelData((event as { data?: unknown }).data),
+      channel.addEventListener?.(
+        'message',
+        (event) => void this.#onChannelData((event as { data?: unknown }).data),
       );
     });
     connection.onState((state) => {

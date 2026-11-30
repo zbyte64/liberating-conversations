@@ -3,7 +3,12 @@
 
   import { buildInviteUrl } from '#lib/urls';
   import { loadDisplayName, rememberHostedRoom, saveDisplayName } from '#lib/identity';
-  import { createHub, createParticipant, resolveRoomKey, stripKeyFromAddress } from '#lib/room-client';
+  import {
+    createHub,
+    createParticipant,
+    resolveRoomKey,
+    stripKeyFromAddress,
+  } from '#lib/room-client';
   import type { Hub, PathKind, Participant } from '@libcon/transport';
 
   let { data } = $props();
@@ -70,28 +75,32 @@
   }
 
   async function startHost(): Promise<void> {
-    hub = createHub({ roomId: data.roomId, relayUrl: data.signalingUrl, publicOrigin: data.publicOrigin }, name, {
-      onJoined: (info) => {
-        ownPeerId = info.peerId;
-        rememberHostedRoom(data.roomId);
+    hub = createHub(
+      { roomId: data.roomId, relayUrl: data.signalingUrl, publicOrigin: data.publicOrigin },
+      name,
+      {
+        onJoined: (info) => {
+          ownPeerId = info.peerId;
+          rememberHostedRoom(data.roomId);
+        },
+        onPresence: (peers) => {
+          relaySockets = peers.length;
+        },
+        onKnock: () => {
+          lobby = hub ? [...hub.lobby] : lobby;
+        },
+        onAdmitted: () => {
+          roster = hub ? hub.roster : roster;
+        },
+        onChat: (from, text, info) => chatFrom(from, text, info),
+        onDisconnected: () => {
+          connectionNote = 'The relay connection dropped; reconnecting…';
+        },
+        onError: (code, message) => {
+          connectionNote = `${code}: ${message}`;
+        },
       },
-      onPresence: (peers) => {
-        relaySockets = peers.length;
-      },
-      onKnock: () => {
-        lobby = hub ? [...hub.lobby] : lobby;
-      },
-      onAdmitted: () => {
-        roster = hub ? hub.roster : roster;
-      },
-      onChat: (from, text, info) => chatFrom(from, text, info),
-      onDisconnected: () => {
-        connectionNote = 'The relay connection dropped; reconnecting…';
-      },
-      onError: (code, message) => {
-        connectionNote = `${code}: ${message}`;
-      },
-    });
+    );
     await hub.connect();
     phase = 'admitted';
     roster = hub.roster;
@@ -160,8 +169,8 @@
 
 <p class="muted">
   Room <code data-testid="room-id">{data.roomId}</code> on
-  <code data-testid="room-origin">{data.publicOrigin}</code>. The room key stays in this
-  browser and is never sent to a server.
+  <code data-testid="room-origin">{data.publicOrigin}</code>. The room key stays in this browser and
+  is never sent to a server.
 </p>
 
 {#if phase === 'error'}
@@ -187,10 +196,20 @@
 
   {#if phase === 'name'}
     <div class="choices">
-      <button type="button" data-testid="host-button" onclick={() => (isHost = true)} class:on={isHost}>
+      <button
+        type="button"
+        data-testid="host-button"
+        onclick={() => (isHost = true)}
+        class:on={isHost}
+      >
         I am hosting this room
       </button>
-      <button type="button" data-testid="join-button" onclick={() => (isHost = false)} class:on={!isHost}>
+      <button
+        type="button"
+        data-testid="join-button"
+        onclick={() => (isHost = false)}
+        class:on={!isHost}
+      >
         I am joining
       </button>
     </div>
@@ -200,16 +219,14 @@
       </button>
     </form>
   {:else if phase === 'lobby'}
-    <p class="wait" data-testid="lobby-wait" role="status">
-      Waiting for the host to let you in…
-    </p>
+    <p class="wait" data-testid="lobby-wait" role="status">Waiting for the host to let you in…</p>
   {:else if phase === 'denied'}
     <p role="alert" data-testid="denied">The host did not let you in.</p>
   {:else if phase === 'admitted'}
     <p class="muted">
       You are in as <strong data-testid="own-name">{name}</strong>
-      {#if ownPeerId}(<code data-testid="own-peer-id">{ownPeerId}</code>){/if}. Relay sockets in
-      the room: <span data-testid="relay-info">{relaySockets}</span>.
+      {#if ownPeerId}(<code data-testid="own-peer-id">{ownPeerId}</code>){/if}. Relay sockets in the
+      room: <span data-testid="relay-info">{relaySockets}</span>.
     </p>
 
     {#if isHost}

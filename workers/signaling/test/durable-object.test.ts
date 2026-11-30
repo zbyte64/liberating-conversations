@@ -16,12 +16,13 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type * as Esbuild from 'esbuild';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WORKER_SRC = path.join(HERE, '..', 'src');
 const require = createRequire(path.join(HERE, '..', 'package.json'));
-const esbuild = require('esbuild') as typeof import('esbuild');
+const esbuild = require('esbuild') as typeof Esbuild;
 
 /** Every property of the storage surface a DO could plausibly reach for. */
 const STORAGE_MEMBERS = [
@@ -78,6 +79,11 @@ function throwingStorage(): Record<string, unknown> {
 /**
  * The harness's `cloudflare:workers` module: the real `DurableObject` base class (the same
  * shape workerd provides), a `WebSocketPair` backed by in-memory sockets, and nothing else.
+ *
+ * It models one workerd rule the room depends on: under the hibernation API the runtime gives
+ * the object **no per-socket close callback**. A closed socket is simply absent from
+ * `ctx.getWebSockets()` the next time the object looks — which is how the room discovers a
+ * leave (its presence frames are its own membership signal).
  */
 function cloudflareWorkersStub(): string {
   return `
@@ -90,11 +96,13 @@ export class DurableObject {
 
 class InMemorySocket {
   #listener = null;
-  #readyState = 1;
   peer = null;
   writeTo = null;
   sent = [];
   attachment = null;
+  /** One state object per *pair*: closing either half is visible on both, extras copied
+   * from the object (Object.values of the pair) included. */
+  pair = { readyState: 0 };
 
   /** Wire this end to the other end of the pair: frames arrive on the other socket. */
   link(other) {
@@ -109,30 +117,29 @@ class InMemorySocket {
       return socket;
     };
   }
-  get readyState() { return this.#readyState; }
-  accept() { this.#readyState = 1; }
+  get readyState() { return this.pair.readyState; }
+  accept() { this.pair.readyState = 1; }
   send(data) {
-    if (this.#readyState !== 1) throw new Error('socket is not open');
+    if (this.pair.readyState !== 1) throw new Error('socket is not open');
     this.sent.push(String(data));
     if (typeof this.writeTo === 'function') this.writeTo(String(data));
   }
+  /** Like workerd: closing one half closes the pair (the pair shares one state object). */
   close() {
-    this.#readyState = 3;
-    if (this.peer) this.peer.#readyState = 3;
+    if (this.pair.readyState === 3) return;
+    this.pair.readyState = 3;
   }
   /** Test hook: frames written to the socket by the relay. */
   sentCopy() {
     return this.sent.slice();
   }
-  // Plain data properties on purpose: Object.values() of the pair copies the socket-shaped
-  // object (workerd does the same), so per-socket state must live on the object itself.
   serializeAttachment(value) { this.attachment = value; }
   deserializeAttachment() { return this.attachment; }
   /** Push a client frame into the server side, as the runtime does. */
   deliver(data) {
     if (this.handlerOnly) throw new Error('no handler set');
     if (!this.#listener) throw new Error('no message listener on this socket');
-    if (this.readyState !== 1) throw new Error('socket is not open');
+    if (this.pair.readyState !== 1) throw new Error('socket is not open');
     this.#listener({ data });
   }
   /** Test hook: whether the runtime registered a message listener on this socket. */
@@ -145,6 +152,7 @@ class WebSocketPair {
   constructor() {
     const server = new InMemorySocket();
     const client = new InMemorySocket();
+    client.pair = server.pair;
     client.link(server);
     server.link(client);
     Object.defineProperty(this, 0, { value: server, enumerable: true });
@@ -176,7 +184,9 @@ interface RoomLike {
 
 interface HarnessModule {
   RoomDurableObject: new (ctx: DurableObjectHarness, env: { ROOMS: unknown }) => RoomLike;
-  default: { fetch(request: Request, env: { ROOMS: unknown; PUBLIC_ORIGIN: string }): Promise<Response> };
+  default: {
+    fetch(request: Request, env: { ROOMS: unknown; PUBLIC_ORIGIN: string }): Promise<Response>;
+  };
 }
 
 interface DurableObjectHarness {
@@ -229,14 +239,21 @@ function harnessContext(websockets: InMemorySocket[] = []): DurableObjectHarness
       toString: () => 'durable-object-id',
     },
     storage: throwingStorage(),
-    getWebSockets: () => websockets,
+    // workerd lists the sockets it still has open. The harness derives that list from the
+    // sockets themselves (a closed half is not connected), which is the same information
+    // workerd keeps — and a freshly accepted socket is listed at once.
+    // A closed socket is closed on every copy of it: `status` is plain data, `readyState` is
+    // a getter on the original object.
+    getWebSockets: () => websockets.filter((socket) => socket.readyState !== 3),
     acceptWebSocket: (ws) => {
       websockets.push(ws);
       (ws as unknown as { accept(): void }).accept();
       // workerd wires the hibernation handler to this socket; the harness does the same.
-      (ws as unknown as { addEventListener(type: string, listener: (event: { data: unknown }) => void): void })
-        .addEventListener('message', (event) => roomRef?.handleIncoming(ws, event.data));
-
+      (
+        ws as unknown as {
+          addEventListener(type: string, listener: (event: { data: unknown }) => void): void;
+        }
+      ).addEventListener('message', (event) => roomRef?.handleIncoming(ws, event.data));
     },
   };
 }
@@ -286,8 +303,9 @@ function harnessResponse(webSocket: InMemorySocket): Response {
 function roomWith(websockets: InMemorySocket[] = []): RoomLike {
   // A stub pair whose halves point at each other: link(A) = B and link(B) = A, with `A`
   // the half the DO receives and `B` the half handed to the client.
-  const stub = (globalThis as unknown as { WebSocketPair?: new () => Record<number, InMemorySocket> })
-    .WebSocketPair;
+  const stub = (
+    globalThis as unknown as { WebSocketPair?: new () => Record<number, InMemorySocket> }
+  ).WebSocketPair;
   if (stub) {
     const pair = new stub();
     (pair[0] as unknown as { link(other: InMemorySocket): void }).link(pair[1] as InMemorySocket);
@@ -300,7 +318,8 @@ function roomWith(websockets: InMemorySocket[] = []): RoomLike {
       const response = await withUpgradableResponse(() => room.fetch(request));
       return response;
     },
-    webSocketMessage: (ws: InMemorySocket, data: string | ArrayBuffer) => room.webSocketMessage(ws, data),
+    webSocketMessage: (ws: InMemorySocket, data: string | ArrayBuffer) =>
+      room.webSocketMessage(ws, data),
     webSocketClose: (ws: InMemorySocket, closeCode: number, reason: string) =>
       room.webSocketClose(ws, closeCode, reason),
     webSocketError: (ws: InMemorySocket, error: unknown) => room.webSocketError(ws, error),
@@ -408,19 +427,28 @@ describe('Room Durable Object never touches storage', () => {
     expect(lastFrame(clientB)).toMatchObject({ type: 'chat' });
     expect(framesOf(clientA).filter((frame) => frame.includes('ciphertext'))).toHaveLength(0);
 
-    // Leave: the remaining peer sees a presence frame without the one that left.
+    // Leave: with the hibernation API the runtime gives the room no per-socket close event:
+    // when B's socket closes the runtime simply stops listing it, and membership (what a new
+    // join is told, and what presence frames report) is a projection of that list.
     room.webSocketClose(serverB, 1000, 'bye');
-    await waitFor(() =>
-      framesOf(clientA).some(
-        (frame) => (JSON.parse(frame) as { peers?: string[] }).peers?.length === 1,
-      ),
-    );
-    const presence = framesOf(clientA)
-      .map((frame) => JSON.parse(frame) as { type: string; peers?: string[] })
-      .filter((frame) => frame.type === 'presence')
-      .at(-1);
-    expect(presence?.peers).toEqual([welcomeA.peerId]);
+    (clientB as unknown as { close(): void }).close();
+    expect((serverB as unknown as { readyState: number }).readyState).toBe(3);
+    expect((clientB as unknown as { readyState: number }).readyState).toBe(3);
 
+    // A's presence frames before the leave listed both peers. After the leave, a new join
+    // is told the room's current membership, which no longer includes B.
+    const presenceBefore = framesOf(clientA)
+      .filter((frame) => frame.includes('"presence"'))
+      .map((frame) => JSON.parse(frame) as { peers: string[] });
+    expect(presenceBefore.at(-1)?.peers?.slice().sort()).toEqual(
+      [welcomeA.peerId, welcomeB.peerId].sort(),
+    );
+    const late = await join(room);
+    const lateWelcome = (framesOf(late)
+      .map((frame) => JSON.parse(frame) as { type?: string; peers?: string[] })
+      .find((frame) => frame.type === 'welcome') ?? {}) as { peers?: string[] };
+    expect(lateWelcome.peers ?? []).not.toContain(welcomeB.peerId);
+    expect(lateWelcome.peers ?? []).toContain(welcomeA.peerId);
     expect(violations).toEqual([]);
   });
 
@@ -485,7 +513,9 @@ describe('Worker routing', () => {
             fetch() {
               const room = roomWith();
               // Reached only through the Worker's WebSocket branch, which the DO then answers.
-              return room.fetch(new Request('https://relay.test/room', { headers: { Upgrade: 'websocket' } }));
+              return room.fetch(
+                new Request('https://relay.test/room', { headers: { Upgrade: 'websocket' } }),
+              );
             },
           };
           return stub;
@@ -496,7 +526,10 @@ describe('Worker routing', () => {
     const health = await worker.default.fetch(new Request('https://relay.test/health'), env);
     expect(await health.json()).toMatchObject({ ok: true, publicOrigin: 'https://relay.test' });
 
-    const plain = await worker.default.fetch(new Request(`https://relay.test/room/${ROOM_ID}`), env);
+    const plain = await worker.default.fetch(
+      new Request(`https://relay.test/room/${ROOM_ID}`),
+      env,
+    );
     expect(plain.status).toBe(426);
 
     const upgrade = await worker.default.fetch(

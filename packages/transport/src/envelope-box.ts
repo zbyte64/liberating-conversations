@@ -41,7 +41,11 @@ export class EnvelopeBox {
   }
 
   /** Seal one body. `to` is the recipient when the envelope is targeted. */
-  async seal(type: EnvelopeType, body: MessageBody | SignalBody, to?: string): Promise<SealedEnvelope> {
+  async seal(
+    type: EnvelopeType,
+    body: MessageBody | SignalBody,
+    to?: string,
+  ): Promise<SealedEnvelope> {
     const seq = this.#seq;
     this.#seq = seq + 1;
     return sealMessage(
@@ -59,7 +63,10 @@ export class EnvelopeBox {
   }
 
   /** Open an envelope received from `expectedFrom`. Null when it fails any check. */
-  async open(raw: unknown, expectedFrom?: string): Promise<{ envelope: SealedEnvelope; body: MessageBody | SignalBody } | null> {
+  async open(
+    raw: unknown,
+    expectedFrom?: string,
+  ): Promise<{ envelope: SealedEnvelope; body: MessageBody | SignalBody } | null> {
     const envelope = parseEnvelope(raw);
     if (!envelope) return null;
     const opened = await unsealMessage(this.#roomKey, envelope, {
@@ -82,7 +89,10 @@ export interface SocketLike {
    * One listener for every event kind. Browsers accept one argument list per overload;
    * structural typing here just needs a callable that accepts all of them.
    */
-  addEventListener?(type: 'open' | 'message' | 'close' | 'error', listener: (...args: never[]) => void): void;
+  addEventListener?(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (...args: never[]) => void,
+  ): void;
 }
 
 export type SocketFactory = (url: string) => SocketLike;
@@ -107,7 +117,6 @@ export class RelayLeg {
 
   constructor(url: string, handlers: LegHandlers, factory: SocketFactory = defaultSocketFactory()) {
     this.#socket = factory(url);
-
 
     this.#socket.addEventListener?.('message', (event) => {
       const data = (event as { data?: unknown }).data;

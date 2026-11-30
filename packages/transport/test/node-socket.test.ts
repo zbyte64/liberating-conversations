@@ -64,10 +64,15 @@ describe('node socket adapter: normaliseSocket', () => {
     const raw = new FakeSocket();
     const socket = normaliseSocket(raw as unknown as Parameters<typeof normaliseSocket>[0]);
     const seen: Array<{ data: unknown }> = [];
-    socket.addEventListener('message', (...args: unknown[]) => seen.push(args[0] as { data: unknown }));
+    socket.addEventListener('message', (...args: unknown[]) =>
+      seen.push(args[0] as { data: unknown }),
+    );
     raw.emit('message', { data: 'from an event object' });
     raw.emit('message', 'from the first argument');
-    expect(seen.map((event) => event.data)).toEqual(['from an event object', 'from the first argument']);
+    expect(seen.map((event) => event.data)).toEqual([
+      'from an event object',
+      'from the first argument',
+    ]);
   });
 
   it('keeps one close listener per registration (a re-registration must not shadow the first)', () => {

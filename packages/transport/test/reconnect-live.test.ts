@@ -24,7 +24,13 @@ describe('reconnect decision: backoff schedule', () => {
   it('doubles the delay up to the cap and stays there, then resets after a stable period', () => {
     let now = 0;
     // A midpoint random keeps the jitter factor at exactly 1, so the schedule is visible.
-    const backoff = new Backoff({ baseMs: 50, maxMs: 800, jitter: 0.5, resetAfterMs: 1_000, random: () => 0.5 });
+    const backoff = new Backoff({
+      baseMs: 50,
+      maxMs: 800,
+      jitter: 0.5,
+      resetAfterMs: 1_000,
+      random: () => 0.5,
+    });
     const delays = Array.from({ length: 8 }, () => backoff.next(now));
     expect(delays).toEqual([50, 100, 200, 400, 800, 800, 800, 800]);
 
@@ -72,7 +78,14 @@ describe.skipIf(!workerUrl)('reconnect against a local Worker', () => {
     const socketFactory = nodeSocketFactory();
     const events: string[] = [];
     const hub = new Hub(
-      { roomId, roomKey, relayUrl, displayName: 'Host', webrtc: loopbackWebRtcHub(), webSocket: socketFactory },
+      {
+        roomId,
+        roomKey,
+        relayUrl,
+        displayName: 'Host',
+        webrtc: loopbackWebRtcHub(),
+        webSocket: socketFactory,
+      },
       {
         onKnock: () => {
           void (async () => {

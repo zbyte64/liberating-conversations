@@ -129,7 +129,10 @@ describe('ICE configuration', () => {
       ICE_TRANSPORT_POLICY: 'relay',
     });
     const servers = toIceServers(ice);
-    expect(servers[0]?.urls).toEqual(['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302']);
+    expect(servers[0]?.urls).toEqual([
+      'stun:stun.cloudflare.com:3478',
+      'stun:stun.l.google.com:19302',
+    ]);
     expect(servers[1]).toEqual({
       urls: ['turns:turn.cloudflare.com:5349?transport=tcp'],
       username: 'user',
@@ -177,7 +180,8 @@ describe('WebRTC path (injected implementation)', () => {
       // transport must give up on it and stay on the relay.
       create: () => ({
         state: 'connecting',
-        createChannel: (name) => new FakeChannel(name) as unknown as ReturnType<RtcConnection['createChannel']>,
+        createChannel: (name) =>
+          new FakeChannel(name) as unknown as ReturnType<RtcConnection['createChannel']>,
         createOffer: async () => ({ type: 'offer', sdp: 'v=0' }),
         createAnswer: async () => ({ type: 'answer', sdp: 'v=0' }),
         setLocalDescription: async () => undefined,

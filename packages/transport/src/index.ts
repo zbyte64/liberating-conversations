@@ -8,12 +8,16 @@
  * (`WebSocket` is a global since Node 22; `RTCPeerConnection` is injected — see
  * `webrtc.ts`). Without a WebRTC implementation a peer simply stays on the relay.
  */
+export { Backoff, delay, type BackoffOptions } from './backoff.js';
 export {
-  Backoff,
-  delay,
-  type BackoffOptions,
-} from './backoff.js';
-export { ClockSync, estimateOffset, median, sampleFrom, sampleOf, type ClockEstimate, type ClockSample } from './clock.js';
+  ClockSync,
+  estimateOffset,
+  median,
+  sampleFrom,
+  sampleOf,
+  type ClockEstimate,
+  type ClockSample,
+} from './clock.js';
 export { DeDuplicator, OrderingBuffer, normalisedAt, type SequencedFrame } from './ordering.js';
 export {
   EnvelopeBox,

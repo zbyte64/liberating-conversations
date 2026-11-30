@@ -76,7 +76,11 @@ export function iceConfigFromEnv(env: Record<string, string | undefined>): IceCo
 export function toIceServers(config: IceConfig = {}): IceServerConfig[] {
   const servers: IceServerConfig[] = [{ urls: [...(config.stunUrls ?? DEFAULT_STUN_URLS)] }];
   if (config.turn) {
-    servers.push({ urls: [...config.turn.urls], username: config.turn.username, credential: config.turn.credential });
+    servers.push({
+      urls: [...config.turn.urls],
+      username: config.turn.username,
+      credential: config.turn.credential,
+    });
   }
   return servers;
 }
@@ -364,7 +368,6 @@ export class LoopbackConnection implements RtcConnection {
   async setLocalDescription(): Promise<void> {}
 
   async setRemoteDescription(description: RtcDescription): Promise<void> {
-    
     if (description.type === 'offer') {
       this.#negotiated = true;
       // Channels the offerer opened before this call was made (between the file's
@@ -399,7 +402,6 @@ export class LoopbackConnection implements RtcConnection {
   }
 
   #onRemoteChannel(channel: LoopbackChannel): void {
-    
     if (this.#channelListeners.length === 0) {
       this.#pendingChannels.push(channel);
     } else {
@@ -445,7 +447,10 @@ class LoopbackChannel implements SocketLike {
     this.readyState = 3;
   }
 
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: never) => void): void {
+  addEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (event: never) => void,
+  ): void {
     if (type !== 'message') return;
     this.listeners.push(listener as unknown as (event: { data: unknown }) => void);
     if (this.listeners.length === 1 && this.queued.length > 0) this.#flush();

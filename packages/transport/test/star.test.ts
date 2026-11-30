@@ -92,7 +92,10 @@ describe('WebRTC hub loopback (channel plumbing)', () => {
       });
     });
     // The replayed channel from before the listener existed is wired up now.
-    await waitFor(() => (answerer as unknown as { channelListeners?: number }) !== undefined, 'tick');
+    await waitFor(
+      () => (answerer as unknown as { channelListeners?: number }) !== undefined,
+      'tick',
+    );
     answerer.onChannel(() => undefined);
     // The offerer's channel is one end; the answerer's listener must hear what it sends.
     const remote = (channel as unknown as { peer?: { listeners: unknown[] } }).peer;
@@ -106,7 +109,14 @@ describe('WebRTC hub loopback (channel plumbing)', () => {
     const s = star();
     const paths: PathKind[] = [];
     const hub = new Hub(
-      { roomId: 'room_fake_0000001', roomKey: s.roomKey, relayUrl: s.relayUrl, displayName: 'Host', webrtc: s.webrtc, webSocket: s.factory },
+      {
+        roomId: 'room_fake_0000001',
+        roomKey: s.roomKey,
+        relayUrl: s.relayUrl,
+        displayName: 'Host',
+        webrtc: s.webrtc,
+        webSocket: s.factory,
+      },
       {},
     );
     await hub.connect();
@@ -116,7 +126,9 @@ describe('WebRTC hub loopback (channel plumbing)', () => {
     await waitFor(() => hub.lobby.length > 0, 'a knock');
     await hub.admit(hub.lobby[0]!.peerId);
     await waitFor(() => paths.includes('webrtc'), 'the direct path', 3_000).catch(() => {
-      throw new Error(`paths=${JSON.stringify(paths)} path=${peer.path} roster=${hub.roster.length}`);
+      throw new Error(
+        `paths=${JSON.stringify(paths)} path=${peer.path} roster=${hub.roster.length}`,
+      );
     });
     expect(peer.path).toBe('webrtc');
     hub.close();
@@ -129,7 +141,14 @@ describe('star: the hub hears participants over data channels', () => {
     const s = star();
     const hubChats: Array<{ text: string; path: PathKind }> = [];
     const hub = new Hub(
-      { roomId: 'room_fake_0000001', roomKey: s.roomKey, relayUrl: s.relayUrl, displayName: 'Host', webrtc: s.webrtc, webSocket: s.factory },
+      {
+        roomId: 'room_fake_0000001',
+        roomKey: s.roomKey,
+        relayUrl: s.relayUrl,
+        displayName: 'Host',
+        webrtc: s.webrtc,
+        webSocket: s.factory,
+      },
       { onChat: (_from, text, info) => hubChats.push({ text, path: info.path }) },
     );
     await hub.connect();
@@ -142,7 +161,7 @@ describe('star: the hub hears participants over data channels', () => {
       await waitFor(() => peer.path === 'webrtc', 'the direct path');
     } catch (error) {
       const raw = peer as unknown as { lastDropReason: string };
-      throw new Error(`${String(error)} | drop=${raw.lastDropReason}`);
+      throw new Error(`${String(error)} | drop=${raw.lastDropReason}`, { cause: error });
     }
 
     await peer.chat('hola');
@@ -155,7 +174,14 @@ describe('star: the hub hears participants over data channels', () => {
   it('routes a hub chat to every admitted participant over their channels', async () => {
     const s = star();
     const hub = new Hub(
-      { roomId: 'room_fake_0000001', roomKey: s.roomKey, relayUrl: s.relayUrl, displayName: 'Host', webrtc: s.webrtc, webSocket: s.factory },
+      {
+        roomId: 'room_fake_0000001',
+        roomKey: s.roomKey,
+        relayUrl: s.relayUrl,
+        displayName: 'Host',
+        webrtc: s.webrtc,
+        webSocket: s.factory,
+      },
       {},
     );
     await hub.connect();
@@ -169,7 +195,8 @@ describe('star: the hub hears participants over data channels', () => {
       await hub.admit(hub.lobby[0]!.peerId);
       await waitFor(() => hub.roster.length === index + 1, `roster of ${index + 1}`);
     }
-    for (const peer of peers) await waitFor(() => peer.participant.path === 'webrtc', 'each direct path');
+    for (const peer of peers)
+      await waitFor(() => peer.participant.path === 'webrtc', 'each direct path');
 
     await hub.chat('from the host');
     for (const peer of peers) {
@@ -179,7 +206,7 @@ describe('star: the hub hears participants over data channels', () => {
       );
     }
     await sleep(50);
-    const heard = peers.map((peer) => (peer.participant as unknown as { chats: unknown }));
+    const heard = peers.map((peer) => peer.participant as unknown as { chats: unknown });
     void heard;
     hub.close();
     for (const peer of peers) peer.participant.close();
@@ -188,15 +215,19 @@ describe('star: the hub hears participants over data channels', () => {
   it('a participant chat crosses the hub to another participant over the channel', async () => {
     const s = star();
     const hub = new Hub(
-      { roomId: 'room_fake_0000001', roomKey: s.roomKey, relayUrl: s.relayUrl, displayName: 'Host', webrtc: s.webrtc, webSocket: s.factory },
+      {
+        roomId: 'room_fake_0000001',
+        roomKey: s.roomKey,
+        relayUrl: s.relayUrl,
+        displayName: 'Host',
+        webrtc: s.webrtc,
+        webSocket: s.factory,
+      },
       {},
     );
     await hub.connect();
     const received: Array<{ text: string; path: PathKind }> = [];
-    const peers = [
-      participant(s, 0),
-      participant(s, 1, { chats: received }),
-    ];
+    const peers = [participant(s, 0), participant(s, 1, { chats: received })];
     for (const [index, peer] of peers.entries()) {
       await peer.connect();
       await peer.knock();

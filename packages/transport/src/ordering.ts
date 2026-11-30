@@ -63,7 +63,8 @@ export class OrderingBuffer<T> {
   /** Frames ordered by sender clock, arrival time, then sender and sequence. */
   drain(): Array<SequencedFrame<T>> {
     const sorted = [...this.#pending].sort(
-      (a, b) => a.at - b.at || a.receivedAt - b.receivedAt || a.from.localeCompare(b.from) || a.seq - b.seq,
+      (a, b) =>
+        a.at - b.at || a.receivedAt - b.receivedAt || a.from.localeCompare(b.from) || a.seq - b.seq,
     );
     this.#pending.length = 0;
     return sorted;
@@ -71,6 +72,9 @@ export class OrderingBuffer<T> {
 }
 
 /** Normalised sender timestamp for a body carrying the protocol `clock` stamp. */
-export function normalisedAt(clock: { readonly offset: number; readonly age: number }, sentAt: number): number {
+export function normalisedAt(
+  clock: { readonly offset: number; readonly age: number },
+  sentAt: number,
+): number {
   return sentAt - clock.offset + clock.age;
 }

@@ -40,12 +40,18 @@
 <section class="card" aria-labelledby="room-heading">
   <h2 id="room-heading">Start a room</h2>
   <p>
-    A room is a link. Anyone with the link holds the key to the conversation; the server only
-    relays ciphertext and never learns the key, your name or what you say.
+    A room is a link. Anyone with the link holds the key to the conversation; the server only relays
+    ciphertext and never learns the key, your name or what you say.
   </p>
   <label class="field">
     <span>Your name (kept on this device)</span>
-    <input type="text" bind:value={name} maxlength="64" autocomplete="nickname" data-testid="home-name" />
+    <input
+      type="text"
+      bind:value={name}
+      maxlength="64"
+      autocomplete="nickname"
+      data-testid="home-name"
+    />
   </label>
   <p>
     <button type="button" onclick={createRoom} data-testid="create-room">Create a room</button>
@@ -63,8 +69,8 @@
 <section aria-labelledby="join-heading">
   <h2 id="join-heading">Join a room</h2>
   <p class="muted">
-    Open the invite link you were given. The key in it stays in the browser's address bar and
-    never reaches a server.
+    Open the invite link you were given. The key in it stays in the browser's address bar and never
+    reaches a server.
   </p>
 </section>
 
@@ -80,8 +86,8 @@
 <ul>
   <li>Rooms with an invite link whose key stays in the fragment.</li>
   <li>
-    A memory-only signaling Worker: presence, encrypted signaling and an encrypted fallback
-    relay. It never stores or logs a message.
+    A memory-only signaling Worker: presence, encrypted signaling and an encrypted fallback relay.
+    It never stores or logs a message.
   </li>
   <li>A lobby: you knock, the host admits or denies you.</li>
   <li>Star connections to the host with automatic fallback to the relay.</li>

@@ -42,7 +42,8 @@ function parseArgs(argv: readonly string[]): Options {
     else if (arg === '--no-loopback') loopback = false;
     else if (arg === '--quiet') quiet = true;
     else if (arg.startsWith('--peers=')) peers = Number(arg.slice('--peers='.length));
-    else if (arg.startsWith('--duration=')) durationSeconds = Number(arg.slice('--duration='.length));
+    else if (arg.startsWith('--duration='))
+      durationSeconds = Number(arg.slice('--duration='.length));
     else if (arg.startsWith('--interval=')) intervalMs = Number(arg.slice('--interval='.length));
     else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`);
     else positional.push(arg);
@@ -184,7 +185,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       process.exit(result.errors.length > 0 ? 1 : 0);
     })
     .catch((error: unknown) => {
-      process.stderr.write(`swarm: FAIL — ${error instanceof Error ? error.message : String(error)}\n`);
+      process.stderr.write(
+        `swarm: FAIL — ${error instanceof Error ? error.message : String(error)}\n`,
+      );
       process.exit(1);
     });
 }

@@ -24,7 +24,10 @@ export interface WebSocketLike {
   close(code?: number, reason?: string): void;
   addEventListener(type: 'open', listener: () => void): void;
   addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
-  addEventListener(type: 'close', listener: (event: { code?: number; reason?: string }) => void): void;
+  addEventListener(
+    type: 'close',
+    listener: (event: { code?: number; reason?: string }) => void,
+  ): void;
   addEventListener(type: 'error', listener: (event: unknown) => void): void;
 }
 
@@ -45,7 +48,11 @@ export class RelayConnection {
   readonly #handlers: RelayHandlers;
   #closed = false;
 
-  constructor(url: string, handlers: RelayHandlers, factory: WebSocketFactory = defaultWebSocketFactory()) {
+  constructor(
+    url: string,
+    handlers: RelayHandlers,
+    factory: WebSocketFactory = defaultWebSocketFactory(),
+  ) {
     this.#handlers = handlers;
     this.#socket = factory(url);
     this.#socket.addEventListener('message', (event) => this.#onMessage(String(event.data)));
@@ -113,7 +120,10 @@ export class RelayConnection {
 export function waitForOpen(socket: WebSocketLike, timeoutMs = 10_000): Promise<void> {
   if (socket.readyState === OPEN) return Promise.resolve();
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timed out opening the relay socket')), timeoutMs);
+    const timer = setTimeout(
+      () => reject(new Error('timed out opening the relay socket')),
+      timeoutMs,
+    );
     socket.addEventListener('open', () => {
       clearTimeout(timer);
       resolve();

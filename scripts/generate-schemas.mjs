@@ -27,7 +27,7 @@ const written = [];
 const stale = [];
 for (const [name, content] of Object.entries(files)) {
   const target = path.join(OUT_DIR, name);
-  let current = null;
+  let current;
   try {
     current = readFileSync(target, 'utf8');
   } catch {

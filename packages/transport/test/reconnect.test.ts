@@ -88,9 +88,15 @@ describe('reconnect: one peer drops, the room carries on', () => {
     expect(hub.lobby).toHaveLength(0);
 
     // 2. The room talks, over the direct path (the loopback stack answers every offer).
-    await waitFor(() => unstable.path === 'webrtc' && steady.path === 'webrtc', 'both direct paths');
+    await waitFor(
+      () => unstable.path === 'webrtc' && steady.path === 'webrtc',
+      'both direct paths',
+    );
     await hub.chat('hello room');
-    await waitFor(() => peerChats.includes('hello room') && steadyChats.includes('hello room'), 'both heard the host');
+    await waitFor(
+      () => peerChats.includes('hello room') && steadyChats.includes('hello room'),
+      'both heard the host',
+    );
 
     // 3. Bob's network is cut: socket gone, channels torn down.
     const socket = (unstable as unknown as { socket: { dropNetwork(): void } }).socket;
@@ -98,7 +104,10 @@ describe('reconnect: one peer drops, the room carries on', () => {
     await waitFor(() => unstable.path === 'relay', 'the direct path to fall back to the relay');
 
     // 4. The host notices the leave: one participant left in its roster.
-    await waitFor(() => hub.roster.map((entry) => entry.peerId).join(',') === adaId, 'the roster to drop Bob');
+    await waitFor(
+      () => hub.roster.map((entry) => entry.peerId).join(',') === adaId,
+      'the roster to drop Bob',
+    );
 
     // 5. Bob reconnects with backoff and knocks again under a fresh ID.
     await waitFor(() => reconnects.length === 1, 'a reconnect event');

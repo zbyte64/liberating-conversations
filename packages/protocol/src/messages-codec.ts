@@ -9,7 +9,12 @@ import { z } from 'zod';
 
 import { routingAad } from './envelope.js';
 import { deriveRoomKey, open, seal } from './crypto.js';
-import { messageBodySchema, signalBodySchema, type MessageBody, type SignalBody } from './messages.js';
+import {
+  messageBodySchema,
+  signalBodySchema,
+  type MessageBody,
+  type SignalBody,
+} from './messages.js';
 import { sealedPayloadSchema } from './sealed.js';
 import { VERSION_PATTERN } from './version.js';
 

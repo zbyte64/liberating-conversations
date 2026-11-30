@@ -1,16 +1,135 @@
-# Protocol (draft — Phase 1)
+# Protocol (v0 draft)
 
-The wire protocol between peers: the message envelope, message types, encryption and
-sequencing. This directory is filled in when `packages/protocol` v0 lands.
+The wire protocol between peers: the relay frames, the encrypted envelope, message bodies,
+encryption and sequencing. This is the Phase 1 draft; nothing here is frozen before 1.0
+(see `spec/README.md` for the versioning policy).
 
-Planned contents:
+**Source of truth.** Everything on this page describes `packages/protocol`, and the JSON
+Schemas in [`schemas/`](schemas/) are generated from that package's Zod schemas by
+`pnpm generate:schemas`. `pnpm test` fails when the committed schemas differ from what the
+code produces, so this document and the implementation cannot drift apart in silence.
 
-- `envelope.md` — `{ v, roomId, from, seq, type, payload }`, semantics of `seq`, and how
-  version negotiation works (minor mismatches accepted, major refused).
-- `messages.md` — join/leave, lobby knock/admit/deny, signaling (SDP/ICE) relay, presence,
-  commands and events, snapshot requests.
-- `crypto.md` — HKDF key derivation from the URL-fragment room key, AES-GCM envelope
-  encryption, nonce rules, and what the relay can observe (room ID, opaque peer IDs,
-  ciphertext sizes).
+## 1. The relay (WebSocket, Worker → Room Durable Object)
 
-Source of truth: `packages/protocol`. Anything here is generated or derived from it.
+One WebSocket per participant, opened at `GET /room/<roomId>` (an upgrade request). The room
+is a star: everyone connects to one memory-only Durable Object. The relay never sees plaintext
+and never stores anything.
+
+**Client → relay frames**
+
+| Frame   | Shape                                     | Meaning                                                                     |
+| ------- | ----------------------------------------- | --------------------------------------------------------------------------- |
+| `hello` | `{ type: 'hello', v: '<major>.<minor>' }` | The version this client speaks.                                             |
+| `chat`  | `{ type: 'chat', envelope }`              | One sealed envelope for one peer (`envelope.to`) or for everyone (no `to`). |
+
+**Relay → client frames**
+
+| Frame       | Shape                                           | Meaning                                                                                                                    |
+| ----------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `welcome`   | `{ type: 'welcome', roomId, peerId, v, peers }` | The room's opaque ID for this socket, and the peers already present. `peerId` is the only identity the relay ever assigns. |
+| `presence`  | `{ type: 'presence', peers }`                   | The room's current opaque peer IDs, sent on every join and leave.                                                          |
+| `chat`      | `{ type: 'chat', envelope }`                    | A forwarded envelope, unchanged.                                                                                           |
+| `error`     | `{ type: 'error', code, message }`              | `invalid_message`, `invalid_envelope`, `unknown_recipient`, `rate_limited`, `major_mismatch`.                              |
+| `hello-ack` | `{ type: 'hello-ack', v }`                      | The room accepted the client's version.                                                                                    |
+
+The relay validates the outer envelope's shape, its room ID and its major version, and
+forwards the payload byte for byte. It never parses, logs or stores the payload. A per-socket
+token bucket (300 frames burst, 60/s refill) protects the room from one flooding client; a
+room accepts at most 30 sockets.
+
+**The `welcome`/`presence` problem for reconnecting hosts.** A socket that reconnects gets a
+_new_ opaque ID, so a host that lost its socket must treat itself as the first participant of a
+fresh room (everyone else re-knocks). This is why a reconnect is a new join, not a resume.
+
+## 2. The envelope
+
+Every peer-to-peer body — lobby knocks, admits, roster updates, chat, clock sync and WebRTC
+signaling alike — travels inside one envelope:
+
+```json
+{
+  "v": "0.1",
+  "roomId": "r…",
+  "from": "p3",
+  "to": "p7",
+  "seq": 12,
+  "type": "relay",
+  "payload": { "iv": "<12-byte nonce, base64url>", "epoch": 1, "ct": "<ciphertext+tag, base64url>" }
+}
+```
+
+| Field     | Rule                                                                                                                                                            |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `v`       | `<major>.<minor>`; a minor mismatch is accepted, a major mismatch is refused with `major_mismatch`.                                                             |
+| `roomId`  | The room this envelope belongs to; the relay refuses envelopes for another room.                                                                                |
+| `from`    | The sender's opaque relay ID. Bound into the AAD, so it cannot be rewritten unnoticed.                                                                          |
+| `to`      | Optional recipient. Present = targeted, absent = for every peer in the room.                                                                                    |
+| `seq`     | Per sender, monotonically increasing. Receivers de-duplicate by `(from, seq)`: a frame that arrives over both the data channel and the relay is delivered once. |
+| `type`    | `relay` (application body) or `signal` (WebRTC negotiation).                                                                                                    |
+| `payload` | `iv` (12-byte AES-GCM nonce, base64url), `epoch` (key epoch, ≥ 1), `ct` (ciphertext with the GCM tag, base64url).                                               |
+
+## 3. Message bodies (inside the envelope)
+
+| `type`                      | Fields                                     | Sent by                                | Meaning                                                        |
+| --------------------------- | ------------------------------------------ | -------------------------------------- | -------------------------------------------------------------- |
+| `knock`                     | `name`, `kind` (`browser`/`node`/`bridge`) | participant → host                     | Ask to join the room.                                          |
+| `admit`                     | `peer`                                     | host → participant                     | Admitted; the participant may now offer a WebRTC connection.   |
+| `deny`                      | `peer`                                     | host → participant                     | Refused.                                                       |
+| `roster`                    | `entries: [{ peer, name }]`                | host → everyone                        | The admitted participants, in admission order.                 |
+| `chat`                      | `body`                                     | anyone → host (fanned out by the host) | A line of conversation.                                        |
+| `ping`                      | `id`, `t0`                                 | participant → host                     | Clock-sync probe; the host answers with `pong`.                |
+| `pong`                      | `id`, `t0`, `t1`                           | host → participant                     | Echo of the probe with the host's receive time.                |
+| `clock-ping` / `clock-pong` | `t0` / `t0`, `t1`                          | either direction                       | The same exchange with named fields, for peers that prefer it. |
+| `resync`                    | `since`                                    | participant → host                     | Ask for anything after `since` (after a reconnect).            |
+
+Every body carries `seq` and a `clock` stamp `{ offset, age }`: the sender's estimate of its
+offset to the host and how old that estimate is. Receivers use it for ordering and later for
+timers.
+
+## 4. Signaling
+
+`type: 'signal'` envelopes carry WebRTC negotiation between a participant and the host:
+
+```json
+{ "description": { "type": "offer" | "answer", "sdp": "…" }, "datachannel": { "label": "data", "ordered": true } }
+{ "candidate": { "candidate": "…", "sdpMid": "0", "sdpMLineIndex": 0 } }
+```
+
+Signaling rides the encrypted relay like everything else, so a relay or TURN server that
+handles the SDP never learns anything from it beyond its size.
+
+## 5. Encryption
+
+- The room creator generates 32 random bytes and puts them in the invite link's fragment
+  (`/r/<roomId>#k=<key>`, base64url, 43 characters). Browsers never send a fragment, so the
+  key never reaches a server.
+- Each key epoch is derived with **HKDF-SHA-256** from the room key, with a fixed purpose
+  label and `info` bound to the room ID and the epoch (`libcon/v0/aead`).
+- Every body is sealed with **AES-GCM-256** and a fresh random 12-byte nonce. The envelope's
+  routing metadata (`v`, `roomId`, `from`, `to`, `seq`, `type`) is passed as **additional
+  authenticated data**, so a relay that flips a sender, recipient or sequence number makes
+  decryption fail.
+- The same envelope is used on WebRTC data channels, so the threat model does not change
+  when a path falls back to the relay or when TURN is involved.
+
+## 6. What the relay can observe
+
+The room ID (chosen by the creator), opaque peer IDs, frame sizes, timing and how many
+sockets a room has. Not names, not message contents, not whether a frame is a chat line or
+signaling.
+
+## 7. Versioning
+
+Semantic versioning with the rules in `spec/README.md`: minor versions add optional fields and
+message types (unknown ones are ignored or answered with an error), major versions break.
+The version is in every envelope's `v`, and the room checks the major version on every frame.
+
+## 8. Schemas
+
+| File                                                                   | Covers                                        |
+| ---------------------------------------------------------------------- | --------------------------------------------- |
+| [`schemas/envelope.schema.json`](schemas/envelope.schema.json)         | The sealed envelope and its routing metadata. |
+| [`schemas/client-frame.schema.json`](schemas/client-frame.schema.json) | What a client may send to the relay.          |
+| [`schemas/server-frame.schema.json`](schemas/server-frame.schema.json) | What the relay sends to a client.             |
+| [`schemas/message-body.schema.json`](schemas/message-body.schema.json) | Every body type above.                        |
+| [`schemas/signal-body.schema.json`](schemas/signal-body.schema.json)   | WebRTC signaling.                             |

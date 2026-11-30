@@ -29,7 +29,10 @@ export function loadDisplayName(storage: Storage | undefined = globalThis.localS
   return read(storage, NAME_KEY) ?? '';
 }
 
-export function saveDisplayName(name: string, storage: Storage | undefined = globalThis.localStorage): void {
+export function saveDisplayName(
+  name: string,
+  storage: Storage | undefined = globalThis.localStorage,
+): void {
   const trimmed = name.trim().slice(0, 64);
   if (trimmed !== '') write(storage, NAME_KEY, trimmed);
 }
@@ -40,13 +43,18 @@ export function loadHostedRooms(storage: Storage | undefined = globalThis.localS
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === 'string') : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((entry): entry is string => typeof entry === 'string')
+      : [];
   } catch {
     return [];
   }
 }
 
-export function rememberHostedRoom(roomId: string, storage: Storage | undefined = globalThis.localStorage): void {
+export function rememberHostedRoom(
+  roomId: string,
+  storage: Storage | undefined = globalThis.localStorage,
+): void {
   const rooms = loadHostedRooms(storage).filter((entry) => entry !== roomId);
   rooms.unshift(roomId);
   write(storage, HOSTED_KEY, JSON.stringify(rooms.slice(0, 20)));

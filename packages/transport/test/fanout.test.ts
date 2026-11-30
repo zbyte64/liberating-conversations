@@ -76,7 +76,11 @@ function peer(r: Room, name: string, direct = true): Peer {
 }
 
 /** A room with `host` already connected and `peers` admitted; returns everyone. */
-async function roomWith(r: Room, names: readonly string[], options: { readonly direct?: boolean } = {}) {
+async function roomWith(
+  r: Room,
+  names: readonly string[],
+  options: { readonly direct?: boolean } = {},
+) {
   const hubChats: Array<{ from: string; text: string }> = [];
   const hub = new Hub(
     {
@@ -90,7 +94,9 @@ async function roomWith(r: Room, names: readonly string[], options: { readonly d
     { onChat: (from, text) => hubChats.push({ from, text }) },
   );
   await hub.connect();
-  const peers = names.map((name, index) => peer(r, name, options.direct !== false && index % 3 !== 2));
+  const peers = names.map((name, index) =>
+    peer(r, name, options.direct !== false && index % 3 !== 2),
+  );
   for (const entry of peers) {
     await entry.participant.connect();
     await entry.participant.knock();
@@ -123,7 +129,10 @@ describe('fan-out rules (small rooms)', () => {
     await peers[0]!.participant.chat('same words');
     await waitFor(() => texts(peers[1]!).includes('same words'), 'Bob to hear Ann');
     await peers[1]!.participant.chat('same words');
-    await waitFor(() => texts(peers[0]!).filter((text) => text === 'same words').length === 1, "Ann to hear Bob's line");
+    await waitFor(
+      () => texts(peers[0]!).filter((text) => text === 'same words').length === 1,
+      "Ann to hear Bob's line",
+    );
     await sleep(100);
     expect(texts(peers[0]!).filter((text) => text === 'same words')).toHaveLength(1);
     expect(texts(peers[1]!).filter((text) => text === 'same words')).toHaveLength(1);
@@ -136,9 +145,13 @@ describe('fan-out rules (small rooms)', () => {
     const { hub, peers } = await roomWith(r, ['Ann', 'Bob', 'Cy', 'Di', 'Ed']);
     const [sender, ...others] = peers;
     await sender!.participant.chat('once');
-    await waitFor(() => others.every((entry) => texts(entry).includes('once')), 'everyone to hear it');
+    await waitFor(
+      () => others.every((entry) => texts(entry).includes('once')),
+      'everyone to hear it',
+    );
     await sleep(100);
-    for (const entry of others) expect(texts(entry).filter((text) => text === 'once')).toHaveLength(1);
+    for (const entry of others)
+      expect(texts(entry).filter((text) => text === 'once')).toHaveLength(1);
     hub.close();
     for (const entry of peers) entry.participant.close();
   });
@@ -149,8 +162,14 @@ describe('fan-out rules (small rooms)', () => {
     await peers[0]!.participant.chat('same');
     await waitFor(() => texts(peers[1]!).includes('same'), 'Bob to hear the first');
     await peers[1]!.participant.chat('same');
-    await waitFor(() => texts(peers[1]!).filter((text) => text === 'same').length === 1, 'Bob still hears one');
-    await waitFor(() => texts(peers[2]!).filter((text) => text === 'same').length === 2, 'Cy hears both');
+    await waitFor(
+      () => texts(peers[1]!).filter((text) => text === 'same').length === 1,
+      'Bob still hears one',
+    );
+    await waitFor(
+      () => texts(peers[2]!).filter((text) => text === 'same').length === 2,
+      'Cy hears both',
+    );
     hub.close();
     for (const entry of peers) entry.participant.close();
   });
@@ -179,10 +198,16 @@ describe('fan-out rules (small rooms)', () => {
     // others get direct copies: one line, two paths, one delivery per receiver.
     const r = room();
     const { hub, peers } = await roomWith(r, ['Ann', 'Bob', 'Cy', 'Di'], {});
-    await waitFor(() => peers.some((entry) => entry.participant.path === 'webrtc'), 'at least one direct');
+    await waitFor(
+      () => peers.some((entry) => entry.participant.path === 'webrtc'),
+      'at least one direct',
+    );
     const [sender, ...others] = peers;
     await sender!.participant.chat('mixed');
-    await waitFor(() => others.every((entry) => texts(entry).includes('mixed')), 'everyone to hear it');
+    await waitFor(
+      () => others.every((entry) => texts(entry).includes('mixed')),
+      'everyone to hear it',
+    );
     await sleep(100);
     for (const entry of others) {
       expect(texts(entry).filter((text) => text === 'mixed')).toHaveLength(1);
@@ -203,7 +228,10 @@ describe('fan-out rules (small rooms)', () => {
     await peers[1]!.participant.ping();
     await sleep(50);
     await hub.chat('after the roster');
-    await waitFor(() => texts(peers[1]!).includes('after the roster'), 'the chat after the rosters');
+    await waitFor(
+      () => texts(peers[1]!).includes('after the roster'),
+      'the chat after the rosters',
+    );
     void received;
     hub.close();
     for (const entry of peers) entry.participant.close();

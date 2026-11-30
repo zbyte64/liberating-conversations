@@ -99,7 +99,14 @@ describe.skipIf(!ENABLED)('reconnect against a real Worker (cut by killing worke
       const socketFactory = nodeSocketFactory();
       const events: string[] = [];
       const hub = new Hub(
-        { roomId, roomKey, relayUrl, displayName: 'Host', webrtc: loopbackWebRtcHub(), webSocket: socketFactory },
+        {
+          roomId,
+          roomKey,
+          relayUrl,
+          displayName: 'Host',
+          webrtc: loopbackWebRtcHub(),
+          webSocket: socketFactory,
+        },
         {
           onKnock: () => {
             void (async () => {
@@ -138,7 +145,9 @@ describe.skipIf(!ENABLED)('reconnect against a real Worker (cut by killing worke
       while (!events.some((event) => event.startsWith('disconnected:')) && Date.now() < deadline) {
         await sleep(25);
       }
-      const retries = events.filter((event) => event.startsWith('disconnected:')).map((event) => Number(event.split(':')[1]));
+      const retries = events
+        .filter((event) => event.startsWith('disconnected:'))
+        .map((event) => Number(event.split(':')[1]));
       expect(retries.length, events.join(' | ')).toBeGreaterThanOrEqual(1);
       // The backoff doubles its delay (jitter keeps it within ±20%).
       expect(retries[0]).toBeGreaterThanOrEqual(40);
@@ -151,7 +160,9 @@ describe.skipIf(!ENABLED)('reconnect against a real Worker (cut by killing worke
       expect(events, events.join(' | ')).toContain('reconnected');
       const readmitDeadline = Date.now() + 10_000;
       while (hub.roster.length === 0 && Date.now() < readmitDeadline) await sleep(50);
-      process.stderr.write(`RW3 roster=${JSON.stringify(hub.roster.map((e) => e.name))} lobby=${hub.lobby.length} events=${events.join(',')} peer=${String(participant.peerId)}\n`);
+      process.stderr.write(
+        `RW3 roster=${JSON.stringify(hub.roster.map((e) => e.name))} lobby=${hub.lobby.length} events=${events.join(',')} peer=${String(participant.peerId)}\n`,
+      );
       expect(hub.roster.map((entry) => entry.name)).toEqual(['victim']);
       expect(participant.peerId).not.toBe(firstPeerId);
 

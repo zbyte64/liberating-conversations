@@ -29,9 +29,7 @@ import {
 } from '@libcon/transport';
 
 /** Repo root: set by the runner, with the bundled entry's own location as a fallback. */
-const ROOT = path.resolve(
-  process.env['LIBCON_ROOT'] ?? path.resolve(import.meta.dirname, '..'),
-);
+const ROOT = path.resolve(process.env['LIBCON_ROOT'] ?? path.resolve(import.meta.dirname, '..'));
 const TOTAL_PEERS = Number(process.env['SWARM_PEERS'] ?? 30);
 const BROWSERS = Number(process.env['SWARM_BROWSERS'] ?? 2);
 const SKEW_MS = Number(process.env['SWARM_SKEW_MS'] ?? 30_000);
@@ -54,7 +52,8 @@ function check(condition: boolean, message: string): asserts condition {
 async function waitFor(predicate: () => boolean, timeoutMs: number, what: string): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!predicate()) {
-    if (Date.now() > deadline) throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}`);
+    if (Date.now() > deadline)
+      throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}`);
     await sleep(10);
   }
 }
@@ -263,7 +262,10 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
   log('room', roomId, relay.wsBase);
   const roomUrl = `http://127.0.0.1:${port}/r/${roomId}#k=${roomKey}`;
   const phaseStarted = Date.now();
-  const counters = new Map<string, { sent: number; received: number; bytesIn: number; bytesOut: number }>();
+  const counters = new Map<
+    string,
+    { sent: number; received: number; bytesIn: number; bytesOut: number }
+  >();
   const counterFor = (name: string) => {
     const existing = counters.get(name) ?? { sent: 0, received: 0, bytesIn: 0, bytesOut: 0 };
     counters.set(name, existing);
@@ -291,7 +293,9 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
     check(host.hub.peerId !== null, 'the host did not join the room');
 
     // Browser participants first: their invitation depends on how many headless peers run.
-    browsers = forceRelay ? { pages: [], note: 'Forced-relay phase: headless peers only.' } : await startBrowsers(BROWSERS, roomUrl);
+    browsers = forceRelay
+      ? { pages: [], note: 'Forced-relay phase: headless peers only.' }
+      : await startBrowsers(BROWSERS, roomUrl);
     const headless = TOTAL_PEERS - 1 - browsers.pages.length * BROWSERS;
     // Joining is cheap, but thirty simultaneous WebSocket upgrades on one SocketHibernation
     // object make workerd stack several hibernation wakeups per socket and drop frames; a
@@ -319,8 +323,14 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
     }
     const expected = peers.length + browsers.pages.length * BROWSERS + 1;
     check(expected === TOTAL_PEERS, `expected ${TOTAL_PEERS} participants, arranged ${expected}`);
-    log(`${forceRelay ? 'relay' : 'p2p'}: ${peers.length} headless + ${browsers.pages.length * BROWSERS} browser(s) connected, waiting for admission`);
-    await waitFor(() => host.admitted >= expected - 1, 60_000, 'the host to admit every participant');
+    log(
+      `${forceRelay ? 'relay' : 'p2p'}: ${peers.length} headless + ${browsers.pages.length * BROWSERS} browser(s) connected, waiting for admission`,
+    );
+    await waitFor(
+      () => host.admitted >= expected - 1,
+      60_000,
+      'the host to admit every participant',
+    );
     const joinMs = Date.now() - phaseStarted;
     // The room settles after the join burst (each admit and roster is a body to everyone)
     // before anything is measured, so the relay's per-socket budget covers a realistic pace.
@@ -334,11 +344,7 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
       await peer.say(`hello from ${peer.metrics.name}`);
     }
     await new Promise((r) => setTimeout(r, 500));
-    await waitFor(
-      () => hostHeard.length >= peers.length,
-      30_000,
-      'a message from every peer',
-    );
+    await waitFor(() => hostHeard.length >= peers.length, 30_000, 'a message from every peer');
     for (let round = 1; round <= 3; round += 1) {
       await host.chat(`host says ${round}`);
       await sleep(150);
@@ -373,15 +379,18 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
     const victim = peers[peers.length - 1];
     check(victim !== undefined, 'no peer to drop');
     const others = peers.filter((peer) => peer !== victim);
-    const othersHeardBefore = new Map(others.map((peer) => [peer.metrics.name, peersHeard.get(peer.metrics.name)?.length ?? 0]));
+    const othersHeardBefore = new Map(
+      others.map((peer) => [peer.metrics.name, peersHeard.get(peer.metrics.name)?.length ?? 0]),
+    );
     const dropAt = Date.now();
     victim.participant.dropNetwork();
     // Probe the transition by hand (the reconnect test in `packages/transport` covers the
     // same steps at unit scale, so a failure here reports which transition the room missed).
     const dropDeadline = Date.now() + 30_000;
-    while (
-      !(host.admitted >= expected && host.hub.roster.some((entry) => entry.name === victim.metrics.name))
-    ) {
+    while (!(
+      host.admitted >= expected &&
+      host.hub.roster.some((entry) => entry.name === victim.metrics.name)
+    )) {
       if (Date.now() > dropDeadline) {
         throw new Error(
           `the dropped peer did not rejoin within ${30_000} ms: ` +
@@ -394,11 +403,17 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
     }
     const downtimeMs = Date.now() - dropAt;
     await victim.say('back after the drop');
-    await waitFor(() => hostHeard.includes('back after the drop'), 20_000, 'the reconnected peer to talk again');
+    await waitFor(
+      () => hostHeard.includes('back after the drop'),
+      20_000,
+      'the reconnected peer to talk again',
+    );
     for (const peer of others.slice(0, 5)) await peer.say('still here');
     await sleep(300);
     const othersUnaffected = others.every(
-      (peer) => (peersHeard.get(peer.metrics.name)?.length ?? 0) >= (othersHeardBefore.get(peer.metrics.name) ?? 0),
+      (peer) =>
+        (peersHeard.get(peer.metrics.name)?.length ?? 0) >=
+        (othersHeardBefore.get(peer.metrics.name) ?? 0),
     );
     check(othersUnaffected, 'other peers stopped receiving host messages after the drop');
 
@@ -408,8 +423,15 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
       (sum, entry) => ({ in: sum.in + entry.bytesIn, out: sum.out + entry.bytesOut }),
       { in: 0, out: 0 },
     );
-    const path = forceRelay ? 'relay' : peers.every((peer) => peer.metrics.path === 'webrtc') ? 'webrtc' : 'mixed';
-    check(forceRelay ? peers.every((peer) => peer.metrics.path === 'relay') : path !== 'relay', 'unexpected path mix');
+    const path = forceRelay
+      ? 'relay'
+      : peers.every((peer) => peer.metrics.path === 'webrtc')
+        ? 'webrtc'
+        : 'mixed';
+    check(
+      forceRelay ? peers.every((peer) => peer.metrics.path === 'relay') : path !== 'relay',
+      'unexpected path mix',
+    );
 
     return {
       name: forceRelay ? 'forced relay (P2P disabled)' : 'P2P enabled',
@@ -462,7 +484,8 @@ function writeReport(reports: PhaseReport[]): void {
       return { report, hour };
     })
     .map(
-      ({ report, hour }) => `| ${report.name} | ${report.relay.framesIn} in / ${report.relay.framesOut} out | ${report.relay.upgradeRequests} | ${hour.in} in / ${hour.out} out per peer-hour |`,
+      ({ report, hour }) =>
+        `| ${report.name} | ${report.relay.framesIn} in / ${report.relay.framesOut} out | ${report.relay.upgradeRequests} | ${hour.in} in / ${hour.out} out per peer-hour |`,
     )
     .join('\n');
 
@@ -549,23 +572,25 @@ async function main(): Promise<void> {
   if (!existsSync(path.join(ROOT, 'node_modules/wrangler/bin/wrangler.js'))) {
     throw new Error('wrangler is not installed; run pnpm install');
   }
-  console.log(`swarm: ${TOTAL_PEERS} participants per phase, ${process.env['SWARM_BROWSERS'] ?? 2} browser(s)`);
+  log(
+    `swarm: ${TOTAL_PEERS} participants per phase, ${process.env['SWARM_BROWSERS'] ?? 2} browser(s)`,
+  );
   const p2p = await runPhase(false, 8810);
-  console.log(
+  log(
     `swarm: ${p2p.name}: joined ${p2p.participants} (${p2p.headless} headless) in ${p2p.joinMs} ms, ` +
       `messages received ${p2p.messages.received}, path ${p2p.path}, clock error ${p2p.clockErrorMs} ms`,
   );
-  console.log(
+  log(
     `swarm: dropped peer back after ${p2p.reconnect.downtimeMs} ms; others unaffected: ${p2p.reconnect.othersUnaffected}`,
   );
   const relayOnly = await runPhase(true, 8811);
-  console.log(
+  log(
     `swarm: ${relayOnly.name}: joined ${relayOnly.participants} in ${relayOnly.joinMs} ms, ` +
       `messages received ${relayOnly.messages.received}, path ${relayOnly.path}`,
   );
   writeReport([p2p, relayOnly]);
-  console.log(`swarm: wrote ${path.relative(ROOT, REPORT)}`);
-  console.log('swarm: OK');
+  log(`swarm: wrote ${path.relative(ROOT, REPORT)}`);
+  log('swarm: OK');
 }
 
 /** Stop every child tree, including workerd grandchildren started just before a crash. */

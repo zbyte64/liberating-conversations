@@ -44,7 +44,8 @@ export function normaliseSocket<T extends MinimalSocket>(socket: T): T {
 
 /** Socket factory for Node: normalises events and reports a missing global clearly. */
 export function nodeSocketFactory(): SocketFactory {
-  const Ctor = (globalThis as unknown as { WebSocket?: new (url: string) => MinimalSocket }).WebSocket;
+  const Ctor = (globalThis as unknown as { WebSocket?: new (url: string) => MinimalSocket })
+    .WebSocket;
   if (!Ctor) {
     throw new Error('This runtime has no WebSocket global (Node 22+ ships one)');
   }

@@ -17,7 +17,11 @@ export const VERSION_PATTERN = /^\d+\.\d+$/;
 
 export type VersionCheck =
   | { readonly ok: true; readonly peer: string; readonly compat: 'exact' | 'older' | 'newer' }
-  | { readonly ok: false; readonly error: 'bad_version' | 'major_mismatch'; readonly message: string };
+  | {
+      readonly ok: false;
+      readonly error: 'bad_version' | 'major_mismatch';
+      readonly message: string;
+    };
 
 /**
  * Decide whether a peer's advertised version can be talked to.

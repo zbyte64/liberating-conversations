@@ -26,7 +26,10 @@ class PlatformSocket implements SocketLike {
     this.emit('close', { code: code ?? 1000, reason: reason ?? '' });
   }
 
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (...args: never[]) => void): void {
+  addEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (...args: never[]) => void,
+  ): void {
     const list = this.listeners.get(type) ?? [];
     list.push(listener);
     this.listeners.set(type, list);
@@ -39,7 +42,10 @@ class PlatformSocket implements SocketLike {
   }
 }
 
-function legOver(socket: PlatformSocket, events: { frames: unknown[]; closes: string[] }): RelayLeg {
+function legOver(
+  socket: PlatformSocket,
+  events: { frames: unknown[]; closes: string[] },
+): RelayLeg {
   const factory: SocketFactory = () => socket as unknown as SocketLike;
   return new RelayLeg(
     'ws://127.0.0.1:0/room/room_fake_0000001',

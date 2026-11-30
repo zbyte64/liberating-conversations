@@ -42,7 +42,10 @@ class FakeSocket implements SocketLike {
     this.emit('close', { code: code ?? 1000, reason: 'closed' });
   }
 
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (...args: never[]) => void): void {
+  addEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (...args: never[]) => void,
+  ): void {
     const list = this.listeners.get(type) ?? [];
     list.push(listener);
     this.listeners.set(type, list);
@@ -78,7 +81,9 @@ class FakeRelay {
     const peerId = `p${this.#next++}`;
     queueMicrotask(() => {
       if (socket.readyState !== 1) return;
-      socket.emit('message', { data: JSON.stringify({ type: 'welcome', roomId: 'room_fake_0000001', peerId, peers: [] }) });
+      socket.emit('message', {
+        data: JSON.stringify({ type: 'welcome', roomId: 'room_fake_0000001', peerId, peers: [] }),
+      });
     });
   }
 }
@@ -160,7 +165,10 @@ describe('participant: a lost socket drives reconnect', () => {
     await participant.knock();
     await sleep(20);
     // The handle is `hello`; every body after it travels as a sealed `chat` frame.
-    expect(relay.sockets[0]!.sent.map((frame) => (frame as { type: string }).type)).toEqual(['hello', 'chat']);
+    expect(relay.sockets[0]!.sent.map((frame) => (frame as { type: string }).type)).toEqual([
+      'hello',
+      'chat',
+    ]);
 
     relay.sockets[0]!.dropNetwork();
     await sleep(80);

@@ -34,10 +34,13 @@ export async function importBundled(entry, plugins = {}) {
     plugins: Object.entries(plugins).map(([name, contents]) => ({
       name,
       setup(build) {
-        build.onResolve({ filter: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }, (args) => ({
-          path: args.path,
-          namespace: 'virtual',
-        }));
+        build.onResolve(
+          { filter: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) },
+          (args) => ({
+            path: args.path,
+            namespace: 'virtual',
+          }),
+        );
         build.onLoad({ filter: /.*/, namespace: 'virtual' }, () => ({
           contents,
           loader: 'js',

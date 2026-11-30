@@ -27,7 +27,14 @@ class FakeSocket implements SocketLike {
       if (this.readyState !== 0) return;
       this.readyState = 1;
       this.emit('open', {});
-      this.emit('message', { data: JSON.stringify({ type: 'welcome', roomId: 'room_fake_0000001', peerId: 'p1', peers: [] }) });
+      this.emit('message', {
+        data: JSON.stringify({
+          type: 'welcome',
+          roomId: 'room_fake_0000001',
+          peerId: 'p1',
+          peers: [],
+        }),
+      });
     });
   }
 
@@ -41,7 +48,10 @@ class FakeSocket implements SocketLike {
     this.emit('close', { code: code ?? 1000 });
   }
 
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (...args: never[]) => void): void {
+  addEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (...args: never[]) => void,
+  ): void {
     const list = this.listeners.get(type) ?? [];
     list.push(listener);
     this.listeners.set(type, list);
@@ -114,7 +124,14 @@ describe('hub: losing its own socket', () => {
     const roomKey = generateRoomKey();
     const relayUrl = 'ws://127.0.0.1:0/room/room_fake_0000001';
     const hub = new Hub(
-      { roomId: 'room_fake_0000001', roomKey, relayUrl, displayName: 'Host', forceRelay: true, webSocket: factory },
+      {
+        roomId: 'room_fake_0000001',
+        roomKey,
+        relayUrl,
+        displayName: 'Host',
+        forceRelay: true,
+        webSocket: factory,
+      },
       {},
     );
     await hub.connect();
@@ -122,13 +139,27 @@ describe('hub: losing its own socket', () => {
     // A second hub in the same fake room knocks and is admitted: the logic that closes the
     // lobby after a drop is the ordinary one, not a special case.
     const guest = new Hub(
-      { roomId: 'room_fake_0000001', roomKey, relayUrl, displayName: 'Guest', forceRelay: true, webSocket: factory },
+      {
+        roomId: 'room_fake_0000001',
+        roomKey,
+        relayUrl,
+        displayName: 'Guest',
+        forceRelay: true,
+        webSocket: factory,
+      },
       {},
     );
     await guest.connect();
     const { Participant } = await import('../src/participant.js');
     const knocker = new Participant(
-      { roomId: 'room_fake_0000001', roomKey, relayUrl, displayName: 'Knocker', forceRelay: true, webSocket: factory },
+      {
+        roomId: 'room_fake_0000001',
+        roomKey,
+        relayUrl,
+        displayName: 'Knocker',
+        forceRelay: true,
+        webSocket: factory,
+      },
       {},
     );
     await knocker.connect();

@@ -66,7 +66,10 @@ describe('room creation in the browser', () => {
 
   it('remembers a key for one tab only', () => {
     const tab = new Map<string, string>();
-    const storage = { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => void tab.set(k, v) };
+    const storage = {
+      getItem: (k: string) => tab.get(k) ?? null,
+      setItem: (k: string, v: string) => void tab.set(k, v),
+    };
     const roomId = generateRoomId();
     const key = generateKey();
     expect(recallRoomKey(roomId, storage as unknown as Storage)).toBeNull();

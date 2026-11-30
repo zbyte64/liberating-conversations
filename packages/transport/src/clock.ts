@@ -44,7 +44,11 @@ export function sampleFrom(t0: number, t1: number, t3: number): { offset: number
 }
 
 /** Build a sample from a ping/pong pair. */
-export function sampleOf(ping: { readonly t0: number; readonly t1: number; readonly t3: number }): ClockSample {
+export function sampleOf(ping: {
+  readonly t0: number;
+  readonly t1: number;
+  readonly t3: number;
+}): ClockSample {
   return { t0: ping.t0, t1: ping.t1, t3: ping.t3 };
 }
 
@@ -58,7 +62,10 @@ export function median(values: readonly number[]): number {
 }
 
 /** Default estimator: median offset and RTT, dropping RTT outliers beyond `outlierFactor`. */
-export function estimateOffset(samples: readonly ClockSample[], outlierFactor = 4): ClockEstimate | null {
+export function estimateOffset(
+  samples: readonly ClockSample[],
+  outlierFactor = 4,
+): ClockEstimate | null {
   if (samples.length === 0) return null;
   const measured = samples.map((sample) => sampleFrom(sample.t0, sample.t1, sample.t3));
   const medianRtt = median(measured.map((entry) => entry.rtt));

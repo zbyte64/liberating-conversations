@@ -12,7 +12,15 @@
  * per-connection counters give server-side request and message counts. Nothing is added to
  * the Worker or the Durable Object for this.
  */
-import type { ParticipantEvents, ParticipantOptions, RtcCandidate, RtcConnection, RtcState, SocketFactory, WebRtcFactory } from './index.js';
+import type {
+  ParticipantEvents,
+  ParticipantOptions,
+  RtcCandidate,
+  RtcConnection,
+  RtcState,
+  SocketFactory,
+  WebRtcFactory,
+} from './index.js';
 import type { SocketLike } from './envelope-box.js';
 import { Hub } from './hub.js';
 import { Participant } from './participant.js';
@@ -68,7 +76,11 @@ export interface SwarmResult {
   readonly messages: { readonly sent: number; readonly received: number };
   readonly bytes: { readonly in: number; readonly out: number };
   /** Relay-side counters, read from the Worker's `/metrics` route (harness-only). */
-  readonly relay: { readonly upgradeRequests: number; readonly framesIn: number; readonly framesOut: number };
+  readonly relay: {
+    readonly upgradeRequests: number;
+    readonly framesIn: number;
+    readonly framesOut: number;
+  };
   readonly peers: readonly PeerMetrics[];
   readonly errors: readonly string[];
 }
@@ -198,7 +210,10 @@ class LoopbackChannel {
     this.readyState = 3;
   }
 
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: never) => void): void {
+  addEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (event: never) => void,
+  ): void {
     if (type !== 'message') return;
     this.listeners.push(listener as unknown as (event: { data: unknown }) => void);
     if (this.listeners.length === 1) this.flush();
@@ -251,8 +266,6 @@ export class LoopbackConnection implements RtcConnection {
     }
     this.#setState('connected');
   }
-
-
 
   async createOffer(): Promise<{ type: 'offer'; sdp: string }> {
     return { type: 'offer', sdp: 'v=0\r\n' };

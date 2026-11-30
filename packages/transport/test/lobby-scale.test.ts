@@ -49,7 +49,10 @@ describe('lobby at swarm scale (30 participants)', () => {
     const take = (peerId: string): boolean => {
       const now = Date.now();
       const bucket = buckets.get(peerId) ?? { tokens: RATE_LIMIT_BURST, at: now };
-      bucket.tokens = Math.min(RATE_LIMIT_BURST, bucket.tokens + ((now - bucket.at) / 1000) * RATE_LIMIT_PER_SECOND);
+      bucket.tokens = Math.min(
+        RATE_LIMIT_BURST,
+        bucket.tokens + ((now - bucket.at) / 1000) * RATE_LIMIT_PER_SECOND,
+      );
       bucket.at = now;
       buckets.set(peerId, bucket);
       if (bucket.tokens < 1) return false;
@@ -104,7 +107,10 @@ describe('lobby at swarm scale (30 participants)', () => {
     for (let line = 0; line < LINES; line += 1) {
       for (let index = 0; index < SENDERS; index += 1) {
         const sender = peers[index]!;
-        expect(take(sender.participant.peerId ?? `join-${index}`), `peer ${index} exhausted the relay budget`).toBe(true);
+        expect(
+          take(sender.participant.peerId ?? `join-${index}`),
+          `peer ${index} exhausted the relay budget`,
+        ).toBe(true);
         const text = `line ${line} by ${index}`;
         await sender.participant.chat(text);
         // Compare by position: `peers` holds objects, and every entry counts itself as "self".
@@ -116,7 +122,10 @@ describe('lobby at swarm scale (30 participants)', () => {
         ).catch(() => {
           throw new Error(
             `"${text}": hostCount=${hubChats.filter((entry) => entry === text).length} ` +
-              `missedBy=[${others.map((other, at) => (other.chats.includes(text) ? '' : at)).filter((at) => at !== '').join(',')}] ` +
+              `missedBy=[${others
+                .map((other, at) => (other.chats.includes(text) ? '' : at))
+                .filter((at) => at !== '')
+                .join(',')}] ` +
               `roster=${hub.roster.length} senderPath=${sender.participant.path}`,
           );
         });

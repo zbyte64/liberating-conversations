@@ -106,7 +106,15 @@ export function parseEnvelope(raw: unknown): EnvelopeFrame | null {
   ) {
     return null;
   }
-  return { v, roomId, from, ...(typeof to === 'string' ? { to } : {}), seq, type, payload: sealed as EnvelopeFrame['payload'] };
+  return {
+    v,
+    roomId,
+    from,
+    ...(typeof to === 'string' ? { to } : {}),
+    seq,
+    type,
+    payload: sealed as EnvelopeFrame['payload'],
+  };
 }
 
 /** In-memory usage counters (see `USAGE_WINDOW_MS`): numbers only, never a payload. */
@@ -179,13 +187,15 @@ class TokenBucket {
 export class RoomDurableObject extends DurableObject<Env> {
   /** socket → rate limiter. Rebuilt on demand; purely advisory, never read by anyone else. */
   readonly #buckets = new WeakMap<WebSocket, TokenBucket>();
-  /** peer → socket, derived from attachments on demand. */
-  #byPeer: Map<string, WebSocket> | null = null;
   /** Highest numeric peer ID handed out in this object's life (memory only). */
   #nextPeerNumber = 1;
   /** Counters for the local measurement harness. Numbers only; no storage, no payloads. */
   readonly #usage = { upgrades: 0, framesIn: 0, framesOut: 0 };
-  #recent = { upgrades: new RecentEvents(), framesIn: new RecentEvents(), framesOut: new RecentEvents() };
+  #recent = {
+    upgrades: new RecentEvents(),
+    framesIn: new RecentEvents(),
+    framesOut: new RecentEvents(),
+  };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -256,7 +266,6 @@ export class RoomDurableObject extends DurableObject<Env> {
     const peerId = this.#mintPeerId(peers);
     server.serializeAttachment({ peer: peerId } satisfies SocketAttachment);
     peers.set(peerId, server);
-    this.#byPeer = null;
     this.#buckets.set(server, new TokenBucket());
 
     server.send(
@@ -369,17 +378,35 @@ export class RoomDurableObject extends DurableObject<Env> {
     return typeof peer === 'string' && PEER_ID_PATTERN.test(peer) ? peer : null;
   }
 
-  /** peer → socket map rebuilt from the runtime's socket list. */
+  /**
+   * peer → socket map, derived from the runtime's socket list.
+   *
+   * Under the hibernation API the object owns no event loop of its own: it wakes for a frame,
+   * a new socket or a close, and `ctx.getWebSockets()` is the runtime's list of the sockets
+   * that are still connected. So the map is a projection of that list — never a cache — and
+   * it is also how a leave is noticed: a peer that is no longer in the list is gone.
+   */
   #sockets(): Map<string, WebSocket> {
-    if (this.#byPeer) return this.#byPeer;
     const map = new Map<string, WebSocket>();
     for (const socket of this.ctx.getWebSockets()) {
       const peer = this.#peerOf(socket);
       if (peer && !map.has(peer)) map.set(peer, socket);
     }
-    this.#byPeer = map;
     return map;
   }
+
+  /** Membership as this room reports it: the sockets the runtime still lists, as opaque IDs. */
+  #broadcastPresence(): void {
+    const sockets = this.#sockets();
+    const peers = [...sockets.keys()];
+    const payload = frame({ type: 'presence', peers });
+    for (const socket of sockets.values()) this.#send(socket, payload);
+  }
+
+  /**
+   * Membership as this room reports it: the sockets the runtime still lists, as opaque IDs.
+   * Sent on every join, so a client always learns who else is in the room.
+   */
 
   #mintPeerId(existing: Map<string, WebSocket>): string {
     for (;;) {
@@ -415,12 +442,5 @@ export class RoomDurableObject extends DurableObject<Env> {
     } catch {
       // A socket that cannot be written to is torn down by the runtime.
     }
-  }
-
-  #broadcastPresence(): void {
-    const sockets = this.#sockets();
-    const peers = [...sockets.keys()];
-    const payload = frame({ type: 'presence', peers });
-    for (const socket of sockets.values()) this.#send(socket, payload);
   }
 }

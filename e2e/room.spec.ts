@@ -65,9 +65,7 @@ test.describe('rooms, lobby and messaging', () => {
 
       await hostPage.getByTestId('message-input').fill('hello back from the host');
       await hostPage.getByTestId('send-button').click();
-      await expect(guestPage.getByTestId('message-text')).toContainText(
-        'hello back from the host',
-      );
+      await expect(guestPage.getByTestId('message-text')).toContainText('hello back from the host');
 
       // The app and the relay share this origin, and the room path is the one opened.
       expect(new URL(hostPage.url()).pathname).toBe(roomPath);

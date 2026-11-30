@@ -28,7 +28,11 @@ export interface RoomSetup {
 }
 
 /** Resolve the room key for a page load: the fragment wins, then this tab's memory. */
-export function resolveRoomKey(hash: string, roomId: string, storage: Storage | undefined = globalThis.sessionStorage): string | null {
+export function resolveRoomKey(
+  hash: string,
+  roomId: string,
+  storage: Storage | undefined = globalThis.sessionStorage,
+): string | null {
   const text = hash.startsWith('#') ? hash.slice(1) : hash;
   const fromHash = new URLSearchParams(text).get('k');
   if (fromHash && /^[A-Za-z0-9_-]{43}$/.test(fromHash)) {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { loadDisplayName, loadHostedRooms, rememberHostedRoom, saveDisplayName } from '../src/lib/identity';
+import {
+  loadDisplayName,
+  loadHostedRooms,
+  rememberHostedRoom,
+  saveDisplayName,
+} from '../src/lib/identity';
 
 /** A minimal in-memory Storage. */
 function memoryStorage(): Storage {

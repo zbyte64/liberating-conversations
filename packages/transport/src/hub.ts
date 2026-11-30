@@ -40,7 +40,11 @@ export interface HubEvents {
   readonly onKnock?: (knock: Knock) => void;
   readonly onAdmitted?: (entry: { peerId: string; name: string }) => void;
   readonly onLeft?: (peerId: string) => void;
-  readonly onChat?: (from: string, text: string, info: { readonly receivedAt: number; readonly path: PathKind }) => void;
+  readonly onChat?: (
+    from: string,
+    text: string,
+    info: { readonly receivedAt: number; readonly path: PathKind },
+  ) => void;
   readonly onPath?: (peerId: string, path: PathKind) => void;
   readonly onDisconnected?: (retryInMs: number) => void;
   readonly onError?: (code: string, message: string) => void;
@@ -58,7 +62,10 @@ export class Hub {
   #leg: RelayLeg | null = null;
   #peerId: string | null = null;
   #joining: Promise<{ peerId: string; roomId: string }> | null = null;
-  #joinWant: { readonly resolve: (value: { peerId: string; roomId: string }) => void; readonly reject: (error: Error) => void } | null = null;
+  #joinWant: {
+    readonly resolve: (value: { peerId: string; roomId: string }) => void;
+    readonly reject: (error: Error) => void;
+  } | null = null;
   #joinTimer: ReturnType<typeof setTimeout> | null = null;
   #closed = false;
 
@@ -75,7 +82,10 @@ export class Hub {
 
   /** Admitted peers, in admission order. */
   get roster(): Array<{ peerId: string; name: string }> {
-    return [...this.#peers.values()].map((peer) => ({ peerId: peer.peerId, name: peer.displayName }));
+    return [...this.#peers.values()].map((peer) => ({
+      peerId: peer.peerId,
+      name: peer.displayName,
+    }));
   }
 
   /** Pending knocks, in arrival order. */
@@ -85,6 +95,8 @@ export class Hub {
 
   async connect(): Promise<{ peerId: string; roomId: string }> {
     if (this.#closed) throw new Error('hub is closed');
+    // Only a previous connection (a reconnect) closes its leg here. A hub that never
+    // connected has no socket to retire.
     this.#leg?.close();
     // One join at a time: `open` listeners may fire more than once for one socket (a
     // manual relay emits it per listener), and each would otherwise overwrite the join
@@ -154,7 +166,12 @@ export class Hub {
     const peer = this.#createPeer(peerId);
     peer.displayName = knock.name;
     this.#peers.set(peerId, peer);
-    await this.#sendTo(peerId, { type: 'admit', seq: this.#seq++, clock: this.#stamp(), peer: peerId });
+    await this.#sendTo(peerId, {
+      type: 'admit',
+      seq: this.#seq++,
+      clock: this.#stamp(),
+      peer: peerId,
+    });
     await this.#broadcastRoster();
     this.#events.onAdmitted?.({ peerId, name: knock.name });
   }
@@ -162,7 +179,12 @@ export class Hub {
   /** Refuse a knock. */
   async deny(peerId: string): Promise<void> {
     this.#knocks.delete(peerId);
-    await this.#sendTo(peerId, { type: 'deny', seq: this.#seq++, clock: this.#stamp(), peer: peerId });
+    await this.#sendTo(peerId, {
+      type: 'deny',
+      seq: this.#seq++,
+      clock: this.#stamp(),
+      peer: peerId,
+    });
   }
 
   /** Send a chat line to every admitted participant. */
@@ -213,7 +235,15 @@ export class Hub {
     const join = this.#joinWant;
     const timer = this.#joinTimer;
     if (typeof frame !== 'object' || frame === null) return;
-    const typed = frame as { type?: string; peerId?: string; roomId?: string; peers?: string[]; code?: string; message?: string; envelope?: unknown };
+    const typed = frame as {
+      type?: string;
+      peerId?: string;
+      roomId?: string;
+      peers?: string[];
+      code?: string;
+      message?: string;
+      envelope?: unknown;
+    };
     switch (typed.type) {
       case 'welcome':
         // Every socket gets a fresh opaque ID from the room, and every body this hub seals
@@ -289,7 +319,7 @@ export class Hub {
       return; // Only admitted participants are heard.
     }
     // The same body may arrive over the direct path and the relay (a path switch around the
-// moment it was sent); it is one message either way.
+    // moment it was sent); it is one message either way.
     if (!this.#dedupe.accept(from, envelope.seq)) return;
     peer.relayed(typed);
     // A fan-out body from any participant reaches everyone: the relay leg is not a private
@@ -329,9 +359,12 @@ export class Hub {
       peerId,
       createConnection: this.#options.webrtc
         ? (onCandidate) => {
-            const connection = (this.#options.webrtc as WebRtcFactory).create(toIceServers(this.#options.ice), {
-              forceRelayIce: this.#options.ice?.forceRelayIce ?? false,
-            });
+            const connection = (this.#options.webrtc as WebRtcFactory).create(
+              toIceServers(this.#options.ice),
+              {
+                forceRelayIce: this.#options.ice?.forceRelayIce ?? false,
+              },
+            );
             connection.onCandidate(onCandidate);
             return connection;
           }
@@ -365,7 +398,10 @@ export class Hub {
   }
 
   async #broadcastRoster(): Promise<void> {
-    const entries = [...this.#peers.values()].map((peer) => ({ peer: peer.peerId, name: peer.displayName }));
+    const entries = [...this.#peers.values()].map((peer) => ({
+      peer: peer.peerId,
+      name: peer.displayName,
+    }));
     // One copy per participant, each with its own sequence number: the roster is the same
     // content, but every participant tracks the hub's numbers in one stream.
     await Promise.all(

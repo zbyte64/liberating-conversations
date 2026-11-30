@@ -23,7 +23,14 @@ async function room() {
   const relayUrl = 'ws://127.0.0.1:0/room/room_fake_0000001';
   const chats: Array<{ from: string; text: string; path: PathKind }> = [];
   const hub = new Hub(
-    { roomId: 'room_fake_0000001', roomKey, relayUrl, displayName: 'Host', forceRelay: true, webSocket: factory },
+    {
+      roomId: 'room_fake_0000001',
+      roomKey,
+      relayUrl,
+      displayName: 'Host',
+      forceRelay: true,
+      webSocket: factory,
+    },
     { onChat: (from, text, info) => chats.push({ from, text, path: info.path }) },
   );
   await hub.connect();
@@ -103,7 +110,14 @@ describe('forced-relay mode (P2P disabled)', () => {
     let denied = false;
     const chats: string[] = [];
     const participant = new Participant(
-      { roomId: 'room_fake_0000001', roomKey, relayUrl, displayName: 'Mallory', forceRelay: true, webSocket: factory },
+      {
+        roomId: 'room_fake_0000001',
+        roomKey,
+        relayUrl,
+        displayName: 'Mallory',
+        forceRelay: true,
+        webSocket: factory,
+      },
       { onDenied: () => (denied = true), onChat: (_f, text) => chats.push(text) },
     );
     await participant.connect();
@@ -219,14 +233,17 @@ describe('star over the loopback WebRTC hub (no relay payloads)', () => {
     }
 
     // Every peer found a direct path through the loopback stack, and the hub agrees.
-    await waitFor(() => peers.every((peer) => peer.paths.includes("webrtc")), 8_000);
+    await waitFor(() => peers.every((peer) => peer.paths.includes('webrtc')), 8_000);
 
     // Chat then travels over the channels: to the hub, then across to the other peer.
     await peers[0]!.participant.chat('to the host');
     await waitFor(() => hubChats.includes('to the host'), 5_000);
     expect(peers[0]!.paths).toContain('webrtc');
     await peers[0]!.participant.chat('to the other peer');
-    await waitFor(() => peers[1]!.chats.some((line) => line.startsWith('to the other peer')), 5_000);
+    await waitFor(
+      () => peers[1]!.chats.some((line) => line.startsWith('to the other peer')),
+      5_000,
+    );
     expect(peers[1]!.chats.find((line) => line.startsWith('to the other peer'))).toBe(
       'to the other peer@webrtc',
     );

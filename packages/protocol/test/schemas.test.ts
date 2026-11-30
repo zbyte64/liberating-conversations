@@ -68,7 +68,13 @@ describe('generated JSON Schemas', () => {
 
 describe('schema validation', () => {
   it('accepts a valid knock and rejects a nameless one', () => {
-    const knock = { type: 'knock', seq: 1, clock: { offset: 0, age: 0 }, name: 'Ada', kind: 'browser' };
+    const knock = {
+      type: 'knock',
+      seq: 1,
+      clock: { offset: 0, age: 0 },
+      name: 'Ada',
+      kind: 'browser',
+    };
     expect(parseMessageBody(knock)).toEqual(knock);
     expect(messageBodySchema.safeParse({ ...knock, name: '' }).success).toBe(false);
     expect(messageBodySchema.safeParse({ ...knock, kind: 'robot' }).success).toBe(false);
@@ -80,21 +86,21 @@ describe('schema validation', () => {
   });
 
   it('validates signal bodies', () => {
-    expect(
-      signalBodySchema.safeParse({ description: { type: 'offer', sdp: 'v=0' } }).success,
-    ).toBe(true);
-    expect(signalBodySchema.safeParse({ candidate: { candidate: 'candidate:1 1 udp' } }).success).toBe(
+    expect(signalBodySchema.safeParse({ description: { type: 'offer', sdp: 'v=0' } }).success).toBe(
       true,
     );
+    expect(
+      signalBodySchema.safeParse({ candidate: { candidate: 'candidate:1 1 udp' } }).success,
+    ).toBe(true);
     expect(signalBodySchema.safeParse({}).success).toBe(false);
   });
 
   it('validates client and server frames', () => {
     expect(clientFrameSchema.safeParse({ type: 'hello', v: '0.1' }).success).toBe(true);
     expect(clientFrameSchema.safeParse({ type: 'hello' }).success).toBe(false);
-    expect(
-      serverFrameSchema.safeParse({ type: 'presence', peers: ['p1', 'p2'] }).success,
-    ).toBe(true);
+    expect(serverFrameSchema.safeParse({ type: 'presence', peers: ['p1', 'p2'] }).success).toBe(
+      true,
+    );
     expect(
       serverFrameSchema.safeParse({ type: 'presence', peers: ['not a peer id'] }).success,
     ).toBe(false);

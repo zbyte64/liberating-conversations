@@ -36,7 +36,9 @@ describe('websocket close codes sent by the transport', () => {
     const codes = await closeCodesIn('../src/participant.ts');
     expect(codes.length).toBeGreaterThan(0);
     for (const code of codes) {
-      expect(isValidSendableCode(code), `participant.ts closes with reserved code ${code}`).toBe(true);
+      expect(isValidSendableCode(code), `participant.ts closes with reserved code ${code}`).toBe(
+        true,
+      );
     }
   });
 
@@ -51,7 +53,8 @@ describe('websocket close codes sent by the transport', () => {
   it('a fake socket models the platform by rejecting 1006 (so tests cannot rely on it)', () => {
     const fake = {
       close(code?: number): void {
-        if (code !== undefined && !isValidSendableCode(code)) throw new Error('InvalidAccessError: invalid code');
+        if (code !== undefined && !isValidSendableCode(code))
+          throw new Error('InvalidAccessError: invalid code');
       },
     };
     expect(() => fake.close(1006)).toThrow(/InvalidAccessError/);
