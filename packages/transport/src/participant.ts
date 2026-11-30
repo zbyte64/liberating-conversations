@@ -883,13 +883,12 @@ export class Participant {
       // afterwards would watch the *next* socket and read its healthy life as a failure.
       const attempt = this.connect();
       const socket = this.socket;
-      void (socket === null
-        ? Promise.reject(new Error('no socket'))
-        : socketOpened(socket)
-      ).catch(() => {
-        if (this.#closed) return;
-        this.#retryAfterAttempt = true;
-      });
+      void (socket === null ? Promise.reject(new Error('no socket')) : socketOpened(socket)).catch(
+        () => {
+          if (this.#closed) return;
+          this.#retryAfterAttempt = true;
+        },
+      );
       await attempt;
       this.#reconnecting = false;
       if (this.#retryAfterAttempt) {
