@@ -49,6 +49,7 @@ async function room() {
   await hub.connect();
   const chats: string[] = [];
   const reconnects: string[] = [];
+  const errors: string[] = [];
   const participant = new Participant(
     {
       roomId: ROOM,
@@ -62,9 +63,10 @@ async function room() {
     {
       onChat: (_from, text) => chats.push(text),
       onReconnected: (info) => reconnects.push(info.peerId),
+      onError: (code, message) => errors.push(`${code}: ${message}`),
     },
   );
-  return { hub, hubChats, participant, chats, reconnects };
+  return { hub, hubChats, participant, chats, reconnects, errors };
 }
 
 describe('a participant says something immediately after being re-admitted', () => {
@@ -115,7 +117,7 @@ describe('a participant says something immediately after being re-admitted', () 
   it('never leaves a line unsent when the transport is momentarily between sockets', async () => {
     // Lines asked for in the window right after a drop: every one must arrive — the transport
     // waits for the socket instead of throwing or dropping — and exactly once.
-    const { hub, hubChats, participant } = await room();
+    const { hub, hubChats, participant, errors } = await room();
     try {
       await participant.connect();
       await participant.knock();
@@ -124,6 +126,10 @@ describe('a participant says something immediately after being re-admitted', () 
       (participant as unknown as { socket: { dropNetwork(): void } }).socket.dropNetwork();
       const firstId = participant.peerId;
       const lines = ['one', 'two', 'three', 'four', 'five'];
+      // A second connection attempt racing a slow one is not a transient socket state: the
+      // lines may wait for a socket, but they must never wait for a failed attempt. This is
+      // the diagnostic the flake in this test failed without.
+      const strays = (): string[] => errors.filter((entry) => entry.startsWith('reconnect_failed'));
       // The lines are asked for in the dead window; the host admits the re-knock while they
       // wait, as a host watching its lobby would. Nothing here is a sleep tuned to the
       // machine: the loop ends as soon as the returning peer has been admitted.
@@ -149,6 +155,7 @@ describe('a participant says something immediately after being re-admitted', () 
         `all lines at the host (received: ${JSON.stringify(hubChats)})`,
       );
       for (const line of lines) expect(hubChats.filter((text) => text === line)).toHaveLength(1);
+      expect(strays()).toEqual([]);
     } finally {
       participant.close();
       hub.close();
