@@ -17,7 +17,7 @@ import {
   type Command,
   type SessionMember,
 } from '../src/index.js';
-import { FIXTURE, ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
+import { FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
 
 const HOST: SessionMember = {
   peer: 'host',
@@ -437,5 +437,86 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
     expect(replica.adopt(authoritative)).toBe(true);
     expect(replica.state).toEqual(host.state);
     expect(replica.adopt({ ...authoritative, seq: authoritative.seq - 1 })).toBe(false);
+  });
+});
+
+describe('session outputs and settings', () => {
+  it('stores a settings change and a replica applying the event agrees', () => {
+    const { host } = newHost();
+    join(host, 'ada');
+    const replica = new Replica(host.state);
+    const events = accept(host, 'host', {
+      type: 'settings',
+      settings: { structureId: ONE_TWO_FOUR_ALL, disableLocalSaving: true },
+    });
+    for (const event of events) replica.apply(event);
+    expect(host.state.settings).toEqual({
+      structureId: ONE_TWO_FOUR_ALL,
+      disableLocalSaving: true,
+    });
+    expect(replica.state.settings).toEqual(host.state.settings);
+    expect(replica.state.seq).toBe(host.state.seq);
+  });
+
+  it('keeps a note in the session outputs across steps and structures', () => {
+    const { host } = newHost();
+    join(host, 'ada');
+    accept(host, 'host', startTwoOf(ONE_TWO_FOUR_ALL));
+    accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: 'a first idea' });
+    expect(host.state.outputs).toEqual([
+      {
+        stepId: 'solo',
+        artifactId: 'notes',
+        owner: 'host',
+        scope: 'participant',
+        text: 'a first idea',
+        updatedAt: 10_000,
+      },
+    ]);
+    for (let step = 0; step < 3; step += 1) accept(host, 'host', { type: 'advanceStep' });
+    // A group value at the last step: `carry: 'none'`, so no later step can reproduce it.
+    accept(host, 'host', { type: 'postNote', artifactId: 'harvest', text: 'a harvest idea' });
+    expect(host.state.outputs.map((artifact) => artifact.text)).toEqual([
+      'a first idea',
+      'a harvest idea',
+    ]);
+    accept(host, 'host', { type: 'finishStructure' });
+    expect(host.state.summary).not.toBeNull();
+    expect(host.state.outputs.map((artifact) => artifact.text)).toEqual([
+      'a first idea',
+      'a harvest idea',
+    ]);
+    accept(host, 'host', { type: 'nextStructure' });
+    expect(host.state.stringIndex).toBe(1);
+    // The second entry starts without the harvest; the session record still holds it.
+    expect(host.state.artifacts.some((artifact) => artifact.text === 'a harvest idea')).toBe(false);
+    expect(host.state.outputs.map((artifact) => artifact.text)).toEqual([
+      'a first idea',
+      'a harvest idea',
+    ]);
+  });
+
+  it('moves an output to the new socket when a person rejoins', () => {
+    const { host } = newHost();
+    join(host, 'ada', [], { name: 'Ada' });
+    accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'ada wrote this' });
+    expect(host.rekey('ada', 'ada-2', 'Ada')).not.toBeNull();
+    expect(host.state.outputs.map((artifact) => artifact.owner)).toEqual(['ada-2']);
+    expect(host.state.artifacts.map((artifact) => artifact.owner)).toEqual(['ada-2']);
+  });
+
+  it('keeps a kicked member’s output in the session record', () => {
+    const { host } = newHost();
+    join(host, 'ada', [], { name: 'Ada' });
+    accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'ada wrote this' });
+    accept(host, 'host', { type: 'kick', peer: 'ada' });
+    // The current step drops the person's own values; the session record keeps what the room
+    // produced, and the export falls back to the peer id for a name it can no longer resolve.
+    expect(host.state.artifacts).toEqual([]);
+    expect(host.state.outputs.map((artifact) => [artifact.owner, artifact.text])).toEqual([
+      ['ada', 'ada wrote this'],
+    ]);
   });
 });

@@ -219,6 +219,12 @@ export interface SessionState {
   readonly current: StepPosition | null;
   readonly groups: readonly Group[];
   readonly artifacts: readonly Artifact[];
+  /**
+   * Every artifact value the session produced, kept across steps and structures: the export
+   * record. `artifacts` is the current step only; this one is upserted by the same
+   * (step, artifact, owner) key and never cleared by a step transition.
+   */
+  readonly outputs: readonly Artifact[];
   readonly timer: TimerState | null;
   /**
    * The summary shown between the current structure and the next one, once the facilitator
@@ -241,6 +247,8 @@ export interface SessionState {
    * the capability to remove somebody would be pointless if they could knock again.
    */
   readonly banned: readonly string[];
+  /** The last `settingsChanged` value; `{}` before any has been applied. */
+  readonly settings: SessionSettings;
   /** Host-clock timestamp of the last applied event. */
   readonly updatedAt: number;
   /** The highest event seq applied. 0 means "no events yet". */
@@ -355,6 +363,12 @@ export type Command =
 export interface SessionSettings {
   /** Which structure to run (by id), when a session has not started yet. */
   readonly structureId?: string;
+  /**
+   * The host asks everyone not to keep a local copy of this session. Absent or false means
+   * local saving is allowed. It is a social contract the UI states plainly, not an
+   * enforcement mechanism: every peer receives every artifact anyway.
+   */
+  readonly disableLocalSaving?: boolean;
 }
 
 /** One applyable fact, written by the engine from a permitted, valid command. */

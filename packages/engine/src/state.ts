@@ -58,11 +58,13 @@ export function createSession(options: {
     current: null,
     groups: [],
     artifacts: [],
+    outputs: [],
     timer: null,
     summary: null,
     rotation: null,
     stopped: false,
     banned: [],
+    settings: {},
     updatedAt: 0,
     seq: 0,
   };
@@ -78,6 +80,7 @@ export function cloneState(state: SessionState): SessionState {
     current: state.current ? { ...state.current } : null,
     groups: cloneGroups(state.groups),
     artifacts: state.artifacts.map((artifact) => ({ ...artifact })),
+    outputs: state.outputs.map((artifact) => ({ ...artifact })),
     timer: state.timer ? { ...state.timer } : null,
     summary: state.summary
       ? {
@@ -87,6 +90,7 @@ export function cloneState(state: SessionState): SessionState {
       : null,
     rotation: state.rotation ? cloneRotation(state.rotation) : null,
     banned: [...state.banned],
+    settings: { ...state.settings },
   };
 }
 
@@ -131,6 +135,11 @@ function cloneString(string: LsStringPlan): LsStringPlan {
  */
 function moveOwnership(state: Draft, from: string, to: string): Draft {
   state.artifacts = state.artifacts.map((artifact) =>
+    artifact.owner === from && artifact.scope === 'participant'
+      ? { ...artifact, owner: to }
+      : artifact,
+  );
+  state.outputs = state.outputs.map((artifact) =>
     artifact.owner === from && artifact.scope === 'participant'
       ? { ...artifact, owner: to }
       : artifact,
@@ -230,6 +239,11 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
           ? { ...artifact, owner: event.peer }
           : artifact,
       );
+      next.outputs = next.outputs.map((artifact) =>
+        artifact.owner === event.from && artifact.scope === 'participant'
+          ? { ...artifact, owner: event.peer }
+          : artifact,
+      );
       // The grouping of the current step follows the person into their new socket id.
       next.groups = next.groups.map((group) =>
         group.members.includes(event.from)
@@ -308,8 +322,10 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       return next;
     }
     case 'settingsChanged': {
-      // Nothing in the session depends on it yet: which structures run is fixed by
-      // `sessionStarted` (the string), and the visible name of a setting is configuration.
+      // Which structures run is fixed by `sessionStarted` (the string), but the settings are
+      // carried in the state so every peer can show them: `disableLocalSaving` is the one the
+      // UI acts on today.
+      next.settings = { ...event.settings };
       return next;
     }
     case 'sessionStarted': {
@@ -366,10 +382,12 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
     }
     case 'artifactPosted': {
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
+      next.outputs = upsertArtifact(next.outputs, event.artifact);
       return next;
     }
     case 'voted': {
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
+      next.outputs = upsertArtifact(next.outputs, event.artifact);
       return next;
     }
   }
