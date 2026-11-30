@@ -10,12 +10,12 @@ against any instance.
 
 ## What lives here
 
-| Path                                   | Contents                                                                                     | Filled in |
-| -------------------------------------- | -------------------------------------------------------------------------------------------- | --------- |
-| [`protocol/`](protocol/)               | Wire protocol: envelope, message types, encryption, sequencing                               | Phase 1   |
-| [`schemas/`](schemas/)                 | JSON Schemas for structure definitions and LS strings — generated from `packages/structures` | Phase 2   |
-| [`agent-interface/`](agent-interface/) | The MCP surface and the raw peer protocol an agent uses                                      | Phase 6   |
-| [`conformance/`](conformance/)         | Fixtures and checks third parties run to prove compatibility                                 | Phase 8   |
+| Path                                   | Contents                                                                                     | Filled in                             |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------- |
+| [`protocol/`](protocol/)               | Wire protocol: envelope, message types, encryption, sequencing                               | Phase 1                               |
+| [`schemas/`](schemas/)                 | JSON Schemas for structure definitions and LS strings — generated from `packages/structures` | Phase 2 (Phase 3 vocabulary included) |
+| [`agent-interface/`](agent-interface/) | The MCP surface and the raw peer protocol an agent uses                                      | Phase 6                               |
+| [`conformance/`](conformance/)         | Fixtures and checks third parties run to prove compatibility                                 | Phase 8                               |
 
 ### Schemas (Phase 2)
 
@@ -33,12 +33,25 @@ so this directory cannot describe a structure format the engine does not accept.
 
 Grouping rules a structure may declare, exactly as the schema spells them: `solo`, `pairs`,
 `groupsOf` (`min`/`max`), `merge` (`size`, optional `max` — the 1-2-4 move), `rotatePairs`
-(`avoidRounds`), and `all`. An agent that can read these documents can design and validate a
-structure without importing any application code.
+(`rotating`, `avoidRounds`) and `all`. The engine's interpreter also understands two rules no
+shipped definition uses yet (`exact` and `callout`); they are part of the engine's plan
+vocabulary but **not** of the published schema, so a definition may not declare them. An
+agent that can read these documents can design and validate a structure without importing any
+application code.
 
-The first structure published here is **1-2-4-All** (`packages/structures/src/one-two-four-all.ts`),
-described in our own words with attribution to Henri Lipmanowicz and Keith McCandless and a
-link to its canonical page. See `../NOTICE` and `../docs/CONTENT_GUIDELINE.md`.
+Phase 3 adds the vocabulary the four shipped structures need, all described by these same
+schemas: the artifact kinds `notes`, `list`, `votes` and `commitment` (with their scope and
+carry rules), the optional per-step timer policy, a structure's optional summary screen, and
+the per-use `invitation`/`prompt`/`durationMs` a string entry may set. The engine reads all
+of it from the plans a session carries, which is why a new structure is a definition file and
+nothing else — `packages/engine/test/fixture-structure.test.ts` runs a fifth structure that
+these schemas describe but `packages/structures` does not list.
+
+The structures published here are **1-2-4-All**, **Impromptu Networking**, **What, So What,
+Now What?** and **15% Solutions** (plus the small "Next Step" follow-up a string can use
+between two of them), each described in our own words with attribution to Henri Lipmanowicz
+and Keith McCandless and a link to its canonical page. See `../NOTICE` and
+`../docs/CONTENT_GUIDELINE.md`.
 
 The remaining directories (`agent-interface/`, `conformance/`) still hold `README.md`
 placeholders describing what will go there. Adding files is an additive (minor) change.
