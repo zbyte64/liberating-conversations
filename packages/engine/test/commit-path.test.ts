@@ -90,7 +90,12 @@ describe('the host log is the single ordered source', () => {
     const host = new FlowHost({
       sessionId: 'adr26',
       stateHost: 'host',
-      transport: { send: () => undefined, broadcast: (body) => broadcasts.push(body) },
+      transport: {
+        send: () => undefined,
+        broadcast: (body) => {
+          broadcasts.push(body as { type: string; events?: readonly SequencedEvent[] });
+        },
+      },
       clock: fixedClock(1_000),
     });
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
