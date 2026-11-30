@@ -1,11 +1,17 @@
 /**
  * The LS **string** schema: an ordered list of structures run back to back in one session,
  * with carry-over mappings (ROADMAP §3 "Core model", Phase 2 publishes the schema; Phase 3
- * builds the builder that edits it).
+ * builds the builder that edits it and the engine support that runs it).
  *
  * A string is data too: the session-wide question, the structures in order, and how material
  * from one structure reaches the next. This is the reference for the shape, in the same style
  * as the wire protocol's definitions (try many variants and refine).
+ *
+ * Phase 3 additions, all optional and so minor changes: a per-use `durationMs` scale on an
+ * entry (set by the builder, so a planner can shorten a structure without editing it), a
+ * per-entry `prompt` (set by the builder and shown to the facilitator), and a `progress` list
+ * so an entry can be followed by a **next step**: a structure whose one step is handed the
+ * previous structure's next-step commitments, in place of starting from nothing.
  */
 import { z } from 'zod';
 
@@ -23,7 +29,14 @@ export const carryOverSchema = z
   })
   .meta({ id: 'CarryOver' });
 
-/** One entry in a string: a structure and how long its facilitator may take. */
+/**
+ * One step of a string: a structure, and what happens after running it.
+ *
+ * `run: 'full'` (the default) is the structure's own steps. `run: 'next-step'` is the
+ * follow-up step of the same name: the previous entry's "my next step" commitments arrive
+ * there as the step's starting artifacts, so a group decides how to keep going rather than
+ * starting over.
+ */
 export const stringStepSchema = z
   .object({
     structureId: z
@@ -32,6 +45,15 @@ export const stringStepSchema = z
       .min(2),
     /** Optional per-use override of the structure's own invitation. */
     invitation: z.string().min(1).max(600).optional(),
+    /** Phase 3: optional per-use prompt, shown to the facilitator beside the structure. */
+    prompt: z.string().min(1).max(600).optional(),
+    /**
+     * Phase 3: scale every step duration of this structure by this percentage (the builder's
+     * "duration" control). 100 keeps the definition as written; the engine never sees it.
+     */
+    durationMs: z.number().int().min(1_000).max(3_600_000).optional(),
+    /** `full`: every step; `next-step`: the entry's own next-step screen only. */
+    run: z.enum(['full', 'next-step']).default('full'),
     /** Carries from the previous entry. Empty for the first. */
     carryOver: z.array(carryOverSchema).max(8).default([]),
   })
@@ -52,12 +74,23 @@ export const lsStringSchema = z
     steps: z.array(stringStepSchema).min(1).max(12),
   })
   .superRefine((string, ctx) => {
-    if (string.steps[0] && string.steps[0].carryOver.length > 0) {
+    const first = string.steps[0];
+    if (first && first.carryOver.length > 0) {
       ctx.addIssue({
         code: 'custom',
         message: 'the first structure has nothing to carry from',
         path: ['steps', 0, 'carryOver'],
       });
+    }
+    for (const [index, step] of string.steps.entries()) {
+      if (step.run !== 'next-step') continue;
+      if (index === 0) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a next step needs a structure before it to continue from',
+          path: ['steps', index, 'run'],
+        });
+      }
     }
   })
   .meta({ id: 'LsString' });

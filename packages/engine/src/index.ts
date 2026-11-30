@@ -1,19 +1,21 @@
 /**
- * `@libcon/engine` — the isomorphic flow engine (ROADMAP Phase 2).
+ * `@libcon/engine` — the isomorphic flow engine (ROADMAP Phase 2; LS strings in Phase 3).
  *
  * Everything here is pure: no clock, no randomness, no I/O, no ambient state. A caller
- * injects a `Clock` (the state host's) and the structure definitions to interpret. That is
- * what lets the same code run on the state host, in every participant's browser, and in a
- * Node test with a fixed clock.
+ * injects a `Clock` (the state host's) and, with the `start` command, the plans of the string
+ * it runs. That is what lets the same code run on the state host, in every participant's
+ * browser, and in a Node test with a fixed clock — and what lets a host run a structure the
+ * engine has never heard of.
  *
- * - `model.ts` — the vocabulary: commands, events, state.
+ * - `model.ts` — the vocabulary: commands, events, state, plans, string entries.
  * - `capabilities.ts` — capabilities, and the roles derived from them.
  * - `state.ts` — creating a session and applying one event (pure reducer).
- * - `commands.ts` — validating a command, and the grouping each step imposes.
+ * - `commands.ts` — validating a command, the grouping each step imposes, carry-overs, votes.
  * - `host.ts` — the state host: command → validated → sequenced events.
  * - `replica.ts` — a peer's replica, gap detection and snapshots.
  * - `timers.ts` — end-timestamp timers rendered through a clock offset.
- * - `grouping.ts` — the grouping algorithms (pairs, merge, groupsOf, rotations, late joiners).
+ * - `grouping.ts` — the grouping algorithms (pairs, merge, groupsOf, rotations, exact, callout).
+ * - `room.ts` — the flow session over an injected transport (host side and peer side).
  */
 export {
   CAPABILITIES,
@@ -27,14 +29,30 @@ export {
   COMMAND_CAPABILITY,
   COMMAND_TYPES,
   carryArtifacts,
+  currentEntry,
   currentStep,
+  currentStructure,
   DELEGABLE,
+  fillSummary,
+  finishStructure,
+  firstStepIndex,
   groupsForStep,
+  listOf,
+  nextStructure,
+  ownerOf,
+  partnershipsOf,
+  rotationFor,
+  stringFor,
   validateCommand,
-  type StructureLookup,
+  votesOf,
+  type CommandContext,
+  type VoteDot,
 } from './commands.js';
 export {
   all,
+  callers,
+  core,
+  exactGroups,
   flattenGroups,
   groupsOf,
   hashSeed,
@@ -52,18 +70,26 @@ export {
 export { fixedClock, SessionHost, type Clock, type HostResult, type ManualClock } from './host.js';
 export type {
   Artifact,
+  ArtifactPlan,
   Capability,
+  CarryOver,
   Command,
   CommandResult,
   Event,
   Group,
+  GroupingPlan,
+  LsStringPlan,
   PendingKnock,
   RejectionReason,
   SequencedEvent,
   SessionMember,
   SessionSettings,
   SessionState,
+  StepPlan,
   StepPosition,
+  StringEntry,
+  StructurePlan,
+  SummaryState,
   TimerState,
 } from './model.js';
 export {
@@ -79,6 +105,7 @@ export {
   applyEvent,
   cloneState,
   createSession,
+  emptyString,
   groupOf,
   lobbyEntryOf,
   memberOf,
@@ -91,4 +118,11 @@ export {
   remainingForClient,
   remainingOnHostClock,
 } from './timers.js';
-export { capabilityFor, FlowHost, FlowPeer, type FlowInbound, type FlowTransport } from './room.js';
+export {
+  capabilityFor,
+  FlowHost,
+  FlowPeer,
+  planString,
+  type FlowInbound,
+  type FlowTransport,
+} from './room.js';

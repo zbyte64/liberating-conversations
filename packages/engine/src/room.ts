@@ -7,6 +7,10 @@
  * star in the app and over an in-memory bus in a unit test. None of it touches the engine's
  * purity: the engine still only sees commands, events and an injected clock.
  *
+ * None of it knows a structure either: the string a session runs arrives in the `start`
+ * command as plans (see `LsStringPlan`), which is what lets a host run a structure it has
+ * never heard of.
+ *
  * Message shapes (validated by `packages/protocol/src/flow.ts`):
  *
  *     peer → host   { type: 'flow-knock', requested }
@@ -18,18 +22,18 @@
  */
 import {
   COMMAND_CAPABILITY,
-  createSession,
   fixedClock,
   HOST_CAPABILITIES,
   isCapability,
   SessionHost,
   snapshotOf,
   Replica,
+  createSession,
   type Clock,
   type Command,
+  type LsStringPlan,
   type SequencedEvent,
   type SessionState,
-  type StructureLookup,
 } from './index.js';
 
 /** What the session needs from the transport. */
@@ -46,6 +50,15 @@ export interface FlowInbound {
   readonly body: Record<string, unknown>;
 }
 
+/** Build an `LsStringPlan` the state host can run: the string and the plans of its entries. */
+export function planString(
+  string: Omit<LsStringPlan, 'structures'> & {
+    readonly structures?: readonly LsStringPlan['structures'][number][];
+  },
+): LsStringPlan {
+  return { ...string, structures: string.structures ?? [] };
+}
+
 /** The state host's side of a room's flow session. */
 export class FlowHost {
   readonly #host: SessionHost;
@@ -56,10 +69,8 @@ export class FlowHost {
 
   constructor(options: {
     readonly sessionId: string;
-    readonly structure: string;
     readonly stateHost: string;
     readonly transport: FlowTransport;
-    readonly lookup: StructureLookup;
     readonly clock?: Clock;
     /** The host's display name, shown in the roster (defaults to its peer id). */
     readonly stateHostName?: string;
@@ -68,10 +79,8 @@ export class FlowHost {
     this.#stateHostPeer = options.stateHost;
     this.#host = new SessionHost({
       sessionId: options.sessionId,
-      structure: options.structure,
       stateHost: options.stateHost,
       clock: options.clock ?? fixedClock(0),
-      lookup: options.lookup,
     });
     this.#host.addMember({
       peer: options.stateHost,
@@ -211,7 +220,6 @@ export class FlowPeer {
 
   constructor(options: {
     readonly sessionId: string;
-    readonly structure: string;
     readonly stateHost: string;
     readonly transport: FlowTransport;
     readonly initial?: SessionState;
@@ -221,7 +229,6 @@ export class FlowPeer {
       options.initial ??
         createSession({
           sessionId: options.sessionId,
-          structure: options.structure,
           stateHost: options.stateHost,
         }),
     );

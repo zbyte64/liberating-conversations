@@ -1,5 +1,6 @@
 /**
- * The structure-definition schema (ROADMAP §3 "Core model", Phase 2).
+ * The structure-definition schema (ROADMAP §3 "Core model", Phase 2; artifact kinds and the
+ * "next step" transition in Phase 3).
  *
  * A structure is **data**: metadata, an invitation prompt and an ordered list of steps that
  * one engine interprets (ROADMAP §1 principle 6). This module is the single definition of
@@ -72,6 +73,8 @@ export const groupingRuleSchema = z
     z
       .object({
         kind: z.literal('rotatePairs'),
+        /** When true, a rota of pairs keeps rotating instead of re-forming the first round. */
+        rotating: z.boolean().default(false),
         /** Partnerships from this many previous rounds are avoided (as far as possible). */
         avoidRounds: z.number().int().min(0).max(20).default(3),
       })
@@ -86,11 +89,61 @@ export const groupingRuleSchema = z
   })
   .meta({ id: 'GroupingRule' });
 
-/** How a step collects artifacts. `none` is a step that gathers nothing. */
-export const artifactKindSchema = z.enum(['none', 'notes', 'votes', 'ranked']).meta({
-  id: 'ArtifactKind',
-  description: 'What a step collects from participants.',
-});
+/**
+ * What a step collects (ROADMAP Phase 3, "Artifact types"). Every kind except `none` is
+ * declared as an object `{ kind }` with the kind's own options, so the rules of one kind
+ * cannot leak into another:
+ *
+ * - `notes` — sticky notes: short free text, by a person or for their group.
+ * - `list` — a short list: numbered entries, `list.ordered`, at most `list.maxLength` each.
+ * - `votes` — dot voting: each voter spends `votes.allocation` dots on the other lists and
+ *   notes the same step collects, at most `votes.maxPerEntry` on any one.
+ * - `commitment` — "my next step": one line per person saying what they will do, optionally
+ *   `commitment.basedOn` the id of the artifact it was started from.
+ */
+export const artifactKindSchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('none') }).meta({ title: 'NoArtifact' }),
+    z.object({ kind: z.literal('notes') }).meta({ title: 'NotesArtifact' }),
+    z
+      .object({
+        kind: z.literal('list'),
+        /** A numbered list (true) or a plain one (false). */
+        ordered: z.boolean().default(true),
+        maxLength: z.number().int().min(20).max(2000).default(280),
+      })
+      .meta({ title: 'ListArtifact' }),
+    z
+      .object({
+        kind: z.literal('votes'),
+        /** Dots each voter may spend in the step. */
+        allocation: z.number().int().min(1).max(20).default(3),
+        /** Dots allowed on one entry (absent: the whole allocation may go to one entry). */
+        maxPerEntry: z.number().int().min(1).max(20).optional(),
+      })
+      .meta({ title: 'VotesArtifact' }),
+    z
+      .object({
+        kind: z.literal('commitment'),
+        /** The artifact this commitment was started from, for the UI to show beside it. */
+        basedOn: artifactIdSchema.optional(),
+        maxLength: z.number().int().min(20).max(2000).default(280),
+      })
+      .meta({ title: 'CommitmentArtifact' }),
+  ])
+  .refine(
+    (artifact) =>
+      artifact.kind !== 'votes' ||
+      artifact.maxPerEntry === undefined ||
+      artifact.maxPerEntry <= artifact.allocation,
+    {
+      message: 'maxPerEntry must not exceed allocation',
+    },
+  )
+  .meta({
+    id: 'ArtifactKind',
+    description: 'What a step collects from participants.',
+  });
 
 /** Per-participant artifacts: written alone or inside the person's current group. */
 export const artifactScopeSchema = z.enum(['participant', 'group']).meta({ id: 'ArtifactScope' });
@@ -191,6 +244,21 @@ export const structureDefinitionSchema = z
     invitation: z.string().min(1).max(600),
     /** Declared for validation; the engine derives it from the steps as well. */
     totalDurationMs: durationMsSchema.optional(),
+    /**
+     * Phase 3: what the facilitator sees between this structure and the next one in an LS
+     * string — a summary screen, filled by the engine from the session's own artifacts. The
+     * sentence may use `{structure}` (this structure's title) and `{next}` (the next one).
+     */
+    summaryScreen: z
+      .object({
+        title: z.string().min(1).max(80).default('Looking back, looking ahead'),
+        prompt: z
+          .string()
+          .min(1)
+          .max(400)
+          .default('Before we move on: what came out of {structure} that {next} should build on?'),
+      })
+      .optional(),
     steps: z.array(structureStepSchema).min(1).max(20),
   })
   .superRefine((structure, ctx) => {
@@ -217,11 +285,13 @@ export const structureDefinitionSchema = z
 
 export type GroupingRule = z.infer<typeof groupingRuleSchema>;
 export type ArtifactKind = z.infer<typeof artifactKindSchema>;
+export type ArtifactKindName = ArtifactKind['kind'];
 export type ArtifactScope = z.infer<typeof artifactScopeSchema>;
 export type ArtifactCarry = z.infer<typeof carrySchema>;
 export type StepArtifact = z.infer<typeof stepArtifactSchema>;
 export type StepVisibility = z.infer<typeof stepVisibilitySchema>;
 export type StepView = z.infer<typeof stepViewSchema>;
+export type SummaryScreen = NonNullable<z.infer<typeof structureDefinitionSchema>['summaryScreen']>;
 /**
  * The shape a definition file is written in: optional fields may be left out, and a parsed
  * definition is the input type with every default filled in.
@@ -233,3 +303,31 @@ export type StructureStep = z.output<typeof structureStepSchema>;
 export type Attribution = z.infer<typeof attributionSchema>;
 /** A validated definition, with every default present (what the engine runs). */
 export type StructureDefinition = z.output<typeof structureDefinitionSchema>;
+
+/**
+ * The part of a definition the engine reads: metadata, the invitation and the steps. The
+ * engine declares the same shape itself (`@libcon/structures` cannot be a runtime dependency
+ * of the engine, or adding a structure could change engine behaviour). The same shape is
+ * also what the engine's summary carries along an LS string, so a host can run a string
+ * without looking anything up. A definition is wider than a plan, so it always fits.
+ */
+export interface StructurePlanLike {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly invitation: string;
+  readonly attribution: {
+    readonly authors: string;
+    readonly url: string;
+    readonly note?: string;
+  };
+  readonly steps: ReadonlyArray<{
+    readonly id: string;
+    readonly title: string;
+    readonly prompt: string;
+    readonly grouping: { readonly kind: string };
+    readonly durationMs: number;
+    /** The artifact's kind name (`notes`, `list`, `votes`, `commitment`). */
+    readonly artifacts: ReadonlyArray<{ readonly id: string; readonly kind: string }>;
+  }>;
+}

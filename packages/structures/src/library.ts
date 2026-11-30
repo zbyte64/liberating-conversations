@@ -1,0 +1,29 @@
+/**
+ * The structure library shipped with this version of the app.
+ *
+ * Every definition is validated once at load, so a definition that does not match the schema
+ * throws here rather than halfway through a session. Adding a structure is: one definition
+ * file, one line in this list. The engine does not import this module — it receives the
+ * definitions it runs — which is what keeps "a fifth structure needs only a definition file"
+ * true (see `packages/engine/test/agnostic.test.ts`).
+ */
+import { fifteenPercentSolutionsDefinition } from './fifteen-percent-solutions.js';
+import { impromptuNetworkingDefinition } from './impromptu-networking.js';
+import { nextStepDefinition } from './next-step.js';
+import { oneTwoFourAllDefinition } from './one-two-four-all.js';
+import { whatSoWhatNowWhatDefinition } from './what-so-what-now-what.js';
+import type { StructureDefinition } from './schema.js';
+
+/** Every structure this version ships, in the order a catalog lists them. */
+export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
+  oneTwoFourAllDefinition,
+  impromptuNetworkingDefinition,
+  whatSoWhatNowWhatDefinition,
+  fifteenPercentSolutionsDefinition,
+  nextStepDefinition,
+]);
+
+/** Look a structure up by id. */
+export function findStructure(id: string): StructureDefinition | undefined {
+  return STRUCTURES.find((structure) => structure.id === id);
+}

@@ -1,0 +1,126 @@
+/**
+ * 15% Solutions, as data (ROADMAP Phase 3, "Structure library v1").
+ *
+ * **Our own words.** The text below describes the pattern; it is not copied from
+ * liberatingstructures.com (whose content is CC BY-NC, incompatible with GPLv3 — see
+ * `NOTICE` and `docs/CONTENT_GUIDELINE.md`). Attribution and the canonical link travel with
+ * the definition so a reader can go to the source.
+ *
+ * The shape: work out what you can do yourself, without asking for permission, money or
+ * anybody else's time — the smallest real move in the direction you want. Then bring that to
+ * a small group and ask for their help making it better, not for their approval. It ends with
+ * one commitment per person, which is why it so often closes a string.
+ */
+import { structureDefinitionSchema } from './schema.js';
+import type { StructureInput } from './schema.js';
+
+/** Canonical Liberating Structures page for 15% Solutions. */
+export const FIFTEEN_PERCENT_SOLUTIONS_URL = 'https://www.liberatingstructures.com/7-15-solutions/';
+
+/** The structure id used in sessions, strings and exports. */
+export const FIFTEEN_PERCENT_SOLUTIONS_ID = 'fifteen-percent-solutions';
+
+/**
+ * 15% Solutions.
+ *
+ * Steps: solo — name the part you control and the first move — then small groups where each
+ * person presents their move and hears what others noticed, then the whole room to share what
+ * people committed to. The commitment is written on its own (`my-next-step`) and the artifact
+ * declares that it is based on `solo-notes`, so the UI can show an idea beside its promise.
+ */
+export const fifteenPercentSolutions: StructureInput = {
+  id: FIFTEEN_PERCENT_SOLUTIONS_ID,
+  title: '15% Solutions',
+  summary:
+    'Find the part of a problem you can act on yourself, then get help making that first move better. Small, permitted actions add up; the structure turns a big concern into one commitment per person.',
+  attribution: {
+    authors: 'Henri Lipmanowicz and Keith McCandless',
+    url: FIFTEEN_PERCENT_SOLUTIONS_URL,
+    note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
+  },
+  invitation: 'What is something you care about that you could move forward this month?',
+  totalDurationMs: 180_000 + 240_000 + 120_000,
+  summaryScreen: {
+    title: 'Before the next structure',
+    prompt: 'Which next steps should {next} hear about first?',
+  },
+  steps: [
+    {
+      id: 'solo',
+      title: 'What can you do on your own?',
+      prompt:
+        'Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.',
+      facilitatorNote:
+        'The 15% is what is in your own reach. If somebody lists things others must do, ask which of those they can influence from where they stand.',
+      grouping: { kind: 'solo', source: 'own' },
+      durationMs: 180_000,
+      rounds: 1,
+      artifacts: [
+        {
+          id: 'solo-notes',
+          kind: { kind: 'notes' },
+          scope: 'participant',
+          carry: 'own',
+          label: 'My 15%',
+        },
+      ],
+      visibility: 'agents-excluded',
+      views: ['participant', 'facilitator'],
+    },
+    {
+      id: 'consultation',
+      title: 'Ask your group for help',
+      prompt:
+        'One at a time: read your first move, then ask "what would make this easier?" Take what is useful and leave the rest. Add the commitment you land on to the shared view.',
+      facilitatorNote:
+        'Consultation, not critique: the person who acts keeps the decision. Keep the round moving.',
+      grouping: { kind: 'groupsOf', min: 3, max: 4 },
+      durationMs: 240_000,
+      rounds: 1,
+      artifacts: [
+        {
+          id: 'solo-notes',
+          kind: { kind: 'notes' },
+          scope: 'participant',
+          carry: 'own',
+          label: 'My 15%',
+        },
+        {
+          id: 'commitments',
+          kind: { kind: 'list' },
+          scope: 'group',
+          carry: 'none',
+          label: 'What we committed to',
+        },
+      ],
+      visibility: 'group',
+      views: ['participant', 'facilitator'],
+    },
+    {
+      id: 'share',
+      title: 'Share what you committed to',
+      prompt:
+        'Add your next step, in one line, to the shared view. Then look for two things: who is working on something similar, and what help they might need.',
+      facilitatorNote:
+        'The social contract is on display here: everyone says what they will attempt, and help gets offered.',
+      grouping: { kind: 'all' },
+      durationMs: 120_000,
+      rounds: 1,
+      artifacts: [
+        {
+          id: 'my-next-step',
+          kind: { kind: 'commitment', basedOn: 'solo-notes', maxLength: 240 },
+          scope: 'participant',
+          carry: 'own',
+          label: 'My next step',
+        },
+      ],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+    },
+  ],
+};
+
+/** The definition, validated once at load like every shipped structure. */
+export const fifteenPercentSolutionsDefinition =
+  structureDefinitionSchema.parse(fifteenPercentSolutions);

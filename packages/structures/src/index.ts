@@ -2,8 +2,11 @@
  * `@libcon/structures` — declarative Liberating Structures definitions, written in our own
  * words (see docs/CONTENT_GUIDELINE.md), and the schema that describes them.
  *
- * Phase 2 ships 1-2-4-All and the structure / LS-string schemas; Phase 3 adds the rest of the
- * v1 library and the string builder's structures.
+ * Phase 2 shipped 1-2-4-All and the structure / LS-string schemas; Phase 3 adds the rest of
+ * the v1 library (Impromptu Networking, What So What Now What?, 15% Solutions), the
+ * follow-up structure a string uses between two of them, the artifact kinds they collect,
+ * and the starter templates. A structure is one definition file and nothing else: the
+ * library below is a list, and the engine never imports it.
  */
 export {
   artifactIdSchema,
@@ -19,6 +22,7 @@ export {
   structureStepSchema,
   type ArtifactCarry,
   type ArtifactKind,
+  type ArtifactKindName,
   type ArtifactScope,
   type Attribution,
   type GroupingRule,
@@ -27,15 +31,57 @@ export {
   type StepVisibility,
   type StructureDefinition,
   type StructureInput,
+  type StructurePlanLike,
   type StructureStep,
+  type SummaryScreen,
 } from './schema.js';
+export { ONE_TWO_FOUR_ALL_ID, ONE_TWO_FOUR_ALL_URL, oneTwoFourAll } from './one-two-four-all.js';
 export {
-  ONE_TWO_FOUR_ALL_ID,
-  ONE_TWO_FOUR_ALL_URL,
-  STRUCTURES,
-  findStructure,
-  oneTwoFourAll,
-} from './one-two-four-all.js';
+  IMPROMPTU_NETWORKING_ID,
+  IMPROMPTU_NETWORKING_ROUNDS,
+  IMPROMPTU_NETWORKING_URL,
+  impromptuNetworking,
+} from './impromptu-networking.js';
+export {
+  WHAT_SO_WHAT_NOW_WHAT_ID,
+  WHAT_SO_WHAT_NOW_WHAT_URL,
+  whatSoWhatNowWhat,
+} from './what-so-what-now-what.js';
+export {
+  FIFTEEN_PERCENT_SOLUTIONS_ID,
+  FIFTEEN_PERCENT_SOLUTIONS_URL,
+  fifteenPercentSolutions,
+} from './fifteen-percent-solutions.js';
+export { NEXT_STEP_ID, NEXT_STEP_INVITATION, nextStep } from './next-step.js';
+export { STRUCTURES, findStructure } from './library.js';
+export {
+  KICKOFF_TEMPLATE_ID,
+  RETROSPECTIVE_TEMPLATE_ID,
+  TEMPLATES,
+  buildTemplate,
+  findTemplate,
+  kickoffString,
+  retrospectiveString,
+  type TemplateSpec,
+} from './templates.js';
+export {
+  STRING_FILE_FORMAT,
+  STRING_FILE_VERSION,
+  checkCarryOvers,
+  instantiateString,
+  plansFor,
+  readStringFile,
+  summarizeStructure,
+  toExpandedString,
+  toStringFile,
+  type CarryOverIssue,
+  type InstantiatedEntry,
+  type StringFile,
+  type StringFileResult,
+  type StructurePlan,
+  type StructureResolver,
+  type StructureStepSummary,
+} from './string-file.js';
 export {
   carryOverSchema,
   deepFreeze,

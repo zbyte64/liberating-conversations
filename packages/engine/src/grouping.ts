@@ -133,6 +133,55 @@ export function solo(people: readonly string[]): string[][] {
   return people.map((person) => [person]);
 }
 
+/**
+ * Groups of **exactly** `size`, leaving one smaller group when the roster does not divide:
+ * a Troika is always three, and it is better to have one pair than to spoil every trio by
+ * padding it. A remainder of one joins the last group (never a group of one); a remainder
+ * of two forms its own group. When the roster is smaller than `size`, everybody is together.
+ *
+ * This is the `exact` grouping rule — "we need groups of three, allow the leftovers" — and it
+ * is what a design-pattern structure (Troika, Triads) declares.
+ */
+export function exactGroups(people: readonly string[], size: number): string[][] {
+  const roster = [...people];
+  const target = Math.max(2, Math.trunc(size));
+  if (roster.length === 0) return [];
+  if (roster.length <= target) return [roster];
+  const groups: string[][] = [];
+  for (let index = 0; index < roster.length; index += target) {
+    groups.push(roster.slice(index, index + target));
+  }
+  const last = groups[groups.length - 1];
+  if (last && last.length === 1) {
+    last.push(groups[groups.length - 2]?.pop() as string);
+  }
+  return groups;
+}
+
+/**
+ * The one-person groups that shape a room for a callout: a group of one is somebody who will
+ * make a call, everybody else is the core. `callers` is the `k` participants the structure
+ * declares; they are chosen by lowest admission order, which is deterministic for every
+ * replica without any shared state (see ROADMAP §1 principle: the engine is deterministic).
+ */
+export function callers(people: readonly string[], count: number): string[][] {
+  const roster = [...people];
+  const k = Math.max(1, Math.trunc(count));
+  if (roster.length === 0) return [];
+  const chosen = roster.slice(0, Math.min(k, roster.length - 1));
+  return chosen.map((person) => [person]);
+}
+
+/**
+ * Everybody except `excluded`, in one group: the core of a callout. When everybody was a
+ * caller (a roster of one) the list is empty, and the caller's view says so.
+ */
+export function core(people: readonly string[], excluded: readonly string[]): string[][] {
+  const skip = new Set(excluded);
+  const rest = people.filter((person) => !skip.has(person));
+  return rest.length === 0 ? [] : [rest];
+}
+
 /** Deterministic 32-bit hash (FNV-1a); the source of the seeded seat order below. */
 export function hashSeed(text: string): number {
   let hash = 0x811c9dc5;

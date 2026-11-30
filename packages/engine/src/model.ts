@@ -9,6 +9,11 @@
  *
  * The engine is pure: no clock, no randomness, no I/O. A peer id is an opaque string chosen
  * by the caller (the transport's relay id, or any stable id in a test).
+ *
+ * The engine is also structure-agnostic: it reads a structure only through {@link StructurePlan}
+ * — the summary an LS string carries — and never imports a definition. Phase 3 adds the LS
+ * string vocabulary below (plans, entries, the summary between two structures, the four artifact
+ * kinds) without naming any structure.
  */
 
 /** One person's role in the session, per ROADMAP §3. */
@@ -33,6 +38,101 @@ export interface StepPosition {
   readonly structureId: string;
   /** Index into the structure's `steps`. */
   readonly stepIndex: number;
+}
+
+/** What one artifact declares, as the engine needs it (never the whole definition). */
+export interface ArtifactPlan {
+  readonly id: string;
+  /** `notes`, `list`, `votes`, `commitment` or `none`. */
+  readonly kind: string;
+  /** `participant` or `group`: who a value belongs to. */
+  readonly scope: 'participant' | 'group';
+  /** `none`, `own` or `group`: how it travels into later steps of the same structure. */
+  readonly carry: 'none' | 'own' | 'group';
+  /** `votes`: how many dots each voter may place (the plan's count; 3 when absent). */
+  readonly jar?: number;
+}
+
+/** A grouping rule, as the engine needs it: the kind and the numbers that shape it. */
+export interface GroupingPlan {
+  /** `solo`, `pairs`, `groupsOf`, `merge`, `rotatePairs`, `exact`, `callout` or `all`. */
+  readonly kind: string;
+  /** `groupsOf`: the smallest group. */
+  readonly min?: number;
+  /** `groupsOf` / `merge`: the largest group. */
+  readonly max?: number;
+  /** `merge` / `exact`: the target size. */
+  readonly size?: number;
+  /** `callout`: how many people make the call. */
+  readonly count?: number;
+}
+
+/**
+ * One step of a structure, as the engine interprets it: a summary the caller supplies, so the
+ * engine can run any structure without importing a definition.
+ */
+export interface StepPlan {
+  readonly id: string;
+  readonly title: string;
+  readonly prompt: string;
+  readonly grouping: GroupingPlan;
+  /** Length of one round. */
+  readonly durationMs: number;
+  /** How many rounds the step runs (a rotation of pairs may run three). */
+  readonly rounds: number;
+  readonly artifacts: readonly ArtifactPlan[];
+}
+
+/** A structure, as a session and its LS string describe it. */
+export interface StructurePlan {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly invitation: string;
+  readonly attribution: {
+    readonly authors: string;
+    readonly url: string;
+    readonly note?: string;
+  };
+  /** The screen shown between this structure and the next one in a string. */
+  readonly summaryScreen?: {
+    readonly title: string;
+    readonly prompt: string;
+  };
+  readonly steps: readonly StepPlan[];
+}
+
+/** What one structure hands to the next: artifact `from` of the earlier one becomes `to`. */
+export interface CarryOver {
+  readonly fromArtifact: string;
+  readonly toArtifact: string;
+  readonly scope: 'own' | 'group';
+}
+
+/** One entry of an LS string, as the session runs it. */
+export interface StringEntry {
+  readonly structureId: string;
+  /** Override of the structure's own invitation for this use. */
+  readonly invitation?: string;
+  /** Override of the structure's own prompt for this use. */
+  readonly prompt?: string;
+  /** Run every step (`full`), or this entry's next-step screen only (`next-step`). */
+  readonly run: 'full' | 'next-step';
+  readonly carryOver: readonly CarryOver[];
+}
+
+/**
+ * The LS string a session runs, resolved: the string's own text, its entries, and the
+ * structures those entries name. A single structure is a string of one entry, which is why
+ * the engine needs no separate "run a structure" path.
+ */
+export interface LsStringPlan {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly invitation: string;
+  readonly steps: readonly StringEntry[];
+  readonly structures: readonly StructurePlan[];
 }
 
 /**
@@ -73,10 +173,14 @@ export interface Artifact {
  * `endsAt` is a timestamp on the **host's** clock. Clients render the remaining time using
  * their clock offset for the host, so the engine never has to know any peer's clock.
  * A paused timer keeps `remainingMs` and clears `endsAt`; resuming re-anchors `endsAt`.
+ * `round` and `rounds` say which of a step's rounds is running (`rotatePairs` with
+ * `rounds: 3` runs the same step three times, a fresh grouping each round).
  */
 export interface TimerState {
   /** The round within the step (1-based), and its length. */
   readonly round: number;
+  /** How many rounds the step runs in total. */
+  readonly rounds: number;
   readonly durationMs: number;
   /** Milliseconds left while paused; undefined while running. */
   readonly remainingMs?: number;
@@ -87,18 +191,36 @@ export interface TimerState {
 /** The authoritative session state, held by the state host and rebuilt by every peer. */
 export interface SessionState {
   readonly sessionId: string;
-  readonly structure: string;
+  /** The LS string (or single structure) this session runs. */
+  readonly string: LsStringPlan;
   /** The peer running the engine: a runtime role, independent of who holds `host:settings`. */
   readonly stateHost: string;
   /** Where every admitted peer is. */
   readonly roster: readonly SessionMember[];
   /** Pending knocks, in arrival order (host-only decisions). */
   readonly lobby: readonly PendingKnock[];
+  /** Which entry of the string is running, or null before the session starts. */
+  readonly stringIndex: number | null;
   /** The current structure step, or null before the session starts. */
   readonly current: StepPosition | null;
   readonly groups: readonly Group[];
   readonly artifacts: readonly Artifact[];
   readonly timer: TimerState | null;
+  /**
+   * The summary shown between the current structure and the next one, once the facilitator
+   * has finished the structure. Null while a structure is running and after the last one.
+   */
+  readonly summary: SummaryState | null;
+  /**
+   * The round's groupings so far, for a structure of several rotating rounds (who has met
+   * whom). The current round is not in the history.
+   */
+  readonly pastGroups: readonly (readonly Group[])[];
+  /**
+   * True once the string's closing summary is up: the session has run out of structures. The
+   * roster and the artifacts stay, so the room can still read what it produced.
+   */
+  readonly stopped: boolean;
   /**
    * Peer ids the host kicked, with the seq of the kick. A kick is permanent for the session:
    * the capability to remove somebody would be pointless if they could knock again.
@@ -108,6 +230,20 @@ export interface SessionState {
   readonly updatedAt: number;
   /** The highest event seq applied. 0 means "no events yet". */
   readonly seq: number;
+}
+
+/** The summary screen between two structures, as the session holds it. */
+export interface SummaryState {
+  /** The entry that just finished. */
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly title: string;
+  /** The prompt with `{structure}` and `{next}` filled in. */
+  readonly prompt: string;
+  /** The artifacts the finished structure left behind, for the screen to show. */
+  readonly artifacts: readonly Artifact[];
+  /** True when this summary ends the string: there is no structure after this one. */
+  readonly last: boolean;
 }
 
 /** A peer waiting in the lobby. Admitted peers never appear here. */
@@ -130,14 +266,48 @@ export type Command =
   | { readonly type: 'revoke'; readonly peer: string; readonly capabilities: readonly string[] }
   | { readonly type: 'kick'; readonly peer: string }
   | { readonly type: 'settings'; readonly settings: SessionSettings }
-  | { readonly type: 'start'; readonly structureId: string }
+  /**
+   * Start the session. `structureId` starts a string of that one structure;
+   * `string` (Phase 3) runs a resolved LS string instead.
+   */
+  | { readonly type: 'start'; readonly structureId?: string; readonly string?: LsStringPlan }
   | { readonly type: 'advanceStep' }
+  /** End the current structure and show its summary screen (or finish the string). */
+  | { readonly type: 'finishStructure' }
+  /** Leave the summary screen: start the next entry, or the current entry's next step. */
+  | { readonly type: 'nextStructure' }
   | { readonly type: 'startTimer' }
   | { readonly type: 'pauseTimer' }
   | { readonly type: 'resumeTimer' }
   | { readonly type: 'extendTimer'; readonly byMs: number }
   | { readonly type: 'skipTimer' }
-  | { readonly type: 'postNote'; readonly artifactId: string; readonly text: string };
+  /**
+   * A dot: round `side` votes for the artifact `forId` (owned by `forOwner`). The same command
+   * takes the dot back. `allocation` is the step's declared dot count.
+   */
+  | {
+      readonly type: 'vote';
+      readonly artifactId: string;
+      readonly forOwner: string;
+      readonly forId: string;
+      readonly side: 'yes' | 'no';
+      readonly allocation?: number;
+    }
+  /**
+   * Write an entry. `artifact` is the receiving artifact, `artifactId` the alias some
+   * structures use (a list built from another artifact); `text` wins over `list`.
+   */
+  | {
+      readonly type: 'postNote';
+      readonly artifactId: string;
+      readonly text?: string;
+      readonly artifact?: string;
+      readonly list?: readonly string[];
+      /** Which entry a list replaces (a callout for a "call out the name" step). */
+      readonly entry?: string;
+      /** Write on behalf of the owner: only a facilitator may name somebody else. */
+      readonly forOwner?: string;
+    };
 
 /** Session-wide settings the host may change (a `host:settings` capability). */
 export interface SessionSettings {
@@ -163,20 +333,45 @@ export type Event =
       readonly capabilities: readonly string[];
     }
   | { readonly type: 'settingsChanged'; readonly settings: SessionSettings }
+  /** The session started, on entry `stringIndex` of its string, at `stepIndex`. */
   | {
-      readonly type: 'stepStarted';
+      readonly type: 'sessionStarted';
+      /** The string the session runs, carried whole so every peer can interpret its steps. */
+      readonly string: LsStringPlan;
+      readonly stringIndex: number;
       readonly structureId: string;
       readonly stepIndex: number;
       readonly groups: readonly Group[];
       readonly artifacts: readonly Artifact[];
       readonly timer: TimerState | null;
     }
+  /** The session entered one step; `from` lets the reducer roll the previous round into history. */
   | {
-      readonly type: 'timerChanged';
+      readonly type: 'stepStarted';
+      readonly structureId: string;
+      readonly stepIndex: number;
+      /** The string entry this step belongs to. */
+      readonly stringIndex: number;
+      /** `step`: the next step of the structure; `round`: the next round of the same step. */
+      readonly from: 'start' | 'step' | 'round' | 'next';
+      readonly groups: readonly Group[];
+      readonly artifacts: readonly Artifact[];
       readonly timer: TimerState | null;
     }
+  /** The structure ended: its summary screen is now showing. */
+  | { readonly type: 'summarized'; readonly summary: SummaryState }
+  | { readonly type: 'timerChanged'; readonly timer: TimerState | null }
   | { readonly type: 'groupingChanged'; readonly groups: readonly Group[] }
-  | { readonly type: 'artifactPosted'; readonly artifact: Artifact };
+  | { readonly type: 'artifactPosted'; readonly artifact: Artifact }
+  /** A vote was added (`points` > 0) or taken back (`points` = 0). */
+  | {
+      readonly type: 'voted';
+      readonly artifact: Artifact;
+      readonly voter: string;
+      readonly forId: string;
+      readonly forOwner: string;
+      readonly side: 'yes' | 'no';
+    };
 
 /** An event as it travels on the wire: the fact plus the seq and time the host gave it. */
 export interface SequencedEvent {
@@ -202,7 +397,8 @@ export type RejectionReason =
   | 'cannot-grant-unheld'
   | 'cannot-change-own-scope'
   | 'unknown-artifact'
-  | 'empty-note';
+  | 'empty-note'
+  | 'no-core-group';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

@@ -1,0 +1,318 @@
+/**
+ * LS strings as files: the JSON a planner exports from the builder and imports back, and
+ * the materialised form the engine runs (Phase 3, "save locally as JSON, import and export").
+ *
+ * Two documents and what they are for:
+ *
+ * - {@link toStringFile} / {@link readStringFile}: the **builder file**. It carries the
+ *   validated string, a summary of every definition it was written against, and nothing
+ *   else that has to match — so a file written today reads back to a deeply equal result,
+ *   and a file whose structure has changed under it is caught rather than silently
+ *   reinterpreted.
+ * - {@link toExpandedString}: the **expanded form** from the Phase 2 spec
+ *   (`expanded-string.schema.json`), with definitions inlined. A host runs this without
+ *   looking anything up.
+ *
+ * Everything here is pure; the builder UI and the room both call it.
+ */
+import { deepFreeze, expandedLsStringSchema, lsStringSchema } from './string.js';
+import type { LsString, StringStep } from './string.js';
+
+/** The `format` written at the top of a string file. */
+export const STRING_FILE_FORMAT = 'libcon.ls-string';
+
+/** The version of that file format (additive changes bump the minor part). */
+export const STRING_FILE_VERSION = '0.1';
+
+/** One step of a structure, as a string file records it. */
+export interface StructureStepSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly prompt: string;
+  readonly grouping: { readonly kind: string };
+  readonly durationMs: number;
+  readonly artifacts: ReadonlyArray<{ readonly id: string; readonly kind: string }>;
+}
+
+/**
+ * The definition summary a string file records for every structure it uses: what the engine
+ * needs, and enough metadata for a reader to know which structure it was.
+ */
+export interface StructurePlan {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly invitation: string;
+  readonly attribution: { readonly authors: string; readonly url: string };
+  readonly steps: ReadonlyArray<StructureStepSummary>;
+}
+
+/** What a resolver (the library, or a design-mode draft) hands back for an id. */
+export interface ResolvableStructure {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly invitation: string;
+  readonly attribution: { readonly authors: string; readonly url: string };
+  readonly steps: ReadonlyArray<{
+    readonly id: string;
+    readonly title: string;
+    readonly prompt: string;
+    readonly grouping: { readonly kind: string };
+    readonly durationMs: number;
+    readonly artifacts: ReadonlyArray<{
+      readonly id: string;
+      readonly kind: { readonly kind: string };
+    }>;
+  }>;
+}
+
+/** Look a definition up by id. */
+export type StructureResolver = (id: string) => ResolvableStructure | undefined;
+
+/** A string file as written to disk (and to the browser's local storage). */
+export interface StringFile {
+  readonly format: typeof STRING_FILE_FORMAT;
+  readonly version: string;
+  /** The string itself. */
+  readonly string: LsString;
+  /** One plan per distinct structure the string uses, in first-use order. */
+  readonly structures: readonly StructurePlan[];
+}
+
+/** Reduce a full definition to the plan a string file records (drops text a plan never needs). */
+export function summarizeStructure(structure: ResolvableStructure): StructurePlan {
+  return {
+    id: structure.id,
+    title: structure.title,
+    summary: structure.summary,
+    invitation: structure.invitation,
+    attribution: { authors: structure.attribution.authors, url: structure.attribution.url },
+    steps: structure.steps.map((step) => ({
+      id: step.id,
+      title: step.title,
+      prompt: step.prompt,
+      grouping: { kind: step.grouping.kind },
+      durationMs: step.durationMs,
+      artifacts: step.artifacts.map((artifact) => ({ id: artifact.id, kind: artifact.kind.kind })),
+    })),
+  };
+}
+
+/** The plans an LS string needs, in first-use order; throws with the id when one is missing. */
+export function plansFor(string: LsString, resolve: StructureResolver): StructurePlan[] {
+  const seen = new Map<string, StructurePlan>();
+  for (const step of string.steps) {
+    if (seen.has(step.structureId)) continue;
+    const structure = resolve(step.structureId);
+    if (!structure) throw new Error(`unknown structure ${step.structureId}`);
+    seen.set(step.structureId, summarizeStructure(structure));
+  }
+  return [...seen.values()];
+}
+
+/** Build the export document for a string. Validates both halves before returning them. */
+export function toStringFile(string: LsString, resolve: StructureResolver): StringFile {
+  const validated = lsStringSchema.parse(string) as LsString;
+  return deepFreeze({
+    format: STRING_FILE_FORMAT,
+    version: STRING_FILE_VERSION,
+    string: validated,
+    structures: plansFor(validated, resolve),
+  });
+}
+
+/** The result of reading a string file: either the string and its plans, or why not. */
+export type StringFileResult =
+  { readonly ok: true; readonly file: StringFile } | { readonly ok: false; readonly error: string };
+
+/** Read the plan array of a file, rejecting duplicates and missing ids. */
+function readPlans(
+  input: unknown,
+): { readonly plans: StructurePlan[] } | { readonly error: string } {
+  if (!Array.isArray(input)) return { error: 'That string file lists no structures.' };
+  const plans: StructurePlan[] = [];
+  const ids = new Set<string>();
+  for (const entry of input) {
+    if (typeof entry !== 'object' || entry === null) {
+      return { error: 'A structure in that file is not an object.' };
+    }
+    const record = entry as Record<string, unknown>;
+    const id = record['id'];
+    if (typeof id !== 'string' || id === '') {
+      return { error: 'A structure in that file has no id.' };
+    }
+    if (ids.has(id)) return { error: `That file lists ${id} twice.` };
+    ids.add(id);
+    const steps = record['steps'];
+    if (!Array.isArray(steps)) return { error: `The structure ${id} has no steps.` };
+    const normalized = steps.map((step, index) => {
+      const value = step as Record<string, unknown>;
+      const grouping = value['grouping'] as Record<string, unknown> | undefined;
+      const artifacts = Array.isArray(value['artifacts']) ? value['artifacts'] : [];
+      return {
+        id: String(value['id'] ?? `${id}-${index}`),
+        title: String(value['title'] ?? ''),
+        prompt: String(value['prompt'] ?? ''),
+        grouping: { kind: String(grouping?.['kind'] ?? '') },
+        durationMs: Number(value['durationMs'] ?? 0),
+        artifacts: artifacts.map((artifact) => {
+          const item = artifact as Record<string, unknown>;
+          return { id: String(item['id'] ?? ''), kind: String(item['kind'] ?? '') };
+        }),
+      };
+    });
+    const attribution = (record['attribution'] ?? {}) as Record<string, unknown>;
+    plans.push({
+      id,
+      title: String(record['title'] ?? id),
+      summary: String(record['summary'] ?? ''),
+      invitation: String(record['invitation'] ?? ''),
+      attribution: {
+        authors: String(attribution['authors'] ?? ''),
+        url: String(attribution['url'] ?? ''),
+      },
+      steps: normalized,
+    });
+  }
+  return { plans };
+}
+
+/**
+ * Read a string file from text (a file the planner picked, or a clipboard paste).
+ *
+ * The check is structural first and then semantic: the document must be a string file of
+ * this format, the string must match the string schema, and every structure the string names
+ * must have exactly one plan in the file. Unknown extra keys are ignored, so a newer minor
+ * version of the file still imports.
+ */
+export function readStringFile(text: string): StringFileResult {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'That file is not JSON.' };
+  }
+  if (typeof raw !== 'object' || raw === null) return { ok: false, error: 'That file is empty.' };
+  const record = raw as Record<string, unknown>;
+  if (record['format'] !== STRING_FILE_FORMAT) {
+    return { ok: false, error: 'That file is not an LS string.' };
+  }
+  const version = record['version'];
+  if (typeof version !== 'string' || !/^0\.\d+$/.test(version)) {
+    return { ok: false, error: `Unsupported string file version ${String(version)}.` };
+  }
+  const parsed = lsStringSchema.safeParse(record['string']);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: `That string does not validate: ${parsed.error.issues[0]?.message ?? 'unknown'}`,
+    };
+  }
+  const string = parsed.data as LsString;
+  const read = readPlans(record['structures']);
+  if ('error' in read) return { ok: false, error: read.error };
+  const ids = new Set(read.plans.map((plan) => plan.id));
+  const missing = string.steps.map((step) => step.structureId).find((id) => !ids.has(id));
+  if (missing !== undefined)
+    return { ok: false, error: `That file is missing the structure ${missing}.` };
+  return {
+    ok: true,
+    file: deepFreeze({
+      format: STRING_FILE_FORMAT,
+      version,
+      string,
+      structures: read.plans,
+    }),
+  };
+}
+
+/**
+ * The expanded form the Phase 2 spec describes: the string plus definitions inlined. This is
+ * what a host runs, and what a third party needs to replay a string without our library.
+ */
+export function toExpandedString(
+  string: LsString,
+  resolve: StructureResolver,
+): ReturnType<typeof expandedLsStringSchema.parse> {
+  return expandedLsStringSchema.parse({
+    string,
+    structures: string.steps.map((step) => {
+      const structure = resolve(step.structureId);
+      if (!structure) throw new Error(`unknown structure ${step.structureId}`);
+      return structure;
+    }),
+  });
+}
+
+/** One entry of an instantiated string: the string entry and the plan it runs. */
+export interface InstantiatedEntry {
+  readonly index: number;
+  readonly step: StringStep;
+  readonly plan: StructurePlan;
+}
+
+/**
+ * Pair every entry of a string with its plan. Returns the entries in order; throws when a
+ * plan is missing, which cannot happen for a string read by {@link readStringFile}.
+ */
+export function instantiateString(
+  string: LsString,
+  plans: readonly StructurePlan[],
+): InstantiatedEntry[] {
+  const byId = new Map(plans.map((plan) => [plan.id, plan]));
+  return string.steps.map((step, index) => {
+    const plan = byId.get(step.structureId);
+    if (!plan) throw new Error(`no plan for ${step.structureId}`);
+    return { index, step, plan };
+  });
+}
+
+/** A problem with one carry-over mapping. */
+export interface CarryOverIssue {
+  /** The entry the mapping sits on (the receiving structure). */
+  readonly index: number;
+  readonly message: string;
+}
+
+/**
+ * Check every carry-over mapping of a string against its plans: the earlier structure must
+ * collect the artifact, the later one must collect it too, and a commitment can only travel
+ * as a person's own (not as a group's). This is what the builder shows beside the mapping
+ * controls.
+ */
+export function checkCarryOvers(
+  string: LsString,
+  plans: readonly StructurePlan[],
+): CarryOverIssue[] {
+  const byId = new Map(plans.map((plan) => [plan.id, plan]));
+  const kinds = new Map<string, Map<string, string>>();
+  for (const [id, plan] of byId) {
+    const artifacts = new Map<string, string>();
+    for (const step of plan.steps) {
+      for (const artifact of step.artifacts) artifacts.set(artifact.id, artifact.kind);
+    }
+    kinds.set(id, artifacts);
+  }
+  const issues: CarryOverIssue[] = [];
+  for (const [index, entry] of string.steps.entries()) {
+    const previous = index > 0 ? string.steps[index - 1] : undefined;
+    for (const carry of entry.carryOver) {
+      const before = previous ? kinds.get(previous.structureId) : undefined;
+      const after = kinds.get(entry.structureId);
+      if (previous && !before?.has(carry.fromArtifact)) {
+        issues.push({
+          index,
+          message: `${previous.structureId} collects no ${carry.fromArtifact}`,
+        });
+      }
+      if (!after?.has(carry.toArtifact)) {
+        issues.push({ index, message: `${entry.structureId} collects no ${carry.toArtifact}` });
+      }
+      if (carry.scope === 'group' && after?.get(carry.toArtifact) === 'commitment') {
+        issues.push({ index, message: 'a commitment belongs to a person, not to a group' });
+      }
+    }
+  }
+  return issues;
+}

@@ -6,14 +6,15 @@
  * honest here — the same events in the same order always give the same state, which
  * `test/engine.test.ts` proves by replaying a session onto a snapshot and comparing.
  *
- * Snapshots are deep copies of the state at a seq. A peer that detects a gap (it receives
- * seq N + 2 while it has applied N) asks for the latest snapshot, restores it and then
- * applies events from `seq + 1`, which the engine's `snapshotRequest`/`applyFrames` helpers
- * model for callers.
+ * A session walks its string: `sessionStarted` → steps of entry 0 → `summarized` (the screen
+ * between two structures) → steps of entry 1 → … → a closing summary with `last: true`.
+ * A single structure is a string of one entry, so there is one path, not two.
  */
 import type {
+  Artifact,
   Event,
   Group,
+  LsStringPlan,
   PendingKnock,
   SessionMember,
   SessionState,
@@ -25,22 +26,41 @@ type Draft = {
   -readonly [Key in keyof SessionState]: SessionState[Key];
 };
 
+/**
+ * The string a session carries before `start` replaces it. It has no structures, so a command
+ * that needs one answers `unknown-structure` until the session starts — the same path as a
+ * session whose start was never broadcast.
+ */
+export function emptyString(): LsStringPlan {
+  return {
+    id: 'none',
+    title: 'No string yet',
+    summary: 'The session has not started.',
+    invitation: 'What shall we work on?',
+    steps: [],
+    structures: [],
+  };
+}
+
 /** The initial state of a session that has not started yet. */
 export function createSession(options: {
   readonly sessionId: string;
-  readonly structure: string;
   readonly stateHost: string;
 }): SessionState {
   return {
     sessionId: options.sessionId,
-    structure: options.structure,
+    string: emptyString(),
     stateHost: options.stateHost,
     roster: [],
     lobby: [],
+    stringIndex: null,
     current: null,
     groups: [],
     artifacts: [],
     timer: null,
+    summary: null,
+    pastGroups: [],
+    stopped: false,
     banned: [],
     updatedAt: 0,
     seq: 0,
@@ -51,13 +71,45 @@ export function createSession(options: {
 export function cloneState(state: SessionState): SessionState {
   return {
     ...state,
+    string: cloneString(state.string),
     roster: state.roster.map((member) => ({ ...member, capabilities: [...member.capabilities] })),
     lobby: state.lobby.map((knock) => ({ ...knock, requested: [...knock.requested] })),
     current: state.current ? { ...state.current } : null,
-    groups: state.groups.map((group) => ({ ...group, members: [...group.members] })),
+    groups: cloneGroups(state.groups),
     artifacts: state.artifacts.map((artifact) => ({ ...artifact })),
     timer: state.timer ? { ...state.timer } : null,
+    summary: state.summary
+      ? {
+          ...state.summary,
+          artifacts: state.summary.artifacts.map((artifact) => ({ ...artifact })),
+        }
+      : null,
+    pastGroups: state.pastGroups.map(cloneGroups),
     banned: [...state.banned],
+  };
+}
+
+function cloneGroups(groups: readonly Group[]): Group[] {
+  return groups.map((group) => ({ ...group, members: [...group.members] }));
+}
+
+function cloneString(string: LsStringPlan): LsStringPlan {
+  return {
+    ...string,
+    steps: string.steps.map((step) => ({
+      ...step,
+      carryOver: step.carryOver.map((carry) => ({ ...carry })),
+    })),
+    structures: string.structures.map((structure) => ({
+      ...structure,
+      attribution: { ...structure.attribution },
+      steps: structure.steps.map((step) => ({
+        ...step,
+        grouping: { ...step.grouping },
+        artifacts: step.artifacts.map((artifact) => ({ ...artifact })),
+      })),
+      ...(structure.summaryScreen ? { summaryScreen: { ...structure.summaryScreen } } : {}),
+    })),
   };
 }
 
@@ -68,7 +120,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
   switch (event.type) {
     case 'memberJoined': {
       const others = next.roster.filter((member) => member.peer !== event.member.peer);
-      next.roster = [...others, event.member];
+      next.roster = [...others, { ...event.member, capabilities: [...event.member.capabilities] }];
       next.lobby = next.lobby.filter((knock) => knock.peer !== event.member.peer);
       next.banned = next.banned.filter((peer) => peer !== event.member.peer);
       return next;
@@ -77,7 +129,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       if (next.roster.some((member) => member.peer === event.knock.peer)) return next;
       if (next.banned.includes(event.knock.peer)) return next;
       const others = next.lobby.filter((knock) => knock.peer !== event.knock.peer);
-      next.lobby = [...others, event.knock];
+      next.lobby = [...others, { ...event.knock, requested: [...event.knock.requested] }];
       return next;
     }
     case 'lobbyDenied': {
@@ -126,7 +178,20 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       return next;
     }
     case 'settingsChanged': {
-      if (event.settings.structureId !== undefined) next.structure = event.settings.structureId;
+      // Nothing in the session depends on it yet: which structures run is fixed by
+      // `sessionStarted` (the string), and the visible name of a setting is configuration.
+      return next;
+    }
+    case 'sessionStarted': {
+      next.string = event.string;
+      next.stringIndex = event.stringIndex;
+      next.current = { structureId: event.structureId, stepIndex: event.stepIndex };
+      next.groups = cloneGroups(event.groups);
+      next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
+      next.timer = event.timer ? { ...event.timer } : null;
+      next.summary = null;
+      next.pastGroups = [];
+      next.stopped = false;
       return next;
     }
     case 'stepStarted': {
@@ -134,10 +199,31 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         structureId: event.structureId,
         stepIndex: event.stepIndex,
       };
+      if (event.from === 'step' || event.from === 'round') {
+        // The grouping that just ended becomes history: it is what a rotation avoids.
+        if (next.groups.length > 0) {
+          next.pastGroups = [...next.pastGroups, cloneGroups(next.groups)];
+        }
+      }
+      if (event.from === 'next' || event.from === 'start') next.pastGroups = [];
+      next.stringIndex = event.stringIndex;
       next.current = position;
       next.timer = event.timer ? { ...event.timer } : null;
-      next.groups = event.groups.map((group) => ({ ...group, members: [...group.members] }));
+      next.groups = cloneGroups(event.groups);
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
+      next.summary = null;
+      return next;
+    }
+    case 'summarized': {
+      next.summary = {
+        ...event.summary,
+        artifacts: event.summary.artifacts.map((artifact) => ({ ...artifact })),
+      };
+      // The structure is over: no step is running while the summary is up.
+      next.current = null;
+      next.groups = [];
+      next.timer = null;
+      if (event.summary.last) next.stopped = true;
       return next;
     }
     case 'timerChanged': {
@@ -145,22 +231,31 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       return next;
     }
     case 'groupingChanged': {
-      next.groups = event.groups.map((group) => ({ ...group, members: [...group.members] }));
+      next.groups = cloneGroups(event.groups);
       return next;
     }
     case 'artifactPosted': {
-      const others = next.artifacts.filter(
-        (artifact) =>
-          !(
-            artifact.stepId === event.artifact.stepId &&
-            artifact.artifactId === event.artifact.artifactId &&
-            artifact.owner === event.artifact.owner
-          ),
-      );
-      next.artifacts = [...others, { ...event.artifact }];
+      next.artifacts = upsertArtifact(next.artifacts, event.artifact);
+      return next;
+    }
+    case 'voted': {
+      next.artifacts = upsertArtifact(next.artifacts, event.artifact);
       return next;
     }
   }
+}
+
+/** Replace the value with the same (step, artifact, owner), or add it. */
+function upsertArtifact(artifacts: readonly Artifact[], artifact: Artifact): Artifact[] {
+  const others = artifacts.filter(
+    (candidate) =>
+      !(
+        candidate.stepId === artifact.stepId &&
+        candidate.artifactId === artifact.artifactId &&
+        candidate.owner === artifact.owner
+      ),
+  );
+  return [...others, { ...artifact }];
 }
 
 /** Members of a group, as the UI shows them. */

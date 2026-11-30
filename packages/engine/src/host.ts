@@ -2,15 +2,18 @@
  * The state host's view of a session: receive a command, validate it, number the events and
  * keep the authoritative state (ROADMAP §3 "Commands → events").
  *
- * Deliberately small and pure: it owns a state, a clock (injected) and the structure lookup.
- * It never talks to a transport; the caller decides how `SequencedEvent`s travel. That makes
- * the host testable one command at a time, which is how `test/commands.test.ts` drives it.
+ * Deliberately small and pure: it owns a state and a clock (injected). It never talks to a
+ * transport; the caller decides how `SequencedEvent`s travel. That makes the host testable
+ * one command at a time, which is how `test/engine.test.ts` drives it.
+ *
+ * It holds no structure library either: the string a session runs arrives with the `start`
+ * command as plans, so a host can run a structure it has never heard of.
  *
  * The seq is monotonic across the whole session: every event that a command produces takes
  * the next number, and the composed snapshot carries the last number. A peer that receives a
  * number it did not expect knows it missed something and asks for a snapshot.
  */
-import { validateCommand, type StructureLookup } from './commands.js';
+import { validateCommand } from './commands.js';
 import { applyEvent, createSession } from './state.js';
 import type {
   Command,
@@ -61,18 +64,14 @@ export type HostResult =
 export class SessionHost {
   #state: SessionState;
   readonly #clock: Clock;
-  readonly #lookup: StructureLookup;
 
   constructor(options: {
     readonly sessionId: string;
-    readonly structure: string;
     readonly stateHost: string;
     readonly clock: Clock;
-    readonly lookup: StructureLookup;
   }) {
     this.#state = createSession(options);
     this.#clock = options.clock;
-    this.#lookup = options.lookup;
   }
 
   get state(): SessionState {
@@ -88,7 +87,7 @@ export class SessionHost {
    */
   run(from: string, command: Command): HostResult {
     const now = this.#clock.now();
-    const result = validateCommand(this.#state, from, command, { now, lookup: this.#lookup });
+    const result = validateCommand(this.#state, from, command, { now });
     if (!result.ok) {
       return { accepted: false, reason: result.reason, detail: result.detail, state: this.#state };
     }

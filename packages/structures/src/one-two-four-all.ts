@@ -11,7 +11,7 @@
  * what makes the last step a harvest of many voices rather than a report from the loudest.
  */
 import { structureDefinitionSchema } from './schema.js';
-import type { StructureDefinition, StructureInput } from './schema.js';
+import type { StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for 1-2-4-All. */
 export const ONE_TWO_FOUR_ALL_URL = 'https://www.liberatingstructures.com/1-1-2-4-all/';
@@ -39,6 +39,10 @@ export const oneTwoFourAll: StructureInput = {
   invitation:
     'What is one thing we could each do, starting this week, to make our meetings worth the time they take?',
   totalDurationMs: 240_000 + 300_000 + 300_000 + 300_000,
+  summaryScreen: {
+    title: 'Before the next structure',
+    prompt: 'What did the foursomes pick, and how should {next} use it?',
+  },
   steps: [
     {
       id: 'solo',
@@ -53,7 +57,7 @@ export const oneTwoFourAll: StructureInput = {
       artifacts: [
         {
           id: 'notes',
-          kind: 'notes',
+          kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'own',
           label: 'My notes',
@@ -75,7 +79,7 @@ export const oneTwoFourAll: StructureInput = {
       artifacts: [
         {
           id: 'notes',
-          kind: 'notes',
+          kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'own',
           label: 'My notes',
@@ -97,14 +101,14 @@ export const oneTwoFourAll: StructureInput = {
       artifacts: [
         {
           id: 'notes',
-          kind: 'notes',
+          kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'own',
           label: 'My notes',
         },
         {
           id: 'group-point',
-          kind: 'notes',
+          kind: { kind: 'notes' },
           scope: 'group',
           carry: 'group',
           label: "Our foursome's pick",
@@ -126,14 +130,14 @@ export const oneTwoFourAll: StructureInput = {
       artifacts: [
         {
           id: 'notes',
-          kind: 'notes',
+          kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'own',
           label: 'My notes',
         },
         {
           id: 'harvest',
-          kind: 'notes',
+          kind: { kind: 'notes' },
           scope: 'group',
           carry: 'none',
           label: 'Harvest',
@@ -145,16 +149,5 @@ export const oneTwoFourAll: StructureInput = {
   ],
 };
 
-/**
- * The library shipped with this version, validated once at load: a definition that does not
- * match the schema throws here rather than halfway through a session. Phase 3 adds the rest
- * of the v1 structures to this list.
- */
-export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
-  structureDefinitionSchema.parse(oneTwoFourAll),
-]);
-
-/** Look a structure up by id. */
-export function findStructure(id: string): StructureDefinition | undefined {
-  return STRUCTURES.find((structure) => structure.id === id);
-}
+/** The definition, validated once at load (a schema mismatch throws here, not in a session). */
+export const oneTwoFourAllDefinition = structureDefinitionSchema.parse(oneTwoFourAll);
