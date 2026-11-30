@@ -23,6 +23,7 @@ import {
   presenceOf,
   readRejoinContext,
   roleOf,
+  roleFor,
   roleView,
   selfTitle,
   type RejoinContext,
@@ -205,6 +206,16 @@ describe('who is the host', () => {
     expect(roleOf('guest', false)).toBe('participant');
     expect(roleOf(null, false)).toBe('participant');
     attached.flow.close();
+  });
+
+  it('(b2) a page that let the session decide still starts as host only when it opened a hub', () => {
+    // The room page's own choice is authoritative when it says something; when it does not,
+    // `RoomSession`'s answer (which transport it opened) decides — never a heartbeat.
+    expect(roleFor(null, { phase: 'admitted', isHost: true })).toBe('host');
+    expect(roleFor(null, { phase: 'admitted', isHost: false })).toBe('guest');
+    expect(roleFor(null, { phase: 'name', isHost: false })).toBe('guest');
+    expect(roleFor('guest', { phase: 'admitted', isHost: true })).toBe('guest');
+    expect(roleFor('host', { phase: 'admitted', isHost: false })).toBe('host');
   });
 
   it('(c) a muted chime from an unknown browser does not make a guest the host', () => {

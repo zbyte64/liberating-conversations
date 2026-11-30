@@ -276,7 +276,9 @@ export class ResilientFlow {
    * room (Playwright) or the other sessions (tests). The same entry point is the host's and
    * the participant's, so nothing can be sent from a path the other side does not know.
    */
+  /** Send one body to `peer`, unless it is this session's own socket (a host is the room). */
   send(peer: string, body: Record<string, unknown>): void {
+    if (peer === '' || peer === this.#ownPeer) return;
     this.#transport.send(peer, body);
   }
 
@@ -700,7 +702,14 @@ export class ResilientFlow {
   #captureStep(state: SessionState): void {
     const current = state.current;
     if (!current) return;
-    this.#lastStep = `Step ${current.stepIndex + 1} of ${state.string.steps.length} · ${current.structureId}`;
+    // The plan travels with the events, so the structure's own step title ("2 — Pair up") is
+    // available to every replica: the line a person can recognise, not the structure's id.
+    const title = state.string.structures.find((candidate) => candidate.id === current.structureId)
+      ?.steps[current.stepIndex]?.title;
+    this.#lastStep =
+      title !== undefined && title !== ''
+        ? `Step ${current.stepIndex + 1} of ${state.string.steps.length} · ${title}`
+        : `Step ${current.stepIndex + 1} of ${state.string.steps.length} · ${current.structureId}`;
     this.#lastRemainingMs =
       state.timer?.endsAt !== undefined ? Math.max(0, state.timer.endsAt - this.#now()) : null;
   }

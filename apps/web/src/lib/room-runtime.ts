@@ -97,6 +97,17 @@ export function roleOf(choice: RoomChoice, roomIsHost: boolean): 'state-host' | 
   return choice === 'host' && roomIsHost ? 'state-host' : 'participant';
 }
 
+/**
+ * The role this browser's session starts with. The page's choice is used when it says
+ * something; otherwise the room session's answer (`RoomState.isHost`, which is how the
+ * transport was opened) decides. A guest is a participant either way.
+ */
+export function roleFor(choice: RoomChoice, room: Pick<RoomState, 'isHost' | 'phase'>): RoomChoice {
+  if (choice === 'host') return 'host';
+  if (choice === 'guest') return 'guest';
+  return room.phase === 'admitted' && room.isHost ? 'host' : 'guest';
+}
+
 /** The title the page shows for this browser's part in the session. */
 export function selfTitle(role: 'state-host' | 'participant'): string {
   return role === 'state-host' ? 'state host' : 'participant';
@@ -290,7 +301,11 @@ export function attachFlow(options: AttachOptions): Attached {
   }
   const ownPeerId = room.state.ownPeerId;
   const live = options.roomState ?? (() => room.state);
-  const choice: RoomChoice = options.choice === 'host' ? 'host' : 'guest';
+  // The role follows the page's choice *or* the room session's own answer once it is admitted
+  // (`RoomSession` says which role it opened the transport with). The choice is authoritative
+  // only while it says something; a page that let the session decide is still not a host
+  // unless the session says it opened a hub.
+  const choice = roleFor(options.choice, room.state);
   const roomHost = choice === 'host';
   const role = roleOf(choice, roomHost);
   const previous = options.context.previousPeerId;

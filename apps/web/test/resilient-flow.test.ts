@@ -302,7 +302,7 @@ describe('heartbeats and silence', () => {
       expect(degradation.host).toBe(b.hostPeer);
       // The last step this browser was told about, and the timer it was running: the page can
       // say where the room stopped instead of going blank.
-      expect(degradation.lastStep).toBe('Step 1 of 1 · 1-2-4-all');
+      expect(degradation.lastStep).toBe('Step 1 of 1 · 1 — Think alone');
       expect(degradation.lastRemainingMs).not.toBeNull();
       expect(degradation.lastRemaining).toMatch(/^\d+:\d\d$/);
     } finally {

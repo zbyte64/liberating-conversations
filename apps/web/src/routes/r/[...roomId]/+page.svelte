@@ -12,7 +12,6 @@
   import {
     attachFlow,
     bannerFor,
-    readRejoinContext,
     roleView,
     selfTitle,
     type AttachOptions,
@@ -21,6 +20,8 @@
   } from '#lib/room-runtime.js';
   import {
     indexedDbSessionStore,
+    loadRejoinToken,
+    restoreEnabled,
     saveRejoinToken,
     setRestoreEnabled,
     type RestoredSession,
@@ -86,6 +87,8 @@
   let roles = $state<RoleView | null>(null);
   /** The socket the room's roster named as the host, once a guest has heard a heartbeat. */
   let roomHostPeer = $state<string | null>(null);
+  /** Tears the room session's listeners down (the page's teardown, however it opened). */
+  let teardown: (() => void) | null = null;
 
   /** Persist the opt-in cache: the last state this browser saw, for the restore offer. */
   function cacheSession(): void {
@@ -211,15 +214,29 @@
     // Rejoin: the identity this tab had before a refresh (sessionStorage), and the opt-in
     // session cache (IndexedDB) offered back for display. Both are local; neither is sent.
     store = indexedDbSessionStore();
-    void readRejoinContext({
-      roomId: data.roomId,
-      stores: { sessionStorage: window.sessionStorage, localStorage: window.localStorage },
-      store,
-    }).then((read) => {
-      context = read;
-      restoreOn = read.restoreOn;
-      restored = read.restored;
-    });
+    // A refresh keeps this tab's storage, so the token read here is synchronous and is what
+    // decides whether this page is a rejoining participant (it opens the room and knocks by
+    // itself, as the person it was) or a first visit (which asks who is there).
+    context = {
+      previousPeerId: loadRejoinToken(data.roomId)?.peerId ?? '',
+      restoreOn: restoreEnabled(data.roomId),
+      restored: null,
+    };
+    restoreOn = context.restoreOn;
+    if (restoreOn) {
+      void store.load(data.roomId).then((saved) => {
+        context = { ...context, restored: saved };
+        restored = saved;
+      });
+    }
+    const rejoining = context.previousPeerId !== '';
+    if (rejoining) {
+      // Back in the room this tab was in: the same person, the same room, no knocking by hand.
+      isHost = false;
+      name = loadDisplayName();
+      void autoJoin();
+      return;
+    }
     const created = roomSessionFor(setup, {
       name: loadDisplayName(),
       inviteUrl,
@@ -241,7 +258,7 @@
       view = next;
       // `isHost` follows the role this browser chose (the buttons set it before the session
       // started): the page's own decision, never the session's neutral default.
-      if (next.isHost !== isHost && next.phase === 'admitted') isHost = next.isHost;
+      if (next.phase === 'admitted' && !view?.isHost) isHost = next.isHost;
       // The first moment this browser is in the room is when the flow session can start.
       if (!wasAdmitted && next.phase === 'admitted') attach();
       // A participant tells the state host it is here and then asks for the state it missed
@@ -269,17 +286,57 @@
       }
     });
     return () => {
+      teardown = () => {
+        stop();
+        stopApp();
+        flow?.close();
+        flow = null;
+        if (knockRetry !== null) clearInterval(knockRetry);
+        knockRetry = null;
+        if (watchdog !== null) clearInterval(watchdog);
+        watchdog = null;
+        created.close();
+      };
+      teardown();
+    };
+  });
+
+  /**
+   * Open the room this tab was in, as the person it was: a refresh is not a new arrival, so
+   * the page knocks by itself and lets the rejoin claim (made by `attach`) move the member,
+   * their group and their notes to the new socket.
+   */
+  async function autoJoin(): Promise<void> {
+    const created = roomSessionFor(setup, {
+      name,
+      inviteUrl,
+      onRememberName: (value) => saveDisplayName(value),
+      onRememberHosting: (roomId) => rememberHostedRoom(roomId),
+    });
+    session = created;
+    view = created.state;
+    const stopApp = created.onApp((from, topic, payload) => {
+      if (topic !== FLOW_TOPIC || !flow) return;
+      flow.receive(from, payload);
+    });
+    const stop = created.onChange((next) => {
+      const wasAdmitted = view?.phase === 'admitted';
+      view = next;
+      if (!wasAdmitted && next.phase === 'admitted') attach();
+    });
+    teardown = () => {
       stop();
       stopApp();
       flow?.close();
       flow = null;
-      if (knockRetry !== null) clearInterval(knockRetry);
-      knockRetry = null;
       if (watchdog !== null) clearInterval(watchdog);
       watchdog = null;
       created.close();
     };
-  });
+    // `start(false)` opens the transport and knocks; the admission then reaches `attach` and
+    // the flow session starts exactly as a first visit's does.
+    await created.start(false);
+  }
 
   /** The opt-in session restore: remembered per room in localStorage. */
   function toggleRestore(event: Event): void {
