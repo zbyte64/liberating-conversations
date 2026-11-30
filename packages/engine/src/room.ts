@@ -441,10 +441,11 @@ export class FlowHost {
   /** Handle one inbound flow body from `from`. */
   receive(inbound: FlowInbound): void {
     const { from, body } = inbound;
-    // A body that came back to its sender (a broadcast through a relay that does not exclude
-    // the source, or a promoted host re-reading its own admission) was already dealt with
-    // when it was sent.
-    if (from === this.#self) return;
+    // A broadcast that came back to its sender (a relay that does not exclude the source) is a
+    // duplicate; a *targeted* body from this socket's own id is not — the page's channel hands
+    // the host its own commands and requests like any other body, and the sender is the room's
+    // own address.
+    if (from === this.#self && body['type'] === 'flow-event') return;
     switch (body['type']) {
       case 'flow-knock': {
         const requested = body['requested'];

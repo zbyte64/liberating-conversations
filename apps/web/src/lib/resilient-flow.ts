@@ -353,8 +353,11 @@ export class ResilientFlow {
     const info = { peer: this.#ownPeer, term: this.#term, seq: replica.state.seq };
     this.promotions.push({ ...info, at: this.#now() });
     for (const listener of this.#promotionListeners) listener(info);
-    // The inner session becomes the host: same socket, the state it replicated.
+    // The inner session becomes the host: same socket, the state it replicated. Its host is
+    // what the resilience layer attaches to — the outer reference is stale until this point,
+    // and `#startHost` reads it, so it is refreshed here rather than after.
     this.inner.promoteToHost(this.#ownPeer, replica.state, this.#term);
+    this.#host = this.inner.hostForShare;
     this.#replica = null;
     this.#startHost();
     // Re-form the star: announce the new host and re-broadcast the snapshot it holds.
@@ -471,28 +474,29 @@ export class ResilientFlow {
   receive(from: string, body: Record<string, unknown>): void {
     if (this.#stopped.value) return;
     const type = String(body['type'] ?? '');
+    console.log('EL', this.#ownPeer, from, String(this.#hostPeer), JSON.stringify(body['deputy']));
     switch (type) {
       case 'flow-election': {
         const nominated = typeof body['deputy'] === 'string' ? body['deputy'] : null;
         const heartbeatAt = Number(body['heartbeatAt'] ?? 0);
         this.#election = { deputy: nominated, heartbeatAt };
-        if (from === this.#hostPeer) {
-          const latest = this.#latestElection;
-          // Heartbeats carry the host's own timestamp: only a newer one supersedes the last,
-          // so a late frame from an earlier host cannot undo the current host's nomination.
-          // (A host's first heartbeat can share its timestamp with the session's start, so a
-          // different nomination at the same instant still counts as newer.)
-          if (latest === null || heartbeatAt > latest.at || latest.deputy !== nominated) {
-            this.#latestElection = { deputy: nominated, at: heartbeatAt };
-          }
-        }
-        if (this.#hostPeer === '' || this.#hostPeer === from) this.#lastHeardAt = this.#now();
-        if (this.#hostPeer === '') {
-          this.#hostPeer = from;
-          this.inner.followHost(from);
-        }
+        // The heartbeat is the host's proof of life. A peer that has not been told which host
+        // to follow yet learns it from the first one that beats; a node that already knows its
+        // host accepts only that host's heartbeats (a stale frame from a departed host is not
+        // news).
+        if (this.#hostPeer === '') this.#hostPeer = from;
+        if (from !== this.#hostPeer) return;
+        this.#lastHeardAt = this.#now();
+        this.#degraded = false;
         this.#term = Math.max(this.#term, Number(body['term'] ?? 0));
-        if (from === this.#hostPeer) this.#degraded = false;
+        const latest = this.#latestElection;
+        // Heartbeats carry the host's own timestamp: only a newer one supersedes the last, so
+        // a late frame from an earlier host cannot undo the current host's nomination. (A
+        // host's first heartbeat can share its timestamp with the session's start, so a
+        // different nomination at the same instant still counts as newer.)
+        if (latest === null || heartbeatAt > latest.at || latest.deputy !== nominated) {
+          this.#latestElection = { deputy: nominated, at: heartbeatAt };
+        }
         // The replication stream goes first: a body that belongs to the replica (an ack, a
         // snapshot for this node, a gap report) is consumed there, never by the view layer.
         if (this.#replica?.receive({ from, body })) {

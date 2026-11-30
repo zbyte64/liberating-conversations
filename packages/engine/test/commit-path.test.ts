@@ -225,3 +225,45 @@ describe('committed means acknowledged — except before there is a deputy', () 
     expect(deputy.state.seq).toBe(host.state.seq);
   });
 });
+
+describe('a host named by its own socket id', () => {
+  /** A host whose transport records what it sends. */
+  function hostWithId(): { host: FlowHost; sent: Array<{ to?: string; type: string }> } {
+    const sent: Array<{ to?: string; type: string }> = [];
+    const host = new FlowHost({
+      sessionId: 'adr26',
+      stateHost: 'p1',
+      selfPeerId: 'p1',
+      addressTo: (peer) => peer,
+      transport: {
+        send: (to, body) => sent.push({ to, type: String(body['type']) }),
+        broadcast: (body) => sent.push({ type: String(body['type']) }),
+      },
+      clock: fixedClock(1_000),
+    });
+    return { host, sent };
+  }
+
+  it('runs a command that arrives under its own address (the page’s channel does not exclude it)', async () => {
+    const { host } = hostWithId();
+    host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    expect(host.state.current?.stepIndex).toBe(0);
+    host.receive({ from: 'p1', body: { type: 'flow-command', payload: { type: 'advanceStep' } } });
+    // The commit rule answers the sender through a promise: the command is numbered, logged and
+    // applied before that promise settles, which is what the page awaits too.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(host.state.current?.stepIndex).toBe(1);
+    expect(seqs(host.log)).toEqual(Array.from({ length: host.state.seq }, (_, index) => index + 1));
+  });
+
+  it('ignores its own event broadcast coming back (a duplicate, not a command)', () => {
+    const { host } = hostWithId();
+    host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    const before = host.state.seq;
+    // The two events the start produced, replayed as if the relay echoed them.
+    const events = host.log.filter((event) => event.seq > 1);
+    host.receive({ from: 'p1', body: { type: 'flow-event', events } });
+    expect(host.state.seq).toBe(before);
+  });
+});
