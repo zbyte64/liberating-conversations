@@ -2,11 +2,13 @@
 #
 # - Durable Objects on the free plan require SQLite-backed classes, hence
 #   `new_sqlite_classes`. The Room DO still never calls storage APIs: the class is
-#   allocated as SQLite-backed because the plan demands it, not because we persist.
-# - `workers_dev` stays off so the same code can be bound to any hostname; the public
-#   origin is deployment configuration (`PUBLIC_ORIGIN`), never code.
-# - Workers Logs (`observability`) keep message bodies out: only request metadata.
-#   See ROADMAP §3 Security model.
+#   allocated as SQLite-backed because the plan demands it, not because we persist
+#   (`test/durable-object.test.ts` runs the class against a storage object that throws on
+#   any access, and proves no frame ever reaches it).
+# - `workers_dev = false` keeps the same code bindable to any hostname; the public origin
+#   is deployment configuration (`PUBLIC_ORIGIN`), never code.
+# - Workers Logs (`observability`) keep message bodies out: the Worker and DO never log a
+#   frame at all. See ROADMAP §3 Security model.
 name = "libcon-signaling"
 main = "src/index.ts"
 compatibility_date = "2025-11-01"
@@ -24,6 +26,10 @@ bindings = [{ name = "ROOMS", class_name = "RoomDurableObject" }]
 tag = "v1"
 new_sqlite_classes = ["RoomDurableObject"]
 
+# Service binding used by the web app: the Worker routes /room/:roomId to it, so the app
+# and the relay share one origin in production and in `pnpm dev` (one deployment, ROADMAP
+# §2 "Frontend"). Declared here as documentation; the binding itself lives in the web
+# app's generated wrangler config.
 [vars]
 # Local development default. Production and preview values are supplied by the deploy
 # step (`wrangler deploy --var PUBLIC_ORIGIN:...`) and are not stored in this repo.

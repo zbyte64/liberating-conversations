@@ -1,0 +1,82 @@
+{
+  "$id": "spec/protocol/schemas/envelope.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Liberating Conversations v0: envelope",
+  "$ref": "#/$defs/Envelope",
+  "$defs": {
+    "Envelope": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,32}$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,32}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "type": {
+          "$ref": "#/$defs/EnvelopeType"
+        },
+        "payload": {
+          "$ref": "#/$defs/SealedPayload"
+        }
+      },
+      "required": [
+        "v",
+        "roomId",
+        "from",
+        "seq",
+        "type",
+        "payload"
+      ]
+    },
+    "EnvelopeType": {
+      "type": "string",
+      "enum": [
+        "signal",
+        "relay"
+      ]
+    },
+    "SealedPayload": {
+      "type": "object",
+      "properties": {
+        "iv": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 16,
+          "pattern": "^[A-Za-z0-9_-]*$"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "ct": {
+          "type": "string",
+          "maxLength": 1000000,
+          "pattern": "^[A-Za-z0-9_-]*$"
+        }
+      },
+      "required": [
+        "iv",
+        "epoch",
+        "ct"
+      ]
+    }
+  }
+}

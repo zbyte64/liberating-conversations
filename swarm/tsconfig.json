@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@libcon/protocol": ["../packages/protocol/src/index.ts"],
+      "@libcon/transport": ["../packages/transport/src/index.ts"]
+    }
+  },
+  "include": ["**/*.ts"]
+}

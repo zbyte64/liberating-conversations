@@ -1,0 +1,97 @@
+{
+  "$id": "spec/protocol/schemas/signal-body.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Liberating Conversations v0: signal-body",
+  "$ref": "#/$defs/SignalBody",
+  "$defs": {
+    "SignalBody": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "offer",
+                "answer",
+                "pranswer",
+                "rollback"
+              ]
+            },
+            "sdp": {
+              "type": "string",
+              "maxLength": 100000
+            }
+          },
+          "required": [
+            "type",
+            "sdp"
+          ]
+        },
+        "candidate": {
+          "type": "object",
+          "properties": {
+            "candidate": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "sdpMid": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sdpMLineIndex": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "usernameFragment": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "candidate"
+          ]
+        },
+        "datachannel": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "ordered": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "label",
+            "ordered"
+          ]
+        }
+      }
+    }
+  }
+}

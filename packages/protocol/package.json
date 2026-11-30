@@ -2,7 +2,7 @@
   "name": "@libcon/protocol",
   "version": "0.0.0",
   "private": true,
-  "description": "Placeholder: see ROADMAP.md for this package's responsibility.",
+  "description": "Wire envelope, message schemas, versioning and WebCrypto helpers (v0 draft).",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "exports": {
@@ -15,6 +15,13 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "build": "pnpm run typecheck"
+    "build": "pnpm run typecheck",
+    "generate:schemas": "node ../../scripts/generate-schemas.mjs"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

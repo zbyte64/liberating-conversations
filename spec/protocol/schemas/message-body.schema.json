@@ -1,0 +1,381 @@
+{
+  "$id": "spec/protocol/schemas/message-body.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Liberating Conversations v0: message-body",
+  "$ref": "#/$defs/MessageBody",
+  "$defs": {
+    "MessageBody": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ChatBody"
+        },
+        {
+          "$ref": "#/$defs/PingBody"
+        },
+        {
+          "$ref": "#/$defs/PongBody"
+        },
+        {
+          "$ref": "#/$defs/KnockBody"
+        },
+        {
+          "$ref": "#/$defs/AdmitBody"
+        },
+        {
+          "$ref": "#/$defs/DenyBody"
+        },
+        {
+          "$ref": "#/$defs/RosterBody"
+        },
+        {
+          "$ref": "#/$defs/ClockPingBody"
+        },
+        {
+          "$ref": "#/$defs/ClockPongBody"
+        },
+        {
+          "$ref": "#/$defs/ResyncBody"
+        }
+      ]
+    },
+    "ChatBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "chat"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "body"
+      ]
+    },
+    "SenderClock": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "minimum": -86400000,
+          "maximum": 86400000
+        },
+        "age": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600000
+        }
+      },
+      "required": [
+        "offset",
+        "age"
+      ]
+    },
+    "PingBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "ping"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "t0": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "id",
+        "t0"
+      ]
+    },
+    "PongBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "pong"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "t0": {
+          "type": "number"
+        },
+        "t1": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "id",
+        "t0",
+        "t1"
+      ]
+    },
+    "KnockBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "knock"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "name": {
+          "$ref": "#/$defs/DisplayName"
+        },
+        "kind": {
+          "$ref": "#/$defs/PeerKind"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "name",
+        "kind"
+      ]
+    },
+    "DisplayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "PeerKind": {
+      "type": "string",
+      "enum": [
+        "browser",
+        "node",
+        "bridge"
+      ]
+    },
+    "AdmitBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "admit"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "peer": {
+          "$ref": "#/$defs/PeerId"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "peer"
+      ]
+    },
+    "PeerId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,32}$"
+    },
+    "DenyBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "deny"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "peer": {
+          "$ref": "#/$defs/PeerId"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "peer"
+      ]
+    },
+    "RosterBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "roster"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "entries": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "peer": {
+                "$ref": "#/$defs/PeerId"
+              },
+              "name": {
+                "$ref": "#/$defs/DisplayName"
+              }
+            },
+            "required": [
+              "peer",
+              "name"
+            ]
+          }
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "entries"
+      ]
+    },
+    "ClockPingBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "clock-ping"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "t0": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "t0"
+      ]
+    },
+    "ClockPongBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "clock-pong"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "t0": {
+          "type": "number"
+        },
+        "t1": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "t0",
+        "t1"
+      ]
+    },
+    "ResyncBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "resync"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "since": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "since"
+      ]
+    }
+  }
+}

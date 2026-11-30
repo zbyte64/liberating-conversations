@@ -1,0 +1,168 @@
+/**
+ * Plaintext message bodies — what actually travels *inside* a sealed payload.
+ *
+ * The server never sees these objects: they are JSON-encoded, AES-GCM encrypted and only
+ * then handed to the relay. They are split by delivery path:
+ *
+ * - {@link MessageBody} — application messages (the encrypted data-channel fallback): chat,
+ *   clock sync, knock/deny bookkeeping and ping/pong liveness. They carry a per-channel
+ *   `seq` so the star hub can order them the same way over WebRTC and over the relay.
+ * - {@link SignalingBody} — WebRTC negotiation (SDP offer/answer, ICE candidates). Only
+ *   data channels are ever negotiated (ROADMAP §2 "Media").
+ *
+ * Unknown `type`s must be ignored by receivers (minor-version compatibility).
+ */
+import { z } from 'zod';
+
+import { peerIdSchema } from './frames.js';
+
+/** A display name typed by a participant for this session. Stored locally only. */
+export const displayNameSchema = z.string().trim().min(1).max(64).meta({ id: 'DisplayName' });
+
+/** How a peer joined: a browser, a headless swarm peer or the MCP bridge. */
+export const peerKindSchema = z.enum(['browser', 'node', 'bridge']).meta({ id: 'PeerKind' });
+
+/**
+ * Normalised sender clock, so peers with skewed clocks still order messages:
+ * - `offset`: sender's best estimate of (peer clock − my clock), from clock sync;
+ * - `age`: milliseconds between sending the message and stamping it (retransmit latency).
+ * `sentAt - offset + age` is comparable across peers without trusting any single clock.
+ */
+export const senderClockSchema = z
+  .object({
+    offset: z.number().int().min(-86_400_000).max(86_400_000),
+    age: z.number().int().min(0).max(3_600_000),
+  })
+  .meta({ id: 'SenderClock' });
+
+const messageBase = {
+  /** Per (sender, channel) sequence number; receivers order by it. */
+  seq: z.number().int().min(0),
+  clock: senderClockSchema,
+};
+
+export const chatMessageSchema = z
+  .object({
+    type: z.literal('chat'),
+    ...messageBase,
+    body: z.string().max(4000),
+  })
+  .meta({ id: 'ChatBody' });
+
+/**
+ * Clock-sync probe. `id` echoes on the pong; `t0` is the sender's local time (carried
+ * explicitly so a skewed clock is measured rather than inferred).
+ */
+export const pingMessageSchema = z
+  .object({ type: z.literal('ping'), ...messageBase, id: z.number().int().min(0), t0: z.number() })
+  .meta({ id: 'PingBody' });
+
+/** Clock-sync echo. `t0` is echoed back; `t1` is the responder's time when it answered. */
+export const pongMessageSchema = z
+  .object({
+    type: z.literal('pong'),
+    ...messageBase,
+    id: z.number().int().min(0),
+    t0: z.number(),
+    t1: z.number(),
+  })
+  .meta({ id: 'PongBody' });
+
+/** A peer asks the host to join the session; carries the name it picked for this session. */
+export const knockMessageSchema = z
+  .object({
+    type: z.literal('knock'),
+    ...messageBase,
+    name: displayNameSchema,
+    kind: peerKindSchema,
+  })
+  .meta({ id: 'KnockBody' });
+
+/** The host tells a peer it was (or no longer is) admitted. */
+export const admitMessageSchema = z
+  .object({ type: z.literal('admit'), ...messageBase, peer: peerIdSchema })
+  .meta({ id: 'AdmitBody' });
+
+export const denyMessageSchema = z
+  .object({ type: z.literal('deny'), ...messageBase, peer: peerIdSchema })
+  .meta({ id: 'DenyBody' });
+
+/** Announcement that admitted peers also broadcast for late joiners / missed frames. */
+export const rosterMessageSchema = z
+  .object({
+    type: z.literal('roster'),
+    ...messageBase,
+    entries: z.array(z.object({ peer: peerIdSchema, name: displayNameSchema })).max(200),
+  })
+  .meta({ id: 'RosterBody' });
+
+/** The host pings a candidate's measuring channel to estimate the clock offset. */
+export const clockPingMessageSchema = z
+  .object({ type: z.literal('clock-ping'), ...messageBase, t0: z.number() })
+  .meta({ id: 'ClockPingBody' });
+
+export const clockPongMessageSchema = z
+  .object({ type: z.literal('clock-pong'), ...messageBase, t0: z.number(), t1: z.number() })
+  .meta({ id: 'ClockPongBody' });
+
+/** Sender asks its hub for data it may have missed (after a reconnect). */
+export const resyncMessageSchema = z
+  .object({ type: z.literal('resync'), ...messageBase, since: z.number().int().min(0) })
+  .meta({ id: 'ResyncBody' });
+
+/** Body of a `signal` envelope. */
+export const signalBodySchema = z
+  .object({
+    description: z
+      .object({
+        type: z.enum(['offer', 'answer', 'pranswer', 'rollback']),
+        sdp: z.string().max(100_000),
+      })
+      .optional(),
+    candidate: z
+      .object({
+        candidate: z.string().max(10_000),
+        sdpMid: z.string().max(64).nullish(),
+        sdpMLineIndex: z.number().int().nullish(),
+        usernameFragment: z.string().max(256).nullish(),
+      })
+      .optional(),
+    datachannel: z.object({ label: z.string().max(64), ordered: z.boolean() }).optional(),
+  })
+  .refine((body) => body.description !== undefined || body.candidate !== undefined, {
+    message: 'a signal carries a description, a candidate, or both',
+  })
+  .meta({ id: 'SignalBody' });
+
+export const messageBodySchema = z
+  .discriminatedUnion('type', [
+    chatMessageSchema,
+    pingMessageSchema,
+    pongMessageSchema,
+    knockMessageSchema,
+    admitMessageSchema,
+    denyMessageSchema,
+    rosterMessageSchema,
+    clockPingMessageSchema,
+    clockPongMessageSchema,
+    resyncMessageSchema,
+  ])
+  .meta({ id: 'MessageBody' });
+
+export type DisplayName = z.infer<typeof displayNameSchema>;
+export type PeerKind = z.infer<typeof peerKindSchema>;
+export type SenderClock = z.infer<typeof senderClockSchema>;
+export type ChatBody = z.infer<typeof chatMessageSchema>;
+export type PingBody = z.infer<typeof pingMessageSchema>;
+export type PongBody = z.infer<typeof pongMessageSchema>;
+export type KnockBody = z.infer<typeof knockMessageSchema>;
+export type AdmitBody = z.infer<typeof admitMessageSchema>;
+export type DenyBody = z.infer<typeof denyMessageSchema>;
+export type RosterBody = z.infer<typeof rosterMessageSchema>;
+export type ClockPingBody = z.infer<typeof clockPingMessageSchema>;
+export type ClockPongBody = z.infer<typeof clockPongMessageSchema>;
+export type ResyncBody = z.infer<typeof resyncMessageSchema>;
+export type MessageBody = z.infer<typeof messageBodySchema>;
+export type SignalBody = z.infer<typeof signalBodySchema>;
+/** Any plaintext that can be sealed: an application message or a signaling body. */
+export type Plaintext = MessageBody | SignalBody;

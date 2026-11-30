@@ -13,6 +13,17 @@ export interface Env {
   PUBLIC_ORIGIN: string;
   /** Durable Object namespace holding one memory-only room per object ID. */
   ROOMS: DurableObjectNamespace<RoomDurableObject>;
+  /**
+   * Optional runtime configuration: comma-separated room IDs whose in-memory counters the
+   * `/metrics` route sums. Supplied by whoever runs a measurement
+   * (`wrangler dev --var CONFIG_ROOM_IDS:...`), never compiled in.
+   */
+  CONFIG_ROOM_IDS?: string;
+  /**
+   * Instance nonce echoed by `/health`. Optional: local harnesses set it to prove they are
+   * talking to the process they just started, not a stale one on the same port.
+   */
+  RUN_TOKEN?: string;
 }
 
 /** Version marker reported by `/health`; useful for smoke-testing a deploy. */

@@ -25,12 +25,18 @@
     "check:origin": "node scripts/check-origin.mjs",
     "test:e2e:ci": "playwright test",
     "e2e:serve": "node scripts/build-web.mjs && node scripts/serve-web.mjs --port 4173 --strictPort --host 127.0.0.1",
-    "smoke:signaling": "node scripts/smoke-signaling.mjs"
+    "smoke:signaling": "node scripts/smoke-signaling.mjs",
+    "generate:schemas": "node scripts/generate-schemas.mjs",
+    "check:schemas": "node scripts/generate-schemas.mjs --check",
+    "e2e:signaling": "node scripts/wrangler.mjs dev --config workers/signaling/wrangler.toml --port 8788 --ip 127.0.0.1",
+    "test:swarm": "node scripts/run-node-ts.mjs swarm/run.ts",
+    "swarm": "node scripts/run-node-ts.mjs swarm/run.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.1",
     "@types/node": "^24.19.4",
+    "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-svelte": "^3.24.1",

@@ -1,9 +1,13 @@
 {
   // Unit tests run in Node (Vitest), so they get Node globals on top of the Worker runtime.
+  // Module settings mirror the Worker build: the DO sources are imported as-is.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM"],
     "types": ["@cloudflare/workers-types", "node"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
     "noEmit": true
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]

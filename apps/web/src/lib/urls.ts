@@ -54,3 +54,90 @@ export function toRoomWebSocketUrl(origin: string, roomId: string): string {
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return url.toString();
 }
+
+/** Prefix of every room ID minted in the browser: `r` + 16 random bytes as base64url. */
+const ROOM_ID_PREFIX = 'r';
+
+const B64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/** Random bytes from the platform CSPRNG (browser or Node 22+). */
+function secureRandom(length: number): Uint8Array {
+  const crypto = (globalThis as { crypto?: { getRandomValues<T extends Uint8Array>(array: T): T } })
+    .crypto;
+  if (!crypto) throw new Error('This browser has no Web Crypto; a room cannot be created');
+  return crypto.getRandomValues(new Uint8Array(length));
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let out = '';
+  for (let index = 0; index < bytes.length; index += 3) {
+    const a = bytes[index] ?? 0;
+    const b = bytes[index + 1];
+    const c = bytes[index + 2];
+    out += B64URL[a >> 2];
+    out += B64URL[((a & 3) << 4) | ((b ?? 0) >> 4)];
+    if (b === undefined) break;
+    out += B64URL[((b & 15) << 2) | ((c ?? 0) >> 6)];
+    if (c === undefined) break;
+    out += B64URL[c & 63];
+  }
+  return out;
+}
+
+/**
+ * A new room ID: `<r><16 bytes base64url>` (22 characters). Generated in the browser, so
+ * the server never chooses or learns anything about a room except this opaque string.
+ */
+export function generateRoomId(): string {
+  return `${ROOM_ID_PREFIX}${toBase64Url(secureRandom(16))}`;
+}
+
+/** A new 256-bit room key for the invite fragment (`#k=<key>`). */
+export function generateKey(): string {
+  return toBase64Url(secureRandom(32));
+}
+
+/** Read the room key out of a URL fragment (`#k=…`). Null when absent or malformed. */
+export function readKeyFromHash(hash: string): string | null {
+  const text = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (text === '') return null;
+  const params = new URLSearchParams(text);
+  const key = params.get(KEY_FRAGMENT_PARAM);
+  return key !== null && /^[A-Za-z0-9_-]{43}$/.test(key) ? key : null;
+}
+
+/** Room key from a full invite URL (its fragment). */
+export function roomKeyFromInvite(invite: string): string | null {
+  try {
+    const url = new URL(invite);
+    return readKeyFromHash(url.hash);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reload the invite page without the key: the fragment is removed from the address bar as
+ * soon as the key is stored in `sessionStorage`, so a refresh does not need the link again.
+ */
+export function keyStorageName(roomId: string): string {
+  return `libcon.roomKey.${roomId}`;
+}
+
+/** Store the key for this tab only; the server and other tabs never see it. */
+export function rememberRoomKey(roomId: string, key: string, storage: Storage | undefined): void {
+  try {
+    storage?.setItem(keyStorageName(roomId), key);
+  } catch {
+    // Storage disabled: the key stays in memory for this page only.
+  }
+}
+
+/** Read back the key stored for this tab. */
+export function recallRoomKey(roomId: string, storage: Storage | undefined): string | null {
+  try {
+    return storage?.getItem(keyStorageName(roomId)) ?? null;
+  } catch {
+    return null;
+  }
+}

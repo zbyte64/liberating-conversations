@@ -1,0 +1,133 @@
+{
+  "$id": "spec/protocol/schemas/server-frame.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Liberating Conversations v0: server-frame",
+  "$ref": "#/$defs/ServerFrame",
+  "$defs": {
+    "ServerFrame": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/RelayWelcome"
+        },
+        {
+          "$ref": "#/$defs/Presence"
+        },
+        {
+          "$ref": "#/$defs/RelayChat"
+        },
+        {
+          "$ref": "#/$defs/RelayError"
+        }
+      ]
+    },
+    "RelayWelcome": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "welcome"
+        },
+        "roomId": {
+          "$ref": "#/$defs/RoomId"
+        },
+        "peerId": {
+          "$ref": "#/$defs/PeerId"
+        },
+        "v": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+$"
+        },
+        "peers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PeerId"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "roomId",
+        "peerId",
+        "v",
+        "peers"
+      ]
+    },
+    "RoomId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{16,64}$"
+    },
+    "PeerId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,32}$"
+    },
+    "Presence": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "presence"
+        },
+        "peers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PeerId"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "peers"
+      ]
+    },
+    "RelayChat": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "chat"
+        },
+        "envelope": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "type",
+        "envelope"
+      ]
+    },
+    "RelayError": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "error"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "bad_version",
+            "major_mismatch",
+            "invalid_message",
+            "invalid_envelope",
+            "unknown_recipient",
+            "room_full",
+            "rate_limited"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "type",
+        "code",
+        "message"
+      ]
+    }
+  }
+}

@@ -1,0 +1,82 @@
+import { expect, test } from '@playwright/test';
+
+/**
+ * The Phase 1 lobby, end to end, in two independent browser contexts connected to the
+ * **real** signaling Worker running in workerd (`playwright.config.ts` starts it and sets
+ * `PUBLIC_ORIGIN` to the app's own origin, so the app's signaling URL points at it):
+ *
+ *   the first browser opens a room → the second opens the same invite link, knocks, and
+ *   waits → the host admits → both see each other in the roster → they exchange messages.
+ */
+test.describe('rooms, lobby and messaging', () => {
+  test('host creates a room, admits a knocking participant, and they exchange a message', async ({
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(90_000);
+    const origin = baseURL ?? 'http://localhost:4173';
+    const contextA = await browser.newContext();
+    const contextB = await browser.newContext();
+    const hostPage = await contextA.newPage();
+    const guestPage = await contextB.newPage();
+
+    try {
+      // --- The host creates a room; the room ID and key are generated in the browser.
+      await hostPage.goto('/');
+      await hostPage.getByTestId('home-name').fill('Hosty');
+      await hostPage.getByTestId('create-room').click();
+      await expect(hostPage.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
+      const roomPath = new URL(hostPage.url()).pathname;
+      const invite = await hostPage.getByTestId('invite-url').textContent();
+      expect(invite).toMatch(/^https?:\/\/.+\/r\/r[A-Za-z0-9_-]{22}#k=[A-Za-z0-9_-]{43}$/);
+      // The fragment never reached the server: the page's URL has no hash left.
+      expect(new URL(hostPage.url()).hash).toBe('');
+
+      await hostPage.getByTestId('host-button').click();
+      await hostPage.getByTestId('display-name').fill('Hosty');
+      await hostPage.getByTestId('start-button').click();
+      await expect(hostPage.getByTestId('roster')).toBeVisible();
+      await expect(hostPage.getByTestId('lobby-empty')).toBeVisible();
+
+      // --- A second browser opens the invite link and knocks.
+      await guestPage.goto(new URL(invite as string).toString());
+      await expect(guestPage.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
+      await expect(guestPage.getByTestId('display-name')).toHaveValue('Hosty');
+      await guestPage.getByTestId('display-name').fill('Guesty');
+      await guestPage.getByTestId('join-button').click();
+      await guestPage.getByTestId('start-button').click();
+      await expect(guestPage.getByTestId('lobby-wait')).toBeVisible();
+
+      // --- The host sees the knock and admits.
+      await expect(hostPage.getByTestId('knock')).toHaveText('Guesty');
+      await hostPage.getByTestId('admit').click();
+      await expect(hostPage.getByTestId('roster-name')).toHaveText(['Guesty']);
+      await expect(hostPage.getByTestId('lobby-empty')).toBeVisible();
+
+      // --- The participant leaves the wait screen.
+      await expect(guestPage.getByTestId('message-input')).toBeVisible();
+      await expect(guestPage.getByTestId('own-name')).toHaveText('Guesty');
+
+      // --- They exchange a message.
+      await guestPage.getByTestId('message-input').fill('hello from the guest');
+      await guestPage.getByTestId('send-button').click();
+      await expect(guestPage.getByTestId('message-text')).toContainText('hello from the guest');
+      await expect(hostPage.getByTestId('message-text')).toContainText('hello from the guest');
+
+      await hostPage.getByTestId('message-input').fill('hello back from the host');
+      await hostPage.getByTestId('send-button').click();
+      await expect(guestPage.getByTestId('message-text')).toContainText(
+        'hello back from the host',
+      );
+
+      // The app and the relay share this origin, and the room path is the one opened.
+      expect(new URL(hostPage.url()).pathname).toBe(roomPath);
+      const roomId = roomPath.split('/r/')[1] as string;
+      const signaling = await hostPage.getByTestId('signaling-url').textContent();
+      expect(signaling).toBe(`${origin.replace(/^http/, 'ws')}/room/${roomId}`);
+    } finally {
+      await contextA.close();
+      await contextB.close();
+    }
+  });
+});

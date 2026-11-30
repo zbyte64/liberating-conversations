@@ -1,0 +1,55 @@
+{
+  "$id": "spec/protocol/schemas/client-frame.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Liberating Conversations v0: client-frame",
+  "$ref": "#/$defs/ClientFrame",
+  "$defs": {
+    "ClientFrame": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ClientHello"
+        },
+        {
+          "$ref": "#/$defs/RelayChat"
+        }
+      ]
+    },
+    "ClientHello": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "hello"
+        },
+        "v": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+$"
+        }
+      },
+      "required": [
+        "type",
+        "v"
+      ]
+    },
+    "RelayChat": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "chat"
+        },
+        "envelope": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "type",
+        "envelope"
+      ]
+    }
+  }
+}

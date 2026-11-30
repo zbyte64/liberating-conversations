@@ -1,7 +1,28 @@
 <script lang="ts">
-  import { PROTOCOL_VERSION } from '@libcon/protocol';
+  import { goto } from '$app/navigation';
+
+  import { generateKey, generateRoomId, buildInviteUrl } from '#lib/urls';
+  import { loadDisplayName, loadHostedRooms } from '#lib/identity';
 
   let { data } = $props();
+
+  let name = $state('');
+  let hosted = $state<string[]>([]);
+
+  $effect(() => {
+    // Local preferences only; nothing here leaves the browser.
+    name = loadDisplayName();
+    hosted = loadHostedRooms();
+  });
+
+  function createRoom(): void {
+    // Both values are generated here, in the browser: the room ID is public, the key never
+    // leaves this page except in the invite fragment.
+    const roomId = generateRoomId();
+    const key = generateKey();
+    const invite = new URL(buildInviteUrl(data.publicOrigin, roomId, key));
+    void goto(`${invite.pathname}${invite.hash}`);
+  }
 </script>
 
 <svelte:head>
@@ -17,21 +38,52 @@
 </p>
 
 <section class="card" aria-labelledby="room-heading">
-  <h2 id="room-heading">This instance</h2>
+  <h2 id="room-heading">Start a room</h2>
+  <p>
+    A room is a link. Anyone with the link holds the key to the conversation; the server only
+    relays ciphertext and never learns the key, your name or what you say.
+  </p>
+  <label class="field">
+    <span>Your name (kept on this device)</span>
+    <input type="text" bind:value={name} maxlength="64" autocomplete="nickname" data-testid="home-name" />
+  </label>
+  <p>
+    <button type="button" onclick={createRoom} data-testid="create-room">Create a room</button>
+  </p>
+  {#if hosted.length > 0}
+    <p class="muted">
+      Rooms started on this device:
+      {#each hosted as roomId (roomId)}
+        <a href={`/r/${roomId}`}>{roomId}</a>
+      {/each}
+    </p>
+  {/if}
+</section>
+
+<section aria-labelledby="join-heading">
+  <h2 id="join-heading">Join a room</h2>
+  <p class="muted">
+    Open the invite link you were given. The key in it stays in the browser's address bar and
+    never reaches a server.
+  </p>
+</section>
+
+<section aria-labelledby="what-heading">
+  <h2 id="what-heading">This instance</h2>
   <p>
     Public origin (from the instance's own request or deploy-time <code>PUBLIC_ORIGIN</code>):
     <code data-testid="origin-value">{data.publicOrigin}</code>
   </p>
-  <p class="muted">
-    Rooms arrive in Phase 1. The skeleton below proves the app, the Worker and the room Durable
-    Object are wired together.
-  </p>
-  <p class="muted">Protocol version: {PROTOCOL_VERSION}</p>
 </section>
 
 <h2>What works today</h2>
 <ul>
-  <li>Phase 0 foundations: monorepo, strict TypeScript, lint, unit and e2e tests, CI.</li>
-  <li>One build artifact that runs unchanged on any domain (set <code>PUBLIC_ORIGIN</code>).</li>
-  <li>Signaling Worker with a memory-only Room Durable Object.</li>
+  <li>Rooms with an invite link whose key stays in the fragment.</li>
+  <li>
+    A memory-only signaling Worker: presence, encrypted signaling and an encrypted fallback
+    relay. It never stores or logs a message.
+  </li>
+  <li>A lobby: you knock, the host admits or denies you.</li>
+  <li>Star connections to the host with automatic fallback to the relay.</li>
+  <li>Clock sync across peers, ready for the timers of Phase 2.</li>
 </ul>

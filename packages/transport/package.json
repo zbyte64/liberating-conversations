@@ -2,7 +2,7 @@
   "name": "@libcon/transport",
   "version": "0.0.0",
   "private": true,
-  "description": "Placeholder: see ROADMAP.md for this package's responsibility.",
+  "description": "Peer connections for a room: WebRTC data channels in a star, DO-relay fallback, reconnect and app-layer encryption.",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "exports": {
@@ -15,6 +15,13 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "build": "pnpm run typecheck"
+    "build": "pnpm run typecheck",
+    "swarm": "node ../../scripts/run-node-ts.mjs src/swarm-cli.ts"
+  },
+  "dependencies": {
+    "@libcon/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
   }
 }

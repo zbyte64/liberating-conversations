@@ -3,6 +3,9 @@
   "compilerOptions": {
     "lib": ["ES2023"],
     "types": ["@cloudflare/workers-types"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
     "noEmit": true
   },
   "include": ["src/**/*.ts"]

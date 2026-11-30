@@ -14,7 +14,8 @@
     "deploy": "wrangler deploy --config wrangler.toml"
   },
   "dependencies": {
-    "@libcon/protocol": "workspace:*"
+    "@libcon/protocol": "workspace:*",
+    "@libcon/transport": "workspace:*"
   },
   "devDependencies": {
     "@sveltejs/adapter-cloudflare": "^9.0.1",
