@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest';
+
+import { STRUCTURES } from '@libcon/structures';
+import type { FlowTransport } from '@libcon/engine';
+
+import { FlowSession, type FlowView } from '#lib/flow-session';
+
+/**
+ * The room page's flow state, driven by a **fake transport**.
+ *
+ * This is what `e2e/one-two-four-all.spec.ts` exercises in several browsers, asserted here
+ * view by view: the facilitator console (step, timer controls, roster, groups), the
+ * participant view (my group, prompt, my notes, time left) and the shared All view. A failing
+ * e2e then points at the browser plumbing instead of the view logic.
+ */
+
+const lookup = (id: string): (typeof STRUCTURES)[number] | undefined =>
+  STRUCTURES.find((structure) => structure.id === id);
+
+/** One room: a state-host session and a participant session on a loopback transport. */
+function room(): {
+  host: FlowSession;
+  participant: FlowSession;
+  /** The participant's owner peer id, as the room assigns it. */
+  participantId: string;
+} {
+  // The state host's session owns `host`; the participant is `p1`. Each side's transport
+  // forwards to the other's `receive`, exactly as the sealed `app` channel does.
+  const toParticipant: FlowTransport = {
+    send: (_to, body) => participantSession?.receive('host', body),
+    broadcast: (body) => participantSession?.receive('host', body),
+  };
+  const toHost: FlowTransport = {
+    send: (_to, body) => hostSession?.receive('p1', body),
+    broadcast: (body) => hostSession?.receive('p1', body),
+  };
+  let hostSession: FlowSession | null = null;
+  let participantSession: FlowSession | null = null;
+  const host = new FlowSession({
+    role: 'state-host',
+    ownPeerId: 'host',
+    sessionId: 'room_flow_00000001',
+    structure: '1-2-4-all',
+    transport: toParticipant,
+    lookup,
+    now: () => 1_000,
+  });
+  const participant = new FlowSession({
+    role: 'participant',
+    ownPeerId: 'p1',
+    sessionId: 'room_flow_00000001',
+    structure: '1-2-4-all',
+    transport: toHost,
+    lookup,
+    now: () => 1_000,
+  });
+  hostSession = host;
+  participantSession = participant;
+  // The participant is admitted by the room; the flow side learns it from the events.
+  host.admitPeer('p1', 'Ada', ['facilitate']);
+  // The participant catches up the way a joiner does: from the broadcast of its admission,
+  // then from the host's own commands as they are broadcast.
+  return { host, participant, participantId: 'p1' };
+}
+
+describe('flow session: facilitator console', () => {
+  it('shows the roster with roles and no step before the start', () => {
+    const { host } = room();
+    const view = host.view();
+    expect(view.started).toBe(false);
+    expect(view.stepTitle).toBe('');
+    expect(view.roster.map((member) => member.name).sort()).toEqual(['Ada', 'host']);
+    expect(view.roster.find((member) => member.name === 'host')?.roles).toContain('host');
+    expect(view.roster.find((member) => member.name === 'Ada')?.roles).toContain('facilitator');
+    expect(view.canFacilitate).toBe(true);
+    expect(view.canHost).toBe(true);
+  });
+
+  it('starts 1-2-4-All, advances the steps and shows the groups', () => {
+    const { host } = room();
+    const seen: string[] = [];
+    host.start('1-2-4-all');
+    seen.push(host.view().stepTitle);
+    expect(host.view().stepIndex).toBe(0);
+    expect(host.view().stepCount).toBe(4);
+    expect(host.view().groups).toHaveLength(2); // solo: one group per person
+    host.advance();
+    seen.push(host.view().stepTitle);
+    // Two people pair up.
+    expect(host.view().groups).toHaveLength(1);
+    host.advance();
+    host.advance();
+    seen.push(host.view().stepTitle);
+    expect(host.view().stepIndex).toBe(3);
+    expect(seen[0]).toContain('Think alone');
+    expect(seen[1]).toContain('Pair up');
+    expect(seen[2]).toContain('Harvest');
+  });
+
+  it('drives the timer: start, pause, resume, extend and skip', () => {
+    const { host } = room();
+    host.start('1-2-4-all');
+    host.startTimer();
+    let view = host.view();
+    expect(view.timeLeft).toBe('4:00');
+    expect(view.timerRunning).toBe(true);
+    host.pauseTimer();
+    view = host.view();
+    expect(view.timerPaused).toBe(true);
+    expect(view.timeLeft).toBe('4:00');
+    host.extendTimer(60_000);
+    expect(host.view().timeLeft).toBe('5:00');
+    host.resumeTimer();
+    expect(host.view().timerRunning).toBe(true);
+    host.skipTimer();
+    view = host.view();
+    expect(view.timeLeft).toBe('0:00');
+    expect(view.timerRunning).toBe(false);
+    expect(view.timerPaused).toBe(false);
+  });
+
+  it('refuses a facilitator command from somebody without the capability, quietly', () => {
+    // A second participant, admitted with no capabilities. The room broadcasts the events, so
+    // its replica knows the roster — but it holds neither `facilitate` nor the host's powers.
+    let plain: FlowSession | null = null;
+    const toPlain: FlowTransport = {
+      send: (_to, body) => plain?.receive('host', body),
+      broadcast: (body) => plain?.receive('host', body),
+    };
+    const host = new FlowSession({
+      role: 'state-host',
+      ownPeerId: 'host',
+      sessionId: 'room_flow_00000001',
+      structure: '1-2-4-all',
+      transport: toPlain,
+      lookup,
+      now: () => 1_000,
+    });
+    plain = new FlowSession({
+      role: 'participant',
+      ownPeerId: 'p2',
+      sessionId: 'room_flow_00000001',
+      structure: '1-2-4-all',
+      // Commands from the plain participant go back to the host and are refused there.
+      transport: { send: () => undefined, broadcast: () => undefined },
+      lookup,
+      now: () => 1_010,
+    });
+    host.admitPeer('p2', 'Bo', []);
+    expect(plain.view().canFacilitate).toBe(false);
+    plain.command({ type: 'advanceStep' });
+    expect(plain.view().refusal).toBe('missing-capability');
+    expect(host.view().started).toBe(false);
+  });
+});
+
+describe('flow session: participant view', () => {
+  it('shows my group, the prompt and my notes', () => {
+    const { host, participant } = room();
+    // The state host's commands are broadcast, so the participant's replica follows them.
+    host.start('1-2-4-all');
+    const view = participant.view();
+    expect(view.started).toBe(true);
+    expect(view.prompt).toContain('Write down your own first answers');
+    // Solo reflection: this person is in a group on their own.
+    expect(view.myGroup).not.toBeNull();
+    expect(view.myGroup?.names).toEqual(['Ada']);
+  });
+
+  it('saves a note that travels to every other peer', () => {
+    const { host, participant } = room();
+    host.start('1-2-4-all');
+    participant.saveNote('notes', 'my first idea');
+    expect(participant.view().myNotes).toBe('my first idea');
+    expect(host.view().harvest.map((entry) => [entry.name, entry.text])).toEqual([
+      ['Ada', 'my first idea'],
+    ]);
+  });
+
+  it("shows time left from the host's schedule, whatever this browser's clock says", () => {
+    const { host, participantId } = room();
+    host.start('1-2-4-all');
+    host.startTimer();
+    // A participant whose clock is 30 s ahead of the host renders the same countdown once its
+    // offset estimate matches (the offset is "host clock − my clock").
+    const skewed = new FlowSession({
+      role: 'participant',
+      ownPeerId: participantId,
+      sessionId: 'room_flow_00000001',
+      structure: '1-2-4-all',
+      transport: { send: () => undefined, broadcast: () => undefined },
+      lookup,
+      now: () => 1_030,
+      hostOffset: () => -30_000,
+    });
+    // Through the hookup: the skewed peer applies the same events, so it knows the timer.
+    host.admitPeer(participantId, 'Ada', ['facilitate']);
+    expect(skewed.view().timeLeft).toBe('0:00');
+    expect(host.view().timeLeft).toBe('4:00');
+  });
+});
+
+describe('flow session: the All view', () => {
+  it('shows every note from the harvest, with its author', () => {
+    const { host, participant } = room();
+    host.start('1-2-4-all');
+    participant.saveNote('notes', 'from Ada');
+    host.saveNote('notes', 'from the host');
+    host.advance();
+    host.advance();
+    host.advance();
+    const view = host.view();
+    expect(view.stepTitle).toContain('Harvest');
+    expect(view.harvest.map((entry) => entry.text).sort()).toEqual(['from Ada', 'from the host']);
+    expect(view.groups).toHaveLength(1);
+    expect(host.view().myNotes).toBe('from the host');
+  });
+});

@@ -50,8 +50,14 @@ export function remainingForClient(
 }
 
 /** `90` → `1:30`, `5` → `0:05`. Rounds up, so a running timer never shows 0 before it ends. */
+/**
+ * `90 000` → `1:30`, `5 000` → `0:05`. A part second counts as a whole second (a timer with
+ * 0.4 s left is still running), but a full second is shown exactly: `240 000` ms is `4:00`,
+ * not `4:01`, so a timer just started does not display one second more than its length.
+ */
 export function formatRemaining(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
+  const whole = Math.max(0, ms);
+  const total = whole % 1000 === 0 ? Math.floor(whole / 1000) : Math.ceil(whole / 1000);
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${minutes}:${String(seconds).padStart(2, '0')}`;

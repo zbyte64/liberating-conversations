@@ -68,9 +68,15 @@ importers:
 
   apps/web:
     dependencies:
+      '@libcon/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@libcon/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@libcon/structures':
+        specifier: workspace:*
+        version: link:../../packages/structures
       '@libcon/transport':
         specifier: workspace:*
         version: link:../../packages/transport

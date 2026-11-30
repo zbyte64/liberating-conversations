@@ -1,0 +1,304 @@
+/**
+ * The room page's flow state: what the facilitator console, the participant view and the
+ * shared All view render, kept independent of Svelte and of the browser.
+ *
+ * The store wraps an engine `FlowHost` (when this browser is the state host) or a `FlowPeer`
+ * (everyone else) and exposes one observable object: the session state plus the derived
+ * views. The transport is injected, so the same code is driven by a fake in
+ * `apps/web/test/flow-session.test.ts` and by the sealed `app` channel in the page.
+ *
+ * The tests assert the views a person actually sees: the facilitator's step and timer
+ * controls, "my group", "my notes", "time left", and the shared harvest — for every role,
+ * before and after the session starts.
+ */
+import {
+  COMMAND_CAPABILITY,
+  FlowHost,
+  FlowPeer,
+  formatRemaining,
+  isCapability,
+  remainingForClient,
+  rolesOf,
+  type Command,
+  type FlowTransport,
+  type SessionState,
+  type StructureLookup,
+} from '@libcon/engine';
+
+/** How this browser participates in the session. */
+export type FlowRole = 'state-host' | 'participant';
+
+/** One person shown in the session. */
+export interface RosterView {
+  readonly peer: string;
+  readonly name: string;
+  readonly roles: readonly string[];
+}
+
+/** One group of the current step, by name. */
+export interface GroupView {
+  readonly id: string;
+  readonly names: readonly string[];
+}
+
+/** A note in the shared harvest. */
+export interface HarvestEntry {
+  readonly name: string;
+  readonly text: string;
+}
+
+/** What the page binds to. */
+export interface FlowView {
+  /** True once the state host has started the structure. */
+  readonly started: boolean;
+  readonly stepId: string;
+  readonly stepTitle: string;
+  readonly prompt: string;
+  readonly stepIndex: number;
+  readonly stepCount: number;
+  readonly roster: readonly RosterView[];
+  readonly groups: readonly GroupView[];
+  readonly myGroup: GroupView | null;
+  readonly myNotes: string;
+  readonly harvest: readonly HarvestEntry[];
+  readonly timeLeft: string;
+  readonly remainingMs: number;
+  readonly timerRunning: boolean;
+  readonly timerPaused: boolean;
+  readonly canFacilitate: boolean;
+  readonly canHost: boolean;
+  readonly refusal: string;
+}
+
+/** Options for one room's flow session. */
+export interface FlowSessionOptions {
+  readonly role: FlowRole;
+  readonly ownPeerId: string;
+  readonly sessionId: string;
+  readonly structure: string;
+  readonly transport: FlowTransport;
+  readonly lookup: StructureLookup;
+  /** This browser's clock (default `Date.now`). */
+  readonly now?: () => number;
+  /**
+   * The state host's clock, when this browser runs the engine (default: the same as `now`).
+   * Timer end timestamps are stamped with it, so a test can pin time by setting both.
+   */
+  readonly hostNow?: () => number;
+  /** This browser's estimate of (host clock − my clock); default 0. */
+  readonly hostOffset?: () => number;
+}
+
+/** The flow session behind one room page. */
+export class FlowSession {
+  readonly #role: FlowRole;
+  readonly #ownPeerId: string;
+  readonly #host: FlowHost | null;
+  readonly #peer: FlowPeer | null;
+  readonly #lookup: StructureLookup;
+  readonly #now: () => number;
+  readonly #hostOffset: () => number;
+  readonly #listeners = new Set<(view: FlowView) => void>();
+  #refusal = '';
+  #unsubscribe: (() => void) | null = null;
+
+  constructor(options: FlowSessionOptions) {
+    this.#role = options.role;
+    this.#ownPeerId = options.ownPeerId;
+    this.#lookup = options.lookup;
+    this.#now = options.now ?? Date.now;
+    this.#hostOffset = options.hostOffset ?? (() => 0);
+    if (options.role === 'state-host') {
+      this.#host = new FlowHost({
+        sessionId: options.sessionId,
+        structure: options.structure,
+        stateHost: options.ownPeerId,
+        transport: options.transport,
+        lookup: options.lookup,
+        clock: { now: options.hostNow ?? options.now ?? Date.now },
+      });
+      this.#peer = null;
+    } else {
+      this.#host = null;
+      this.#peer = new FlowPeer({
+        sessionId: options.sessionId,
+        structure: options.structure,
+        stateHost: 'host',
+        transport: options.transport,
+      });
+      this.#unsubscribe = this.#peer.onChange(() => this.#announce());
+    }
+  }
+
+  /** Every view change, including those caused by inbound events. */
+  onChange(listener: (view: FlowView) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #state(): SessionState {
+    return this.#host ? this.#host.state : (this.#peer?.state as SessionState);
+  }
+
+  #announce(): void {
+    const view = this.view();
+    for (const listener of this.#listeners) listener(view);
+  }
+
+  /** Handle a raw flow body from the transport. */
+  receive(from: string, body: Record<string, unknown>): void {
+    if (this.#host) this.#host.receive({ from, body });
+    else this.#peer?.receive({ from, body });
+    this.#announce();
+  }
+
+  /** Tell the host this person is waiting with a capability request (participants only). */
+  knock(requested: readonly string[] = []): void {
+    this.#peer?.knock(requested);
+  }
+
+  /** The state host admits a peer (the room's own admission; state host only). */
+  admitPeer(peer: string, name: string, capabilities: readonly string[] = []): void {
+    this.#host?.admitPeer(peer, name, { capabilities: [...capabilities] });
+    this.#announce();
+  }
+
+  /** Send a command; a refusal is remembered for the view. */
+  command(command: Command): void {
+    this.#refusal = '';
+    if (this.#host) {
+      const result = this.#host.run(this.#ownPeerId, command);
+      if (!result.accepted) this.#refusal = result.reason ?? 'invalid';
+    } else {
+      if (!this.#peer) return;
+      // A participant knows what its own capabilities allow: it can refuse locally, before
+      // asking the host. The host still checks (a peer can lie about its own capabilities).
+      const me = this.#state().roster.find((member) => member.peer === this.#ownPeerId);
+      const needed = COMMAND_CAPABILITY[command.type];
+      if (needed && !(me?.capabilities.includes(needed) ?? false)) {
+        this.#refusal = 'missing-capability';
+      } else {
+        this.#peer.command(command);
+      }
+    }
+    this.#announce();
+  }
+
+  // ------------------------------------------------------------ commands
+
+  start(structureId: string): void {
+    this.command({ type: 'start', structureId });
+  }
+
+  advance(): void {
+    this.command({ type: 'advanceStep' });
+  }
+
+  startTimer(): void {
+    this.command({ type: 'startTimer' });
+  }
+
+  pauseTimer(): void {
+    this.command({ type: 'pauseTimer' });
+  }
+
+  resumeTimer(): void {
+    this.command({ type: 'resumeTimer' });
+  }
+
+  extendTimer(byMs = 60_000): void {
+    this.command({ type: 'extendTimer', byMs });
+  }
+
+  skipTimer(): void {
+    this.command({ type: 'skipTimer' });
+  }
+
+  /** Save this person's own notes for the current step. */
+  saveNote(artifactId: string, text: string): void {
+    this.command({ type: 'postNote', artifactId, text });
+  }
+
+  // -------------------------------------------------------------- view
+
+  /** Everything the page renders, derived from the current state. */
+  view(): FlowView {
+    const state = this.#state();
+    const me = state.roster.find((member) => member.peer === this.#ownPeerId);
+    const structure = state.current ? this.#lookup(state.current.structureId) : undefined;
+    const step = state.current ? structure?.steps[state.current.stepIndex] : undefined;
+    const nameOf = (peer: string): string =>
+      state.roster.find((member) => member.peer === peer)?.name ?? peer;
+
+    const groups: GroupView[] = state.groups.map((group) => ({
+      id: group.id,
+      names: group.members.map(nameOf),
+    }));
+    const myGroup = groups.find((group) =>
+      state.groups
+        .find((candidate) => candidate.id === group.id)
+        ?.members.includes(this.#ownPeerId),
+    );
+
+    // A note's owner is a peer for participant-scoped artifacts and a group id for
+    // group-scoped ones; the view resolves both to a display name.
+    const nameOfOwner = (owner: string): string => {
+      if (state.roster.some((member) => member.peer === owner)) return nameOf(owner);
+      const group = state.groups.find((candidate) => candidate.id === owner);
+      return group ? `Group ${group.id}` : owner;
+    };
+
+    const ownNotes = state.artifacts
+      .filter(
+        (artifact) =>
+          artifact.owner === this.#ownPeerId &&
+          artifact.scope === 'participant' &&
+          (step ? artifact.stepId === step.id : true),
+      )
+      .map((artifact) => artifact.text);
+    const harvest = state.artifacts
+      .filter((artifact) => artifact.scope === 'participant')
+      .map((artifact) => ({ name: nameOfOwner(artifact.owner), text: artifact.text }));
+
+    const remainingMs = remainingForClient(state.timer, this.#hostOffset(), this.#now());
+    return {
+      started: state.current !== null,
+      stepId: step?.id ?? '',
+      stepTitle: step?.title ?? '',
+      prompt: step?.prompt ?? '',
+      stepIndex: state.current?.stepIndex ?? 0,
+      stepCount: structure?.steps.length ?? 0,
+      roster: state.roster.map((member) => ({
+        peer: member.peer,
+        name: member.name,
+        roles: rolesOf(member),
+      })),
+      groups,
+      myGroup: myGroup ?? null,
+      myNotes: ownNotes.join('\n\n'),
+      harvest,
+      timeLeft: formatRemaining(remainingMs),
+      remainingMs,
+      timerRunning: state.timer?.endsAt !== undefined,
+      timerPaused: state.timer !== null && state.timer.endsAt === undefined,
+      canFacilitate: me?.capabilities.includes('facilitate') ?? false,
+      canHost: me?.capabilities.includes('host:settings') ?? false,
+      refusal: this.#refusal,
+    };
+  }
+
+  /** Release the peer's listeners (page teardown). */
+  close(): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = null;
+    this.#listeners.clear();
+  }
+}
+
+/** The capability a command needs, exposed for the UI's disabled states. */
+export function capabilityFor(type: Command['type']): string | null {
+  return COMMAND_CAPABILITY[type] ?? null;
+}
+
+/** True when `value` is a capability the engine knows (for knock requests). */
+export { isCapability };

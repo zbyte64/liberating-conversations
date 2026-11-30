@@ -134,6 +134,23 @@ export class FlowHost {
     this.#transport.broadcast({ type: 'flow-event', events });
   }
 
+  /**
+   * Run a command from the state host's own browser (the facilitator console when this
+   * browser is also the room's host, and the host's own admission steps). Refusals are
+   * returned, not broadcast: they are between the host and this browser.
+   */
+  run(
+    from: string,
+    command: Command,
+  ): { readonly accepted: boolean; readonly reason?: string; readonly detail?: string } {
+    const result = this.#host.run(from, command);
+    if (result.accepted) {
+      this.broadcast(result.events);
+      return { accepted: true };
+    }
+    return { accepted: false, reason: result.reason, detail: result.detail };
+  }
+
   /** Handle one inbound flow body from `from`. */
   receive(inbound: FlowInbound): void {
     const { from, body } = inbound;
@@ -224,7 +241,7 @@ export class FlowPeer {
     this.#transport.send('host', { type: 'flow-knock', requested: [...requested] });
   }
 
-  /** Send a command to the state host. */
+  /** Send a command on behalf of this browser: the host runs it, a participant sends it. */
   command(command: Command): void {
     this.#transport.send('host', { type: 'flow-command', command: command.type, payload: command });
   }
