@@ -27,8 +27,8 @@ involved and no deploy happened (see the user's standing instruction to validate
 
 | Phase | Relay frames in / out (measured, whole phase) | Successful upgrades | Extrapolated for a one-hour session (whole room) | Messages received by peers (measured) |
 | --- | --- | --- | --- | --- |
-| P2P enabled | 62 in / 268 out | 30 | 3720 in / 16080 out | 1093 |
-| forced relay (P2P disabled) | 1218 in / 1480 out | 30 | 73080 in / 88800 out | 1090 |
+| P2P enabled | 60 in / 177 out | 30 | 3600 in / 10620 out | 1067 |
+| forced relay (P2P disabled) | 1185 in / 1302 out | 30 | 71100 in / 78120 out | 1067 |
 
 Extrapolation: the relay's sliding one-minute window (`60000 ms`)
 is a **rate** — frames per minute across the thirty-participant room — and a one-hour session
@@ -70,8 +70,8 @@ local run cannot fetch Cloudflare's pages. Re-read the links before relying on a
 
 ## Reading the comparison
 
-- **P2P enabled:** 3720 frames in and 16080 out for one hour of the whole room (= 124 / 536 per participant). At the free plan's 1,000,000 Durable Object messages per direction per day, that is roughly **62 one-hour sessions per day** in this direction before the daily budget is reached (the smaller of the two directions binds).
-- **forced relay:** 73080 frames in and 88800 out for one hour of the whole room (= 2436 / 2960 per participant). At the free plan's 1,000,000 Durable Object messages per direction per day, that is roughly **11 one-hour sessions per day** in this direction before the daily budget is reached (the smaller of the two directions binds).
+- **P2P enabled:** 3600 frames in and 10620 out for one hour of the whole room (= 120 / 354 per participant). At the free plan's 1,000,000 Durable Object messages per direction per day, that is roughly **94 one-hour sessions per day** in this direction before the daily budget is reached (the smaller of the two directions binds).
+- **forced relay:** 71100 frames in and 78120 out for one hour of the whole room (= 2370 / 2604 per participant). At the free plan's 1,000,000 Durable Object messages per direction per day, that is roughly **12 one-hour sessions per day** in this direction before the daily budget is reached (the smaller of the two directions binds).
 
 - **Upgrades** are Workers requests on the app's own origin: one per participant socket (30
   here), plus whatever the pages themselves fetch. That is far below 100,000 per day.
@@ -88,9 +88,14 @@ local run cannot fetch Cloudflare's pages. Re-read the links before relying on a
 ## Reproduce
 
 ```bash
-pnpm test:swarm            # both phases, writes this file
-SWARM_BROWSERS=0 pnpm test:swarm   # headless only
+pnpm swarm:report                # both phases, then regenerates this file
+pnpm test:swarm                  # the same phases, read-only (writes .cache/swarm-usage.json)
+SWARM_BROWSERS=0 pnpm test:swarm # headless only
 ```
+
+`pnpm test:swarm` is what the acceptance checks run: it never modifies a tracked file, so a
+run leaves `git status` clean. The document you are reading is produced from such a run by
+`pnpm swarm:report` and committed.
 
 The harness prints a summary, exits non-zero on any failure, and kills every child process it
 started (the Worker is stopped in a `finally` block, and a process-exit guard kills the rest).
