@@ -1,0 +1,188 @@
+/**
+ * LS strings as JSON files (Phase 3 exit criterion 3.2, the unit half): a string written by
+ * the builder round-trips through export and import to a deeply equal, schema-valid result,
+ * and a file that cannot be trusted is refused with a reason rather than half-imported.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  FIFTEEN_PERCENT_SOLUTIONS_ID,
+  STRING_FILE_FORMAT,
+  checkCarryOvers,
+  expandedLsStringSchema,
+  findStructure,
+  instantiateString,
+  kickoffString,
+  lsStringSchema,
+  parseLsString,
+  plansFor,
+  readStringFile,
+  retrospectiveString,
+  structureDefinitionSchema,
+  toExpandedString,
+  toStringFile,
+} from '../src/index.js';
+
+const resolve = findStructure;
+
+/** A string a planner would make in the builder: two entries, one carry, one prompt. */
+function built(): ReturnType<typeof parseLsString> {
+  return parseLsString({
+    id: 'my-kickoff',
+    title: 'My kickoff',
+    summary: 'Two structures, one carry-over.',
+    invitation: 'What should this team start doing?',
+    steps: [
+      { structureId: '1-2-4-all', prompt: 'Keep it to meetings.' },
+      {
+        structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
+        carryOver: [{ fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' }],
+        durationMs: 600_000,
+      },
+    ],
+  });
+}
+
+describe('export → import', () => {
+  it('round-trips a builder-made string to a deeply equal file', () => {
+    const string = built();
+    const file = toStringFile(string, resolve);
+    const text = JSON.stringify(file, null, 2);
+    const read = readStringFile(text);
+    expect(read.ok, read.ok ? '' : read.error).toBe(true);
+    if (!read.ok) return;
+    expect(read.file).toEqual(file);
+    expect(read.file.string).toEqual(string);
+    expect(read.file.format).toBe(STRING_FILE_FORMAT);
+  });
+
+  it('round-trips both starter templates', () => {
+    for (const string of [kickoffString(), retrospectiveString()]) {
+      const file = toStringFile(string, resolve);
+      const read = readStringFile(JSON.stringify(file));
+      expect(read.ok, string.id).toBe(true);
+      if (read.ok) expect(read.file.string).toEqual(string);
+    }
+  });
+
+  it('writes a file whose string validates against the published schema', () => {
+    const file = toStringFile(built(), resolve);
+    expect(lsStringSchema.safeParse(file.string).success).toBe(true);
+    // The plans are what the engine reads: ids, steps, artifacts, grouping kinds.
+    for (const plan of file.structures) {
+      expect(plan.steps.length, plan.id).toBeGreaterThan(0);
+      for (const step of plan.steps) {
+        expect(typeof step.grouping.kind, plan.id).toBe('string');
+        for (const artifact of step.artifacts) expect(typeof artifact.kind, plan.id).toBe('string');
+      }
+    }
+  });
+
+  it('freezes what it hands back, so the builder cannot mutate a session definition', () => {
+    const file = toStringFile(built(), resolve);
+    expect(Object.isFrozen(file)).toBe(true);
+    const read = readStringFile(JSON.stringify(file));
+    if (!read.ok) throw new Error(read.error);
+    expect(Object.isFrozen(read.file.string.steps)).toBe(true);
+  });
+
+  it('keeps options a newer minor file adds, and ignores unknown ones', () => {
+    const file = toStringFile(built(), resolve);
+    const text = JSON.stringify({ ...file, future: { note: 'ignored' } });
+    const read = readStringFile(text);
+    expect(read.ok).toBe(true);
+  });
+});
+
+describe('import refuses what it cannot trust', () => {
+  const valid = (): Record<string, unknown> =>
+    JSON.parse(JSON.stringify(toStringFile(built(), resolve))) as Record<string, unknown>;
+
+  it('rejects text that is not JSON', () => {
+    expect(readStringFile('not json at all')).toEqual({
+      ok: false,
+      error: 'That file is not JSON.',
+    });
+  });
+
+  it('rejects a document that is not a string file', () => {
+    const read = readStringFile(JSON.stringify({ hello: 'world' }));
+    expect(read.ok).toBe(false);
+  });
+
+  it('rejects an unsupported file version', () => {
+    const read = readStringFile(JSON.stringify({ ...valid(), version: '1.0' }));
+    expect(read.ok ? '' : read.error).toMatch(/Unsupported string file version/);
+  });
+
+  it('rejects a string that does not validate', () => {
+    const document = valid();
+    const read = readStringFile(
+      JSON.stringify({ ...document, string: { ...(document['string'] as object), steps: [] } }),
+    );
+    expect(read.ok ? '' : read.error).toMatch(/does not validate/);
+  });
+
+  it('rejects a file missing the structure its string uses', () => {
+    const document = valid();
+    const read = readStringFile(JSON.stringify({ ...document, structures: [] }));
+    expect(read.ok ? '' : read.error).toBe('That file is missing the structure 1-2-4-all.');
+  });
+
+  it('rejects a file that lists the same structure twice', () => {
+    const document = valid();
+    const structures = document['structures'] as unknown[];
+    const read = readStringFile(
+      JSON.stringify({ ...document, structures: [structures[0], structures[0]] }),
+    );
+    expect(read.ok ? '' : read.error).toMatch(/twice/);
+  });
+});
+
+describe('the engine-facing plans', () => {
+  it('plans every distinct structure once, in first-use order', () => {
+    const plans = plansFor(kickoffString(), resolve);
+    expect(plans.map((plan) => plan.id)).toEqual([
+      'impromptu-networking',
+      '1-2-4-all',
+      FIFTEEN_PERCENT_SOLUTIONS_ID,
+    ]);
+    expect(plans).toHaveLength(3);
+  });
+
+  it('pairs every entry with its plan', () => {
+    const string = built();
+    const entries = instantiateString(string, plansFor(string, resolve));
+    expect(entries.map((entry) => [entry.index, entry.plan.id])).toEqual([
+      [0, '1-2-4-all'],
+      [1, FIFTEEN_PERCENT_SOLUTIONS_ID],
+    ]);
+    expect(entries[1]?.step.durationMs).toBe(600_000);
+  });
+
+  it("expands a string into the spec's expanded form", () => {
+    const expanded = toExpandedString(built(), resolve);
+    expect(expandedLsStringSchema.safeParse(expanded).success).toBe(true);
+    for (const structure of expanded.structures) {
+      expect(structureDefinitionSchema.safeParse(structure).success, structure.id).toBe(true);
+    }
+  });
+
+  it('reports a carry-over that names an artifact nobody collects', () => {
+    const string = parseLsString({
+      id: 'bad-carry',
+      title: 'Bad carry',
+      summary: 'Names an artifact nobody collects.',
+      invitation: 'Question?',
+      steps: [
+        { structureId: '1-2-4-all' },
+        {
+          structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
+          carryOver: [{ fromArtifact: 'ghost', toArtifact: 'solo-notes' }],
+        },
+      ],
+    });
+    const issues = checkCarryOvers(string, plansFor(string, resolve));
+    expect(issues).toEqual([{ index: 1, message: '1-2-4-all collects no ghost' }]);
+  });
+});

@@ -1,0 +1,233 @@
+/**
+ * The Phase 3 structure library, one test per guarantee a definition makes:
+ *
+ * - each shipped structure validates and declares the shape the roadmap names (rotating pairs
+ *   in three rounds, three sequential debrief phases with collected lists, solo then small
+ *   groups), with its canonical page and attribution;
+ * - the shapes the engine has to run are expressible in the schema: multi-round steps, the four
+ *   artifact kinds, the carry of each kind, and the follow-up a string uses between structures.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  FIFTEEN_PERCENT_SOLUTIONS_ID,
+  FIFTEEN_PERCENT_SOLUTIONS_URL,
+  IMPROMPTU_NETWORKING_ID,
+  IMPROMPTU_NETWORKING_ROUNDS,
+  IMPROMPTU_NETWORKING_URL,
+  NEXT_STEP_ID,
+  ONE_TWO_FOUR_ALL_ID,
+  STRUCTURES,
+  WHAT_SO_WHAT_NOW_WHAT_ID,
+  WHAT_SO_WHAT_NOW_WHAT_URL,
+  artifactKindSchema,
+  findStructure,
+  stepArtifactSchema,
+  structureDefinitionSchema,
+  type StepArtifact,
+} from '../src/index.js';
+
+/** The ids the roadmap's "v1 structures" row names, plus the follow-up structure. */
+const V1 = [
+  ONE_TWO_FOUR_ALL_ID,
+  IMPROMPTU_NETWORKING_ID,
+  WHAT_SO_WHAT_NOW_WHAT_ID,
+  FIFTEEN_PERCENT_SOLUTIONS_ID,
+];
+
+describe('the shipped library', () => {
+  it('ships the four v1 structures and the follow-up, each validating at load', () => {
+    expect(STRUCTURES.map((structure) => structure.id)).toEqual([...V1, NEXT_STEP_ID]);
+    for (const structure of STRUCTURES) {
+      expect(structureDefinitionSchema.safeParse(structure).success, structure.id).toBe(true);
+      expect(structure.steps.length, structure.id).toBeGreaterThan(0);
+    }
+  });
+
+  it('gives every structure a canonical Liberating Structures page and attribution', () => {
+    const pages: Record<string, string> = {
+      [IMPROMPTU_NETWORKING_ID]: IMPROMPTU_NETWORKING_URL,
+      [WHAT_SO_WHAT_NOW_WHAT_ID]: WHAT_SO_WHAT_NOW_WHAT_URL,
+      [FIFTEEN_PERCENT_SOLUTIONS_ID]: FIFTEEN_PERCENT_SOLUTIONS_URL,
+    };
+    for (const [id, url] of Object.entries(pages)) {
+      const structure = findStructure(id);
+      expect(structure?.attribution.url, id).toBe(url);
+      expect(url, id).toMatch(/^https:\/\/www\.liberatingstructures\.com\//);
+      expect(structure?.attribution.authors, id).toMatch(/Lipmanowicz/);
+      expect(structure?.attribution.note, id).toMatch(/own words/);
+    }
+  });
+
+  it('writes its own words: no copyright boilerplate, bounded text', () => {
+    for (const structure of STRUCTURES) {
+      expect(structure.summary, structure.id).not.toMatch(/Copyright|©/i);
+      expect(structure.summary.length, structure.id).toBeLessThan(400);
+      expect(structure.invitation.length, structure.id).toBeLessThan(400);
+      for (const step of structure.steps)
+        expect(step.prompt.length, structure.id).toBeLessThan(400);
+    }
+  });
+
+  it('finds every structure by id and nothing else', () => {
+    for (const id of V1) expect(findStructure(id)?.id, id).toBe(id);
+    expect(findStructure('no-such-structure')).toBeUndefined();
+  });
+});
+
+describe('Impromptu Networking: rotating pairs in three rounds', () => {
+  const structure = findStructure(IMPROMPTU_NETWORKING_ID);
+
+  it('declares three rounds of a rotation, then a harvest', () => {
+    expect(structure?.steps.map((step) => step.id)).toEqual(['solo', 'rounds', 'harvest']);
+    expect(structure?.steps.map((step) => step.grouping.kind)).toEqual([
+      'solo',
+      'rotatePairs',
+      'all',
+    ]);
+    const rounds = structure?.steps[1];
+    expect(rounds?.rounds).toBe(IMPROMPTU_NETWORKING_ROUNDS);
+    expect(rounds?.grouping).toMatchObject({ kind: 'rotatePairs' });
+    // Every round is timed on its own: three rounds of two minutes.
+    expect(rounds?.durationMs).toBe(120_000);
+  });
+
+  it('carries what people heard into the harvest', () => {
+    const harvest = structure?.steps[2];
+    expect(harvest?.artifacts.map((artifact) => artifact.id)).toEqual(['notes', 'harvest']);
+    expect(harvest?.visibility).toBe('all');
+  });
+});
+
+describe('What, So What, Now What?: three sequential debrief phases with collected items', () => {
+  const structure = findStructure(WHAT_SO_WHAT_NOW_WHAT_ID);
+
+  it('runs each phase solo, then in small groups, then with the room', () => {
+    const phases = structure?.steps.map((step) => step.id) ?? [];
+    expect(phases).toEqual([
+      'what-solo',
+      'what-group',
+      'what-all',
+      'so-what-solo',
+      'so-what-group',
+      'so-what-all',
+      'now-what-solo',
+      'now-what-group',
+      'now-what-all',
+    ]);
+    const groupings = structure?.steps.map((step) => step.grouping.kind) ?? [];
+    expect(groupings).toEqual([
+      'solo',
+      'groupsOf',
+      'all',
+      'solo',
+      'groupsOf',
+      'all',
+      'solo',
+      'groupsOf',
+      'all',
+    ]);
+    for (const step of structure?.steps ?? []) {
+      if (step.grouping.kind === 'groupsOf')
+        expect(step.grouping).toMatchObject({ min: 3, max: 4 });
+    }
+  });
+
+  it('collects one list per phase, each carried into the next', () => {
+    const byPhase = (stepIdPrefix: string, artifactId: string): StepArtifact | undefined =>
+      structure?.steps
+        .filter((step) => step.id.startsWith(stepIdPrefix))
+        .flatMap((step) => step.artifacts)
+        .find((artifact) => artifact.id === artifactId);
+    expect(byPhase('what', 'what-list')).toMatchObject({ kind: { kind: 'list' }, carry: 'group' });
+    expect(byPhase('so-what', 'so-what-list')).toMatchObject({
+      kind: { kind: 'list' },
+      carry: 'group',
+    });
+    // The Now What phase ends with a commitment, which is what a string can carry onward.
+    const last = structure?.steps[8];
+    expect(last?.artifacts).toContainEqual(
+      expect.objectContaining({
+        id: 'next-step',
+        kind: expect.objectContaining({ kind: 'commitment' }),
+      }),
+    );
+  });
+});
+
+describe('15% Solutions: solo, then small-group consultation', () => {
+  const structure = findStructure(FIFTEEN_PERCENT_SOLUTIONS_ID);
+
+  it('starts alone and continues in groups of three or four', () => {
+    expect(structure?.steps.map((step) => step.id)).toEqual(['solo', 'consultation', 'share']);
+    expect(structure?.steps[0]?.grouping.kind).toBe('solo');
+    expect(structure?.steps[1]?.grouping).toMatchObject({ kind: 'groupsOf', min: 3, max: 4 });
+    expect(structure?.steps[1]?.durationMs).toBe(240_000);
+  });
+
+  it('ends with one commitment per person, based on what they wrote alone', () => {
+    const share = structure?.steps[2];
+    expect(share?.grouping.kind).toBe('all');
+    const commitment = share?.artifacts.find((artifact) => artifact.id === 'my-next-step');
+    expect(commitment?.kind).toMatchObject({ kind: 'commitment', basedOn: 'solo-notes' });
+    expect(commitment?.scope).toBe('participant');
+  });
+});
+
+describe('artifact kinds (Phase 3)', () => {
+  it("has one declaration per kind, with the kind's own rules and no leakage between kinds", () => {
+    expect(artifactKindSchema.parse({ kind: 'notes' })).toEqual({ kind: 'notes' });
+    expect(artifactKindSchema.parse({ kind: 'list' })).toEqual({
+      kind: 'list',
+      ordered: true,
+      maxLength: 280,
+    });
+    expect(artifactKindSchema.parse({ kind: 'votes' })).toEqual({ kind: 'votes', allocation: 3 });
+    expect(artifactKindSchema.parse({ kind: 'commitment' })).toEqual({
+      kind: 'commitment',
+      maxLength: 280,
+    });
+    expect(artifactKindSchema.parse({ kind: 'none' })).toEqual({ kind: 'none' });
+    // A list's fields are not accepted on a note: each kind validates only its own options.
+    expect(artifactKindSchema.safeParse({ kind: 'notes', ordered: true }).success).toBe(false);
+    expect(artifactKindSchema.safeParse({ kind: 'nope' }).success).toBe(false);
+    expect(
+      artifactKindSchema.safeParse({ kind: 'votes', allocation: 2, maxPerEntry: 3 }).success,
+      'more dots on one entry than a voter has',
+    ).toBe(false);
+  });
+
+  it('defaults the carry of an artifact to its own author', () => {
+    expect(
+      stepArtifactSchema.parse({ id: 'notes', kind: { kind: 'notes' }, label: 'Notes' }),
+    ).toMatchObject({ scope: 'participant', carry: 'own' });
+    expect(
+      stepArtifactSchema.safeParse({ id: 'Bad Id', kind: { kind: 'notes' }, label: 'Notes' })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe('the follow-up a string uses between two structures', () => {
+  const structure = findStructure(NEXT_STEP_ID);
+
+  it('is one all-hands step that collects one commitment per person', () => {
+    expect(structure?.steps).toHaveLength(1);
+    expect(structure?.steps[0]?.grouping.kind).toBe('all');
+    expect(structure?.steps[0]?.artifacts.map((artifact) => artifact.kind.kind)).toEqual([
+      'commitment',
+    ]);
+    expect(structure?.attribution.authors).toBe('Liberating Conversations');
+  });
+});
+
+describe('groupsOf on a groupsOf step validates its bounds', () => {
+  const base = findStructure(FIFTEEN_PERCENT_SOLUTIONS_ID);
+  it('refuses inverted bounds', () => {
+    const broken = {
+      ...base,
+      steps: [{ ...base?.steps[1], grouping: { kind: 'groupsOf', min: 6, max: 4 } }],
+    };
+    expect(structureDefinitionSchema.safeParse(broken).success).toBe(false);
+  });
+});

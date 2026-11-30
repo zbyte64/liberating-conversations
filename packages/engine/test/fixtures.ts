@@ -1,27 +1,91 @@
 /**
  * Test fixtures shared by the engine's unit tests.
  *
- * `lookup` resolves the real 1-2-4-All shipped in `@libcon/structures`, so the engine is
- * always tested against a real definition rather than a hand-rolled one. `testStructure`
- * adds a small structure with unusual steps (a non-skippable timer, a group-scoped artifact)
- * for the rules 1-2-4-All does not exercise.
+ * The engine has no structure library of its own (that is the point of Phase 3: a fifth
+ * structure needs no engine change), so the tests build the plans it runs from the real
+ * definitions in `@libcon/structures`, through the same summariser the app uses
+ * (`summarizeStructure`). A plan therefore carries exactly what production carries.
+ *
+ * `testStructure` adds a small structure with unusual steps (a non-skippable timer, a
+ * group-scoped artifact, several rounds) for rules the shipped structures do not exercise.
  */
 import {
-  structureDefinitionSchema,
   STRUCTURES as SHIPPED_STRUCTURES,
+  structureDefinitionSchema,
+  summarizeStructure,
   type StructureDefinition,
   type StructureInput,
+  type StructurePlan,
 } from '@libcon/structures';
+import type { StepPlan } from '../src/index.js';
 
-export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
-  // The real 1-2-4-All definition, as the app ships it.
-  ...SHIPPED_STRUCTURES,
+/** A definition, as the engine reads it. */
+export function planOf(structure: StructureDefinition): StructurePlan {
+  const summary = summarizeStructure(structure);
+  // The summariser keeps what the engine needs and drops the rest; the engine's plan type
+  // also allows the optional summary screen, which a session never needs to run a step.
+  return summary;
+}
+
+/** Every shipped definition, as plans. */
+export const STRUCTURES: readonly StructurePlan[] = Object.freeze(
+  SHIPPED_STRUCTURES.map((structure) => planOf(structure)),
+);
+
+/** Look a plan up by id. */
+export function lookup(id: string): StructurePlan | undefined {
+  return STRUCTURES.find((structure) => structure.id === id);
+}
+
+/** A plan plus the shipped set, so a string can name the fixture too. */
+export function lookupWith(
+  extra: readonly StructurePlan[],
+): (id: string) => StructurePlan | undefined {
+  return (id) => [...extra, ...STRUCTURES].find((structure) => structure.id === id);
+}
+
+/** The ids of the four v1 structures and the follow-up. */
+export const ONE_TWO_FOUR_ALL = '1-2-4-all';
+export const IMPROMPTU_NETWORKING = 'impromptu-networking';
+export const WHAT_SO_WHAT_NOW_WHAT = 'what-so-what-now-what';
+export const FIFTEEN_PERCENT_SOLUTIONS = 'fifteen-percent-solutions';
+export const NEXT_STEP = 'next-step';
+
+/** The id of the small fixture structure below. */
+export const FIXTURE = 'engine-fixture';
+
+/** A one-step structure, for tests that need a step with a particular declaration. */
+export function oneStep(options: {
+  readonly id?: string;
+  readonly steps: readonly StepInputLike[];
+}): StructurePlan {
+  const definition = structureDefinitionSchema.parse({
+    id: options.id ?? 'one-step',
+    title: 'One step',
+    summary: 'A structure with the steps a test gives it.',
+    attribution: { authors: 'Tests', url: 'https://example.test/one-step' },
+    invitation: 'What should the engine check?',
+    steps: options.steps,
+  } satisfies StructureInput);
+  return planOf(definition);
+}
+
+/** The input shape of one step, re-exported so a test can build a definition inline. */
+export type StepInputLike = StructureInput['steps'][number];
+
+/** The fixture structure: a non-skippable solo step, a pair step that writes for the group,
+ * a three-round rotation, and an all-hands harvest. */
+export const engineFixture: StructurePlan = planOf(
   structureDefinitionSchema.parse({
-    id: 'engine-fixture',
+    id: FIXTURE,
     title: 'Engine fixture',
     summary: 'A structure shaped only to exercise engine rules.',
     attribution: { authors: 'Tests', url: 'https://example.test/engine-fixture' },
     invitation: 'What should the engine check?',
+    summaryScreen: {
+      title: 'Between fixture steps',
+      prompt: 'Fixture summary for {structure} → {next}',
+    },
     steps: [
       {
         id: 'solo',
@@ -31,7 +95,13 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
         durationMs: 60_000,
         timer: { pausable: true, extendable: true, skippable: false },
         artifacts: [
-          { id: 'notes', kind: 'notes', label: 'My notes', scope: 'participant', carry: 'own' },
+          {
+            id: 'notes',
+            kind: { kind: 'notes' },
+            label: 'My notes',
+            scope: 'participant',
+            carry: 'own',
+          },
         ],
         visibility: 'agents-excluded',
       },
@@ -44,12 +114,22 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
         artifacts: [
           {
             id: 'group-line',
-            kind: 'notes',
+            kind: { kind: 'notes' },
             label: 'Our line',
             scope: 'group',
             carry: 'group',
           },
         ],
+        visibility: 'group',
+      },
+      {
+        id: 'rotation',
+        title: 'Rotating pairs',
+        prompt: 'Meet somebody new each round.',
+        grouping: { kind: 'rotatePairs' },
+        durationMs: 30_000,
+        rounds: 3,
+        artifacts: [],
         visibility: 'group',
       },
       {
@@ -59,19 +139,34 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
         grouping: { kind: 'all' },
         durationMs: 30_000,
         artifacts: [
-          { id: 'notes', kind: 'notes', label: 'My notes', scope: 'participant', carry: 'own' },
+          {
+            id: 'notes',
+            kind: { kind: 'notes' },
+            label: 'My notes',
+            scope: 'participant',
+            carry: 'own',
+          },
         ],
         visibility: 'all',
       },
     ],
   } satisfies StructureInput),
+);
+
+/** Every step the engine can run in a test: the shipped plans plus the fixture. */
+export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
+  engineFixture,
+  ...STRUCTURES,
 ]);
 
-export function lookup(id: string): StructureDefinition | undefined {
-  return STRUCTURES.find((structure) => structure.id === id);
+/** Look any test structure up by id (the fixture included). */
+export function lookupAll(id: string): StructurePlan | undefined {
+  return ALL_STRUCTURES.find((structure) => structure.id === id);
 }
 
-/** The id of the real structure the app ships (1-2-4-All). */
-export const ONE_TWO_FOUR_ALL = '1-2-4-all';
-/** The id of the fixture above. */
-export const FIXTURE = 'engine-fixture';
+/** One step of a plan, by id (throws when a test names a step its structure lacks). */
+export function stepOf(structure: StructurePlan, id: string): StepPlan {
+  const step = structure.steps.find((candidate) => candidate.id === id);
+  if (!step) throw new Error(`${structure.id} has no step ${id}`);
+  return step;
+}

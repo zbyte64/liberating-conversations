@@ -103,10 +103,12 @@ export const groupingRuleSchema = z
  */
 export const artifactKindSchema = z
   .discriminatedUnion('kind', [
-    z.object({ kind: z.literal('none') }).meta({ title: 'NoArtifact' }),
-    z.object({ kind: z.literal('notes') }).meta({ title: 'NotesArtifact' }),
+    // Every member is strict: a declaration carries its own kind's options and nothing else,
+    // so an option that belongs to `list` is a validation error on a `notes`.
+    z.strictObject({ kind: z.literal('none') }).meta({ title: 'NoArtifact' }),
+    z.strictObject({ kind: z.literal('notes') }).meta({ title: 'NotesArtifact' }),
     z
-      .object({
+      .strictObject({
         kind: z.literal('list'),
         /** A numbered list (true) or a plain one (false). */
         ordered: z.boolean().default(true),
@@ -114,7 +116,7 @@ export const artifactKindSchema = z
       })
       .meta({ title: 'ListArtifact' }),
     z
-      .object({
+      .strictObject({
         kind: z.literal('votes'),
         /** Dots each voter may spend in the step. */
         allocation: z.number().int().min(1).max(20).default(3),
@@ -123,7 +125,7 @@ export const artifactKindSchema = z
       })
       .meta({ title: 'VotesArtifact' }),
     z
-      .object({
+      .strictObject({
         kind: z.literal('commitment'),
         /** The artifact this commitment was started from, for the UI to show beside it. */
         basedOn: artifactIdSchema.optional(),

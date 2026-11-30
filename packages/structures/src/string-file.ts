@@ -29,9 +29,25 @@ export interface StructureStepSummary {
   readonly id: string;
   readonly title: string;
   readonly prompt: string;
-  readonly grouping: { readonly kind: string };
+  /** The grouping rule: its kind and the numbers the engine's algorithm reads. */
+  readonly grouping: {
+    readonly kind: string;
+    readonly min?: number;
+    readonly max?: number;
+    readonly size?: number;
+    readonly count?: number;
+  };
+  /** Length of one round. */
   readonly durationMs: number;
-  readonly artifacts: ReadonlyArray<{ readonly id: string; readonly kind: string }>;
+  /** How many rounds the step runs (a rotation of pairs may run three). */
+  readonly rounds: number;
+  /** What the step collects: id, kind, who owns a value, and how it carries. */
+  readonly artifacts: ReadonlyArray<{
+    readonly id: string;
+    readonly kind: string;
+    readonly scope: 'participant' | 'group';
+    readonly carry: 'none' | 'own' | 'group';
+  }>;
 }
 
 /**
@@ -58,11 +74,20 @@ export interface ResolvableStructure {
     readonly id: string;
     readonly title: string;
     readonly prompt: string;
-    readonly grouping: { readonly kind: string };
+    readonly grouping: {
+      readonly kind: string;
+      readonly min?: number;
+      readonly max?: number;
+      readonly size?: number;
+      readonly count?: number;
+    };
     readonly durationMs: number;
+    readonly rounds: number;
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
       readonly kind: { readonly kind: string };
+      readonly scope: 'participant' | 'group';
+      readonly carry: 'none' | 'own' | 'group';
     }>;
   }>;
 }
@@ -92,10 +117,34 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       id: step.id,
       title: step.title,
       prompt: step.prompt,
-      grouping: { kind: step.grouping.kind },
+      grouping: groupingOf(step.grouping),
       durationMs: step.durationMs,
-      artifacts: step.artifacts.map((artifact) => ({ id: artifact.id, kind: artifact.kind.kind })),
+      rounds: step.rounds ?? 1,
+      artifacts: step.artifacts.map((artifact) => ({
+        id: artifact.id,
+        kind: artifact.kind.kind,
+        scope: artifact.scope,
+        carry: artifact.carry,
+      })),
     })),
+  };
+}
+
+/** The numbers of a grouping rule, without the rule's own descriptive fields. */
+function groupingOf(rule: {
+  readonly kind: string;
+  readonly min?: number;
+  readonly max?: number;
+  readonly size?: number;
+  readonly count?: number;
+}): StructureStepSummary['grouping'] {
+  // Only the numbers the rule kind means; `exact` and `merge` use `size`, `groupsOf` `min`/`max`.
+  return {
+    kind: rule.kind,
+    ...(rule.min !== undefined ? { min: rule.min } : {}),
+    ...(rule.max !== undefined ? { max: rule.max } : {}),
+    ...(rule.size !== undefined ? { size: rule.size } : {}),
+    ...(rule.count !== undefined ? { count: rule.count } : {}),
   };
 }
 
@@ -148,17 +197,35 @@ function readPlans(
     if (!Array.isArray(steps)) return { error: `The structure ${id} has no steps.` };
     const normalized = steps.map((step, index) => {
       const value = step as Record<string, unknown>;
-      const grouping = value['grouping'] as Record<string, unknown> | undefined;
+      const grouping = (value['grouping'] ?? {}) as Record<string, unknown>;
       const artifacts = Array.isArray(value['artifacts']) ? value['artifacts'] : [];
+      const number = (key: string): number | undefined => {
+        const raw = grouping[key];
+        return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
+      };
       return {
         id: String(value['id'] ?? `${id}-${index}`),
         title: String(value['title'] ?? ''),
         prompt: String(value['prompt'] ?? ''),
-        grouping: { kind: String(grouping?.['kind'] ?? '') },
+        grouping: {
+          kind: String(grouping['kind'] ?? ''),
+          min: number('min'),
+          max: number('max'),
+          size: number('size'),
+          count: number('count'),
+        },
         durationMs: Number(value['durationMs'] ?? 0),
+        rounds: Number(value['rounds'] ?? 1),
         artifacts: artifacts.map((artifact) => {
           const item = artifact as Record<string, unknown>;
-          return { id: String(item['id'] ?? ''), kind: String(item['kind'] ?? '') };
+          const carry: 'none' | 'own' | 'group' =
+            item['carry'] === 'none' ? 'none' : item['carry'] === 'group' ? 'group' : 'own';
+          return {
+            id: String(item['id'] ?? ''),
+            kind: String(item['kind'] ?? ''),
+            scope: item['scope'] === 'group' ? ('group' as const) : ('participant' as const),
+            carry,
+          };
         }),
       };
     });

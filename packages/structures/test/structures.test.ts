@@ -14,7 +14,8 @@ import {
 
 describe('1-2-4-All as data', () => {
   it('is the shipped definition, found by its id', () => {
-    expect(STRUCTURES).toHaveLength(1);
+    // Phase 3 ships four v1 structures and the follow-up; 1-2-4-All is still in the library.
+    expect(STRUCTURES).toHaveLength(5);
     const parsed = structureDefinitionSchema.parse(oneTwoFourAll);
     expect(findStructure(ONE_TWO_FOUR_ALL_ID)).toEqual(parsed);
     // The shipped definition is the raw data with every default filled in, nothing else.
@@ -47,7 +48,7 @@ describe('1-2-4-All as data', () => {
     for (const step of oneTwoFourAll.steps) {
       const notes = (step.artifacts ?? []).find((artifact) => artifact.id === 'notes');
       expect(notes, step.id).toBeDefined();
-      expect(notes?.kind, step.id).toBe('notes');
+      expect(notes?.kind, step.id).toEqual({ kind: 'notes' });
       expect(notes?.carry, step.id).toBe('own');
       expect(notes?.scope, step.id).toBe('participant');
     }
@@ -134,7 +135,7 @@ describe('structure schema', () => {
           prompt: 'Think.',
           grouping: { kind: 'solo' },
           durationMs: 60_000,
-          artifacts: [{ id: 'notes', kind: 'notes', label: 'Notes' }],
+          artifacts: [{ id: 'notes', kind: { kind: 'notes' }, label: 'Notes' }],
         },
       ],
     });

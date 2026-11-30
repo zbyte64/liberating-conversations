@@ -334,7 +334,15 @@ function advanceStep(state: SessionState): CommandResult {
           stepIndex: currentIndex,
           stringIndex: index,
           from: 'round',
-          groups: groupsForStep(step, state.roster, [], currentIndex, state.pastGroups, round),
+          // The grouping being replaced is the history this round must avoid.
+          groups: groupsForStep(
+            step,
+            state.roster,
+            state.groups,
+            currentIndex,
+            state.pastGroups,
+            round,
+          ),
           artifacts: [],
           timer: timerOf(step, round + 1),
         },
@@ -453,11 +461,12 @@ export function currentStep(state: SessionState): StepPlan | undefined {
  * The grouping for a step, from the roster and what happened before:
  *
  * - `solo`, `pairs`, `groupsOf`, `merge`, `all` work from the roster or the previous step;
- * - `rotatePairs` runs `round`s of pairs. The engine keeps its own round-robin copy of the
- *   history: round k pairs the roster rotated k−1 seats around a fixed pivot, so for an even
- *   roster nobody meets the same partner twice in consecutive rounds and the plan needs to
- *   carry no history at all. A roster that changed under the history falls back to the
- *   seeded rotation that minimises repeats against the full history;
+ * - `rotatePairs` runs `round`s of pairs, and every round avoids the partnerships of the
+ *   rounds before it. The rounds of a rotation form an *epoch*: the circle method's roster
+ *   order (a fixed pivot, everybody else turning one seat per round) gives `n − 1` repeat-free
+ *   rounds for an even roster. Nothing about that order is stored — the engine recovers it
+ *   from the history alone (see {@link rotationFor}) — so the plan carries no state and every
+ *   replica computes the same grouping;
  * - `exact` makes groups of exactly `size` (a trio structure), leaving one smaller group;
  * - `callout` makes `count` one-person groups (whoever calls) and one group of everybody else.
  */
@@ -548,10 +557,28 @@ export function partnershipsOf(rounds: readonly (readonly Group[])[]): [string, 
 }
 
 /**
- * Round `round` (1-based) of a pair rotation: the roster turned by `round - 1` seats around a
- * fixed pivot, then the circle method. The engine never needs to remember who met whom for
- * this to be repeat-free on an even roster; a roster whose seats changed since earlier rounds
- * gets the history-aware rotation instead, so it still avoids every partnership it knows of.
+ * The next round of a pair rotation.
+ *
+ * The rounds of one `rotatePairs` step are an **epoch**. If the epoch's first round is the
+ * seat order `E`, round t (0-based) is the circle of `[E[0], ...E[1..]` turned by `t` seats`]`
+ * — the pivot fixed, everybody else moving one seat per round — and for an even roster that is
+ * `n − 1` rounds in which no two people meet twice.
+ *
+ * Nothing here stores `E`: it is recovered from the history (the groupings of the earlier
+ * rounds of this epoch, which the session keeps as `pastGroups`).
+ *
+ * 1. **Still in the epoch.** When the roster has not changed (nobody joined or left since the
+ *    first round), every first-round pair currently partnered was seated opposite each other
+ *    in `E`, which pins everyone to a seat and gives `E[0]` (the pivot) and the number of
+ *    rounds played.
+ * 2. **A new epoch.** When the roster changed, the earlier rounds do not fit the current
+ *    roster: a new epoch starts with a seated order derived from the history — each person
+ *    sits at a position where they repeat the fewest partnerships, keeping the newest arrival
+ *    as the pivot, so the newcomer meets everybody before anyone meets a repeat. Its first
+ *    round never repeats a partnership either.
+ *
+ * If the history already forbids every pairing (only possible when the roster allows fewer
+ * partnerships than there are rounds), the round repeats as few as it can.
  */
 export function rotationFor(
   people: readonly string[],
@@ -561,44 +588,276 @@ export function rotationFor(
   const roster = [...people];
   if (roster.length === 0) return [];
   if (roster.length <= 2) return [roster];
-  const pivot = roster[0] as string;
-  const rest = roster.slice(1);
-  const turn = (((round - 1) % rest.length) + rest.length) % rest.length;
-  const seatOrder = [pivot, ...rest.slice(turn), ...rest.slice(0, turn)];
-  const groups = pairingsOfCircle(seatOrder);
-  // A round computed from the history is only usable when the history was made with the
-  // same seats; otherwise ask the history-aware rotation to do as well as it can.
-  if (historyFits(pastRounds, roster) && !repeatsPartnership(groups, partnershipsOf(pastRounds))) {
-    return groups;
+  // Only the rounds of *this* rotation count (the groupings of the other steps of the structure,
+  // or of an earlier structure, are kept as history too and say nothing about who met whom).
+  const inRotation = pastRounds.filter((round) => round.some((group) => group.members.length >= 2));
+  const met = metSet(partnershipsOf(inRotation));
+  const current = inRotation[inRotation.length - 1] ?? [];
+
+  // 1 — the epoch is still running: recover the seat order from the round played last.
+  // Only when the roster is the one the last round was played with: a newcomer or a departure
+  // starts a new epoch rather than bending the running one (see step 2).
+  const epoch = sameRoster(current, roster) ? recoverSeats(current, roster) : null;
+  if (epoch) {
+    const groups = pairingsOfCircle(turnSeats(epoch.order, epoch.turns + 1));
+    if (!repeatsPartnership(groups, met)) return groups;
   }
-  return rotatePairs(roster, partnershipsOf(pastRounds));
+
+  // 2 — a new epoch: seat people by what they have already met.
+  const seats = seatByHistory(roster, met);
+  // Whatever round number arrives, the epoch starts from the best of its possible circles.
+  for (let turn = 0; turn < seats.length; turn += 1) {
+    const groups = pairingsOfCircle(turnSeats(seats, turn));
+    if (!repeatsPartnership(groups, met)) return groups;
+  }
+  void round;
+  // Nothing repeat-free is left (more rounds than the roster allows partnerships): the
+  // seeded rotation at least minimises the repeats.
+  return rotatePairs(roster, partnershipsOf(inRotation));
 }
 
-/** True when every partnership in the history is between two people still in the roster. */
-function historyFits(rounds: readonly (readonly Group[])[], roster: readonly string[]): boolean {
-  const present = new Set(roster);
-  return rounds.every((round) =>
-    round.every((group) => group.members.every((peer) => present.has(peer))),
+/** The partnerships already met, as a set of canonical `first|second` keys (sorted). */
+function metSet(history: readonly (readonly [string, string])[]): Set<string> {
+  return new Set(
+    history.map(([first, second]) =>
+      first < second ? `${first}|${second}` : `${second}|${first}`,
+    ),
   );
 }
 
 /** True when any group of `groups` repeats a partnership from `history`. */
 function repeatsPartnership(
   groups: readonly (readonly string[])[],
-  history: readonly (readonly [string, string])[],
+  met: ReadonlySet<string>,
 ): boolean {
-  const met = new Set(
-    history.map(([first, second]) =>
-      first < second ? `${first}|${second}` : `${second}|${first}`,
-    ),
-  );
   return groups.some((group) =>
     group.some((person, index) =>
-      group
-        .slice(index + 1)
-        .some((other) => met.has(person < other ? `${person}|${other}` : `${other}|${person}`)),
+      group.slice(index + 1).some((other) => met.has(pair(person, other))),
     ),
   );
+}
+
+/** True when the last round was played by exactly these people. */
+function sameRoster(round: readonly Group[], roster: readonly string[]): boolean {
+  if (round.length === 0) return false;
+  const played = new Set(round.flatMap((group) => group.members));
+  return played.size === roster.length && roster.every((peer) => played.has(peer));
+}
+
+/** True when any partnership in `met` mentions `peer`. */
+function metHas(met: ReadonlySet<string>, peer: string): boolean {
+  for (const key of met) {
+    if (key === peer || key.startsWith(`${peer}|`) || key.endsWith(`|${peer}`)) return true;
+  }
+  return false;
+}
+
+/** The canonical key for a partnership: the two ids in sorted order. */
+function pair(first: string, second: string): string {
+  return first < second ? `${first}|${second}` : `${second}|${first}`;
+}
+
+/** Turn the circle by `turns` seats: the pivot stays, everybody else moves along. */
+function turnSeats(order: readonly string[], turns: number): string[] {
+  const seats = [...order];
+  if (seats.length <= 1) return seats;
+  const rest = seats.slice(1);
+  const turn = (((turns % rest.length) + rest.length) % rest.length) as number;
+  return [seats[0] as string, ...rest.slice(turn), ...rest.slice(0, turn)];
+}
+
+/**
+ * Recover the seat order of a running epoch from its last round.
+ *
+ * The round is read as the first-round pairing of a smaller circle. The pivot's group (a pair,
+ * or a trio when the roster is odd) comes from the pivot a fixed distance around `rest` —
+ * both ends of `rest` and, for an odd roster, the pivot too. With the pivot known, every other
+ * pair of the round pins the two people it joins to opposite seats, and following the pairs
+ * around the smaller circle gives the turn the round is at. The seat order is then the
+ * inverse of that mapping, with the pivot first.
+ *
+ * Returns null when the round is not an epoch round for this roster (a newcomer arrived, a
+ * pair left, or the roster was re-seated): the caller then starts a new epoch.
+ */
+function recoverSeats(
+  lastRound: readonly Group[],
+  roster: readonly string[],
+): { readonly order: string[]; readonly turns: number } | null {
+  const n = roster.length;
+  if (n < 4 || lastRound.length === 0) return null;
+  const present = new Set(roster);
+  if (!lastRound.every((group) => group.members.every((peer) => present.has(peer)))) return null;
+  const odd = n % 2 === 1;
+  // An even roster pairs everybody; an odd one has exactly one trio (the pivot's group).
+  for (const group of lastRound) {
+    if (group.members.length !== 2 && group.members.length !== 3) return null;
+  }
+  const trios = lastRound.filter((group) => group.members.length === 3);
+  if (odd ? trios.length !== 1 : trios.length !== 0) return null;
+
+  const smaller = odd ? n : n - 1;
+  const middle = Math.floor(smaller / 2);
+  const trio = trios[0];
+  if (trio) {
+    const members = trio.members as [string, string, string];
+    // A trio's pivot is the one whose removal leaves a perfect matching of everybody else.
+    // Its two ends sit at the two ends of `rest`; which is which is decided by the walk,
+    // because `pairingsOfCircle` lists the trio backwards (it names the far end first).
+    const pivot = members.find((candidate) => matchingOf(lastRound, candidate) !== null);
+    if (!pivot) return null;
+    const [firstEnd, secondEnd] = members.filter((peer) => peer !== pivot) as [string, string];
+    // `pairingsOfCircle` lists the trio as `[pivot, far end, near end]`, so try that first.
+    for (const [back, forward] of [
+      [firstEnd, secondEnd],
+      [secondEnd, firstEnd],
+    ] as [string, string][]) {
+      const reading = readSeats(lastRound, n, pivot, back, middle, forward);
+      if (reading) return reading;
+    }
+    return null;
+  }
+  // An even roster has no trio to mark the pivot, so try every pair, with either person as
+  // the pivot, and keep the reading that walks the turn circle exactly once.
+  for (const candidate of lastRound) {
+    const [firstPerson, secondPerson] = candidate.members as [string, string];
+    for (const [pivotPerson, backPerson] of [
+      [firstPerson, secondPerson],
+      [secondPerson, firstPerson],
+    ] as [string, string][]) {
+      const reading = readSeats(lastRound, n, pivotPerson, backPerson, middle);
+      if (reading) return reading;
+    }
+  }
+  return null;
+}
+
+/**
+ * The person opposite `exclude` once `exclude` is removed from the round: the round without
+ * them has to be a perfect matching. Returns the whole map, or null when it is not one.
+ */
+function matchingOf(lastRound: readonly Group[], exclude: string): Map<string, string> | null {
+  const partner = new Map<string, string>();
+  for (const group of lastRound) {
+    const members = group.members.filter((peer) => peer !== exclude);
+    if (members.length === 0) continue;
+    if (members.length !== 2) return null;
+    const [a, b] = members as [string, string];
+    partner.set(a, b);
+    partner.set(b, a);
+  }
+  return partner;
+}
+
+/**
+ * The seat opposite seat `seat` on the circle of `rest` (seats 1..n−1 for an odd roster, or
+ * seats 1..n−2 with the pivot's partner at the middle for an even one): for an even roster the
+ * pivot's partner sits at `middle`, and every other seat's opposite is `middle` further round;
+ * seats past the middle belong to the far half and face back towards the near half.
+ */
+function oppositeSeat(seat: number, n: number, smaller: number, middle: number): number {
+  if (seat < middle) return seat + middle;
+  if (seat === middle) return 0;
+  // Far half: seat `r` (middle < r < n) faces `r` moved back by `middle` towards the end.
+  const back = smaller - (seat - middle);
+  return back <= 0 ? back + smaller : back;
+  void n;
+}
+
+/**
+ * Read the seats around the turn circle, starting from `pivot` and its `back` neighbour (the
+ * person seated at the middle of `rest`). Returns null unless the walk visits everybody once.
+ */
+function readSeats(
+  lastRound: readonly Group[],
+  n: number,
+  pivot: string,
+  back: string,
+  middle: number,
+  forward?: string,
+): { readonly order: string[]; readonly turns: number } | null {
+  const odd = n % 2 === 1;
+  const smaller = n - 1;
+  const pairs = lastRound
+    .filter((group) => group.members.length === 2)
+    .map((group) => [group.members[0] as string, group.members[1] as string] as [string, string])
+    .filter(([a, b]) => a !== pivot && b !== pivot);
+  const partnerOf = new Map<string, string>();
+  for (const [a, b] of pairs) {
+    partnerOf.set(a, b);
+    partnerOf.set(b, a);
+  }
+  const seats: string[] = new Array<string>(n).fill('');
+  seats[0] = pivot;
+  if (odd) {
+    seats[1] = forward as string;
+    seats[smaller] = back;
+  } else {
+    seats[middle] = back;
+  }
+  // The seat that follows the pivot on the turn circle: seat 1 for an odd roster (the trio's
+  // forward end, or the partner of that end), and the partner of the pivot's back seat for
+  // an even one.
+  let cursor: string | undefined = odd
+    ? (partnerOf.get(forward as string) ?? forward)
+    : partnerOf.get(back);
+  const guard = new Set<string>([pivot, back, ...(odd ? [forward as string] : [])]);
+  while (cursor !== undefined && partnerOf.has(cursor)) {
+    if (guard.has(cursor)) return null;
+    guard.add(cursor);
+    const partner = partnerOf.get(cursor) as string;
+    const seat = seats.indexOf(cursor);
+    if (seat < 0) return null;
+    // Opposite across the smaller circle: seat `r` faces seat `n − r` when the pivot holds
+    // both ends (an odd roster), and the circle's opposite seat for an even roster.
+    const target = odd ? n - seat : oppositeSeat(seat, n, smaller, middle);
+    if (target <= 0 || target >= n || seats[target] !== '') return null;
+    seats[target] = partner;
+    cursor = partnerOf.get(partner);
+    // The walk has come back to a seat it already passed: the circle is complete.
+    if (cursor !== undefined && seats.includes(cursor)) break;
+  }
+  if (seats.some((peer) => peer === '')) return null;
+  // The turn this round is at: the pivot is at turn 0 when the walk starts at seat 1, and at
+  // turn `middle` when it starts at the middle seat (the even roster's case).
+  return { order: seats, turns: odd ? 0 : middle };
+}
+
+/**
+ * Seat people for a new epoch, given what they have already met: the newest arrival becomes
+ * the pivot (they need to meet everybody), and everybody else takes the free position that
+ * repeats the fewest partnerships. Ties keep roster order, so the result is deterministic.
+ */
+function seatByHistory(roster: readonly string[], met: ReadonlySet<string>): string[] {
+  const seats: Array<string | undefined> = new Array<string | undefined>(roster.length).fill(
+    undefined,
+  );
+  // The newcomer is the person no partnership mentions (roster order is not a signal: a late
+  // joiner sits last, but a re-seated epoch is not told that). The newest such person is the
+  // pivot, because they are the one with no history to keep.
+  const newcomers = roster.filter((peer) => !metHas(met, peer));
+  const pivot = newcomers[newcomers.length - 1] ?? (roster[roster.length - 1] as string);
+  const rest = roster.filter((peer) => peer !== pivot);
+  seats[0] = pivot;
+  for (const peer of rest) {
+    let bestIndex = -1;
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (let index = 1; index < roster.length; index += 1) {
+      if (seats[index] !== undefined) continue;
+      // What this seat would cost: the person opposite in the first round (the middle of the
+      // rest of the circle) and the two neighbours that the first turn would bring.
+      const restSeats = roster.length - 1;
+      const middle = 1 + Math.floor(restSeats / 2);
+      const opposite = seats[middle];
+      const score = opposite !== undefined && met.has(pair(peer, opposite)) ? 1 : 0;
+      if (score < bestScore) {
+        bestScore = score;
+        bestIndex = index;
+      }
+      if (bestScore === 0) break;
+    }
+    if (bestIndex > 0) seats[bestIndex] = peer;
+  }
+  return seats.map((peer) => peer as string);
 }
 
 function timerOf(step: StepPlan, round: number): TimerState {

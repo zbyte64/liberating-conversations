@@ -76,6 +76,24 @@
           "minLength": 1,
           "maxLength": 600
         },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 3600000
+        },
+        "run": {
+          "default": "full",
+          "type": "string",
+          "enum": [
+            "full",
+            "next-step"
+          ]
+        },
         "carryOver": {
           "default": [],
           "maxItems": 8,
@@ -144,6 +162,23 @@
           "type": "integer",
           "minimum": 1000,
           "maximum": 3600000
+        },
+        "summaryScreen": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "default": "Looking back, looking ahead",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "prompt": {
+              "default": "Before we move on: what came out of {structure} that {next} should build on?",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            }
+          }
         },
         "steps": {
           "minItems": 1,
@@ -374,6 +409,10 @@
               "type": "string",
               "const": "rotatePairs"
             },
+            "rotating": {
+              "default": false,
+              "type": "boolean"
+            },
             "avoidRounds": {
               "default": 3,
               "type": "integer",
@@ -436,12 +475,107 @@
       "description": "Stable id of an artifact within one structure."
     },
     "ArtifactKind": {
-      "type": "string",
-      "enum": [
-        "none",
-        "notes",
-        "votes",
-        "ranked"
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "title": "NoArtifact"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "notes"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "title": "NotesArtifact"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "list"
+            },
+            "ordered": {
+              "default": true,
+              "type": "boolean"
+            },
+            "maxLength": {
+              "default": 280,
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 2000
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "title": "ListArtifact"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "votes"
+            },
+            "allocation": {
+              "default": 3,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            },
+            "maxPerEntry": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "title": "VotesArtifact"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "commitment"
+            },
+            "basedOn": {
+              "$ref": "#/$defs/ArtifactId"
+            },
+            "maxLength": {
+              "default": 280,
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 2000
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "title": "CommitmentArtifact"
+        }
       ],
       "description": "What a step collects from participants."
     },
