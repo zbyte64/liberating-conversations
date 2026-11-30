@@ -10,11 +10,21 @@
   import {
     DEFAULT_STRUCTURE,
     FLOW_TOPIC,
-    FlowSession,
     flowTransportFor,
     planForString,
     type FlowView,
   } from '#lib/flow-session';
+  import { ResilientFlow, type DegradationView } from '#lib/resilient-flow';
+  import {
+    clearRejoinToken,
+    indexedDbSessionStore,
+    loadRejoinToken,
+    restoreEnabled,
+    saveRejoinToken,
+    setRestoreEnabled,
+    type RestoredSession,
+    type SessionStore,
+  } from '#lib/rejoin';
 
   let { data } = $props();
 
@@ -53,41 +63,107 @@
   let name = $state('');
   let draft = $state('');
   let session: RoomSession | null = null;
-  let flow: FlowSession | null = null;
+  let flow: ResilientFlow | null = null;
   let flowView = $state<FlowView | null>(null);
+  /** What the page shows when the state host cannot be reached (Phase 4). */
+  let degradation = $state<DegradationView | null>(null);
+  /** The rejoin claim this tab made, until the host acknowledges it by rekeying. */
+  let rejoinClaimed = $state(false);
+  /** The opt-in session restore from IndexedDB (off unless this browser turned it on). */
+  let restoreOn = $state(false);
+  /** The saved session found on load, offered back to the person (display only). */
+  let restored = $state<RestoredSession | null>(null);
   /** The bounded re-knock loop a participant uses until the state host knows it. */
   let knockRetry: ReturnType<typeof setInterval> | null = null;
+  /** The degradation watchdog: asks the session, on a timer, whether the host is silent. */
+  let watchdog: ReturnType<typeof setInterval> | null = null;
+  /** The IndexedDB store the opt-in restore uses (opened once). */
+  let store: SessionStore | null = null;
+  /** The identity this tab had in this room before a refresh (sessionStorage). */
+  let previousPeerId = '';
+
+  /** Persist the opt-in cache: the last state this browser saw, for the restore offer. */
+  function cacheSession(): void {
+    if (!restoreOn || store === null || flow === null) return;
+    const current = flow.view();
+    void store.save({
+      roomId: data.roomId,
+      savedAt: Date.now(),
+      // Display only: the host's snapshot replaces every field of it on rejoin.
+      state: {
+        stepTitle: current.stepTitle,
+        structureTitle: current.structureTitle,
+        ownName: current.roster.find((member) => member.peer === flow?.ownPeerId)?.name ?? '',
+      },
+    });
+  }
 
   /**
-   * Attach the flow session once this browser is admitted. The host's browser is the state
-   * host (it runs the engine and broadcasts events); everyone else is a participant replica.
-   * Called more than once after a re-admission: the existing session is kept.
+   * Attach the flow session once this browser is admitted: the resilient session (deputy
+   * replication, migration, rejoin, degradation) wraps the same `FlowSession` the page
+   * rendered in Phase 2/3, so the views do not change shape.
+   *
+   * The state host's browser is the host; a participant follows whoever the room says is the
+   * host. A participant does not know the host's socket id before the first heartbeat, so the
+   * resilience layer learns it from that heartbeat (an empty `hostPeerId`).
    */
   function attachFlow(): void {
     if (flow || !session) return;
     const transport = session.transport;
     if (!transport) return;
     const role = session.state.isHost ? 'state-host' : 'participant';
-    const created = new FlowSession({
+    const ownPeerId = session.state.ownPeerId;
+    const presencePeers = (): Array<{ peer: string; kind: string; stable: boolean }> => {
+      const peers = (session?.state.roster ?? []).map((entry) => ({
+        peer: entry.peerId,
+        kind: 'browser',
+        stable: true,
+      }));
+      return peers.filter((peer) => peer.peer !== ownPeerId);
+    };
+    const created = new ResilientFlow({
       role,
-      ownPeerId: session.state.ownPeerId,
+      ownPeerId,
       sessionId: data.roomId,
       transport: flowTransportFor(transport),
       ownName: session.state.name,
-      // Timers are compared on the host's clock; the Phase 1 clock sync supplies the offset
-      // for a participant (the state host's offset to itself is zero).
-      hostOffset: () => 0,
+      // Nobody yet: the host's first `flow-election` names it (see ResilientFlow.receive).
+      hostPeerId: role === 'state-host' ? ownPeerId : '',
+      presence: presencePeers,
+      present: (peer) =>
+        peer === ownPeerId || (session?.state.roster ?? []).some((entry) => entry.peerId === peer),
+      ...(previousPeerId !== '' && role !== 'state-host' ? { previousPeerId } : {}),
     });
     flow = created;
     flowView = created.view();
     created.onChange((next) => {
       flowView = next;
+      cacheSession();
     });
     if (role === 'state-host') {
       // The state host already knows itself (with its display name); it admits everybody the
       // room admits as they arrive.
-      created.admitPeer(session.state.ownPeerId || 'host', session.state.name || 'Host');
+      created.admitPeer(ownPeerId || 'host', session.state.name || 'Host');
+      // A host is the person this tab was, and no longer needs the token.
+      clearRejoinToken(data.roomId);
+    } else {
+      // The rejoin: claim the identity this tab had before the refresh, then ask for the
+      // state missed in between (the host moves the person, their group and notes to the new
+      // socket). Nothing to claim on a first join.
+      if (previousPeerId !== '' && previousPeerId !== ownPeerId) {
+        created.rejoin(previousPeerId);
+        rejoinClaimed = true;
+      }
+      saveRejoinToken(data.roomId, { peerId: ownPeerId, name: session.state.name });
     }
+    // The degradation watchdog: the store's answer to "can we reach the host?" drives the
+    // banner (last known step and timer), and is refreshed on a timer, not per frame.
+    if (watchdog !== null) clearInterval(watchdog);
+    watchdog = setInterval(() => {
+      if (!flow) return;
+      flow.checkHostLoss();
+      degradation = flow.degradation();
+    }, 250);
   }
 
   const setup = {
@@ -117,6 +193,16 @@
     inviteUrl = buildInviteUrl(data.publicOrigin, data.roomId, roomKey);
     // The key is in sessionStorage for this tab now; drop it from the address bar.
     stripKeyFromAddress(window.location.hash);
+    // Rejoin: the identity this tab had before a refresh (sessionStorage), and the opt-in
+    // session cache (IndexedDB) offered back for display. Both are local; neither is sent.
+    previousPeerId = loadRejoinToken(data.roomId)?.peerId ?? '';
+    restoreOn = restoreEnabled(data.roomId);
+    store = indexedDbSessionStore();
+    if (restoreOn) {
+      void store.load(data.roomId).then((saved) => {
+        if (saved !== null) restored = saved;
+      });
+    }
     const created = roomSessionFor(setup, {
       name: loadDisplayName(),
       inviteUrl,
@@ -169,9 +255,25 @@
       flow = null;
       if (knockRetry !== null) clearInterval(knockRetry);
       knockRetry = null;
+      if (watchdog !== null) clearInterval(watchdog);
+      watchdog = null;
       created.close();
     };
   });
+
+  /** The opt-in session restore: remembered per room in localStorage. */
+  function toggleRestore(event: Event): void {
+    const next = (event.currentTarget as HTMLInputElement).checked;
+    restoreOn = next;
+    setRestoreEnabled(data.roomId, next);
+    if (!next) {
+      restored = null;
+      void store?.clear(data.roomId);
+      return;
+    }
+    // Turning it on now offers today's session on the next visit, not just future ones.
+    cacheSession();
+  }
 
   async function never(): Promise<never> {
     throw new Error('this session has no transport');
@@ -319,6 +421,46 @@
             {/each}
           </ul>
         </section>
+      {/if}
+
+      {#if degradation?.degraded}
+        <p role="alert" data-testid="degraded-banner">
+          The session host cannot be reached. The last step you saw was
+          <strong data-testid="degraded-step">
+            {degradation.lastStep || 'not started yet'}
+          </strong>{#if degradation.lastRemaining}
+            with <strong data-testid="degraded-timer">{degradation.lastRemaining}</strong> on its timer{/if}.
+          Trying to reconnect
+          <span class="muted" data-testid="degraded-silent">
+            ({Math.round(degradation.silentForMs / 1000)} s)
+          </span>.
+        </p>
+      {/if}
+
+      {#if view.isHost}
+        <label class="field">
+          <input
+            type="checkbox"
+            data-testid="restore-toggle"
+            checked={restoreOn}
+            onchange={toggleRestore}
+          />
+          <span>Keep a copy of this session on this device so a refresh can offer it back</span>
+        </label>
+      {:else if restoreOn && restored !== null}
+        <p class="muted" data-testid="restored-session">
+          This device still has the session you last saw: {restored.state &&
+          typeof restored.state === 'object' &&
+          'stepTitle' in restored.state
+            ? String((restored.state as { stepTitle?: string }).stepTitle ?? '')
+            : ''}
+        </p>
+      {/if}
+
+      {#if rejoinClaimed}
+        <p class="muted" data-testid="rejoin-note">
+          Welcome back: this tab rejoined as the person it was, with their group and notes.
+        </p>
       {/if}
 
       {#if flowView}

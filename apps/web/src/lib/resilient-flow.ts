@@ -543,6 +543,42 @@ export class ResilientFlow {
     this.command({ type: 'nextStructure' });
   }
 
+  startTimer(): void {
+    this.command({ type: 'startTimer' });
+  }
+
+  pauseTimer(): void {
+    this.command({ type: 'pauseTimer' });
+  }
+
+  resumeTimer(): void {
+    this.command({ type: 'resumeTimer' });
+  }
+
+  extendTimer(byMs = 60_000): void {
+    this.command({ type: 'extendTimer', byMs });
+  }
+
+  skipTimer(): void {
+    this.command({ type: 'skipTimer' });
+  }
+
+  /** Save this person's own notes for the current step. */
+  saveNote(artifactId: string, text: string): void {
+    this.command({ type: 'postNote', artifactId, text });
+  }
+
+  /** One dot for somebody's entry (`vote`), or the same command to take it back. */
+  vote(options: {
+    readonly artifactId: string;
+    readonly forOwner: string;
+    readonly forId: string;
+    readonly side?: 'yes' | 'no';
+    readonly allocation?: number;
+  }): void {
+    this.command({ type: 'vote', side: 'yes', ...options });
+  }
+
   // ------------------------------------------------------------------ inbound
 
   /** Handle one inbound flow body from `from` (the page's `onApp`). */
