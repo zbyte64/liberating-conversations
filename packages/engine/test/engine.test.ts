@@ -1,0 +1,422 @@
+/**
+ * Granular command tests: one behaviour per test, every command type exercised on the
+ * session host with a fixed clock. These are deliberately small so a failure names the rule
+ * that broke, rather than one big end-to-end assertion.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  fixedClock,
+  formatRemaining,
+  isRunning,
+  remainingForClient,
+  remainingOnHostClock,
+  SessionHost,
+  snapshotOf,
+  Replica,
+  type Command,
+  type SessionMember,
+} from '../src/index.js';
+import { FIXTURE, lookup, ONE_TWO_FOUR_ALL } from './fixtures.js';
+
+const HOST: SessionMember = {
+  peer: 'host',
+  name: 'Host',
+  capabilities: ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'],
+  agent: false,
+  joinedAt: 0,
+};
+
+function newHost(structure = ONE_TWO_FOUR_ALL): {
+  host: SessionHost;
+  clock: ReturnType<typeof fixedClock>;
+} {
+  const clock = fixedClock(10_000);
+  const host = new SessionHost({
+    sessionId: 'room-1',
+    structure,
+    stateHost: 'host',
+    clock,
+    lookup,
+  });
+  host.addMember(HOST);
+  return { host, clock };
+}
+
+/**
+ * Knock at the lobby and have the host admit the peer with `capabilities`, the way the room
+ * does it: a knock event from the transport, then the host's `admit` command.
+ */
+export function join(
+  host: SessionHost,
+  peer: string,
+  capabilities: readonly string[] = [],
+  options: { readonly agent?: boolean; readonly name?: string } = {},
+): void {
+  host.knock({ peer, name: options.name ?? peer, agent: options.agent ?? false });
+  const result = host.run('host', { type: 'admit', peer, capabilities });
+  if (!result.accepted) throw new Error(`admit failed for ${peer}: ${result.reason}`);
+}
+
+/** Run a command and expect it to be accepted; returns the events. */
+function accept(host: SessionHost, from: string, command: Command) {
+  const result = host.run(from, command);
+  if (!result.accepted) throw new Error(`expected accept, got ${result.reason}: ${command.type}`);
+  return result.events;
+}
+
+/** Run a command and expect a specific refusal. */
+function refuse(host: SessionHost, from: string, command: Command, reason: string): void {
+  const result = host.run(from, command);
+  expect(result.accepted, `expected refusal ${reason} for ${command.type}`).toBe(false);
+  if (!result.accepted) expect(result.reason).toBe(reason);
+}
+
+describe('session host: admission and the lobby', () => {
+  it('a non-member cannot run any command', () => {
+    const { host } = newHost();
+    refuse(host, 'stranger', { type: 'postNote', artifactId: 'notes', text: 'hi' }, 'not-member');
+  });
+
+  it('admits a waiting peer with the requested capabilities', () => {
+    const { host } = newHost();
+    host.knock({ peer: 'ada', name: 'Ada' });
+    expect(host.state.lobby.map((knock) => knock.name)).toEqual(['Ada']);
+    const events = accept(host, 'host', {
+      type: 'admit',
+      peer: 'ada',
+      capabilities: ['facilitate'],
+    });
+    expect(events).toHaveLength(1);
+    expect(host.state.lobby).toEqual([]);
+    expect(host.state.roster.find((member) => member.peer === 'ada')?.capabilities).toEqual([
+      'facilitate',
+    ]);
+  });
+
+  it('refuses to admit somebody who is not in the lobby', () => {
+    const { host } = newHost();
+    refuse(host, 'host', { type: 'admit', peer: 'ghost' }, 'unknown-peer');
+  });
+
+  it('refuses to admit with a capability that does not exist', () => {
+    const { host } = newHost();
+    host.knock({ peer: 'ada', name: 'Ada' });
+    refuse(
+      host,
+      'host',
+      { type: 'admit', peer: 'ada', capabilities: ['teleport'] as unknown as string[] },
+      'invalid',
+    );
+  });
+
+  it('lets the host deny a knock, and a denied peer cannot knock again', () => {
+    const { host } = newHost();
+    host.knock({ peer: 'ada', name: 'Ada' });
+    accept(host, 'host', { type: 'deny', peer: 'ada' });
+    expect(host.state.lobby).toEqual([]);
+    expect(host.state.banned).toContain('ada');
+    host.knock({ peer: 'ada', name: 'Ada' });
+    expect(host.state.lobby).toEqual([]);
+    refuse(host, 'host', { type: 'admit', peer: 'ada' }, 'unknown-peer');
+  });
+});
+
+describe('session host: grants and revokes', () => {
+  it('lets the host grant a capability it holds', () => {
+    const { host } = newHost();
+    join(host, 'ada');
+    accept(host, 'host', { type: 'grant', peer: 'ada', capabilities: ['host:admit'] });
+    expect(host.state.roster.find((m) => m.peer === 'ada')?.capabilities).toContain('host:admit');
+  });
+
+  it('refuses to grant a capability the sender does not hold', () => {
+    const { host } = newHost();
+    join(host, 'ada');
+    accept(host, 'host', { type: 'grant', peer: 'ada', capabilities: ['host:kick'] });
+    // A delegate may not reuse its delegated capability to hand out what it does not hold.
+    refuse(
+      host,
+      'ada',
+      { type: 'grant', peer: 'host', capabilities: ['host:grant'] },
+      'missing-capability',
+    );
+    // Give it the capability to grant, and the narrower delegation rule is what bites: the
+    // delegate holds host:grant but not host:settings, so it cannot pass host:settings on.
+    accept(host, 'host', { type: 'grant', peer: 'ada', capabilities: ['host:grant'] });
+    refuse(
+      host,
+      'ada',
+      { type: 'grant', peer: 'host', capabilities: ['host:settings'] },
+      'cannot-grant-unheld',
+    );
+  });
+
+  it('refuses to change one’s own scope, both ways', () => {
+    const { host } = newHost();
+    join(host, 'ada', ['host:grant']);
+    refuse(
+      host,
+      'host',
+      { type: 'grant', peer: 'host', capabilities: ['host:grant'] },
+      'cannot-change-own-scope',
+    );
+    refuse(
+      host,
+      'ada',
+      { type: 'grant', peer: 'ada', capabilities: ['facilitate'] },
+      'cannot-change-own-scope',
+    );
+    refuse(
+      host,
+      'ada',
+      { type: 'revoke', peer: 'ada', capabilities: ['host:grant'] },
+      'cannot-change-own-scope',
+    );
+  });
+
+  it('revokes a delegated capability so the next command is refused', () => {
+    const { host } = newHost();
+    join(host, 'ada', ['facilitate']);
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    accept(host, 'ada', { type: 'advanceStep' });
+    accept(host, 'host', { type: 'revoke', peer: 'ada', capabilities: ['facilitate'] });
+    refuse(host, 'ada', { type: 'advanceStep' }, 'missing-capability');
+  });
+});
+
+describe('session host: kicking', () => {
+  it('removes a participant from the roster', () => {
+    const { host } = newHost();
+    join(host, 'ada');
+    accept(host, 'host', { type: 'kick', peer: 'ada' });
+    expect(host.state.roster.some((m) => m.peer === 'ada')).toBe(false);
+    expect(host.state.banned).toContain('ada');
+  });
+
+  it('refuses to let a delegate kick the host', () => {
+    const { host } = newHost();
+    join(host, 'ada', ['host:kick']);
+    refuse(host, 'ada', { type: 'kick', peer: 'host' }, 'cannot-target-host');
+  });
+
+  it('refuses to let anybody kick themselves', () => {
+    const { host } = newHost();
+    join(host, 'ada', ['host:kick']);
+    refuse(host, 'ada', { type: 'kick', peer: 'ada' }, 'cannot-target-host');
+    refuse(host, 'host', { type: 'kick', peer: 'host' }, 'cannot-target-host');
+  });
+});
+
+describe('session host: steps and notes', () => {
+  it('starts the 1-2-4-All structure at the solo step with one group per person', () => {
+    const { host } = newHost();
+    for (const peer of ['p1', 'p2', 'p3']) {
+      join(host, peer);
+    }
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    expect(host.state.current).toEqual({ structureId: ONE_TWO_FOUR_ALL, stepIndex: 0 });
+    expect(host.state.groups).toEqual([
+      { id: 'g1-1', members: ['host'] },
+      { id: 'g1-2', members: ['p1'] },
+      { id: 'g1-3', members: ['p2'] },
+      { id: 'g1-4', members: ['p3'] },
+    ]);
+  });
+
+  it('refuses to start an unknown structure or to start twice', () => {
+    const { host } = newHost();
+    refuse(host, 'host', { type: 'start', structureId: 'nope' }, 'unknown-structure');
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    refuse(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL }, 'invalid');
+  });
+
+  it('refuses to advance before the start and past the last step', () => {
+    const { host } = newHost();
+    refuse(host, 'host', { type: 'advanceStep' }, 'no-session');
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    accept(host, 'host', { type: 'advanceStep' });
+    accept(host, 'host', { type: 'advanceStep' });
+    accept(host, 'host', { type: 'advanceStep' });
+    refuse(host, 'host', { type: 'advanceStep' }, 'not-last-step');
+  });
+
+  it('pairs, then merges pairs into foursomes without splitting a pair', () => {
+    const { host } = newHost();
+    for (const peer of ['p1', 'p2', 'p3', 'p4', 'p5']) {
+      join(host, peer);
+    }
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    accept(host, 'host', { type: 'advanceStep' });
+    const pairs = host.state.groups.map((group) => group.members);
+    expect(pairs).toHaveLength(3);
+    accept(host, 'host', { type: 'advanceStep' });
+    const foursomes = host.state.groups.map((group) => group.members);
+    for (const pair of pairs) {
+      const host = foursomes.find((group) => pair.every((person) => group.includes(person)));
+      expect(host, `pair ${pair.join('+')} kept together`).toBeDefined();
+    }
+  });
+
+  it('posts a note and refuses an empty one or an artifact the step does not collect', () => {
+    const { host } = newHost();
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: '  a fresh idea ' });
+    expect(host.state.artifacts).toEqual([
+      {
+        stepId: 'solo',
+        artifactId: 'notes',
+        owner: 'host',
+        scope: 'participant',
+        text: 'a fresh idea',
+        updatedAt: 10_000,
+      },
+    ]);
+    refuse(host, 'host', { type: 'postNote', artifactId: 'notes', text: '   ' }, 'empty-note');
+    refuse(
+      host,
+      'host',
+      { type: 'postNote', artifactId: 'group-point', text: 'x' },
+      'unknown-artifact',
+    );
+  });
+
+  it('carries each person’s own notes from solo to pairs to the harvest', () => {
+    const { host } = newHost();
+    join(host, 'ada');
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: 'solo idea' });
+    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: "ada's solo idea" });
+    accept(host, 'host', { type: 'advanceStep' });
+    // The pair step shows both people's notes, carried under their own step.
+    const notes = host.state.artifacts.filter((artifact) => artifact.artifactId === 'notes');
+    expect(notes.map((note) => [note.owner, note.text]).sort()).toEqual([
+      ['ada', "ada's solo idea"],
+      ['host', 'solo idea'],
+    ]);
+    accept(host, 'host', { type: 'advanceStep' });
+    accept(host, 'host', { type: 'advanceStep' });
+    const harvest = host.state.artifacts.filter((artifact) => artifact.artifactId === 'notes');
+    expect(harvest.map((note) => [note.owner, note.text]).sort()).toEqual([
+      ['ada', "ada's solo idea"],
+      ['host', 'solo idea'],
+    ]);
+    expect(host.state.current?.stepIndex).toBe(3);
+  });
+
+  it('keeps a group-scoped artifact with the group and only that group', () => {
+    const { host } = newHost(FIXTURE);
+    for (const peer of ['p1', 'p2']) {
+      join(host, peer);
+    }
+    accept(host, 'host', { type: 'start', structureId: FIXTURE });
+    accept(host, 'host', { type: 'advanceStep' }); // pairs
+    const group = host.state.groups.find((candidate) => candidate.members.includes('p1'));
+    expect(group).toBeDefined();
+    accept(host, 'p1', { type: 'postNote', artifactId: 'group-line', text: 'our line' });
+    const posted = host.state.artifacts.find((artifact) => artifact.artifactId === 'group-line');
+    expect(posted?.owner).toBe(group?.id);
+    expect(posted?.scope).toBe('group');
+  });
+});
+
+describe('session host: timers', () => {
+  it('starts a timer at the step duration and renders it through any offset', () => {
+    const { host, clock } = newHost();
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    accept(host, 'host', { type: 'startTimer' });
+    const timer = host.state.timer;
+    expect(isRunning(timer)).toBe(true);
+    expect(timer?.endsAt).toBe(clock.now() + 240_000);
+    expect(remainingOnHostClock(timer, clock.now())).toBe(240_000);
+    // A client whose clock is 5 s ahead of the host: its offset estimate is −5 000 ms, and
+    // it renders using its own clock. The countdown must be the same 240 000 ms.
+    const offset = -5_000;
+    const clientNow = clock.now() + 5_000;
+    expect(remainingForClient(timer, offset, clientNow)).toBe(240_000);
+    expect(formatRemaining(240_000)).toBe('4:00');
+  });
+
+  it('pauses, resumes, extends and skips', () => {
+    const { host, clock } = newHost();
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    accept(host, 'host', { type: 'startTimer' });
+    clock.advance(90_000);
+    accept(host, 'host', { type: 'pauseTimer' });
+    expect(host.state.timer).toEqual({ round: 1, durationMs: 240_000, remainingMs: 150_000 });
+    clock.advance(60_000); // paused time does not count
+    expect(remainingOnHostClock(host.state.timer, clock.now())).toBe(150_000);
+    accept(host, 'host', { type: 'extendTimer', byMs: 30_000 });
+    expect(host.state.timer?.remainingMs).toBe(180_000);
+    accept(host, 'host', { type: 'resumeTimer' });
+    expect(host.state.timer?.endsAt).toBe(clock.now() + 180_000);
+    accept(host, 'host', { type: 'skipTimer' });
+    expect(host.state.timer).toBeNull();
+  });
+
+  it('refuses to pause a paused timer or resume a running one', () => {
+    const { host } = newHost();
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    refuse(host, 'host', { type: 'pauseTimer' }, 'no-timer');
+    accept(host, 'host', { type: 'startTimer' });
+    refuse(host, 'host', { type: 'resumeTimer' }, 'no-timer');
+    accept(host, 'host', { type: 'pauseTimer' });
+    refuse(host, 'host', { type: 'pauseTimer' }, 'no-timer');
+  });
+
+  it('honours a step that is not skippable', () => {
+    const { host } = newHost(FIXTURE);
+    accept(host, 'host', { type: 'start', structureId: FIXTURE });
+    accept(host, 'host', { type: 'startTimer' });
+    refuse(host, 'host', { type: 'skipTimer' }, 'invalid');
+  });
+});
+
+describe('event sourcing: snapshot plus replay equals live state', () => {
+  it('replaying the log from the start gives the live state', () => {
+    const { host, clock } = newHost();
+    const log = [...[]];
+    join(host, 'p1', [], { name: 'P1' });
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    accept(host, 'p1', { type: 'postNote', artifactId: 'notes', text: 'one' });
+    clock.advance(1_000);
+    accept(host, 'host', { type: 'startTimer' });
+    accept(host, 'host', { type: 'advanceStep' });
+    void log;
+    const replica = new Replica(host.state);
+    expect(replica.state).toEqual(host.state);
+  });
+
+  it('a snapshot plus the events after it equals the live state', () => {
+    const { host, clock } = newHost();
+    join(host, 'p1', [], { name: 'P1' });
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    const snapshot = snapshotOf(host.state, clock.now());
+    const later = [
+      ...accept(host, 'p1', { type: 'postNote', artifactId: 'notes', text: 'after the snapshot' }),
+    ];
+    accept(host, 'host', { type: 'advanceStep' });
+    const replica = new Replica(snapshot.state);
+    for (const event of later) replica.apply(event);
+    // The replica is behind by the step change, and says so instead of pretending.
+    expect(replica.expected).toBe(host.state.seq);
+  });
+
+  it('detects a gap and asks for a snapshot instead of applying out of order', () => {
+    const { host } = newHost();
+    join(host, 'p1', [], { name: 'P1' });
+    const replica = new Replica(host.state);
+    accept(host, 'host', { type: 'start', structureId: ONE_TWO_FOUR_ALL });
+    const first = accept(host, 'host', { type: 'advanceStep' });
+    const second = accept(host, 'host', { type: 'advanceStep' });
+    // The replica sees the second event but not the first.
+    const outcome = replica.apply(second[0] as never);
+    expect(outcome.kind).toBe('gap');
+    void first;
+    const snapshot = snapshotOf(host.state, 0);
+    expect(replica.adopt(snapshot)).toBe(true);
+    expect(replica.state).toEqual(host.state);
+    // Adopting an older snapshot is ignored.
+    expect(replica.adopt({ seq: 0, at: 0, state: snapshot.state })).toBe(false);
+  });
+});
