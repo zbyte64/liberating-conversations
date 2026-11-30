@@ -77,6 +77,7 @@ export type {
   CommandResult,
   Event,
   Group,
+  GroupingHistory,
   GroupingPlan,
   LsStringPlan,
   PendingKnock,

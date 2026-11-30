@@ -14,6 +14,7 @@ import type {
   Artifact,
   Event,
   Group,
+  GroupingHistory,
   LsStringPlan,
   PendingKnock,
   SessionMember,
@@ -84,13 +85,23 @@ export function cloneState(state: SessionState): SessionState {
           artifacts: state.summary.artifacts.map((artifact) => ({ ...artifact })),
         }
       : null,
-    pastGroups: state.pastGroups.map(cloneGroups),
+    pastGroups: state.pastGroups.map((history) =>
+      history.target ? withTarget(cloneGroups(history), history.target) : cloneGroups(history),
+    ),
     banned: [...state.banned],
   };
 }
 
 function cloneGroups(groups: readonly Group[]): Group[] {
   return groups.map((group) => ({ ...group, members: [...group.members] }));
+}
+
+/** A clone of `groups` that also records which step the grouping belonged to. */
+function withTarget(
+  groups: Group[],
+  target: NonNullable<GroupingHistory['target']>,
+): GroupingHistory {
+  return Object.assign(groups, { target });
 }
 
 function cloneString(string: LsStringPlan): LsStringPlan {
@@ -200,9 +211,20 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         stepIndex: event.stepIndex,
       };
       if (event.from === 'step' || event.from === 'round') {
-        // The grouping that just ended becomes history: it is what a rotation avoids.
+        // The grouping that just ended becomes the history of the step it was played in: a
+        // rotation avoids the rounds of its own step, not the groupings of other steps.
         if (next.groups.length > 0) {
-          next.pastGroups = [...next.pastGroups, cloneGroups(next.groups)];
+          // A *round* transition stays in one step: the grouping being replaced is the step's
+          // own earlier round, and a *step* transition leaves its grouping with the step it was
+          // played in. Both are what `ended` names.
+          next.pastGroups = [
+            ...next.pastGroups,
+            withTarget(cloneGroups(next.groups), {
+              stringIndex: event.ended.stringIndex,
+              structureId: event.ended.structureId,
+              stepIndex: event.ended.stepIndex,
+            }),
+          ];
         }
       }
       if (event.from === 'next' || event.from === 'start') next.pastGroups = [];

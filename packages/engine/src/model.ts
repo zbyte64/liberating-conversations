@@ -212,10 +212,11 @@ export interface SessionState {
    */
   readonly summary: SummaryState | null;
   /**
-   * The round's groupings so far, for a structure of several rotating rounds (who has met
-   * whom). The current round is not in the history.
+   * Every grouping the session has finished, with the step it was played in. A rotation
+   * avoids the partnerships of its own step's rounds (see {@link GroupingHistory.target}); the
+   * current round is not in the history.
    */
-  readonly pastGroups: readonly (readonly Group[])[];
+  readonly pastGroups: readonly GroupingHistory[];
   /**
    * True once the string's closing summary is up: the session has run out of structures. The
    * roster and the artifacts stay, so the room can still read what it produced.
@@ -230,6 +231,16 @@ export interface SessionState {
   readonly updatedAt: number;
   /** The highest event seq applied. 0 means "no events yet". */
   readonly seq: number;
+}
+
+/** One finished grouping: the groups, and the step whose rounds they belong to. */
+export interface GroupingHistory extends ReadonlyArray<Group> {
+  /** The step the grouping was made in (the step that started next). */
+  readonly target?: {
+    readonly stringIndex: number;
+    readonly structureId: string;
+    readonly stepIndex: number;
+  };
 }
 
 /** The summary screen between two structures, as the session holds it. */
@@ -354,6 +365,12 @@ export type Event =
       readonly stringIndex: number;
       /** `step`: the next step of the structure; `round`: the next round of the same step. */
       readonly from: 'start' | 'step' | 'round' | 'next';
+      /** Where the session was: the step whose grouping is being replaced (its history). */
+      readonly ended: {
+        readonly stringIndex: number;
+        readonly structureId: string;
+        readonly stepIndex: number;
+      };
       readonly groups: readonly Group[];
       readonly artifacts: readonly Artifact[];
       readonly timer: TimerState | null;
