@@ -523,6 +523,20 @@ describe('presence and the wire', () => {
     ).toHaveLength(1);
     expect(wire.queue.filter((entry) => entry.body['type'] === 'flow-election')).toHaveLength(1);
   });
+
+  it('a participant’s broadcast goes room-wide, not to the hub alone', async () => {
+    const calls: string[] = [];
+    const link = flowLinkFor({
+      app: async () => void calls.push('app'),
+      appTo: async () => void calls.push('appTo'),
+      appAll: async () => void calls.push('appAll'),
+    });
+    // A promoted host's first beat must reach every survivor before anyone re-admits it: the
+    // room-wide send, never the hub-addressed one.
+    link.broadcast({ type: 'flow-host-elected' });
+    link.send('g2', { type: 'flow-snapshot' });
+    expect(calls).toEqual(['appAll', 'appTo']);
+  });
 });
 
 describe('rejoin and the degradation banner', () => {

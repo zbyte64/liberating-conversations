@@ -68,9 +68,18 @@ export class Replica {
     return { kind: 'applied', seq: sequenced.seq };
   }
 
-  /** Adopt a snapshot from the host (after a gap). Older snapshots are ignored. */
+  /**
+   * Adopt a snapshot from the current state host.
+   *
+   * A snapshot at the replica's own seq is adopted rather than refused: after a migration the
+   * promoted host's state can carry the same seq as a survivor's but differ, because the dead
+   * host's last own command was broadcast to the room and never acknowledged by the deputy
+   * (ADR 0026's own-command window). The current host's snapshot is the authoritative one, so
+   * only a strictly older snapshot — a frame still in flight from an earlier moment — is
+   * ignored.
+   */
   adopt(snapshot: Snapshot): boolean {
-    if (snapshot.seq <= this.#state.seq) return false;
+    if (snapshot.seq < this.#state.seq) return false;
     this.#state = restore(snapshot);
     return true;
   }

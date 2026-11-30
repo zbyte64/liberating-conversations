@@ -312,30 +312,49 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
     expect(seqs(host.log)).toEqual(Array.from({ length: host.state.seq }, (_, index) => index + 1));
   });
 
-  it('a claim that arrives after the new socket was admitted merges it (no duplicate either way)', () => {
+  it('a claim from a socket that was admitted first moves the person, not a name', () => {
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
     host.admitPeer('p2', 'Ada');
     host.run('p2', { type: 'postNote', artifactId: 'notes', text: 'early note' });
-    // The host let the returning socket in first (a knock from the reloaded tab). The admission
-    // alone is already a merge of the person: one Ada, the old socket retired, the note hers.
+    // The host let the returning socket in first (a knock from the reloaded tab). Admission is
+    // per socket now: two people may share a display name, so the room briefly holds two
+    // members and only the claim says they are one person.
     host.admitPeer('p9', 'Ada');
     const admitted = host.state;
-    expect(admitted.roster.filter((member) => member.name === 'Ada')).toHaveLength(1);
+    expect(admitted.roster.filter((member) => member.name === 'Ada')).toHaveLength(2);
+    expect(admitted.roster.some((member) => member.peer === 'p2')).toBe(true);
     expect(admitted.roster.some((member) => member.peer === 'p9')).toBe(true);
-    expect(admitted.roster.some((member) => member.peer === 'p2')).toBe(false);
     expect(
       admitted.artifacts.filter((artifact) => artifact.artifactId === 'notes').map((a) => a.owner),
-    ).toEqual(['p9']);
-    // Then the claim arrives: it is a no-op for the roster (the old socket is already gone), and
-    // it never creates a second member or a second note.
+    ).toEqual(['p2']);
+    // The claim moves p2's entry to p9 and consolidates whatever p9 briefly owned: one Ada,
+    // one note, no stale member entry.
     host.receive({ from: 'p9', body: { type: 'flow-identity', previous: 'p2', peer: 'p9' } });
     const after = host.state;
     expect(after.roster.filter((member) => member.name === 'Ada')).toHaveLength(1);
     expect(after.roster.some((member) => member.peer === 'p2')).toBe(false);
+    expect(after.roster.some((member) => member.peer === 'p9')).toBe(true);
     const notes = after.artifacts.filter((artifact) => artifact.artifactId === 'notes');
     expect(notes.map((note) => note.owner)).toEqual(['p9']);
     expect(notes[0]?.text).toBe('early note');
     expect(seqs(host.log)).toEqual(Array.from({ length: host.state.seq }, (_, index) => index + 1));
+  });
+
+  it('two people with the same display name keep their own members and notes', () => {
+    const host = hostWithId();
+    host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    host.admitPeer('p2', 'Ada');
+    host.admitPeer('p3', 'Ada');
+    // Same name is not the same person: neither admission retires the other's socket.
+    expect(host.state.roster.filter((member) => member.name === 'Ada')).toHaveLength(2);
+    host.run('p2', { type: 'postNote', artifactId: 'notes', text: 'first Ada’s note' });
+    host.run('p3', { type: 'postNote', artifactId: 'notes', text: 'second Ada’s note' });
+    const notes = host.state.artifacts.filter((artifact) => artifact.artifactId === 'notes');
+    expect(notes.map((note) => note.owner).sort()).toEqual(['p2', 'p3']);
+    expect(notes.map((note) => note.text).sort()).toEqual([
+      'first Ada’s note',
+      'second Ada’s note',
+    ]);
   });
 });

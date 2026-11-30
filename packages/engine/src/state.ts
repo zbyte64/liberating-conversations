@@ -169,28 +169,11 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
   next.updatedAt = at;
   switch (event.type) {
     case 'memberJoined': {
-      // A person is one member: when the same display name is already in the roster under the
-      // old socket of a person who re-joined (a refresh puts the new socket in the lobby's
-      // admission before, or instead of, the identity claim), the new member takes the old
-      // entry's capabilities and admission order, and everything the old socket owned moves to
-      // the new one — so the roster, the group and the notes name one person, never two.
-      const previous = next.roster.find(
-        (member) => member.peer !== event.member.peer && member.name === event.member.name,
-      );
-      const others = next.roster.filter(
-        (member) => member.peer !== event.member.peer && member !== previous,
-      );
-      next.roster = [
-        ...others,
-        {
-          ...event.member,
-          capabilities: [
-            ...new Set([...(previous?.capabilities ?? []), ...event.member.capabilities]),
-          ],
-          ...(previous !== undefined ? { joinedAt: previous.joinedAt } : {}),
-        },
-      ];
-      if (previous !== undefined) moveOwnership(next, previous.peer, event.member.peer);
+      // An admission is one member per socket. Two people may share a display name, so the
+      // reducer never guesses that a same-named arrival is somebody who left; a rejoin is the
+      // identity claim's job (`identityChanged`), which names the previous socket.
+      const others = next.roster.filter((member) => member.peer !== event.member.peer);
+      next.roster = [...others, { ...event.member, capabilities: [...event.member.capabilities] }];
       next.lobby = next.lobby.filter((knock) => knock.peer !== event.member.peer);
       next.banned = next.banned.filter((peer) => peer !== event.member.peer);
       // A late joiner is appended to a running rotation's seats (see `extendedRotation`): the
@@ -218,15 +201,25 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       // group" and everything they wrote keep naming them.
       const previous = next.roster.find((member) => member.peer === event.from);
       if (!previous || event.from === event.peer) return next;
+      // The new socket may have been admitted before its claim arrived (a reload whose knock
+      // beat the identity body). Anything it owns in those seconds belongs to this person:
+      // consolidate it under the old id first, so the move below carries all of it across and
+      // nothing is left owned by a socket that no longer has a member entry.
+      if (next.roster.some((member) => member.peer === event.peer)) {
+        moveOwnership(next, event.peer, event.from);
+      }
       const moved: SessionMember = {
         ...previous,
         peer: event.peer,
         joinedAt: event.at,
         ...(event.name !== undefined ? { name: event.name } : {}),
       };
-      next.roster = next.roster.map((member) =>
-        member.peer === event.from ? moved : member.peer === event.peer ? previous : member,
-      );
+      // One entry for the person, under their new socket: the old id and the briefly-admitted
+      // new id both give way to the moved member (a swap would leave the stale one behind).
+      next.roster = [
+        ...next.roster.filter((member) => member.peer !== event.from && member.peer !== event.peer),
+        moved,
+      ];
       next.lobby = next.lobby.map((knock) =>
         knock.peer === event.from ? { ...knock, peer: event.peer } : knock,
       );

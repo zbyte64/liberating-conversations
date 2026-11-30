@@ -6,6 +6,7 @@ import {
   FlowHost,
   HostResilience,
   fixedClock,
+  snapshotOf,
   type SessionState,
 } from '@libcon/engine';
 
@@ -117,6 +118,11 @@ interface Member {
   readonly participant: Participant;
   readonly peer: string;
   readonly replica: DeputyReplica;
+  /** Every `flow` body this socket was handed, in arrival order (for assertions). */
+  readonly bodies: Array<{
+    readonly from: string;
+    readonly payload: Record<string, unknown>;
+  }>;
 }
 
 /** Join `count` participants; the first becomes the nominated deputy. */
@@ -130,6 +136,7 @@ async function join(
   for (let index = 0; index < count; index += 1) {
     const name = `person-${index}`;
     const site: { replica: DeputyReplica | null } = { replica: null };
+    const bodies: Array<{ from: string; payload: Record<string, unknown> }> = [];
     const participant = new Participant(
       {
         roomId: ROOM,
@@ -142,7 +149,9 @@ async function join(
       },
       {
         onApp: (from, topic, payload) => {
-          if (topic === 'flow') site.replica?.receive({ from, body: payload });
+          if (topic !== 'flow') return;
+          bodies.push({ from, payload: { ...payload } });
+          site.replica?.receive({ from, body: payload });
         },
       },
     );
@@ -160,7 +169,7 @@ async function join(
       initial: host.engine.state,
     });
     site.replica = replica;
-    members.push({ participant, peer, replica });
+    members.push({ participant, peer, replica, bodies });
   }
   host.resilience.elect(
     members.map((member, index) => ({
@@ -337,4 +346,79 @@ describe('host migration over the relay', () => {
     // Three rooms are built and torn down here, each with a relay and fresh sockets: the
     // default 5 s is a budget for one, not for a whole migration chain.
   }, 20_000);
+
+  it('a promoted deputy reaches the survivors room-wide, and they retarget their host', async () => {
+    const room = await openRoom(2);
+    const host = room.host;
+    const deputy = room.deputy;
+    const survivor = room.members[1] as Member;
+    try {
+      host.engine.admitMember({
+        peer: 'guest-1',
+        name: 'Guest',
+        capabilities: [],
+        agent: false,
+      });
+      await waitReplicated(room);
+      const held = deputy.replica.state;
+
+      // Only the host dies: the participants' sockets stay on the relay, which is what makes
+      // this the in-room migration the browser runs (the tests above rebuild a new room).
+      host.close();
+      expect(deputy.replica.promote(2)).toBe(true);
+      // The promoted browser speaks to the room with recipient-less envelopes: nobody has
+      // re-admitted it, so a frame addressed to the dead hub would be refused.
+      quietly(() =>
+        deputy.participant.appAll('flow', {
+          type: 'flow-host-elected',
+          peer: deputy.peer,
+          term: 2,
+        }),
+      );
+      quietly(() =>
+        deputy.participant.appAll('flow', {
+          type: 'flow-snapshot',
+          from: deputy.peer,
+          snapshot: snapshotOf(held, held.updatedAt),
+        }),
+      );
+
+      // (a) The survivor hears both, whoever it thought the host was.
+      await waitFor(
+        () => survivor.bodies.some((body) => body.payload['type'] === 'flow-host-elected'),
+        'the election to reach the survivor',
+      );
+      const elected = survivor.bodies.find((body) => body.payload['type'] === 'flow-host-elected');
+      expect(elected?.payload['peer']).toBe(deputy.peer);
+      expect(survivor.bodies.some((body) => body.payload['type'] === 'flow-snapshot')).toBe(true);
+
+      // (b) Its next body is addressed to the promoted host, not to the socket that died.
+      await survivor.participant.app('flow', { type: 'flow-snapshot-request', afterSeq: 0 });
+      await waitFor(
+        () => deputy.bodies.some((body) => body.payload['type'] === 'flow-snapshot-request'),
+        'the survivor’s request at the promoted host',
+      );
+      expect(
+        deputy.bodies.find((body) => body.payload['type'] === 'flow-snapshot-request')?.from,
+      ).toBe(survivor.peer);
+
+      // (c) And the promoted host can answer one peer by address.
+      const sent = await deputy.participant.appTo(survivor.peer, 'flow', {
+        type: 'flow-replica-snapshot',
+        snapshot: snapshotOf(held, held.updatedAt),
+      });
+      expect(sent.delivered).toBe(true);
+      await waitFor(
+        () =>
+          survivor.bodies.some(
+            (body) => body.payload['type'] === 'flow-replica-snapshot' && body.from === deputy.peer,
+          ),
+        'the promoted host’s answer at the survivor',
+      );
+    } finally {
+      deputy.participant.close();
+      survivor.participant.close();
+      host.close();
+    }
+  });
 });

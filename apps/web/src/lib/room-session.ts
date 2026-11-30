@@ -12,6 +12,8 @@
  * module talks to a server; everything it hands the transport is sealed by the transport.
  */
 
+import { trace } from './diagnostics.js';
+
 /** Where the browser is in the lobby handshake. */
 export type RoomPhase = 'error' | 'name' | 'lobby' | 'admitted' | 'denied';
 
@@ -69,6 +71,8 @@ export interface TransportEvents {
   onChat?(from: string, text: string, info: { readonly path: string }): void;
   /** A flow body (or any app body) from another peer, on `topic`. */
   onApp?(from: string, topic: string, payload: Readonly<Record<string, unknown>>): void;
+  /** A participant's copy of the hub's roster (the people a promoted host can rank). */
+  onRoster?(entries: readonly { readonly peerId: string; readonly name: string }[]): void;
   onDisconnected?(retryInMs: number): void;
   onAdmitted?(): void;
   onDenied?(): void;
@@ -102,7 +106,20 @@ export interface RoomTransport {
    * a fake transport without the engine still satisfies the interface.
    */
   app?(topic: string, payload: Record<string, unknown>): Promise<void>;
-  appTo?(peerId: string, topic: string, payload: Record<string, unknown>): Promise<void>;
+  /**
+   * Address one peer. A hub always delivers (void); a participant reports whether the room
+   * still had that address (`{ delivered: false }` for a peer that left).
+   */
+  appTo?(
+    peerId: string,
+    topic: string,
+    payload: Record<string, unknown>,
+  ): Promise<{ delivered: boolean } | void>;
+  /**
+   * A participant's room-wide copy: the relay fans a recipient-less envelope out to every
+   * other socket, which is how a promoted host reaches the survivors.
+   */
+  appAll?(topic: string, payload: Record<string, unknown>): Promise<void>;
 }
 
 /** Build the state a page starts from. */
@@ -173,6 +190,14 @@ export class RoomSession {
 
   #update(patch: Partial<RoomState>): void {
     this.#state = { ...this.#state, ...patch };
+    if (patch.phase || patch.ownPeerId || patch.roster || patch.relaySockets !== undefined) {
+      trace('room', {
+        phase: this.#state.phase,
+        own: this.#state.ownPeerId,
+        roster: this.#state.roster.map((entry) => entry.peerId),
+        sockets: this.#state.relaySockets,
+      });
+    }
     // `admitted` is a one-shot signal, not state: it is delivered to the listener for this
     // update and cleared, so a page that admits people one by one sees each exactly once.
     if (patch.admitted) this.#state = { ...this.#state, admitted: undefined };
@@ -280,7 +305,16 @@ export class RoomSession {
   #events(name: string, isHost: boolean): TransportEvents {
     return {
       onJoined: (info) => this.#update({ ownPeerId: info.peerId }),
-      onPresence: (peers) => this.#update({ relaySockets: peers.length }),
+      onPresence: (peers) => {
+        // The relay is the authority on who is still connected. A member whose socket it no
+        // longer lists is gone, and a promoted host must not keep nominating it as a deputy.
+        const present = new Set(peers);
+        this.#update({
+          relaySockets: peers.length,
+          roster: this.#state.roster.filter((entry) => present.has(entry.peerId)),
+        });
+      },
+      onRoster: (entries) => this.#update({ roster: [...entries] }),
       onKnock: () => this.#syncHostLists(),
       onAdmittedToRoom: (entry) => {
         // A participant the room admitted is in the room for the flow engine too: the page

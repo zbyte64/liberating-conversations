@@ -140,8 +140,11 @@ export function sessionTransport(
     // a reconnect already carries it; this keeps an explicit knock in step too.
     setName: (next) => participant.setDisplayName(next),
     knock: () => participant.knock(),
-    // A participant has one addressee — the hub — so `appTo` and `app` are the same call.
     app: (topic, payload) => participant.app(topic, payload),
+    // A participant addresses the hub by default; a promoted host needs both the room-wide
+    // broadcast (its first beat, before anyone has re-admitted it) and one peer by address.
+    appTo: (peerId, topic, payload) => participant.appTo(peerId, topic, payload),
+    appAll: (topic, payload) => participant.appAll(topic, payload),
   };
 }
 
@@ -200,6 +203,7 @@ export function roomSessionFor(
               {
                 onJoined: (info) => events.onJoined?.(info),
                 onPresence: (peers) => events.onPresence?.(peers),
+                onRoster: (entries) => events.onRoster?.(entries),
                 onAdmitted: () => events.onAdmitted?.(),
                 onDenied: () => events.onDenied?.(),
                 onChat: (from, text, info) => events.onChat?.(from, text, info),

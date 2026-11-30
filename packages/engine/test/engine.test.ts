@@ -422,4 +422,20 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
     // Adopting an older snapshot is ignored.
     expect(replica.adopt({ seq: 0, at: 0, state: snapshot.state })).toBe(false);
   });
+
+  it('adopts a snapshot that carries the same seq but a different state', () => {
+    const { host } = newHost();
+    join(host, 'p1', [], { name: 'P1' });
+    accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: 'a note' });
+    const authoritative = snapshotOf(host.state, 5);
+    // The survivor holds the same seq without the host's last own command: that command was
+    // broadcast to the room and never acknowledged by the deputy (ADR 0026's window).
+    const replica = new Replica({ ...authoritative.state, artifacts: [] });
+    expect(replica.state.seq).toBe(authoritative.seq);
+    // The current state host's snapshot wins at an equal seq; only an older one is refused.
+    expect(replica.adopt(authoritative)).toBe(true);
+    expect(replica.state).toEqual(host.state);
+    expect(replica.adopt({ ...authoritative, seq: authoritative.seq - 1 })).toBe(false);
+  });
 });

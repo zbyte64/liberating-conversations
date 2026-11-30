@@ -321,11 +321,13 @@ describe('heartbeats and silence', () => {
       const p2 = b.bus.sessions.get('p2') as ResilientFlow;
       expect(p2.degraded).toBe(false);
       b.bus.kill(b.hostPeer);
-      b.clock.advance(3_000);
+      // Past the silence window but inside the grace period: the page says the host is silent,
+      // and the deputy has not claimed yet (it waits for presence, then for the bound).
+      b.clock.advance(RESILIENCE_TIMING.hostSilenceMs + 1);
       p2.checkHostLoss();
       const degradation = p2.degradation();
       expect(degradation.degraded).toBe(true);
-      expect(degradation.silentForMs).toBeGreaterThanOrEqual(3_000);
+      expect(degradation.silentForMs).toBeGreaterThanOrEqual(RESILIENCE_TIMING.hostSilenceMs);
       expect(degradation.host).toBe(b.hostPeer);
       // The last step this browser was told about, and the timer it was running: the page can
       // say where the room stopped instead of going blank.
@@ -455,6 +457,75 @@ describe('promotion', () => {
       settle(b.bus);
       expect(hostState(p2).seq).toBeGreaterThan(before);
       expect(hostState(p2).artifacts.some((artifact) => artifact.owner === 'p3')).toBe(true);
+    } finally {
+      b.close();
+    }
+  });
+
+  it('a host that replaced another never nominates the peer it replaced', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      killHost(b);
+      p2.checkHostLoss();
+      settle(b.bus);
+      expect(p2.isHost).toBe(true);
+      expect(p2.deputy).toBe('p3');
+      // The new host's first beats leave before its `flow-host-elected` reaches the room, so
+      // the survivor hears the nomination on the next one (the real heartbeat repeats it).
+      p3.receive('p2', { type: 'flow-election', deputy: 'p3', term: 1, heartbeatAt: b.clock.now });
+      expect(p3.hostPeerId).toBe('p2');
+
+      // p2 dies too, and the room's presence keeps naming it: a socket that closes without a
+      // clean close stays in the relay's projection, and the engine roster keeps the member.
+      // The one browser that has already been replaced as host is still gone.
+      b.bus.kill('p2');
+      b.clock.advance(
+        RESILIENCE_TIMING.hostSilenceMs +
+          RESILIENCE_TIMING.presenceGraceMs +
+          RESILIENCE_TIMING.presenceConfirmMs +
+          1,
+      );
+      p3.checkHostLoss();
+      expect(p3.isHost).toBe(true);
+      expect(b.present.has('p2')).toBe(true);
+      // No deputy rather than a deputy that will never answer: the host commits on append.
+      expect(p3.deputy).toBeNull();
+    } finally {
+      b.close();
+    }
+  });
+
+  it('waits a bounded time when the room still lists the host it has lost', async () => {
+    const b = await bench({ peers: ['p2'] });
+    try {
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      // No presence update at all: the relay still lists the host, as it does when a browser
+      // dies without a clean close. Silence plus the grace period is not yet enough.
+      b.bus.kill(b.hostPeer);
+      b.clock.advance(RESILIENCE_TIMING.hostSilenceMs + RESILIENCE_TIMING.presenceGraceMs + 1);
+      p2.checkHostLoss();
+      expect(p2.isHost).toBe(false);
+      // Past the confirmation bound, listing the host stops being evidence of life.
+      b.clock.advance(RESILIENCE_TIMING.presenceConfirmMs);
+      p2.checkHostLoss();
+      expect(p2.isHost).toBe(true);
+    } finally {
+      b.close();
+    }
+  });
+
+  it('ignores a host election from an earlier term', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      p3.receive('p2', { type: 'flow-host-elected', peer: 'p2', term: 2 });
+      expect(p3.hostPeerId).toBe('p2');
+      // A frame the first host left in flight: its term is behind the one this node accepted.
+      p3.receive('p1', { type: 'flow-host-elected', peer: 'p1', term: 1 });
+      expect(p3.hostPeerId).toBe('p2');
+      expect(p3.term).toBe(2);
     } finally {
       b.close();
     }

@@ -27,6 +27,7 @@ import {
   type PresenceView,
   type ResilientFlowOptions,
 } from './resilient-flow.js';
+import { trace } from './diagnostics.js';
 import { FLOW_TOPIC, type FlowView } from './flow-session.js';
 import type { RestoredSession, RejoinToken, SessionStore } from './rejoin.js';
 import { loadRejoinToken, restoreEnabled, saveRejoinToken } from './rejoin.js';
@@ -235,22 +236,30 @@ export function presenceOf(room: Pick<RoomState, 'roster'>, ownPeerId: string): 
 
 /**
  * How the flow session sends: the room's sealed `app` channel. A host addresses one peer with
- * `appTo` and everyone with `app`; a participant has only the hub to address.
+ * `appTo` and everyone with `app`; a participant's `app` reaches the hub, and its `appAll`
+ * reaches the room — which is what a promoted host needs before anyone has re-admitted it.
  */
 export function flowLinkFor(transport: {
-  app?(topic: string, payload: Record<string, unknown>): Promise<void>;
-  appTo?(peer: string, topic: string, payload: Record<string, unknown>): Promise<void>;
+  app?(topic: string, payload: Record<string, unknown>): Promise<unknown>;
+  appTo?(peer: string, topic: string, payload: Record<string, unknown>): Promise<unknown>;
+  appAll?(topic: string, payload: Record<string, unknown>): Promise<void>;
 }): ResilientFlowOptions['transport'] {
   return {
     send: (peer, body) => {
-      if (transport.appTo) {
-        void transport.appTo(peer, FLOW_TOPIC, body);
-      } else {
-        void transport.app?.(FLOW_TOPIC, body);
-      }
+      trace('send', `${peer}:${String(body['type'])}`);
+      // A send that cannot be made (the transport is closing) is not the caller's failure: the
+      // resilience layer is fire-and-forget, and the room it names is going away anyway.
+      const sent = transport.appTo
+        ? transport.appTo(peer, FLOW_TOPIC, body)
+        : transport.app?.(FLOW_TOPIC, body);
+      void sent?.catch(() => undefined);
     },
     broadcast: (body) => {
-      void transport.app?.(FLOW_TOPIC, body);
+      trace('broadcast', String(body['type']));
+      const sent = transport.appAll
+        ? transport.appAll(FLOW_TOPIC, body)
+        : transport.app?.(FLOW_TOPIC, body);
+      void sent?.catch(() => undefined);
     },
   };
 }

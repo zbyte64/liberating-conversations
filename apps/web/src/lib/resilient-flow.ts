@@ -39,6 +39,7 @@ import {
   type SessionState,
 } from '@libcon/engine';
 
+import { trace } from './diagnostics.js';
 import { FLOW_TOPIC, FlowSession, type FlowView } from './flow-session.js';
 
 /** The room's flow bodies travel on the `flow` topic (the page's `onApp`). */
@@ -202,10 +203,21 @@ export class ResilientFlow {
 
   /** The deputy the current host announced, if any. */
   get deputy(): string | null {
-    return this.#resilience?.deputy ?? this.#election?.deputy ?? null;
+    // A host's answer is its own election (never a nomination it heard as a participant: a
+    // promoted host that stands alone has no deputy, whatever it was promised before). A
+    // participant's answer is the last nomination it heard.
+    if (this.#resilience !== null) return this.#resilience.deputy;
+    return this.#election?.deputy ?? null;
   }
 
   #election: { readonly deputy: string | null; readonly heartbeatAt: number } | null = null;
+  /**
+   * Peers the room has lost. The engine roster keeps a member after their socket goes away —
+   * the relay may never report the close — so a peer that has been superseded as state host
+   * must not stand for deputy again: a deputy that cannot answer would hold the commit rule's
+   * wait, and would be the one nominated to take over next.
+   */
+  readonly #gone = new Set<string>();
   /**
    * The last election heard from the host this node follows. A stale heartbeat from the
    * previous host (a frame in flight during a succession) must not rewrite who the current
@@ -360,7 +372,9 @@ export class ResilientFlow {
   /** Choose (or keep) a deputy from the people the transport knows about. */
   electDeputy(): void {
     if (!this.#resilience) return;
-    this.#resilience.elect(this.#candidates());
+    const candidates = this.#candidates();
+    trace('elect', { candidates: candidates.map((candidate) => candidate.peer) });
+    this.#resilience.elect(candidates);
   }
 
   #candidates(): PeerLivenessView[] {
@@ -369,6 +383,9 @@ export class ResilientFlow {
     const views: PeerLivenessView[] = [];
     for (const person of this.#presence()) {
       if (person.peer === this.#ownPeer || seen.has(person.peer)) continue;
+      // A peer the room has lost cannot be the deputy: the roster still names it, the relay
+      // still lists its socket, and nobody will ever answer the replication.
+      if (this.#gone.has(person.peer)) continue;
       seen.add(person.peer);
       views.push({
         peer: person.peer,
@@ -405,9 +422,20 @@ export class ResilientFlow {
     }
     if (this.#replica === null) return;
     if (waited < RESILIENCE_TIMING.hostSilenceMs + RESILIENCE_TIMING.presenceGraceMs) return;
-    // The relay is the confirming signal: a host it still lists is alive, just quiet.
-    if (this.#hostPeer !== '' && this.#present(this.#hostPeer)) return;
+    // The relay's presence is the confirming signal: a host it still lists is probably alive.
+    // It is a projection of the room's sockets, though, and a browser that dies without a clean
+    // close can stay listed — so presence can delay the takeover, but only by a bound.
+    const presenceBound =
+      RESILIENCE_TIMING.hostSilenceMs +
+      RESILIENCE_TIMING.presenceGraceMs +
+      RESILIENCE_TIMING.presenceConfirmMs;
+    if (this.#hostPeer !== '' && this.#present(this.#hostPeer) && waited < presenceBound) return;
     if (this.#latestElection?.deputy !== this.#ownPeer) return;
+    trace('host-loss', {
+      waited: Math.round(waited),
+      present: this.#present(this.#hostPeer),
+      host: this.#hostPeer,
+    });
     this.#promote();
   }
 
@@ -417,6 +445,9 @@ export class ResilientFlow {
     if (!replica || this.#host !== null) return;
     this.#term = Math.max(this.#term + 1, 1);
     if (!replica.promote(this.#term)) return;
+    trace('promote', { peer: this.#ownPeer, term: this.#term, seq: replica.state.seq });
+    // The host this node takes over from is gone from the room, whatever the roster says.
+    if (this.#hostPeer !== '' && this.#hostPeer !== this.#ownPeer) this.#gone.add(this.#hostPeer);
     const info = { peer: this.#ownPeer, term: this.#term, seq: replica.state.seq };
     this.promotions.push({ ...info, at: this.#now() });
     for (const listener of this.#promotionListeners) listener(info);
@@ -501,6 +532,11 @@ export class ResilientFlow {
   /** Follow another peer's promotion: address it, and ask for the state this node missed. */
   follow(host: string): void {
     if (host === this.#ownPeer || this.#host !== null) return;
+    // Whoever this node followed until now has been superseded: a new host is speaking, and
+    // the old one is gone as a peer (see `#gone`) — it must not be nominated as a deputy by
+    // the new host later.
+    if (this.#hostPeer !== '' && this.#hostPeer !== host) this.#gone.add(this.#hostPeer);
+    trace('follow', { host, gone: [...this.#gone] });
     // A candidate is no longer the host: whoever beats is the room's state host now, and a
     // replica left on its old nomination would take over after the new host's first silence.
     this.#latestElection = null;
@@ -524,11 +560,12 @@ export class ResilientFlow {
    */
   rejoin(previous: string = this.#previous ?? ''): void {
     if (previous === '' || previous === this.#ownPeer) return;
-    this.#link.send(this.#hostPeer, {
-      type: 'flow-identity',
-      previous,
-      peer: this.#ownPeer,
-    });
+    const body = { type: 'flow-identity', previous, peer: this.#ownPeer };
+    // A tab that has not heard a heartbeat does not know the host's socket yet. The claim then
+    // goes to the whole room: the host acts on it (everybody else ignores the type), which is
+    // what makes a reload's rejoin independent of hearing a beat first.
+    if (this.#hostPeer === '') this.#link.broadcast(body);
+    else this.#link.send(this.#hostPeer, body);
     this.resync();
   }
 
@@ -637,6 +674,10 @@ export class ResilientFlow {
     const type = String(body['type'] ?? '');
     switch (type) {
       case 'flow-election': {
+        const beatTerm = Number(body['term'] ?? 0);
+        // A beat from an earlier term is a frame the host that just died left in flight: it
+        // must not reset the silence clock, the nomination or the term after a promotion.
+        if (beatTerm < this.#term) return;
         const nominated = typeof body['deputy'] === 'string' ? body['deputy'] : null;
         const heartbeatAt = Number(body['heartbeatAt'] ?? 0);
         const mine = this.#host !== null;
@@ -674,6 +715,11 @@ export class ResilientFlow {
       case 'flow-host-elected': {
         const peer = String(body['peer'] ?? '');
         if (peer === '') return;
+        // The term is what tells a stale frame from a current one. A survivor that hears a
+        // promotion adopts its term, so a late beat from the dead host cannot move it back.
+        const term = Number(body['term'] ?? 0);
+        if (term < this.#term) return;
+        this.#term = Math.max(this.#term, term);
         this.#lastHeardAt = this.#now();
         this.#degraded = false;
         this.follow(peer);

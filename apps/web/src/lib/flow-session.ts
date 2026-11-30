@@ -33,8 +33,6 @@ import {
   type StructureDefinition,
 } from '@libcon/structures';
 
-import type { RoomTransport } from './room-session.js';
-
 /** The topic flow bodies travel on. */
 export const FLOW_TOPIC = 'flow';
 
@@ -113,29 +111,6 @@ export function planForStructure(id: string): LsStringPlan {
 
 /** The library the app ships, exposed so the UI can list structures without importing twice. */
 export { findStructure };
-
-/**
- * Bridge the room transport's generic `app` channel to the engine's `FlowTransport`.
- *
- * The page's `RoomSession` owns the real `Hub`/`Participant`; this adapter turns
- * `send`/`broadcast` into sealed `app` bodies. A host addresses one peer through `appTo` and
- * everyone through `app`; a participant has only the hub to address, so both go to `app`.
- */
-export function flowTransportFor(transport: RoomTransport): FlowTransport {
-  const sendOne = (to: string, body: Record<string, unknown>): void => {
-    if (transport.appTo) {
-      void transport.appTo(to, FLOW_TOPIC, body);
-    } else {
-      void transport.app?.(FLOW_TOPIC, body);
-    }
-  };
-  return {
-    send: sendOne,
-    broadcast: (body) => {
-      void transport.app?.(FLOW_TOPIC, body);
-    },
-  };
-}
 
 /** How this browser participates in the session. */
 export type FlowRole = 'state-host' | 'participant';

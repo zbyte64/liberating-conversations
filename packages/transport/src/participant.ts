@@ -90,6 +90,14 @@ export interface ParticipantEvents {
     payload: Readonly<Record<string, unknown>>,
     info: { readonly receivedAt: number; readonly path: PathKind },
   ) => void;
+  /**
+   * The hub's roster of admitted participants (a `roster` body, sent on every admission and
+   * departure). It names the people a promoted host can rank as deputies, so a participant's
+   * view of the room is not empty.
+   */
+  readonly onRoster?: (
+    entries: readonly { readonly peerId: string; readonly name: string }[],
+  ) => void;
   /** Which path is in use to the hub, whenever it changes. */
   readonly onPath?: (path: PathKind) => void;
   /** The relay leg closed and a reconnect is scheduled. */
@@ -126,8 +134,6 @@ export class Participant {
   >();
   #closed = false;
   #disconnectedAt: number | null = null;
-  /** What an inbound `app` body means; swappable, because a promoted peer keeps its socket. */
-  #appHandler: ParticipantEvents['onApp'] | null = null;
   #socketReady: Promise<void> | null = null;
   #joinWant: {
     readonly resolve: (value: { peerId: string; roomId: string }) => void;
@@ -464,12 +470,21 @@ export class Participant {
   }
 
   /**
-   * Swap what an inbound `app` body means without rebuilding the participant. The page wires
-   * `onApp` at construction; a promoted deputy is the same participant with a new role, so it
-   * points the handler at the host's interpretation.
+   * Send an application message to every peer in the room (a promoted host's broadcasts).
+   *
+   * The envelope carries no recipient, which the relay fans out to every other socket — the
+   * same path the `identity` body uses. It never waits for admission: a promoted host must
+   * beat before anyone re-admits it, and its own admission by the dead hub is what it lost.
    */
-  setAppHandler(handler: ParticipantEvents['onApp'] | null): void {
-    this.#appHandler = handler;
+  async appAll(topic: string, payload: Record<string, unknown>): Promise<void> {
+    await this.#legOpen(false);
+    const envelope = await this.#box.seal(
+      'relay',
+      { type: 'app', seq: 0, clock: this.#stamp(0), topic, payload },
+      undefined,
+    );
+    const leg = await this.#currentLeg(10_000);
+    leg.send({ type: 'chat', envelope });
   }
 
   /** The host address a promoted participant addresses from now on (see `#hubPeerId`). */
@@ -663,13 +678,28 @@ export class Participant {
         return;
       }
       case 'app': {
-        // An application message from the state host: the app decides what it means.
+        // An application message from another peer: the app decides what it means.
         const receivedAt = this.#now();
         const info = { receivedAt, path };
+        // A promoted host announces itself to the whole room. From that frame on, this
+        // participant's own bodies (commands, snapshot requests, beats) must reach the new
+        // host, not the socket that died with the old one.
+        if (body.topic === 'flow') {
+          const payload = body.payload as Record<string, unknown>;
+          if (payload['type'] === 'flow-host-elected') {
+            const peer = String(payload['peer'] ?? '');
+            if (peer !== '' && peer !== this.#peerId) this.setHostAddress(peer);
+          }
+        }
         this.#events.onApp?.(from, body.topic, body.payload, info);
-        this.#appHandler?.(from, body.topic, body.payload, info);
         return;
       }
+      case 'roster':
+        // The hub's roster of admitted participants: the people a promoted host can rank.
+        this.#events.onRoster?.(
+          body.entries.map((entry) => ({ peerId: entry.peer, name: entry.name })),
+        );
+        return;
       case 'ping':
         // A ping is the hub asking for its clock, and it is the one request that can reach a
         // reconnected participant *before* the hub's adverts: seeing it proves this sender is

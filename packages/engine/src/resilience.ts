@@ -90,6 +90,13 @@ export const RESILIENCE_TIMING = Object.freeze({
   hostSilenceMs: 1_800,
   /** How long a candidate waits for the relay's own signal that the host left. */
   presenceGraceMs: 400,
+  /**
+   * How long past the grace period the room's own membership may keep naming the host before
+   * the takeover goes ahead anyway. The relay's presence is a projection of its socket list,
+   * and a browser that dies without a clean close can stay in it (the runtime reports no
+   * close event for it); listing the host is therefore a hint, not proof of life.
+   */
+  presenceConfirmMs: 600,
   /** The highest-ranked replica waits this long before claiming, so its betters can. */
   claimDelayMs: 300,
   /** How long a takeover waits for the previous host's last replication to land. */

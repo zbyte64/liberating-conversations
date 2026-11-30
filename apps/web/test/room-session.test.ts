@@ -79,12 +79,22 @@ class FakeTransport implements RoomTransport {
   receive(
     event:
       | { kind: 'knock'; knock: KnockEntry }
+      | { kind: 'roster'; entries: Array<{ peerId: string; name: string }> }
+      | { kind: 'presence'; peers: string[] }
       | { kind: 'admitted' }
       | { kind: 'denied' }
       | { kind: 'chat'; from: string; text: string; path: string }
       | { kind: 'disconnected' }
       | { kind: 'error'; code: string; message: string },
   ): void {
+    if (event.kind === 'roster') {
+      this.events.onRoster?.(event.entries);
+      return;
+    }
+    if (event.kind === 'presence') {
+      this.events.onPresence?.(event.peers);
+      return;
+    }
     if (event.kind === 'knock') {
       this.#knocks = [...this.#knocks, event.knock];
       this.events.onKnock?.();
@@ -185,6 +195,28 @@ describe('RoomSession', () => {
       { name: 'Guesty', text: 'hello from the host', path: 'relay' },
       { name: 'Guesty', text: 'hello from the guest', path: 'sent' },
     ]);
+  });
+
+  it('as a participant: the hub’s roster names the room, and a departure prunes it', async () => {
+    const { room, made } = session('Guesty');
+    await room.start(false);
+    made[0]!.receive({ kind: 'admitted' });
+    // The hub sends its roster of admitted participants on every admission.
+    made[0]!.receive({
+      kind: 'roster',
+      entries: [
+        { peerId: 'p2', name: 'Ada' },
+        { peerId: 'p3', name: 'Bo' },
+      ],
+    });
+    expect(room.state.roster).toEqual([
+      { peerId: 'p2', name: 'Ada' },
+      { peerId: 'p3', name: 'Bo' },
+    ]);
+    // The relay reports who is still connected: Bo's socket is gone, so the roster says so.
+    made[0]!.receive({ kind: 'presence', peers: ['p1', 'p2'] });
+    expect(room.state.roster).toEqual([{ peerId: 'p2', name: 'Ada' }]);
+    expect(room.state.relaySockets).toBe(2);
   });
 
   it('labels an arriving line with the roster name when the peer is known', async () => {

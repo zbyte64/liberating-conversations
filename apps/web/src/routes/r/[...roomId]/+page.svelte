@@ -2,7 +2,13 @@
   import { onMount } from 'svelte';
 
   import { buildInviteUrl } from '#lib/urls';
-  import { loadDisplayName, rememberHostedRoom, saveDisplayName } from '#lib/identity';
+  import { exposeDiagnostics, trace } from '#lib/diagnostics';
+  import {
+    loadDisplayName,
+    loadHostedRooms,
+    rememberHostedRoom,
+    saveDisplayName,
+  } from '#lib/identity';
   import { resolveRoomKey, roomSessionFor, stripKeyFromAddress } from '#lib/room-client';
   import { RoomSession, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
@@ -20,6 +26,7 @@
     type RoleView,
   } from '#lib/room-runtime.js';
   import {
+    clearRejoinToken,
     indexedDbSessionStore,
     loadRejoinToken,
     restoreEnabled,
@@ -86,8 +93,6 @@
   let context: RejoinContext = { previousPeerId: '', restoreOn: false, restored: null };
   /** Who holds what, as the page shows it: the room's host and the session's state host. */
   let roles = $state<RoleView | null>(null);
-  /** The socket the room's roster named as the host, once a guest has heard a heartbeat. */
-  let roomHostPeer = $state<string | null>(null);
   /**
    * The socket the room's state host speaks from, as far as this browser has heard: this
    * browser's own while it chairs the session, otherwise the socket a heartbeat arrives from.
@@ -130,10 +135,38 @@
       ownPeerId: session?.state.ownPeerId ?? '',
       hostPeer: electedHost,
       hostName: '',
-      flow: null,
-      roomHostPeer: isHost ? null : roomHostPeer,
+      // The flow roster carries the names: the state host is named from the member its socket
+      // names, wherever that member joined.
+      flow: flowView,
+      // A guest's room host is the socket its beats came from; after a migration that is the
+      // promoted browser, so the page no longer claims to know who opened the room.
+      roomHostPeer: isHost ? null : electedHost,
       ownName: session?.state.name ?? '',
     });
+  }
+
+  /**
+   * One flow body from another peer. The socket it arrives from is evidence of who chairs the
+   * room — a heartbeat is the host's — and a beat from a socket this page does not follow moves
+   * the page and its replica to the node the room now runs on. A beat from an earlier term is a
+   * frame the dead host left in flight: it must not move anybody back.
+   */
+  function onFlowBody(
+    from: string,
+    topic: string,
+    payload: Readonly<Record<string, unknown>>,
+  ): void {
+    trace('flow', `${from}:${String(payload['type'])}:${String(payload['term'] ?? '')}`);
+    if (topic !== FLOW_TOPIC || !flow) return;
+    const stale = payload['type'] === 'flow-election' && Number(payload['term'] ?? 0) < flow.term;
+    if (!stale) {
+      const named = hostFromElection(from, payload, {
+        host: electedHost,
+        follow: (peer) => flow?.follow(peer),
+      });
+      if (named !== null) electedHost = named;
+    }
+    flow.receive(from, payload);
   }
 
   /**
@@ -158,23 +191,25 @@
           return mounted.transport;
         },
       },
-      choice: isHost ? 'host' : 'guest',
-      // The socket this guest believes is the host: what a heartbeat or a snapshot named, or —
-      // before either — the only member the room lists that is not this browser (a guest was
-      // admitted after the host, so the host is in its roster). Following the right socket
-      // first is what keeps a guest from hearing a deputy's beats as its own host's.
-      roomHostPeer: isHost
-        ? null
-        : (roomHostPeer ??
-          mounted.state.roster.find((entry) => entry.peerId !== ownPeerId)?.peerId ??
-          null),
+      // The room's creator re-opens the Hub so admissions keep working, but the session follows
+      // whoever already leads it: a beat heard from a promoted deputy before re-admission makes
+      // this browser a follower, not a second state host.
+      choice: isHost && (electedHost === '' || electedHost === ownPeerId) ? 'host' : 'guest',
+      // A guest is told the host's socket by the first heartbeat (the room's own roster lists
+      // people, not the host), so it starts addressing nothing and learns the address there.
+      roomHostPeer: null,
       ownName: session.state.name,
       context,
       stores: { sessionStorage: window.sessionStorage, localStorage: window.localStorage },
     } satisfies AttachOptions);
     const created = attached.flow;
     flow = created;
-    if (isHost) electedHost = ownPeerId;
+    trace('attach', {
+      role: attached.isHostRole ? 'host' : 'guest',
+      peer: ownPeerId,
+      host: electedHost,
+    });
+    if (attached.isHostRole) electedHost = ownPeerId;
     flowView = created.view();
     created.onChange((next) => {
       flowView = next;
@@ -216,6 +251,8 @@
   };
 
   onMount(() => {
+    exposeDiagnostics();
+    trace('page', 'mount');
     const roomKey = resolveRoomKey(window.location.hash, data.roomId);
     if (roomKey === null) {
       // No key in this link: say so instead of opening anything.
@@ -249,7 +286,17 @@
       });
     }
     const rejoining = context.previousPeerId !== '' && loadDisplayName() !== '';
-    if (rejoining) {
+    // A host that refreshes is the room's creator, not a rejoining participant. Its tab's token
+    // is dropped, and the page falls through to the first-visit role form with "I am hosting
+    // this room" pre-selected: one click re-opens the room's Hub, so the room can admit people
+    // again. A refresh is never a new arrival in the session — the click is the confirmation.
+    const returningHost = loadHostedRooms().includes(data.roomId);
+    trace('page', { returningHost, rejoining });
+    if (returningHost) {
+      clearRejoinToken(data.roomId);
+      context = { ...context, previousPeerId: '' };
+      isHost = true;
+    } else if (rejoining) {
       // A refresh is not a new arrival: this tab was in this room, so it opens it and knocks as
       // the person it was (the rejoin claim moves the member, group and notes to the new
       // socket). The name comes from the token, not from a store a browser may not keep.
@@ -264,18 +311,7 @@
       onRememberName: (value) => saveDisplayName(value),
       onRememberHosting: (roomId) => rememberHostedRoom(roomId),
     });
-    // Flow bodies from other peers go straight to this browser's flow session, and the socket
-    // each of them arrives from is evidence of who chairs the room (a heartbeat is the host's):
-    // a beat from another socket moves this page and its replica to the node the room runs on.
-    const stopApp = created.onApp((from, topic, payload) => {
-      if (topic !== FLOW_TOPIC || !flow) return;
-      const named = hostFromElection(from, payload, {
-        host: electedHost,
-        follow: (peer) => flow?.follow(peer),
-      });
-      if (named !== null) electedHost = named;
-      flow.receive(from, payload);
-    });
+    const stopApp = created.onApp(onFlowBody);
     session = created;
     view = created.state;
     name = created.state.name;
@@ -288,12 +324,16 @@
       // started): the page's own decision, never the session's neutral default.
       if (next.phase === 'admitted' && !view?.isHost) isHost = next.isHost;
       // The first moment this browser is in the room is when the flow session can start.
-      if (!wasAdmitted && next.phase === 'admitted') attach();
+      const justAdmitted = !wasAdmitted && next.phase === 'admitted';
+      if (justAdmitted) attach();
       // A participant tells the state host it is here and then asks for the state it missed
       // before it joined. The knock is repeated a few times: the first one may race the
       // room's own admission and the host's flow hears it only once it is listening. Knocking
       // is idempotent (the host keeps one lobby entry per peer), so a repeat costs nothing.
-      if (next.phase === 'admitted' && !next.isHost && flow) {
+      // This runs on the *transition*, not on every state update: an update follows every
+      // frame (a presence, an error), and knocking from it would answer each error with a
+      // fresh knock.
+      if (justAdmitted && !next.isHost && flow) {
         flow.knock([]);
         flow.resync();
         if (knockRetry !== null) clearInterval(knockRetry);
@@ -343,21 +383,20 @@
     });
     session = created;
     view = created.state;
-    const stopApp = created.onApp((from, topic, payload) => {
-      if (topic !== FLOW_TOPIC || !flow) return;
-      const named = hostFromElection(from, payload, {
-        host: electedHost,
-        follow: (peer) => flow?.follow(peer),
-      });
-      if (named !== null) electedHost = named;
-      flow.receive(from, payload);
-    });
+    const stopApp = created.onApp(onFlowBody);
     const stop = created.onChange((next) => {
       const wasAdmitted = view?.phase === 'admitted';
       view = next;
-      // A refresh is not a new arrival: `start(false)` has already asked to join, so the page
-      // may pass through the lobby phase without anyone clicking "knock" again.
-      if (!wasAdmitted && (next.phase === 'admitted' || next.phase === 'lobby')) attach();
+      // A refresh is not a new arrival: `start(false)` has asked to join, so the page waits for
+      // the admission rather than attaching from the lobby (the flow session needs the socket
+      // the room gave this tab, and the claim must reach a host that is listening).
+      if (wasAdmitted || next.phase !== 'admitted') return;
+      attach();
+      // The claim goes out again now: the first one may have left before the host listened, and
+      // a second `flow-identity` for an already-moved member is a no-op. The snapshot request
+      // names what this tab missed in between.
+      flow?.rejoin();
+      flow?.resync();
     });
     teardown = () => {
       stop();
