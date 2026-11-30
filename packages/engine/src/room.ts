@@ -88,6 +88,16 @@ export class FlowHost {
     return this.#log;
   }
 
+  /** Change the capabilities of an admitted peer (the host delegating to a delegate). */
+  grant(peer: string, capabilities: readonly string[]): void {
+    const result = this.#host.run(this.#stateHostPeer ?? 'host', {
+      type: 'grant',
+      peer,
+      capabilities: [...capabilities],
+    });
+    if (result.accepted) this.broadcast(result.events);
+  }
+
   /**
    * Admit a peer, or change the capabilities of one already admitted (the room's own
    * admission). A peer that is already in the roster is granted the capabilities it does not

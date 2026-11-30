@@ -22,6 +22,8 @@
     "@libcon/protocol": "workspace:*"
   },
   "devDependencies": {
+    "@libcon/engine": "workspace:*",
+    "@libcon/structures": "workspace:*",
     "vitest": "^5.1.2"
   }
 }

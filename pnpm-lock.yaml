@@ -150,6 +150,12 @@ importers:
         specifier: workspace:*
         version: link:../protocol
     devDependencies:
+      '@libcon/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@libcon/structures':
+        specifier: workspace:*
+        version: link:../structures
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2))
