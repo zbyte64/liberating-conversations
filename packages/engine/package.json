@@ -21,7 +21,6 @@
     "@libcon/structures": "workspace:*"
   },
   "devDependencies": {
-    "@libcon/transport": "workspace:*",
     "fast-check": "^4.11.0",
     "vitest": "^5.1.2"
   }

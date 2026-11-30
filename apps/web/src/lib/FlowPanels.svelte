@@ -1,0 +1,160 @@
+<script lang="ts">
+  import type { FlowView } from '#lib/flow-session';
+
+  interface Props {
+    readonly view: FlowView;
+    readonly onStart: () => void;
+    readonly onAdvance: () => void;
+    readonly onStartTimer: () => void;
+    readonly onPauseTimer: () => void;
+    readonly onResumeTimer: () => void;
+    readonly onExtendTimer: () => void;
+    readonly onSkipTimer: () => void;
+    readonly onSaveNote: (text: string) => void;
+  }
+
+  let {
+    view,
+    onStart,
+    onAdvance,
+    onStartTimer,
+    onPauseTimer,
+    onResumeTimer,
+    onExtendTimer,
+    onSkipTimer,
+    onSaveNote,
+  }: Props = $props();
+
+  let draft = $state('');
+
+  /** Save the textarea into this step's own notes. */
+  function save(event: SubmitEvent): void {
+    event.preventDefault();
+    const text = draft.trim();
+    if (text === '') return;
+    onSaveNote(text);
+    draft = '';
+  }
+
+  const isHarvest = $derived(view.stepId === 'all');
+</script>
+
+/** * The room's facilitator console, participant view and shared All view (Phase 2 UI). * * All
+three render from one `FlowView` (`lib/flow-session.ts`), so this component only sorts * the same
+state into three panels. Which panels a person gets depends on their capabilities, * not on a
+separate role switch: the facilitator console appears for anyone holding * `facilitate`, the All
+view whenever the current step is the shared harvest, and every * participant always has "my group,
+prompt, my notes, time left". * * The page owns the transport; this component receives a bound
+`FlowView` and callbacks, so * it can be rendered and asserted in the Playwright run without a
+second implementation. */
+
+<section class="card flow" aria-labelledby="flow-heading" data-testid="flow">
+  <h2 id="flow-heading">The session</h2>
+
+  {#if !view.started}
+    <p class="muted" data-testid="flow-not-started">The session has not started yet.</p>
+    {#if view.canFacilitate}
+      <button type="button" data-testid="start-session" onclick={onStart}>Start 1-2-4-All</button>
+    {/if}
+  {:else}
+    <p class="muted" data-testid="flow-step">
+      Step <span data-testid="step-index">{view.stepIndex + 1}</span> of
+      <span data-testid="step-count">{view.stepCount}</span>:
+      <strong data-testid="step-title">{view.stepTitle}</strong>
+    </p>
+    <p data-testid="step-prompt">{view.prompt}</p>
+
+    {#if view.canFacilitate}
+      <section
+        class="facilitator"
+        aria-labelledby="facilitator-heading"
+        data-testid="facilitator-console"
+      >
+        <h3 id="facilitator-heading">Facilitator</h3>
+        <p>
+          Time left: <strong data-testid="time-left">{view.timeLeft}</strong>
+          {#if view.timerPaused}<span class="muted" data-testid="timer-paused">(paused)</span>{/if}
+        </p>
+        <div class="choices">
+          {#if view.timerRunning}
+            <button type="button" data-testid="pause-timer" onclick={onPauseTimer}>Pause</button>
+          {:else if view.timerPaused}
+            <button type="button" data-testid="resume-timer" onclick={onResumeTimer}>Resume</button>
+          {:else}
+            <button type="button" data-testid="start-timer" onclick={onStartTimer}>
+              Start timer
+            </button>
+          {/if}
+          <button type="button" data-testid="extend-timer" onclick={onExtendTimer}>
+            +1 minute
+          </button>
+          <button type="button" data-testid="skip-timer" onclick={onSkipTimer}>Skip</button>
+          <button type="button" data-testid="advance-step" onclick={onAdvance}>Next step</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="roster-heading">
+        <h3 id="roster-heading">Everyone here</h3>
+        <ul data-testid="flow-roster">
+          {#each view.roster as member (member.peer)}
+            <li data-testid="flow-roster-entry">
+              <span data-testid="flow-roster-name">{member.name}</span>
+              <span class="muted">({member.roles.join(', ')})</span>
+            </li>
+          {/each}
+        </ul>
+      </section>
+
+      <section aria-labelledby="groups-heading">
+        <h3 id="groups-heading">Groups</h3>
+        <ul data-testid="groups">
+          {#each view.groups as group (group.id)}
+            <li data-testid="group">
+              {group.names.join(', ')}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
+    {#if view.myGroup}
+      <section class="mine" aria-labelledby="my-group-heading" data-testid="participant-view">
+        <h3 id="my-group-heading">My group</h3>
+        <p data-testid="my-group">{view.myGroup.names.join(', ')}</p>
+        <p class="muted">
+          Time left: <span data-testid="my-time-left">{view.timeLeft}</span>
+        </p>
+        {#if view.myNotes}
+          <p>My notes: <span data-testid="my-notes">{view.myNotes}</span></p>
+        {:else}
+          <p class="muted" data-testid="my-notes-empty">No notes yet.</p>
+        {/if}
+        <form onsubmit={save} class="composer">
+          <label>
+            <span class="muted">My notes ({view.stepTitle})</span>
+            <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="3"
+            ></textarea>
+          </label>
+          <button type="submit" data-testid="save-note">Save note</button>
+        </form>
+      </section>
+    {/if}
+
+    {#if isHarvest}
+      <section class="all-view" aria-labelledby="all-heading" data-testid="all-view">
+        <h3 id="all-heading">Everyone’s notes</h3>
+        <ul data-testid="harvest">
+          {#each view.harvest as entry, index (index)}
+            <li data-testid="harvest-entry">
+              <strong>{entry.name}</strong>: <span data-testid="harvest-text">{entry.text}</span>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+  {/if}
+
+  {#if view.refusal}
+    <p class="muted" role="status" data-testid="flow-refusal">{view.refusal}</p>
+  {/if}
+</section>

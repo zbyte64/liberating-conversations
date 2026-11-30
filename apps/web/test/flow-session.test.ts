@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { STRUCTURES } from '@libcon/structures';
 import type { FlowTransport } from '@libcon/engine';
 
-import { FlowSession, type FlowView } from '#lib/flow-session';
+import { FlowSession } from '#lib/flow-session';
 
 /**
  * The room page's flow state, driven by a **fake transport**.

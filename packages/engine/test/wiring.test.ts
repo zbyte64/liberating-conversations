@@ -92,12 +92,13 @@ function room(count: number): {
 } {
   const network = new FakeNetwork();
   const clock = fixedClock(1_000);
-  let host!: FlowHost;
   const peers = new Map<string, FlowPeer>();
 
-  // The host's transport broadcasts to every peer and answers one peer at a time.
-  const hostTransport = network.attach('host', (inbound) => host.receive(inbound));
-  host = new FlowHost({
+  // The host's session needs a transport that can reach it back, so the transport closes over
+  // a holder the session fills immediately after.
+  const hostHolder: { current: FlowHost | null } = { current: null };
+  const hostTransport = network.attach('host', (inbound) => hostHolder.current?.receive(inbound));
+  const host = new FlowHost({
     sessionId: 'wired',
     structure: ONE_TWO_FOUR_ALL,
     stateHost: 'host',
@@ -105,6 +106,7 @@ function room(count: number): {
     lookup,
     clock,
   });
+  hostHolder.current = host;
 
   for (let index = 1; index <= count; index += 1) {
     const name = `p${index}`;

@@ -24,6 +24,41 @@ import {
   type SessionState,
   type StructureLookup,
 } from '@libcon/engine';
+import { findStructure } from '@libcon/structures';
+
+import type { RoomTransport } from './room-session.js';
+
+/** The topic flow bodies travel on. */
+export const FLOW_TOPIC = 'flow';
+
+/** The structure lookup the engine uses: the library the app ships. */
+export const structureLookup: StructureLookup = (id) => findStructure(id);
+
+/** The structure the Phase 2 UI runs. */
+export const DEFAULT_STRUCTURE = '1-2-4-all';
+
+/**
+ * Bridge the room transport's generic `app` channel to the engine's `FlowTransport`.
+ *
+ * The page's `RoomSession` owns the real `Hub`/`Participant`; this adapter turns
+ * `send`/`broadcast` into sealed `app` bodies. A host addresses one peer through `appTo` and
+ * everyone through `app`; a participant has only the hub to address, so both go to `app`.
+ */
+export function flowTransportFor(transport: RoomTransport): FlowTransport {
+  const sendOne = (to: string, body: Record<string, unknown>): void => {
+    if (transport.appTo) {
+      void transport.appTo(to, FLOW_TOPIC, body);
+    } else {
+      void transport.app?.(FLOW_TOPIC, body);
+    }
+  };
+  return {
+    send: sendOne,
+    broadcast: (body) => {
+      void transport.app?.(FLOW_TOPIC, body);
+    },
+  };
+}
 
 /** How this browser participates in the session. */
 export type FlowRole = 'state-host' | 'participant';
@@ -91,7 +126,6 @@ export interface FlowSessionOptions {
 
 /** The flow session behind one room page. */
 export class FlowSession {
-  readonly #role: FlowRole;
   readonly #ownPeerId: string;
   readonly #host: FlowHost | null;
   readonly #peer: FlowPeer | null;
@@ -103,7 +137,6 @@ export class FlowSession {
   #unsubscribe: (() => void) | null = null;
 
   constructor(options: FlowSessionOptions) {
-    this.#role = options.role;
     this.#ownPeerId = options.ownPeerId;
     this.#lookup = options.lookup;
     this.#now = options.now ?? Date.now;

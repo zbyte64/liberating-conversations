@@ -5,6 +5,15 @@
   import { loadDisplayName, rememberHostedRoom, saveDisplayName } from '#lib/identity';
   import { resolveRoomKey, roomSessionFor, stripKeyFromAddress } from '#lib/room-client';
   import { RoomSession, type RoomState } from '#lib/room-session';
+  import FlowPanels from '#lib/FlowPanels.svelte';
+  import {
+    DEFAULT_STRUCTURE,
+    FLOW_TOPIC,
+    FlowSession,
+    flowTransportFor,
+    structureLookup,
+    type FlowView,
+  } from '#lib/flow-session';
 
   let { data } = $props();
 
@@ -13,6 +22,11 @@
    * unit-tested with a fake transport: start → lobby → admit → roster → messages. The page
    * owns only the browser parts — reading the key from the fragment, the address bar, local
    * storage — and forwards user actions to the session.
+   *
+   * Phase 2 adds the flow session (`lib/flow-session.ts`) on the same transport: once this
+   * browser is admitted, `FlowSession` rides the sealed `app` channel, the state host's
+   * browser runs the engine, and everyone else keeps a replica that catches up from a
+   * snapshot after a gap.
    */
   let view = $state<RoomState | null>(null);
   let inviteUrl = $state('');
@@ -20,6 +34,40 @@
   let name = $state('');
   let draft = $state('');
   let session: RoomSession | null = null;
+  let flow: FlowSession | null = null;
+  let flowView = $state<FlowView | null>(null);
+
+  /**
+   * Attach the flow session once this browser is admitted. The host's browser is the state
+   * host (it runs the engine and broadcasts events); everyone else is a participant replica.
+   * Called more than once after a re-admission: the existing session is kept.
+   */
+  function attachFlow(): void {
+    if (flow || !session) return;
+    const transport = session.transport;
+    if (!transport) return;
+    const role = session.state.isHost ? 'state-host' : 'participant';
+    const created = new FlowSession({
+      role,
+      ownPeerId: session.state.ownPeerId,
+      sessionId: data.roomId,
+      structure: DEFAULT_STRUCTURE,
+      transport: flowTransportFor(transport),
+      lookup: structureLookup,
+      // Timers are compared on the host's clock; the Phase 1 clock sync supplies the offset
+      // for a participant (the state host's offset to itself is zero).
+      hostOffset: () => 0,
+    });
+    flow = created;
+    flowView = created.view();
+    created.onChange((next) => {
+      flowView = next;
+    });
+    if (role === 'state-host') {
+      // The state host already knows itself; it admits everybody the room admits.
+      created.admitPeer(session.state.ownPeerId || 'host', session.state.name || 'Host');
+    }
+  }
 
   const setup = {
     get roomId() {
@@ -53,6 +101,16 @@
       inviteUrl,
       onRememberName: (value) => saveDisplayName(value),
       onRememberHosting: (roomId) => rememberHostedRoom(roomId),
+      // Flow bodies from other peers go straight to this browser's flow session.
+      onApp: (from, topic, payload) => {
+        if (topic !== FLOW_TOPIC || !flow) return;
+        // A participant's first knock tells the state host it is waiting; the host's admit
+        // command follows the room's own admission, so the two stay in step.
+        if (payload['type'] === 'flow-knock') {
+          flow.admitPeer(from, from, []);
+        }
+        flow.receive(from, payload);
+      },
     });
     session = created;
     view = created.state;
@@ -60,10 +118,15 @@
     // `isHost` is the page's own choice for the role buttons; the session starts neutral, so
     // copying its state here would reset the role the page is showing.
     const stop = created.onChange((next) => {
+      const wasAdmitted = view?.phase === 'admitted';
       view = next;
+      // The first moment this browser is in the room is when the flow session can start.
+      if (!wasAdmitted && next.phase === 'admitted') attachFlow();
     });
     return () => {
       stop();
+      flow?.close();
+      flow = null;
       created.close();
     };
   });
@@ -214,6 +277,20 @@
             {/each}
           </ul>
         </section>
+      {/if}
+
+      {#if flowView}
+        <FlowPanels
+          view={flowView}
+          onStart={() => flow?.start(DEFAULT_STRUCTURE)}
+          onAdvance={() => flow?.advance()}
+          onStartTimer={() => flow?.startTimer()}
+          onPauseTimer={() => flow?.pauseTimer()}
+          onResumeTimer={() => flow?.resumeTimer()}
+          onExtendTimer={() => flow?.extendTimer(60_000)}
+          onSkipTimer={() => flow?.skipTimer()}
+          onSaveNote={(text) => flow?.saveNote('notes', text)}
+        />
       {/if}
 
       <section aria-labelledby="messages-heading">

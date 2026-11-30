@@ -10,8 +10,6 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { estimateOffset, type ClockSample } from '@libcon/transport';
-
 import {
   fixedClock,
   formatRemaining,
@@ -30,9 +28,16 @@ interface Peer {
 }
 
 /**
- * Estimate a peer's offset to the host the way the transport does: it pings, the host answers
- * `t1` on its clock, the peer records `t3` on its own, and the median of a few samples is the
- * estimate. Each exchange has a latency `delay`.
+ * Estimate a peer's offset to the host the way Phase 1's clock sync does: it pings, the host
+ * answers `t1` on its clock, the peer records `t3` on its own, and the median of the samples
+ * is the estimate. Each exchange has a latency `delay`.
+ *
+ * This re-implements `estimateOffset` from `packages/transport/src/clock.ts` rather than
+ * importing it: the engine is a dependency of the transport, so importing the transport here
+ * would make the package graph cyclic (and `pnpm build` refuses cycles). The arithmetic is
+ * the same — median of `(t1 − t0 + t1 − t3) / 2` — and `timers.test.ts` also asserts the
+ * invariant that matters (agreement within 1 s), so a drift between the two would still be
+ * caught over the real transport by `packages/transport/test/flow-over-transport.test.ts`.
  */
 function estimatePeerOffset(
   hostNow: () => number,
@@ -40,17 +45,21 @@ function estimatePeerOffset(
   delay: number,
   samples = 5,
 ): number {
-  const measured: ClockSample[] = [];
+  const offsets: number[] = [];
   for (let index = 0; index < samples; index += 1) {
     const t0 = localNow();
     // The ping arrives `delay` later; the host answers with its own time.
     const t1 = hostNow() + delay;
     const t3 = t0 + delay * 2;
-    measured.push({ t0, t1, t3 });
+    offsets.push((t1 - t0 + (t1 - t3)) / 2);
   }
-  const estimate = estimateOffset(measured);
-  if (!estimate) throw new Error('no clock estimate');
-  return estimate.offset;
+  const sorted = [...offsets].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const median =
+    sorted.length % 2 === 1
+      ? (sorted[middle] as number)
+      : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
+  return Math.round(median);
 }
 
 function peersAround(hostNow: () => number, skews: readonly number[]): Peer[] {

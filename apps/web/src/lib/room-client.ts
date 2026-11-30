@@ -127,6 +127,8 @@ export function sessionTransport(
       deny: (peerId) => hub.deny(peerId),
       lobby: () => [...hub.lobby],
       members: () => [...hub.roster],
+      app: (topic, payload) => hub.app(topic, payload),
+      appTo: (peerId, topic, payload) => hub.appTo(peerId, topic, payload),
     };
   }
   const participant = transport as Participant;
@@ -138,6 +140,8 @@ export function sessionTransport(
     // a reconnect already carries it; this keeps an explicit knock in step too.
     setName: (next) => participant.setDisplayName(next),
     knock: () => participant.knock(),
+    // A participant has one addressee — the hub — so `appTo` and `app` are the same call.
+    app: (topic, payload) => participant.app(topic, payload),
   };
 }
 
@@ -155,6 +159,12 @@ export function roomSessionFor(
     readonly webSocket?: SocketFactory;
     readonly onRememberName?: (name: string) => void;
     readonly onRememberHosting?: (roomId: string) => void;
+    /** Application bodies from other peers (the flow engine rides these). */
+    readonly onApp?: (
+      from: string,
+      topic: string,
+      payload: Readonly<Record<string, unknown>>,
+    ) => void;
   },
 ): RoomSession {
   return new RoomSession({
@@ -178,6 +188,7 @@ export function roomSessionFor(
                 onKnock: () => events.onKnock?.(),
                 onAdmitted: (entry) => events.onAdmittedToRoom?.(entry),
                 onChat: (from, text, info) => events.onChat?.(from, text, info),
+                onApp: (from, topic, payload) => events.onApp?.(from, topic, payload),
                 onDisconnected: (retryInMs) => events.onDisconnected?.(retryInMs),
                 onError: (code, message) => events.onError?.(code, message),
               },
@@ -192,6 +203,7 @@ export function roomSessionFor(
                 onAdmitted: () => events.onAdmitted?.(),
                 onDenied: () => events.onDenied?.(),
                 onChat: (from, text, info) => events.onChat?.(from, text, info),
+                onApp: (from, topic, payload) => events.onApp?.(from, topic, payload),
                 onDisconnected: (retryInMs) => events.onDisconnected?.(retryInMs),
                 onError: (code, message) => events.onError?.(code, message),
               },

@@ -65,6 +65,8 @@ export interface TransportEvents {
   onKnock?(): void;
   onAdmittedToRoom?(entry: RosterEntry): void;
   onChat?(from: string, text: string, info: { readonly path: string }): void;
+  /** A flow body (or any app body) from another peer, on `topic`. */
+  onApp?(from: string, topic: string, payload: Readonly<Record<string, unknown>>): void;
   onDisconnected?(retryInMs: number): void;
   onAdmitted?(): void;
   onDenied?(): void;
@@ -92,6 +94,13 @@ export interface RoomTransport {
   /** Hosts only: the pending knocks and the current roster. */
   lobby?(): readonly KnockEntry[];
   members?(): readonly RosterEntry[];
+  /**
+   * The flow engine's channel (Phase 2): a sealed `app` body on the topic `flow`. Hosts
+   * broadcast events and answer one peer; participants send to the host. Both are optional so
+   * a fake transport without the engine still satisfies the interface.
+   */
+  app?(topic: string, payload: Record<string, unknown>): Promise<void>;
+  appTo?(peerId: string, topic: string, payload: Record<string, unknown>): Promise<void>;
 }
 
 /** Build the state a page starts from. */
@@ -135,6 +144,15 @@ export class RoomSession {
 
   get state(): RoomState {
     return this.#state;
+  }
+
+  /**
+   * The transport this session opened, once it has one. The flow engine (Phase 2) rides the
+   * same transport through the generic `app` channel, so the page hands it to `FlowSession`
+   * after admission instead of opening a second connection.
+   */
+  get transport(): RoomTransport | null {
+    return this.#transport;
   }
 
   onChange(listener: Listener): () => void {
