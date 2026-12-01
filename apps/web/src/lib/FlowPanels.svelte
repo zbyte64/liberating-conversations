@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FlowView } from '#lib/flow-session';
+  import type { FlowView } from '@libcon/agent-peer';
   import { CAPABILITIES } from '@libcon/engine';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import SummaryScreen from '#lib/SummaryScreen.svelte';

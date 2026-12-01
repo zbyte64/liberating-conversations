@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import type { FlowTransport } from '@libcon/engine';
 import { parseLsString } from '@libcon/structures';
 
-import { FlowSession, planForString } from '#lib/flow-session';
+import { FlowSession, planForString } from '@libcon/agent-peer';
 import {
   add,
   build,

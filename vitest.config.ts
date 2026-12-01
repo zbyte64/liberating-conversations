@@ -7,6 +7,7 @@ export default defineConfig({
     projects: [
       'packages/protocol',
       'packages/engine',
+      'packages/agent-peer',
       'packages/structures',
       'packages/transport',
       'packages/mcp-bridge',

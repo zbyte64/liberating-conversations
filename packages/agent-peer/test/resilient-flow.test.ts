@@ -20,8 +20,8 @@ import {
   type SessionState,
 } from '@libcon/engine';
 
-import { ResilientFlow, type PresenceView } from '../src/lib/resilient-flow.js';
-import { FlowSession, planForStructure } from '../src/lib/flow-session.js';
+import { ResilientFlow, type PresenceView } from '../src/resilient-flow.js';
+import { FlowSession, planForStructure } from '../src/flow-session.js';
 
 // ---------------------------------------------------------------------------- the wire
 

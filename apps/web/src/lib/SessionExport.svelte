@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ResilientFlow } from '#lib/resilient-flow.js';
+  import type { ResilientFlow } from '@libcon/agent-peer';
   import {
     exportSessionJson,
     exportSessionMarkdown,

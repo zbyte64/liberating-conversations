@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type ArtifactView, type DotCount } from '#lib/flow-session';
+  import type { ArtifactView, DotCount } from '@libcon/agent-peer';
 
   // What the current step collects (ROADMAP Phase 3, bullet 2), rendered by kind:
   //

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ActivityEntry } from '#lib/activity';
+  import type { ActivityEntry } from '@libcon/agent-peer';
 
   let { entries }: { entries: readonly ActivityEntry[] } = $props();
 </script>

@@ -13,7 +13,7 @@ import {
   type SessionState,
 } from '@libcon/engine';
 
-import { activityOf, announcementOf } from '#lib/activity';
+import { activityOf, announcementOf } from '../src/activity.js';
 
 /** A sequenced event for `event`, numbered and stamped by hand. */
 function sequenced(seq: number, by: string, event: Event): SequencedEvent {

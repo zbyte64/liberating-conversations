@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { SummaryView } from '#lib/flow-session';
+  import type { SummaryView } from '@libcon/agent-peer';
 
   // The screen shown between two structures of an LS string (ROADMAP Phase 3, bullet 5).
   //

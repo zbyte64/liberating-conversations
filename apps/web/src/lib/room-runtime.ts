@@ -22,13 +22,14 @@
  * the first heartbeat.
  */
 import {
+  FLOW_TOPIC,
   ResilientFlow,
+  trace,
   type DegradationView,
+  type FlowView,
   type PresenceView,
   type ResilientFlowOptions,
-} from './resilient-flow.js';
-import { trace } from './diagnostics.js';
-import { FLOW_TOPIC, type FlowView } from './flow-session.js';
+} from '@libcon/agent-peer';
 import type { RestoredSession, RejoinToken, SessionStore } from './rejoin.js';
 import { loadRejoinToken, restoreEnabled, saveRejoinToken } from './rejoin.js';
 import type { RoomState } from './room-session.js';

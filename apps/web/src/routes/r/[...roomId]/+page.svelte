@@ -2,7 +2,18 @@
   import { onMount } from 'svelte';
 
   import { buildInviteUrl } from '#lib/urls';
-  import { exposeDiagnostics, trace } from '#lib/diagnostics';
+  import {
+    announcementOf,
+    DEFAULT_STRUCTURE,
+    exposeDiagnostics,
+    FLOW_TOPIC,
+    planForString,
+    trace,
+    type DegradationView,
+    type FlowView,
+    type ResilientFlow,
+  } from '@libcon/agent-peer';
+  import type { LsString } from '@libcon/structures';
   import {
     loadDisplayName,
     loadHostedRooms,
@@ -16,12 +27,8 @@
   import { indexedDbHistoryStore, type HistoryStore } from '#lib/history.js';
   import { exportSessionJson, type SessionFile } from '#lib/session-export.js';
   import { build, loadLocally } from '#lib/builder';
-  import type { LsString } from '@libcon/structures';
-  import { DEFAULT_STRUCTURE, FLOW_TOPIC, planForString, type FlowView } from '#lib/flow-session';
-  import { announcementOf } from '#lib/activity';
   import { diffStrings } from '#lib/proposal-diff';
   import ActivityLog from '#lib/ActivityLog.svelte';
-  import type { ResilientFlow, DegradationView } from '#lib/resilient-flow.js';
   import {
     attachFlow,
     bannerFor,

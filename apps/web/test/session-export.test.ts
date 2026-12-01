@@ -27,7 +27,7 @@ import {
 import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
 
 import { add, build, newBuilder, setCarryOver, suggestionFor } from '../src/lib/builder.js';
-import { planForString } from '../src/lib/flow-session.js';
+import { planForString } from '@libcon/agent-peer';
 import {
   exportSessionJson,
   exportSessionMarkdown,

@@ -14,8 +14,8 @@ import { describe, expect, it } from 'vitest';
 
 import { RESILIENCE_TIMING } from '@libcon/engine';
 
-import { ResilientFlow } from '../src/lib/resilient-flow.js';
-import { planForStructure } from '../src/lib/flow-session.js';
+import { ResilientFlow } from '@libcon/agent-peer';
+import { planForStructure } from '@libcon/agent-peer';
 import {
   attachFlow,
   bannerFor,

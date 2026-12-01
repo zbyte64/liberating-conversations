@@ -8,7 +8,7 @@ import {
   traceTail,
   traceText,
   type DiagnosticsApi,
-} from '../src/lib/diagnostics.js';
+} from '../src/diagnostics.js';
 
 /**
  * The page trace the browser tests read on failure: it must be bounded (a long session cannot

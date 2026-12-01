@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { FlowTransport } from '@libcon/engine';
 
-import { FlowSession } from '#lib/flow-session';
+import { FlowSession } from '../src/flow-session.js';
 
 /**
  * The room page's flow state, driven by a **fake transport**.

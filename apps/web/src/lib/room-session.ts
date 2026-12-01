@@ -12,7 +12,7 @@
  * module talks to a server; everything it hands the transport is sealed by the transport.
  */
 
-import { trace } from './diagnostics.js';
+import { trace } from '@libcon/agent-peer';
 
 /** Where the browser is in the lobby handshake. */
 export type RoomPhase = 'error' | 'name' | 'lobby' | 'admitted' | 'denied';

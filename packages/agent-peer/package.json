@@ -1,0 +1,27 @@
+{
+  "name": "@libcon/agent-peer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Flow session and resilience layer shared by the room page and the Node MCP bridge: views, commands, deputy replication and migration, with no DOM dependency.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "build": "pnpm run typecheck"
+  },
+  "dependencies": {
+    "@libcon/engine": "workspace:*",
+    "@libcon/structures": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

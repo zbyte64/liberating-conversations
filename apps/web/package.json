@@ -17,7 +17,8 @@
     "@libcon/engine": "workspace:*",
     "@libcon/protocol": "workspace:*",
     "@libcon/structures": "workspace:*",
-    "@libcon/transport": "workspace:*"
+    "@libcon/transport": "workspace:*",
+    "@libcon/agent-peer": "workspace:*"
   },
   "devDependencies": {
     "@sveltejs/adapter-cloudflare": "^9.0.1",
