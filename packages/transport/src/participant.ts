@@ -741,7 +741,8 @@ export class Participant {
         );
       if (!(await this.#answerSynchronously(connection, body.description.sdp))) {
         await connection.setRemoteDescription(body.description);
-        const answer = await connection.createAnswer();
+        // The remote offer now carries a data-channel m-line (the offerer creates the channel
+        // before createOffer); create our channel before createAnswer so the answer negotiates it.
         const channel = connection.createChannel(CHANNEL.data);
         const box = new EnvelopeBox(
           this.#options.roomKey,
@@ -753,6 +754,7 @@ export class Participant {
           'message',
           (event) => void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
         );
+        const answer = await connection.createAnswer();
         await connection.setLocalDescription(answer);
         await this.#sendSignal({ description: answer });
       }
@@ -832,9 +834,9 @@ export class Participant {
         forceRelayIce: this.#options.ice?.forceRelayIce ?? false,
       });
       this.#attach(connection);
-      const offer = await connection.createOffer();
-      await connection.setLocalDescription(offer);
-      // The channel exists once RTCPeerConnection has a local description.
+      // The channel MUST exist before createOffer: without it the offer has no m-line, so
+      // Chromium refuses `setLocalDescription` with `max-bundle configured but session
+      // description has no BUNDLE group`.
       const channel = connection.createChannel(CHANNEL.data);
       const box = new EnvelopeBox(
         this.#options.roomKey,
@@ -846,6 +848,8 @@ export class Participant {
         'message',
         (event) => void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
       );
+      const offer = await connection.createOffer();
+      await connection.setLocalDescription(offer);
       await this.#sendSignal({
         description: offer,
         datachannel: { label: CHANNEL.data, ordered: true },
@@ -883,7 +887,7 @@ export class Participant {
       connection as { answerSync?: (offer: { type: 'offer'; sdp: string }) => RtcDescription }
     ).answerSync;
     if (typeof sync !== 'function') return false;
-    const answer = sync.call(connection, { type: 'offer', sdp });
+    // Channel first: the answer must negotiate the data channel the offerer included.
     const channel = connection.createChannel(CHANNEL.data);
     const box = new EnvelopeBox(
       this.#options.roomKey,
@@ -895,6 +899,7 @@ export class Participant {
       'message',
       (event) => void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
     );
+    const answer = sync.call(connection, { type: 'offer', sdp });
     await connection.setLocalDescription(answer);
     await this.#sendSignal({ description: answer });
     return true;

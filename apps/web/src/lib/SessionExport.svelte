@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ResilientFlow } from '@libcon/agent-peer';
+  import type { SessionState } from '@libcon/engine';
   import {
     exportSessionJson,
     exportSessionMarkdown,
@@ -16,6 +17,8 @@
 
   interface Props {
     readonly flow: ResilientFlow;
+    /** The engine state, driven through a $state on the page so the export panel is reactive. */
+    readonly sessionState: SessionState;
     readonly roomId: string;
     /** True when this device keeps a copy of this room (the room page's opt-in switch). */
     readonly historyOn: boolean;
@@ -26,7 +29,8 @@
     readonly onSaveHistory: () => void;
   }
 
-  let { flow, roomId, historyOn, savingAllowed, status, onSaveHistory }: Props = $props();
+  let { flow, sessionState, roomId, historyOn, savingAllowed, status, onSaveHistory }: Props =
+    $props();
 
   /** The clipboard result, shown in place of the page's status until the next copy. */
   let copied = $state('');
@@ -35,9 +39,9 @@
   /** Captured when the text panel is first opened, so its "Exported" line stops moving. */
   let openedAt = $state<number | null>(null);
 
-  const exportedAt = $derived(openedAt ?? flow.state.updatedAt);
-  const markdown = $derived(exportSessionMarkdown({ roomId, state: flow.state, exportedAt }));
-  const summary = $derived(sessionSummaryText(flow.state));
+  const exportedAt = $derived(openedAt ?? sessionState.updatedAt);
+  const markdown = $derived(exportSessionMarkdown({ roomId, state: sessionState, exportedAt }));
+  const summary = $derived(sessionSummaryText(sessionState));
 
   function download(text: string, filename: string, type: string): void {
     const blob = new Blob([text], { type });
@@ -57,7 +61,7 @@
     download(
       exportSessionJson({
         roomId,
-        state: flow.state,
+        state: sessionState,
         events: flow.log,
         exportedAt: Date.now(),
       }),

@@ -14,6 +14,7 @@
     type ResilientFlow,
   } from '@libcon/agent-peer';
   import type { LsString } from '@libcon/structures';
+  import type { SessionState } from '@libcon/engine';
   import {
     loadDisplayName,
     loadHostedRooms,
@@ -95,6 +96,8 @@
   let session: RoomSession | null = null;
   let flow = $state.raw<ResilientFlow | null>(null);
   let flowView = $state<FlowView | null>(null);
+  /** The engine's session state as a $state so the export panel is reactive. */
+  let sessionState = $state<SessionState | null>(null);
   /** What the page shows when the state host cannot be reached (Phase 4). */
   let degradation = $state<DegradationView | null>(null);
   /** The rejoin claim this tab made, until the host acknowledges it by rekeying. */
@@ -306,6 +309,7 @@
     } satisfies AttachOptions);
     const created = attached.flow;
     flow = created;
+    sessionState = created.state;
     trace('attach', {
       role: attached.isHostRole ? 'host' : 'guest',
       peer: ownPeerId,
@@ -316,6 +320,7 @@
     created.onChange((next) => {
       const wasStopped = flowView?.stopped ?? false;
       flowView = next;
+      sessionState = created.state;
       if (created.isHost) electedHost = created.ownSocket;
       if (created.isHost) completeAdmissions();
       // The engine may admit a peer this browser's room has not (an agent holding
@@ -486,6 +491,7 @@
         stopApp();
         flow?.close();
         flow = null;
+        sessionState = null;
         if (knockRetry !== null) clearInterval(knockRetry);
         knockRetry = null;
         if (watchdog !== null) clearInterval(watchdog);
@@ -530,6 +536,7 @@
       stopApp();
       flow?.close();
       flow = null;
+      sessionState = null;
       if (watchdog !== null) clearInterval(watchdog);
       watchdog = null;
       created.close();
@@ -901,9 +908,10 @@
         />
       {/if}
 
-      {#if flow && flowView && flowView.structureCount > 0 && (flowView.stopped || flowView.canFacilitate)}
+      {#if flow && sessionState && flowView && flowView.structureCount > 0 && (flowView.stopped || flowView.canFacilitate)}
         <SessionExport
           {flow}
+          {sessionState}
           roomId={data.roomId}
           historyOn={restoreOn}
           savingAllowed={!flowView.localSavingDisabled}

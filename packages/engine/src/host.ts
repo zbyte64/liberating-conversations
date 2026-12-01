@@ -117,7 +117,9 @@ export class SessionHost {
    */
   run(from: string, command: Command): HostResult {
     const now = this.#clock.now();
-    if (!this.#takeToken(from, now)) {
+    // The state host's own UI is trusted: double-clicks and rapid advances should never be
+    // refused. Remote peers (including agents) still pass through the token bucket.
+    if (from !== this.#state.stateHost && !this.#takeToken(from, now)) {
       return {
         accepted: false,
         reason: 'rate-limited',
