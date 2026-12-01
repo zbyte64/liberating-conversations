@@ -3,8 +3,9 @@ node_modules/
 .pnpm-store/
 .pnpm-debug.log*
 
-# Build output
-build/
+# Build output. Anchored where a source directory could share the name:
+# `apps/web/src/routes/build/` is a route, not output.
+/build/
 dist/
 .output/
 .svelte-kit/
