@@ -56,8 +56,19 @@ function startRelay() {
     get log() {
       return log;
     },
-    stop() {
-      if (child.exitCode === null) child.kill('SIGTERM');
+    /**
+     * Stop wrangler and wait for it. `wrangler dev` supervises its own workerd child, so a
+     * SIGTERM is given a few seconds before a SIGKILL; the harness does not exit until the
+     * process is gone, or a FAIL path would leave the port bound for the next CI run.
+     */
+    async stop() {
+      if (child.exitCode !== null) return;
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      child.kill('SIGTERM');
+      const timer = setTimeout(() => child.kill('SIGKILL'), 3_000);
+      timer.unref?.();
+      await exited;
+      clearTimeout(timer);
     },
   };
 }
@@ -202,12 +213,14 @@ async function main() {
     process.stderr.write(
       `spec agent: FAIL — ${error instanceof Error ? error.message : String(error)}\n`,
     );
-    process.exit(1);
+    // Do not `process.exit` here: the finally block stops wrangler and the agent, and a hard
+    // exit would leak both (and the port) for the next run.
+    process.exitCode = 1;
   } finally {
     if (agent && agent.exitCode === null) agent.kill('SIGTERM');
     host?.close();
     hub?.close();
-    relay.stop();
+    await relay.stop();
   }
 }
 

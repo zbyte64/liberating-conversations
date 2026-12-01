@@ -50,11 +50,26 @@ async function knocker(
   const context = await browser.newContext();
   const page = await context.newPage();
   watch(page);
+  page.on('pageerror', (error) => process.stderr.write(`pageerror: ${error.message}\n`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') process.stderr.write(`console: ${message.text()}\n`);
+  });
   await page.goto(invite);
   await page.getByTestId('display-name').fill(name);
   await page.getByTestId('join-button').click();
   await page.getByTestId('start-button').click();
-  await expect(page.getByTestId('lobby-wait')).toBeVisible();
+  // A human-hosted room leaves the guest waiting in the lobby; an agent-hosted one admits it so
+  // fast that the lobby never renders. Either is a knock that reached the room.
+  await expect
+    .poll(
+      async () => {
+        if (await page.getByTestId('own-name').isVisible()) return 'admitted';
+        if (await page.getByTestId('lobby-wait').isVisible()) return 'lobby';
+        return 'waiting';
+      },
+      { timeout: 20_000 },
+    )
+    .not.toBe('waiting');
   return { page, context };
 }
 
@@ -108,8 +123,9 @@ test.describe('Phase 6 agents', () => {
         .toBe(true);
 
       // --- The host grants host:admit through the roster control (one scope at a time).
-      await room.page.getByTestId('member-controls').first().locator('summary').click();
-      await room.page.locator('[data-testid="cap-toggle"][data-cap="host:admit"]').first().check();
+      const agentEntry = room.page.getByTestId('flow-roster-entry').filter({ hasText: 'Claude' });
+      await agentEntry.getByTestId('member-controls').locator('summary').click();
+      await agentEntry.locator('[data-testid="cap-toggle"][data-cap="host:admit"]').check();
       await expect
         .poll(
           () =>
@@ -151,10 +167,7 @@ test.describe('Phase 6 agents', () => {
       ).toBeVisible({ timeout: 30_000 });
 
       // --- Revoking the scope stops the next admission immediately.
-      await room.page
-        .locator('[data-testid="cap-toggle"][data-cap="host:admit"]')
-        .first()
-        .uncheck();
+      await agentEntry.locator('[data-testid="cap-toggle"][data-cap="host:admit"]').uncheck();
       await expect
         .poll(
           () =>

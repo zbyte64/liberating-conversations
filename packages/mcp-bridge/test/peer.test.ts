@@ -200,6 +200,38 @@ describe('an agent-hosted room', () => {
   it('admits a person with the member defaults', () => {
     expect(hostAdmissionFor('browser')).toEqual({ agent: false });
   });
+  it('admits a second agent from its flow knock, with observe only', async () => {
+    const roomId = 'rhost2';
+    const { room, factory } = fakeRoom();
+    const host = await BridgePeer.start({
+      host: true,
+      invite: inviteOf(roomId),
+      name: 'HostBot',
+      scope: [],
+      relay: true,
+      webSocket: factory,
+    });
+    const guest = await BridgePeer.start({
+      invite: inviteOf(roomId),
+      name: 'Observer',
+      scope: ['observe', 'contribute', 'organize'],
+      relay: true,
+      webSocket: room.factory,
+    });
+    try {
+      // The engine admission comes from the guest's flow knock (the transport knock admits the
+      // socket only), so the room knows who knocked and the policy applies to that knock.
+      await host.waitFor(() => host.state.roster.some((member) => member.peer === guest.peerId));
+      const admitted = host.state.roster.find((member) => member.peer === guest.peerId);
+      expect(admitted?.name).toBe('Observer');
+      expect(admitted?.agent).toBe(true);
+      expect(admitted?.capabilities).toEqual(['observe']);
+    } finally {
+      guest.close();
+      host.close();
+    }
+  }, 60_000);
+
   it('admits the invited person with the member scopes and starts a string', async () => {
     const roomId = 'rhost';
     const { room, factory } = fakeRoom();
@@ -225,6 +257,18 @@ describe('an agent-hosted room', () => {
     const joined = await guest.connect();
     await guest.knock();
     try {
+      // A browser, once the room admits its socket, knocks at the flow layer; that knock is
+      // what carries the name and the claims the engine admits on.
+      await peer.waitFor(
+        () => peer.hub?.roster.some((entry) => entry.peerId === joined.peerId) ?? false,
+      );
+      await guest.appAll('flow', {
+        type: 'flow-knock',
+        requested: [],
+        agent: false,
+        kind: 'browser',
+        name: 'Ada',
+      });
       await peer.waitFor(() => peer.state.roster.some((member) => member.peer === joined.peerId));
       const human = peer.state.roster.find((member) => member.peer === joined.peerId);
       expect(human?.agent).toBe(false);

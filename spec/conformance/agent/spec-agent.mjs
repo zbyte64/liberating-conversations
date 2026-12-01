@@ -121,23 +121,28 @@ function createSealer(roomId, roomKey) {
       if (!payload || payload.epoch !== EPOCH) return null;
       const iv = b64urlToBytes(payload.iv);
       if (iv.length !== 12) return null;
-      const plaintext = await webcrypto.subtle.decrypt(
-        {
-          name: 'AES-GCM',
-          iv,
-          additionalData: routingAad({
-            v: envelope.v,
-            roomId: envelope.roomId,
-            from: envelope.from,
-            to: envelope.to,
-            seq: envelope.seq,
-            type: envelope.type,
-          }),
-          tagLength: 128,
-        },
-        await key(),
-        b64urlToBytes(payload.ct),
-      );
+      const plaintext = await webcrypto.subtle
+        .decrypt(
+          {
+            name: 'AES-GCM',
+            iv,
+            additionalData: routingAad({
+              v: envelope.v,
+              roomId: envelope.roomId,
+              from: envelope.from,
+              to: envelope.to,
+              seq: envelope.seq,
+              type: envelope.type,
+            }),
+            tagLength: 128,
+          },
+          await key(),
+          b64urlToBytes(payload.ct),
+        )
+        .catch(() => null);
+      // A frame whose tag does not verify is rejected on arrival, as the protocol says; it
+      // must not end the agent.
+      if (plaintext === null) return null;
       return JSON.parse(new TextDecoder().decode(plaintext));
     },
   };
@@ -178,7 +183,18 @@ class Agent {
     });
     socket.send(JSON.stringify({ type: 'hello', v: PROTOCOL_VERSION }));
     socket.addEventListener('message', (event) => {
-      void this.onFrame(JSON.parse(String(event.data)));
+      // A frame that is not JSON, or will not open, is dropped: the agent's life is the room's
+      // session, not any single frame.
+      let frame;
+      try {
+        frame = JSON.parse(String(event.data));
+      } catch {
+        this.log('dropped a frame that was not JSON');
+        return;
+      }
+      void this.onFrame(frame).catch((error) => {
+        this.log(`dropped a frame: ${error.message}`);
+      });
     });
     await this.waitFor(() => this.peerId !== '', 10_000);
     this.log(`joined ${this.invite.roomId} as ${this.peerId}`);

@@ -247,6 +247,8 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
   let heldPeerId = '';
   /** The identity to claim as soon as the reconnected socket is admitted. */
   let rejoinFrom = '';
+  /** Last knock the heartbeat loop sent (milliseconds), so it does not fire per body. */
+  let lastKnockAt = 0;
 
   const participant: ParticipantType = new Participant(
     {
@@ -297,9 +299,13 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
         holder.current.receive(from, payload);
         // A control body (a heartbeat) does not change the replica, so `onChange` never fires
         // for it: the knock that waited for a host address goes out here, on the body that
-        // supplied it. A knock for an already-admitted peer is a no-op at the host.
+        // supplied it. A knock for an already-admitted peer is a no-op at the host, and one
+        // per 300 ms is enough — a knock per heartbeat would only fill the trace.
         const session = holder.current;
         if (session.state.roster.some((member) => member.peer === session.ownPeerId)) return;
+        const now = Date.now();
+        if (now - lastKnockAt < KNOCK_INTERVAL_MS) return;
+        lastKnockAt = now;
         bridgeKnock(session, options.name, options.scope);
       },
       onReconnected: (info) => {
@@ -400,11 +406,19 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
     },
     {
       onKnock: (knock: Knock) => {
-        void admitKnock(hub, holder, knock);
+        // The transport admits the socket; the engine admission waits for the flow knock, which
+        // is where a peer's own claims (name, agent flag, requested scopes) live. Admitting at
+        // the engine on the transport knock would grant the member defaults and the later
+        // flow-knock would be ignored (the peer is already a member).
+        trace('bridge-hub-knock', { peer: knock.peerId, kind: knock.kind });
+        void hub.admit(knock.peerId);
       },
       onApp: (from, topic, payload) => {
         if (topic !== FLOW_TOPIC) return;
         holder.current.receive(from, payload);
+        if (payload['type'] !== 'flow-knock') return;
+        if (holder.current.state.roster.some((member) => member.peer === from)) return;
+        admitFlowKnock(holder, from, payload);
       },
       onError: (code, message) => {
         process.stderr.write(`bridge: ${code}: ${message}\n`);
@@ -458,13 +472,22 @@ export function hostAdmissionFor(kind: string): {
 }
 
 /**
- * Admit a knock at the transport, then at the engine.
+ * Admit a peer at the engine from its flow knock. The transport has already let the socket in
+ * (nothing it sends would arrive otherwise); the engine admission applies the room's policy:
+ * a person gets the member defaults by omitting the list, a second agent observes.
  */
-async function admitKnock(hub: HubType, holder: SessionHolder, knock: Knock): Promise<void> {
-  const admission = hostAdmissionFor(knock.kind);
-  trace('bridge-admit', { peer: knock.peerId, kind: knock.kind, ...admission });
-  await hub.admit(knock.peerId);
-  holder.current.admitPeer(knock.peerId, knock.name, admission.capabilities, {
-    agent: admission.agent,
-  });
+function admitFlowKnock(
+  holder: SessionHolder,
+  from: string,
+  payload: Record<string, unknown>,
+): void {
+  const agent = payload['agent'] === true;
+  const admission = hostAdmissionFor(agent ? 'bridge' : 'browser');
+  trace('bridge-admit-engine', { peer: from, name: payload['name'], agent });
+  holder.current.admitPeer(
+    from,
+    typeof payload['name'] === 'string' && payload['name'] !== '' ? payload['name'] : from,
+    admission.capabilities,
+    { agent: admission.agent },
+  );
 }
