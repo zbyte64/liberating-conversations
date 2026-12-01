@@ -50,9 +50,9 @@ these schemas describe but `packages/structures` does not list.
 
 The structures published here are **1-2-4-All**, **Impromptu Networking**, **What, So What,
 Now What?** and **15% Solutions** (plus the small "Next Step" follow-up a string can use
-between two of them), each adapted under CC BY-SA 4.0 with attribution to Henri Lipmanowicz
-and Keith McCandless and a link to its canonical page. See `../NOTICE` and
-`../docs/CONTENT_GUIDELINE.md`.
+between two of them), each described in our own words under CC BY-SA 4.0, with attribution
+to Henri Lipmanowicz and Keith McCandless and a link to its canonical page. See `../NOTICE`
+and `../docs/CONTENT_GUIDELINE.md`.
 
 Phase 6 (0.2) fills [`agent-interface/`](agent-interface/): the capability scopes, the
 knock fields an agent uses, agents-excluded semantics, the encrypted envelope written out,

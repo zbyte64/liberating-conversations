@@ -16,8 +16,10 @@ first. Two forces changed that:
 ## Decision
 
 - The root license is **CC BY-SA 4.0** (`LICENSE`) for everything outside `spec/`, except
-  `packages/mcp-bridge`, which stays **GPLv3** (the MCP SDK integration is distributed
-  under the SDK's own copyleft expectations).
+  `packages/mcp-bridge`, which stays **GPLv3** by explicit project decision
+  (`packages/mcp-bridge/LICENSE`). The MCP SDK it depends on is MIT, so nothing forces
+  that package to stay GPLv3; the exclusion is the owner's choice and can be revisited
+  later without any third-party constraint.
 - `spec/` stays **MIT** (`spec/LICENSE`).
 - Contributions to `packages/protocol` and `spec/` are dual-licensed **MIT and
   CC BY-SA 4.0**, for the same reason as before: the generated schemas must be usable
@@ -33,9 +35,10 @@ first. Two forces changed that:
 - CC BY-SA 4.0 is a content license applied to code by project choice. It has no patent
   grant and was not drafted for software, unlike GPLv3 — accepted, because the project
   ships as a hosted web app and a readable TypeScript source tree, not as binaries.
-- The one GPLv3 package, `packages/mcp-bridge`, cannot be relicensed without the SDK's
-  terms changing; it is a separate workspace package with its own metadata, and the
-  resulting mixed-license repository is documented in `NOTICE` and `CONTRIBUTING.md`.
+- The one GPLv3 package, `packages/mcp-bridge`, keeps its own license text at
+  `packages/mcp-bridge/LICENSE`; it is a separate workspace package with its own metadata,
+  and the resulting mixed-license repository is documented in `NOTICE` and
+  `CONTRIBUTING.md`.
 - The content guideline now permits attributed reuse instead of forbidding copying, so
   structure descriptions can track the canonical text closely; reviewers check attribution
   and ShareAlike instead of originality.
