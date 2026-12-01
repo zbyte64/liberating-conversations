@@ -14,7 +14,7 @@
     type ResilientFlow,
   } from '@libcon/agent-peer';
   import type { LsString } from '@libcon/structures';
-  import type { SessionState } from '@libcon/engine';
+  import { formatRemaining, type SessionState } from '@libcon/engine';
   import {
     consumeRoomCreated,
     loadDisplayName,
@@ -27,6 +27,7 @@
   import FlowPanels from '#lib/FlowPanels.svelte';
   import SessionExport from '#lib/SessionExport.svelte';
   import { indexedDbHistoryStore, type HistoryStore } from '#lib/history.js';
+  import { liveRemaining } from '#lib/live-timer.js';
   import { exportSessionJson, type SessionFile } from '#lib/session-export.js';
   import { build, loadLocally } from '#lib/builder';
   import { diffStrings } from '#lib/proposal-diff';
@@ -102,6 +103,9 @@
   let session: RoomSession | null = null;
   let flow = $state.raw<ResilientFlow | null>(null);
   let flowView = $state<FlowView | null>(null);
+  /** When that view's countdown was measured, and the local clock the page renders it with. */
+  let viewAt = Date.now();
+  let clockNow = $state(Date.now());
   /** The engine's session state as a $state so the export panel is reactive. */
   let sessionState = $state<SessionState | null>(null);
   /** What the page shows when the state host cannot be reached (Phase 4). */
@@ -140,6 +144,18 @@
   );
   /** The newest decision worth announcing above the panels (a grant, a kick, an admission). */
   const announcement = $derived(flowView ? announcementOf(flowView.activity) : null);
+  /**
+   * The countdown as this browser should show it now. Events rebuild `flowView` when the
+   * timer starts, pauses or is extended; between them the page advances the remaining time
+   * itself, once a second while the timer runs (see `live-timer.ts`).
+   */
+  const liveTimeLeft = $derived(
+    flowView === null
+      ? '0:00'
+      : formatRemaining(
+          liveRemaining(flowView.remainingMs, flowView.timerRunning, viewAt, clockNow),
+        ),
+  );
 
   /**
    * The string this browser would start right now: the builder draft saved locally, when it
@@ -323,9 +339,11 @@
     });
     if (attached.isHostRole) electedHost = ownPeerId;
     flowView = created.view();
+    viewAt = Date.now();
     created.onChange((next) => {
       const wasStopped = flowView?.stopped ?? false;
       flowView = next;
+      viewAt = Date.now();
       sessionState = created.state;
       if (created.isHost) electedHost = created.ownSocket;
       if (created.isHost) completeAdmissions();
@@ -365,6 +383,12 @@
       completeAdmissions();
       degradation = bannerFor(flow);
       deriveRoles();
+      // A running timer has no events to redraw it: advance the page's clock once a second
+      // so the countdown moves. A paused timer is frozen (its view is not running).
+      if (flowView?.timerRunning) {
+        const now = Date.now();
+        if (Math.floor(now / 1000) !== Math.floor(clockNow / 1000)) clockNow = now;
+      }
     }, 250);
   }
 
@@ -916,6 +940,7 @@
       {#if flowView}
         <FlowPanels
           view={flowView}
+          timeLeft={liveTimeLeft}
           ownPeerId={flow?.ownPeerId ?? ''}
           onStart={startSession}
           onAdvance={() => flow?.advance()}

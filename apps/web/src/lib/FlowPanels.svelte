@@ -15,6 +15,8 @@
 
   interface Props {
     readonly view: FlowView;
+    /** The countdown to render now, measured by the page between flow events. */
+    readonly timeLeft: string;
     readonly onStart: () => void;
     readonly onAdvance: () => void;
     readonly onFinishStructure: () => void;
@@ -35,6 +37,7 @@
 
   let {
     view,
+    timeLeft,
     onStart,
     onAdvance,
     onFinishStructure,
@@ -171,7 +174,7 @@
       >
         <h3 id="facilitator-heading">Facilitator</h3>
         <p>
-          Time left: <strong data-testid="time-left">{view.timeLeft}</strong>
+          Time left: <strong data-testid="time-left">{timeLeft}</strong>
           {#if view.timerPaused}<span class="muted" data-testid="timer-paused">(paused)</span>{/if}
         </p>
         <div class="choices">
@@ -218,7 +221,7 @@
         <h3 id="my-group-heading">My group</h3>
         <p data-testid="my-group">{view.myGroup.names.join(', ')}</p>
         <p class="muted">
-          Time left: <span data-testid="my-time-left">{view.timeLeft}</span>
+          Time left: <span data-testid="my-time-left">{timeLeft}</span>
         </p>
         {#if view.myNotes}
           <p>My notes: <span data-testid="my-notes">{view.myNotes}</span></p>

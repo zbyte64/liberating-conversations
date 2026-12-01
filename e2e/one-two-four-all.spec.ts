@@ -131,13 +131,22 @@ test.describe('1-2-4-All in the browser', () => {
       await expect(hostPage.getByTestId('time-left')).toHaveText('5:00');
       await hostPage.getByTestId('start-timer').click();
       await expect(hostPage.getByTestId('pause-timer')).toBeVisible({ timeout: 10_000 });
-      await expect(hostPage.getByTestId('time-left')).toHaveText(/4:5[0-9]|5:00/);
+      // It counts down between events: the page ticks the host's end timestamp once a second.
+      await expect(hostPage.getByTestId('time-left')).not.toHaveText('5:00', { timeout: 10_000 });
+      // A participant sees the same countdown without being able to touch it.
+      const watcher = guests[0];
+      if (!watcher) throw new Error('no participant to read the timer');
+      await expect(watcher.page.getByTestId('my-time-left')).not.toHaveText('5:00', {
+        timeout: 10_000,
+      });
       await hostPage.getByTestId('pause-timer').click();
       // Paused: the remaining time is frozen and the control offers to resume.
       await expect(hostPage.getByTestId('resume-timer')).toBeVisible();
       await expect(hostPage.getByTestId('timer-paused')).toBeVisible();
       const paused = (await hostPage.getByTestId('time-left').textContent()) ?? '';
       expect(paused).toMatch(/4:5[0-9]|5:00/);
+      await hostPage.waitForTimeout(1_200);
+      await expect(hostPage.getByTestId('time-left')).toHaveText(paused);
       await hostPage.getByTestId('resume-timer').click();
       await expect(hostPage.getByTestId('pause-timer')).toBeVisible();
     } finally {
