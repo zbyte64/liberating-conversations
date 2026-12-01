@@ -25,7 +25,6 @@ import { RoomSession, type RoomTransport } from './room-session';
 export interface RoomSetup {
   readonly roomId: string;
   readonly relayUrl: string;
-  readonly publicOrigin: string;
 }
 
 /** Resolve the room key for a page load: the fragment wins, then this tab's memory. */

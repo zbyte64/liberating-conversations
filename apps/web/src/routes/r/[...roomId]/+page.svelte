@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
 
-  import { buildInviteUrl } from '#lib/urls';
+  import { buildInviteUrl, toRoomWebSocketUrl } from '#lib/urls';
   import {
     announcementOf,
     DEFAULT_STRUCTURE,
@@ -16,6 +16,7 @@
   import type { LsString } from '@libcon/structures';
   import type { SessionState } from '@libcon/engine';
   import {
+    consumeRoomCreated,
     loadDisplayName,
     loadHostedRooms,
     rememberHostedRoom,
@@ -92,6 +93,11 @@
   let inviteUrl = $state('');
   let isHost = $state(false);
   let name = $state('');
+  /** The origin this browser opened; null until mount, when it replaces the server record. */
+  let browserOrigin = $state<string | null>(null);
+  /** What this page shows and connects to: the browser's own origin, else the server's record. */
+  const origin = $derived(browserOrigin ?? data.publicOrigin);
+  const signalingUrl = $derived(toRoomWebSocketUrl(origin, data.roomId));
   let draft = $state('');
   let session: RoomSession | null = null;
   let flow = $state.raw<ResilientFlow | null>(null);
@@ -367,16 +373,17 @@
       return data.roomId;
     },
     get relayUrl() {
-      return data.signalingUrl;
-    },
-    get publicOrigin() {
-      return data.publicOrigin;
+      return signalingUrl;
     },
   };
 
   onMount(() => {
     exposeDiagnostics();
     trace('page', 'mount');
+    // Every URL this page shows or connects to comes from the address the user typed, not from
+    // the server's configured PUBLIC_ORIGIN (which may name a different host, e.g. in Docker).
+    const here = window.location.origin;
+    browserOrigin = here;
     const roomKey = resolveRoomKey(window.location.hash, data.roomId);
     if (roomKey === null) {
       // No key in this link: say so instead of opening anything.
@@ -388,7 +395,7 @@
       view = missing.state;
       return;
     }
-    inviteUrl = buildInviteUrl(data.publicOrigin, data.roomId, roomKey);
+    inviteUrl = buildInviteUrl(here, data.roomId, roomKey);
     // The key is in sessionStorage for this tab now; drop it from the address bar.
     stripKeyFromAddress(window.location.hash);
     // Rejoin: the identity this tab had before a refresh (sessionStorage), and the opt-in
@@ -411,6 +418,9 @@
       });
     }
     const rejoining = context.previousPeerId !== '' && loadDisplayName() !== '';
+    // This tab created the room on the home page: it is the host, no role question.
+    const createdHere = consumeRoomCreated(data.roomId);
+    if (createdHere) isHost = true;
     // A host that refreshes is the room's creator, not a rejoining participant. Its tab's token
     // is dropped, and the page falls through to the first-visit role form with "I am hosting
     // this room" pre-selected: one click re-opens the room's Hub, so the room can admit people
@@ -485,6 +495,11 @@
       // the socket. The delegate's admission is what makes the transport follow.
       if (flow?.isHost) mirrorKnocks(next.knocks);
     });
+    // The creator's name came from the home page: open the room as host right away. With no
+    // saved name the form above shows once, host pre-selected.
+    if (createdHere && created.state.name.trim() !== '') {
+      void created.start(true);
+    }
     return () => {
       teardown = () => {
         stop();
@@ -651,8 +666,8 @@
 
 <p class="muted">
   Room <code data-testid="room-id">{data.roomId}</code> on
-  <code data-testid="room-origin">{data.publicOrigin}</code>. The room key stays in this browser and
-  is never sent to a server.
+  <code data-testid="room-origin">{origin}</code>. The room key stays in this browser and is never
+  sent to a server.
 </p>
 
 {#if view}
@@ -948,5 +963,5 @@
 {/if}
 
 <p class="muted">
-  Signaling: <code data-testid="signaling-url">{data.signalingUrl}</code>
+  Signaling: <code data-testid="signaling-url">{signalingUrl}</code>
 </p>
