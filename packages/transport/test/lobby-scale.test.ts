@@ -38,7 +38,15 @@ describe('lobby at swarm scale (30 participants)', () => {
     const relayUrl = 'ws://127.0.0.1:0/room/room_fake_0000001';
     const hubChats: string[] = [];
     const hub = new Hub(
-      { roomId, roomKey, relayUrl, displayName: 'Host', webrtc, webSocket: factory, forceRelay: true },
+      {
+        roomId,
+        roomKey,
+        relayUrl,
+        displayName: 'Host',
+        webrtc,
+        webSocket: factory,
+        forceRelay: true,
+      },
       { onChat: (_from, text) => hubChats.push(text) },
     );
     await hub.connect();
@@ -77,7 +85,15 @@ describe('lobby at swarm scale (30 participants)', () => {
         participant: undefined as unknown as Participant,
       };
       entry.participant = new Participant(
-        { roomId, roomKey, relayUrl, displayName: `peer-${index}`, webrtc, webSocket: factory, forceRelay: true },
+        {
+          roomId,
+          roomKey,
+          relayUrl,
+          displayName: `peer-${index}`,
+          webrtc,
+          webSocket: factory,
+          forceRelay: true,
+        },
         {
           onChat: (_from: string, text: string, info: { readonly path: string }) => {
             entry.chats.push(text);
