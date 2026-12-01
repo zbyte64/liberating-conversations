@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  consumeRoomCreated,
   loadDisplayName,
   loadHostedRooms,
+  markRoomCreated,
   rememberHostedRoom,
   saveDisplayName,
 } from '../src/lib/identity';
@@ -63,5 +65,39 @@ describe('local identity preferences', () => {
     expect(loadHostedRooms(storage)).toEqual([]);
     storage.setItem('libcon.hostedRooms', JSON.stringify([1, 'room', null]));
     expect(loadHostedRooms(storage)).toEqual(['room']);
+  });
+});
+
+describe('created-room handoff', () => {
+  it('reads back once, in the tab that created the room', () => {
+    const storage = memoryStorage();
+    const roomId = 'rccccccccccccccccccc';
+    markRoomCreated(roomId, storage);
+    expect(consumeRoomCreated(roomId, storage)).toBe(true);
+    expect(consumeRoomCreated(roomId, storage)).toBe(false);
+  });
+
+  it('is false for a room this tab did not create', () => {
+    const storage = memoryStorage();
+    markRoomCreated('rccccccccccccccccccc', storage);
+    expect(consumeRoomCreated('rotherrrrrrrrrrrrrrr', storage)).toBe(false);
+    expect(consumeRoomCreated('rccccccccccccccccccc', memoryStorage())).toBe(false);
+  });
+
+  it('survives storage that throws', () => {
+    const broken = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      },
+      removeItem: () => {
+        throw new Error('denied');
+      },
+    } as unknown as Storage;
+    expect(() => markRoomCreated('rccccccccccccccccccc', broken)).not.toThrow();
+    expect(consumeRoomCreated('rccccccccccccccccccc', broken)).toBe(false);
+    expect(consumeRoomCreated('rccccccccccccccccccc', null)).toBe(false);
   });
 });
