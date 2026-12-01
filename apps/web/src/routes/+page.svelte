@@ -2,7 +2,12 @@
   import { goto } from '$app/navigation';
 
   import { generateKey, generateRoomId, buildInviteUrl } from '#lib/urls';
-  import { loadDisplayName, loadHostedRooms } from '#lib/identity';
+  import {
+    loadDisplayName,
+    loadHostedRooms,
+    markRoomCreated,
+    saveDisplayName,
+  } from '#lib/identity';
 
   let { data } = $props();
 
@@ -16,11 +21,17 @@
   });
 
   function createRoom(): void {
+    // The name is saved here so the room page never asks again; an empty name is ignored by
+    // saveDisplayName and the room page shows its form once.
+    saveDisplayName(name);
     // Both values are generated here, in the browser: the room ID is public, the key never
     // leaves this page except in the invite fragment.
     const roomId = generateRoomId();
     const key = generateKey();
-    const invite = new URL(buildInviteUrl(data.publicOrigin, roomId, key));
+    markRoomCreated(roomId);
+    // The invite uses the origin this browser actually opened, not the server's configured
+    // PUBLIC_ORIGIN (which may name a different host, e.g. in Docker).
+    const invite = new URL(buildInviteUrl(window.location.origin, roomId, key));
     void goto(`${invite.pathname}${invite.hash}`);
   }
 </script>
