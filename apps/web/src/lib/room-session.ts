@@ -14,6 +14,8 @@
 
 import { trace } from '@libcon/agent-peer';
 
+import { insecureContextMessage } from './urls';
+
 /** Where the browser is in the lobby handshake. */
 export type RoomPhase = 'error' | 'name' | 'lobby' | 'admitted' | 'denied';
 
@@ -215,6 +217,14 @@ export class RoomSession {
     this.#update({
       phase: 'error',
       errorMessage: 'This link has no room key. Ask the host for the full invite link.',
+    });
+  }
+
+  /** An insecure origin: the browser hides crypto.subtle, so no room can open here. */
+  setInsecureContext(origin: string): void {
+    this.#update({
+      phase: 'error',
+      errorMessage: insecureContextMessage(origin),
     });
   }
 

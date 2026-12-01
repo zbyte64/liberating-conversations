@@ -4,6 +4,7 @@ import {
   buildInviteUrl,
   generateKey,
   generateRoomId,
+  insecureContextMessage,
   keyStorageName,
   parseInviteUrl,
   readKeyFromHash,
@@ -31,6 +32,14 @@ describe('origin-relative URLs', () => {
   it('round-trips a room id out of an invite link', () => {
     const invite = buildInviteUrl('http://localhost:5173', 'Rm_9-x', 'k1');
     expect(parseInviteUrl(invite).roomId).toBe('Rm_9-x');
+  });
+
+  it('says which TLS address to open instead of an insecure one', () => {
+    const message = insecureContextMessage('http://zbyte256.local:4173');
+    expect(message).toContain('https://zbyte256.local:4173');
+    expect(message).toContain('secure context');
+    expect(message).toContain('http://localhost');
+    expect(insecureContextMessage('http://10.0.0.5:4173')).toContain('https://10.0.0.5:4173');
   });
 
   it('derives ws/wss signaling URLs from the origin protocol', () => {

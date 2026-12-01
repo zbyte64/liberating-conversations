@@ -55,6 +55,23 @@ export function toRoomWebSocketUrl(origin: string, roomId: string): string {
   return url.toString();
 }
 
+/**
+ * Why a room cannot run on this origin, and what to open instead. Browsers expose
+ * `crypto.subtle` only in a secure context (HTTPS, or `http://localhost`), so a room opened
+ * over plain HTTP on a LAN hostname or IP address cannot derive its key. The upgrade keeps
+ * host and port, which is the address the same server serves over TLS.
+ */
+export function insecureContextMessage(origin: string): string {
+  const upgrade = new URL(origin);
+  upgrade.protocol = 'https:';
+  return (
+    `This address (${origin}) is not a secure context, so the browser hides Web Crypto ` +
+    `and the room key cannot be used. Open ${upgrade.origin} instead (accept the ` +
+    `certificate warning if it is self-signed), or use http://localhost on the machine ` +
+    `running the server. Plain http:// on a LAN hostname or IP address cannot run rooms.`
+  );
+}
+
 /** Prefix of every room ID minted in the browser: `r` + 16 random bytes as base64url. */
 const ROOM_ID_PREFIX = 'r';
 

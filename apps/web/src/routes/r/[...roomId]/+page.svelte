@@ -384,6 +384,17 @@
     // the server's configured PUBLIC_ORIGIN (which may name a different host, e.g. in Docker).
     const here = window.location.origin;
     browserOrigin = here;
+    if (!window.isSecureContext) {
+      // No Web Crypto on this origin: say what to open instead, before touching storage or
+      // building a transport that could only fail on its first key derivation.
+      const blocked = new RoomSession({
+        name: '',
+        create: () => ({ connect: never, close: noop, chat: never }),
+      });
+      blocked.setInsecureContext(here);
+      view = blocked.state;
+      return;
+    }
     const roomKey = resolveRoomKey(window.location.hash, data.roomId);
     if (roomKey === null) {
       // No key in this link: say so instead of opening anything.

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
 
-  import { generateKey, generateRoomId, buildInviteUrl } from '#lib/urls';
+  import { generateKey, generateRoomId, buildInviteUrl, insecureContextMessage } from '#lib/urls';
   import {
     loadDisplayName,
     loadHostedRooms,
@@ -13,14 +13,19 @@
 
   let name = $state('');
   let hosted = $state<string[]>([]);
+  /** A room needs Web Crypto, which a browser only exposes in a secure context. */
+  let insecure = $state(false);
 
   $effect(() => {
     // Local preferences only; nothing here leaves the browser.
     name = loadDisplayName();
     hosted = loadHostedRooms();
+    insecure = typeof window !== 'undefined' && !window.isSecureContext;
   });
 
   function createRoom(): void {
+    // Creating here would mint a room this origin can never open: the room page refuses.
+    if (insecure) return;
     // The name is saved here so the room page never asks again; an empty name is ignored by
     // saveDisplayName and the room page shows its form once.
     saveDisplayName(name);
@@ -54,6 +59,11 @@
     A room is a link. Anyone with the link holds the key to the conversation; the server only relays
     ciphertext and never learns the key, your name or what you say.
   </p>
+  {#if insecure}
+    <p role="alert" data-testid="home-insecure">
+      {insecureContextMessage(window.location.origin)}
+    </p>
+  {/if}
   <label class="field">
     <span>Your name (kept on this device)</span>
     <input

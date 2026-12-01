@@ -303,6 +303,15 @@ describe('RoomSession', () => {
     expect(room.state.errorMessage).toMatch(/no room key/);
   });
 
+  it('explains an insecure origin and names the address to open instead', () => {
+    const { room, made } = session('');
+    room.setInsecureContext('http://box.local:4173');
+    expect(room.state.phase).toBe('error');
+    expect(room.state.errorMessage).toMatch(/secure context/);
+    expect(room.state.errorMessage).toContain('https://box.local:4173');
+    expect(made).toHaveLength(0);
+  });
+
   it('does not add a line that failed to send, or an empty one', async () => {
     const { room, made } = session();
     await room.start(true);
