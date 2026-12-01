@@ -295,6 +295,36 @@ describe('rate limits', () => {
       'no-session',
     );
   });
+
+  it('never refuses the state host its own commands', () => {
+    const clock = fixedClock(0);
+    const host = new SessionHost({
+      sessionId: 'limit',
+      stateHost: 'host',
+      clock,
+      // Tight buckets so a remote peer fails quickly.
+      rateLimit: { burst: 2, perSecond: 1 },
+    });
+    host.addMember(hostMember());
+    host.knock({ peer: 'agent', name: 'Agent', agent: true, requested: ['contribute'] });
+    accepted(host, 'host', { type: 'admit', peer: 'agent', capabilities: ['contribute'] });
+    // The state host's own peer never exhausts its bucket.
+    for (let index = 0; index < 50; index += 1) {
+      expect(refused(host, 'host', { type: 'postNote', artifactId: 'notes', text: 'x' })).toBe(
+        'no-session',
+      );
+    }
+    // A remote peer hits the burst after two commands.
+    expect(refused(host, 'agent', { type: 'postNote', artifactId: 'notes', text: 'x' })).toBe(
+      'no-session',
+    );
+    expect(refused(host, 'agent', { type: 'postNote', artifactId: 'notes', text: 'y' })).toBe(
+      'no-session',
+    );
+    expect(refused(host, 'agent', { type: 'postNote', artifactId: 'notes', text: 'z' })).toBe(
+      'rate-limited',
+    );
+  });
 });
 
 describe('replay equality with the new state fields', () => {

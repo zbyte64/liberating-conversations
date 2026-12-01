@@ -114,7 +114,9 @@ the whole room and may promote itself).
 **Rate limits.** The relay keeps a per-socket token bucket: a burst of 300 frames, refilled at
 60 per second. The state host keeps one token bucket per peer: **30 commands at once,
 refilling at 5 per second**. A refusal is `flow-refusal` with reason `rate-limited` and is not
-an event. The bucket is host state, not session state: a promoted deputy starts fresh.
+an event. The bucket is host state, not session state: a promoted deputy starts fresh. **The
+state host's own peer (the browser that runs the session) bypasses the bucket** — a
+facilitator's own rapid clicks are never refused, and the exemption never replicates.
 
 **Activity.** Every admitted action is a numbered event with a `by`; a room's activity log is
 derived from those events (admissions, grants, revocations, kicks, settings, proposals, step

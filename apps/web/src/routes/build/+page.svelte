@@ -23,8 +23,8 @@
 <section class="card">
   <h1>Build an LS string</h1>
   <p class="muted">
-    Pick Liberating Structures, put them in order, give each one its time and its invitation,
-    and decide what travels from one to the next. The string is saved in this browser and can be
+    Pick Liberating Structures, put them in order, give each one its time and its invitation, and
+    decide what travels from one to the next. The string is saved in this browser and can be
     exported as JSON to keep or share.
   </p>
 </section>

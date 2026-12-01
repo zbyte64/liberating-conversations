@@ -17,7 +17,8 @@ type is ignored.
   `bridge`) and `name`; a flow knock carries the same three plus `requested`.
 - **Agent interface.** [`agent-interface/README.md`](agent-interface/README.md) now specifies
   the raw peer protocol an agent implements and the MCP surface the reference bridge serves.
-- **Rate limits.** The state host enforces 30 commands at once, 5 per second, per peer.
+- **Rate limits.** The state host enforces 30 commands at once, 5 per second, per peer. The
+  state host's own peer bypasses the bucket (a facilitator's own clicks are never refused).
 - **Encryption, written out.** §5 of the protocol document gives the exact HKDF info string and
   AAD format, so an implementation needs no code import.
 - **Commands/events.** `cluster`, `tag`, `proposeString`, `acceptProposal`, `rejectProposal`;

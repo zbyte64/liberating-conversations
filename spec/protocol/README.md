@@ -143,7 +143,8 @@ badges it and subjects it to the exclusion rules.
 **Rate limits.** The relay keeps a per-socket token bucket: a burst of 300 frames, refilled at
 60 per second. The state host keeps one token bucket per peer (30 commands at once, refilling
 at 5 per second) and answers `flow-refusal` with reason `rate-limited` when it is empty; a
-refusal is not an event.
+refusal is not an event. The state host's own peer (the browser running the session) bypasses
+the bucket, so a facilitator clicking rapidly is never refused.
 
 **Migration.** Every replica watches `flow-election` heartbeats against the host's clock. On
 silence past the window, plus the relay's own `presence` no longer listing the host (or the
