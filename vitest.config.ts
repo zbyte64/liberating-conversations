@@ -15,6 +15,6 @@ export default defineConfig({
       'workers/signaling',
       'spec/conformance',
     ],
-    reporters: process.env['CI'] ? ['default', 'github'] : ['default'],
+    reporters: process.env['CI'] ? ['default', 'github-actions'] : ['default'],
   },
 });
