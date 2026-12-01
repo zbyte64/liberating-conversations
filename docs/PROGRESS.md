@@ -168,11 +168,14 @@ Supporting Phase 3 items (not exit criteria):
   `docs/adr/0025-same-origin-signaling-and-local-origins.md` for the probe results behind
   that decision (also why `pnpm dev` uses two origins locally while a deployment uses one
   origin and a `SIGNALING` service binding).
-- **Adapter caveat worth remembering:** `@sveltejs/adapter-cloudflare` (v9) leaves
-  `cloudflare:workers` unresolved during the build and rewrites it only inside its own server
-  output; `scripts/adapter-cloudflare-workers-shim.mjs` keeps the specifier intact through
-  the build so the emitted Worker imports the runtime module. Without it, `PUBLIC_ORIGIN`
-  from the deploy does not reach the app.
+- **`cloudflare:workers` in the build:** `@sveltejs/adapter-cloudflare` (v9) leaves the
+  specifier untouched, so Vite emits it as a plain external import in the Worker entry
+  (`import { env } from 'cloudflare:workers'`), which is what workerd provides and what
+  carries the deploy's `PUBLIC_ORIGIN` into the app. The old preload shim that tried to force
+  this by patching Vite's module namespace never applied (namespace objects are read-only) and
+  has been removed. The build uses Vite's bundled config loader rather than `--configLoader
+  native`, so `vite.config.ts` is transpiled by esbuild and does not need Node's TypeScript
+  support (unflagged only from 22.18; CI pins 22.17).
 - **Local Workers emulation** needs a writable config directory; the build/serve scripts
   point `XDG_CONFIG_HOME`/`WRANGLER_HOME` at `.cache/` because the default
   `~/.config/.wrangler` is not writable in this sandbox.

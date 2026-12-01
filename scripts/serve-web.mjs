@@ -24,33 +24,21 @@ mkdirSync(path.join(wranglerHome, 'logs'), { recursive: true });
 const require = createRequire(path.join(ROOT, 'package.json'));
 const viteCli = path.join(path.dirname(require.resolve('vite/package.json')), 'bin', 'vite.js');
 
-const result = spawnSync(
-  process.execPath,
-  [
-    '--import',
-    path.join(ROOT, 'scripts/adapter-cloudflare-workers-shim.mjs'),
-    viteCli,
-    'preview',
-    ...process.argv.slice(2),
-    '--configLoader',
-    'native',
-  ],
-  {
-    cwd: path.join(ROOT, 'apps/web'),
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: process.env['XDG_CONFIG_HOME'] ?? path.join(ROOT, '.cache', 'xdg'),
-      WRANGLER_HOME: process.env['WRANGLER_HOME'] ?? wranglerHome,
-      WRANGLER_LOG_PATH: process.env['WRANGLER_LOG_PATH'] ?? path.join(wranglerHome, 'logs'),
-      WRANGLER_WRITE_LOGS: process.env['WRANGLER_WRITE_LOGS'] ?? 'false',
-      WRANGLER_SEND_METRICS: 'false',
-      // `.dev.vars` always wins in Wrangler, so the emulator is handed the origin explicitly.
-      PUBLIC_ORIGIN: process.env['PUBLIC_ORIGIN'] ?? 'http://localhost:5173',
-      ...(process.env['SIGNALING_ORIGIN']
-        ? { SIGNALING_ORIGIN: process.env['SIGNALING_ORIGIN'] }
-        : {}),
-    },
+const result = spawnSync(process.execPath, [viteCli, 'preview', ...process.argv.slice(2)], {
+  cwd: path.join(ROOT, 'apps/web'),
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    XDG_CONFIG_HOME: process.env['XDG_CONFIG_HOME'] ?? path.join(ROOT, '.cache', 'xdg'),
+    WRANGLER_HOME: process.env['WRANGLER_HOME'] ?? wranglerHome,
+    WRANGLER_LOG_PATH: process.env['WRANGLER_LOG_PATH'] ?? path.join(wranglerHome, 'logs'),
+    WRANGLER_WRITE_LOGS: process.env['WRANGLER_WRITE_LOGS'] ?? 'false',
+    WRANGLER_SEND_METRICS: 'false',
+    // `.dev.vars` always wins in Wrangler, so the emulator is handed the origin explicitly.
+    PUBLIC_ORIGIN: process.env['PUBLIC_ORIGIN'] ?? 'http://localhost:5173',
+    ...(process.env['SIGNALING_ORIGIN']
+      ? { SIGNALING_ORIGIN: process.env['SIGNALING_ORIGIN'] }
+      : {}),
   },
-);
+});
 process.exit(result.status ?? 1);

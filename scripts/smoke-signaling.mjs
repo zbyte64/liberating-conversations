@@ -16,6 +16,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const portArg = process.argv.indexOf('--port');
 const PORT = Number(portArg > -1 ? process.argv[portArg + 1] : 8788);
 const BASE = `http://127.0.0.1:${PORT}`;
+// Must satisfy the Worker's `ROOM_PATH` (16–64 of [A-Za-z0-9_-]).
+const ROOM_ID = 'smoke-room-fixture';
 
 const HOME = path.join(ROOT, '.cache', 'wrangler');
 const env = {
@@ -68,7 +70,7 @@ async function waitForReady(timeoutMs = 90_000) {
 
 function openRoom() {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/room/smoke-room`);
+    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/room/${ROOM_ID}`);
     const frames = [];
     const timer = setTimeout(() => {
       socket.close();
@@ -113,7 +115,7 @@ try {
       failures.push(String(error.message));
     }
 
-    const notUpgrade = await fetch(`${BASE}/room/smoke-room`);
+    const notUpgrade = await fetch(`${BASE}/room/${ROOM_ID}`);
     if (notUpgrade.status !== 426) {
       failures.push(`plain GET on a room returned ${notUpgrade.status}, expected 426`);
     }
