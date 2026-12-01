@@ -887,7 +887,7 @@ export class Participant {
       connection as { answerSync?: (offer: { type: 'offer'; sdp: string }) => RtcDescription }
     ).answerSync;
     if (typeof sync !== 'function') return false;
-    // Channel first: the answer must negotiate the data channel the offerer included.
+    const answer = sync.call(connection, { type: 'offer', sdp });
     const channel = connection.createChannel(CHANNEL.data);
     const box = new EnvelopeBox(
       this.#options.roomKey,
@@ -899,7 +899,6 @@ export class Participant {
       'message',
       (event) => void this.#onChannelData(channel, box, (event as { data?: unknown }).data),
     );
-    const answer = sync.call(connection, { type: 'offer', sdp });
     await connection.setLocalDescription(answer);
     await this.#sendSignal({ description: answer });
     return true;
