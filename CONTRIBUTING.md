@@ -49,8 +49,9 @@ a PR is opened; CI runs the same commands.
 
 - Contributions to the code (everything outside `spec/`) are licensed under
   **CC BY-SA 4.0** (`LICENSE`).
-- Contributions to `packages/mcp-bridge` are licensed under **GPLv3**, because that
-  package remains GPLv3 while the rest of the repository moves to CC BY-SA 4.0.
+- Contributions to `packages/mcp-bridge` are licensed under **GPLv3**
+  (`packages/mcp-bridge/LICENSE`), because that package remains GPLv3 while the rest of
+  the repository moves to CC BY-SA 4.0.
 - Contributions to `spec/` are licensed under **MIT** (`spec/LICENSE`).
 - **Contributions to `packages/protocol` and `spec/` are licensed under both MIT and
   CC BY-SA 4.0**, because the spec's schemas are generated from that package: the
