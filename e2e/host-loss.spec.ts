@@ -72,9 +72,6 @@ async function openAsHost(browser: Browser): Promise<Logged & { invite: string }
   await page.getByTestId('create-room').click();
   await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
   const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
-  await page.getByTestId('host-button').click();
-  await page.getByTestId('display-name').fill('Hosty');
-  await page.getByTestId('start-button').click();
   await expect(page.getByTestId('own-name')).toHaveText('Hosty');
   return { page, context, logs, invite };
 }

@@ -32,9 +32,7 @@ test.describe('rooms, lobby and messaging', () => {
       // The fragment never reached the server: the page's URL has no hash left.
       expect(new URL(hostPage.url()).hash).toBe('');
 
-      await hostPage.getByTestId('host-button').click();
-      await hostPage.getByTestId('display-name').fill('Hosty');
-      await hostPage.getByTestId('start-button').click();
+      // The name typed on the home page is the host's name: the room opens itself, no asks.
       // First the connection itself (the page says why when it is not in), then the host's
       // lobby and roster views, which render once the room's welcome has arrived.
       await expect(

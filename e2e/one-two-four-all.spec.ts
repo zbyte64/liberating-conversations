@@ -55,9 +55,6 @@ test.describe('1-2-4-All in the browser', () => {
     const invite = (await hostPage.getByTestId('invite-url').textContent()) ?? '';
     expect(invite).toMatch(/^https?:\/\/.+\/r\/r[A-Za-z0-9_-]{22}#k=[A-Za-z0-9_-]{43}$/);
     expect(new URL(origin).pathname).toBeTruthy();
-    await hostPage.getByTestId('host-button').click();
-    await hostPage.getByTestId('display-name').fill('Hosty');
-    await hostPage.getByTestId('start-button').click();
     await expect(hostPage.getByTestId('own-name')).toHaveText('Hosty');
 
     // --- Three participants knock and the host admits each by name (they may all be waiting at

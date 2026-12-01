@@ -135,9 +135,6 @@ test.describe('a string of all four structures in several browsers', () => {
     const invite = (await hostPage.getByTestId('invite-url').textContent()) ?? '';
     expect(invite).toMatch(/^https?:\/\/.+\/r\/r[A-Za-z0-9_-]{22}#k=[A-Za-z0-9_-]{43}$/);
     expect(new URL(origin).pathname).toBeTruthy();
-    await hostPage.getByTestId('host-button').click();
-    await hostPage.getByTestId('display-name').fill('Hosty');
-    await hostPage.getByTestId('start-button').click();
     await expect(hostPage.getByTestId('own-name')).toHaveText('Hosty');
 
     // --- 3. Three guests knock; the host admits each.

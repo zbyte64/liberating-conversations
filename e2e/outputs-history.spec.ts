@@ -85,9 +85,6 @@ async function openAsHost(
   await page.getByTestId('create-room').click();
   await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
   const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
-  await page.getByTestId('host-button').click();
-  await page.getByTestId('display-name').fill('Hosty');
-  await page.getByTestId('start-button').click();
   await expect(page.getByTestId('own-name')).toHaveText('Hosty');
   return { page, context, logs, invite };
 }
@@ -248,9 +245,6 @@ test.describe('outputs and local history in the browser', () => {
       await page.getByTestId('home-name').fill('Hosty');
       await page.getByTestId('create-room').click();
       await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
-      await page.getByTestId('host-button').click();
-      await page.getByTestId('display-name').fill('Hosty');
-      await page.getByTestId('start-button').click();
       await expect(page.getByTestId('own-name')).toHaveText('Hosty');
 
       await page.getByTestId('restore-toggle').check();
