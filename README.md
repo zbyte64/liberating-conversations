@@ -32,8 +32,11 @@ docker compose up --build   # http://localhost:4173
 
 One container serves the built app and the real Room Durable Object in workerd on a
 single origin (the same server the Playwright suite uses, `scripts/test-server.mjs`).
-No Node or pnpm needed on the host. Set `PUBLIC_ORIGIN` (e.g. behind a reverse proxy)
-to the origin users actually open; invite links and the room WebSocket derive from it.
+No Node or pnpm needed on the host. Invite links and the room WebSocket derive from the
+origin the browser actually opened, so the container works under any hostname (e.g.
+`http://zbyte256.local:4173`) with no configuration; `PUBLIC_ORIGIN` only sets the
+server-side record of the instance origin (the SSR display and the signaling `/health`
+echo).
 
 Other scripts:
 
@@ -79,11 +82,14 @@ Everything is deploy-time configuration; the domain is not in the code.
 
 ### `PUBLIC_ORIGIN` — the single origin variable
 
-`PUBLIC_ORIGIN` is the only place an instance's public origin is configured. The app
-resolves it per request (variable → platform origin → request origin) so the **same build
-artefact** works on a preview URL, a custom domain, or someone else's Cloudflare account.
-Invite links, the signaling WebSocket URL and the bridge all derive from it. Nothing about
-a hostname is compiled in, and `pnpm check:origin` enforces that:
+`PUBLIC_ORIGIN` is the server-side record of an instance's public origin. The app resolves
+it per request (variable → platform origin → request origin) so the **same build artefact**
+works on a preview URL, a custom domain, or someone else's Cloudflare account. The browser
+derives invite links and the signaling WebSocket URL from its own
+`window.location.origin` at runtime, so those follow whatever hostname the user typed;
+`PUBLIC_ORIGIN` is what the server renders before the page hydrates and what the signaling
+`/health` echo reports. Nothing about a hostname is compiled in, and `pnpm check:origin`
+enforces that:
 
 - it scans source and config for the production domain and fails if it appears outside
   documentation and the deploy records that name the variable;
