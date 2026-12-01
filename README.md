@@ -24,6 +24,17 @@ pnpm install
 pnpm dev            # web app http://localhost:5173 + signaling Worker http://localhost:8787
 ```
 
+### Run with Docker
+
+```bash
+docker compose up --build   # http://localhost:4173
+```
+
+One container serves the built app and the real Room Durable Object in workerd on a
+single origin (the same server the Playwright suite uses, `scripts/test-server.mjs`).
+No Node or pnpm needed on the host. Set `PUBLIC_ORIGIN` (e.g. behind a reverse proxy)
+to the origin users actually open; invite links and the room WebSocket derive from it.
+
 Other scripts:
 
 | Command                | What it does                                                                   |

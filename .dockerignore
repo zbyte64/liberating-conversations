@@ -1,0 +1,17 @@
+.git
+.cache
+.pnpm-store
+node_modules
+**/node_modules
+**/.svelte-kit
+**/.wrangler
+**/dist
+coverage
+playwright-report
+test-results
+blob-report
+**/*.tsbuildinfo
+.eslintcache
+.env
+.env.*
+**/.dev.vars
