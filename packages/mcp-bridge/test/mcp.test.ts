@@ -1,0 +1,244 @@
+/**
+ * The MCP surface over the SDK's in-memory transport: the real client, the real server, a
+ * real bridge peer on the fake relay. Each test is one tool or resource, so a failure names
+ * the contract that broke.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+
+import { FLOW_TOPIC, ResilientFlow, planForStructure } from '@libcon/agent-peer';
+import { Hub } from '@libcon/transport';
+
+import { fakeRoom } from '../../transport/test/fake-relay.js';
+import type { BridgeInvite } from '../src/invite.js';
+import { createMcpServer } from '../src/mcp.js';
+import { BridgePeer } from '../src/peer.js';
+
+const ROOM_KEY = 'a'.repeat(43);
+
+function inviteOf(roomId: string): BridgeInvite {
+  return {
+    roomId,
+    roomKey: ROOM_KEY,
+    relayUrl: `ws://relay.test/room/${roomId}`,
+    origin: 'http://app.test',
+  };
+}
+
+/** Connect an MCP client to a server built over `peer`. */
+async function clientFor(peer: BridgePeer): Promise<Client> {
+  const server = createMcpServer(peer);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: 'test-client', version: '0.0.0' });
+  await client.connect(clientTransport);
+  return client;
+}
+
+/** The text of a tool result. */
+type ToolResult = Awaited<ReturnType<Client['callTool']>>;
+
+function textOf(result: ToolResult): string {
+  const content = result.content as Array<{ type: string; text?: string }>;
+  return content.map((entry) => entry.text ?? '').join('\n');
+}
+
+/** The text of a JSON resource, from either of the SDK's content variants. */
+function resourceText(contents: readonly { text?: string; blob?: string }[]): string {
+  const first = contents[0];
+  return first?.text ?? '';
+}
+
+describe('MCP tools over an agent-hosted room', () => {
+  it('starts a string, refuses an excluded step, and contributes at the harvest', async () => {
+    const roomId = 'rmcp';
+    const peer = await BridgePeer.start({
+      host: true,
+      invite: inviteOf(roomId),
+      name: 'Claude',
+      scope: [],
+      relay: true,
+      webSocket: fakeRoom().factory,
+    });
+    try {
+      const client = await clientFor(peer);
+      const tools = await client.listTools();
+      const names = tools.tools.map((tool) => tool.name);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          'post_note',
+          'cluster_artifacts',
+          'tag_artifact',
+          'summarize_step',
+          'advance_step',
+          'set_timer',
+          'propose_string',
+          'accept_proposal',
+          'reject_proposal',
+          'ask_group',
+          'start_session',
+        ]),
+      );
+
+      const started = await client.callTool({
+        name: 'start_session',
+        arguments: { structureId: '1-2-4-all' },
+      });
+      expect(started.isError ?? false, textOf(started)).toBe(false);
+      expect(peer.view.stepId).toBe('solo');
+
+      // The bridge is an agent, and the solo step excludes agents.
+      const excluded = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'notes', text: 'not here' },
+      });
+      expect(excluded.isError).toBe(true);
+      expect(textOf(excluded)).toContain('agents-excluded');
+
+      for (let index = 0; index < 3; index += 1) {
+        const moved = await client.callTool({ name: 'advance_step', arguments: {} });
+        expect(moved.isError ?? false, `advance ${index}: ${textOf(moved)}`).toBe(false);
+      }
+      const posted = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'notes', text: 'agent says hi' },
+      });
+      expect(posted.isError ?? false, textOf(posted)).toBe(false);
+      expect(peer.state.artifacts.some((value) => value.text === 'agent says hi')).toBe(true);
+
+      const resource = await client.readResource({ uri: 'libcon://artifacts' });
+      const artifacts = JSON.parse(resourceText(resource.contents) || '{}') as {
+        artifacts: Array<{ text: string }>;
+      };
+      expect(artifacts.artifacts.some((value) => value.text === 'agent says hi')).toBe(true);
+
+      const trace = await client.readResource({ uri: 'libcon://trace' });
+      expect(resourceText(trace.contents)).toContain('bridge-command');
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
+  it('refuses a facilitator tool to an agent admitted with observe', async () => {
+    const roomId = 'rmcpgrant';
+    const { room, factory } = fakeRoom();
+    const host = await BridgePeer.start({
+      host: true,
+      invite: inviteOf(roomId),
+      name: 'HostBot',
+      scope: [],
+      relay: true,
+      webSocket: factory,
+    });
+    host.startString(planForStructure('1-2-4-all'));
+    const guest = await BridgePeer.start({
+      invite: inviteOf(roomId),
+      name: 'Observer',
+      scope: ['observe'],
+      relay: true,
+      webSocket: room.factory,
+    });
+    try {
+      await host.waitFor(() => host.state.roster.some((member) => member.peer === guest.peerId));
+      // The host admits a second agent with `observe` only.
+      expect(
+        host.state.roster.find((member) => member.peer === guest.peerId)?.capabilities,
+      ).toEqual(['observe']);
+      const client = await clientFor(guest);
+      const refused = await client.callTool({ name: 'advance_step', arguments: {} });
+      expect(refused.isError).toBe(true);
+      expect(textOf(refused)).toContain('missing-capability');
+    } finally {
+      guest.close();
+      host.close();
+    }
+  }, 20_000);
+});
+
+describe('MCP resources redact what an agent may not read', () => {
+  it('keeps an excluded step’s notes out of the session resource', async () => {
+    const roomId = 'rmcpredact';
+    const { room, factory } = fakeRoom();
+    let hostFlow: ResilientFlow | null = null;
+    const hub = new Hub(
+      {
+        roomId,
+        roomKey: ROOM_KEY,
+        relayUrl: `ws://relay.test/room/${roomId}`,
+        displayName: 'Host',
+        forceRelay: true,
+        webSocket: room.factory,
+      },
+      {
+        onKnock: (knock) => {
+          void hub.admit(knock.peerId);
+        },
+        onApp: (from, topic, payload) => {
+          if (topic === FLOW_TOPIC) hostFlow?.receive(from, payload);
+        },
+      },
+    );
+    await hub.connect();
+    const hostPeerId = hub.peerId;
+    if (hostPeerId === null) throw new Error('host did not join');
+    hostFlow = new ResilientFlow({
+      role: 'state-host',
+      ownPeerId: hostPeerId,
+      sessionId: roomId,
+      transport: {
+        send: (peer, body) => {
+          void hub.appTo(peer, FLOW_TOPIC, body).catch(() => undefined);
+        },
+        broadcast: (body) => {
+          void hub.app(FLOW_TOPIC, body).catch(() => undefined);
+        },
+      },
+      ownName: 'Host',
+    });
+    const peer = await BridgePeer.start({
+      invite: inviteOf(roomId),
+      name: 'Claude',
+      scope: ['observe', 'contribute'],
+      relay: true,
+      webSocket: factory,
+    });
+    try {
+      await until(() => hostFlow?.state.lobby.some((knock) => knock.peer === peer.peerId));
+      hostFlow.admitPeer(peer.peerId, 'Claude');
+      await peer.waitFor(() =>
+        peer.state.roster.some((member) => member.peer === peer.peerId && member.agent),
+      );
+      hostFlow.startString(planForStructure('1-2-4-all'));
+      await peer.waitFor(() => peer.view.stepId === 'solo');
+      hostFlow.command({ type: 'postNote', artifactId: 'notes', text: 'kept away' });
+      await until(() => hostFlow?.state.artifacts.some((value) => value.text === 'kept away'));
+      // The replica applies the broadcast too (the event stream is room-wide, ADR 0028).
+      await peer.waitFor(() => peer.state.artifacts.some((value) => value.text === 'kept away'));
+
+      const client = await clientFor(peer);
+      const resource = await client.readResource({ uri: 'libcon://session' });
+      const session = JSON.parse(resourceText(resource.contents) || '{}') as {
+        state: { artifacts: Array<{ text: string }>; lobby: unknown[] };
+      };
+      expect(session.state.artifacts.map((value) => value.text)).not.toContain('kept away');
+      expect(session.state.lobby).toEqual([]);
+      // The agent's own replica still holds what the event stream carried: the boundary is
+      // the MCP resource/snapshot layer, not per-peer encryption (ADR 0028).
+      expect(peer.state.artifacts.some((value) => value.text === 'kept away')).toBe(true);
+    } finally {
+      peer.close();
+      hub.close();
+    }
+  }, 20_000);
+});
+
+/** Poll a predicate until it holds (waiting for the wire, never for time to pass). */
+async function until(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
+  const started = Date.now();
+  while (!predicate()) {
+    if (Date.now() - started > timeoutMs) throw new Error('test: timed out waiting');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}

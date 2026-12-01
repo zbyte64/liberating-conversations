@@ -32,6 +32,7 @@
     "test:swarm": "node scripts/run-node-ts.mjs swarm/run.ts",
     "test:chaos": "node scripts/run-node-ts.mjs swarm/chaos.ts",
     "swarm": "node scripts/run-node-ts.mjs swarm/run.ts",
+    "bridge": "node scripts/run-node-ts.mjs packages/mcp-bridge/src/cli.ts",
     "swarm:report": "SWARM_WRITE_REPORT=1 node scripts/run-node-ts.mjs swarm/run.ts"
   },
   "devDependencies": {

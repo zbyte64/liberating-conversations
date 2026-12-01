@@ -484,6 +484,17 @@ export class FlowSession {
     this.#commandHost = run;
   }
 
+  /** Record a refusal the resilience path received (it owns the host's command path). */
+  noteRefusal(reason: string): void {
+    this.#refusal = reason;
+    this.#announce();
+  }
+
+  /** Forget the previous refusal: the resilience path resets before each host command. */
+  resetRefusal(): void {
+    this.#refusal = '';
+  }
+
   // ------------------------------------------------------------ commands
 
   /** Start a session on one structure (a string of one entry). */

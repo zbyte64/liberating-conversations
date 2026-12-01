@@ -1,0 +1,470 @@
+/**
+ * The bridge's peer: a Node process that joins a room as a visible, admitted agent peer and
+ * runs the same flow session as a browser (Phase 6).
+ *
+ * Two modes:
+ *
+ * - **guest** (an invite link): it connects through the relay as a `Participant` with
+ *   `kind: 'bridge'`, waits to be admitted, knocks with `agent: true` and the scope the
+ *   operator asked for, and then keeps the replica every peer keeps. A reconnect rebuilds the
+ *   session on the new socket id and claims the identity the room knew (rejoin).
+ * - **host** (`host: true`: an agent-run session with no human host). It opens the room's
+ *   `Hub`, admits the people who were invited, and is the state host itself — the bridge holds
+ *   the room's state, badges itself as an agent, and drives the string.
+ *
+ * Nothing here is engine work: the session is a `ResilientFlow` from `@libcon/agent-peer`, so
+ * migration, the commit rule and the views behave exactly as they do in a tab.
+ */
+import {
+  FLOW_TOPIC,
+  ResilientFlow,
+  trace,
+  type FlowView,
+  type ResilientFlowOptions,
+} from '@libcon/agent-peer';
+import type { Command, LsStringPlan, SessionState } from '@libcon/engine';
+import {
+  Hub,
+  nodeSocketFactory,
+  Participant,
+  type Hub as HubType,
+  type Knock,
+  type Participant as ParticipantType,
+  type SocketFactory,
+  type WebRtcFactory,
+} from '@libcon/transport';
+
+import type { BridgeInvite } from './invite.js';
+
+/** How many times a guest repeats its knock, and how far apart (the page's own pattern). */
+const KNOCK_ATTEMPTS = 10;
+const KNOCK_INTERVAL_MS = 300;
+
+/** The outcome of one command, as an MCP tool reports it. */
+export type CommandOutcome =
+  { readonly accepted: true } | { readonly accepted: false; readonly reason: string };
+
+/** What the bridge needs from the caller (the CLI fills this in). */
+export interface BridgePeerOptions {
+  readonly invite: BridgeInvite;
+  /** The display name the room shows, and the badge says `agent`. */
+  readonly name: string;
+  /** The scopes to ask for at admission (a guest). */
+  readonly scope: readonly string[];
+  /** Run the room as its host: open the Hub and carry the state host role. */
+  readonly host?: boolean;
+  /** Never negotiate WebRTC (deterministic, and the documented fallback). */
+  readonly relay?: boolean;
+  /** An already-loaded WebRTC factory; `null` with `relay` keeps the bridge on the relay. */
+  readonly webrtc?: WebRtcFactory | null;
+  /** The socket factory (tests inject the fake relay; the CLI uses Node's WebSocket). */
+  readonly webSocket?: SocketFactory;
+  /** Injectable clock for the session (tests). */
+  readonly now?: () => number;
+  /** ICE servers when the bridge negotiates WebRTC. */
+  readonly stunUrls?: readonly string[];
+  /** Reconnect timing, for tests that cut the relay on purpose. */
+  readonly backoff?: {
+    readonly baseMs?: number;
+    readonly maxMs?: number;
+    readonly jitter?: number;
+    readonly resetAfterMs?: number;
+  };
+}
+
+/** The session the peer currently runs. A reconnect replaces it (a new socket id). */
+interface SessionHolder {
+  current: ResilientFlow;
+}
+
+/** The bridge as the MCP layer sees it: state in, commands out. */
+export class BridgePeer {
+  readonly #holder: SessionHolder;
+  readonly #participant: ParticipantType | null;
+  readonly #hub: HubType | null;
+  readonly #name: string;
+  readonly #scope: readonly string[];
+  readonly #ping?: ReturnType<typeof setInterval>;
+  #closed = false;
+
+  constructor(options: {
+    readonly holder: SessionHolder;
+    readonly participant: ParticipantType | null;
+    readonly hub: HubType | null;
+    readonly name: string;
+    readonly scope: readonly string[];
+    readonly ping?: ReturnType<typeof setInterval>;
+  }) {
+    this.#holder = options.holder;
+    this.#participant = options.participant;
+    this.#hub = options.hub;
+    this.#name = options.name;
+    this.#scope = options.scope;
+    this.#ping = options.ping;
+  }
+
+  /**
+   * Join (or open) the room and return the running peer. Resolves once this process has its
+   * socket id; a guest's admission is asynchronous and is reported through `onChange`.
+   */
+  static async start(options: BridgePeerOptions): Promise<BridgePeer> {
+    return options.host === true ? openHost(options) : joinRoom(options);
+  }
+
+  /** The session this peer runs (replaced on a reconnect: a new socket, the same person). */
+  get session(): ResilientFlow {
+    return this.#holder.current;
+  }
+
+  get peerId(): string {
+    return this.session.ownPeerId;
+  }
+
+  get name(): string {
+    return this.#name;
+  }
+
+  get isHost(): boolean {
+    return this.session.isHost;
+  }
+
+  get state(): SessionState {
+    return this.session.state;
+  }
+
+  get view(): FlowView {
+    return this.session.view();
+  }
+
+  get log(): readonly { readonly seq: number }[] {
+    return this.session.log;
+  }
+
+  get hub(): HubType | null {
+    return this.#hub;
+  }
+
+  /** The last refusal the state host sent (or this host produced): `''` when none. */
+  get lastRefusal(): string {
+    return this.session.view().refusal;
+  }
+
+  onChange(listener: (view: FlowView) => void): () => void {
+    return this.session.onChange(listener);
+  }
+
+  /** Ask the host for the scopes this peer did not get (a guest repeats its knock). */
+  knock(scope: readonly string[] = this.#scope): void {
+    if (this.isHost) return;
+    // Before the first heartbeat the host has no address: a knock sent now would be addressed
+    // to the `'host'` label, which the relay does not know. The same knock goes out when the
+    // host's first body has named its socket (`bridgeKnock` is idempotent at the host).
+    bridgeKnock(this.session, this.#name, scope);
+  }
+
+  /** Start a string (the bridge is the state host: `facilitate`). */
+  startString(plan: LsStringPlan): void {
+    this.session.startString(plan);
+  }
+
+  /** Run one engine command and report whether the host accepted it. */
+  async command(command: Command): Promise<CommandOutcome> {
+    const before = this.state.seq;
+    trace('bridge-command', command.type);
+    this.session.command(command);
+    if (this.isHost) {
+      const reason = this.lastRefusal;
+      trace('bridge-command-out', { command: command.type, reason });
+      return reason === '' ? { accepted: true } : { accepted: false, reason };
+    }
+    // A participant learns the outcome from the events it applies (accepted) or from the
+    // refusal the host sends back. Give the round trip a bounded wait, then assume accepted:
+    // a command that changes nothing still has no event to show.
+    await this.waitFor(() => this.lastRefusal !== '' || this.state.seq > before, 5_000).catch(
+      () => undefined,
+    );
+    const reason = this.lastRefusal;
+    return reason === '' ? { accepted: true } : { accepted: false, reason };
+  }
+
+  /** A chat line in the room (not a session command: chat is transport-level). */
+  async chat(text: string): Promise<void> {
+    if (this.#hub) await this.#hub.chat(text);
+    else await this.#participant?.chat(text);
+  }
+
+  /** Poll `predicate` until it holds (a bounded wait for the wire, not for time to pass). */
+  async waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
+    const started = Date.now();
+    while (!predicate()) {
+      if (Date.now() - started > timeoutMs) throw new Error('bridge: timed out waiting');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+
+  close(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    clearInterval(this.#ping);
+    this.session.close();
+    this.#participant?.close();
+    this.#hub?.close();
+  }
+}
+
+/** The transport shape `ResilientFlow` sends on: one peer, or everybody. */
+function flowLink(connection: {
+  appTo(peer: string, topic: string, payload: Record<string, unknown>): Promise<unknown>;
+  appAll(topic: string, payload: Record<string, unknown>): Promise<void>;
+}): ResilientFlowOptions['transport'] {
+  return {
+    send: (peer, body) => {
+      trace('bridge-send', `${peer}:${String(body['type'] ?? '')}`);
+      void connection.appTo(peer, FLOW_TOPIC, body).catch(() => undefined);
+    },
+    broadcast: (body) => {
+      trace('bridge-fan', String(body['type'] ?? ''));
+      void connection.appAll(FLOW_TOPIC, body).catch(() => undefined);
+    },
+  };
+}
+
+/** Ask the host for scopes, once its socket is known (before that a knock has no address). */
+function bridgeKnock(session: ResilientFlow, name: string, scope: readonly string[]): void {
+  if (session.hostPeerId === '') {
+    trace('bridge-knock', 'held: host address unknown');
+    return;
+  }
+  trace('bridge-knock', { host: session.hostPeerId, scope: scope.join(',') });
+  session.knock(scope, { kind: 'bridge', agent: true, name });
+}
+
+/** The guest path: relay in, knock, replica, and a rebuild on reconnect. */
+async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
+  const holder = { current: null as unknown as ResilientFlow };
+  let presence: readonly string[] = [];
+  /** The socket id this person had before a reconnect (the rejoin claim names it). */
+  let heldPeerId = '';
+  /** The identity to claim as soon as the reconnected socket is admitted. */
+  let rejoinFrom = '';
+
+  const participant: ParticipantType = new Participant(
+    {
+      roomId: options.invite.roomId,
+      roomKey: options.invite.roomKey,
+      relayUrl: options.invite.relayUrl,
+      displayName: options.name,
+      kind: 'bridge',
+      forceRelay: options.relay === true,
+      webrtc: options.webrtc ?? null,
+      webSocket: options.webSocket ?? nodeSocketFactory(),
+      ...(options.stunUrls ? { ice: { stunUrls: [...options.stunUrls] } } : {}),
+      ...(options.now ? { now: options.now } : {}),
+      ...(options.backoff ? { backoff: options.backoff } : {}),
+    },
+    {
+      onPresence: (peers) => {
+        presence = peers;
+        trace('bridge-presence', peers.join(','));
+      },
+      onAdmitted: () => {
+        trace(
+          'bridge-admitted',
+          holder.current === null ? 'before session' : holder.current.ownPeerId,
+        );
+        // A reconnect's claim belongs *after* the transport admits the new socket: the room
+        // drops app bodies from a socket it has not admitted, so an identity claim sent at
+        // welcome would be lost (the hub answers the auto-knock with an admit first).
+        if (rejoinFrom !== '') {
+          holder.current?.rejoin(rejoinFrom);
+          rejoinFrom = '';
+        }
+        // The room let this peer in: ask the state host for the scope it came for. The flow
+        // session may not exist yet (admission can beat `connect()` resolving), so this is a
+        // no-op until `buildSession` has run; the knock retry loop covers it then.
+        holder.current?.knock(options.scope, {
+          kind: 'bridge',
+          agent: true,
+          name: options.name,
+        });
+      },
+      onApp: (from, topic, payload) => {
+        if (topic !== FLOW_TOPIC || holder.current === null) return;
+        trace('bridge-body', `${from}:${String(payload['type'])}`);
+        // The first flow body from the state host names its socket; every later one is just
+        // applied. Without this a guest would address its commands to the `'host'` label.
+        holder.current.setHostHint(from);
+        holder.current.receive(from, payload);
+        // A control body (a heartbeat) does not change the replica, so `onChange` never fires
+        // for it: the knock that waited for a host address goes out here, on the body that
+        // supplied it. A knock for an already-admitted peer is a no-op at the host.
+        const session = holder.current;
+        if (session.state.roster.some((member) => member.peer === session.ownPeerId)) return;
+        bridgeKnock(session, options.name, options.scope);
+      },
+      onReconnected: (info) => {
+        trace('bridge-reconnected', { peer: info.peerId, previous: heldPeerId });
+        // A fresh socket id: rebuild the session under it and remember the identity to claim.
+        // The claim itself waits for `onAdmitted` (a body from an unadmitted socket is lost);
+        // the transport re-knocks by itself, so the admit arrives right after this.
+        buildSession(info.peerId);
+        rejoinFrom = heldPeerId;
+        heldPeerId = info.peerId;
+        bridgeKnock(holder.current, options.name, options.scope);
+      },
+      onError: (code, message) => {
+        trace('bridge-error', `${code}: ${message}`);
+        // Reported on stderr by the CLI; the session keeps running.
+        process.stderr.write(`bridge: ${code}: ${message}\n`);
+      },
+    },
+  );
+
+  /** Build (or rebuild) the flow session for one socket id. */
+  function buildSession(ownPeerId: string): ResilientFlow {
+    const link = flowLink({
+      appTo: (peer, topic, payload) => participant.appTo(peer, topic, payload),
+      appAll: (topic, payload) => participant.appAll(topic, payload),
+    });
+    const session = new ResilientFlow({
+      role: 'participant',
+      ownPeerId,
+      sessionId: options.invite.roomId,
+      transport: link,
+      ownName: options.name,
+      presence: () =>
+        presence.map((peer) => ({
+          peer,
+          kind: peer === ownPeerId ? 'bridge' : 'browser',
+          stable: true,
+        })),
+      present: (peer) => peer === ownPeerId || presence.includes(peer),
+      ...(options.now ? { now: options.now } : {}),
+      hostOffset: () => participant.clockEstimate?.offset ?? 0,
+    });
+    holder.current = session;
+    trace('bridge-session', { peer: ownPeerId, mode: 'guest' });
+    return session;
+  }
+
+  const joined = await participant.connect();
+  heldPeerId = joined.peerId;
+  // The transport-level knock (the lobby's door): the relay carries it sealed, the Hub records
+  // it and answers with `admit`. A reconnect re-knocks by itself.
+  await participant.knock();
+  buildSession(joined.peerId);
+  // Keep the clock estimate fresh: timers and the elapsed-time views read the host's clock.
+  const ping = setInterval(() => void participant.ping().catch(() => undefined), 1_000);
+  ping.unref();
+  const peer = new BridgePeer({
+    holder,
+    participant,
+    hub: null,
+    name: options.name,
+    scope: options.scope,
+    ping,
+  });
+
+  // Knock now and repeat a few times: the state host may not have the flow session up the
+  // moment the room admitted this peer (the same race the page retries through).
+  peer.knock();
+  let attempts = 0;
+  const retry = setInterval(() => {
+    attempts += 1;
+    const current = peer.peerId;
+    const known = peer.state.roster.some((member) => member.peer === current);
+    if (known || attempts > KNOCK_ATTEMPTS) {
+      clearInterval(retry);
+      return;
+    }
+    peer.knock();
+  }, KNOCK_INTERVAL_MS);
+  retry.unref();
+  return peer;
+}
+
+/** The host path: open the Hub, admit the invited people, carry the state. */
+async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
+  const holder = { current: null as unknown as ResilientFlow };
+  const hub = new Hub(
+    {
+      roomId: options.invite.roomId,
+      roomKey: options.invite.roomKey,
+      relayUrl: options.invite.relayUrl,
+      displayName: options.name,
+      forceRelay: options.relay === true,
+      webrtc: options.webrtc ?? null,
+      webSocket: options.webSocket ?? nodeSocketFactory(),
+      ...(options.stunUrls ? { ice: { stunUrls: [...options.stunUrls] } } : {}),
+      ...(options.now ? { now: options.now } : {}),
+    },
+    {
+      onKnock: (knock: Knock) => {
+        void admitKnock(hub, holder, knock);
+      },
+      onApp: (from, topic, payload) => {
+        if (topic !== FLOW_TOPIC) return;
+        holder.current.receive(from, payload);
+      },
+      onError: (code, message) => {
+        process.stderr.write(`bridge: ${code}: ${message}\n`);
+      },
+    },
+  );
+  const joined = await hub.connect();
+  const link: ResilientFlowOptions['transport'] = {
+    send: (peer, body) => {
+      void hub.appTo(peer, FLOW_TOPIC, body).catch(() => undefined);
+    },
+    broadcast: (body) => {
+      void hub.app(FLOW_TOPIC, body).catch(() => undefined);
+    },
+  };
+  holder.current = new ResilientFlow({
+    role: 'state-host',
+    ownPeerId: joined.peerId,
+    sessionId: options.invite.roomId,
+    transport: link,
+    ownName: options.name,
+    // The bridge is an agent that happens to hold the room's state: badge it and exclude it.
+    stateHostAgent: true,
+    presence: () =>
+      hub.roster.map((entry) => ({
+        peer: entry.peerId,
+        kind: entry.peerId === joined.peerId ? 'bridge' : 'browser',
+        stable: true,
+      })),
+    present: (peer) => peer === joined.peerId || hub.roster.some((entry) => entry.peerId === peer),
+    ...(options.now ? { now: options.now } : {}),
+  });
+  return new BridgePeer({
+    holder,
+    participant: null,
+    hub,
+    name: options.name,
+    scope: options.scope,
+  });
+}
+
+/** The scopes a host grants a knock, by kind (a pure decision, tested on its own). */
+export function hostAdmissionFor(kind: string): {
+  readonly agent: boolean;
+  readonly capabilities?: readonly string[];
+} {
+  // A second agent observes: an agent-run room does not hand another machine the controls
+  // unless the operator's own agent grants them. A person gets the member defaults (an
+  // omitted list), because the operator invited them.
+  return kind === 'bridge' ? { agent: true, capabilities: ['observe'] } : { agent: false };
+}
+
+/**
+ * Admit a knock at the transport, then at the engine.
+ */
+async function admitKnock(hub: HubType, holder: SessionHolder, knock: Knock): Promise<void> {
+  const admission = hostAdmissionFor(knock.kind);
+  trace('bridge-admit', { peer: knock.peerId, kind: knock.kind, ...admission });
+  await hub.admit(knock.peerId);
+  holder.current.admitPeer(knock.peerId, knock.name, admission.capabilities, {
+    agent: admission.agent,
+  });
+}

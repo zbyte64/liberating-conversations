@@ -1,13 +1,24 @@
 /**
- * `@libcon/mcp-bridge` — Node CLI/MCP server that joins a room as a peer and exposes
- * room tools to any MCP-capable agent.
+ * `@libcon/mcp-bridge` — a Node peer that joins a Liberating Conversations room as a visible,
+ * admitted agent, and an MCP server that exposes the room to any MCP-capable agent (Phase 6).
  *
- * Phase 0 placeholder. Phase 6 adds the WebRTC peer, lobby knock with an agent flag,
- * the MCP server over stdio/HTTP and capability scopes.
+ * - `peer.ts` — the peer itself: relay participant or room host, the flow session, the knock.
+ * - `invite.ts` — parsing and minting invite links.
+ * - `webrtc.ts` — the werift adapter (ADR 0027), loaded only when a direct path is attempted.
+ * - `mcp.ts` — resources and tools over the peer.
+ * - `cli.ts` — the stdio/HTTP entry point (`pnpm bridge`).
  */
-
-/** Capability scopes an agent can be granted at admission. */
-export type Capability = 'observe' | 'contribute' | 'organize' | 'facilitate' | 'design';
-
-/** Placeholder status reported by the bridge package skeleton. */
-export const MCP_BRIDGE_STATUS = 'skeleton' as const;
+export {
+  BridgePeer,
+  hostAdmissionFor,
+  type BridgePeerOptions,
+  type CommandOutcome,
+} from './peer.js';
+export { bridgeInviteUrl, parseBridgeInvite, type BridgeInvite } from './invite.js';
+export {
+  adaptWerift,
+  loadWeriftFactory,
+  weriftWebRtcFactory,
+  type WeriftModule,
+} from './webrtc.js';
+export { createMcpServer } from './mcp.js';

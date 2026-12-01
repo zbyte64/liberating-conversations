@@ -31,6 +31,11 @@ export async function importBundled(entry, plugins = {}) {
     write: false,
     sourcemap: 'inline',
     logLevel: 'silent',
+    // CommonJS dependencies (werift's DNS stack) call `require` at runtime; ESM output needs
+    // a real one rather than esbuild's throwing shim.
+    banner: {
+      js: "import { createRequire as __libconRequire } from 'node:module'; const require = __libconRequire(import.meta.url);",
+    },
     plugins: Object.entries(plugins).map(([name, contents]) => ({
       name,
       setup(build) {

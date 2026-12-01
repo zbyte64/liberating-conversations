@@ -699,6 +699,9 @@ export class FlowPeer {
 
   /** Send a command on behalf of this browser: the host runs it, a participant sends it. */
   command(command: Command): void {
+    // A refusal speaks for one command only: clearing it here keeps a late event from
+    // re-surfacing the previous answer in the view.
+    this.lastRefusal = null;
     this.#transport.send(this.#to(this.#hostLabel), {
       type: 'flow-command',
       command: command.type,

@@ -45,6 +45,18 @@ function flatten(detail: string | Record<string, unknown> | undefined): string {
   }
 }
 
+/** Live listeners: a CLI (`--verbose`), a test, or a console bridge can print as it happens. */
+const sinks = new Set<(entry: TraceEntry) => void>();
+
+/**
+ * Observe every traced event as it is recorded. Returns an unsubscribe. A throwing sink is
+ * ignored: observability must never break the thing it observes.
+ */
+export function onTrace(listener: (entry: TraceEntry) => void): () => void {
+  sinks.add(listener);
+  return () => sinks.delete(listener);
+}
+
 /** Record one event. A repeat of the previous event folds into it; older entries age out. */
 export function trace(
   source: string,
@@ -57,8 +69,16 @@ export function trace(
     entries[entries.length - 1] = { ...last, at: now, count: last.count + 1 };
     return;
   }
-  entries.push({ at: now, source, detail: line, count: 1 });
+  const entry: TraceEntry = { at: now, source, detail: line, count: 1 };
+  entries.push(entry);
   if (entries.length > TRACE_LIMIT) entries.splice(0, entries.length - TRACE_LIMIT);
+  for (const sink of sinks) {
+    try {
+      sink(entry);
+    } catch {
+      // A failing observer is not the session's problem.
+    }
+  }
 }
 
 /** The last `limit` events, oldest first. */

@@ -597,6 +597,11 @@ export class ResilientFlow {
     // A tab that has not heard a heartbeat does not know the host's socket yet. The claim then
     // goes to the whole room: the host acts on it (everybody else ignores the type), which is
     // what makes a reload's rejoin independent of hearing a beat first.
+    trace('rejoin', {
+      previous,
+      peer: this.#ownPeer,
+      via: this.#hostPeer === '' ? 'all' : this.#hostPeer,
+    });
     if (this.#hostPeer === '') this.#link.broadcast(body);
     else this.#link.send(this.#hostPeer, body);
     this.resync();
@@ -605,6 +610,9 @@ export class ResilientFlow {
   /** Run a command here (the host's own browser) or send it to the host. */
   command(command: Command): void {
     if (this.#host) {
+      // One refusal speaks for one command: the host path owns the view's answer, and it must
+      // not keep the previous one when this command succeeds.
+      this.inner.resetRefusal();
       this.#runHostCommand(command);
       return;
     }
@@ -621,7 +629,17 @@ export class ResilientFlow {
     const host = this.#host;
     if (!host) return;
     const result = host.run(this.#ownPeer, command);
-    void result;
+    trace('host-command', {
+      command: command.type,
+      accepted: result.accepted,
+      reason: result.accepted ? '' : result.reason,
+    });
+    if (!result.accepted) {
+      // A command this host refuses is still the page's answer to show: the direct engine
+      // path does this in `FlowSession.command`, and the resilience path must not lose it.
+      this.inner.noteRefusal(result.reason ?? 'invalid');
+      return;
+    }
     this.#announce();
   }
 

@@ -7,9 +7,16 @@
  * views are plain objects. That is what lets the MCP bridge run the same session code as the
  * page — one implementation of the deputy rule, the command path and the views.
  */
-export { activityOf, announcementOf, ACTIVITY_LIMIT, type ActivityEntry, type ActivityKind } from './activity.js';
+export {
+  activityOf,
+  announcementOf,
+  ACTIVITY_LIMIT,
+  type ActivityEntry,
+  type ActivityKind,
+} from './activity.js';
 export {
   exposeDiagnostics,
+  onTrace,
   trace,
   traceClear,
   traceTail,

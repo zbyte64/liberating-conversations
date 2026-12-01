@@ -38,6 +38,11 @@ const built = await esbuild.build({
   sourcemap: 'inline',
   logLevel: 'warning',
   packages: 'bundle',
+  // Some dependencies we bundle (werift's DNS stack) are CommonJS and call `require` at
+  // runtime; the ESM output needs a real one, or esbuild's shim throws.
+  banner: {
+    js: "import { createRequire as __libconRequire } from 'node:module'; const require = __libconRequire(import.meta.url);",
+  },
   plugins: [
     {
       name: 'libcon-workspace-sources',

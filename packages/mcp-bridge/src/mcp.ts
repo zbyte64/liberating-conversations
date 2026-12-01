@@ -1,0 +1,570 @@
+/**
+ * The MCP surface (Phase 6): the room as resources, and its commands as tools.
+ *
+ * Everything here is a thin mapping. Capability enforcement is the engine's — a tool call
+ * runs the same command a browser sends, and the host's refusal comes back as a tool error
+ * naming the reason. The bridge never decides who may do what.
+ *
+ * Resources serve the *agent's* view: when this peer is an agent, the state is redacted with
+ * `redactForAgent` (agents-excluded steps and the lobby leave), which is the MCP half of the
+ * exclusion boundary in ADR 0028.
+ */
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+
+import {
+  ACTIVITY_LIMIT,
+  activityOf,
+  planForString,
+  planForStructure,
+  traceTail,
+  type FlowView,
+} from '@libcon/agent-peer';
+import { redactForAgent, type LsStringPlan, type SessionState } from '@libcon/engine';
+import { STRUCTURES, parseLsString, summarizeStructure, toJsonSchemas } from '@libcon/structures';
+
+import type { BridgePeer, CommandOutcome } from './peer.js';
+
+/** The MCP server for one connected bridge peer. */
+export function createMcpServer(peer: BridgePeer): McpServer {
+  const server = new McpServer(
+    { name: 'liberating-conversations', version: '0.1.0' },
+    { capabilities: { resources: {}, tools: {}, logging: {} } },
+  );
+
+  /** The state this peer is allowed to serve (an agent's is redacted). */
+  function servedState(): SessionState {
+    const me = peer.state.roster.find((member) => member.peer === peer.peerId);
+    return me?.agent === true ? redactForAgent(peer.state, peer.peerId) : peer.state;
+  }
+
+  function json(
+    uri: string,
+    value: unknown,
+  ): {
+    contents: Array<{ uri: string; mimeType: string; text: string }>;
+  } {
+    return {
+      contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(value, null, 2) }],
+    };
+  }
+
+  function ok(value: unknown): { content: Array<{ type: 'text'; text: string }> } {
+    return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
+  }
+
+  function failure(
+    outcome: CommandOutcome,
+    command: string,
+  ): {
+    isError: true;
+    content: Array<{ type: 'text'; text: string }>;
+  } {
+    const reason = outcome.accepted ? '' : outcome.reason;
+    return {
+      isError: true,
+      content: [{ type: 'text', text: `${command} refused: ${reason}` }],
+    };
+  }
+
+  /** Run a command and turn a refusal into a tool error. */
+  async function run(
+    command: Parameters<BridgePeer['command']>[0],
+  ): Promise<
+    | { ok: true; text: string }
+    | { ok: false; result: { isError: true; content: Array<{ type: 'text'; text: string }> } }
+  > {
+    const outcome = await peer.command(command);
+    if (!outcome.accepted) return { ok: false, result: failure(outcome, command.type) };
+    // A refusal the host sent for an earlier command is cleared by `command`; an accepted
+    // command that produces no event leaves `lastRefusal` empty.
+    if (peer.lastRefusal !== '') {
+      return {
+        ok: false,
+        result: failure({ accepted: false, reason: peer.lastRefusal }, command.type),
+      };
+    }
+    return { ok: true, text: `${command.type} accepted` };
+  }
+
+  // ------------------------------------------------------------------ resources
+
+  server.registerResource(
+    'session',
+    'libcon://session',
+    {
+      title: 'Session state',
+      description: 'The room as this peer may see it.',
+      mimeType: 'application/json',
+    },
+    async (uri) =>
+      json(uri.href, {
+        roomId: peer.state.sessionId,
+        peerId: peer.peerId,
+        isHost: peer.isHost,
+        state: servedState(),
+      }),
+  );
+
+  server.registerResource(
+    'step',
+    'libcon://step',
+    {
+      title: 'Current step',
+      description: 'Where the session is right now.',
+      mimeType: 'application/json',
+    },
+    async (uri) => {
+      const view = peer.view;
+      return json(uri.href, {
+        structureId: view.structureId,
+        structureTitle: view.structureTitle,
+        stepId: view.stepId,
+        stepTitle: view.stepTitle,
+        prompt: view.prompt,
+        round: view.round,
+        rounds: view.rounds,
+        timeLeft: view.timeLeft,
+        remainingMs: view.remainingMs,
+        timerRunning: view.timerRunning,
+        timerPaused: view.timerPaused,
+        groups: view.groups,
+        visibility: view.visibility,
+      });
+    },
+  );
+
+  server.registerResource(
+    'artifacts',
+    'libcon://artifacts',
+    {
+      title: 'Current artifacts',
+      description: 'What this step collected, with clusters and tags.',
+      mimeType: 'application/json',
+    },
+    async (uri) => {
+      const view = peer.view;
+      return json(uri.href, {
+        artifacts: view.artifacts,
+        clusters: view.clusters,
+        tags: view.tags,
+        harvest: view.harvest,
+        dots: view.dots,
+      });
+    },
+  );
+
+  server.registerResource(
+    'activity',
+    'libcon://activity',
+    {
+      title: 'Activity',
+      description: 'The room’s decisions, newest first.',
+      mimeType: 'application/json',
+    },
+    async (uri) => json(uri.href, activityOf(servedState(), peer.log as never, ACTIVITY_LIMIT)),
+  );
+
+  server.registerResource(
+    'trace',
+    'libcon://trace',
+    {
+      title: 'Diagnostics trace',
+      description: 'The bounded trace of this peer’s own behaviour, newest last.',
+      mimeType: 'application/json',
+    },
+    async (uri) => json(uri.href, traceTail(200)),
+  );
+
+  server.registerResource(
+    'catalog',
+    'libcon://catalog',
+    {
+      title: 'Structure catalog',
+      description: 'The structures a string may use.',
+      mimeType: 'application/json',
+    },
+    async (uri) =>
+      json(uri.href, { structures: STRUCTURES.map((structure) => summarizeStructure(structure)) }),
+  );
+
+  server.registerResource(
+    'schema',
+    'libcon://schema',
+    {
+      title: 'String schemas',
+      description: 'The JSON schemas a proposed string must satisfy.',
+      mimeType: 'application/json',
+    },
+    async (uri) => json(uri.href, toJsonSchemas()),
+  );
+
+  // ------------------------------------------------------------------ tools
+
+  server.registerTool(
+    'post_note',
+    {
+      title: 'Post a note',
+      description: 'Write into the current step’s artifact (contribute).',
+      inputSchema: {
+        artifactId: z.string(),
+        text: z.string().optional(),
+        list: z.array(z.string()).optional(),
+        forOwner: z.string().optional(),
+      },
+    },
+    async ({ artifactId, text, list, forOwner }) => {
+      const result = await run({
+        type: 'postNote',
+        artifactId,
+        ...(text !== undefined ? { text } : {}),
+        ...(list !== undefined ? { list } : {}),
+        ...(forOwner !== undefined ? { forOwner } : {}),
+      });
+      return result.ok ? ok({ posted: artifactId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'cluster_artifacts',
+    {
+      title: 'Cluster artifacts',
+      description: 'Gather this step’s values into labelled clusters (organize).',
+      inputSchema: {
+        artifactId: z.string(),
+        stepId: z.string().optional(),
+        clusters: z.array(
+          z.object({
+            label: z.string(),
+            members: z.array(z.object({ owner: z.string(), artifactId: z.string() })),
+          }),
+        ),
+      },
+    },
+    async ({ artifactId, stepId, clusters }) => {
+      const result = await run({
+        type: 'cluster',
+        artifactId,
+        ...(stepId !== undefined ? { stepId } : {}),
+        clusters,
+      });
+      return result.ok ? ok({ clustered: artifactId, clusters: clusters.length }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'tag_artifact',
+    {
+      title: 'Tag an artifact value',
+      description: 'Tag one value of this step (organize); an empty list clears its tags.',
+      inputSchema: {
+        artifactId: z.string(),
+        owner: z.string(),
+        stepId: z.string().optional(),
+        tags: z.array(z.string()),
+      },
+    },
+    async ({ artifactId, owner, stepId, tags }) => {
+      const result = await run({
+        type: 'tag',
+        artifactId,
+        owner,
+        ...(stepId !== undefined ? { stepId } : {}),
+        tags,
+      });
+      return result.ok ? ok({ tagged: artifactId, owner, tags }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'summarize_step',
+    {
+      title: 'Summarize the step',
+      description: 'Post a summary as this peer’s note in the step’s notes artifact (contribute).',
+      inputSchema: { text: z.string(), artifactId: z.string().optional() },
+    },
+    async ({ text, artifactId }) => {
+      const view = peer.view;
+      const target =
+        artifactId ?? view.artifacts.find((artifact) => artifact.kind === 'notes')?.artifactId;
+      if (target === undefined) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `This step has no notes artifact to summarize into; it collects: ${view.artifacts
+                .map((artifact) => artifact.artifactId)
+                .join(', ')}`,
+            },
+          ],
+        };
+      }
+      const result = await run({ type: 'postNote', artifactId: target, text });
+      return result.ok ? ok({ summarized: target }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'advance_step',
+    {
+      title: 'Advance the session',
+      description:
+        'Move on (facilitate). Automatic: leaves the summary screen, finishes the last step’s structure, or advances a step.',
+      inputSchema: { action: z.enum(['advance', 'finish', 'next']).optional() },
+    },
+    async ({ action }) => {
+      const view = peer.view;
+      const chosen =
+        action ??
+        (view.summary !== null
+          ? 'next'
+          : view.stepIndex + 1 >= view.stepCount
+            ? 'finish'
+            : 'advance');
+      const command =
+        chosen === 'next'
+          ? ({ type: 'nextStructure' } as const)
+          : chosen === 'finish'
+            ? ({ type: 'finishStructure' } as const)
+            : ({ type: 'advanceStep' } as const);
+      const result = await run(command);
+      return result.ok ? ok({ moved: chosen, stepId: peer.view.stepId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'set_timer',
+    {
+      title: 'Drive the timer',
+      description: 'Start, pause, resume, extend or skip the step timer (facilitate).',
+      inputSchema: {
+        action: z.enum(['start', 'pause', 'resume', 'extend', 'skip']),
+        byMs: z.number().int().positive().optional(),
+      },
+    },
+    async ({ action, byMs }) => {
+      const command =
+        action === 'start'
+          ? ({ type: 'startTimer' } as const)
+          : action === 'pause'
+            ? ({ type: 'pauseTimer' } as const)
+            : action === 'resume'
+              ? ({ type: 'resumeTimer' } as const)
+              : action === 'extend'
+                ? ({ type: 'extendTimer', byMs: byMs ?? 60_000 } as const)
+                : ({ type: 'skipTimer' } as const);
+      const result = await run(command);
+      return result.ok ? ok({ timer: action, timeLeft: peer.view.timeLeft }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'propose_string',
+    {
+      title: 'Propose a string',
+      description: 'Propose an LS string for the room to run (design); a human accepts it.',
+      inputSchema: { string: z.record(z.string(), z.unknown()) },
+    },
+    async ({ string }) => {
+      let plan: LsStringPlan;
+      try {
+        plan = planForString(parseLsString(string));
+      } catch (error) {
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: `That string does not validate: ${(error as Error).message}` },
+          ],
+        };
+      }
+      const before = peer.state.proposals.length;
+      const result = await run({ type: 'proposeString', string: plan });
+      if (!result.ok) return result.result;
+      const proposal =
+        peer.state.proposals.length > before ? peer.state.proposals.at(-1) : undefined;
+      return ok({ proposalId: proposal?.id ?? '', title: plan.title });
+    },
+  );
+
+  server.registerTool(
+    'accept_proposal',
+    {
+      title: 'Accept a proposal',
+      description: 'Accept a proposed string; it becomes the room’s carried string (design).',
+      inputSchema: { proposalId: z.string() },
+    },
+    async ({ proposalId }) => {
+      const result = await run({ type: 'acceptProposal', proposalId });
+      return result.ok ? ok({ accepted: proposalId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'reject_proposal',
+    {
+      title: 'Reject a proposal',
+      description: 'Reject a proposed string (design).',
+      inputSchema: { proposalId: z.string() },
+    },
+    async ({ proposalId }) => {
+      const result = await run({ type: 'rejectProposal', proposalId });
+      return result.ok ? ok({ rejected: proposalId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'ask_group',
+    {
+      title: 'Ask the group',
+      description: 'Send a chat line to the room (visible to everybody).',
+      inputSchema: { text: z.string().min(1) },
+    },
+    async ({ text }) => {
+      await peer.chat(text);
+      return ok({ said: text });
+    },
+  );
+
+  server.registerTool(
+    'admit_peer',
+    {
+      title: 'Admit a peer',
+      description: 'Admit somebody waiting in the lobby (host:admit).',
+      inputSchema: {
+        peer: z.string(),
+        capabilities: z.array(z.string()).optional(),
+      },
+    },
+    async ({ peer: waiting, capabilities }) => {
+      const result = await run({
+        type: 'admit',
+        peer: waiting,
+        ...(capabilities !== undefined ? { capabilities } : {}),
+      });
+      return result.ok ? ok({ admitted: waiting }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'deny_peer',
+    {
+      title: 'Deny a peer',
+      description: 'Refuse somebody waiting in the lobby (host:admit).',
+      inputSchema: { peer: z.string() },
+    },
+    async ({ peer: waiting }) => {
+      const result = await run({ type: 'deny', peer: waiting });
+      return result.ok ? ok({ denied: waiting }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'grant',
+    {
+      title: 'Grant scopes',
+      description:
+        'Give an admitted peer capabilities (host:grant; you cannot grant what you lack).',
+      inputSchema: { peer: z.string(), capabilities: z.array(z.string()).min(1) },
+    },
+    async ({ peer: target, capabilities }) => {
+      const result = await run({ type: 'grant', peer: target, capabilities });
+      return result.ok ? ok({ granted: capabilities, to: target }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'revoke',
+    {
+      title: 'Revoke scopes',
+      description: 'Take capabilities back from a peer (host:grant); it applies immediately.',
+      inputSchema: { peer: z.string(), capabilities: z.array(z.string()).min(1) },
+    },
+    async ({ peer: target, capabilities }) => {
+      const result = await run({ type: 'revoke', peer: target, capabilities });
+      return result.ok ? ok({ revoked: capabilities, from: target }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'kick',
+    {
+      title: 'Remove a peer',
+      description: 'Remove somebody from the session (host:kick); they are banned for the room.',
+      inputSchema: { peer: z.string() },
+    },
+    async ({ peer: target }) => {
+      const result = await run({ type: 'kick', peer: target });
+      return result.ok ? ok({ kicked: target }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'start_session',
+    {
+      title: 'Start the session',
+      description: 'Start a string (facilitate): one you supply, or a structure by id.',
+      inputSchema: {
+        string: z.record(z.string(), z.unknown()).optional(),
+        structureId: z.string().optional(),
+      },
+    },
+    async ({ string, structureId }) => {
+      if (string !== undefined) {
+        try {
+          peer.startString(planForString(parseLsString(string)));
+        } catch (error) {
+          return {
+            isError: true,
+            content: [
+              { type: 'text', text: `That string does not validate: ${(error as Error).message}` },
+            ],
+          };
+        }
+      } else if (structureId !== undefined) {
+        try {
+          peer.startString(planForStructure(structureId));
+        } catch (error) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: (error as Error).message }],
+          };
+        }
+      } else {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'start_session needs a string or a structureId' }],
+        };
+      }
+      if (peer.lastRefusal !== '') {
+        return failure({ accepted: false, reason: peer.lastRefusal }, 'start');
+      }
+      return ok({ started: peer.view.structureTitle });
+    },
+  );
+
+  // ------------------------------------------------------------------ notifications
+
+  let lastStep = stepKey(peer.view);
+  peer.onChange((view) => {
+    const key = stepKey(view);
+    if (key === lastStep) return;
+    lastStep = key;
+    void server
+      .sendLoggingMessage({
+        level: 'info',
+        logger: 'libcon',
+        data: `Step changed: ${view.structureTitle} / ${view.stepTitle} (step ${view.stepIndex + 1} of ${view.stepCount})`,
+      })
+      .catch(() => undefined);
+    void server.server.sendResourceUpdated({ uri: 'libcon://step' }).catch(() => undefined);
+    void server.server.sendResourceUpdated({ uri: 'libcon://artifacts' }).catch(() => undefined);
+  });
+
+  return server;
+}
+
+/** What counts as "the step changed" for the notification: structure, step and round. */
+function stepKey(view: FlowView): string {
+  return `${view.structureId}|${view.stepId}|${view.round}|${view.started}|${view.summary !== null}`;
+}

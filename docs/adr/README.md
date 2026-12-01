@@ -25,6 +25,8 @@ and marking the old one superseded; decisions are not edited away.
 | 17  | Integrations (v1): .ics/invite text and companion mode                               | [0017](0017-integrations-v1.md)                         |
 | 18  | Signaling topology: same origin in a deployment, two origins in local runs           | [0025](0025-same-origin-signaling-and-local-origins.md) |
 | 19  | Committed events: replication before broadcast, and how a deputy takes over          | [0026](0026-committed-events-and-migration.md)          |
+| 20  | Node WebRTC: werift for the bridge, relay as the fallback                            | [0027](0027-node-webrtc-and-mcp-bridge.md)              |
+| 21  | Agent capabilities, host protection, and the exclusion boundary                      | [0028](0028-agent-capabilities-and-privacy.md)          |
 
 ## Format
 
