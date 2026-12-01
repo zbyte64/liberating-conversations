@@ -13,6 +13,9 @@ type is ignored.
   `contribute`, `organize`, `facilitate`, `design`, `host:admit`, `host:grant`, `host:kick`,
   `host:settings`. `postNote` and `vote` now require `contribute`; `facilitate` gates the
   session commands it always did.
+- **Admission defaults.** A person's knock that asks for nothing is admitted with `observe,
+  contribute, organize, design`: `facilitate` is granted by the host when it delegates the
+  flow. A scopeless agent knock is still admitted with `observe, contribute`.
 - **Kicks.** A knock carries `agent` (boolean, default `false`), `kind` (`browser`, `node`,
   `bridge`) and `name`; a flow knock carries the same three plus `requested`.
 - **Agent interface.** [`agent-interface/README.md`](agent-interface/README.md) now specifies

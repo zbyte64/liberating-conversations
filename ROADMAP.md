@@ -230,6 +230,7 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
   - `facilitate`: advance steps, adjust timers, post prompts. Granting it needs only the host's approval.
   - `design`: propose LS strings
   - `host:*`: delegated host-only duties (`host:admit`, `host:grant`, `host:kick`, `host:settings`), granted one by one or all together
+- A newly admitted participant holds the everyday scopes but not `facilitate`; the host grants facilitation from the roster when it wants to share the driving.
 - Every action taken through a delegated capability is announced to all participants (e.g. "Agent X admitted Sam") and recorded in a session activity log everyone can see. The host can revoke with one click.
 - MCP surface:
   - **resources**: session state, current step, artifacts, structure catalog and schema

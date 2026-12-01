@@ -31,10 +31,11 @@ Nine names. A command names the scope it needs; a member may hold any subset.
 | `host:settings` | `settings` — session-wide choices such as `disableLocalSaving`.                         |
 
 **Defaults at admission.** The host decides. A knock that asks for nothing is admitted with
-`observe, contribute` if it is an agent, and `observe, contribute, organize, facilitate,
-design` if it is a person. A knock that asks for a scope list is admitted with exactly that
-list (a host that does not hold one of them cannot grant it). An explicit list — including an
-empty one — is used verbatim.
+`observe, contribute` if it is an agent, and `observe, contribute, organize, design` if it is a
+person. `facilitate` is not a default for either: advancing steps and driving the timer are a
+delegation the host makes, and the host itself holds it at room creation. A knock that asks
+for a scope list is admitted with exactly that list (a host that does not hold one of them
+cannot grant it). An explicit list — including an empty one — is used verbatim.
 
 **The delegation rules** (engine-enforced, `cannot-*` refusals):
 
@@ -210,10 +211,10 @@ When the structure, step or round changes, the server sends an MCP logging notif
 }
 ```
 
-`--scope observe,contribute,organize,facilitate,design` asks for the everyday scopes (the
-default). `--relay` keeps the bridge on the relay; without it a direct WebRTC path is tried
-first. `--host` opens an agent-run room instead of joining one, printing its invite link to
-stderr.
+`--scope observe,contribute,organize,facilitate,design` asks for the full everyday scope set
+(the bridge's default request). `--relay` keeps the bridge on the relay; without it a direct
+WebRTC path is tried first. `--host` opens an agent-run room instead of joining one, printing
+its invite link to stderr.
 
 ## 6. Versioning
 

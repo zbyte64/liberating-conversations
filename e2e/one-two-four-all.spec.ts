@@ -85,6 +85,12 @@ test.describe('1-2-4-All in the browser', () => {
 
       // Step 1 — solo. Every page shows the same step title and prompt.
       await expect(hostPage.getByTestId('step-title')).toHaveText('1 — Think alone');
+      // Admission defaults do not include `facilitate`: participants get no facilitator
+      // console and no way to move the step or the timer.
+      for (const guest of guests) {
+        await expect(guest.page.getByTestId('facilitator-console')).toHaveCount(0);
+        await expect(guest.page.getByTestId('advance-step')).toHaveCount(0);
+      }
       await expect(hostPage.getByTestId('step-index')).toHaveText('1');
       for (const guest of guests) {
         await expect(

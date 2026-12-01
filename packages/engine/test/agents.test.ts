@@ -110,8 +110,19 @@ describe('agent admission defaults', () => {
     host.knock({ peer: 'person', name: 'Person' });
     accepted(host, 'host', { type: 'admit', peer: 'person' });
     expect(host.state.roster.find((member) => member.peer === 'person')?.capabilities).toEqual([
-      ...DEFAULT_MEMBER_CAPABILITIES,
+      'observe',
+      'contribute',
+      'organize',
+      'design',
     ]);
+  });
+
+  it('a person knock that asks for nothing cannot drive the session or its timer', () => {
+    const { host } = room();
+    // Admission defaults do not include `facilitate`: the host delegates it when it wants to.
+    expect(refused(host, 'human', { type: 'advanceStep' })).toBe('missing-capability');
+    expect(refused(host, 'human', { type: 'startTimer' })).toBe('missing-capability');
+    expect(refused(host, 'human', { type: 'pauseTimer' })).toBe('missing-capability');
   });
 
   it('uses an explicit list verbatim, even when it is empty', () => {

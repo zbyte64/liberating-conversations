@@ -28,6 +28,7 @@ and marking the old one superseded; decisions are not edited away.
 | 20  | Node WebRTC: werift for the bridge, relay as the fallback                            | [0027](0027-node-webrtc-and-mcp-bridge.md)                                  |
 | 21  | Agent capabilities, host protection, and the exclusion boundary                      | [0028](0028-agent-capabilities-and-privacy.md)                              |
 | 22  | Relicense: CC BY-SA 4.0 root, MIT spec, GPLv3 MCP bridge; LS text reusable           | [0029](0029-cc-by-sa-relicense.md)                                          |
+| 23  | Admission defaults: participants do not facilitate until the host grants it          | [0030](0030-participants-do-not-facilitate-by-default.md)                   |
 
 ## Format
 

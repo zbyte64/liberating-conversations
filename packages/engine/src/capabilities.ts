@@ -7,6 +7,8 @@
  * - `observe`, `contribute`, `organize` and `design` are the everyday scopes: reading the
  *   room, writing into its artifacts, reshaping what was written, and co-designing the string.
  *   A human holds all of them at admission; an agent is granted what its knock requests.
+ *   `facilitate` is not one of them: running the session is a delegation the host makes, so
+ *   a newly admitted participant cannot advance a step or move the timer by default.
  *
  * Roles are *derived* from capabilities, never stored separately, so a grant or a revoke
  * changes a role with no extra event to keep in sync:
@@ -52,17 +54,22 @@ export const HOST_CAPABILITIES: readonly CapabilityName[] = [
   'facilitate',
 ];
 
-/** Every scope a member may hold — what the host hands a human who asks for nothing. */
+/** The scopes a human holds on admission — what the host hands somebody who asks for nothing. */
 export const DEFAULT_MEMBER_CAPABILITIES: readonly CapabilityName[] = [
+  'observe',
+  'contribute',
+  'organize',
+  'design',
+];
+
+/** Every scope an agent may hold — the everyday set plus `facilitate`, when the host grants it. */
+export const AGENT_CAPABILITIES: readonly CapabilityName[] = [
   'observe',
   'contribute',
   'organize',
   'facilitate',
   'design',
 ];
-
-/** Every scope an agent may hold. */
-export const AGENT_CAPABILITIES: readonly CapabilityName[] = [...DEFAULT_MEMBER_CAPABILITIES];
 
 /** What a host grants an agent knock that requests no scope: read, and contribute. */
 export const DEFAULT_AGENT_CAPABILITIES: readonly CapabilityName[] = ['observe', 'contribute'];

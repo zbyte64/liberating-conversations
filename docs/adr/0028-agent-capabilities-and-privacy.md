@@ -21,7 +21,8 @@ receives the same ciphertext, and the state host's replica is the room's memory.
 `facilitate`, `design`, and `host:admit`/`host:grant`/`host:kick`/`host:settings`. Commands
 name the capability they need (`COMMAND_CAPABILITY`); `rolesOf` derives the label the UI shows.
 Defaults at admission are the host's choice, but a knock that asks for nothing gets
-`observe, contribute` (agent) or `observe, contribute, organize, facilitate, design` (person).
+`observe, contribute` (agent) or `observe, contribute, organize, design` (person); the person
+default lost `facilitate` in [ADR 0030](0030-participants-do-not-facilitate-by-default.md).
 A knock that asked for a scope list is admitted with exactly that list. An explicit list —
 including an empty one — is used verbatim.
 
