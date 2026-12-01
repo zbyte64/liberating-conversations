@@ -1,10 +1,11 @@
 /**
  * The 1-2-4-All structure, as data (ROADMAP Phase 2, "Flow engine and first structure").
  *
- * **Our own words.** The text below describes the pattern; it is not copied from
- * liberatingstructures.com (whose content is CC BY-NC, incompatible with GPLv3 — see
- * `NOTICE` and `docs/CONTENT_GUIDELINE.md`). Attribution and the canonical link travel with
- * the definition so a reader can go to the source.
+ * **Text and license.** The text below describes the pattern for this app; the source text
+ * on liberatingstructures.com is CC BY-SA 4.0, the same license as this repository, so
+ * reuse with attribution is allowed (see `NOTICE` and `docs/CONTENT_GUIDELINE.md`).
+ * Attribution and the canonical link travel with the definition so a reader can go to the
+ * source.
  *
  * The shape: one question, worked on alone, then in pairs, then in foursomes, then harvested
  * by the whole group. Each person's own notes follow them into the larger group, which is

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Signaling Worker: one memory-only Room Durable Object per room (never uses DO storage).",
-  "license": "GPL-3.0-or-later",
+  "license": "CC-BY-SA-4.0",
   "type": "module",
   "exports": {
     ".": "./src/protocol.ts"

@@ -1,5 +1,7 @@
 # 12. Licensing: GPLv3 code, MIT spec, our own words for LS content
 
+**Superseded by [ADR 0029](0029-cc-by-sa-relicense.md).**
+
 ## Context
 
 Liberating Structures' published text is CC BY-NC. That conflicts with GPLv3 (and with any

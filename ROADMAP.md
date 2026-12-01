@@ -32,7 +32,7 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 | Frontend | SvelteKit + `adapter-cloudflare`, Svelte 5 runes | Pages and the signaling Worker ship as one deployment |
 | v1 structures | 1-2-4-All, Impromptu Networking, What So What Now What, 15% Solutions | Together these exercise pairs, rotation, small groups, and multi-phase debriefs |
 | Integrations (v1) | `.ics` / invite text generation, compact "companion mode" layout | No native Zoom/Meet/Teams apps in v1 |
-| Licensing | Code under **GPLv3**; `spec/` under **MIT**; all structure content written in our own words, with attribution and links to liberatingstructures.com | LS's CC BY-NC text license is incompatible with GPLv3, so we can't copy its text. GPLv3 doesn't require hosts of modified copies to publish their source (that would take AGPLv3). The MIT spec lets third parties copy the schemas into clients under any license |
+| Licensing | Code under **CC BY-SA 4.0** (the MCP bridge in `packages/mcp-bridge` stays GPLv3); `spec/` under **MIT**; Liberating Structures text reusable with attribution and links to liberatingstructures.com | LS publishes its site text under CC BY-SA 4.0 — the same license — so we may reuse and adapt it with attribution, and ShareAlike keeps adaptations open. The MIT spec still lets third parties copy the schemas into clients under any license |
 | Distribution | Public instance at `libcon.zbyte64.com`; self-hosting fully supported | The origin comes from one deploy-time variable; invite links carry the origin, so clients and the bridge work against any instance |
 | Public spec | A public, versioned spec of the wire protocol, structure schema, and agent peer interface, MIT licensed | Third parties can build agents and clients without the bridge; schemas are generated from `packages/protocol`, so the spec and the code can't drift, which means `packages/protocol` contributions must also be offered under MIT |
 | Roadmap format | Phases with exit criteria, no dates | — |
@@ -124,8 +124,8 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 - Monorepo (pnpm, TypeScript strict, ESLint, Prettier), SvelteKit app skeleton, Worker skeleton, and a `wrangler` config targeting free-tier features only.
 - Deploy configuration: the public origin comes from one variable (`PUBLIC_ORIGIN`), with no hard-coded domain anywhere. The production target is `libcon.zbyte64.com`.
 - CI: typecheck, lint, Vitest unit tests, Playwright with multiple browser contexts, and preview deploys to Pages.
-- `LICENSE` (GPLv3) at the root, `spec/LICENSE` (MIT), `NOTICE` (LS attribution), and a content guideline: "describe structures in our own words, link to the canonical LS page."
-- `CONTRIBUTING.md`: contributions to `packages/protocol` and `spec/` are licensed under both MIT and GPLv3, because the spec's schemas are generated from that package.
+- `LICENSE` (CC BY-SA 4.0) at the root, `spec/LICENSE` (MIT), `NOTICE` (LS attribution), and a content guideline: "reuse LS text under CC BY-SA 4.0, attribute it, link to the canonical page."
+- `CONTRIBUTING.md`: contributions to `packages/protocol` and `spec/` are licensed under both MIT and CC BY-SA 4.0, because the spec's schemas are generated from that package.
 - An ADR folder (`docs/adr/`) recording the decisions in §2.
 - `spec/` skeleton with the versioning policy (semver; minor versions are additive, major versions are breaking).
 
@@ -329,6 +329,6 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 | Public instance exhausts free-tier quota | Outages for everyone on `libcon.zbyte64.com` | Per-IP limits; usage monitoring without payload logging; "at capacity" page pointing to self-hosting |
 | Malicious peer floods commands or spoofs roles | Disruption | Host-side validation, per-peer rate limits, signed envelopes keyed per peer at admission, kick/ban |
 | Leaked invite link | Uninvited joiners | Lobby admission; host can rotate the key and re-invite |
-| LS content licensing (CC BY-NC 3.0, incompatible with GPLv3) | Copied text would be unlicensable in the repo | All content in our own words; attribution and links only; review in Phase 0 and Phase 8 |
+| LS content licensing | Copying from non-BY-SA sources (the LS book, derivatives) contaminates the repository's license | LS site text moved to CC BY-SA 4.0, the same license, so reuse with attribution is allowed; the residual risk is non-BY-SA sources, mitigated by the license check in `docs/CONTENT_GUIDELINE.md` and review in Phase 0 and Phase 8 |
 | Node WebRTC libraries are immature | Bridge is unreliable | Phase 6 spike; DO relay fallback for the bridge |
 | Users expect "the server saved it" | Lost outputs | Clear end-of-session export prompt; opt-in local history; plain-language privacy UI |

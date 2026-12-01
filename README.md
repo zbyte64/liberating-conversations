@@ -120,13 +120,15 @@ builds the two deployable units.
 
 ## Licensing and content
 
-- Code: **GPLv3 or later** — [`LICENSE`](LICENSE).
+- Code: **CC BY-SA 4.0** — [`LICENSE`](LICENSE) (the MCP bridge in
+  [`packages/mcp-bridge`](packages/mcp-bridge) stays GPLv3).
 - Public spec in [`spec/`](spec/): **MIT** — [`spec/LICENSE`](spec/LICENSE). Contributions
   to `packages/protocol` and `spec/` are offered under both licenses, because the spec's
   schemas are generated from that package — see [`CONTRIBUTING.md`](CONTRIBUTING.md).
-- Liberating Structures: descriptions are in our own words and link to the canonical pages
-  on [liberatingstructures.com](https://www.liberatingstructures.com/); the LS text itself
-  is CC BY-NC and is not copied — see [`NOTICE`](NOTICE) and
+- Liberating Structures: the text on
+  [liberatingstructures.com](https://www.liberatingstructures.com/) is CC BY-SA 4.0 — the
+  same license as this repository — so we may reuse and adapt it with attribution and a
+  link to the source — see [`NOTICE`](NOTICE) and
   [`docs/CONTENT_GUIDELINE.md`](docs/CONTENT_GUIDELINE.md).
 
 ## Privacy in one paragraph

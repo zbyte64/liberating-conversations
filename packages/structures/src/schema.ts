@@ -226,7 +226,7 @@ export const attributionSchema = z
     authors: z.string().min(1).max(200),
     /** The canonical Liberating Structures page. */
     url: z.string().url().startsWith('https://'),
-    /** How this definition relates to the original, in our own words. */
+    /** How this definition relates to the original: original wording, or adapted LS text. */
     note: z.string().min(1).max(400).optional(),
   })
   .meta({ id: 'Attribution' });

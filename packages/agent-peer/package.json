@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Flow session and resilience layer shared by the room page and the Node MCP bridge: views, commands, deputy replication and migration, with no DOM dependency.",
-  "license": "GPL-3.0-or-later",
+  "license": "CC-BY-SA-4.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

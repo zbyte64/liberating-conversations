@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Browser-first meeting spaces for Liberating Structures, free to host on Cloudflare's free tier.",
-  "license": "GPL-3.0-or-later",
+  "license": "CC-BY-SA-4.0",
   "type": "module",
   "packageManager": "pnpm@11.28.11",
   "engines": {

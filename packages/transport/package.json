@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Peer connections for a room: WebRTC data channels in a star, DO-relay fallback, reconnect and app-layer encryption.",
-  "license": "GPL-3.0-or-later",
+  "license": "CC-BY-SA-4.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

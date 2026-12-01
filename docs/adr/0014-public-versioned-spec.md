@@ -13,7 +13,7 @@ JSON Schemas, and the agent peer interface. The schemas are **generated from
 
 ## Consequences
 
-- `packages/protocol` contributions must be offered under MIT as well as GPLv3.
+- `packages/protocol` contributions must be offered under MIT as well as CC BY-SA 4.0.
 - Versioning is semver: minor versions are additive, major versions are breaking; peers
   negotiate minor versions and refuse major mismatches with a clear message.
 - The spec is served on every instance (Phase 8) and comes with a conformance suite third

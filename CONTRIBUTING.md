@@ -29,9 +29,10 @@ a PR is opened; CI runs the same commands.
   the build if a production domain leaks into source.
 - **Free tier only.** Workers, Workers Static Assets and Durable Objects on the free plan
   (SQLite-backed classes). No paid Cloudflare products.
-- **Content in our own words.** Anything describing a Liberating Structure follows
-  [`docs/CONTENT_GUIDELINE.md`](docs/CONTENT_GUIDELINE.md): describe structures in our own
-  words, link to the canonical LS page.
+- **LS text is reusable — with attribution.** Anything describing a Liberating Structure
+  follows [`docs/CONTENT_GUIDELINE.md`](docs/CONTENT_GUIDELINE.md): LS site text is
+  CC BY-SA 4.0, so it may be copied and adapted with attribution and a link to the
+  canonical page, and adaptations stay CC BY-SA 4.0.
 - **Agents are visible participants.** Any feature that lets an agent act must announce
   it to participants and be revocable by the host.
 - Decisions with lasting trade-offs go in an ADR under [`docs/adr/`](docs/adr/).
@@ -47,13 +48,16 @@ a PR is opened; CI runs the same commands.
 ## Licensing of contributions
 
 - Contributions to the code (everything outside `spec/`) are licensed under
-  **GPLv3** (`LICENSE`).
+  **CC BY-SA 4.0** (`LICENSE`).
+- Contributions to `packages/mcp-bridge` are licensed under **GPLv3**, because that
+  package remains GPLv3 while the rest of the repository moves to CC BY-SA 4.0.
 - Contributions to `spec/` are licensed under **MIT** (`spec/LICENSE`).
 - **Contributions to `packages/protocol` and `spec/` are licensed under both MIT and
-  GPLv3**, because the spec's schemas are generated from that package: the generated
-  schema files must be usable under MIT by third parties, while the package itself is part
-  of the GPLv3 application. By opening a PR that touches `packages/protocol` or `spec/`
-  you agree to license that contribution under both licenses.
+  CC BY-SA 4.0**, because the spec's schemas are generated from that package: the
+  generated schema files must be usable under MIT by third parties, while the package
+  itself is part of the CC BY-SA 4.0 application. By opening a PR that touches
+  `packages/protocol` or `spec/` you agree to license that contribution under both
+  licenses.
 
 The same dual grant applies to anything copied from `packages/protocol` into `spec/` by
 the generation script, including tests that ship as conformance fixtures.

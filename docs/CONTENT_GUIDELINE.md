@@ -1,31 +1,36 @@
 # Content guideline: Liberating Structures text
 
-**The guideline:** describe structures in our own words, link to the canonical LS page.
+**The guideline:** reuse Liberating Structures text freely under CC BY-SA 4.0 —
+attribute it, link to the canonical page, and keep adaptations ShareAlike.
 
 That is the whole rule. Everything below explains how to apply it.
 
 ## Why
 
-Liberating Structures' published text is licensed CC BY-NC. That license is
-non-commercial and not GPLv3-compatible, so we cannot copy it into a GPLv3 repository —
-and we should not even closely paraphrase it. The canon lives at
-[liberatingstructures.com](https://www.liberatingstructures.com/); our job is to make the
-structures work in software, not to re-publish a book.
+The published text on [liberatingstructures.com](https://www.liberatingstructures.com/) is
+licensed CC BY-SA 4.0. That is the same license this repository uses, so copying,
+translating and adapting that text is permitted. The older CC BY-NC terms were
+incompatible with the repository's GPLv3 license; that incompatibility no longer applies,
+and neither does the old "write everything in our own words" rule.
 
-See `../NOTICE` for the attribution we do give, and `adr/0012-licensing.md` for the
-decision record.
+The canon still lives at liberatingstructures.com. Our job is to make the structures work
+in software, so we adapt the text to what the software needs rather than re-publishing it
+verbatim where our own framing serves better.
+
+See `../NOTICE` for the attribution we give, and `adr/0029-cc-by-sa-relicense.md` for the
+decision record (it supersedes `adr/0012-licensing.md`).
 
 ## Rules for structure content
 
-1. **No copied text.** Do not paste, translate, or lightly reword prompts, invitations,
-   step descriptions, "tips", "variations", or illustrations from
-   liberatingstructures.com, the Liberating Structures book, or any other LS derivative.
-2. **Write for the software.** Describe what the engine needs to run the structure:
-   steps, groupings, durations that _we_ choose as defaults, artifact types, and
-   carry-over rules. Keep it functional and short.
-3. **Author our own prompts.** Every invitation prompt we ship is written by us for this
-   product. Keep them neutral in tone and avoid borrowing LS's signature phrasing
-   verbatim.
+1. **Reuse is allowed — with attribution.** Copying, translating and adapting prompts,
+   invitations, step descriptions, "tips" and "variations" from liberatingstructures.com is
+   permitted. Mark adapted text as adapted and attribute Liberating Structures with a link
+   to the source page.
+2. **Adaptations stay CC BY-SA 4.0.** ShareAlike applies: do not relicense adapted LS text
+   under more restrictive terms, and do not claim exclusive copyright over it.
+3. **Check the license of non-LS sources.** The Liberating Structures book and some
+   derivative works carry different terms. Do not copy from them without checking their
+   license first.
 4. **Always link.** Each structure definition has a `canonicalUrl` pointing at its page on
    liberatingstructures.com. Every structure view shows a "Read the original" link.
 5. **Name only to identify.** Using a structure's name (e.g. "1-2-4-All") to refer to the
@@ -34,14 +39,12 @@ decision record.
    from the public instance.
 7. **Durations and timings are ours.** Published timings are suggestions; record what we
    ship as a product default, and do not claim it is the LS-sanctioned timing.
-8. **When in doubt, write less.** A shorter description in our own words beats a longer
-   one that drifts toward copying.
 
 ## Review checklist for a structure PR
 
-- [ ] The definition contains no text lifted from an LS source (compare side by side).
+- [ ] Copied or adapted LS text is attributed with a link to the source page, and the
+      adaptation remains CC BY-SA 4.0.
 - [ ] `canonicalUrl` points at the structure's page on liberatingstructures.com.
-- [ ] Prompts are original wording, authored for this application.
 - [ ] Attribution in `NOTICE` and the app footer are intact in the UI that shows the
       structure.
 - [ ] The reviewer notes the source they compared against (URL + date) in the PR.
@@ -49,5 +52,6 @@ decision record.
 ## Non-LS content
 
 Meeting-chat copy, UI strings, documentation, and agent prompts written for this product
-are covered by the repository's licenses (GPLv3 for code, MIT for `spec/`); the guideline
-above only constrains anything that would otherwise reproduce Liberating Structures text.
+are covered by the repository's licenses (CC BY-SA 4.0 for code and content, MIT for
+`spec/`); the guideline above only concerns anything that reproduces Liberating Structures
+text.

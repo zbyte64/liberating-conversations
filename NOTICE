@@ -4,8 +4,12 @@ Liberating Conversations — notices and attribution
 Code license
 ------------
 
-The code in this repository (everything outside `spec/`) is licensed under the GNU
-General Public License, version 3 or later. The full text is in `LICENSE`.
+The code in this repository (everything outside `spec/`, except `packages/mcp-bridge`) is
+licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+The full text is in `LICENSE`.
+
+The MCP bridge in `packages/mcp-bridge` is the exception: it stays under the GNU General
+Public License, version 3 or later.
 
 The content of `spec/` — the protocol description, JSON Schemas and agent peer interface
 — is licensed under the MIT License, see `spec/LICENSE`. The JSON Schemas in `spec/` are
@@ -30,18 +34,22 @@ How we handle Liberating Structures text
 ----------------------------------------
 
 The explanatory text on liberatingstructures.com is published under Creative Commons
-BY-NC (non-commercial), which is not compatible with the GPLv3 license of this project
-and is not compatible with redistributing this software commercially either.
+Attribution-ShareAlike 4.0 (CC BY-SA 4.0) — the same license as this repository. Copying
+and adapting that text is therefore permitted, and the old non-commercial incompatibility
+no longer applies.
 
 Therefore:
 
-- We do not copy, mirror, translate or paraphrase verbatim any text, prompts, step
-  descriptions or illustrations from liberatingstructures.com or from the Liberating
-  Structures book.
-- Every structure description in this repository is written in our own words, aimed at
-  what the software needs (steps, groupings, durations, prompts we author ourselves).
+- We may copy, translate and adapt text, prompts, step descriptions and illustrations from
+  liberatingstructures.com. Adapted text is marked as adapted and attributes Liberating
+  Structures with a link to the source page.
+- Because the license is ShareAlike, adapted LS text stays under CC BY-SA 4.0; we do not
+  relicense it more restrictively.
+- We do not copy from sources that are not CC BY-SA (the Liberating Structures book, for
+  example) without checking their terms first.
 - We link to the canonical page for each structure so people can read the original.
 - The exact wording we use is reviewed against `docs/CONTENT_GUIDELINE.md`.
 
-See `docs/CONTENT_GUIDELINE.md` for the rule contributors follow, and
-`docs/adr/0012-licensing.md` for the licensing decisions behind all of this.
+See `docs/CONTENT_GUIDELINE.md` for the rules contributors follow, and
+`docs/adr/0029-cc-by-sa-relicense.md` (which supersedes `docs/adr/0012-licensing.md`) for
+the licensing decisions behind all of this.

@@ -15,13 +15,11 @@
 
 <h2>Licensing</h2>
 <ul>
-  <li>Code: GPLv3 (see <code>LICENSE</code>).</li>
+  <li>Code: CC BY-SA 4.0 (see <code>LICENSE</code>); the MCP bridge stays GPLv3.</li>
   <li>Public spec in <code>spec/</code>: MIT (see <code>spec/LICENSE</code>).</li>
   <li>
-    Liberating Structures descriptions are written in our own words, with attribution and links to <a
-      href="https://www.liberatingstructures.com/"
-    >
+    Liberating Structures text on <a href="https://www.liberatingstructures.com/">
       liberatingstructures.com
-    </a>.
+    </a> is CC BY-SA 4.0, the same license, so it is reused and adapted here with attribution.
   </li>
 </ul>

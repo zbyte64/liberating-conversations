@@ -28,9 +28,9 @@
 
 <footer class="site-footer">
   <p>
-    Free to host on Cloudflare's free tier. Code under GPLv3, spec under MIT. Descriptions of
-    Liberating Structures are in our own words; see
-    <a href="https://www.liberatingstructures.com/">liberatingstructures.com</a> for the canon.
+    Free to host on Cloudflare's free tier. Code under CC BY-SA 4.0, spec under MIT. Liberating
+    Structures text is CC BY-SA 4.0 too, so it is reused here with attribution; see
+    <a href="https://www.liberatingstructures.com/">liberatingstructures.com</a> for the source.
   </p>
   <p data-testid="public-origin">This instance: {data.publicOrigin}</p>
 </footer>

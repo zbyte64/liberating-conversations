@@ -50,7 +50,7 @@ these schemas describe but `packages/structures` does not list.
 
 The structures published here are **1-2-4-All**, **Impromptu Networking**, **What, So What,
 Now What?** and **15% Solutions** (plus the small "Next Step" follow-up a string can use
-between two of them), each described in our own words with attribution to Henri Lipmanowicz
+between two of them), each adapted under CC BY-SA 4.0 with attribution to Henri Lipmanowicz
 and Keith McCandless and a link to its canonical page. See `../NOTICE` and
 `../docs/CONTENT_GUIDELINE.md`.
 
@@ -80,7 +80,7 @@ Peers negotiate versions in the envelope: a minor mismatch is accepted, a major 
 
 The JSON Schemas are generated from `packages/protocol` — never hand-edited — so the spec
 and the code cannot drift. That is why contributions to `packages/protocol` and to this
-directory are offered under **both MIT and GPLv3** (see `../CONTRIBUTING.md`).
+directory are offered under **both MIT and CC BY-SA 4.0** (see `../CONTRIBUTING.md`).
 
 ## Conformance
 
@@ -90,5 +90,6 @@ not guarantees.
 
 ## Licensing
 
-MIT — see [`LICENSE`](LICENSE). The application code outside this directory is GPLv3; see
-the repository root `LICENSE` and `NOTICE`.
+MIT — see [`LICENSE`](LICENSE). The application code outside this directory is CC BY-SA
+4.0 (the MCP bridge in `packages/mcp-bridge` stays GPLv3); see the repository root
+`LICENSE` and `NOTICE`.

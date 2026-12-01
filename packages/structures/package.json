@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Declarative Liberating Structures definitions (1-2-4-All in Phase 2) and the structure / LS-string schemas, in our own words with attribution.",
-  "license": "GPL-3.0-or-later",
+  "license": "CC-BY-SA-4.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
