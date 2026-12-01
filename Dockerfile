@@ -9,8 +9,10 @@
 FROM node:22-bookworm-slim
 # workerd (`wrangler dev`) refuses to start without system CA certificates: bookworm-slim has
 # none, and its TLS configuration fails with "No CA certificates were loaded from the system".
+# openssl generates the self-signed TLS certificate the container serves with (`--https`): a
+# LAN device needs a secure context for Web Crypto, and plain HTTP gives it none.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
+  && apt-get install -y --no-install-recommends ca-certificates openssl \
   && rm -rf /var/lib/apt/lists/*
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable && corepack prepare pnpm@11.28.11 --activate
@@ -33,4 +35,4 @@ COPY . .
 RUN pnpm build
 
 EXPOSE 4173
-CMD ["node", "scripts/test-server.mjs", "--port", "4173", "--ip", "0.0.0.0"]
+CMD ["node", "scripts/test-server.mjs", "--port", "4173", "--ip", "0.0.0.0", "--https"]

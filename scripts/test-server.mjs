@@ -15,8 +15,13 @@
  * WebSocket upgrade to another local process; a Durable Object binding works in
  * `wrangler dev`, which is also the deployed shape.
  *
- * Usage: node scripts/test-server.mjs --port 4173 [--ip 127.0.0.1]
+ * Usage: node scripts/test-server.mjs --port 4173 [--ip 127.0.0.1] [--https]
  * `PUBLIC_ORIGIN` becomes the instance's origin (invite links and the room URL).
+ *
+ * `--https` serves TLS with a self-signed certificate kept in `.cache/lan-tls` (generated on
+ * first start with `openssl`). A LAN device needs it: browsers expose `crypto.subtle` — and
+ * so the room key — only in a secure context. The default stays plain HTTP for the Playwright
+ * suite, which runs on localhost and is already a secure context there.
  */
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -37,11 +42,47 @@ const option = (name, fallback) => {
 };
 const port = option('port', '4173');
 const ip = option('ip', '127.0.0.1');
-const origin = process.env['PUBLIC_ORIGIN'] ?? `http://localhost:${port}`;
+const https = args.includes('--https');
+const origin = process.env['PUBLIC_ORIGIN'] ?? `${https ? 'https' : 'http'}://localhost:${port}`;
 
 if (!existsSync(path.join(BUILD, 'worker/index.js'))) {
   process.stderr.write('test-server: build the app first (pnpm build)\n');
   process.exit(1);
+}
+
+// The certificate lives outside the wiped stage: a restart keeps it, so browsers accept the
+// self-signed cert once instead of once per start. A secure context is what gives a LAN
+// device Web Crypto (`crypto.subtle`), which the room key needs.
+const TLS = path.join(ROOT, '.cache', 'lan-tls');
+const keyPath = path.join(TLS, 'key.pem');
+const certPath = path.join(TLS, 'cert.pem');
+if (https && (!existsSync(keyPath) || !existsSync(certPath))) {
+  mkdirSync(TLS, { recursive: true });
+  const made = spawnSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-keyout',
+      keyPath,
+      '-out',
+      certPath,
+      '-days',
+      '3650',
+      '-subj',
+      '/CN=libcon-local',
+      '-addext',
+      'subjectAltName=DNS:localhost,IP:127.0.0.1',
+    ],
+    { stdio: 'inherit' },
+  );
+  if (made.status !== 0) {
+    console.error('Could not generate a TLS certificate: install openssl (or pass no --https).');
+    process.exit(1);
+  }
 }
 
 /** Read `[key] name = value` style TOML sections this script needs (vars, compatibility). */
@@ -100,6 +141,11 @@ const wrangler = spawnSync(
     ip,
     '--persist-to',
     path.join(STAGE, 'state'),
+    // Workerd's built-in local certificate names only localhost; this one is the cert the
+    // script generated (or kept) above, so the flag and the file always agree.
+    ...(https
+      ? ['--local-protocol', 'https', '--https-key-path', keyPath, '--https-cert-path', certPath]
+      : []),
   ],
   {
     cwd: ROOT,

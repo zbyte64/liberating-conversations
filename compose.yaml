@@ -5,14 +5,15 @@ services:
     ports:
       - '4173:4173'
     environment:
-      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:4173}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://localhost:4173}
     healthcheck:
+      # The listener speaks TLS only, with the container's own self-signed certificate.
       test:
         [
           'CMD',
           'node',
           '-e',
-          "fetch('http://127.0.0.1:4173/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+          "require('https').get('https://127.0.0.1:4173/',{rejectUnauthorized:false},r=>process.exit(r.statusCode<500?0:1)).on('error',()=>process.exit(1))",
         ]
       interval: 10s
       timeout: 5s

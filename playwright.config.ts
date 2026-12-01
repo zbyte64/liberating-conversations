@@ -30,6 +30,9 @@ export default defineConfig({
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : [['list']],
   use: {
     baseURL,
+    // The suite can also point at a `--https` instance (PLAYWRIGHT_BASE_URL=https://…), whose
+    // certificate is self-signed. On the default HTTP run this changes nothing.
+    ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

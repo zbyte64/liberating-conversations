@@ -27,16 +27,24 @@ pnpm dev            # web app http://localhost:5173 + signaling Worker http://lo
 ### Run with Docker
 
 ```bash
-docker compose up --build   # http://localhost:4173
+docker compose up --build   # https://localhost:4173
 ```
 
 One container serves the built app and the real Room Durable Object in workerd on a
 single origin (the same server the Playwright suite uses, `scripts/test-server.mjs`).
 No Node or pnpm needed on the host. Invite links and the room WebSocket derive from the
 origin the browser actually opened, so the container works under any hostname (e.g.
-`http://zbyte256.local:4173`) with no configuration; `PUBLIC_ORIGIN` only sets the
+`https://zbyte256.local:4173`) with no configuration; `PUBLIC_ORIGIN` only sets the
 server-side record of the instance origin (the SSR display and the signaling `/health`
 echo).
+
+The container serves **HTTPS** with a self-signed certificate it generates at startup
+(`openssl`, kept in `.cache/lan-tls`, so it survives a restart). Browsers show a one-time
+warning to accept; iOS Safari needs the certificate installed and trusted. LAN devices must
+open the `https://` address: Web Crypto — and so the room key — exists only in a secure
+context, so plain `http://` on a LAN hostname or IP address cannot run a room, and the app
+now says exactly that on the page instead of failing at key derivation. `localhost` on the
+machine running the server is a secure context over plain HTTP.
 
 Other scripts:
 
