@@ -176,7 +176,7 @@ async function bench(options: BenchOptions = {}): Promise<Bench> {
   host.admitPeer(hostPeer, hostPeer, ['facilitate', 'host:settings']);
   host.startString(plan());
   host.command({ type: 'startTimer' });
-  for (const peer of peers) host.admitPeer(peer, peer, []);
+  for (const peer of peers) host.admitPeer(peer, peer, ['contribute']);
   settle(bus);
 
   return {
@@ -780,6 +780,58 @@ describe('the event log', () => {
       expectContiguous(afterCommand);
       expect(afterCommand.length).toBeGreaterThan(afterPromotion.length);
       expect(afterCommand.at(-1)).toBe(p2.state.seq);
+    } finally {
+      b.close();
+    }
+  });
+});
+
+describe('host controls', () => {
+  it('the host grants, revokes and kicks through the resilience layer', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      b.host.grant('p2', ['organize']);
+      settle(b.bus);
+      await tick();
+      expect(
+        hostState(b.host).roster.find((member) => member.peer === 'p2')?.capabilities,
+      ).toContain('organize');
+
+      b.host.revoke('p2', ['organize']);
+      settle(b.bus);
+      await tick();
+      expect(
+        hostState(b.host).roster.find((member) => member.peer === 'p2')?.capabilities,
+      ).not.toContain('organize');
+
+      b.host.kick('p3');
+      settle(b.bus);
+      await tick();
+      expect(hostState(b.host).roster.some((member) => member.peer === 'p3')).toBe(false);
+      expect(b.host.view().activity.some((entry) => entry.kind === 'kick')).toBe(true);
+    } finally {
+      b.close();
+    }
+  });
+
+  it('a delegate sends the same commands, and a refusal surfaces in its view', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      const p2 = b.bus.sessions.get('p2');
+      if (!p2) throw new Error('p2 missing');
+      // Without the capability the browser refuses locally, before the wire.
+      p2.revoke('p3', ['contribute']);
+      expect(p2.view().refusal).toBe('missing-capability');
+
+      b.host.grant('p2', ['host:grant']);
+      settle(b.bus);
+      await tick();
+      p2.revoke('p3', ['contribute']);
+      settle(b.bus);
+      await tick();
+      expect(
+        hostState(b.host).roster.find((member) => member.peer === 'p3')?.capabilities,
+      ).not.toContain('contribute');
     } finally {
       b.close();
     }

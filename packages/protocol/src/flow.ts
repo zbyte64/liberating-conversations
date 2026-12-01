@@ -23,13 +23,13 @@ export const structureIdSchema = z
   .max(64)
   .meta({ id: 'StructureId' });
 
-/** A capability name, e.g. `host:admit` or `facilitate`. */
+/** A capability name, e.g. `host:admit`, `organize` or `design`. */
 export const capabilityNameSchema = z
   .string()
-  .regex(/^(host:(admit|grant|kick|settings)|facilitate)$/)
+  .regex(/^(observe|contribute|organize|facilitate|design|host:(admit|grant|kick|settings))$/)
   .meta({ id: 'CapabilityName' });
 
-const capabilitiesSchema = z.array(capabilityNameSchema).max(8);
+const capabilitiesSchema = z.array(capabilityNameSchema).max(9);
 
 /**
  * A command, as a peer sends it. `payload` is the engine command object; the engine validates
@@ -101,6 +101,15 @@ export const flowKnockMessageSchema = z
     seq: z.number().int().min(0),
     clock: senderClockSchema,
     requested: capabilitiesSchema.default([]),
+    /**
+     * The name the peer joins with. Declared inline (not imported from `messages.ts`, which
+     * would cycle): a knock names itself so the roster never guesses from a socket id.
+     */
+    name: z.string().trim().min(1).max(64).optional(),
+    /** How the peer joined: `browser`, `node` or `bridge`. */
+    kind: z.enum(['browser', 'node', 'bridge']).optional(),
+    /** True for an agent peer (a badge, the exclusion rules and the default scopes follow). */
+    agent: z.boolean().default(false),
   })
   .meta({ id: 'FlowKnockBody' });
 

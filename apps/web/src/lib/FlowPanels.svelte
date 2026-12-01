@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { FlowView } from '#lib/flow-session';
+  import { CAPABILITIES } from '@libcon/engine';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import SummaryScreen from '#lib/SummaryScreen.svelte';
 
@@ -25,6 +26,11 @@
     readonly onSkipTimer: () => void;
     readonly onSaveNote: (artifact: string, text: string) => void;
     readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
+    /** This browser's own peer id, so the host controls skip its own entry. */
+    readonly ownPeerId: string;
+    readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
+    readonly onRevoke: (peer: string, capabilities: readonly string[]) => void;
+    readonly onKick: (peer: string) => void;
   }
 
   let {
@@ -40,6 +46,10 @@
     onSkipTimer,
     onSaveNote,
     onVote,
+    ownPeerId,
+    onGrant,
+    onRevoke,
+    onKick,
   }: Props = $props();
 
   let draft = $state('');
@@ -93,7 +103,13 @@
     </p>
     <p data-testid="step-prompt">{view.prompt}</p>
 
-    <ArtifactPanels artifacts={view.artifacts} dots={view.dots} {onSaveNote} {onVote} />
+    <ArtifactPanels
+      artifacts={view.artifacts}
+      dots={view.dots}
+      clusters={view.clusters}
+      {onSaveNote}
+      {onVote}
+    />
 
     {#if view.canFacilitate}
       <section
@@ -139,7 +155,47 @@
           {#each view.roster as member (member.peer)}
             <li data-testid="flow-roster-entry">
               <span data-testid="flow-roster-name">{member.name}</span>
+              {#if member.agent}
+                <span class="badge" data-testid="agent-badge">agent</span>
+              {/if}
               <span class="muted">({member.roles.join(', ')})</span>
+              <span class="muted" data-testid="member-capabilities">
+                {member.capabilities.join(', ')}
+              </span>
+              {#if view.canHost && member.peer !== ownPeerId}
+                <details data-testid="member-controls">
+                  <summary>Scopes</summary>
+                  {#each CAPABILITIES as capability (capability)}
+                    <label>
+                      <input
+                        type="checkbox"
+                        data-testid="cap-toggle"
+                        data-cap={capability}
+                        checked={member.capabilities.includes(capability)}
+                        onchange={(event) =>
+                          event.currentTarget.checked
+                            ? onGrant(member.peer, [capability])
+                            : onRevoke(member.peer, [capability])}
+                      />
+                      {capability}
+                    </label>
+                  {/each}
+                  <button
+                    type="button"
+                    data-testid="revoke-all"
+                    onclick={() => onRevoke(member.peer, member.capabilities)}
+                  >
+                    Revoke all
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="kick-member"
+                    onclick={() => onKick(member.peer)}
+                  >
+                    Remove
+                  </button>
+                </details>
+              {/if}
             </li>
           {/each}
         </ul>

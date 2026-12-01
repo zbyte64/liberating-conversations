@@ -37,7 +37,17 @@ import {
 } from '../src/index.js';
 import { STRUCTURES, ONE_TWO_FOUR_ALL } from './fixtures.js';
 
-const HOST_CAPS = ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'];
+const HOST_CAPS = [
+  'observe',
+  'contribute',
+  'organize',
+  'facilitate',
+  'design',
+  'host:admit',
+  'host:grant',
+  'host:kick',
+  'host:settings',
+];
 
 /** The string every size runs: the four v1 structures, with the carries a planner would map. */
 const FULL_STRING: LsStringPlan = {
@@ -75,6 +85,8 @@ function started(size: number, string: LsStringPlan = FULL_STRING): Room {
     sessionId: `full-${size}`,
     stateHost: 'person-0',
     clock,
+    // These tests drive whole strings at a frozen time; the default bucket would refuse.
+    rateLimit: { burst: 1000, perSecond: 1000 },
   });
   const log: SequencedEvent[] = [];
   const first: SessionMember = {

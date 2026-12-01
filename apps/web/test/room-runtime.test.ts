@@ -309,8 +309,14 @@ describe('who is the host', () => {
       hostName: 'Hosty',
       flow: {
         roster: [
-          { peer: 'h1', name: 'Hosty', roles: ['host', 'facilitate'] },
-          { peer: 'g2', name: 'Ada', roles: [] },
+          {
+            peer: 'h1',
+            name: 'Hosty',
+            roles: ['host', 'facilitate'],
+            agent: false,
+            capabilities: [],
+          },
+          { peer: 'g2', name: 'Ada', roles: [], agent: false, capabilities: [] },
         ],
       },
       roomHostPeer: null,
@@ -430,7 +436,9 @@ describe('the roster the role view shows', () => {
       ownPeerId: 'g2',
       hostPeer: 'h1',
       hostName: 'Hosty',
-      flow: { roster: [{ peer: 'h1', name: 'Hosty', roles: ['host'] }] },
+      flow: {
+        roster: [{ peer: 'h1', name: 'Hosty', roles: ['host'], agent: false, capabilities: [] }],
+      },
       roomHostPeer: null,
       ownName: 'Ada',
     });
@@ -460,8 +468,8 @@ describe('the roster the role view shows', () => {
       hostName: 'Hosty',
       flow: {
         roster: [
-          { peer: 'h1', name: 'Hosty', roles: [] },
-          { peer: 'g2', name: 'Ada', roles: [] },
+          { peer: 'h1', name: 'Hosty', roles: [], agent: false, capabilities: [] },
+          { peer: 'g2', name: 'Ada', roles: [], agent: false, capabilities: [] },
         ],
       },
       roomHostPeer: 'h9',
@@ -478,8 +486,8 @@ describe('the roster the role view shows', () => {
       hostName: 'Ada',
       flow: {
         roster: [
-          { peer: 'g2', name: 'Ada', roles: [] },
-          { peer: 'g3', name: 'Bo', roles: [] },
+          { peer: 'g2', name: 'Ada', roles: [], agent: false, capabilities: [] },
+          { peer: 'g3', name: 'Bo', roles: [], agent: false, capabilities: [] },
         ],
       },
       roomHostPeer: 'h1',
@@ -491,6 +499,7 @@ describe('the roster the role view shows', () => {
       name: 'Ada',
       roles: ['state host'],
       you: true,
+      agent: false,
     });
     // Bo, a survivor, shows the state host as g2 and is not one itself.
     const other = roleView({
@@ -499,8 +508,8 @@ describe('the roster the role view shows', () => {
       hostName: 'Ada',
       flow: {
         roster: [
-          { peer: 'g2', name: 'Ada', roles: [] },
-          { peer: 'g3', name: 'Bo', roles: [] },
+          { peer: 'g2', name: 'Ada', roles: [], agent: false, capabilities: [] },
+          { peer: 'g3', name: 'Bo', roles: [], agent: false, capabilities: [] },
         ],
       },
       roomHostPeer: 'h1',

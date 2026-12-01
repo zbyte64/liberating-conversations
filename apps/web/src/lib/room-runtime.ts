@@ -44,6 +44,8 @@ export interface RoleEntry {
   readonly roles: string[];
   /** True when this is the person reading the page. */
   readonly you: boolean;
+  /** True when the roster marks this member as an agent. */
+  readonly agent: boolean;
 }
 
 /** What the page shows about who holds what. */
@@ -170,6 +172,7 @@ export function roleView(options: {
       name: member.name,
       roles: [...new Set(member.roles)],
       you: member.peer === options.ownPeerId,
+      agent: member.agent,
     });
   }
   // The state host is named by the resilience layer, which can know the host's socket before
@@ -190,6 +193,7 @@ export function roleView(options: {
       ]),
     ],
     you: options.hostPeer === options.ownPeerId,
+    agent: hostIndex >= 0 ? (entries[hostIndex] as RoleEntry).agent : false,
   };
   if (hostIndex >= 0) entries[hostIndex] = hostEntry;
   else if (options.hostPeer !== '') entries.push(hostEntry);
@@ -201,6 +205,7 @@ export function roleView(options: {
       name: options.ownName ?? options.ownPeerId,
       roles: [],
       you: true,
+      agent: false,
     });
   }
   // The room's admitting host is the lobby's role, not the session's.
@@ -360,6 +365,10 @@ export function attachFlow(options: AttachOptions): Attached {
     transport: flowLinkFor(transport),
     ownName: options.ownName,
     hostPeerId,
+    // The person the host duties were delegated from: this browser for a host, the elected
+    // host's socket for a guest when the page knows it (the first snapshot carries the
+    // authoritative value anyway). Host protection follows that person across a migration.
+    roomHostPeer: roomHost ? ownPeerId : (options.roomHostPeer ?? ownPeerId),
     presence: () => presenceOf(live(), ownPeerId),
     present: (peer) => peer === ownPeerId || live().roster.some((entry) => entry.peerId === peer),
     ...(previous !== '' && role !== 'state-host' ? { previousPeerId: previous } : {}),

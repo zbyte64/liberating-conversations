@@ -49,7 +49,7 @@ function room(): {
   hostSession = host;
   participantSession = participant;
   // The participant is admitted by the room; the flow side learns it from the events.
-  host.admitPeer('p1', 'Ada', ['facilitate']);
+  host.admitPeer('p1', 'Ada', ['facilitate', 'contribute']);
   // The participant catches up the way a joiner does: from the broadcast of its admission,
   // then from the host's own commands as they are broadcast.
   return { host, participant, participantId: 'p1' };

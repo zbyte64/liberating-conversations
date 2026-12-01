@@ -42,7 +42,17 @@ const UPDATE = process.env['UPDATE_GOLDEN'] !== undefined;
 const EXPORTED_AT = 1_700_000_900_000;
 const ROOM = 'room_golden_0001';
 
-const HOST_CAPS = ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'];
+const HOST_CAPS = [
+  'observe',
+  'contribute',
+  'organize',
+  'facilitate',
+  'design',
+  'host:admit',
+  'host:grant',
+  'host:kick',
+  'host:settings',
+];
 
 /** The scripted string: 1-2-4-All, then 15% Solutions, with the session's own words. */
 function goldenString(): LsStringPlan {

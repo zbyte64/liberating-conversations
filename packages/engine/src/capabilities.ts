@@ -1,10 +1,12 @@
 /**
- * Capabilities and roles (ROADMAP §3 "Roles", Phase 2 "Permission model").
+ * Capabilities and roles (ROADMAP §3 "Roles", Phase 2 "Permission model", Phase 6 "agents").
  *
  * - `host:*` capabilities are ordinary capabilities held by the host and delegable to any
  *   admitted peer, agents included.
  * - `facilitate` covers advancing steps, driving the timer and choosing the structure.
- * - A participant holds no capability beyond being in the room.
+ * - `observe`, `contribute`, `organize` and `design` are the everyday scopes: reading the
+ *   room, writing into its artifacts, reshaping what was written, and co-designing the string.
+ *   A human holds all of them at admission; an agent is granted what its knock requests.
  *
  * Roles are *derived* from capabilities, never stored separately, so a grant or a revoke
  * changes a role with no extra event to keep in sync:
@@ -23,17 +25,47 @@ import type { SessionMember } from './model.js';
 
 /** Every capability a command can require. */
 export const CAPABILITIES = [
+  'observe',
+  'contribute',
+  'organize',
+  'facilitate',
+  'design',
+  'host:admit',
+  'host:grant',
+  'host:kick',
+  'host:settings',
+] as const;
+
+export type CapabilityName = (typeof CAPABILITIES)[number];
+
+/**
+ * The capabilities a session's host holds at admission, and may delegate from: the `host:*`
+ * duties plus `facilitate` (running the session is the host's job when nobody else takes it).
+ * The everyday scopes are not here — the host is admitted with this list *and* the member
+ * defaults, so it can still write and propose like anybody else.
+ */
+export const HOST_CAPABILITIES: readonly CapabilityName[] = [
   'host:admit',
   'host:grant',
   'host:kick',
   'host:settings',
   'facilitate',
-] as const;
+];
 
-export type CapabilityName = (typeof CAPABILITIES)[number];
+/** Every scope a member may hold — what the host hands a human who asks for nothing. */
+export const DEFAULT_MEMBER_CAPABILITIES: readonly CapabilityName[] = [
+  'observe',
+  'contribute',
+  'organize',
+  'facilitate',
+  'design',
+];
 
-/** The capabilities a session's host holds at admission, and may delegate. */
-export const HOST_CAPABILITIES: readonly CapabilityName[] = [...CAPABILITIES];
+/** Every scope an agent may hold. */
+export const AGENT_CAPABILITIES: readonly CapabilityName[] = [...DEFAULT_MEMBER_CAPABILITIES];
+
+/** What a host grants an agent knock that requests no scope: read, and contribute. */
+export const DEFAULT_AGENT_CAPABILITIES: readonly CapabilityName[] = ['observe', 'contribute'];
 
 /** True when `value` is one of {@link CAPABILITIES}. */
 export function isCapability(value: string): value is CapabilityName {

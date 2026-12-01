@@ -16,7 +16,11 @@
   import { indexedDbHistoryStore, type HistoryStore } from '#lib/history.js';
   import { exportSessionJson, type SessionFile } from '#lib/session-export.js';
   import { build, loadLocally } from '#lib/builder';
+  import type { LsString } from '@libcon/structures';
   import { DEFAULT_STRUCTURE, FLOW_TOPIC, planForString, type FlowView } from '#lib/flow-session';
+  import { announcementOf } from '#lib/activity';
+  import { diffStrings } from '#lib/proposal-diff';
+  import ActivityLog from '#lib/ActivityLog.svelte';
   import type { ResilientFlow, DegradationView } from '#lib/resilient-flow.js';
   import {
     attachFlow,
@@ -48,6 +52,12 @@
    */
   function startSession(): void {
     if (!flow) return;
+    // A string the room accepted (design mode) is the string: run exactly that plan rather
+    // than the builder draft this browser happens to have.
+    if (flow.state.stringIndex === null && flow.state.string.id !== 'none') {
+      flow.startString(flow.state.string);
+      return;
+    }
     const built = typeof localStorage === 'undefined' ? undefined : loadLocally(localStorage);
     if (built && built.entries.length > 0) {
       const result = build(built);
@@ -107,6 +117,25 @@
   let electedHost = $state('');
   /** Tears the room session's listeners down (the page's teardown, however it opened). */
   let teardown: (() => void) | null = null;
+
+  /** True when the browser carrying the state host role is an agent (an agent-run room). */
+  const hostIsAgent = $derived(
+    roles?.entries.find((entry) => entry.peer === roles?.hostPeer)?.agent ?? false,
+  );
+  /** The newest decision worth announcing above the panels (a grant, a kick, an admission). */
+  const announcement = $derived(flowView ? announcementOf(flowView.activity) : null);
+
+  /**
+   * The string this browser would start right now: the builder draft saved locally, when it
+   * still reads back. The proposal panel diffs against it, so "accept" compares like for like.
+   */
+  function draftString(): LsString | null {
+    if (typeof localStorage === 'undefined') return null;
+    const built = loadLocally(localStorage);
+    if (!built || built.entries.length === 0) return null;
+    const result = build(built);
+    return result.ok ? result.string : null;
+  }
 
   /** Persist the opt-in cache: the last state this browser saw, for the restore offer. */
   function cacheSession(): void {
@@ -223,6 +252,16 @@
       const wasStopped = flowView?.stopped ?? false;
       flowView = next;
       if (created.isHost) electedHost = created.ownSocket;
+      // The engine may admit a peer this browser's room has not (an agent holding
+      // `host:admit` ran the command): the transport follows, so the peer's socket joins the
+      // roster instead of becoming a member nobody can reach.
+      if (created.isHost) {
+        for (const member of next.roster) {
+          if (view?.knocks.some((knock) => knock.peerId === member.peer)) {
+            void session?.admit(member.peer);
+          }
+        }
+      }
       deriveRoles();
       cacheSession();
       // The string just ended: save it once, when this device opted in and the host allows it.
@@ -362,9 +401,11 @@
           flow.knock([]);
         }, 300);
       }
-      // The host admits each participant the room admits, so the two rosters stay in step.
+      // The host admits each participant the room admits, so the two rosters stay in step. No
+      // explicit scope list: the engine applies the knock's defaults (a person's scopes, or an
+      // agent's), which is exactly what a plain admission should grant.
       if (next.admitted && flow && next.isHost) {
-        flow.admitPeer(next.admitted.peerId, next.admitted.name, []);
+        flow.admitPeer(next.admitted.peerId, next.admitted.name);
       }
     });
     return () => {
@@ -502,6 +543,12 @@
   }
 
   async function admit(peerId: string): Promise<void> {
+    // The engine is authoritative about who is banned: a kicked peer that knocks again must
+    // not be let in at the transport either (the room keeps no ban list of its own).
+    if (flow?.state.banned.includes(peerId)) {
+      await session?.deny(peerId);
+      return;
+    }
     await session?.admit(peerId);
   }
 
@@ -594,11 +641,67 @@
             {roles.stateHost ? selfTitle('state-host') : selfTitle('participant')}
           </strong>. The session runs on
           <strong data-testid="state-host-name">{roles.hostName || 'nobody yet'}</strong>
+          {#if hostIsAgent}<span class="badge" data-testid="state-host-agent-badge">
+              agent
+            </span>{/if}
           ({roles.stateHost ? 'this browser' : 'another browser'}); this room was opened by
           <strong data-testid="room-host-name">
             {roles.roomHost ? 'this browser' : 'another browser'}
           </strong>.
         </p>
+      {/if}
+
+      {#if announcement}
+        <p role="status" data-testid="announcement" class="muted">{announcement.text}</p>
+      {/if}
+
+      {#if flowView?.proposals.length}
+        {#if !flowView.started}
+          <section class="card" aria-labelledby="proposal-heading" data-testid="proposal-panel">
+            <h2 id="proposal-heading">Proposed strings</h2>
+            {#each flowView.proposals as proposal (proposal.id)}
+              {@const diff = diffStrings(draftString(), proposal.string)}
+              <article data-testid="proposal" data-proposal={proposal.id}>
+                <h3 data-testid="proposal-title">{proposal.title}</h3>
+                <p class="muted">
+                  proposed by <span data-testid="proposal-author">{proposal.byName}</span>
+                  {#if proposal.agent}
+                    <span class="badge" data-testid="proposal-agent-badge">agent</span>
+                  {/if}
+                </p>
+                <ul data-testid="proposal-diff">
+                  {#each diff.lines as line, index (index)}
+                    <li data-kind={line.kind}>{line.text}</li>
+                  {/each}
+                </ul>
+                <div class="choices">
+                  <button
+                    type="button"
+                    data-testid="accept-proposal"
+                    disabled={!flowView.capabilities.includes('design')}
+                    onclick={() =>
+                      flow?.command({ type: 'acceptProposal', proposalId: proposal.id })}
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="reject-proposal"
+                    disabled={!flowView.capabilities.includes('design')}
+                    onclick={() =>
+                      flow?.command({ type: 'rejectProposal', proposalId: proposal.id })}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </article>
+            {/each}
+          </section>
+        {/if}
+      {/if}
+
+      {#if flowView?.activity.length}
+        <ActivityLog entries={flowView.activity} />
       {/if}
 
       {#if view.isHost}
@@ -609,9 +712,18 @@
           {:else}
             <ul data-testid="lobby-list">
               {#each view.knocks as knock (knock.peerId)}
+                {@const engineKnock = flow?.state.lobby.find(
+                  (entry) => entry.peer === knock.peerId,
+                )}
                 <li>
                   <span data-testid="knock">{knock.name}</span>
                   ({knock.kind})
+                  {#if engineKnock?.agent}
+                    <span class="badge" data-testid="knock-agent-badge">agent</span>
+                  {/if}
+                  <span class="muted" data-testid="knock-scope">
+                    ({(engineKnock?.requested ?? []).join(', ')})
+                  </span>
                   <button type="button" onclick={() => admit(knock.peerId)} data-testid="admit">
                     Admit
                   </button>
@@ -631,8 +743,12 @@
           {/if}
           <ul data-testid="roster">
             {#each view.roster as entry (entry.peerId)}
+              {@const flowMember = flowView?.roster.find((member) => member.peer === entry.peerId)}
               <li>
                 <span data-testid="roster-name">{entry.name}</span>
+                {#if flowMember?.agent}
+                  <span class="badge" data-testid="roster-agent-badge">agent</span>
+                {/if}
                 <code>{entry.peerId}</code>
               </li>
             {/each}
@@ -695,6 +811,7 @@
       {#if flowView}
         <FlowPanels
           view={flowView}
+          ownPeerId={flow?.ownPeerId ?? ''}
           onStart={startSession}
           onAdvance={() => flow?.advance()}
           onFinishStructure={() => flow?.finishStructure()}
@@ -706,6 +823,9 @@
           onSkipTimer={() => flow?.skipTimer()}
           onSaveNote={(artifact, text) => flow?.saveNote(artifact, text)}
           onVote={(options) => flow?.vote(options)}
+          onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
+          onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
+          onKick={(peer) => flow?.kick(peer)}
         />
       {/if}
 

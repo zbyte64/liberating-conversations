@@ -684,11 +684,28 @@
         },
         "requested": {
           "default": [],
-          "maxItems": 8,
+          "maxItems": 9,
           "type": "array",
           "items": {
             "$ref": "#/$defs/CapabilityName"
           }
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "browser",
+            "node",
+            "bridge"
+          ]
+        },
+        "agent": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [
@@ -699,7 +716,7 @@
     },
     "CapabilityName": {
       "type": "string",
-      "pattern": "^(host:(admit|grant|kick|settings)|facilitate)$"
+      "pattern": "^(observe|contribute|organize|facilitate|design|host:(admit|grant|kick|settings))$"
     },
     "FlowRefusalBody": {
       "type": "object",

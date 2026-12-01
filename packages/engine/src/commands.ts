@@ -15,7 +15,14 @@
  * The engine reads structures only through the plans the session's string carries
  * (`state.string`), so it names no structure and imports no definition.
  */
-import { HOST_CAPABILITIES, holds, isCapability, type CapabilityName } from './capabilities.js';
+import {
+  DEFAULT_AGENT_CAPABILITIES,
+  DEFAULT_MEMBER_CAPABILITIES,
+  HOST_CAPABILITIES,
+  holds,
+  isCapability,
+  type CapabilityName,
+} from './capabilities.js';
 import {
   callers,
   core,
@@ -30,6 +37,7 @@ import type {
   Artifact,
   Capability,
   CarryOver,
+  Cluster,
   Command,
   CommandResult,
   Event,
@@ -63,8 +71,13 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   resumeTimer: 'facilitate',
   extendTimer: 'facilitate',
   skipTimer: 'facilitate',
-  vote: null,
-  postNote: null,
+  cluster: 'organize',
+  tag: 'organize',
+  proposeString: 'design',
+  acceptProposal: 'design',
+  rejectProposal: 'design',
+  vote: 'contribute',
+  postNote: 'contribute',
 };
 
 /** Every command type, for exhaustiveness checks and the permission matrix. */
@@ -132,6 +145,16 @@ export function validateCommand(
       return vote(state, from, command, context);
     case 'postNote':
       return postNote(state, from, command, context);
+    case 'cluster':
+      return cluster(state, command);
+    case 'tag':
+      return tag(state, command);
+    case 'proposeString':
+      return proposeString(state, from, command, context);
+    case 'acceptProposal':
+      return acceptProposal(state, command);
+    case 'rejectProposal':
+      return rejectProposal(state, command);
   }
 }
 
@@ -144,7 +167,11 @@ function admit(
 ): CommandResult {
   const knock = state.lobby.find((entry) => entry.peer === command.peer);
   if (!knock) return reject('unknown-peer', `${command.peer} is not waiting in the lobby`);
-  const requested = command.capabilities ?? [];
+  // An explicit list (even an empty one) is used verbatim: the host decided. Without one the
+  // knock decides: an agent gets the agent defaults, a person the member scopes.
+  const requested = command.capabilities ?? [
+    ...(knock.agent ? DEFAULT_AGENT_CAPABILITIES : DEFAULT_MEMBER_CAPABILITIES),
+  ];
   const invalid = requested.filter((capability) => !isCapability(capability));
   if (invalid.length > 0) return reject('invalid', `unknown capabilities: ${invalid.join(', ')}`);
   const overreach = requested.filter((capability) => !sender.capabilities.includes(capability));
@@ -186,6 +213,11 @@ function grant(
   const target = memberOf(state, command.peer);
   if (!target) return reject('unknown-peer', `${command.peer} is not admitted`);
   if (target.peer === sender.peer) return reject('cannot-change-own-scope', 'grant your own scope');
+  // No acting against the host: host protection follows the person the room belongs to, so a
+  // delegate (anybody but that person) cannot change the host's scope at all.
+  if (sender.peer !== state.roomHost && isHost(target)) {
+    return reject('cannot-target-host', "the host's scope cannot be changed by a delegate");
+  }
   const invalid = command.capabilities.filter((capability) => !isCapability(capability));
   if (invalid.length > 0) return reject('invalid', `unknown capabilities: ${invalid.join(', ')}`);
   // The delegation rule: you can only hand out what you hold.
@@ -217,6 +249,9 @@ function revoke(
   if (!target) return reject('unknown-peer', `${command.peer} is not admitted`);
   if (target.peer === sender.peer)
     return reject('cannot-change-own-scope', 'revoke your own scope');
+  if (sender.peer !== state.roomHost && isHost(target)) {
+    return reject('cannot-target-host', "the host's scope cannot be revoked by a delegate");
+  }
   const overreach = command.capabilities.filter(
     (capability) => !sender.capabilities.includes(capability),
   );
@@ -350,7 +385,10 @@ function rotationAtStart(
     stringIndex,
     structureId,
     stepIndex,
-    seats: seatRotation(state.roster.map((member) => member.peer)),
+    // An agent joining mid-rotation never changes a human's seat: the circle is a human one.
+    seats: seatRotation(
+      state.roster.filter((member) => !member.agent).map((member) => member.peer),
+    ),
   });
 }
 
@@ -527,7 +565,9 @@ export function groupsForStep(
   stepIndex: number,
   rotation: RotationState | null = null,
 ): Group[] {
-  const people = roster.map((member) => member.peer);
+  const humans = roster.filter((member) => !member.agent).map((member) => member.peer);
+  const agents = roster.filter((member) => member.agent).map((member) => member.peer);
+  const people = humans;
   const rule = step.grouping;
   const raw: string[][] = [];
   switch (rule.kind) {
@@ -543,9 +583,15 @@ export function groupsForStep(
     case 'merge': {
       // Fold the previous step's groups; a solo step's groups are single people, which the
       // merge treats as units to combine. `merge` is the tested unit-preserving algorithm
-      // (`test/grouping.property.test.ts`) — an inline copy here once split a pair.
+      // (`test/grouping.property.test.ts`) — an inline copy here once split a pair. An agent
+      // never sat in a human group, so its singleton never folds into one either.
+      const agentSet = new Set(agents);
       const units =
-        previous.length > 0 ? previous.map((group) => group.members) : people.map((p) => [p]);
+        previous.length > 0
+          ? previous
+              .map((group) => group.members.filter((peer) => !agentSet.has(peer)))
+              .filter((members) => members.length > 0)
+          : people.map((peer) => [peer]);
       const target = Math.max(2, rule.size ?? 4);
       const limit = rule.max ?? target + 2;
       raw.push(...merge(units, target, limit));
@@ -573,6 +619,17 @@ export function groupsForStep(
     case 'all':
       if (people.length > 0) raw.push([...people]);
       break;
+  }
+  // An agent never sits in a human group: it consults alone. An `all` step is the exception —
+  // the shared harvest is exactly where an agent belongs — and with no humans present the
+  // agents are the whole room.
+  if (rule.kind === 'all') {
+    if (agents.length > 0) {
+      if (raw.length === 0) raw.push([...agents]);
+      else (raw[0] as string[]).push(...agents);
+    }
+  } else {
+    for (const agent of agents) raw.push([agent]);
   }
   return raw.map((members, index) => ({ id: `g${stepIndex + 1}-${index + 1}`, members }));
 }
@@ -701,7 +758,9 @@ export function extendedRotation(
   roster: readonly SessionMember[],
 ): RotationState | null {
   if (!rotation) return rotation;
-  const people = roster.map((member) => member.peer);
+  // Agents are never seated: a rotation is the humans' circle, and an agent joining or leaving
+  // mid-rotation must not move anybody's seat.
+  const people = roster.filter((member) => !member.agent).map((member) => member.peer);
   const inSeats = new Set(rotation.seats);
   const present = new Set(people);
   const appended = people.filter((peer) => !inSeats.has(peer));
@@ -858,6 +917,11 @@ function postNote(
     return reject('invalid', 'votes are cast with the vote command');
   }
   const sender = memberOf(state, from) as SessionMember;
+  // `agents-excluded` is the room's own boundary: an agent admitted to the room does not see
+  // (and does not write into) a step that keeps its content away from agents.
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
   const forOwner = command.forOwner ?? from;
   if (forOwner !== from && !holds(sender, 'facilitate')) {
     return reject('missing-capability', 'only a facilitator may write for somebody else');
@@ -979,6 +1043,9 @@ function vote(
   }
   if (command.side !== 'yes' && command.side !== 'no') return reject('invalid', 'unknown side');
   const voter = memberOf(state, from) as SessionMember;
+  if (voter.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
   const owner = ownerOf(state, voter.peer, declared.scope === 'group') ?? voter.peer;
   const current = state.artifacts.find(
     (artifact) => artifact.artifactId === declared.id && artifact.owner === owner,
@@ -1023,6 +1090,173 @@ function vote(
       },
     ],
   };
+}
+
+// ------------------------------------------------------------------ organize / design
+
+/** The step a cluster/tag targets: the current one, or the one a command names. */
+function targetedStep(state: SessionState, stepId: string | undefined): StepPlan | undefined {
+  if (stepId === undefined) return currentStep(state);
+  for (const structure of state.string.structures) {
+    const found = structure.steps.find((step) => step.id === stepId);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** True when this step declares the artifact id and holds a value for `owner`. */
+function hasValue(state: SessionState, stepId: string, artifactId: string, owner: string): boolean {
+  return state.outputs.some(
+    (artifact) =>
+      artifact.stepId === stepId && artifact.artifactId === artifactId && artifact.owner === owner,
+  );
+}
+
+/**
+ * Gather a step's values into labelled clusters. `organize` is a reading of what people wrote,
+ * not a rewrite of it: the clusters live beside the values in `state.clusters`, and the text
+ * of every artifact stays exactly as its writer left it.
+ */
+function cluster(
+  state: SessionState,
+  command: Extract<Command, { type: 'cluster' }>,
+): CommandResult {
+  if (command.stepId === undefined && !state.current) {
+    return reject('no-session', 'the session has not started');
+  }
+  const step = targetedStep(state, command.stepId);
+  if (!step) return reject('unknown-artifact', `no step ${command.stepId ?? ''} to organize`);
+  if (!step.artifacts.some((artifact) => artifact.id === command.artifactId)) {
+    return reject('unknown-artifact', `this step collects no artifact ${command.artifactId}`);
+  }
+  if (command.clusters.length === 0 || command.clusters.length > 12) {
+    return reject('invalid', 'a clustering holds between 1 and 12 clusters');
+  }
+  const used = new Set<string>();
+  const clusters: Cluster[] = [];
+  for (const entry of command.clusters) {
+    const label = entry.label.trim();
+    if (label.length === 0 || label.length > 80) {
+      return reject('invalid', 'a cluster label is 1 to 80 characters');
+    }
+    if (entry.members.length === 0 || entry.members.length > 64) {
+      return reject('invalid', 'a cluster holds between 1 and 64 values');
+    }
+    const members: { owner: string; artifactId: string }[] = [];
+    for (const member of entry.members) {
+      const key = `${member.owner}\u0000${member.artifactId}`;
+      if (!hasValue(state, step.id, member.artifactId, member.owner)) {
+        return reject('unknown-artifact', `${member.artifactId} is not written by ${member.owner}`);
+      }
+      if (used.has(key)) return reject('invalid', 'a value appears in at most one cluster');
+      used.add(key);
+      members.push({ owner: member.owner, artifactId: member.artifactId });
+    }
+    clusters.push({ label, members });
+  }
+  return {
+    ok: true,
+    events: [
+      { type: 'artifactsClustered', stepId: step.id, artifactId: command.artifactId, clusters },
+    ],
+  };
+}
+
+/** Tag one value (`organize`); an empty list clears its tags. */
+function tag(state: SessionState, command: Extract<Command, { type: 'tag' }>): CommandResult {
+  if (command.stepId === undefined && !state.current) {
+    return reject('no-session', 'the session has not started');
+  }
+  const step = targetedStep(state, command.stepId);
+  if (!step) return reject('unknown-artifact', `no step ${command.stepId ?? ''} to tag`);
+  if (!step.artifacts.some((artifact) => artifact.id === command.artifactId)) {
+    return reject('unknown-artifact', `this step collects no artifact ${command.artifactId}`);
+  }
+  if (!hasValue(state, step.id, command.artifactId, command.owner)) {
+    return reject('unknown-artifact', `${command.artifactId} is not written by ${command.owner}`);
+  }
+  if (command.tags.length > 8) return reject('invalid', 'a value takes at most 8 tags');
+  const tags: string[] = [];
+  for (const raw of command.tags) {
+    const value = raw.trim();
+    if (value.length === 0 || value.length > 40) {
+      return reject('invalid', 'a tag is 1 to 40 characters');
+    }
+    if (!tags.includes(value)) tags.push(value);
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'artifactTagged',
+        stepId: step.id,
+        artifactId: command.artifactId,
+        owner: command.owner,
+        tags,
+      },
+    ],
+  };
+}
+
+/** Design happens before the session runs: a proposal after `start` would rewrite the room. */
+function notStarted(state: SessionState): CommandResult | null {
+  if (state.current !== null || state.summary !== null || state.stringIndex !== null) {
+    return reject('invalid', 'the session has already started');
+  }
+  return null;
+}
+
+/** Propose a string (`design`): the human in the room accepts or rejects it. */
+function proposeString(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'proposeString' }>,
+  context: CommandContext,
+): CommandResult {
+  const started = notStarted(state);
+  if (started) return started;
+  if (command.string.steps.length === 0) return reject('invalid', 'a string needs one structure');
+  const missing = command.string.steps.find(
+    (entry) => !command.string.structures.some((structure) => structure.id === entry.structureId),
+  );
+  if (missing) return reject('unknown-structure', `no structure ${missing.structureId}`);
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'stringProposed',
+        proposal: {
+          id: `prop-${state.seq + 1}`,
+          by: from,
+          at: context.now,
+          string: command.string,
+        },
+      },
+    ],
+  };
+}
+
+function acceptProposal(
+  state: SessionState,
+  command: Extract<Command, { type: 'acceptProposal' }>,
+): CommandResult {
+  const proposal = state.proposals.find((candidate) => candidate.id === command.proposalId);
+  if (!proposal) return reject('unknown-proposal', `no proposal ${command.proposalId}`);
+  const started = notStarted(state);
+  if (started) return started;
+  return {
+    ok: true,
+    events: [{ type: 'proposalAccepted', proposalId: proposal.id, string: proposal.string }],
+  };
+}
+
+function rejectProposal(
+  state: SessionState,
+  command: Extract<Command, { type: 'rejectProposal' }>,
+): CommandResult {
+  const proposal = state.proposals.find((candidate) => candidate.id === command.proposalId);
+  if (!proposal) return reject('unknown-proposal', `no proposal ${command.proposalId}`);
+  return { ok: true, events: [{ type: 'proposalRejected', proposalId: proposal.id }] };
 }
 
 // ------------------------------------------------------------------ timers

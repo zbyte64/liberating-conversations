@@ -94,6 +94,12 @@ export interface StepPlan {
   readonly rounds: number;
   /** Which timer actions the step allows; absent means every action is allowed. */
   readonly timer?: TimerPlan;
+  /**
+   * Who may see what this step writes: everybody (`all`), each group its own values
+   * (`group`, the default), or everybody human (`agents-excluded`: an agent sees only its
+   * own values). Enforced in the view and in the snapshot an agent is served.
+   */
+  readonly visibility?: 'all' | 'group' | 'agents-excluded';
   readonly artifacts: readonly ArtifactPlan[];
 }
 
@@ -181,8 +187,23 @@ export interface Artifact {
   readonly updatedAt: number;
 }
 
-/**
- * The timer for the current step, as the state host knows it.
+/** One cluster of artifact values: a label and the values it gathers (Phase 6 "organize"). */
+export interface Cluster {
+  readonly label: string;
+  readonly members: readonly { readonly owner: string; readonly artifactId: string }[];
+}
+
+/** A proposed string, waiting for a human to accept or reject it (Phase 6 "design"). */
+export interface StringProposal {
+  readonly id: string;
+  /** The peer that proposed it. */
+  readonly by: string;
+  /** Host-clock timestamp of the proposal. */
+  readonly at: number;
+  readonly string: LsStringPlan;
+}
+
+/** The timer for the current step, as the state host knows it.
  *
  * `endsAt` is a timestamp on the **host's** clock. Clients render the remaining time using
  * their clock offset for the host, so the engine never has to know any peer's clock.
@@ -209,6 +230,12 @@ export interface SessionState {
   readonly string: LsStringPlan;
   /** The peer running the engine: a runtime role, independent of who holds `host:settings`. */
   readonly stateHost: string;
+  /**
+   * The peer the host duties were delegated *from* — the person the room belongs to. Host
+   * protection follows the person, not the engine, so it survives a state-host migration: no
+   * delegate may grant to or revoke from this peer. Defaults to the state host.
+   */
+  readonly roomHost: string;
   /** Where every admitted peer is. */
   readonly roster: readonly SessionMember[];
   /** Pending knocks, in arrival order (host-only decisions). */
@@ -249,6 +276,21 @@ export interface SessionState {
   readonly banned: readonly string[];
   /** The last `settingsChanged` value; `{}` before any has been applied. */
   readonly settings: SessionSettings;
+  /** Clusters an `organize` holder built over a step's artifact values, by step and artifact. */
+  readonly clusters: readonly {
+    readonly stepId: string;
+    readonly artifactId: string;
+    readonly clusters: readonly Cluster[];
+  }[];
+  /** Tags an `organize` holder put on a value, keyed by (step, artifact, owner). */
+  readonly tags: readonly {
+    readonly stepId: string;
+    readonly artifactId: string;
+    readonly owner: string;
+    readonly tags: readonly string[];
+  }[];
+  /** Strings proposed for this room and not yet accepted or rejected, newest last. */
+  readonly proposals: readonly StringProposal[];
   /** Host-clock timestamp of the last applied event. */
   readonly updatedAt: number;
   /** The highest event seq applied. 0 means "no events yet". */
@@ -305,8 +347,17 @@ export interface PendingKnock {
   readonly kind?: string;
 }
 
-/** The capability a command needs; `none` means any admitted participant may send it. */
-export type Capability = 'host:admit' | 'host:grant' | 'host:kick' | 'host:settings' | 'facilitate';
+/** The capability a command needs; `null` means any admitted participant may send it. */
+export type Capability =
+  | 'observe'
+  | 'contribute'
+  | 'organize'
+  | 'facilitate'
+  | 'design'
+  | 'host:admit'
+  | 'host:grant'
+  | 'host:kick'
+  | 'host:settings';
 
 /** What one command asks for. */
 export type Command =
@@ -357,7 +408,29 @@ export type Command =
       readonly entry?: string;
       /** Write on behalf of the owner: only a facilitator may name somebody else. */
       readonly forOwner?: string;
-    };
+    }
+  /**
+   * Gather this step's artifact values into labelled clusters (`organize`). Clusters are held
+   * next to the values, never written into them, so the artifact text stays as written.
+   */
+  | {
+      readonly type: 'cluster';
+      readonly artifactId: string;
+      /** The step the values belong to; absent means the current step. */
+      readonly stepId?: string;
+      readonly clusters: readonly Cluster[];
+    }
+  | {
+      readonly type: 'tag';
+      readonly artifactId: string;
+      readonly owner: string;
+      readonly stepId?: string;
+      readonly tags: readonly string[];
+    }
+  /** Propose a string for this room, before the session runs (`design`). */
+  | { readonly type: 'proposeString'; readonly string: LsStringPlan }
+  | { readonly type: 'acceptProposal'; readonly proposalId: string }
+  | { readonly type: 'rejectProposal'; readonly proposalId: string };
 
 /** Session-wide settings the host may change (a `host:settings` capability). */
 export interface SessionSettings {
@@ -455,7 +528,31 @@ export type Event =
       readonly forId: string;
       readonly forOwner: string;
       readonly side: 'yes' | 'no';
-    };
+    }
+  /** A step's artifact values were gathered into labelled clusters (`organize`). */
+  | {
+      readonly type: 'artifactsClustered';
+      readonly stepId: string;
+      readonly artifactId: string;
+      readonly clusters: readonly Cluster[];
+    }
+  /** One value was tagged; an empty `tags` list removes the value's tags. */
+  | {
+      readonly type: 'artifactTagged';
+      readonly stepId: string;
+      readonly artifactId: string;
+      readonly owner: string;
+      readonly tags: readonly string[];
+    }
+  /** A string was proposed for the room (design mode). */
+  | { readonly type: 'stringProposed'; readonly proposal: StringProposal }
+  /** A human accepted a proposal: its string replaces the room's carried string. */
+  | {
+      readonly type: 'proposalAccepted';
+      readonly proposalId: string;
+      readonly string: LsStringPlan;
+    }
+  | { readonly type: 'proposalRejected'; readonly proposalId: string };
 
 /** An event as it travels on the wire: the fact plus the seq and time the host gave it. */
 export interface SequencedEvent {
@@ -482,7 +579,10 @@ export type RejectionReason =
   | 'cannot-change-own-scope'
   | 'unknown-artifact'
   | 'empty-note'
-  | 'no-core-group';
+  | 'no-core-group'
+  | 'agents-excluded'
+  | 'rate-limited'
+  | 'unknown-proposal';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

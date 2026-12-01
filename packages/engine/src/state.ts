@@ -47,11 +47,14 @@ export function emptyString(): LsStringPlan {
 export function createSession(options: {
   readonly sessionId: string;
   readonly stateHost: string;
+  /** The person the host duties were delegated from; defaults to the state host. */
+  readonly roomHost?: string;
 }): SessionState {
   return {
     sessionId: options.sessionId,
     string: emptyString(),
     stateHost: options.stateHost,
+    roomHost: options.roomHost ?? options.stateHost,
     roster: [],
     lobby: [],
     stringIndex: null,
@@ -65,6 +68,9 @@ export function createSession(options: {
     stopped: false,
     banned: [],
     settings: {},
+    clusters: [],
+    tags: [],
+    proposals: [],
     updatedAt: 0,
     seq: 0,
   };
@@ -91,6 +97,19 @@ export function cloneState(state: SessionState): SessionState {
     rotation: state.rotation ? cloneRotation(state.rotation) : null,
     banned: [...state.banned],
     settings: { ...state.settings },
+    clusters: state.clusters.map((entry) => ({
+      stepId: entry.stepId,
+      artifactId: entry.artifactId,
+      clusters: entry.clusters.map((cluster) => ({
+        label: cluster.label,
+        members: cluster.members.map((member) => ({ ...member })),
+      })),
+    })),
+    tags: state.tags.map((entry) => ({ ...entry, tags: [...entry.tags] })),
+    proposals: state.proposals.map((proposal) => ({
+      ...proposal,
+      string: cloneString(proposal.string),
+    })),
   };
 }
 
@@ -390,6 +409,68 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.outputs = upsertArtifact(next.outputs, event.artifact);
       return next;
     }
+    case 'artifactsClustered': {
+      // One clustering per (step, artifact): a later command replaces the earlier answer
+      // rather than stacking two readings of the same harvest.
+      const others = next.clusters.filter(
+        (entry) => !(entry.stepId === event.stepId && entry.artifactId === event.artifactId),
+      );
+      next.clusters = [
+        ...others,
+        {
+          stepId: event.stepId,
+          artifactId: event.artifactId,
+          clusters: event.clusters.map((cluster) => ({
+            label: cluster.label,
+            members: cluster.members.map((member) => ({ ...member })),
+          })),
+        },
+      ];
+      return next;
+    }
+    case 'artifactTagged': {
+      const others = next.tags.filter(
+        (entry) =>
+          !(
+            entry.stepId === event.stepId &&
+            entry.artifactId === event.artifactId &&
+            entry.owner === event.owner
+          ),
+      );
+      // An empty list clears the value's tags instead of storing an empty entry.
+      next.tags =
+        event.tags.length === 0
+          ? others
+          : [
+              ...others,
+              {
+                stepId: event.stepId,
+                artifactId: event.artifactId,
+                owner: event.owner,
+                tags: [...event.tags],
+              },
+            ];
+      return next;
+    }
+    case 'stringProposed': {
+      const others = next.proposals.filter((proposal) => proposal.id !== event.proposal.id);
+      // Bounded: a room that has been open for a long time keeps the newest handful, so the
+      // state cannot grow without limit before the session even starts.
+      next.proposals = [
+        ...others,
+        { ...event.proposal, string: cloneString(event.proposal.string) },
+      ].slice(-8);
+      return next;
+    }
+    case 'proposalAccepted': {
+      next.proposals = next.proposals.filter((proposal) => proposal.id !== event.proposalId);
+      next.string = cloneString(event.string);
+      return next;
+    }
+    case 'proposalRejected': {
+      next.proposals = next.proposals.filter((proposal) => proposal.id !== event.proposalId);
+      return next;
+    }
   }
 }
 
@@ -424,4 +505,72 @@ export function lobbyEntryOf(state: SessionState, peer: string): PendingKnock | 
 /** Unique values, in first-seen order. */
 export function unique<T>(values: readonly T[]): T[] {
   return [...new Set(values)];
+}
+
+/**
+ * The visibility a step declares for one of its artifacts, or `undefined` when no step of the
+ * carried string declares it (a value carried in from another structure).
+ */
+function declaredVisibility(
+  state: SessionState,
+  stepId: string,
+  artifactId: string,
+): 'all' | 'group' | 'agents-excluded' | undefined {
+  for (const structure of state.string.structures) {
+    const step = structure.steps.find((candidate) => candidate.id === stepId);
+    if (step?.artifacts.some((artifact) => artifact.id === artifactId)) {
+      return step.visibility ?? 'group';
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The state an agent may be served (Phase 6 "agents excluded").
+ *
+ * The view filters what an agent reads live; this is the same boundary for a *snapshot*, so a
+ * joiner cannot recover what a step keeps away from agents by asking for the state. Two things
+ * leave: the lobby and the ban list (host-only decisions), and every artifact value whose
+ * declaring step is not `all` — except the agent's own values, which it wrote itself.
+ *
+ * The event stream is not redacted per peer: `flow-event` broadcasts carry the room's whole
+ * ciphertext to everybody, so the room key is the trust boundary (ADR 0028). This function is
+ * the snapshot half of the same social contract as the view.
+ */
+export function redactForAgent(state: SessionState, agentPeer: string): SessionState {
+  const next: Draft = cloneState(state);
+  next.lobby = [];
+  next.banned = [];
+  const keep = (artifact: Artifact): boolean =>
+    declaredVisibility(state, artifact.stepId, artifact.artifactId) === 'all' ||
+    artifact.owner === agentPeer;
+  next.artifacts = next.artifacts.filter(keep);
+  next.outputs = next.outputs.filter(keep);
+  if (next.summary) {
+    next.summary = { ...next.summary, artifacts: next.summary.artifacts.filter(keep) };
+  }
+  const kept = new Set(
+    next.outputs.map(
+      (artifact) => `${artifact.stepId}\u0000${artifact.artifactId}\u0000${artifact.owner}`,
+    ),
+  );
+  // A cluster keeps only the members the agent may read; one that loses all of them goes.
+  next.clusters = next.clusters
+    .map((entry) => ({
+      stepId: entry.stepId,
+      artifactId: entry.artifactId,
+      clusters: entry.clusters
+        .map((cluster) => ({
+          label: cluster.label,
+          members: cluster.members.filter((member) =>
+            kept.has(`${entry.stepId}\u0000${member.artifactId}\u0000${member.owner}`),
+          ),
+        }))
+        .filter((cluster) => cluster.members.length > 0),
+    }))
+    .filter((entry) => entry.clusters.length > 0);
+  next.tags = next.tags.filter((entry) =>
+    kept.has(`${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}`),
+  );
+  return next;
 }

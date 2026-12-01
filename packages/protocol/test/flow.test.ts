@@ -98,9 +98,29 @@ describe('flow engine bodies (Phase 2 wiring)', () => {
         type: 'flow-knock',
         seq: 0,
         clock,
+        requested: ['observe'],
+      }).success,
+    ).toBe(true);
+    expect(
+      flowKnockMessageSchema.safeParse({
+        type: 'flow-knock',
+        seq: 0,
+        clock,
         requested: ['not-a-capability'],
       }).success,
     ).toBe(false);
+    // An agent peer names itself and says what kind of peer it is (Phase 6).
+    expect(
+      flowKnockMessageSchema.safeParse({
+        type: 'flow-knock',
+        seq: 0,
+        clock,
+        requested: ['observe', 'contribute', 'organize'],
+        agent: true,
+        kind: 'bridge',
+        name: 'Claude',
+      }).success,
+    ).toBe(true);
     expect(
       flowRefusalMessageSchema.safeParse({
         type: 'flow-refusal',

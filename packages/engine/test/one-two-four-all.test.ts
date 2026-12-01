@@ -21,7 +21,17 @@ import {
 } from '../src/index.js';
 import { ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
 
-const HOST_CAPS = ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'];
+const HOST_CAPS = [
+  'observe',
+  'contribute',
+  'organize',
+  'facilitate',
+  'design',
+  'host:admit',
+  'host:grant',
+  'host:kick',
+  'host:settings',
+];
 
 /** A running 1-2-4-All session with `size` people, the host included. */
 function session(
@@ -37,6 +47,8 @@ function session(
     sessionId: `s-${size}`,
     stateHost: 'person-0',
     clock,
+    // Whole-session drives at a frozen clock: the default bucket would refuse a large room.
+    rateLimit: { burst: 1000, perSecond: 1000 },
   });
   const log: SequencedEvent[] = [];
   const hostMember: SessionMember = {

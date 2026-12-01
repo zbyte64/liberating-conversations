@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEFAULT_MEMBER_CAPABILITIES,
   fixedClock,
   formatRemaining,
   isRunning,
@@ -22,7 +23,18 @@ import { FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
 const HOST: SessionMember = {
   peer: 'host',
   name: 'Host',
-  capabilities: ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'],
+  // Everything the host holds: its duties plus the everyday scopes every member gets.
+  capabilities: [
+    'observe',
+    'contribute',
+    'organize',
+    'facilitate',
+    'design',
+    'host:admit',
+    'host:grant',
+    'host:kick',
+    'host:settings',
+  ],
   agent: false,
   joinedAt: 0,
 };
@@ -48,7 +60,7 @@ function newHost(): {
 export function join(
   host: SessionHost,
   peer: string,
-  capabilities: readonly string[] = [],
+  capabilities: readonly string[] = DEFAULT_MEMBER_CAPABILITIES,
   options: { readonly agent?: boolean; readonly name?: string } = {},
 ): void {
   host.knock({ peer, name: options.name ?? peer, agent: options.agent ?? false });
@@ -145,8 +157,10 @@ describe('session host: grants and revokes', () => {
     refuse(
       host,
       'ada',
+      // The host is protected before the narrower rule applies: a delegate cannot change
+      // the room host's scope at all (`permissions.test.ts` covers the unheld case).
       { type: 'grant', peer: 'host', capabilities: ['host:settings'] },
-      'cannot-grant-unheld',
+      'cannot-target-host',
     );
   });
 
@@ -379,7 +393,7 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
   it('replaying the log from the start gives the live state', () => {
     const { host, clock } = newHost();
     const log = [...[]];
-    join(host, 'p1', [], { name: 'P1' });
+    join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
     accept(host, 'p1', { type: 'postNote', artifactId: 'notes', text: 'one' });
     clock.advance(1_000);
@@ -392,7 +406,7 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
 
   it('a snapshot plus the events after it equals the live state', () => {
     const { host, clock } = newHost();
-    join(host, 'p1', [], { name: 'P1' });
+    join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
     const snapshot = snapshotOf(host.state, clock.now());
     const later = [
@@ -407,7 +421,7 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
 
   it('detects a gap and asks for a snapshot instead of applying out of order', () => {
     const { host } = newHost();
-    join(host, 'p1', [], { name: 'P1' });
+    join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });
     const replica = new Replica(host.state);
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
     const first = accept(host, 'host', { type: 'advanceStep' });
@@ -425,7 +439,7 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
 
   it('adopts a snapshot that carries the same seq but a different state', () => {
     const { host } = newHost();
-    join(host, 'p1', [], { name: 'P1' });
+    join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
     accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: 'a note' });
     const authoritative = snapshotOf(host.state, 5);
@@ -498,7 +512,7 @@ describe('session outputs and settings', () => {
 
   it('moves an output to the new socket when a person rejoins', () => {
     const { host } = newHost();
-    join(host, 'ada', [], { name: 'Ada' });
+    join(host, 'ada', DEFAULT_MEMBER_CAPABILITIES, { name: 'Ada' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
     accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'ada wrote this' });
     expect(host.rekey('ada', 'ada-2', 'Ada')).not.toBeNull();
@@ -508,7 +522,7 @@ describe('session outputs and settings', () => {
 
   it('keeps a kicked member’s output in the session record', () => {
     const { host } = newHost();
-    join(host, 'ada', [], { name: 'Ada' });
+    join(host, 'ada', DEFAULT_MEMBER_CAPABILITIES, { name: 'Ada' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
     accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'ada wrote this' });
     accept(host, 'host', { type: 'kick', peer: 'ada' });

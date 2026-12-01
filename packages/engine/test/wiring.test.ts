@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEFAULT_MEMBER_CAPABILITIES,
   fixedClock,
   FlowHost,
   FlowPeer,
@@ -127,7 +128,7 @@ function joinAll(
   host: FlowHost,
   peers: Map<string, FlowPeer>,
   flush: () => void,
-  capabilities: readonly string[] = [],
+  capabilities: readonly string[] = DEFAULT_MEMBER_CAPABILITIES,
 ): void {
   for (const [name, peer] of peers) {
     peer.knock(capabilities);
@@ -209,7 +210,7 @@ describe('flow wiring: host and peers over a transport', () => {
 
   it('refuses a command without its capability and tells only the sender', () => {
     const { host, peers, flush } = room(2);
-    joinAll(host, peers, flush);
+    joinAll(host, peers, flush, []);
     const plain = peers.get('p2');
     if (!plain) throw new Error('p2 missing');
     plain.command({ type: 'advanceStep' });

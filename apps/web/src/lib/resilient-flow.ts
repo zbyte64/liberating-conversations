@@ -85,6 +85,12 @@ export interface ResilientFlowOptions {
   readonly present?: (peer: string) => boolean;
   readonly previousPeerId?: string;
   readonly now?: () => number;
+  /** This browser's estimate of the host clock; forwarded to the view's timer math. */
+  readonly hostOffset?: () => number;
+  /** True when this browser is an agent state host (an agent-run room). */
+  readonly stateHostAgent?: boolean;
+  /** The person the room belongs to, when a guest knows the elected host's socket. */
+  readonly roomHostPeer?: string;
 }
 
 export class ResilientFlow {
@@ -153,6 +159,9 @@ export class ResilientFlow {
       transport: options.transport,
       ownName: options.ownName,
       now: options.now,
+      ...(options.hostOffset !== undefined ? { hostOffset: options.hostOffset } : {}),
+      ...(options.stateHostAgent !== undefined ? { stateHostAgent: options.stateHostAgent } : {}),
+      ...(options.roomHostPeer !== undefined ? { roomHostPeer: options.roomHostPeer } : {}),
       // A participant addresses (and accepts) the host's own socket; the page learns it from
       // the room, and the resilience layer keeps it current across a migration.
       ...(options.hostPeerId !== undefined ? { hostPeerId: options.hostPeerId } : {}),
@@ -402,6 +411,9 @@ export class ResilientFlow {
       // A peer the room has lost cannot be the deputy: the roster still names it, the relay
       // still lists its socket, and nobody will ever answer the replication.
       if (this.#gone.has(person.peer)) continue;
+      // A deputy replicates the room's whole ciphertext and may promote itself to state host:
+      // an agent is never one, whoever rank prefers.
+      if (roster.find((member) => member.peer === person.peer)?.agent === true) continue;
       seen.add(person.peer);
       views.push({
         peer: person.peer,
@@ -628,14 +640,22 @@ export class ResilientFlow {
     this.command({ type: 'start', string: plan });
   }
 
-  knock(requested: readonly string[] = []): void {
+  knock(
+    requested: readonly string[] = [],
+    options: { readonly kind?: string; readonly agent?: boolean; readonly name?: string } = {},
+  ): void {
     if (this.#host) return;
-    this.inner.knock(requested);
+    this.inner.knock(requested, options);
   }
 
   /** The state host admits a peer (the room's own admission); the resilience layer follows. */
-  admitPeer(peer: string, name: string, capabilities: readonly string[] = []): void {
-    this.inner.admitPeer(peer, name, capabilities);
+  admitPeer(
+    peer: string,
+    name: string,
+    capabilities?: readonly string[],
+    options: { readonly agent?: boolean } = {},
+  ): void {
+    this.inner.admitPeer(peer, name, capabilities, options);
     this.electDeputy();
   }
 
@@ -674,6 +694,21 @@ export class ResilientFlow {
   /** Save this person's own notes for the current step. */
   saveNote(artifactId: string, text: string): void {
     this.command({ type: 'postNote', artifactId, text });
+  }
+
+  /** Give an admitted peer scopes (`host:grant`); the engine refuses what you do not hold. */
+  grant(peer: string, capabilities: readonly string[]): void {
+    this.command({ type: 'grant', peer, capabilities: [...capabilities] });
+  }
+
+  /** Take scopes back (`host:grant`); revocation is immediate on every replica. */
+  revoke(peer: string, capabilities: readonly string[]): void {
+    this.command({ type: 'revoke', peer, capabilities: [...capabilities] });
+  }
+
+  /** Remove somebody from the session (`host:kick`): the engine bans the peer for the room. */
+  kick(peer: string): void {
+    this.command({ type: 'kick', peer });
   }
 
   /** One dot for somebody's entry (`vote`), or the same command to take it back. */

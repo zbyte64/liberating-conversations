@@ -19,6 +19,7 @@ import {
   isCapability,
   remainingForClient,
   rolesOf,
+  type Artifact,
   type Command,
   type FlowTransport,
   type LsStringPlan,
@@ -32,6 +33,8 @@ import {
   type LsString,
   type StructureDefinition,
 } from '@libcon/structures';
+
+import { activityOf, type ActivityEntry } from './activity.js';
 
 /** The topic flow bodies travel on. */
 export const FLOW_TOPIC = 'flow';
@@ -120,6 +123,10 @@ export interface RosterView {
   readonly peer: string;
   readonly name: string;
   readonly roles: readonly string[];
+  /** True for an agent peer (the badge, and the exclusion rules that follow it). */
+  readonly agent: boolean;
+  /** The scopes this member holds, as the roster control lists them. */
+  readonly capabilities: readonly string[];
 }
 
 /** One group of the current step, by name. */
@@ -220,6 +227,40 @@ export interface FlowView {
   /** True when the host asked everyone not to keep a local copy of this session. */
   readonly localSavingDisabled: boolean;
   readonly refusal: string;
+  /** True when this peer is an agent. */
+  readonly agent: boolean;
+  /** This peer's own scopes (empty before admission). */
+  readonly capabilities: readonly string[];
+  /** Who may see what the current step writes (`group` when no step runs). */
+  readonly visibility: 'all' | 'group' | 'agents-excluded';
+  /** Strings proposed for this room, waiting for a human's decision. */
+  readonly proposals: readonly {
+    readonly id: string;
+    readonly by: string;
+    readonly byName: string;
+    readonly title: string;
+    /** True when the proposer is an agent (the panel badges it). */
+    readonly agent: boolean;
+    /** The plan itself, for the diff against the room's current draft. */
+    readonly string: LsStringPlan;
+  }[];
+  /** The current step's clusters, with member values resolved for display. */
+  readonly clusters: readonly {
+    readonly artifactId: string;
+    readonly clusters: readonly {
+      readonly label: string;
+      readonly members: readonly { readonly ownerName: string; readonly text: string }[];
+    }[];
+  }[];
+  /** The current step's tags, with owner names. */
+  readonly tags: readonly {
+    readonly artifactId: string;
+    readonly owner: string;
+    readonly ownerName: string;
+    readonly tags: readonly string[];
+  }[];
+  /** The room's decisions, newest first (admissions, grants, proposals, step moves). */
+  readonly activity: readonly ActivityEntry[];
 }
 
 /** Options for one room's flow session. */
@@ -245,6 +286,10 @@ export interface FlowSessionOptions {
   readonly hostOffset?: () => number;
   /** The display name of the state host, when this browser is the state host. */
   readonly ownName?: string;
+  /** True when this browser is an agent state host (an agent-run room). */
+  readonly stateHostAgent?: boolean;
+  /** The person the room belongs to, when a participant knows the elected host's socket. */
+  readonly roomHostPeer?: string;
 }
 
 /** The flow session behind one room page. */
@@ -264,6 +309,13 @@ export class FlowSession {
   #unsubscribe: (() => void) | null = null;
   /** Where a host's commands go when the resilience layer owns the command path. */
   #commandHost: ((command: Command) => void) | null = null;
+  /**
+   * The events this participant applied, for the activity view. The host reads its own log;
+   * a participant has no log of its own, so it keeps the applied stream bounded here (the
+   * activity view only ever shows the newest handful). A promoted deputy keeps what it
+   * replicated, and the host log takes over.
+   */
+  #log: SequencedEvent[] = [];
 
   constructor(options: FlowSessionOptions) {
     this.#ownPeerId = options.ownPeerId;
@@ -279,6 +331,10 @@ export class FlowSession {
         transport: options.transport,
         clock: { now: options.hostNow ?? options.now ?? Date.now },
         stateHostName: options.ownName ?? options.ownPeerId,
+        // The state host is the room's host unless the page names the person the duties were
+        // delegated from (a guest running the engine on the elected host's behalf).
+        roomHost: options.roomHostPeer ?? options.ownPeerId,
+        stateHostAgent: options.stateHostAgent ?? false,
         // The socket this host speaks from, and how it addresses peers: by their own socket
         // id. A host that left these at their symbolic defaults would send every reply to
         // `'host'`, an address the app channel cannot resolve — the election, the snapshot
@@ -321,14 +377,39 @@ export class FlowSession {
 
   /** Handle a raw flow body from the transport. */
   receive(from: string, body: Record<string, unknown>): void {
-    if (this.#host) this.#host.receive({ from, body });
-    else this.#peer?.receive({ from, body });
+    if (this.#host) {
+      this.#host.receive({ from, body });
+    } else if (this.#peer) {
+      this.#peer.receive({ from, body });
+      // A refusal the host sent back (a capability this browser did not know it lacked, an
+      // excluded step) is the sender's own business: show it like a local one.
+      const refusal = this.#peer.lastRefusal;
+      if (refusal) this.#refusal = refusal.reason;
+    }
+    const applied = this.#peer?.lastApplied ?? [];
+    if (applied.length > 0) {
+      this.#log.push(...applied);
+      if (this.#log.length > 500) this.#log = this.#log.slice(-500);
+    }
     this.#announce();
   }
 
-  /** Tell the host this person is waiting with a capability request (participants only). */
-  knock(requested: readonly string[] = []): void {
-    this.#peer?.knock(requested);
+  /** The events this session holds, for the activity view and for tests. */
+  get log(): readonly SequencedEvent[] {
+    return this.#host ? this.#host.log : this.#log;
+  }
+
+  /** Tell the host this person is waiting, with a scope request (participants only). */
+  knock(
+    requested: readonly string[] = [],
+    options: { readonly kind?: string; readonly agent?: boolean; readonly name?: string } = {},
+  ): void {
+    this.#peer?.knock(
+      requested,
+      options.kind,
+      options.agent ?? false,
+      options.name ?? this.#ownName,
+    );
   }
 
   /**
@@ -340,8 +421,18 @@ export class FlowSession {
   }
 
   /** The state host admits a peer (the room's own admission; state host only). */
-  admitPeer(peer: string, name: string, capabilities: readonly string[] = []): void {
-    this.#host?.admitPeer(peer, name, { capabilities: [...capabilities] });
+  admitPeer(
+    peer: string,
+    name: string,
+    capabilities?: readonly string[],
+    options: { readonly agent?: boolean } = {},
+  ): void {
+    // `capabilities` undefined lets the engine apply the knock-based defaults (an agent's
+    // scopes differ from a person's); an explicit list, even empty, is used verbatim.
+    this.#host?.admitPeer(peer, name, {
+      ...(capabilities !== undefined ? { capabilities: [...capabilities] } : {}),
+      ...(options.agent !== undefined ? { agent: options.agent } : {}),
+    });
     this.#announce();
   }
 
@@ -464,6 +555,25 @@ export class FlowSession {
   view(): FlowView {
     const state = this.#state();
     const me = state.roster.find((member) => member.peer === this.#ownPeerId);
+    // An agent's view is filtered; a person's is not. The event stream itself stays whole
+    // (the room key is the trust boundary, see ADR 0028): this is where an agent's reading
+    // of the room is bounded, together with the snapshot it is served and the MCP resources.
+    const meAgent = me?.agent === true;
+    const visibilityOf = (
+      stepId: string,
+      artifactId: string,
+    ): 'all' | 'group' | 'agents-excluded' => {
+      for (const structure of state.string.structures) {
+        const declared = structure.steps.find((candidate) => candidate.id === stepId);
+        const artifact = declared?.artifacts.find((candidate) => candidate.id === artifactId);
+        if (artifact) return declared?.visibility ?? 'group';
+      }
+      return 'group';
+    };
+    const visible = (value: Artifact): boolean =>
+      !meAgent ||
+      visibilityOf(value.stepId, value.artifactId) === 'all' ||
+      value.owner === this.#ownPeerId;
     const structure = state.current
       ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
       : undefined;
@@ -498,7 +608,7 @@ export class FlowSession {
       )
       .map((artifact) => artifact.text);
     const harvest = state.artifacts
-      .filter((artifact) => artifact.scope === 'participant')
+      .filter((artifact) => artifact.scope === 'participant' && visible(artifact))
       .map((artifact) => ({ name: nameOfOwner(artifact.owner), text: artifact.text }));
 
     const remainingMs = remainingForClient(state.timer, this.#hostOffset(), this.#now());
@@ -512,11 +622,16 @@ export class FlowSession {
             state.string.structures.find((candidate) => candidate.id === state.summary?.structureId)
               ?.title ?? state.summary.structureId,
           last: state.summary.last,
-          artifacts: state.summary.artifacts.map((artifact) => ({
-            label: artifact.artifactId,
-            ownerName: nameOfOwner(artifact.owner),
-            text: artifact.text,
-          })),
+          artifacts: state.summary.artifacts
+            .filter(
+              (artifact) =>
+                !meAgent || visibilityOf(artifact.stepId, artifact.artifactId) === 'all',
+            )
+            .map((artifact) => ({
+              label: artifact.artifactId,
+              ownerName: nameOfOwner(artifact.owner),
+              text: artifact.text,
+            })),
         }
       : null;
     // What this step collects, as this person sees it: the whole step's values when the step
@@ -525,9 +640,9 @@ export class FlowSession {
     const artifacts: ArtifactView[] = [];
     for (const artifact of declared) {
       if (artifact.kind === 'none') continue;
-      const mine = state.artifacts.filter(
-        (value) => value.artifactId === artifact.id && value.stepId === step?.id,
-      );
+      const mine = state.artifacts
+        .filter((value) => value.artifactId === artifact.id && value.stepId === step?.id)
+        .filter(visible);
       const shown = mine.length > 0 ? mine : [undefined];
       for (const value of shown) {
         const owner = value?.owner ?? (artifact.scope === 'group' ? '' : this.#ownPeerId);
@@ -554,6 +669,31 @@ export class FlowSession {
         )
       : [];
     const timer = step?.timer;
+    const clusters = state.clusters
+      .filter((entry) => step !== undefined && entry.stepId === step.id)
+      .map((entry) => ({
+        artifactId: entry.artifactId,
+        clusters: entry.clusters.map((cluster) => ({
+          label: cluster.label,
+          members: cluster.members.map((member) => {
+            const value = state.outputs.find(
+              (candidate) =>
+                candidate.stepId === entry.stepId &&
+                candidate.artifactId === member.artifactId &&
+                candidate.owner === member.owner,
+            );
+            return { ownerName: nameOfOwner(member.owner), text: value?.text ?? '' };
+          }),
+        })),
+      }));
+    const tags = state.tags
+      .filter((entry) => step !== undefined && entry.stepId === step.id)
+      .map((entry) => ({
+        artifactId: entry.artifactId,
+        owner: entry.owner,
+        ownerName: nameOfOwner(entry.owner),
+        tags: entry.tags,
+      }));
     return {
       started: state.current !== null,
       stopped: state.stopped,
@@ -572,6 +712,8 @@ export class FlowSession {
         peer: member.peer,
         name: member.name,
         roles: rolesOf(member),
+        agent: member.agent,
+        capabilities: [...member.capabilities],
       })),
       groups,
       myGroup: myGroup ?? null,
@@ -593,6 +735,20 @@ export class FlowSession {
       canHost: me?.capabilities.includes('host:settings') ?? false,
       localSavingDisabled: state.settings.disableLocalSaving === true,
       refusal: this.#refusal,
+      agent: meAgent,
+      capabilities: me ? [...me.capabilities] : [],
+      visibility: step?.visibility ?? 'group',
+      proposals: state.proposals.map((proposal) => ({
+        id: proposal.id,
+        by: proposal.by,
+        byName: nameOf(proposal.by),
+        title: proposal.string.title,
+        agent: state.roster.find((member) => member.peer === proposal.by)?.agent === true,
+        string: proposal.string,
+      })),
+      clusters,
+      tags,
+      activity: activityOf(state, this.log),
     };
   }
 
@@ -660,6 +816,7 @@ export class FlowSession {
     // host keep replicating it to its own deputy (ADR 0026), rather than starting a log that
     // skips everything the room already saw.
     host.adopt(state, log);
+    this.#log = [...(log ?? this.#log)].slice(-500);
     this.#host = host;
     this.#peer = null;
     this.#announce();

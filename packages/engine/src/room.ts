@@ -22,6 +22,7 @@
  */
 import {
   COMMAND_CAPABILITY,
+  DEFAULT_MEMBER_CAPABILITIES,
   fixedClock,
   HOST_CAPABILITIES,
   isCapability,
@@ -29,9 +30,11 @@ import {
   snapshotOf,
   Replica,
   createSession,
+  redactForAgent,
   type Clock,
   type Command,
   type LsStringPlan,
+  type RateLimit,
   type SequencedEvent,
   type SessionState,
 } from './index.js';
@@ -123,6 +126,15 @@ export class FlowHost {
     readonly selfPeerId?: string;
     /** How to address a peer (the socket id the room gave it); identity by default. */
     readonly addressTo?: (peer: string) => string;
+    /**
+     * The person the room belongs to, when this host runs the engine on their behalf (a
+     * promoted deputy keeps the adopted state's value instead). Defaults to the state host.
+     */
+    readonly roomHost?: string;
+    /** True when the state host is an agent (an agent-run room): badges and exclusions apply. */
+    readonly stateHostAgent?: boolean;
+    /** Commands one peer may send; forwarded to the engine's host. */
+    readonly rateLimit?: RateLimit;
   }) {
     this.#transport = options.transport;
     this.#stateHostPeer = options.stateHost;
@@ -132,7 +144,9 @@ export class FlowHost {
     this.#host = new SessionHost({
       sessionId: options.sessionId,
       stateHost: options.stateHost,
+      ...(options.roomHost !== undefined ? { roomHost: options.roomHost } : {}),
       clock: options.clock ?? fixedClock(0),
+      ...(options.rateLimit !== undefined ? { rateLimit: options.rateLimit } : {}),
       // Every seq this host issues lands in the log as it is numbered (ADR 0026). `run`,
       // `admitMember`, `rename` and `rekey` all number events themselves, and a log built only
       // from broadcasts would skip the admissions — a hole that stops every replica for good,
@@ -142,8 +156,10 @@ export class FlowHost {
     const bootstrap = this.#host.addMember({
       peer: options.stateHost,
       name: options.stateHostName ?? options.stateHost,
-      capabilities: [...HOST_CAPABILITIES],
-      agent: false,
+      // The host's duties plus the everyday scopes every member holds: running the engine
+      // must not cost the host the ability to write a note or propose a string.
+      capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: options.stateHostAgent ?? false,
       joinedAt: 0,
     });
     // The host's own admission is an event like any other: it belongs in the log, so the
@@ -207,15 +223,17 @@ export class FlowHost {
     const self = this.#stateHostPeer;
     if (self !== null) {
       // The name the state host already had (a promoted deputy is a person in the room), so
-      // the admission is an upgrade in place rather than a rename to its opaque id.
-      const held = state.roster.find((member) => member.peer === self)?.name;
+      // the admission is an upgrade in place rather than a rename to its opaque id. The agent
+      // flag is the adopted member's own: a promoted deputy is never an agent, and an
+      // agent-run host that adopts a deputy's state keeps its badge.
+      const held = state.roster.find((member) => member.peer === self);
       let joined: SequencedEvent | null;
       try {
         joined = this.#host.admitMember({
           peer: self,
-          name: held ?? options.name ?? self,
-          capabilities: [...HOST_CAPABILITIES],
-          agent: false,
+          name: held?.name ?? options.name ?? self,
+          capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+          agent: held?.agent ?? false,
           joinedAt: state.roster.length,
         });
       } catch (error) {
@@ -271,11 +289,13 @@ export class FlowHost {
     name: string,
     options: { readonly capabilities?: readonly string[]; readonly agent?: boolean } = {},
   ): void {
-    const capabilities = [...(options.capabilities ?? [])];
+    // `undefined` means "the engine decides by knock kind"; an explicit list (even `[]`) is
+    // the caller's decision and is used verbatim.
+    const given = options.capabilities;
     const from = this.#stateHostPeer ?? 'host';
     const existing = this.#host.state.roster.find((member) => member.peer === peer);
     if (existing) {
-      const missing = capabilities.filter(
+      const missing = (given ?? []).filter(
         (capability) => !existing.capabilities.includes(capability),
       );
       // Admission can arrive after the lobby entry (a race with the participant's own
@@ -295,16 +315,28 @@ export class FlowHost {
     const knock = this.#host.state.lobby.find((entry) => entry.peer === peer);
     if (!knock) {
       // No knock on file (the room's own admission path, a browser that never knocked): the
-      // member is admitted directly, numbered like any event so no seq is skipped.
+      // member is admitted directly, numbered like any event so no seq is skipped. A direct
+      // admission has no knock to read the kind from, so it gets the member scopes.
       this.admitMember({
         peer,
         name,
-        capabilities,
+        capabilities: given ? [...given] : [...DEFAULT_MEMBER_CAPABILITIES],
         agent: options.agent ?? false,
       });
       return;
     }
-    const result = this.#host.run(from, { type: 'admit', peer, capabilities });
+    const result = this.#host.run(from, {
+      type: 'admit',
+      peer,
+      // A knock that asked for scopes gets exactly what it asked for (the engine still
+      // refuses anything the host does not hold); a knock that asked for nothing lets the
+      // engine apply its own defaults — an agent's scopes differ from a person's.
+      ...(given !== undefined
+        ? { capabilities: [...given] }
+        : knock.requested.length > 0
+          ? { capabilities: [...knock.requested] }
+          : {}),
+    });
     if (result.accepted) this.#publishNumbered(result.events);
   }
 
@@ -508,10 +540,12 @@ export class FlowHost {
         const requested = body['requested'];
         const list = Array.isArray(requested) ? requested.filter(isCapability) : [];
         const kind = body['kind'];
+        const name = body['name'];
         this.#host.knock({
           peer: from,
-          name: String(body['name'] ?? from),
+          name: typeof name === 'string' && name.trim() !== '' ? name : from,
           requested: list,
+          agent: body['agent'] === true,
           ...(typeof kind === 'string' ? { kind } : {}),
         });
         return;
@@ -547,9 +581,14 @@ export class FlowHost {
         return;
       }
       case 'flow-snapshot-request': {
+        // An agent's state is redacted on the way out (agents-excluded steps, the lobby):
+        // equality of replicas matters for deputies, and a deputy is never an agent.
+        const member = this.#host.state.roster.find((candidate) => candidate.peer === from);
+        const state =
+          member?.agent === true ? redactForAgent(this.#host.state, from) : this.#host.state;
         this.sendTo(from, {
           type: 'flow-snapshot',
-          snapshot: snapshotOf(this.#host.state, this.#host.state.updatedAt),
+          snapshot: snapshotOf(state, this.#host.state.updatedAt),
         });
         return;
       }
@@ -647,12 +686,14 @@ export class FlowPeer {
     for (const listener of this.#listeners) listener(this.#replica.state);
   }
 
-  /** Ask the host for a capability (the room's knock already happened at the transport). */
-  knock(requested: readonly string[] = [], kind?: string): void {
+  /** Ask the host for capabilities (the room's knock already happened at the transport). */
+  knock(requested: readonly string[] = [], kind?: string, agent = false, name?: string): void {
     this.#transport.send(this.#to(this.#hostLabel), {
       type: 'flow-knock',
       requested: [...requested],
+      agent,
       ...(kind !== undefined ? { kind } : {}),
+      ...(name !== undefined ? { name } : {}),
     });
   }
 

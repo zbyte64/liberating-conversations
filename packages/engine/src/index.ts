@@ -18,7 +18,10 @@
  * - `room.ts` — the flow session over an injected transport (host side and peer side).
  */
 export {
+  AGENT_CAPABILITIES,
   CAPABILITIES,
+  DEFAULT_AGENT_CAPABILITIES,
+  DEFAULT_MEMBER_CAPABILITIES,
   HOST_CAPABILITIES,
   holds,
   isCapability,
@@ -72,12 +75,21 @@ export {
   type PlacementRule,
   type Unit,
 } from './grouping.js';
-export { fixedClock, SessionHost, type Clock, type HostResult, type ManualClock } from './host.js';
+export {
+  DEFAULT_RATE_LIMIT,
+  fixedClock,
+  SessionHost,
+  type Clock,
+  type HostResult,
+  type ManualClock,
+  type RateLimit,
+} from './host.js';
 export type {
   Artifact,
   ArtifactPlan,
   Capability,
   CarryOver,
+  Cluster,
   Command,
   CommandResult,
   Event,
@@ -94,6 +106,7 @@ export type {
   StepPlan,
   StepPosition,
   StringEntry,
+  StringProposal,
   StructurePlan,
   SummaryState,
   TimerState,
@@ -115,6 +128,7 @@ export {
   groupOf,
   lobbyEntryOf,
   memberOf,
+  redactForAgent,
   unique,
 } from './state.js';
 export {

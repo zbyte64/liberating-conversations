@@ -33,7 +33,17 @@ import {
 import { fieldNotesFivePlan, FIXTURE_STRUCTURE_ID } from './fixtures/field-notes-five.js';
 import { isPartition, keysOf } from './helpers.js';
 
-const HOST_CAPS = ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'];
+const HOST_CAPS = [
+  'observe',
+  'contribute',
+  'organize',
+  'facilitate',
+  'design',
+  'host:admit',
+  'host:grant',
+  'host:kick',
+  'host:settings',
+];
 
 /** A session of `size` people running the fixture structure as a one-entry string. */
 function session(size: number): { host: SessionHost; clock: ReturnType<typeof fixedClock> } {

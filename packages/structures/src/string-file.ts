@@ -47,6 +47,8 @@ export interface StructureStepSummary {
     readonly extendable: boolean;
     readonly skippable: boolean;
   };
+  /** Who may see what this step writes; written explicitly by the summariser. */
+  readonly visibility?: 'all' | 'group' | 'agents-excluded';
   /** What the step collects: id, kind, who owns a value, and how it carries. */
   readonly artifacts: ReadonlyArray<{
     readonly id: string;
@@ -108,6 +110,8 @@ export interface ResolvableStructure {
       readonly extendable: boolean;
       readonly skippable: boolean;
     };
+    /** Who may see what this step writes; absent means `group`. */
+    readonly visibility?: 'all' | 'group' | 'agents-excluded';
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
       readonly kind: { readonly kind: string };
@@ -158,6 +162,9 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         extendable: step.timer?.extendable ?? true,
         skippable: step.timer?.skippable ?? true,
       },
+      // Always written, so a plan is explicit about what its reader may assume: a step that
+      // declares nothing is group-scoped, never "whatever the reader defaults to".
+      visibility: step.visibility ?? 'group',
       artifacts: step.artifacts.map((artifact) => ({
         id: artifact.id,
         kind: artifact.kind.kind,
@@ -241,6 +248,12 @@ function readPlans(
         const raw = grouping[key];
         return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
       };
+      const visibility: 'all' | 'group' | 'agents-excluded' =
+        value['visibility'] === 'all'
+          ? 'all'
+          : value['visibility'] === 'agents-excluded'
+            ? 'agents-excluded'
+            : 'group';
       return {
         id: String(value['id'] ?? `${id}-${index}`),
         title: String(value['title'] ?? ''),
@@ -257,6 +270,7 @@ function readPlans(
         // A step that records no timer policy allows every action, which is what the writer
         // means when it omits the field.
         timer: readTimer(value['timer']),
+        visibility,
         artifacts: artifacts.map((artifact) => {
           const item = artifact as Record<string, unknown>;
           const carry: 'none' | 'own' | 'group' =

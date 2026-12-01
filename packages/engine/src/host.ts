@@ -61,6 +61,15 @@ export type HostResult =
       readonly state: SessionState;
     };
 
+/** A token bucket: `burst` commands at once, refilling at `perSecond`. */
+export interface RateLimit {
+  readonly burst: number;
+  readonly perSecond: number;
+}
+
+/** What one peer may send by default: a person clicks, an agent can loop. */
+export const DEFAULT_RATE_LIMIT: RateLimit = { burst: 30, perSecond: 5 };
+
 export class SessionHost {
   #state: SessionState;
   readonly #clock: Clock;
@@ -71,17 +80,28 @@ export class SessionHost {
    * happened to be broadcast, it is every seq this host ever issued, exactly once.
    */
   readonly #onNumbered: ((event: SequencedEvent) => void) | null;
+  /**
+   * Per-peer token buckets, host-local runtime state: not in `SessionState`, never replicated.
+   * A promoted deputy starts with fresh buckets, which is the accepted cost of keeping the
+   * reducer free of clocks.
+   */
+  readonly #rateLimit: RateLimit;
+  readonly #buckets = new Map<string, { tokens: number; updated: number }>();
 
   constructor(options: {
     readonly sessionId: string;
     readonly stateHost: string;
+    readonly roomHost?: string;
     readonly clock: Clock;
     /** Called once per numbered event, in seq order (see above). */
     readonly onNumbered?: (event: SequencedEvent) => void;
+    /** Commands one peer may send, burst and refill; defaults to {@link DEFAULT_RATE_LIMIT}. */
+    readonly rateLimit?: RateLimit;
   }) {
     this.#state = createSession(options);
     this.#clock = options.clock;
     this.#onNumbered = options.onNumbered ?? null;
+    this.#rateLimit = options.rateLimit ?? DEFAULT_RATE_LIMIT;
   }
 
   get state(): SessionState {
@@ -97,6 +117,14 @@ export class SessionHost {
    */
   run(from: string, command: Command): HostResult {
     const now = this.#clock.now();
+    if (!this.#takeToken(from, now)) {
+      return {
+        accepted: false,
+        reason: 'rate-limited',
+        detail: 'too many commands; slow down',
+        state: this.#state,
+      };
+    }
     const result = validateCommand(this.#state, from, command, { now });
     if (!result.ok) {
       return { accepted: false, reason: result.reason, detail: result.detail, state: this.#state };
@@ -210,6 +238,24 @@ export class SessionHost {
    */
   adopt(state: SessionState): void {
     this.#state = cloneState(state);
+  }
+
+  /**
+   * Charge one command to `peer`'s bucket. Returns false when the bucket is empty: the command
+   * is refused (not an event — a refusal is between the host and the sender). Refills by
+   * elapsed host time, so a long pause in a test refills exactly as a real one would.
+   */
+  #takeToken(peer: string, now: number): boolean {
+    const limit = this.#rateLimit;
+    const bucket = this.#buckets.get(peer) ?? { tokens: limit.burst, updated: now };
+    const elapsed = Math.max(0, now - bucket.updated) / 1000;
+    const tokens = Math.min(limit.burst, bucket.tokens + elapsed * limit.perSecond);
+    if (tokens < 1) {
+      this.#buckets.set(peer, { tokens, updated: now });
+      return false;
+    }
+    this.#buckets.set(peer, { tokens: tokens - 1, updated: now });
+    return true;
   }
 
   /** Number, apply and record one event produced outside the command path. */

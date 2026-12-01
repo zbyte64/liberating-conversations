@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ArtifactView, DotCount } from '#lib/flow-session';
+  import { type ArtifactView, type DotCount } from '#lib/flow-session';
 
   // What the current step collects (ROADMAP Phase 3, bullet 2), rendered by kind:
   //
@@ -16,11 +16,19 @@
   interface Props {
     readonly artifacts: readonly ArtifactView[];
     readonly dots: readonly DotCount[];
+    /** Clusters an organizer (an agent, typically) built over this step's values. */
+    readonly clusters: readonly {
+      readonly artifactId: string;
+      readonly clusters: readonly {
+        readonly label: string;
+        readonly members: readonly { readonly ownerName: string; readonly text: string }[];
+      }[];
+    }[];
     readonly onSaveNote: (artifactId: string, text: string) => void;
     readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
   }
 
-  let { artifacts, dots, onSaveNote, onVote }: Props = $props();
+  let { artifacts, dots, clusters, onSaveNote, onVote }: Props = $props();
 
   /** What the person is typing into the current card, keyed by artifact id. */
   let drafts = $state<Record<string, string>>({});
@@ -114,6 +122,21 @@
           </label>
           <button type="submit" data-testid="artifact-save">Add</button>
         </form>
+      {/if}
+
+      {#if clusters.some((entry) => entry.artifactId === artifact.artifactId)}
+        <div data-testid="clusters">
+          {#each clusters.filter((entry) => entry.artifactId === artifact.artifactId) as grouping (grouping.artifactId)}
+            {#each grouping.clusters as cluster (cluster.label)}
+              <p>
+                <strong data-testid="cluster-label">{cluster.label}</strong>:
+                {cluster.members
+                  .map((member) => `${member.ownerName} — ${member.text}`)
+                  .join(' · ')}
+              </p>
+            {/each}
+          {/each}
+        </div>
       {/if}
 
       {#if votesArtifact && artifact.kind === 'list'}

@@ -56,6 +56,7 @@
                   "extendable": true,
                   "skippable": true
                 },
+                "visibility": "agents-excluded",
                 "artifacts": [
                   {
                     "id": "notes",
@@ -79,6 +80,7 @@
                   "extendable": true,
                   "skippable": true
                 },
+                "visibility": "agents-excluded",
                 "artifacts": [
                   {
                     "id": "notes",
@@ -104,6 +106,7 @@
                   "extendable": true,
                   "skippable": true
                 },
+                "visibility": "agents-excluded",
                 "artifacts": [
                   {
                     "id": "notes",
@@ -133,6 +136,7 @@
                   "extendable": true,
                   "skippable": true
                 },
+                "visibility": "all",
                 "artifacts": [
                   {
                     "id": "notes",
@@ -174,6 +178,7 @@
                   "extendable": true,
                   "skippable": true
                 },
+                "visibility": "agents-excluded",
                 "artifacts": [
                   {
                     "id": "solo-notes",
@@ -199,6 +204,7 @@
                   "extendable": true,
                   "skippable": true
                 },
+                "visibility": "group",
                 "artifacts": [
                   {
                     "id": "solo-notes",
@@ -228,6 +234,7 @@
                   "extendable": true,
                   "skippable": true
                 },
+                "visibility": "all",
                 "artifacts": [
                   {
                     "id": "my-next-step",
@@ -242,16 +249,21 @@
         ]
       },
       "stateHost": "p0",
+      "roomHost": "p0",
       "roster": [
         {
           "peer": "p0",
           "name": "Hosty",
           "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "facilitate",
+            "design",
             "host:admit",
             "host:grant",
             "host:kick",
-            "host:settings",
-            "facilitate"
+            "host:settings"
           ],
           "agent": false,
           "joinedAt": 0
@@ -259,21 +271,39 @@
         {
           "peer": "p1",
           "name": "Ada",
-          "capabilities": [],
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "facilitate",
+            "design"
+          ],
           "agent": false,
           "joinedAt": 1
         },
         {
           "peer": "p2",
           "name": "Bo",
-          "capabilities": [],
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "facilitate",
+            "design"
+          ],
           "agent": false,
           "joinedAt": 2
         },
         {
           "peer": "p3",
           "name": "Cy",
-          "capabilities": [],
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "facilitate",
+            "design"
+          ],
           "agent": false,
           "joinedAt": 3
         }
@@ -460,6 +490,9 @@
       "stopped": true,
       "banned": [],
       "settings": {},
+      "clusters": [],
+      "tags": [],
+      "proposals": [],
       "updatedAt": 1700000840000,
       "seq": 28
     }
@@ -475,11 +508,15 @@
           "peer": "p0",
           "name": "Hosty",
           "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "facilitate",
+            "design",
             "host:admit",
             "host:grant",
             "host:kick",
-            "host:settings",
-            "facilitate"
+            "host:settings"
           ],
           "agent": false,
           "joinedAt": 0
@@ -510,7 +547,13 @@
         "member": {
           "peer": "p1",
           "name": "Ada",
-          "capabilities": [],
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "facilitate",
+            "design"
+          ],
           "agent": false,
           "joinedAt": 1
         }
@@ -540,7 +583,13 @@
         "member": {
           "peer": "p2",
           "name": "Bo",
-          "capabilities": [],
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "facilitate",
+            "design"
+          ],
           "agent": false,
           "joinedAt": 2
         }
@@ -570,7 +619,13 @@
         "member": {
           "peer": "p3",
           "name": "Cy",
-          "capabilities": [],
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "facilitate",
+            "design"
+          ],
           "agent": false,
           "joinedAt": 3
         }
@@ -630,6 +685,7 @@
                     "extendable": true,
                     "skippable": true
                   },
+                  "visibility": "agents-excluded",
                   "artifacts": [
                     {
                       "id": "notes",
@@ -653,6 +709,7 @@
                     "extendable": true,
                     "skippable": true
                   },
+                  "visibility": "agents-excluded",
                   "artifacts": [
                     {
                       "id": "notes",
@@ -678,6 +735,7 @@
                     "extendable": true,
                     "skippable": true
                   },
+                  "visibility": "agents-excluded",
                   "artifacts": [
                     {
                       "id": "notes",
@@ -707,6 +765,7 @@
                     "extendable": true,
                     "skippable": true
                   },
+                  "visibility": "all",
                   "artifacts": [
                     {
                       "id": "notes",
@@ -748,6 +807,7 @@
                     "extendable": true,
                     "skippable": true
                   },
+                  "visibility": "agents-excluded",
                   "artifacts": [
                     {
                       "id": "solo-notes",
@@ -773,6 +833,7 @@
                     "extendable": true,
                     "skippable": true
                   },
+                  "visibility": "group",
                   "artifacts": [
                     {
                       "id": "solo-notes",
@@ -802,6 +863,7 @@
                     "extendable": true,
                     "skippable": true
                   },
+                  "visibility": "all",
                   "artifacts": [
                     {
                       "id": "my-next-step",

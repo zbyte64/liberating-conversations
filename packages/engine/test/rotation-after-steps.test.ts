@@ -20,7 +20,17 @@ import { fixedClock, SessionHost, type StepPlan } from '../src/index.js';
 import { planOf } from './fixtures.js';
 import { isPartition, keysOf } from './helpers.js';
 
-const HOST_CAPS = ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'];
+const HOST_CAPS = [
+  'observe',
+  'contribute',
+  'organize',
+  'facilitate',
+  'design',
+  'host:admit',
+  'host:grant',
+  'host:kick',
+  'host:settings',
+];
 
 /** A structure whose third step is a rotation of `rounds` rounds, after two other steps. */
 function rotationAfterSteps(rounds: number) {

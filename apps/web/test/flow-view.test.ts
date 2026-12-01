@@ -74,8 +74,12 @@ function threeStructures() {
 /** Run the session until `done` holds, advancing the way a facilitator does. */
 function until(host: FlowSession, done: () => boolean): void {
   for (let guard = 0; guard < 200 && !done(); guard += 1) {
-    if (host.view().summary) host.nextStructure();
-    else host.advance();
+    const view = host.view();
+    if (view.summary) host.nextStructure();
+    // The last step has nothing left to advance to: `finishStructure` is the next move, and
+    // hammering `advance` would only earn refusals (and the engine's rate limit).
+    else if (view.stepIndex + 1 < view.stepCount) host.advance();
+    else break;
   }
 }
 
@@ -245,6 +249,91 @@ describe('flow view: the plan a session runs', () => {
       'impromptu-networking',
       '1-2-4-all',
       'fifteen-percent-solutions',
+    ]);
+  });
+});
+
+/**
+ * An agent participant wired the way the page wires one: admitted through the host with the
+ * scopes its knock asked for and `agent: true`.
+ */
+function agentRoom(): { host: FlowSession; agent: FlowSession } {
+  let hostSession: FlowSession | null = null;
+  let agentSession: FlowSession | null = null;
+  const host = new FlowSession({
+    role: 'state-host',
+    ownPeerId: 'host',
+    sessionId: 'room_flow_00000003',
+    transport: {
+      send: (_to, body) => agentSession?.receive('host', body),
+      broadcast: (body) => agentSession?.receive('host', body),
+    } satisfies FlowTransport,
+    now: () => 1_000,
+  });
+  hostSession = host;
+  const agent = new FlowSession({
+    role: 'participant',
+    ownPeerId: 'claude',
+    sessionId: 'room_flow_00000003',
+    transport: {
+      send: (_to, body) => hostSession?.receive('claude', body),
+      broadcast: (body) => hostSession?.receive('claude', body),
+    } satisfies FlowTransport,
+    now: () => 1_000,
+  });
+  agentSession = agent;
+  host.admitPeer('claude', 'Claude', ['observe', 'contribute'], { agent: true });
+  agent.resync();
+  return { host, agent };
+}
+
+describe('flow view: agents excluded from a step', () => {
+  it('marks the member as an agent, with the scopes it was granted', () => {
+    const { host, agent } = agentRoom();
+    expect(agent.view().agent).toBe(true);
+    expect(agent.view().capabilities).toEqual(['observe', 'contribute']);
+    expect(agent.view().roster.find((member) => member.peer === 'claude')?.agent).toBe(true);
+    expect(host.view().roster.find((member) => member.peer === 'claude')?.capabilities).toEqual([
+      'observe',
+      'contribute',
+    ]);
+  });
+
+  it('hides an excluded step’s notes and refuses the agent’s own write', () => {
+    const { host, agent } = agentRoom();
+    host.start('1-2-4-all');
+    expect(agent.view().visibility).toBe('agents-excluded');
+    host.saveNote('notes', 'kept away');
+    agent.saveNote('notes', 'agent here');
+    expect(agent.view().refusal).toBe('agents-excluded');
+    expect(agent.view().myNotes).toBe('');
+    expect(agent.view().harvest.map((entry) => entry.text)).toEqual([]);
+    expect(host.view().harvest.map((entry) => entry.text)).toEqual(['kept away']);
+  });
+
+  it('shows the shared harvest and keeps the excluded step out of the summary', () => {
+    const { host, agent } = agentRoom();
+    host.start('1-2-4-all');
+    host.saveNote('notes', 'kept away');
+    host.advance();
+    host.advance();
+    host.advance();
+    expect(agent.view().visibility).toBe('all');
+    host.saveNote('notes', 'shared idea');
+    agent.saveNote('notes', 'agent idea');
+    expect(
+      agent
+        .view()
+        .harvest.map((entry) => entry.text)
+        .sort(),
+    ).toEqual(['agent idea', 'shared idea']);
+
+    host.finishStructure();
+    const summary = agent.view().summary;
+    expect(summary).not.toBeNull();
+    expect(summary?.artifacts.map((artifact) => artifact.text)).toEqual([
+      'shared idea',
+      'agent idea',
     ]);
   });
 });
