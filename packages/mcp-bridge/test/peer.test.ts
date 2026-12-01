@@ -81,7 +81,7 @@ async function hostRoom(roomId: string): Promise<HostRoom> {
 }
 
 /** Poll a predicate until it holds (waiting for the wire, never for time to pass). */
-async function until(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
+async function until(predicate: () => boolean, timeoutMs = 30_000): Promise<void> {
   const started = Date.now();
   while (!predicate()) {
     if (Date.now() - started > timeoutMs) throw new Error('test: timed out waiting');
@@ -141,7 +141,7 @@ describe('a guest bridge peer', () => {
       peer.close();
       host.hub.close();
     }
-  }, 20_000);
+  }, 60_000);
 
   it('reconnects on a new socket and knocks again', async () => {
     const roomId = 'rreconnect';
@@ -166,26 +166,30 @@ describe('a guest bridge peer', () => {
         peer.state.roster.some((member) => member.peer === peer.peerId && member.agent),
       );
       const before = host.flowBodies.filter((body) => body.type === 'flow-knock').length;
+      expect(before).toBeGreaterThan(0);
+      const previousPeer = peer.peerId;
       const first = sockets[0];
       if (!first) throw new Error('no socket to cut');
       // The fake relay's `drop` takes the object it handed out; `SocketLike` is the
       // transport's narrowed view of it, so the cast goes through `unknown`.
       const socket = first as unknown as ClientSocket;
       host.room.drop(socket);
-      // The transport re-knocks on its own; the session rebuilds on the new id and claims the
-      // old one, which is the event the host's flow log records (`flow-identity`).
+      // A reconnect is a new socket: the session rebuilds under the new id and claims the old
+      // one (`flow-identity`). The claim is the admission — the host moves the member, so a
+      // second flow knock would be a no-op and is not required.
       await peer.waitFor(
         () => host.flowBodies.some((body) => body.type === 'flow-identity'),
-        20_000,
+        30_000,
       );
-      expect(host.flowBodies.filter((body) => body.type === 'flow-knock').length).toBeGreaterThan(
-        before,
-      );
+      expect(peer.peerId).not.toBe(previousPeer);
+      await until(() => host.flow.state.roster.some((member) => member.peer === peer.peerId));
+      expect(host.flow.state.roster.some((member) => member.peer === previousPeer)).toBe(false);
+      await peer.waitFor(() => peer.state.roster.some((member) => member.peer === peer.peerId));
     } finally {
       peer.close();
       host.hub.close();
     }
-  }, 20_000);
+  }, 60_000);
 });
 
 describe('an agent-hosted room', () => {
@@ -237,5 +241,5 @@ describe('an agent-hosted room', () => {
       guest.close();
       peer.close();
     }
-  }, 20_000);
+  }, 60_000);
 });

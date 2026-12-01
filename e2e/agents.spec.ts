@@ -99,9 +99,13 @@ test.describe('Phase 6 agents', () => {
       // The room's roster badges the agent (the flow roster's own list appears once the session
       // starts; this is the mark a host sees while people are still joining).
       await expect(room.page.getByTestId('roster-agent-badge')).toBeVisible({ timeout: 30_000 });
-      await expect(agent.peer.state.roster).toEqual(
-        expect.arrayContaining([expect.objectContaining({ peer: agent.peer.peerId })]),
-      );
+      await expect
+        .poll(
+          () =>
+            agent?.peer.state.roster.some((member) => member.peer === agent?.peer.peerId) ?? false,
+          { timeout: 30_000 },
+        )
+        .toBe(true);
 
       // --- The host grants host:admit through the roster control (one scope at a time).
       await room.page.getByTestId('member-controls').first().locator('summary').click();

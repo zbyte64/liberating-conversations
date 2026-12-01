@@ -166,9 +166,10 @@ test.describe('outputs and local history in the browser', () => {
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(host.page, 'zebra-note-731');
 
-      // Mid-string only a facilitator sees the panel; a plain participant does not.
+      // Every person is admitted with `facilitate` (Phase 6 member defaults), so the guest sees the
+      // panel too; who holds that scope is what the roster controls change.
       await expect(host.page.getByTestId('session-export')).toBeVisible();
-      await expect(guest.page.getByTestId('session-export')).toHaveCount(0);
+      await expect(guest.page.getByTestId('session-export')).toBeVisible();
 
       // --- Walk to the all-hands harvest, where the guest writes.
       await host.page.getByTestId('advance-step').click();

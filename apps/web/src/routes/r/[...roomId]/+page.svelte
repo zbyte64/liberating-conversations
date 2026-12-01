@@ -145,6 +145,24 @@
   }
 
   /**
+   * Admit a socket at the transport, once. Both the lobby's Admit button and the engine's
+   * admission (a delegate admitted the peer at the flow layer) can ask for the same socket;
+   * the room refuses a second admission with "no knock", which would surface as an unhandled
+   * rejection on the page. The room is authoritative either way.
+   */
+  const admitting: Record<string, true> = {};
+  function admitTransport(peer: string): void {
+    if (session === null || admitting[peer] === true) return;
+    admitting[peer] = true;
+    void session
+      .admit(peer)
+      .catch(() => undefined)
+      .finally(() => {
+        delete admitting[peer];
+      });
+  }
+
+  /**
    * Complete the engine admission of a peer this room already let in: the flow lobby has its
    * knock (with the agent flag and requested scopes), so admitting from here uses the peer's
    * own claims. Called on every transport admission and every flow change.
@@ -306,7 +324,7 @@
       if (created.isHost) {
         for (const member of next.roster) {
           if (view?.knocks.some((knock) => knock.peerId === member.peer)) {
-            void session?.admit(member.peer);
+            admitTransport(member.peer);
           }
         }
       }
@@ -603,7 +621,7 @@
       await session?.deny(peerId);
       return;
     }
-    await session?.admit(peerId);
+    admitTransport(peerId);
   }
 
   async function deny(peerId: string): Promise<void> {
