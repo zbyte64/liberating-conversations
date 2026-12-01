@@ -1,0 +1,350 @@
+/**
+ * Agents in the room, end to end (Phase 6 exit criteria 6.1a–d and 6.2, the browser half).
+ *
+ * Every test runs against the real app in workerd and a real bridge peer loaded from
+ * `packages/mcp-bridge` (relay-only, ADR 0027). The agent is a process, not a mock: it
+ * knocks, is admitted, and drives the same MCP tools a Claude Desktop session would.
+ *
+ * The externally-verified halves of 6.1a–c (a person running Claude Desktop/Code) follow the
+ * scripts in `packages/mcp-bridge/README.md`; these prove the same paths locally.
+ */
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+import { joinAgent, hostAgent, type ScriptedAgent } from './support/agent.js';
+import { traceOnFailure, watch } from './support/trace.js';
+
+traceOnFailure();
+
+const ORIGIN = process.env['PLAYWRIGHT_BASE_URL'] ?? 'http://localhost:4173';
+
+/** Create a room from the home page and return the host page and its invite link. */
+async function newRoom(
+  browser: Browser,
+  hostName = 'Hosty',
+): Promise<{ page: Page; context: BrowserContext; invite: string }> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  watch(page);
+  page.on('pageerror', (error) => process.stderr.write(`pageerror: ${error.message}\n`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') process.stderr.write(`console: ${message.text()}\n`);
+  });
+  await page.goto('/');
+  await page.getByTestId('home-name').fill(hostName);
+  await page.getByTestId('create-room').click();
+  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
+  const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
+  await page.getByTestId('host-button').click();
+  await page.getByTestId('display-name').fill(hostName);
+  await page.getByTestId('start-button').click();
+  await expect(page.getByTestId('own-name')).toHaveText(hostName);
+  return { page, context, invite };
+}
+
+/** A guest browser that has knocked at `invite` and is waiting in the lobby. */
+async function knocker(
+  browser: Browser,
+  invite: string,
+  name: string,
+): Promise<{ page: Page; context: BrowserContext }> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  watch(page);
+  await page.goto(invite);
+  await page.getByTestId('display-name').fill(name);
+  await page.getByTestId('join-button').click();
+  await page.getByTestId('start-button').click();
+  await expect(page.getByTestId('lobby-wait')).toBeVisible();
+  return { page, context };
+}
+
+/** Admit `name` from the room page's lobby list. */
+async function admitFromLobby(page: Page, name: string): Promise<void> {
+  await page
+    .getByTestId('lobby-list')
+    .getByRole('listitem')
+    .filter({ hasText: name })
+    .getByTestId('admit')
+    .click();
+}
+
+/** A stand-in string for the design-mode test: two shipped structures. */
+function proposedString(title: string) {
+  return {
+    id: 'agent-proposal',
+    title,
+    summary: 'A string an agent proposed.',
+    invitation: 'What should we try next?',
+    steps: [
+      { structureId: '1-2-4-all', run: 'full', carryOver: [] },
+      { structureId: 'fifteen-percent-solutions', run: 'full', carryOver: [] },
+    ],
+  };
+}
+
+test.describe('Phase 6 agents', () => {
+  test('6.1d: an agent admits a guest, and revocation stops it at once', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const room = await newRoom(browser);
+    let agent: ScriptedAgent | null = null;
+    let guesty: { page: Page; context: BrowserContext } | null = null;
+    let dee: { page: Page; context: BrowserContext } | null = null;
+    try {
+      // --- The agent knocks; the host admits it and sees the badge.
+      agent = await joinAgent(room.invite, { name: 'Claude', scope: ['observe', 'contribute'] });
+      await expect(room.page.getByTestId('knock')).toContainText('Claude');
+      // The flow knock (and so the agent badge in the lobby row) arrives only after the
+      // transport admits the peer; the roster badge below is the authoritative mark.
+      await admitFromLobby(room.page, 'Claude');
+      // The room's roster badges the agent (the flow roster's own list appears once the session
+      // starts; this is the mark a host sees while people are still joining).
+      await expect(room.page.getByTestId('roster-agent-badge')).toBeVisible({ timeout: 30_000 });
+      await expect(agent.peer.state.roster).toEqual(
+        expect.arrayContaining([expect.objectContaining({ peer: agent.peer.peerId })]),
+      );
+
+      // --- The host grants host:admit through the roster control (one scope at a time).
+      await room.page.getByTestId('member-controls').first().locator('summary').click();
+      await room.page.locator('[data-testid="cap-toggle"][data-cap="host:admit"]').first().check();
+      await expect
+        .poll(
+          () =>
+            agent?.peer.state.roster.find((member) => member.peer === agent?.peer.peerId)
+              ?.capabilities ?? [],
+          { timeout: 30_000 },
+        )
+        .toContain('host:admit');
+
+      // --- A second person knocks; the agent (not the browser) admits them.
+      guesty = await knocker(browser, room.invite, 'Guesty');
+      await expect.poll(() => agent?.lobbyFor('Guesty') ?? '', { timeout: 30_000 }).not.toBe('');
+      const guestPeer = agent.lobbyFor('Guesty');
+      if (guestPeer === undefined) throw new Error('guest never appeared in the agent lobby');
+      const admitted = await agent.tool('admit_peer', { peer: guestPeer });
+      expect(admitted.isError, admitted.text).toBe(false);
+      await expect(guesty.page.getByTestId('own-name')).toHaveText('Guesty', {
+        timeout: 30_000,
+      });
+      // The transport followed the engine's admission: the guest is in the host's roster.
+      await expect(room.page.getByTestId('roster-name').filter({ hasText: 'Guesty' })).toBeVisible({
+        timeout: 30_000,
+      });
+      // The room logged the act as the agent's.
+      await expect(
+        room.page.getByTestId('activity-entry').filter({ hasText: 'Claude admitted Guesty' }),
+      ).toBeVisible({ timeout: 30_000 });
+
+      // --- Revoking the scope stops the next admission immediately.
+      await room.page
+        .locator('[data-testid="cap-toggle"][data-cap="host:admit"]')
+        .first()
+        .uncheck();
+      await expect
+        .poll(
+          () =>
+            agent?.peer.state.roster.find((member) => member.peer === agent?.peer.peerId)
+              ?.capabilities ?? [],
+          { timeout: 30_000 },
+        )
+        .not.toContain('host:admit');
+      dee = await knocker(browser, room.invite, 'Dee');
+      await expect.poll(() => agent?.lobbyFor('Dee') ?? '', { timeout: 30_000 }).not.toBe('');
+      const deePeer = agent.lobbyFor('Dee');
+      if (deePeer === undefined) throw new Error('guest never appeared in the agent lobby');
+      const refused = await agent.tool('admit_peer', { peer: deePeer });
+      expect(refused.isError, refused.text).toBe(true);
+      expect(refused.text).toContain('missing-capability');
+      // The people waiting are still waiting.
+      await expect(dee.page.getByTestId('lobby-wait')).toBeVisible();
+    } finally {
+      await agent?.close();
+      await guesty?.context.close();
+      await dee?.context.close();
+      await room.context.close();
+    }
+  });
+
+  test('6.1a: an agent clusters the harvest at the All step', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const room = await newRoom(browser);
+    let agent: ScriptedAgent | null = null;
+    const guests: Array<{ page: Page; context: BrowserContext }> = [];
+    try {
+      agent = await joinAgent(room.invite, {
+        name: 'Claude',
+        scope: ['observe', 'contribute', 'organize'],
+      });
+      await expect(room.page.getByTestId('knock')).toContainText('Claude');
+      await admitFromLobby(room.page, 'Claude');
+      await expect
+        .poll(
+          () =>
+            agent?.peer.state.roster.find((member) => member.peer === agent?.peer.peerId)
+              ?.capabilities ?? [],
+          { timeout: 30_000 },
+        )
+        .toContain('organize');
+      for (const name of ['Ada', 'Bo']) guests.push(await knocker(browser, room.invite, name));
+      for (const name of ['Ada', 'Bo']) {
+        await expect(room.page.getByTestId('knock').filter({ hasText: name })).toBeVisible();
+        await admitFromLobby(room.page, name);
+      }
+      for (const [index, guest] of guests.entries()) {
+        await expect(guest.page.getByTestId('own-name')).toHaveText(['Ada', 'Bo'][index] ?? '');
+      }
+
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      for (let step = 0; step < 3; step += 1) await room.page.getByTestId('advance-step').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText(/All — Harvest together/);
+
+      for (const [index, text] of ['fresh start', 'walk more'].entries()) {
+        const guest = guests[index];
+        await guest?.page.getByTestId('note-input').fill(text);
+        await guest?.page.getByTestId('save-note').click();
+      }
+      await expect
+        .poll(
+          () => agent?.peer.state.artifacts.filter((value) => value.stepId === 'all').length ?? 0,
+        )
+        .toBeGreaterThanOrEqual(2);
+
+      const values = agent.peer.state.artifacts.filter((value) => value.stepId === 'all');
+      const members = values.map((value) => ({ owner: value.owner, artifactId: value.artifactId }));
+      const clustered = await agent.tool('cluster_artifacts', {
+        artifactId: 'notes',
+        clusters: [{ label: 'Fresh starts', members }],
+      });
+      expect(clustered.isError, clustered.text).toBe(false);
+      await expect(
+        room.page.getByTestId('cluster-label').filter({ hasText: 'Fresh starts' }),
+      ).toBeVisible({ timeout: 30_000 });
+    } finally {
+      await agent?.close();
+      for (const guest of guests) await guest.context.close();
+      await room.context.close();
+    }
+  });
+
+  test('6.1b: the bridge hosts the room and drives the string', async ({ browser }) => {
+    test.setTimeout(240_000);
+    let host: (ScriptedAgent & { invite: string }) | null = null;
+    const guests: Array<{ page: Page; context: BrowserContext }> = [];
+    try {
+      host = await hostAgent(ORIGIN, { name: 'Claude' });
+      for (const name of ['Ada', 'Bo']) guests.push(await knocker(browser, host.invite, name));
+      await expect
+        .poll(
+          () => host?.peer.state.roster.filter((member) => member.agent === false).length ?? 0,
+          { timeout: 60_000 },
+        )
+        .toBe(2);
+      for (const [index, guest] of guests.entries()) {
+        await expect(guest.page.getByTestId('own-name')).toHaveText(['Ada', 'Bo'][index] ?? '', {
+          timeout: 60_000,
+        });
+        // The agent state host is badged, and named.
+        await expect(guest.page.getByTestId('state-host-agent-badge')).toBeVisible({
+          timeout: 30_000,
+        });
+      }
+
+      const started = await host.tool('start_session', { structureId: '1-2-4-all' });
+      expect(started.isError, started.text).toBe(false);
+      for (const guest of guests) {
+        await expect(guest.page.getByTestId('step-title')).toHaveText('1 — Think alone', {
+          timeout: 30_000,
+        });
+      }
+
+      // The agent never sits in a human pair: the pairs step names only the two people.
+      await host.tool('advance_step', { action: 'advance' });
+      for (const guest of guests) {
+        await expect(guest.page.getByTestId('step-title')).toHaveText('2 — Pair up', {
+          timeout: 30_000,
+        });
+        await expect(guest.page.getByTestId('group').first()).not.toContainText('Claude');
+      }
+
+      // Drive to the end: the auto rule leaves summaries and finishes at the last step.
+      for (let guard = 0; guard < 20 && !host.peer.view.stopped; guard += 1) {
+        const view = host.peer.view;
+        // At the closing summary there is nothing after the last structure: stop driving.
+        if (view.stopped) break;
+        await host.tool('advance_step', {});
+      }
+      await expect.poll(() => host?.peer.view.stopped ?? false, { timeout: 60_000 }).toBe(true);
+      for (const guest of guests) {
+        await expect(guest.page.getByTestId('summary-last')).toBeVisible({ timeout: 60_000 });
+      }
+    } finally {
+      await host?.close();
+      for (const guest of guests) await guest.context.close();
+    }
+  });
+
+  test('6.1c: a proposed string is accepted in the room and started', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const room = await newRoom(browser);
+    let agent: ScriptedAgent | null = null;
+    try {
+      agent = await joinAgent(room.invite, { name: 'Claude', scope: ['observe', 'design'] });
+      await expect(room.page.getByTestId('knock')).toContainText('Claude');
+      await admitFromLobby(room.page, 'Claude');
+      await expect
+        .poll(
+          () =>
+            agent?.peer.state.roster.find((member) => member.peer === agent?.peer.peerId)
+              ?.capabilities ?? [],
+          { timeout: 30_000 },
+        )
+        .toContain('design');
+      const proposal = await agent.tool('propose_string', {
+        string: proposedString('An agent’s kickoff'),
+      });
+      expect(
+        proposal.isError,
+        `${proposal.text} :: ${JSON.stringify(agent?.peer.state.roster)}`,
+      ).toBe(false);
+      await expect(room.page.getByTestId('proposal-panel')).toBeVisible({ timeout: 30_000 });
+      await expect(room.page.getByTestId('proposal-title')).toHaveText('An agent’s kickoff');
+      await expect(room.page.getByTestId('proposal-agent-badge')).toBeVisible();
+      await expect(room.page.getByTestId('proposal-diff')).toContainText('+ 1-2-4-all');
+
+      await room.page.getByTestId('accept-proposal').click();
+      await expect(room.page.getByTestId('proposal-panel')).toHaveCount(0, { timeout: 30_000 });
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('flow-structure')).toHaveText('1-2-4-All', {
+        timeout: 30_000,
+      });
+      await expect(
+        room.page.getByTestId('activity-entry').filter({ hasText: 'accepted the proposal' }),
+      ).toBeVisible({ timeout: 30_000 });
+    } finally {
+      await agent?.close();
+      await room.context.close();
+    }
+  });
+
+  test('6.2: an agent without facilitate cannot advance the step', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const room = await newRoom(browser);
+    let agent: ScriptedAgent | null = null;
+    try {
+      agent = await joinAgent(room.invite, { name: 'Claude', scope: ['observe', 'contribute'] });
+      await expect(room.page.getByTestId('knock')).toContainText('Claude');
+      await admitFromLobby(room.page, 'Claude');
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+
+      const refused = await agent.tool('advance_step', {});
+      expect(refused.isError, refused.text).toBe(true);
+      expect(refused.text).toContain('missing-capability');
+      // Nothing moved for anybody.
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+    } finally {
+      await agent?.close();
+      await room.context.close();
+    }
+  });
+});

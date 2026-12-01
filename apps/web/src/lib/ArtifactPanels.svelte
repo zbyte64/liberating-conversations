@@ -124,21 +124,6 @@
         </form>
       {/if}
 
-      {#if clusters.some((entry) => entry.artifactId === artifact.artifactId)}
-        <div data-testid="clusters">
-          {#each clusters.filter((entry) => entry.artifactId === artifact.artifactId) as grouping (grouping.artifactId)}
-            {#each grouping.clusters as cluster (cluster.label)}
-              <p>
-                <strong data-testid="cluster-label">{cluster.label}</strong>:
-                {cluster.members
-                  .map((member) => `${member.ownerName} — ${member.text}`)
-                  .join(' · ')}
-              </p>
-            {/each}
-          {/each}
-        </div>
-      {/if}
-
       {#if votesArtifact && artifact.kind === 'list'}
         <p class="muted">
           <button
@@ -158,6 +143,26 @@
       {/if}
     </section>
   {/if}
+{/each}
+
+{#each clusters as grouping (grouping.artifactId)}
+  <section
+    class="card"
+    aria-labelledby={`clusters-${grouping.artifactId}-heading`}
+    data-testid="clusters"
+  >
+    <h3 id={`clusters-${grouping.artifactId}-heading`}>
+      Clusters of {grouping.artifactId}
+    </h3>
+    {#each grouping.clusters as cluster (cluster.label)}
+      <p>
+        <strong data-testid="cluster-label">{cluster.label}</strong>
+        {#if cluster.members.length > 0}
+          : {cluster.members.map((member) => `${member.ownerName} — ${member.text}`).join(' · ')}
+        {/if}
+      </p>
+    {/each}
+  </section>
 {/each}
 
 {#if artifacts.some((artifact) => artifact.kind === 'votes')}

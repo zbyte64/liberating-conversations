@@ -13,6 +13,7 @@ export default defineConfig({
       'packages/mcp-bridge',
       'apps/web',
       'workers/signaling',
+      'spec/conformance',
     ],
     reporters: process.env['CI'] ? ['default', 'github'] : ['default'],
   },

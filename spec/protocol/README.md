@@ -107,22 +107,22 @@ The engine's messages travel on the sealed `app` topic `flow`. Phase 2 defined c
 events, snapshots, knocks and refusals; Phase 4 adds the resilience set (ADR 0026), which
 carries the state host, its deputy and the rest of the room through a host loss.
 
-| `type`                  | Fields                          | Sent by                     | Meaning                                                                                                   |
-| ----------------------- | ------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `flow-command`          | `command`, `payload`            | peer → state host           | Run one command.                                                                                          |
-| `flow-event`            | `events: [SequencedEvent]`      | state host → room           | Committed events, in seq order.                                                                           |
-| `flow-snapshot-request` | `afterSeq`                      | peer → state host           | "Send me the state; I am behind."                                                                         |
-| `flow-snapshot`         | `snapshot: { seq, at, state }`  | state host → peer / room    | The whole state.                                                                                          |
-| `flow-knock`            | `requested`, `kind?`, `name?`   | peer → state host           | A lobby fact (not a command).                                                                             |
-| `flow-refusal`          | `command`, `reason`, `detail`   | state host → sender         | A command was refused; refusals are not events.                                                           |
-| `flow-replicate`        | `snapshot?`, `events`           | state host → deputy         | The replication stream. A new deputy gets the snapshot once, then the events after it.                    |
-| `flow-replica-ack`      | `throughSeq`                    | deputy → state host         | "I hold everything up to here." **The commit rule: nothing is broadcast to the room until this arrives.** |
-| `flow-replica-snapshot` | `snapshot`                      | deputy → state host         | What the replica already holds, when a new host asks.                                                     |
-| `flow-replica-gap`      | `afterSeq`                      | deputy → state host         | The stream skipped a number; resend after `afterSeq`.                                                     |
-| `flow-identity`         | `previous`, `peer`, `name?`     | rejoining peer → state host | "I am the person you knew as `previous`, now on this socket." The host records `identityChanged`.         |
-| `flow-election`         | `deputy`, `term`, `heartbeatAt` | state host → room           | Heartbeat: "I am alive, and this is my deputy." Silence past the window starts a takeover.                |
-| `flow-handoff`          | `term`, `snapshot`              | state host → deputy         | Voluntary handoff: the deputy becomes the state host for `term`.                                          |
-| `flow-host-elected`     | `peer`, `term`                  | promoted deputy → room      | "I am the state host now." Peers address their commands to `peer` and reconcile by seq.                   |
+| `type`                  | Fields                                  | Sent by                     | Meaning                                                                                                         |
+| ----------------------- | --------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `flow-command`          | `command`, `payload`                    | peer → state host           | Run one command.                                                                                                |
+| `flow-event`            | `events: [SequencedEvent]`              | state host → room           | Committed events, in seq order.                                                                                 |
+| `flow-snapshot-request` | `afterSeq`                              | peer → state host           | "Send me the state; I am behind."                                                                               |
+| `flow-snapshot`         | `snapshot: { seq, at, state }`          | state host → peer / room    | The whole state.                                                                                                |
+| `flow-knock`            | `requested`, `name?`, `kind?`, `agent?` | peer → state host           | A lobby fact (not a command). `agent: true` badges the peer as an agent and requests the scopes in `requested`. |
+| `flow-refusal`          | `command`, `reason`, `detail`           | state host → sender         | A command was refused; refusals are not events.                                                                 |
+| `flow-replicate`        | `snapshot?`, `events`                   | state host → deputy         | The replication stream. A new deputy gets the snapshot once, then the events after it.                          |
+| `flow-replica-ack`      | `throughSeq`                            | deputy → state host         | "I hold everything up to here." **The commit rule: nothing is broadcast to the room until this arrives.**       |
+| `flow-replica-snapshot` | `snapshot`                              | deputy → state host         | What the replica already holds, when a new host asks.                                                           |
+| `flow-replica-gap`      | `afterSeq`                              | deputy → state host         | The stream skipped a number; resend after `afterSeq`.                                                           |
+| `flow-identity`         | `previous`, `peer`, `name?`             | rejoining peer → state host | "I am the person you knew as `previous`, now on this socket." The host records `identityChanged`.               |
+| `flow-election`         | `deputy`, `term`, `heartbeatAt`         | state host → room           | Heartbeat: "I am alive, and this is my deputy." Silence past the window starts a takeover.                      |
+| `flow-handoff`          | `term`, `snapshot`                      | state host → deputy         | Voluntary handoff: the deputy becomes the state host for `term`.                                                |
+| `flow-host-elected`     | `peer`, `term`                          | promoted deputy → room      | "I am the state host now." Peers address their commands to `peer` and reconcile by seq.                         |
 
 **The commit rule.** An event enters the host's log, is replicated to the deputy, and is
 broadcast to the room only after `flow-replica-ack` names it. A command from another peer is
@@ -130,6 +130,19 @@ answered after that acknowledgement; a command the state host ran in its own bro
 broadcast at once (its UI cannot block a click on a round trip) but stays uncommitted until
 the acknowledgement arrives. A host that dies therefore never leaves the room with a change
 the deputy does not also hold.
+
+**Agent vocabulary (0.2).** Agent peers arrive with five more commands and five more events;
+they ride the same bodies, so a peer that ignores them still interoperates. The commands are
+`cluster` and `tag` (`organize`), `proposeString`, `acceptProposal` and `rejectProposal`
+(`design`); `postNote` and `vote` now require `contribute`, and every other command names the
+scope in `spec/agent-interface/README.md` §1. The events are `artifactsClustered`,
+`artifactTagged`, `stringProposed`, `proposalAccepted` and `proposalRejected`. A member's
+`capabilities` are the nine scope names, and `agent: true` on a member (and on its knock)
+badges it and subjects it to the exclusion rules.
+
+**Rate limits.** The relay refuses more than 300 frames a minute per socket. The state host
+keeps a token bucket per peer (30 commands at once, refilling at 5 per second) and answers
+`flow-refusal` with reason `rate-limited` when it is empty; a refusal is not an event.
 
 **Migration.** Every replica watches `flow-election` heartbeats against the host's clock. On
 silence past the window, plus the relay's own `presence` no longer listing the host (or the
@@ -164,12 +177,17 @@ handles the SDP never learns anything from it beyond its size.
 - The room creator generates 32 random bytes and puts them in the invite link's fragment
   (`/r/<roomId>#k=<key>`, base64url, 43 characters). Browsers never send a fragment, so the
   key never reaches a server.
-- Each key epoch is derived with **HKDF-SHA-256** from the room key, with a fixed purpose
-  label and `info` bound to the room ID and the epoch (`libcon/v0/aead`).
-- Every body is sealed with **AES-GCM-256** and a fresh random 12-byte nonce. The envelope's
-  routing metadata (`v`, `roomId`, `from`, `to`, `seq`, `type`) is passed as **additional
-  authenticated data**, so a relay that flips a sender, recipient or sequence number makes
-  decryption fail.
+- Each key epoch is derived with **HKDF-SHA-256** from the room key: input key material the
+  32 raw bytes of the room key, **empty salt**, `info` the UTF-8 of
+  `libcon/v0/aead|room:<length of roomId>:<roomId>|epoch:<n>` (`<n>` ≥ 1, decimal), 32 bytes
+  of output.
+- Every body is sealed with **AES-GCM-256** and a fresh random 12-byte nonce, 128-bit tag. The
+  sealed payload is `{ "iv": <nonce, base64url>, "epoch": <n>, "ct": <ciphertext+tag,
+base64url> }`.
+- The envelope's routing metadata is passed as **additional authenticated data**: the UTF-8 of
+  `libcon-envelope|` followed by the canonical JSON array
+  `[v, roomId, from, to ?? null, seq, type]` — key order fixed as written, `to` as `null` on a
+  broadcast. A relay that flips a sender, recipient or sequence number makes decryption fail.
 - The same envelope is used on WebRTC data channels, so the threat model does not change
   when a path falls back to the relay or when TURN is involved.
 

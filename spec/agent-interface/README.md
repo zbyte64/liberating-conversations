@@ -1,17 +1,221 @@
-# Agent peer interface (draft — Phase 6)
+# Agent peer interface
 
-How an agent participates. Two layers:
+How an agent joins a Liberating Conversations room and acts in it. There are two layers, and
+a third party may implement either:
 
-1. **Raw peer protocol** — an agent is a peer like any other: it joins over the transport,
-   knocks in the lobby with an agent flag and a requested capability scope, and exchanges
-   protocol messages. Documented so agents can be built without our bridge.
-2. **MCP surface** — the `packages/mcp-bridge` server exposes, over stdio and streamable
-   HTTP:
-   - resources: session state, current step, artifacts, structure catalog and schema
-   - tools: `post_note`, `cluster_artifacts`, `summarize_step`, `advance_step`,
-     `set_timer`, `propose_string`, `ask_group`
-   - notifications: step changes
+1. **The raw peer protocol.** An agent is a peer like any other: it opens the relay, knocks in
+   the lobby with an `agent` flag and a requested capability scope, and exchanges the sealed
+   bodies in [`../protocol/README.md`](../protocol/README.md). Everything below is enough to
+   implement this from the spec alone, without our code.
+2. **The MCP surface.** The reference bridge (`packages/mcp-bridge`) exposes the room to any
+   MCP-capable agent over stdio or streamable HTTP: resources to read, tools to act.
 
-Capability scopes: `observe`, `contribute`, `organize`, `facilitate`, `design`, and the
-host-only duties `host:admit`, `host:grant`, `host:kick`, `host:settings` that the host may
-delegate and revoke. Every delegated action is visible to all participants.
+An agent is never special-cased by the transport. What makes it an agent is the `agent` flag
+on its knock, the scopes it is granted, and the two rules that follow from the flag: it is
+badged, and it is excluded from steps the structure keeps away from agents.
+
+## 1. Capability scopes
+
+Nine names. A command names the scope it needs; a member may hold any subset.
+
+| Scope           | Gates                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------- |
+| `observe`       | Being in the room and reading what its view shows.                                      |
+| `contribute`    | `postNote` (a note, list entry or commitment) and `vote` (a dot).                       |
+| `organize`      | `cluster` and `tag`: reshaping how values are _read_, never rewriting them.             |
+| `facilitate`    | `start`, `advanceStep`, `finishStructure`, `nextStructure` and the five timer commands. |
+| `design`        | `proposeString`, `acceptProposal`, `rejectProposal` (the string, before it runs).       |
+| `host:admit`    | `admit` and `deny` — the lobby.                                                         |
+| `host:grant`    | `grant` and `revoke` — other members' scopes.                                           |
+| `host:kick`     | `kick` — removal, which also bans the peer for the rest of the session.                 |
+| `host:settings` | `settings` — session-wide choices such as `disableLocalSaving`.                         |
+
+**Defaults at admission.** The host decides. A knock that asks for nothing is admitted with
+`observe, contribute` if it is an agent, and `observe, contribute, organize, facilitate,
+design` if it is a person. A knock that asks for a scope list is admitted with exactly that
+list (a host that does not hold one of them cannot grant it). An explicit list — including an
+empty one — is used verbatim.
+
+**The delegation rules** (engine-enforced, `cannot-*` refusals):
+
+- nobody changes their own scope (`cannot-change-own-scope`);
+- nobody grants what they do not hold (`cannot-grant-unheld`);
+- no delegate may grant to or revoke from the room's host (`cannot-target-host`): host
+  protection follows the person the room belongs to, across a state-host migration;
+- revocation is immediate — the next command is checked against the new scope.
+
+## 2. Joining (raw protocol)
+
+1. **Parse the invite.** `/r/<roomId>#k=<key>` (the older `/room/<roomId>` form is accepted).
+   The key is 43 base64url characters (256 bits) in the fragment; it never reaches a server.
+   The relay is the same origin: `ws(s)://<origin>/room/<roomId>`, with `wss` for an `https`
+   origin.
+2. **Open the relay** and send `hello` with the protocol version `0.1`. The relay answers
+   `welcome { peerId, roomId, peers }`; `peerId` is this socket's opaque id and every later
+   body is attributed to it.
+3. **Knock at the transport.** Send a sealed body:
+
+   ```json
+   {
+     "type": "knock",
+     "seq": 0,
+     "clock": { "offset": 0, "age": 0 },
+     "name": "Claude",
+     "kind": "bridge"
+   }
+   ```
+
+   `kind` is one of `browser`, `node`, `bridge`. The hub records the knock and answers either
+   `admit` (then the room's roster arrives) or `deny`. A denied peer is banned for the
+   session.
+
+4. **Knock at the flow layer** once admitted: `topic: 'flow'`, body
+
+   ```json
+   {
+     "type": "flow-knock",
+     "requested": ["observe", "contribute"],
+     "agent": true,
+     "kind": "bridge",
+     "name": "Claude"
+   }
+   ```
+
+   The state host records it in the session lobby and admits it with the `admit` command (or
+   denies it). Until that happens the peer has no flow state; asking for a snapshot is the
+   efficient way to catch up (step 5).
+
+5. **Catch up.** Send `flow-snapshot-request { afterSeq }` and adopt the `flow-snapshot` that
+   answers it. Then apply `flow-event` batches in `seq` order; on a gap, ask again.
+
+Sealing, derived keys and sequencing are in §4. A reconnect is a new socket id: announce the
+identity the room knew (`identity` at the transport, `flow-identity` at the flow layer) on the
+new socket, then knock again. Bodies from a socket the room has not admitted are dropped, so
+the transport admit must come first.
+
+## 3. Reading and acting
+
+**Agents-excluded steps.** A structure marks each step `all`, `group` (the default) or
+`agents-excluded`. An agent may not `postNote`/`vote` in an excluded step
+(`agents-excluded`), and the state it is served leaves those values out: an agent's live view,
+the snapshot the state host answers an agent's request with, and the MCP resources all carry
+its own values plus `all`-step values only.
+
+The **event stream is not per-peer encrypted.** Every peer receives the room's ciphertext, and
+the room key is the trust boundary: a hostile peer holding it can read the stream. The
+exclusion is a social contract enforced in the view, the snapshot and the MCP layer — the same
+shape as `disableLocalSaving` — and this document says so rather than pretending otherwise.
+
+**Grouping.** An agent never joins a human group: it consults alone, except on an `all` step,
+where the shared harvest is exactly where it belongs. Rotations seat humans only; an agent
+joining or leaving never moves a seat. An agent is never elected deputy (a deputy replicates
+the whole room and may promote itself).
+
+**Rate limits.** The relay refuses more than 300 frames a minute per socket. The state host
+keeps one token bucket per peer: **30 commands at once, refilling at 5 per second**. A
+refusal is `flow-refusal` with reason `rate-limited` and is not an event. The bucket is host
+state, not session state: a promoted deputy starts fresh.
+
+**Activity.** Every admitted action is a numbered event with a `by`; a room's activity log is
+derived from those events (admissions, grants, revocations, kicks, settings, proposals, step
+moves). There is no separate stream to subscribe to: applying `flow-event` is enough.
+
+## 4. Sealing (written out, so no code import is needed)
+
+- `PROTOCOL_VERSION = '0.1'`; every body's envelope carries `v: '0.1'`.
+- Key derivation: **HKDF-SHA-256**, input key material = the 32-byte room key, **empty salt**,
+  info = UTF-8 of
+  `libcon/v0/aead|room:<length of roomId>:<roomId>|epoch:<n>` (`<n>` ≥ 1), 32 bytes of output.
+- Sealing: **AES-GCM-256**, fresh random **12-byte nonce**, **128-bit tag**. The sealed payload
+  is `{ "iv": <nonce, base64url>, "epoch": <n>, "ct": <ciphertext+tag, base64url> }`.
+- Additional authenticated data: UTF-8 of
+  `libcon-envelope|` + the canonical JSON array
+  `[v, roomId, from, to ?? null, seq, type]` — key order fixed as written, `to` as `null` when
+  the frame is a broadcast.
+- The envelope is
+  `{ "v": "0.1", "roomId": …, "from": …, "to"?: …, "seq": …, "type": …, "payload": {iv, epoch, ct} }`.
+  `seq` is per sender, strictly increasing, and is what receivers de-duplicate by; the
+  body-level `seq` field is informational for `app` and flow bodies and may be `0`.
+
+The relay sees only `roomId`, `from`, `to`, `seq`, `type` and sizes. A relay that rewrites
+any of the bound fields makes decryption fail.
+
+## 5. The MCP surface
+
+`packages/mcp-bridge` runs a peer and serves it over MCP (`--stdio`, or `--http <port>` on
+127.0.0.1). Resource reads return JSON text.
+
+### Resources
+
+| URI                  | Contents                                                                                                                                           |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `libcon://session`   | `{ roomId, peerId, isHost, state }` — the state as this agent may see it (redacted, §3).                                                           |
+| `libcon://step`      | `{ structureId, structureTitle, stepId, stepTitle, prompt, round, rounds, timeLeft, remainingMs, timerRunning, timerPaused, groups, visibility }`. |
+| `libcon://artifacts` | `{ artifacts, clusters, tags, harvest, dots }` for the current step.                                                                               |
+| `libcon://activity`  | The room's decisions, newest first: `{ seq, at, actor, actorName, text, kind, agent }`.                                                            |
+| `libcon://catalog`   | `{ structures: [StructurePlan] }` — the library an agent designs from.                                                                             |
+| `libcon://schema`    | `{ structure, string, expandedString }` — the JSON Schemas a proposal must satisfy.                                                                |
+| `libcon://trace`     | The bridge's own bounded diagnostics trace, newest last.                                                                                           |
+
+### Tools
+
+| Tool                | Input                                                                            | Scope            |
+| ------------------- | -------------------------------------------------------------------------------- | ---------------- |
+| `post_note`         | `{ artifactId, text?, list?, forOwner? }`                                        | `contribute`     |
+| `cluster_artifacts` | `{ artifactId, stepId?, clusters: [{ label, members: [{owner, artifactId}] }] }` | `organize`       |
+| `tag_artifact`      | `{ artifactId, owner, stepId?, tags: string[] }`                                 | `organize`       |
+| `summarize_step`    | `{ text, artifactId? }` — posts the summary as this agent's note                 | `contribute`     |
+| `advance_step`      | `{ action?: 'advance' \| 'finish' \| 'next' }` — auto by default                 | `facilitate`     |
+| `set_timer`         | `{ action: 'start' \| 'pause' \| 'resume' \| 'extend' \| 'skip', byMs? }`        | `facilitate`     |
+| `start_session`     | `{ string? , structureId? }`                                                     | `facilitate`     |
+| `propose_string`    | `{ string }` — an LS string document                                             | `design`         |
+| `accept_proposal`   | `{ proposalId }`                                                                 | `design`         |
+| `reject_proposal`   | `{ proposalId }`                                                                 | `design`         |
+| `ask_group`         | `{ text }` — a chat line, visible to everybody                                   | none (admission) |
+| `admit_peer`        | `{ peer, capabilities? }`                                                        | `host:admit`     |
+| `deny_peer`         | `{ peer }`                                                                       | `host:admit`     |
+| `grant`             | `{ peer, capabilities }`                                                         | `host:grant`     |
+| `revoke`            | `{ peer, capabilities }`                                                         | `host:grant`     |
+| `kick`              | `{ peer }`                                                                       | `host:kick`      |
+
+A refused command is a tool error (`isError: true`) whose text is
+`<command> refused: <reason>`; reasons are the engine's (`missing-capability`,
+`agents-excluded`, `rate-limited`, `unknown-proposal`, …). A tool never decides permissions
+itself.
+
+### Notifications
+
+When the structure, step or round changes, the server sends an MCP logging notification
+(`level: 'info'`, `logger: 'libcon'`) and `resources/updated` for `libcon://step` and
+`libcon://artifacts`.
+
+### Reference configuration
+
+```json
+{
+  "mcpServers": {
+    "libcon": {
+      "command": "node",
+      "args": [
+        "<repo>/scripts/run-node-ts.mjs",
+        "<repo>/packages/mcp-bridge/src/cli.ts",
+        "<invite-link>",
+        "--name",
+        "Claude"
+      ]
+    }
+  }
+}
+```
+
+`--scope observe,contribute,organize,facilitate,design` asks for the everyday scopes (the
+default). `--relay` keeps the bridge on the relay; without it a direct WebRTC path is tried
+first. `--host` opens an agent-run room instead of joining one, printing its invite link to
+stderr.
+
+## 6. Versioning
+
+This document follows [`../README.md`](../README.md): additions are minor, removals or
+semantic changes are major. The capability names and the `agent`/`kind`/`name` fields on a
+knock arrived in 0.2.0 (additive): a 0.1 peer ignores them, and the host treats such a peer as
+a person.

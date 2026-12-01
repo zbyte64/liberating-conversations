@@ -5,15 +5,14 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
 import { FLOW_TOPIC, ResilientFlow, planForStructure } from '@libcon/agent-peer';
 import { Hub } from '@libcon/transport';
 
 import { fakeRoom } from '../../transport/test/fake-relay.js';
+import { connectInProcess } from '../src/client.js';
 import type { BridgeInvite } from '../src/invite.js';
-import { createMcpServer } from '../src/mcp.js';
 import { BridgePeer } from '../src/peer.js';
 
 const ROOM_KEY = 'a'.repeat(43);
@@ -29,12 +28,7 @@ function inviteOf(roomId: string): BridgeInvite {
 
 /** Connect an MCP client to a server built over `peer`. */
 async function clientFor(peer: BridgePeer): Promise<Client> {
-  const server = createMcpServer(peer);
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await server.connect(serverTransport);
-  const client = new Client({ name: 'test-client', version: '0.0.0' });
-  await client.connect(clientTransport);
-  return client;
+  return connectInProcess(peer, 'test-client');
 }
 
 /** The text of a tool result. */

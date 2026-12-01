@@ -14,7 +14,13 @@ export {
   type BridgePeerOptions,
   type CommandOutcome,
 } from './peer.js';
-export { bridgeInviteUrl, parseBridgeInvite, type BridgeInvite } from './invite.js';
+export {
+  bridgeInviteUrl,
+  parseBridgeInvite,
+  startHostRoom,
+  type BridgeInvite,
+  type HostedRoom,
+} from './invite.js';
 export {
   adaptWerift,
   loadWeriftFactory,
@@ -22,3 +28,5 @@ export {
   type WeriftModule,
 } from './webrtc.js';
 export { createMcpServer } from './mcp.js';
+export { connectInProcess } from './client.js';
+export { onTrace, trace, traceTail, type TraceEntry } from '@libcon/agent-peer';

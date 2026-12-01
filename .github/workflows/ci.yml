@@ -58,6 +58,9 @@ jobs:
       - name: Signaling Worker smoke test (workerd + Room Durable Object)
         run: pnpm smoke:signaling
 
+      - name: Spec-only agent joins the real relay (conformance, spec 0.2)
+        run: pnpm test:spec-agent
+
   e2e:
     name: Playwright (multiple browser contexts)
     runs-on: ubuntu-latest

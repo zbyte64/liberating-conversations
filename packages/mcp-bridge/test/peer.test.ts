@@ -172,11 +172,15 @@ describe('a guest bridge peer', () => {
       // transport's narrowed view of it, so the cast goes through `unknown`.
       const socket = first as unknown as ClientSocket;
       host.room.drop(socket);
+      // The transport re-knocks on its own; the session rebuilds on the new id and claims the
+      // old one, which is the event the host's flow log records (`flow-identity`).
       await peer.waitFor(
-        () => host.flowBodies.filter((body) => body.type === 'flow-knock').length > before,
-        10_000,
+        () => host.flowBodies.some((body) => body.type === 'flow-identity'),
+        20_000,
       );
-      expect(host.flowBodies.some((body) => body.type === 'flow-identity')).toBe(true);
+      expect(host.flowBodies.filter((body) => body.type === 'flow-knock').length).toBeGreaterThan(
+        before,
+      );
     } finally {
       peer.close();
       host.hub.close();

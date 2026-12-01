@@ -6,6 +6,7 @@
  * requires `module.register` to load `.ts` files synchronously (no top-level await), which
  * esbuild does not emit for a library bundle.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -54,8 +55,17 @@ export async function importBundled(entry, plugins = {}) {
     })),
   });
   const code = built.outputFiles[0]?.text ?? '';
-  const url = `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
-  return import(url);
+  // A real file, not a `data:` URL: the bundle's own `import.meta.url` must be a file URL
+  // (the require shim above calls `createRequire` on it), and a dynamic import inside the
+  // bundle resolves from this directory's `node_modules` upward, as any source file would.
+  const outDir = path.join(ROOT, '.cache', 'esbuild-import');
+  mkdirSync(outDir, { recursive: true });
+  const outfile = path.join(
+    outDir,
+    `${path.basename(entry, path.extname(entry))}-${process.pid}-${Date.now()}.mjs`,
+  );
+  writeFileSync(outfile, code);
+  return import(pathToFileURL(outfile).href);
 }
 
 /** Import a bundled workspace package by its source directory. */

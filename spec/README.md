@@ -5,8 +5,9 @@ protocol, the structure and LS-string JSON Schemas, and the agent peer interface
 licensed **MIT** (`LICENSE`), so anyone can use it to build clients, agents, or bridges
 against any instance.
 
-> **Status:** draft. Current version [`0.1.0-draft`](VERSION) — a 0.x draft. Nothing here
-> is frozen until the spec reaches 1.0 (ROADMAP Phase 8).
+> **Status:** draft. Current version [`0.2.0-draft`](VERSION) — a 0.x draft (see
+> [`CHANGELOG.md`](CHANGELOG.md)). Nothing here is frozen until the spec reaches 1.0
+> (ROADMAP Phase 8).
 
 ## What lives here
 
@@ -14,8 +15,8 @@ against any instance.
 | -------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------- |
 | [`protocol/`](protocol/)               | Wire protocol: envelope, message types, encryption, sequencing                               | Phase 1                               |
 | [`schemas/`](schemas/)                 | JSON Schemas for structure definitions and LS strings — generated from `packages/structures` | Phase 2 (Phase 3 vocabulary included) |
-| [`agent-interface/`](agent-interface/) | The MCP surface and the raw peer protocol an agent uses                                      | Phase 6                               |
-| [`conformance/`](conformance/)         | Fixtures and checks third parties run to prove compatibility                                 | Phase 8                               |
+| [`agent-interface/`](agent-interface/) | The raw peer protocol and the MCP surface an agent uses                                      | Phase 6 (0.2)                         |
+| [`conformance/`](conformance/)         | Fixtures and checks third parties run to prove compatibility                                 | Phase 8 (agent check in 0.2)          |
 
 ### Schemas (Phase 2)
 
@@ -53,8 +54,11 @@ between two of them), each described in our own words with attribution to Henri 
 and Keith McCandless and a link to its canonical page. See `../NOTICE` and
 `../docs/CONTENT_GUIDELINE.md`.
 
-The remaining directories (`agent-interface/`, `conformance/`) still hold `README.md`
-placeholders describing what will go there. Adding files is an additive (minor) change.
+Phase 6 (0.2) fills [`agent-interface/`](agent-interface/): the capability scopes, the
+knock fields an agent uses, agents-excluded semantics, the encrypted envelope written out,
+and the MCP resources/tools. [`conformance/`](conformance/) now holds the spec-only agent
+check (a peer implemented from that document) for Phase 6 criterion 6.3; the full suite is
+still Phase 8. Adding files is an additive (minor) change.
 
 ## Versioning policy
 

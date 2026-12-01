@@ -6,6 +6,8 @@
  * A deliberate copy of the app's rules (`apps/web/src/lib/urls.ts`): packages must not depend
  * on the app, and this is the whole of what the bridge needs — fifteen lines, no layout.
  */
+import { generateRoomKey } from '@libcon/protocol';
+import { randomRoomId } from '@libcon/transport';
 
 /** One parsed invite. */
 export interface BridgeInvite {
@@ -43,7 +45,23 @@ export function parseBridgeInvite(invite: string): BridgeInvite {
   return { roomId, roomKey, relayUrl: relayUrl.toString(), origin: url.origin };
 }
 
-/** Build the invite link for a room this bridge created (the `--host` mode). */
+/** The invite and parsed form of a room this bridge is about to open (`--host`). */
+export interface HostedRoom {
+  readonly invite: BridgeInvite;
+  /** The link to hand out, e.g. `https://app.test/r/<id>#k=<key>`. */
+  readonly url: string;
+}
+
+/**
+ * Mint a room for `--host` mode: a random id (the relay's own alphabet) and a fresh 256-bit
+ * room key. The bridge prints the link; the browsers open it and knock at the Hub.
+ */
+export function startHostRoom(origin: string): HostedRoom {
+  const roomId = randomRoomId();
+  const roomKey = generateRoomKey();
+  const url = bridgeInviteUrl(origin, roomId, roomKey);
+  return { invite: parseBridgeInvite(url), url };
+}
 export function bridgeInviteUrl(origin: string, roomId: string, roomKey: string): string {
   const url = new URL(`r/${encodeURIComponent(roomId)}`, `${new URL(origin).origin}/`);
   url.hash = `k=${roomKey}`;

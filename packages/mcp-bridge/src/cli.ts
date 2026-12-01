@@ -21,10 +21,9 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 
 import { onTrace } from '@libcon/agent-peer';
-import { generateRoomKey } from '@libcon/protocol';
-import { randomRoomId, type WebRtcFactory } from '@libcon/transport';
+import type { WebRtcFactory } from '@libcon/transport';
 
-import { bridgeInviteUrl, parseBridgeInvite, type BridgeInvite } from './invite.js';
+import { parseBridgeInvite, startHostRoom, type BridgeInvite } from './invite.js';
 import { createMcpServer } from './mcp.js';
 import { BridgePeer } from './peer.js';
 import { loadWeriftFactory } from './webrtc.js';
@@ -159,11 +158,11 @@ async function webrtcFor(options: CliOptions): Promise<WebRtcFactory | null> {
 /** The room this process joins: parsed from the argument, or minted in host mode. */
 function roomFor(options: CliOptions): BridgeInvite {
   if (!options.host) return parseBridgeInvite(options.invite as string);
-  const roomId = randomRoomId();
-  const roomKey = generateRoomKey();
-  const invite = bridgeInviteUrl(options.origin, roomId, roomKey);
-  process.stderr.write(`bridge: hosting room ${roomId}\nbridge: invite link ${invite}\n`);
-  return parseBridgeInvite(invite);
+  const hosted = startHostRoom(options.origin);
+  process.stderr.write(
+    `bridge: hosting room ${hosted.invite.roomId}\nbridge: invite link ${hosted.url}\n`,
+  );
+  return hosted.invite;
 }
 
 /** Read one JSON body from an HTTP request. */

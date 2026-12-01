@@ -219,8 +219,8 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 
 ### Phase 6: Agents via MCP bridge
 
-- `packages/mcp-bridge`: a Node CLI (`npx liberating-conversations-bridge <invite-link>`) that:
-  - joins as a WebRTC peer (Node WebRTC stack chosen by a spike between `werift` and `node-datachannel`), with fallback to the DO relay
+- `packages/mcp-bridge`: a Node CLI (`pnpm bridge <invite-link>`) that:
+  - joins as a WebRTC peer (Node WebRTC stack: **werift**, chosen by the Phase 6 spike — pure TypeScript, WHATWG-shaped; ADR 0027), with fallback to the DO relay
   - knocks in the lobby with an agent flag and declares a requested capability scope
   - exposes an MCP server over stdio and streamable HTTP for any MCP-capable agent
 - **Capability scopes**, granted by the host at admission and changeable later:

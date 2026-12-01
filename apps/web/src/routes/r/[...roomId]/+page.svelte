@@ -144,6 +144,22 @@
     return result.ok ? result.string : null;
   }
 
+  /**
+   * Complete the engine admission of a peer this room already let in: the flow lobby has its
+   * knock (with the agent flag and requested scopes), so admitting from here uses the peer's
+   * own claims. Called on every transport admission and every flow change.
+   */
+  function completeAdmissions(): void {
+    if (!flow || !flow.isHost || view === null) return;
+    for (const knock of flow.state.lobby) {
+      // Only a peer the room has already let in can be in this lobby.
+      if (view.roster.some((entry) => entry.peerId === knock.peer)) {
+        trace('admit-engine', { peer: knock.peer, name: knock.name, agent: knock.agent });
+        flow.admitPeer(knock.peer, knock.name);
+      }
+    }
+  }
+
   /** Persist the opt-in cache: the last state this browser saw, for the restore offer. */
   function cacheSession(): void {
     if (!restoreOn || store === null || flow === null) return;
@@ -259,6 +275,7 @@
       const wasStopped = flowView?.stopped ?? false;
       flowView = next;
       if (created.isHost) electedHost = created.ownSocket;
+      if (created.isHost) completeAdmissions();
       // The engine may admit a peer this browser's room has not (an agent holding
       // `host:admit` ran the command): the transport follows, so the peer's socket joins the
       // roster instead of becoming a member nobody can reach.
@@ -292,6 +309,7 @@
     watchdog = setInterval(() => {
       if (!flow) return;
       flow.checkHostLoss();
+      completeAdmissions();
       degradation = bannerFor(flow);
       deriveRoles();
     }, 250);
@@ -408,12 +426,12 @@
           flow.knock([]);
         }, 300);
       }
-      // The host admits each participant the room admits, so the two rosters stay in step. No
-      // explicit scope list: the engine applies the knock's defaults (a person's scopes, or an
-      // agent's), which is exactly what a plain admission should grant.
-      if (next.admitted && flow && next.isHost) {
-        flow.admitPeer(next.admitted.peerId, next.admitted.name);
-      }
+      // The engine's lobby and the room's lobby are two views of one door. A peer this browser
+      // admitted at the transport has knocked at the flow layer too (it cannot send until it is
+      // admitted), and admitting it there is what carries its own claims — `agent`, and the
+      // scopes its knock asked for. Admitting before the knock lands would grant the human
+      // defaults instead, so the flow change below completes the admission.
+      if (next.admitted && flow && next.isHost) completeAdmissions();
     });
     return () => {
       teardown = () => {

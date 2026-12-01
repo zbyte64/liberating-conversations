@@ -1,0 +1,15 @@
+{
+  "name": "@libcon/conformance",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Third-party conformance checks: a spec-only agent peer and the harness that runs it against the real relay (spec/conformance).",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:agent": "node agent/run.mjs"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

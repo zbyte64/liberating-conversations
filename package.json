@@ -26,6 +26,7 @@
     "test:e2e:ci": "playwright test",
     "e2e:serve": "node scripts/build-web.mjs && node scripts/test-server.mjs --port 4173 --ip 127.0.0.1",
     "smoke:signaling": "node scripts/smoke-signaling.mjs",
+    "test:spec-agent": "node spec/conformance/agent/run.mjs",
     "generate:schemas": "node scripts/generate-schemas.mjs",
     "check:schemas": "node scripts/generate-schemas.mjs --check",
     "e2e:signaling": "node scripts/wrangler.mjs dev --config workers/signaling/wrangler.toml --port 8788 --ip 127.0.0.1",

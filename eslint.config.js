@@ -45,9 +45,17 @@ export default tseslint.config(
     },
   },
   {
-    files: ['scripts/**/*.{js,mjs,ts}', 'e2e/**/*.ts', '*.config.ts', '**/*.config.ts'],
+    files: [
+      'scripts/**/*.{js,mjs,ts}',
+      'e2e/**/*.ts',
+      'spec/conformance/**/*.mjs',
+      '*.config.ts',
+      '**/*.config.ts',
+    ],
     languageOptions: {
-      globals: { ...globals.node },
+      // Conformance harnesses are plain Node scripts that also use the platform globals
+      // Node 22 ships (WebSocket, fetch, TextEncoder) without importing them.
+      globals: { ...globals.node, ...globals.browser },
     },
     rules: {
       // CLI scripts report progress on stdout.

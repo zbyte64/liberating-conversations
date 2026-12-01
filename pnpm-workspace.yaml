@@ -2,6 +2,7 @@ packages:
   - apps/*
   - workers/*
   - packages/*
+  - spec/conformance
 
 # Install the peer dependencies the toolchain declares (Svelte, Vite, Cloudflare types)
 # so a fresh `pnpm install --frozen-lockfile` works without prompting.

@@ -279,17 +279,17 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
           holder.current?.rejoin(rejoinFrom);
           rejoinFrom = '';
         }
-        // The room let this peer in: ask the state host for the scope it came for. The flow
-        // session may not exist yet (admission can beat `connect()` resolving), so this is a
-        // no-op until `buildSession` has run; the knock retry loop covers it then.
-        holder.current?.knock(options.scope, {
-          kind: 'bridge',
-          agent: true,
-          name: options.name,
-        });
+        // The room let this peer in: ask the state host for the scope it came for, once the host's
+        // socket is known (the first heartbeat names it; a knock before that has no address).
+        // The flow session may not exist yet (admission can beat `connect()` resolving), so
+        // this is a no-op until `buildSession` has run; the knock retry loop covers it then.
+        if (holder.current !== null) bridgeKnock(holder.current, options.name, options.scope);
       },
       onApp: (from, topic, payload) => {
-        if (topic !== FLOW_TOPIC || holder.current === null) return;
+        if (topic !== FLOW_TOPIC || holder.current === null) {
+          trace('bridge-app-other', { from, topic, type: String(payload['type'] ?? '') });
+          return;
+        }
         trace('bridge-body', `${from}:${String(payload['type'])}`);
         // The first flow body from the state host names its socket; every later one is just
         // applied. Without this a guest would address its commands to the `'host'` label.
