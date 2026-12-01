@@ -117,10 +117,22 @@ test.describe('Phase 6 agents', () => {
 
       // --- A second person knocks; the agent (not the browser) admits them.
       guesty = await knocker(browser, room.invite, 'Guesty');
-      await expect.poll(() => agent?.lobbyFor('Guesty') ?? '', { timeout: 30_000 }).not.toBe('');
-      const guestPeer = agent.lobbyFor('Guesty');
-      if (guestPeer === undefined) throw new Error('guest never appeared in the agent lobby');
-      const admitted = await agent.tool('admit_peer', { peer: guestPeer });
+      // The agent is a delegate, not the room's admitting host: the knocking socket's id is the
+      // host's to read (the delegate's own replica never sees another peer's lobby entry).
+      await expect(room.page.getByTestId('knock').filter({ hasText: 'Guesty' })).toBeVisible({
+        timeout: 30_000,
+      });
+      const guestPeer = await room.page
+        .getByTestId('lobby-list')
+        .getByRole('listitem')
+        .filter({ hasText: 'Guesty' })
+        .getAttribute('data-peer');
+      if (guestPeer === null) throw new Error('guest never appeared in the lobby');
+      // A delegate grants what it can: its own everyday scopes, not the host's whole default set.
+      const admitted = await agent.tool('admit_peer', {
+        peer: guestPeer,
+        capabilities: ['observe', 'contribute'],
+      });
       expect(admitted.isError, admitted.text).toBe(false);
       await expect(guesty.page.getByTestId('own-name')).toHaveText('Guesty', {
         timeout: 30_000,
@@ -148,9 +160,15 @@ test.describe('Phase 6 agents', () => {
         )
         .not.toContain('host:admit');
       dee = await knocker(browser, room.invite, 'Dee');
-      await expect.poll(() => agent?.lobbyFor('Dee') ?? '', { timeout: 30_000 }).not.toBe('');
-      const deePeer = agent.lobbyFor('Dee');
-      if (deePeer === undefined) throw new Error('guest never appeared in the agent lobby');
+      await expect(room.page.getByTestId('knock').filter({ hasText: 'Dee' })).toBeVisible({
+        timeout: 30_000,
+      });
+      const deePeer = await room.page
+        .getByTestId('lobby-list')
+        .getByRole('listitem')
+        .filter({ hasText: 'Dee' })
+        .getAttribute('data-peer');
+      if (deePeer === null) throw new Error('Dee never appeared in the lobby');
       const refused = await agent.tool('admit_peer', { peer: deePeer });
       expect(refused.isError, refused.text).toBe(true);
       expect(refused.text).toContain('missing-capability');

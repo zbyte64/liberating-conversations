@@ -14,7 +14,6 @@ import { importBundled, ROOT } from '../../scripts/esbuild-import.mjs';
 interface BundledPeer {
   readonly peerId: string;
   readonly state: {
-    readonly lobby: readonly { readonly peer: string; readonly name: string }[];
     readonly artifacts: readonly {
       readonly stepId: string;
       readonly artifactId: string;
@@ -90,8 +89,6 @@ export interface ScriptedAgent {
   readonly client: BundledClient;
   /** The tool call's text (a refusal names its reason). */
   tool(name: string, args?: Record<string, unknown>): Promise<{ isError: boolean; text: string }>;
-  /** The lobby's peer ids, as this agent's replica knows them. */
-  lobbyFor(name: string): string | undefined;
   close(): Promise<void>;
 }
 
@@ -105,9 +102,6 @@ function scripted(peer: BundledPeer, client: BundledClient): ScriptedAgent {
         isError: result.isError === true,
         text: result.content.map((entry) => entry.text ?? '').join('\n'),
       };
-    },
-    lobbyFor(name) {
-      return peer.state.lobby.find((knock) => knock.name === name)?.peer;
     },
     async close() {
       peer.close();

@@ -21,7 +21,7 @@
     saveDisplayName,
   } from '#lib/identity';
   import { resolveRoomKey, roomSessionFor, stripKeyFromAddress } from '#lib/room-client';
-  import { RoomSession, type RoomState } from '#lib/room-session';
+  import { RoomSession, type KnockEntry, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
   import SessionExport from '#lib/SessionExport.svelte';
   import { indexedDbHistoryStore, type HistoryStore } from '#lib/history.js';
@@ -152,11 +152,35 @@
   function completeAdmissions(): void {
     if (!flow || !flow.isHost || view === null) return;
     for (const knock of flow.state.lobby) {
+      // A `mirror` entry is the transport knock copied for a delegate to act on; it carries
+      // no claims, so this browser does not admit it on its own.
+      if (knock.kind === 'mirror') continue;
       // Only a peer the room has already let in can be in this lobby.
       if (view.roster.some((entry) => entry.peerId === knock.peer)) {
         trace('admit-engine', { peer: knock.peer, name: knock.name, agent: knock.agent });
         flow.admitPeer(knock.peer, knock.name);
       }
+    }
+  }
+
+  /**
+   * Copy the room's pending knocks into the flow lobby, once each. The flow knock of a peer
+   * the room has not admitted cannot exist yet (nothing it sends is accepted), so a delegated
+   * host would otherwise have nobody to admit.
+   */
+  function mirrorKnocks(knocks: readonly KnockEntry[]): void {
+    if (!flow) return;
+    for (const knock of knocks) {
+      if (flow.state.roster.some((member) => member.peer === knock.peerId)) continue;
+      if (flow.state.lobby.some((entry) => entry.peer === knock.peerId)) continue;
+      trace('knock-mirror', { peer: knock.peerId, name: knock.name, kind: knock.kind });
+      flow.receive(knock.peerId, {
+        type: 'flow-knock',
+        requested: [],
+        agent: knock.kind === 'bridge',
+        kind: 'mirror',
+        name: knock.name,
+      });
     }
   }
 
@@ -432,6 +456,11 @@
       // scopes its knock asked for. Admitting before the knock lands would grant the human
       // defaults instead, so the flow change below completes the admission.
       if (next.admitted && flow && next.isHost) completeAdmissions();
+      // A knock the room has not let in yet is still a person waiting at the door. Mirror it
+      // into the flow lobby (marked `mirror`, so it is never auto-admitted) so a delegate
+      // holding `host:admit` — an agent, typically — can admit it before this browser admits
+      // the socket. The delegate's admission is what makes the transport follow.
+      if (flow?.isHost) mirrorKnocks(next.knocks);
     });
     return () => {
       teardown = () => {
@@ -740,7 +769,7 @@
                 {@const engineKnock = flow?.state.lobby.find(
                   (entry) => entry.peer === knock.peerId,
                 )}
-                <li>
+                <li data-peer={knock.peerId}>
                   <span data-testid="knock">{knock.name}</span>
                   ({knock.kind})
                   {#if engineKnock?.agent}

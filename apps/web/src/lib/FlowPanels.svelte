@@ -84,6 +84,58 @@
 <section class="card flow" aria-labelledby="flow-heading" data-testid="flow">
   <h2 id="flow-heading">The session</h2>
 
+  <!-- The roster is a host's before the session starts too: scopes are granted, revoked and
+       people removed while everyone is still joining. -->
+  {#if view.canFacilitate}
+    <section aria-labelledby="roster-heading">
+      <h3 id="roster-heading">Everyone here</h3>
+      <ul data-testid="flow-roster">
+        {#each view.roster as member (member.peer)}
+          <li data-testid="flow-roster-entry">
+            <span data-testid="flow-roster-name">{member.name}</span>
+            {#if member.agent}
+              <span class="badge" data-testid="agent-badge">agent</span>
+            {/if}
+            <span class="muted">({member.roles.join(', ')})</span>
+            <span class="muted" data-testid="member-capabilities">
+              {member.capabilities.join(', ')}
+            </span>
+            {#if view.canHost && member.peer !== ownPeerId}
+              <details data-testid="member-controls">
+                <summary>Scopes</summary>
+                {#each CAPABILITIES as capability (capability)}
+                  <label>
+                    <input
+                      type="checkbox"
+                      data-testid="cap-toggle"
+                      data-cap={capability}
+                      checked={member.capabilities.includes(capability)}
+                      onchange={(event) =>
+                        event.currentTarget.checked
+                          ? onGrant(member.peer, [capability])
+                          : onRevoke(member.peer, [capability])}
+                    />
+                    {capability}
+                  </label>
+                {/each}
+                <button
+                  type="button"
+                  data-testid="revoke-all"
+                  onclick={() => onRevoke(member.peer, member.capabilities)}
+                >
+                  Revoke all
+                </button>
+                <button type="button" data-testid="kick-member" onclick={() => onKick(member.peer)}>
+                  Remove
+                </button>
+              </details>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
   {#if !view.started}
     <p class="muted" data-testid="flow-not-started">The session has not started yet.</p>
     {#if view.canFacilitate}
@@ -147,58 +199,6 @@
             Finish this structure
           </button>
         </div>
-      </section>
-
-      <section aria-labelledby="roster-heading">
-        <h3 id="roster-heading">Everyone here</h3>
-        <ul data-testid="flow-roster">
-          {#each view.roster as member (member.peer)}
-            <li data-testid="flow-roster-entry">
-              <span data-testid="flow-roster-name">{member.name}</span>
-              {#if member.agent}
-                <span class="badge" data-testid="agent-badge">agent</span>
-              {/if}
-              <span class="muted">({member.roles.join(', ')})</span>
-              <span class="muted" data-testid="member-capabilities">
-                {member.capabilities.join(', ')}
-              </span>
-              {#if view.canHost && member.peer !== ownPeerId}
-                <details data-testid="member-controls">
-                  <summary>Scopes</summary>
-                  {#each CAPABILITIES as capability (capability)}
-                    <label>
-                      <input
-                        type="checkbox"
-                        data-testid="cap-toggle"
-                        data-cap={capability}
-                        checked={member.capabilities.includes(capability)}
-                        onchange={(event) =>
-                          event.currentTarget.checked
-                            ? onGrant(member.peer, [capability])
-                            : onRevoke(member.peer, [capability])}
-                      />
-                      {capability}
-                    </label>
-                  {/each}
-                  <button
-                    type="button"
-                    data-testid="revoke-all"
-                    onclick={() => onRevoke(member.peer, member.capabilities)}
-                  >
-                    Revoke all
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="kick-member"
-                    onclick={() => onKick(member.peer)}
-                  >
-                    Remove
-                  </button>
-                </details>
-              {/if}
-            </li>
-          {/each}
-        </ul>
       </section>
 
       <section aria-labelledby="groups-heading">
