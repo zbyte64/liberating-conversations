@@ -387,7 +387,9 @@ describe('flow view: prior rungs of a structure (Phase 7)', () => {
     host.advance();
     const rung = host.view().priorRungs.find((entry) => entry.stepId === 'what-solo');
     expect(rung?.label).toBe('What I observed');
-    expect(rung?.entries).toEqual([{ ownerName: 'host', text: 'the room went quiet' }]);
+    expect(rung?.entries).toMatchObject([
+      { owner: 'host', ownerName: 'host', text: 'the room went quiet' },
+    ]);
   });
 
   it('leaves the earlier steps out when the structure is still on its first step', () => {

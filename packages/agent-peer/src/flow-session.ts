@@ -283,8 +283,13 @@ export interface FlowView {
    */
   readonly priorRungs: readonly {
     readonly stepId: string;
+    readonly artifactId: string;
     readonly label: string;
-    readonly entries: readonly { readonly ownerName: string; readonly text: string }[];
+    readonly entries: readonly {
+      readonly owner: string;
+      readonly ownerName: string;
+      readonly text: string;
+    }[];
   }[];
   /**
    * Flags authors put on their own list entries ("control", "share"). Every entry point of
@@ -804,10 +809,19 @@ export class FlowSession {
         const entries = values.flatMap((value) =>
           (kindIsList(artifact.kind) ? listOf(value) : [value.text])
             .filter((text) => text !== '')
-            .map((text) => ({ ownerName: nameOfOwner(value.owner), text })),
+            .map((text) => ({
+              owner: value.owner,
+              ownerName: nameOfOwner(value.owner),
+              text,
+            })),
         );
         if (entries.length === 0) continue;
-        priorRungs.push({ stepId: prior.id, label: artifact.label ?? artifact.id, entries });
+        priorRungs.push({
+          stepId: prior.id,
+          artifactId: artifact.id,
+          label: artifact.label ?? artifact.id,
+          entries,
+        });
       }
     }
     return {

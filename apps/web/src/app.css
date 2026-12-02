@@ -173,9 +173,11 @@ button {
 
 /* ---------------------------------------------------------- structure surfaces
  *
- * One block per surface family (Phase 7). Everything is single-column by default and widens
- * with `auto-fill`, so a 360px phone gets the same surfaces as a desktop with no separate
- * layout to keep in step.
+ * The purpose-built surfaces of Phase 7 (merge ladder, Chatterfall, partner card, W3 ladder,
+ * 15% card). Every rule here is one idea: the rail of a ladder, a note card, the wall, the
+ * trail. Layout is single-column first and widens with `auto-fill`, so 360px gets the same
+ * surfaces as a desktop with no separate layout to keep in step; the one media query at the
+ * end only tightens what is already fluid.
  */
 
 .surface {
@@ -209,48 +211,14 @@ button {
   border-width: 2px;
 }
 
+/* --- a rail: one mark per rung, the current one filled in */
+
 .ladder {
   display: flex;
   gap: 0.5rem;
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-.partners,
-.trail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.partner-card .banner {
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
-  border: 1px dashed var(--accent);
-  color: var(--accent);
-  animation: banner-in 300ms ease-out;
-}
-
-@keyframes banner-in {
-  from {
-    opacity: 0;
-    transform: translateY(-0.25rem);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .partner-card .banner {
-    animation: none;
-  }
 }
 
 .ladder .rung {
@@ -286,13 +254,93 @@ button {
   font-size: 0.875rem;
 }
 
+/* A filling ladder stacks: the rung the room is on takes input, the filled ones are history. */
+.ladder-stack {
+  flex-direction: column;
+}
+
+.ladder-stack .rung {
+  flex: none;
+  text-align: left;
+}
+
+.ladder-stack .rung[data-active='false'] {
+  opacity: 0.7;
+}
+
+.ladder-stack .rung[data-active='true'] {
+  background: var(--bg);
+  border-color: var(--accent);
+  border-width: 2px;
+  color: var(--fg);
+}
+
+.rung-entries {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+/* --- the partner card: who I am with now, and who I have met */
+
+.partners,
+.trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.partner-card .banner {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px dashed var(--accent);
+  color: var(--accent);
+  animation: banner-in 300ms ease-out;
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* A wall note arrives with the animation in `surfaces/animation.ts`; a reader who asked for
- * less motion gets it in place. */
+ * less motion gets it already in place. */
 @media (prefers-reduced-motion: reduce) {
+  .partner-card .banner {
+    animation: none;
+  }
+
   .wall .note-card {
     transform: none !important;
     opacity: 1 !important;
   }
+}
+
+/* --- the 15% card: my lines, with a flag each */
+
+.fifteen-card .entries {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fifteen-card .flag {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
 }
 
 @media (max-width: 40rem) {
@@ -301,7 +349,7 @@ button {
     grid-template-columns: 1fr;
   }
 
-  .ladder {
+  .ladder:not(.ladder-stack) {
     flex-direction: column;
   }
 }
