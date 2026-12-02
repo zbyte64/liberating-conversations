@@ -289,13 +289,15 @@ test.describe('Phase 6 agents', () => {
         });
       }
 
-      // The agent never sits in a human pair: the pairs step names only the two people.
+      // The agent never sits in a human pair: the pairs step names only the two people. The
+      // check reads the guest's own "my group" strip: the facilitator console's group list is
+      // the host's, and a guest holds no `facilitate` (ADR 0030).
       await host.tool('advance_step', { action: 'advance' });
       for (const guest of guests) {
         await expect(guest.page.getByTestId('step-title')).toHaveText('2 — Pair up', {
           timeout: 30_000,
         });
-        await expect(guest.page.getByTestId('group').first()).not.toContainText('Claude');
+        await expect(guest.page.getByTestId('my-group')).not.toContainText('Claude');
       }
 
       // Drive to the end: the auto rule leaves summaries and finishes at the last step.
@@ -307,7 +309,11 @@ test.describe('Phase 6 agents', () => {
       }
       await expect.poll(() => host?.peer.view.stopped ?? false, { timeout: 60_000 }).toBe(true);
       for (const guest of guests) {
-        await expect(guest.page.getByTestId('summary-last')).toBeVisible({ timeout: 60_000 });
+        // The closing summary is on every page; only a facilitator is offered the closing
+        // sentence and the way on. A guest holds no `facilitate` (ADR 0030), so it reads the
+        // "waiting" line instead.
+        await expect(guest.page.getByTestId('summary-screen')).toBeVisible({ timeout: 60_000 });
+        await expect(guest.page.getByTestId('summary-waiting')).toBeVisible();
       }
     } finally {
       await host?.close();
