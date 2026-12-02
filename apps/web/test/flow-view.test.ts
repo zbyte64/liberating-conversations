@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { FlowTransport } from '@libcon/engine';
+import type { FlowTransport, LsStringPlan } from '@libcon/engine';
 import { parseLsString } from '@libcon/structures';
 
 import { FlowSession, planForString } from '@libcon/agent-peer';
@@ -52,7 +52,8 @@ function room(): { host: FlowSession; participant: FlowSession } {
     now: () => 1_000,
   });
   participant = participantSession;
-  host.admitPeer('ada', 'Ada', ['facilitate']);
+  // `contribute` lets the participant write its own values: a held submission is its author's.
+  host.admitPeer('ada', 'Ada', ['facilitate', 'contribute']);
   // A joiner catches up from the host's state, the way the page does after admission.
   participant.resync();
   return { host: hostSession, participant: participantSession };
@@ -409,14 +410,115 @@ describe('flow view: per-entry flags (Phase 7)', () => {
     ]);
   });
 
-  it('keeps another step’s flags out of the current step', () => {
+  it("keeps an earlier structure's flags out of the one now running", () => {
     const { host } = room();
-    host.start('impromptu-networking');
+    host.startString(planForString(threeStructures()));
     for (let guard = 0; guard < 20 && host.view().stepId !== 'harvest'; guard += 1) host.advance();
     host.saveNote('harvest', 'what a partner said');
     host.flagEntry('harvest', 'what a partner said', ['share']);
     host.finishStructure();
     host.nextStructure();
+    // The next structure is running: Impromptu's flags are not part of its surfaces.
+    expect(host.view().entryTags).toEqual([]);
+  });
+
+  it('keeps a flag set in an earlier step of the same structure', () => {
+    const { host } = room();
+    host.start('what-so-what-now-what');
+    host.advance(); // into the small-group step, whose list the group writes
+    const list = host.view().artifacts.find((artifact) => artifact.kind === 'list');
+    if (!list) throw new Error('the group step collects a list');
+    host.saveNote(list.artifactId, 'one observation');
+    host.flagEntry(list.artifactId, 'one observation', ['share']);
+    host.advance(); // the room step: the flag was set one step back
+    expect(host.view().entryTags).toMatchObject([
+      { stepId: 'what-group', artifactId: list.artifactId, entry: 'one observation' },
+    ]);
+  });
+});
+
+/** A one-step string whose two artifacts are both held (no shipped structure declares one yet). */
+function heldPlan(): LsStringPlan {
+  return {
+    id: 'held-string',
+    title: 'Held string',
+    summary: 'One step whose submissions are held until released.',
+    invitation: 'What is your idea?',
+    steps: [{ structureId: 'held', run: 'full', carryOver: [] }],
+    structures: [
+      {
+        id: 'held',
+        title: 'Held',
+        summary: 'A step that holds what people write.',
+        invitation: 'What is your idea?',
+        attribution: { authors: 'Tests', url: 'https://example.test/held' },
+        steps: [
+          {
+            id: 'solo',
+            title: 'Write and hold',
+            prompt: 'Write one idea: it stays yours until the facilitator releases it.',
+            grouping: { kind: 'solo' },
+            durationMs: 60_000,
+            rounds: 1,
+            artifacts: [
+              {
+                id: 'ideas',
+                kind: 'notes',
+                scope: 'participant',
+                carry: 'own',
+                label: 'Our idea',
+                held: true,
+              },
+              {
+                id: 'lines',
+                kind: 'list',
+                scope: 'participant',
+                carry: 'own',
+                label: 'Our lines',
+                held: true,
+              },
+            ],
+            visibility: 'all',
+          },
+        ],
+      },
+    ],
+  };
+}
+
+describe('flow view: held submissions (Phase 7)', () => {
+  it('shows a held value to its author, and to nobody else', () => {
+    const { host, participant } = room();
+    host.startString(heldPlan());
+    host.saveNote('ideas', 'the host idea');
+    expect(host.view().artifacts.find((artifact) => artifact.artifactId === 'ideas')).toMatchObject(
+      { text: 'the host idea', held: true },
+    );
+    expect(participant.view().harvest.map((entry) => entry.text)).toEqual([]);
+    expect(
+      participant.view().artifacts.find((artifact) => artifact.artifactId === 'ideas')?.held,
+    ).toBe(false);
+  });
+
+  it('shows every held value once the facilitator releases the artifact', () => {
+    const { host, participant } = room();
+    host.startString(heldPlan());
+    host.saveNote('ideas', 'the host idea');
+    participant.saveNote('ideas', 'the ada idea');
+    expect(participant.view().harvest).toHaveLength(1);
+    host.release('ideas');
+    expect(participant.view().harvest.map((entry) => entry.text).sort()).toEqual([
+      'the ada idea',
+      'the host idea',
+    ]);
+  });
+
+  it("keeps a held value's entry flags out of everybody else's view", () => {
+    const { host, participant } = room();
+    host.startString(heldPlan());
+    participant.saveNote('lines', 'my line');
+    participant.flagEntry('lines', 'my line', ['share']);
+    expect(participant.view().entryTags).toMatchObject([{ entry: 'my line', tags: ['share'] }]);
     expect(host.view().entryTags).toEqual([]);
   });
 });

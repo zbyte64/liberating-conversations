@@ -286,8 +286,13 @@ export interface FlowView {
     readonly label: string;
     readonly entries: readonly { readonly ownerName: string; readonly text: string }[];
   }[];
-  /** Flags authors put on their own list entries in the current step ("control", "share"). */
+  /**
+   * Flags authors put on their own list entries ("control", "share"). Every entry point of
+   * the current *structure*, not only of the current step: the 15% surface reads the flags a
+   * person set alone, in the step where the room shares what they committed to.
+   */
   readonly entryTags: readonly {
+    readonly stepId: string;
     readonly artifactId: string;
     readonly owner: string;
     readonly ownerName: string;
@@ -757,25 +762,29 @@ export class FlowSession {
         tags: entry.tags,
       }));
     // The flags of an entry travel with the value they belong to: a value its reader may not
-    // see takes its flags with it, so a held line's tags cannot leak before its release.
+    // see takes its flags with it, so a held line's tags cannot leak before its release. The
+    // flags span the structure's steps, so the values to match them against come from
+    // `outputs` (every value the session produced), not from the current step's `artifacts`.
     const visibleValues = new Set(
-      state.artifacts.filter(visible).map((value) => `${value.artifactId}\u0000${value.owner}`),
+      [...state.outputs, ...state.artifacts]
+        .filter(visible)
+        .map((value) => `${value.stepId}\u0000${value.artifactId}\u0000${value.owner}`),
     );
-    const entryTags = step
-      ? state.entryTags
-          .filter(
-            (entry) =>
-              entry.stepId === step.id &&
-              visibleValues.has(`${entry.artifactId}\u0000${entry.owner}`),
-          )
-          .map((entry) => ({
-            artifactId: entry.artifactId,
-            owner: entry.owner,
-            ownerName: nameOfOwner(entry.owner),
-            entry: entry.entry,
-            tags: [...entry.tags],
-          }))
-      : [];
+    const structureSteps = new Set(structure?.steps.map((candidate) => candidate.id) ?? []);
+    const entryTags = state.entryTags
+      .filter(
+        (entry) =>
+          structureSteps.has(entry.stepId) &&
+          visibleValues.has(`${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}`),
+      )
+      .map((entry) => ({
+        stepId: entry.stepId,
+        artifactId: entry.artifactId,
+        owner: entry.owner,
+        ownerName: nameOfOwner(entry.owner),
+        entry: entry.entry,
+        tags: [...entry.tags],
+      }));
     const trail = (state.rotation?.seen ?? [])
       .filter(([first, second]) => first === this.#ownPeerId || second === this.#ownPeerId)
       .map(([first, second]) => (first === this.#ownPeerId ? second : first))
