@@ -62,7 +62,8 @@
                     "id": "notes",
                     "kind": "notes",
                     "scope": "participant",
-                    "carry": "own"
+                    "carry": "own",
+                    "label": "My notes"
                   }
                 ]
               },
@@ -86,7 +87,8 @@
                     "id": "notes",
                     "kind": "notes",
                     "scope": "participant",
-                    "carry": "own"
+                    "carry": "own",
+                    "label": "My notes"
                   }
                 ]
               },
@@ -112,13 +114,15 @@
                     "id": "notes",
                     "kind": "notes",
                     "scope": "participant",
-                    "carry": "own"
+                    "carry": "own",
+                    "label": "My notes"
                   },
                   {
                     "id": "group-point",
                     "kind": "notes",
                     "scope": "group",
-                    "carry": "group"
+                    "carry": "group",
+                    "label": "Our foursome's pick"
                   }
                 ]
               },
@@ -142,13 +146,15 @@
                     "id": "notes",
                     "kind": "notes",
                     "scope": "participant",
-                    "carry": "own"
+                    "carry": "own",
+                    "label": "My notes"
                   },
                   {
                     "id": "harvest",
                     "kind": "notes",
                     "scope": "group",
-                    "carry": "none"
+                    "carry": "none",
+                    "label": "Harvest"
                   }
                 ]
               }
@@ -184,7 +190,8 @@
                     "id": "solo-notes",
                     "kind": "notes",
                     "scope": "participant",
-                    "carry": "own"
+                    "carry": "own",
+                    "label": "My 15%"
                   }
                 ]
               },
@@ -210,13 +217,15 @@
                     "id": "solo-notes",
                     "kind": "notes",
                     "scope": "participant",
-                    "carry": "own"
+                    "carry": "own",
+                    "label": "My 15%"
                   },
                   {
                     "id": "commitments",
                     "kind": "list",
                     "scope": "group",
-                    "carry": "none"
+                    "carry": "none",
+                    "label": "What we committed to"
                   }
                 ]
               },
@@ -240,7 +249,8 @@
                     "id": "my-next-step",
                     "kind": "commitment",
                     "scope": "participant",
-                    "carry": "own"
+                    "carry": "own",
+                    "label": "My next step"
                   }
                 ]
               }
@@ -489,6 +499,7 @@
       "settings": {},
       "clusters": [],
       "tags": [],
+      "entryTags": [],
       "proposals": [],
       "updatedAt": 1700000840000,
       "seq": 28
@@ -685,7 +696,8 @@
                       "id": "notes",
                       "kind": "notes",
                       "scope": "participant",
-                      "carry": "own"
+                      "carry": "own",
+                      "label": "My notes"
                     }
                   ]
                 },
@@ -709,7 +721,8 @@
                       "id": "notes",
                       "kind": "notes",
                       "scope": "participant",
-                      "carry": "own"
+                      "carry": "own",
+                      "label": "My notes"
                     }
                   ]
                 },
@@ -735,13 +748,15 @@
                       "id": "notes",
                       "kind": "notes",
                       "scope": "participant",
-                      "carry": "own"
+                      "carry": "own",
+                      "label": "My notes"
                     },
                     {
                       "id": "group-point",
                       "kind": "notes",
                       "scope": "group",
-                      "carry": "group"
+                      "carry": "group",
+                      "label": "Our foursome's pick"
                     }
                   ]
                 },
@@ -765,13 +780,15 @@
                       "id": "notes",
                       "kind": "notes",
                       "scope": "participant",
-                      "carry": "own"
+                      "carry": "own",
+                      "label": "My notes"
                     },
                     {
                       "id": "harvest",
                       "kind": "notes",
                       "scope": "group",
-                      "carry": "none"
+                      "carry": "none",
+                      "label": "Harvest"
                     }
                   ]
                 }
@@ -807,7 +824,8 @@
                       "id": "solo-notes",
                       "kind": "notes",
                       "scope": "participant",
-                      "carry": "own"
+                      "carry": "own",
+                      "label": "My 15%"
                     }
                   ]
                 },
@@ -833,13 +851,15 @@
                       "id": "solo-notes",
                       "kind": "notes",
                       "scope": "participant",
-                      "carry": "own"
+                      "carry": "own",
+                      "label": "My 15%"
                     },
                     {
                       "id": "commitments",
                       "kind": "list",
                       "scope": "group",
-                      "carry": "none"
+                      "carry": "none",
+                      "label": "What we committed to"
                     }
                   ]
                 },
@@ -863,7 +883,8 @@
                       "id": "my-next-step",
                       "kind": "commitment",
                       "scope": "participant",
-                      "carry": "own"
+                      "carry": "own",
+                      "label": "My next step"
                     }
                   ]
                 }
