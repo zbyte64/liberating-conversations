@@ -20,7 +20,7 @@ import {
   type Command,
   type SessionMember,
 } from '../src/index.js';
-import { FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
+import { FIXTURE, HELD_FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
 
 /** Every command type with a request that is valid in the seeded session for a capable peer. */
 const SAMPLE: Record<Command['type'], Command> = {
@@ -55,6 +55,8 @@ const SAMPLE: Record<Command['type'], Command> = {
     clusters: [{ label: 'ideas', members: [{ owner: 'mate', artifactId: 'notes' }] }],
   },
   tag: { type: 'tag', artifactId: 'notes', owner: 'mate', tags: ['idea'] },
+  // Phase 7: revealing a held artifact the seed's step declares as held.
+  release: { type: 'release', artifactId: 'line' },
   proposeString: { type: 'proposeString', string: startOf('engine-fixture').string },
   // The ids are replaced with the seeded proposal's own id in the matrix below.
   acceptProposal: { type: 'acceptProposal', proposalId: 'prop-1' },
@@ -74,10 +76,17 @@ const SAMPLE: Record<Command['type'], Command> = {
  * - `vote`: `mate` has written a `notes` value in the solo step, which a `dots` artifact may
  *   vote for;
  * - `acceptProposal`/`rejectProposal`: an un-started seed holds one proposal from `alice`;
+ * - `release`: the session runs `heldFixture`, whose `line` artifact is held, and `waiting`
+ *   has written one;
  * - everything else: the structure has started at the solo step, where notes are collected.
  */
 function seeded(
-  options: { readonly started?: boolean; readonly running?: boolean } = {},
+  options: {
+    readonly started?: boolean;
+    readonly running?: boolean;
+    /** A test structure to run instead of the engine fixture, for a command that needs it. */
+    readonly plan?: string;
+  } = {},
 ): SessionHost {
   const clock = fixedClock(5_000);
   const host = new SessionHost({
@@ -99,15 +108,22 @@ function seeded(
   host.knock({ peer: 'mate', name: 'Mate' });
   host.knock({ peer: 'waiting', name: 'Waiting' });
   host.run('alice', { type: 'admit', peer: 'mate', capabilities: ['facilitate', 'contribute'] });
-  host.run('alice', { type: 'admit', peer: 'waiting', capabilities: ['observe'] });
+  // `contribute` is an ordinary member scope: the seed's own values are written by `waiting`
+  // so a command acting on the sender's own artifacts has something to act on.
+  host.run('alice', { type: 'admit', peer: 'waiting', capabilities: ['observe', 'contribute'] });
   if (options.started !== false) {
     // Two entries, so `finishStructure` + `nextStructure` are both meaningful: the fixture's
     // solo step has notes and dots, the same structure runs again as the second entry.
-    host.run('alice', startTwoOf(FIXTURE));
+    host.run('alice', startTwoOf(options.plan ?? FIXTURE));
     host.run('alice', { type: 'startTimer' });
     if (options.running !== true) host.run('alice', { type: 'pauseTimer' });
-    // A note for somebody else's dots to land on.
-    host.run('mate', { type: 'postNote', artifactId: 'notes', text: 'mate idea' });
+    if (options.plan === HELD_FIXTURE) {
+      // The held structure's values belong to `waiting`, the peer the matrix sends as.
+      host.run('waiting', { type: 'postNote', artifactId: 'line', text: 'held idea' });
+    } else {
+      // A note for somebody else's dots to land on.
+      host.run('mate', { type: 'postNote', artifactId: 'notes', text: 'mate idea' });
+    }
   } else {
     // Design happens before the session runs: an un-started seed carries one proposal, so
     // `acceptProposal`/`rejectProposal` have something real to act on.
@@ -152,6 +168,8 @@ describe('permission matrix: every command needs its capability', () => {
       const host = seeded({
         started: design ? false : true,
         running: type === 'pauseTimer',
+        // A command that acts on a held artifact runs the structure that declares one.
+        plan: type === 'release' ? HELD_FIXTURE : undefined,
       });
       if (type === 'nextStructure') {
         // The command only makes sense with an open summary screen: finish the first entry.

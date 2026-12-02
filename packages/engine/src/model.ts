@@ -195,6 +195,12 @@ export interface Artifact {
   readonly scope: 'participant' | 'group';
   /** The text a note holds, or a compact JSON value for other kinds. */
   readonly text: string;
+  /**
+   * A held submission: written and broadcast, but visible to its author alone until a
+   * facilitator releases the step's artifact (Phase 7). Omitted for an ordinary value, so a
+   * non-held artifact is byte-identical to one written before holding existed.
+   */
+  readonly held?: boolean;
   /** The last command that wrote it, so a later write can be ordered and audited. */
   readonly updatedAt: number;
 }
@@ -439,6 +445,11 @@ export type Command =
       readonly stepId?: string;
       readonly tags: readonly string[];
     }
+  /**
+   * Reveal every held value of an artifact to the room (Phase 7). Idempotent: releasing an
+   * empty or already-released artifact is accepted and changes nothing.
+   */
+  | { readonly type: 'release'; readonly artifactId: string; readonly stepId?: string }
   /** Propose a string for this room, before the session runs (`design`). */
   | { readonly type: 'proposeString'; readonly string: LsStringPlan }
   | { readonly type: 'acceptProposal'; readonly proposalId: string }
@@ -556,6 +567,11 @@ export type Event =
       readonly owner: string;
       readonly tags: readonly string[];
     }
+  /**
+   * A held artifact of a step was released: every value matching (step, artifact) becomes
+   * visible to the room. One event for the whole artifact, so a wall fills in one apply.
+   */
+  | { readonly type: 'released'; readonly stepId: string; readonly artifactId: string }
   /** A string was proposed for the room (design mode). */
   | { readonly type: 'stringProposed'; readonly proposal: StringProposal }
   /** A human accepted a proposal: its string replaces the room's carried string. */

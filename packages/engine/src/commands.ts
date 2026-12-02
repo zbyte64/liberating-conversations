@@ -73,6 +73,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   skipTimer: 'facilitate',
   cluster: 'organize',
   tag: 'organize',
+  release: 'facilitate',
   proposeString: 'design',
   acceptProposal: 'design',
   rejectProposal: 'design',
@@ -149,6 +150,8 @@ export function validateCommand(
       return cluster(state, command);
     case 'tag':
       return tag(state, command);
+    case 'release':
+      return release(state, command);
     case 'proposeString':
       return proposeString(state, from, command, context);
     case 'acceptProposal':
@@ -839,6 +842,9 @@ export function carryArtifacts(
       owner: source.owner,
       scope: source.scope === 'participant' ? 'participant' : scope,
       text: source.text,
+      // A value still held stays held: carrying it forward is not a release, and the step it
+      // moves into may be the one the facilitator releases in.
+      ...(source.held === true ? { held: true } : {}),
       updatedAt: source.updatedAt,
     });
   };
@@ -961,6 +967,10 @@ function postNote(
     owner,
     scope: declared.scope,
     text: value,
+    // A held artifact's value is written at once but stays private to its author until a
+    // facilitator releases the artifact (see `release`). Omitted otherwise, so a value of an
+    // ordinary artifact is exactly what it was before holding existed.
+    ...(declared.held === true ? { held: true } : {}),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
@@ -1195,6 +1205,33 @@ function tag(state: SessionState, command: Extract<Command, { type: 'tag' }>): C
         tags,
       },
     ],
+  };
+}
+
+/**
+ * Reveal a held artifact's values (Phase 7). The command names a step's artifact, not a value:
+ * a wall fills in one apply, which is what makes the release a moment rather than a trickle.
+ *
+ * Releasing twice is not an error. A facilitator double-clicking a button, or two facilitators
+ * clicking at once, must not produce a refusal a participant can see; the reducer is a no-op
+ * on values that are already visible, so the second event costs one no-op apply.
+ */
+function release(
+  state: SessionState,
+  command: Extract<Command, { type: 'release' }>,
+): CommandResult {
+  if (command.stepId === undefined && !state.current) {
+    return reject('no-session', 'the session has not started');
+  }
+  const step = targetedStep(state, command.stepId);
+  if (!step) return reject('unknown-artifact', `no step ${command.stepId ?? ''} to release`);
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.held !== true) {
+    return reject('unknown-artifact', `${step.id} holds no artifact ${command.artifactId}`);
+  }
+  return {
+    ok: true,
+    events: [{ type: 'released', stepId: step.id, artifactId: command.artifactId }],
   };
 }
 

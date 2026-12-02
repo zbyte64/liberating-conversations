@@ -452,6 +452,19 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
             ];
       return next;
     }
+    case 'released': {
+      // One event per (step, artifact) instead of one per value, so a wall fills in a single
+      // apply. Already-visible values are left alone: a second release is a no-op, not a move.
+      const revealed = (artifact: Artifact): Artifact =>
+        artifact.stepId === event.stepId &&
+        artifact.artifactId === event.artifactId &&
+        artifact.held === true
+          ? { ...artifact, held: false }
+          : artifact;
+      next.artifacts = next.artifacts.map(revealed);
+      next.outputs = next.outputs.map(revealed);
+      return next;
+    }
     case 'stringProposed': {
       const others = next.proposals.filter((proposal) => proposal.id !== event.proposal.id);
       // Bounded: a room that has been open for a long time keeps the newest handful, so the

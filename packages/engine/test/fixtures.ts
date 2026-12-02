@@ -160,9 +160,95 @@ export const engineFixture: StructurePlan = planOf(
   } satisfies StructureInput),
 );
 
+/** The id of the held-submission fixture below. */
+export const HELD_FIXTURE = 'held-fixture';
+
+/**
+ * A one-step structure for the Phase 7 mechanics: a held note (private to its author until a
+ * facilitator releases it) and a plain list (whose entries its author may flag).
+ */
+export const heldFixture: StructurePlan = oneStep({
+  id: HELD_FIXTURE,
+  steps: [
+    {
+      id: 'solo',
+      title: 'Solo',
+      prompt: 'Write one line and one list entry.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'line',
+          kind: { kind: 'notes' },
+          label: 'Held line',
+          scope: 'participant',
+          carry: 'own',
+          held: true,
+        },
+        {
+          id: 'ideas',
+          kind: { kind: 'list' },
+          label: 'Our ideas',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
+/** The id of the two-step fixture below: a held note that carries into the next step. */
+export const HELD_CARRY_FIXTURE = 'held-carry';
+
+/** Two steps that both declare the held `line`, so a carry has something to preserve. */
+export const heldCarryFixture: StructurePlan = oneStep({
+  id: HELD_CARRY_FIXTURE,
+  steps: [
+    {
+      id: 'first',
+      title: 'First',
+      prompt: 'Write one line.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'line',
+          kind: { kind: 'notes' },
+          label: 'Held line',
+          scope: 'participant',
+          carry: 'own',
+          held: true,
+        },
+      ],
+      visibility: 'all',
+    },
+    {
+      id: 'second',
+      title: 'Second',
+      prompt: 'Say one more thing.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'line',
+          kind: { kind: 'notes' },
+          label: 'Held line',
+          scope: 'participant',
+          carry: 'own',
+          held: true,
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 /** Every step the engine can run in a test: the shipped plans plus the fixture. */
 export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   engineFixture,
+  heldFixture,
+  heldCarryFixture,
   ...STRUCTURES,
 ]);
 
