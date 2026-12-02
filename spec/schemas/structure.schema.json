@@ -171,6 +171,9 @@
           "items": {
             "$ref": "#/$defs/StepView"
           }
+        },
+        "surface": {
+          "$ref": "#/$defs/StepSurface"
         }
       },
       "required": [
@@ -329,6 +332,10 @@
           "default": "own",
           "$ref": "#/$defs/ArtifactCarry"
         },
+        "held": {
+          "default": false,
+          "type": "boolean"
+        },
         "label": {
           "type": "string",
           "minLength": 1,
@@ -481,6 +488,32 @@
         "participant",
         "all"
       ]
+    },
+    "StepSurface": {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string",
+          "enum": [
+            "merge-ladder",
+            "chatterfall",
+            "partner-card",
+            "w3-ladder",
+            "fifteen-card"
+          ]
+        },
+        "artifacts": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactId"
+          }
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "description": "The purpose-built visual surface a step renders."
     }
   }
 }

@@ -168,6 +168,12 @@ export const stepArtifactSchema = z
     kind: artifactKindSchema,
     scope: artifactScopeSchema.default('participant'),
     carry: carrySchema.default('own'),
+    /**
+     * Held submissions (Phase 7): a value is written immediately but stays visible to its
+     * author alone until a facilitator releases the artifact. Holding is a view contract, like
+     * `agents-excluded` — the room key is still the trust boundary.
+     */
+    held: z.boolean().default(false),
     /** Label shown in the UI, e.g. "My notes". */
     label: z.string().min(1).max(64),
   })
@@ -186,6 +192,21 @@ export const stepVisibilitySchema = z
 export const stepViewSchema = z
   .enum(['facilitator', 'participant', 'all'])
   .meta({ id: 'StepView' });
+
+/**
+ * The purpose-built visual surface a step renders (Phase 7). `component` is the name of a view
+ * component the client knows how to draw — data the engine carries and never interprets, like
+ * `visibility`, so declaring a surface cannot change what the engine does. `artifacts` names
+ * the artifact ids the surface reads; absent, it reads every artifact the step collects.
+ */
+export const surfaceSchema = z
+  .object({
+    /** Which view component renders this step. Opaque to the engine. */
+    component: z.enum(['merge-ladder', 'chatterfall', 'partner-card', 'w3-ladder', 'fifteen-card']),
+    /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
+    artifacts: z.array(artifactIdSchema).max(8).optional(),
+  })
+  .meta({ id: 'StepSurface', description: 'The purpose-built visual surface a step renders.' });
 
 /** One step of a structure. */
 export const structureStepSchema = z
@@ -216,6 +237,8 @@ export const structureStepSchema = z
     visibility: stepVisibilitySchema.default('group'),
     /** Views this step appears in; defaults are filled in by the engine when absent. */
     views: z.array(stepViewSchema).min(1).max(3).optional(),
+    /** The purpose-built surface this step renders; absent, a client draws its generic panels. */
+    surface: surfaceSchema.optional(),
   })
   .meta({ id: 'StructureStep' });
 
@@ -293,6 +316,7 @@ export type ArtifactCarry = z.infer<typeof carrySchema>;
 export type StepArtifact = z.infer<typeof stepArtifactSchema>;
 export type StepVisibility = z.infer<typeof stepVisibilitySchema>;
 export type StepView = z.infer<typeof stepViewSchema>;
+export type StepSurface = z.infer<typeof surfaceSchema>;
 export type SummaryScreen = NonNullable<z.infer<typeof structureDefinitionSchema>['summaryScreen']>;
 /**
  * The shape a definition file is written in: optional fields may be left out, and a parsed

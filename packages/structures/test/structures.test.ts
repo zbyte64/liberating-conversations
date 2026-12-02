@@ -144,6 +144,63 @@ describe('structure schema', () => {
     expect(parsed.steps[0]?.visibility).toBe('group');
     expect(parsed.steps[0]?.artifacts[0]).toMatchObject({ scope: 'participant', carry: 'own' });
   });
+
+  /** The smallest valid definition, so a schema test names one field at a time. */
+  const tiny = (step: Record<string, unknown> = {}) => ({
+    id: 'tiny',
+    title: 'Tiny',
+    summary: 'One step.',
+    attribution: { authors: 'Us', url: 'https://example.test/' },
+    invitation: 'Say hello.',
+    steps: [
+      {
+        id: 'solo',
+        title: 'Solo',
+        prompt: 'Think.',
+        grouping: { kind: 'solo' },
+        durationMs: 60_000,
+        artifacts: [{ id: 'notes', kind: { kind: 'notes' }, label: 'Notes' }],
+        ...step,
+      },
+    ],
+  });
+
+  it('declares a surface by component name and an optional artifact list', () => {
+    const parsed = structureDefinitionSchema.parse(
+      tiny({ surface: { component: 'merge-ladder', artifacts: ['notes'] } }),
+    );
+    expect(parsed.steps[0]?.surface).toEqual({ component: 'merge-ladder', artifacts: ['notes'] });
+  });
+
+  it('leaves a step with no declared surface without one', () => {
+    expect(structureDefinitionSchema.parse(tiny()).steps[0]?.surface).toBeUndefined();
+  });
+
+  it('refuses an unknown surface component and a bad artifact id', () => {
+    expect(
+      structureDefinitionSchema.safeParse(tiny({ surface: { component: 'whiteboard' } })).success,
+    ).toBe(false);
+    expect(
+      structureDefinitionSchema.safeParse(
+        tiny({ surface: { component: 'merge-ladder', artifacts: ['Not An Id'] } }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it('defaults a submission to not held, and keeps a declared hold', () => {
+    const parsed = structureDefinitionSchema.parse(tiny());
+    expect(parsed.steps[0]?.artifacts[0]?.held).toBe(false);
+    const held = structureDefinitionSchema.parse({
+      ...tiny(),
+      steps: [
+        {
+          ...tiny().steps[0],
+          artifacts: [{ id: 'ideas', kind: { kind: 'notes' }, label: 'Our idea', held: true }],
+        },
+      ],
+    });
+    expect(held.steps[0]?.artifacts[0]?.held).toBe(true);
+  });
 });
 
 describe('LS string schema', () => {

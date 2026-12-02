@@ -19,6 +19,7 @@ import {
   readStringFile,
   retrospectiveString,
   structureDefinitionSchema,
+  summarizeStructure,
   toExpandedString,
   toStringFile,
 } from '../src/index.js';
@@ -184,5 +185,60 @@ describe('the engine-facing plans', () => {
     });
     const issues = checkCarryOvers(string, plansFor(string, resolve));
     expect(issues).toEqual([{ index: 1, message: '1-2-4-all collects no ghost' }]);
+  });
+});
+
+describe('what a declared surface needs from the plan (Phase 7)', () => {
+  const decorated = structureDefinitionSchema.parse({
+    id: 'decorated',
+    title: 'Decorated',
+    summary: 'A structure that declares a surface and holds its submissions.',
+    attribution: { authors: 'Us', url: 'https://example.test/decorated' },
+    invitation: 'What is your idea?',
+    steps: [
+      {
+        id: 'solo',
+        title: 'Solo',
+        prompt: 'Write one idea.',
+        grouping: { kind: 'solo' },
+        durationMs: 60_000,
+        artifacts: [{ id: 'ideas', kind: { kind: 'notes' }, label: 'Our idea', held: true }],
+      },
+    ],
+  });
+  const decoratedString = parseLsString({
+    id: 'decorated-string',
+    title: 'Decorated string',
+    summary: 'One decorated structure.',
+    invitation: 'What is your idea?',
+    steps: [{ structureId: 'decorated' }],
+  });
+  it('records the declared surface and a held submission in the plan', () => {
+    const plan = summarizeStructure({
+      ...decorated,
+      steps: [
+        {
+          ...(decorated.steps[0] as (typeof decorated)['steps'][number]),
+          surface: { component: 'chatterfall', artifacts: ['ideas'] },
+        },
+      ],
+    });
+    expect(plan.steps[0]?.surface).toEqual({ component: 'chatterfall', artifacts: ['ideas'] });
+    expect(plan.steps[0]?.artifacts[0]).toMatchObject({ label: 'Our idea', held: true });
+  });
+
+  it('leaves the surface off a step that declares none', () => {
+    expect(summarizeStructure(decorated).steps[0]?.surface).toBeUndefined();
+  });
+
+  it('carries surface, label and held through a file round-trip', () => {
+    const file = toStringFile(decoratedString, (id) => (id === 'decorated' ? decorated : undefined));
+    const read = readStringFile(JSON.stringify(file));
+    if (!read.ok) throw new Error(read.error);
+    expect(read.file).toEqual(file);
+    expect(read.file.structures[0]?.steps[0]?.artifacts[0]).toMatchObject({
+      label: 'Our idea',
+      held: true,
+    });
   });
 });

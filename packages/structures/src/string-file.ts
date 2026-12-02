@@ -49,12 +49,24 @@ export interface StructureStepSummary {
   };
   /** Who may see what this step writes; written explicitly by the summariser. */
   readonly visibility?: 'all' | 'group' | 'agents-excluded';
+  /**
+   * The purpose-built visual surface this step renders (Phase 7). Recorded only when the
+   * definition declares one, so an older plan and a generic step stay byte-identical.
+   */
+  readonly surface?: {
+    readonly component: string;
+    readonly artifacts?: readonly string[];
+  };
   /** What the step collects: id, kind, who owns a value, and how it carries. */
   readonly artifacts: ReadonlyArray<{
     readonly id: string;
     readonly kind: string;
     readonly scope: 'participant' | 'group';
     readonly carry: 'none' | 'own' | 'group';
+    /** The definition's own label ("My 15%"), so a client need not render the raw id. */
+    readonly label?: string;
+    /** Held until a facilitator releases the artifact (Phase 7). */
+    readonly held?: boolean;
   }>;
 }
 
@@ -112,11 +124,20 @@ export interface ResolvableStructure {
     };
     /** Who may see what this step writes; absent means `group`. */
     readonly visibility?: 'all' | 'group' | 'agents-excluded';
+    /** The purpose-built surface this step renders; absent means generic panels. */
+    readonly surface?: {
+      readonly component: string;
+      readonly artifacts?: readonly string[];
+    };
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
       readonly kind: { readonly kind: string };
       readonly scope: 'participant' | 'group';
       readonly carry: 'none' | 'own' | 'group';
+      /** The label a client shows beside the artifact, e.g. "My 15%". */
+      readonly label?: string;
+      /** Values stay private to their author until a facilitator releases them. */
+      readonly held?: boolean;
     }>;
   }>;
 }
@@ -165,11 +186,23 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       // Always written, so a plan is explicit about what its reader may assume: a step that
       // declares nothing is group-scoped, never "whatever the reader defaults to".
       visibility: step.visibility ?? 'group',
+      // Written only when declared: a step with no surface renders the generic panels, and a
+      // plan that carries no surface stays identical to one written before Phase 7.
+      ...(step.surface
+        ? {
+            surface: {
+              component: step.surface.component,
+              ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
+            },
+          }
+        : {}),
       artifacts: step.artifacts.map((artifact) => ({
         id: artifact.id,
         kind: artifact.kind.kind,
         scope: artifact.scope,
         carry: artifact.carry,
+        ...(artifact.label !== undefined ? { label: artifact.label } : {}),
+        ...(artifact.held === true ? { held: true } : {}),
       })),
     })),
   };
@@ -254,6 +287,27 @@ function readPlans(
           : value['visibility'] === 'agents-excluded'
             ? 'agents-excluded'
             : 'group';
+      // A surface is recorded only when the writer declared one; a missing component means no
+      // surface, so the reader falls back to the generic panels rather than drawing a blank.
+      const rawSurface = value['surface'];
+      const surfaceRecord =
+        typeof rawSurface === 'object' && rawSurface !== null
+          ? (rawSurface as Record<string, unknown>)
+          : undefined;
+      const component = surfaceRecord?.['component'];
+      const surface: StructureStepSummary['surface'] =
+        typeof component === 'string' && component !== ''
+          ? {
+              component,
+              ...(Array.isArray(surfaceRecord?.['artifacts'])
+                ? {
+                    artifacts: (surfaceRecord['artifacts'] as unknown[])
+                      .filter((entry): entry is string => typeof entry === 'string')
+                      .map((entry) => entry),
+                  }
+                : {}),
+            }
+          : undefined;
       return {
         id: String(value['id'] ?? `${id}-${index}`),
         title: String(value['title'] ?? ''),
@@ -271,15 +325,19 @@ function readPlans(
         // means when it omits the field.
         timer: readTimer(value['timer']),
         visibility,
+        ...(surface !== undefined ? { surface } : {}),
         artifacts: artifacts.map((artifact) => {
           const item = artifact as Record<string, unknown>;
           const carry: 'none' | 'own' | 'group' =
             item['carry'] === 'none' ? 'none' : item['carry'] === 'group' ? 'group' : 'own';
+          const label = item['label'];
           return {
             id: String(item['id'] ?? ''),
             kind: String(item['kind'] ?? ''),
             scope: item['scope'] === 'group' ? ('group' as const) : ('participant' as const),
             carry,
+            ...(typeof label === 'string' && label !== '' ? { label } : {}),
+            ...(item['held'] === true ? { held: true } : {}),
           };
         }),
       };

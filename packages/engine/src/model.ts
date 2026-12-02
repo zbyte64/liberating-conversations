@@ -56,6 +56,10 @@ export interface ArtifactPlan {
   readonly carry: 'none' | 'own' | 'group';
   /** `votes`: how many dots each voter may place (the plan's count; 3 when absent). */
   readonly jar?: number;
+  /** The definition's label ("My 15%"); absent means the client shows the artifact id. */
+  readonly label?: string;
+  /** Values stay private to their author until a facilitator releases the artifact. */
+  readonly held?: boolean;
 }
 
 /** A grouping rule, as the engine needs it: the kind and the numbers that shape it. */
@@ -100,6 +104,14 @@ export interface StepPlan {
    * own values). Enforced in the view and in the snapshot an agent is served.
    */
   readonly visibility?: 'all' | 'group' | 'agents-excluded';
+  /**
+   * The purpose-built surface the step renders (Phase 7). Opaque data the engine carries and
+   * never reads: a client picks the component, the engine's behaviour is unchanged by it.
+   */
+  readonly surface?: {
+    readonly component: string;
+    readonly artifacts?: readonly string[];
+  };
   readonly artifacts: readonly ArtifactPlan[];
 }
 
