@@ -5,8 +5,9 @@
   //
   // - the rail: one rung per step of the structure (`surfaces/ladder.ts` decides the marks), so
   // a person can see how far the room has climbed without reading a step counter;
-  // - the notes the ladder is about: this person's own carried note beside the notes of the
-  // people they are with now (`myGroup.members`), which is what "1 become 2 become 4" means;
+  // - the notes the ladder is about: what the people this person is with now have written
+  // (`myGroup.members`), which is what "1 become 2 become 4" means. Their own carried note is
+  // the page's "My notes" strip above the surface, so it is not repeated here;
   // - the composer that writes this person's note for the current rung;
   // - every other artifact of the step through the generic cards, so nothing a step collects
   // becomes unwritable just because the step has a surface.
@@ -38,11 +39,6 @@
         artifact.artifactId === notesId &&
         artifact.owner !== ownPeerId &&
         (view.myGroup?.members.includes(artifact.owner) ?? false),
-    ),
-  );
-  const mine = $derived(
-    view.artifacts.find(
-      (artifact) => artifact.artifactId === notesId && artifact.owner === ownPeerId,
     ),
   );
 
@@ -79,18 +75,8 @@
 
   {#if notesId}
     <div class="cards">
-      {#if mine}
-        <article class="note-card" data-testid="ladder-card" data-mine="true">
-          <p class="muted">Me</p>
-          {#if mine.text}
-            <p data-testid="ladder-text">{mine.text}</p>
-          {:else}
-            <p class="muted">Nothing yet.</p>
-          {/if}
-        </article>
-      {/if}
       {#each neighbours as card (card.owner)}
-        <article class="note-card" data-testid="ladder-card" data-mine="false">
+        <article class="note-card" data-testid="ladder-card">
           <p class="muted">{card.ownerName}</p>
           {#if card.text}
             <p data-testid="ladder-text">{card.text}</p>
@@ -99,6 +85,11 @@
           {/if}
         </article>
       {/each}
+      {#if neighbours.length === 0}
+        <p class="muted" data-testid="ladder-alone">
+          Nobody else in this rung yet: what you write travels with you to the next one.
+        </p>
+      {/if}
     </div>
 
     <form class="composer" onsubmit={save}>

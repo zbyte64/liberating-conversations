@@ -48,7 +48,18 @@
         artifact.artifactId === wallId && artifact.held !== true && artifact.text.trim() !== '',
     ),
   );
-  const rest = $derived(view.artifacts.filter((artifact) => artifact.artifactId !== wallId));
+  /**
+   * The step's other artifacts for the generic cards. This person's own carried note is left
+   * out: the page's "My notes" strip already shows it, and a step should not print one line
+   * twice.
+   */
+  const rest = $derived(
+    view.artifacts.filter(
+      (artifact) =>
+        artifact.artifactId !== wallId &&
+        !(artifact.scope === 'participant' && artifact.owner === ownPeerId),
+    ),
+  );
 
   /** Milliseconds since the wall last grew; `LANDED.progress`-worth of time means at rest. */
   let clock = $state(Number.POSITIVE_INFINITY);

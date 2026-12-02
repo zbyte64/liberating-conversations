@@ -248,7 +248,10 @@
       </section>
     {/if}
 
-    {#if view.myGroup && !surface}
+    <!-- Where this person is, in every step: who they are with, and how long is left. A step
+         with a declared surface reads this strip and adds its own body below; the generic note
+         composer is the surface-less fallback, so a surface step has exactly one composer. -->
+    {#if view.myGroup}
       <section class="mine" aria-labelledby="my-group-heading" data-testid="participant-view">
         <h3 id="my-group-heading">My group</h3>
         <p data-testid="my-group">{view.myGroup.names.join(', ')}</p>
@@ -260,14 +263,16 @@
         {:else}
           <p class="muted" data-testid="my-notes-empty">No notes yet.</p>
         {/if}
-        <form onsubmit={save} class="composer">
-          <label>
-            <span class="muted">My notes ({view.stepTitle})</span>
-            <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="3"
-            ></textarea>
-          </label>
-          <button type="submit" data-testid="save-note">Save note</button>
-        </form>
+        {#if !surface}
+          <form onsubmit={save} class="composer">
+            <label>
+              <span class="muted">My notes ({view.stepTitle})</span>
+              <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="3"
+              ></textarea>
+            </label>
+            <button type="submit" data-testid="save-note">Save note</button>
+          </form>
+        {/if}
       </section>
     {/if}
 

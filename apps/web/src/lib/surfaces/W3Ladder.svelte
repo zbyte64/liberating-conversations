@@ -16,7 +16,7 @@
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onVote }: Props = $props();
+  let { view, onSaveNote, onVote }: Props = $props();
 
   let draft = $state('');
 
@@ -25,6 +25,17 @@
     view.artifacts.find((artifact) => artifact.kind !== 'votes' && artifact.kind !== 'none'),
   );
   const rest = $derived(view.artifacts.filter((artifact) => artifact !== current));
+
+  /** What the current rung holds: a list's entries, or a note's one line. */
+  const currentLines = $derived(
+    current === undefined
+      ? []
+      : current.entries.length > 0
+        ? current.entries
+        : current.text === ''
+          ? []
+          : [current.text],
+  );
 
   /** The rungs below, newest first, so the ladder reads downwards into its own history. */
   const filled = $derived([...view.priorRungs].reverse());
@@ -45,9 +56,9 @@
     {#if current}
       <li class="rung" data-testid="w3-rung" data-active="true" data-artifact={current.artifactId}>
         <p class="rung-title" data-testid="w3-rung-label">{current.label}</p>
-        {#if current.entries.length > 0}
+        {#if currentLines.length > 0}
           <ol class="rung-entries">
-            {#each current.entries as entry, index (index)}
+            {#each currentLines as entry, index (index)}
               <li data-testid="w3-entry">{entry}</li>
             {/each}
           </ol>
