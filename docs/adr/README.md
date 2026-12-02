@@ -29,6 +29,7 @@ and marking the old one superseded; decisions are not edited away.
 | 21  | Agent capabilities, host protection, and the exclusion boundary                      | [0028](0028-agent-capabilities-and-privacy.md)                              |
 | 22  | Relicense: CC BY-SA 4.0 root, MIT spec, GPLv3 MCP bridge; LS text reusable           | [0029](0029-cc-by-sa-relicense.md)                                          |
 | 23  | Admission defaults: participants do not facilitate until the host grants it          | [0030](0030-participants-do-not-facilitate-by-default.md)                   |
+| 24  | Structure visuals: purpose-built surfaces per structure, not a generic canvas        | [0031](0031-structure-specific-visual-surfaces.md)                          |
 
 ## Format
 

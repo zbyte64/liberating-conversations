@@ -26,6 +26,6 @@ Contents:
   how a string travels to a client that may not have the same library version.
 
 Not published yet: a session-state snapshot schema (the engine's state is internal and
-changes as the roadmap progresses; it will be published when Phase 8 freezes spec 1.0).
+changes as the roadmap progresses; it will be published when Phase 10 freezes spec 1.0).
 
 Versioning: additive fields are minor, breaking changes are major (see `../README.md`).

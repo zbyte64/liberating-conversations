@@ -145,7 +145,7 @@ The backend handles rendezvous and relays ciphertext. Room keys live in the URL 
 (`…/r/<roomId>#k=<key>`), which browsers never send to a server; payloads are end-to-end
 encrypted; the Room Durable Object keeps only opaque peer IDs in memory and is destroyed when
 it is evicted. Exports and any local history stay in each participant's browser. A fuller
-statement ships with the public instance in Phase 8.
+statement ships with the public instance in Phase 10.
 
 ## Documentation
 

@@ -14,6 +14,7 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 4. **Companion, not replacement.** Voice and video stay in Zoom, Meet, or Teams. This app provides the structure: steps, prompts, groupings, timers, and captured output.
 5. **Agents are visible, admitted participants.** An agent never joins silently. It has a badge and scoped capabilities, and the host can revoke those capabilities or remove the agent at any time, including any host duties delegated to it.
 6. **Structures are data.** Every LS is a declarative definition interpreted by one engine. Adding a structure should not require new engine code.
+7. **Structures are visual.** Each structure renders its own purpose-built surface — only the visual elements its steps need, pre-arranged and engine-driven — never a generic whiteboard. Miro and Excalidraw hand every group the same infinite canvas and full toolbar; we tailor the UX to the structure. `docs/STRUCTURE_VISUAL_CATALOG.md` is the inventory of those elements.
 
 ## 2. Decisions
 
@@ -31,6 +32,7 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 | Outputs | Markdown/JSON export, plus opt-in local history in IndexedDB | No cloud history; each participant owns their own copy |
 | Frontend | SvelteKit + `adapter-cloudflare`, Svelte 5 runes | Pages and the signaling Worker ship as one deployment |
 | v1 structures | 1-2-4-All, Impromptu Networking, What So What Now What, 15% Solutions | Together these exercise pairs, rotation, small groups, and multi-phase debriefs |
+| Structure visuals | Structure-specific surfaces, not a generic canvas; the surface a step renders is declared in its definition | Only the elements the current step needs are shown; adding a structure stays a definition file plus optional view components; the catalog (`docs/STRUCTURE_VISUAL_CATALOG.md`) drives Phases 7–8 |
 | Integrations (v1) | `.ics` / invite text generation, compact "companion mode" layout | No native Zoom/Meet/Teams apps in v1 |
 | Licensing | Code under **CC BY-SA 4.0** (the MCP bridge in `packages/mcp-bridge` stays GPLv3); `spec/` under **MIT**; Liberating Structures text reusable with attribution and links to liberatingstructures.com | LS publishes its site text under CC BY-SA 4.0 — the same license — so we may reuse and adapt it with attribution, and ShareAlike keeps adaptations open. The MIT spec still lets third parties copy the schemas into clients under any license |
 | Distribution | Public instance at `libcon.zbyte64.com`; self-hosting fully supported | The origin comes from one deploy-time variable; invite links carry the origin, so clients and the bridge work against any instance |
@@ -85,6 +87,7 @@ flowchart LR
   - prompts
   - the artifacts it collects (notes, votes, ranked items)
   - how artifacts carry into the next step
+  - the visual surface it renders (a declared view component fed by the step's artifacts; the generic note/list/vote panels are the fallback)
 
   Defined as a JSON Schema so agents can read and generate structures.
 - **LS string**: an ordered list of structures plus carry-over mappings (e.g. the output of 1-2-4-All feeds 15% Solutions).
@@ -254,7 +257,45 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 - An agent without `facilitate` cannot advance steps, and an agent with delegated host duties cannot escalate its own scope or kick the host; both are tested.
 - A test agent written only from `spec/`, without importing the bridge, joins and posts a note.
 
-### Phase 7: Integrations and companion mode
+### Phase 7: Structure-specific visuals for the v1 library
+
+The UX contrast with Miro and Excalidraw, applied first to the four structures that already run (Phases 2–3, untouched): each gets a purpose-built surface showing only what its current step needs, instead of the same panels for every structure. `docs/STRUCTURE_VISUAL_CATALOG.md` (§1–§3, §6 step 1) is the design inventory; this phase answers `docs/ISSUES.md` ("Interface is cluttered without a graphical UI").
+
+- **Declared surfaces**: a step (or structure) declares which view component renders it and which artifacts feed it; the engine stays agnostic — surfaces are data plus optional components, exactly like the Phase 3 fifth-structure rule. The current panels remain the fallback for definitions that declare no surface.
+- **1-2-4-All merge ladder**: my notes visibly travel solo → pair → quartet → harvest wall; the ladder position (1→2→4→All) is the only navigation.
+- **Chatterfall**: type-and-hold submissions released together on the facilitator's signal, used by the 1-2-4-All harvest (the catalog's highest-leverage primitive; later structures reuse it).
+- **Impromptu Networking partner card**: who I'm with now, the two questions, the round timer, and a connection trail of previous partners; a brief "finding your next partner" state between rounds.
+- **W3 filling ladder**: facts → meanings → actions stack bottom-up; prior rounds stay visible but inactive; only the current rung accepts input.
+- **15% Solutions card**: my list with a "within my control" flag per item and a permission-to-share toggle; the harvest shows only permitted items.
+- **Progressive disclosure**: a participant sees only the current step's interaction; facilitator controls stay in the console. Every surface works in the narrow companion width (Phase 9) — design the narrow form first.
+
+**Exit:**
+- Each of the four structures renders its declared surface end to end in Playwright: notes visibly carry across the merge ladder, a Chatterfall release lands every held entry at once, the W3 ladder keeps prior rounds visible, and only permitted 15% items reach the harvest.
+- A definition that declares no surface still runs on the generic panels (the Phase 3 test-only fifth structure is unchanged).
+- The engine-agnostic guard still passes: no surface logic in `packages/engine/src`.
+- Every surface is operable at 360px width (checked in the e2e run).
+
+### Phase 8: Visual vocabulary and the next structures
+
+Grow the shared visual components and the schema primitives the catalog ranks highest (§5), then ship the backlog structures that compose them (§6 steps 2–4). Each new structure is a definition file plus view components — the Phase 3 exit criterion stays intact.
+
+- **Intra-group roles**: named seats (client/consultant, host/scribe, elder/youth), rotating per round or held across rounds, with per-role visibility including the turned-back / listening-only state. Unlocks **Troika Consulting** and **Wise Crowds** (both §5 backlog names), plus Helping Heuristics and DAD later.
+- **Spotlight / fishbowl**: inner speakers, outer observers, a question queue, phase-gated speaking rights (shared by Wise Crowds, UX Fishbowl, Celebrity Interview).
+- **Mid-step role/direction swaps with sub-timers** (9 Whys, HSR, Positive Gossip).
+- **Fixed-template placement**: cards placed on zones/axes/quadrants of a pre-drawn diagram, with personal→shared overlay. Unlocks **Ecocycle Planning** first (flagship template), then Agreement & Certainty and Critical Uncertainties on the same machinery.
+- **Spectrum axis + the fold**: position on a labeled axis; Folding Spectrogram pairs people across the midpoint from their positions (a grouping rule that reads artifact values).
+- **Per-entry status on lists**: struck/kept (Min Specs), flagged/stopped-with-commitment (Creative Destruction), circled (Spiral Journal).
+- **Self-selected grouping and stations**: participants choose a session/principle and may move mid-round — Options Place and Shift & Share; the grouping-model extension is paid once.
+- Canvas-family artifacts (Drawing Together's bounded drawing page, Social Network Webbing's node/edge map) stay in the §5 backlog until the primitives above are proven.
+
+**Exit:**
+- Troika Consulting and Wise Crowds run end to end with role rotation and the turned-back state: a turned-away client receives no consultation content until turn-back (engine-tested and shown in Playwright).
+- Ecocycle Planning runs end to end: personal placements overlay onto the shared board, trap zones highlight, action cards attach to trapped items.
+- Folding Spectrogram's fold pairs opposite positions deterministically (property-tested like the other grouping rules).
+- Options Place runs with participant-created sessions and mid-round moves.
+- Every new structure ships as a definition file plus view components; the engine-agnostic guard and the fifth-structure fixture test still pass.
+
+### Phase 9: Integrations and companion mode
 
 - **Companion mode**: a narrow (~360–420px) layout meant to sit beside a Zoom/Meet/Teams window. It shows the current step, my group, the timer, and a quick note input. It also offers picture-in-picture via the Document Picture-in-Picture API where supported.
 - **Calendar**: generate an `.ics` file and plain-text invite body with the room link, string agenda, and per-structure timings, pasteable into any calendar invite alongside a video link.
@@ -268,7 +309,7 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 - A recorded dry run: a Meet call with 8 people using companion mode completes Impromptu Networking → 1-2-4-All.
 - The generated `.ics` imports cleanly into Google Calendar, Outlook, and Apple Calendar.
 
-### Phase 8: Hardening and v1.0 launch
+### Phase 10: Hardening and v1.0 launch
 
 - Accessibility: WCAG 2.2 AA, full keyboard operation, screen-reader announcements for step and timer changes, reduced motion.
 - i18n readiness: all strings externalized; structure content is localizable.
@@ -301,7 +342,7 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 
 ## 5. After v1.0 (backlog, unordered)
 
-- More structures: TRIZ, Troika Consulting, 25/10 Crowd Sourcing, Min Specs, Ecocycle Planning, Wise Crowds, Shift & Share, Drawing Together.
+- More structures: the remaining catalog entries after Phases 7–8 ship the visual vocabulary — 25/10 Crowdsourcing (rating + blind card routing), Drawing Together and Social Network Webbing (canvas-family artifacts), Conversation Café (turn token), Grief Walking (private-by-default visibility), and Strategy Knotworking (string-level persistent board, multi-session resume). See `docs/STRUCTURE_VISUAL_CATALOG.md` §5–§6.
 - Avatars and colors for participants, stored locally only.
 - Groups larger than 30: relay trees or multiple sub-hosts per breakout group.
 - CRDT-backed shared content (e.g. Yjs) for richer co-editing, with flow control still host-authoritative.
@@ -330,6 +371,6 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 | Public instance exhausts free-tier quota | Outages for everyone on `libcon.zbyte64.com` | Per-IP limits; usage monitoring without payload logging; "at capacity" page pointing to self-hosting |
 | Malicious peer floods commands or spoofs roles | Disruption | Host-side validation, per-peer rate limits, signed envelopes keyed per peer at admission, kick/ban |
 | Leaked invite link | Uninvited joiners | Lobby admission; host can rotate the key and re-invite |
-| LS content licensing | Copying from non-BY-SA sources (the LS book, derivatives) contaminates the repository's license | LS site text moved to CC BY-SA 4.0, the same license, so reuse with attribution is allowed; the residual risk is non-BY-SA sources, mitigated by the license check in `docs/CONTENT_GUIDELINE.md` and review in Phase 0 and Phase 8 |
+| LS content licensing | Copying from non-BY-SA sources (the LS book, derivatives) contaminates the repository's license | LS site text moved to CC BY-SA 4.0, the same license, so reuse with attribution is allowed; the residual risk is non-BY-SA sources, mitigated by the license check in `docs/CONTENT_GUIDELINE.md` and review in Phase 0 and Phase 10 |
 | Node WebRTC libraries are immature | Bridge is unreliable | Phase 6 spike; DO relay fallback for the bridge |
 | Users expect "the server saved it" | Lost outputs | Clear end-of-session export prompt; opt-in local history; plain-language privacy UI |

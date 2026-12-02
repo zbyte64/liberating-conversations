@@ -127,23 +127,42 @@ Supporting Phase 3 items (not exit criteria):
 | 6.2 | An agent without `facilitate` cannot advance steps; a delegate cannot escalate its scope or kick the host (both tested) | `done-verified-locally` | `pnpm vitest run packages/engine/test/permissions.test.ts packages/engine/test/agents.test.ts` (host protection: `cannot-target-host` for a delegate's grant/revoke of the room host; scope rules; `agents-excluded`; rate limit) and `pnpm test:e2e e2e/agents.spec.ts -g "6.2"` (the MCP `advance_step` is refused `missing-capability` and the step does not move). |
 | 6.3 | A test agent written only from `spec/` joins and posts a note | `done-verified-locally` | `pnpm test:spec-agent`: starts the signaling Worker in workerd, runs `spec/conformance/agent/spec-agent.mjs` (imports only `node:crypto`; guarded by `pnpm vitest run spec/conformance`), which joins as an agent, is admitted, and posts "note from the spec agent" on the shared All step; the reference host's state shows the artifact. |
 
-## Phase 7: Integrations and companion mode — not-started
+## Phase 7: Structure-specific visuals for the v1 library — not-started
 
 | # | Exit criterion | Status | Evidence / external step |
 | --- | --- | --- | --- |
-| 7.1 | A recorded dry run: a Meet call with 8 people using companion mode completes Impromptu Networking → 1-2-4-All | `not-started` | External step: schedule and record the call; link the recording in this file. |
-| 7.2 | The generated `.ics` imports cleanly into Google Calendar, Outlook and Apple Calendar | `not-started` | External step: import into each calendar and record the result. |
+| 7.1 | Each of the four v1 structures renders its declared surface end to end (merge ladder carry-over, Chatterfall release, W3 ladder with prior rounds visible, permitted-only 15% harvest) | `not-started` | Design inventory: `docs/STRUCTURE_VISUAL_CATALOG.md` §1–§3, §6 step 1. |
+| 7.2 | A definition that declares no surface still runs on the generic panels (the Phase 3 test-only fifth structure unchanged) | `not-started` | Extends `packages/engine/test/fixture-structure.test.ts`. |
+| 7.3 | The engine-agnostic guard still passes: no surface logic in `packages/engine/src` | `not-started` | `packages/engine/test/agnostic.test.ts`. |
+| 7.4 | Every surface is operable at 360px width | `not-started` | Checked in the e2e run. |
 
-## Phase 8: Hardening and v1.0 launch — not-started
+## Phase 8: Visual vocabulary and the next structures — not-started
 
 | # | Exit criterion | Status | Evidence / external step |
 | --- | --- | --- | --- |
-| 8.1 | The threat model's mitigations are implemented or explicitly accepted | `not-started` | Needs the written threat model first. |
-| 8.2 | An a11y audit passes | `not-started` | Planned: automated axe checks plus a manual audit. |
-| 8.3 | A self-host guide is verified on a fresh Cloudflare account | `not-started` | External step: follow `README.md` "Self-hosting" on a new account. |
-| 8.4 | The production deploy passes a 30-person load test | `not-started` | External step: needs the production domain and credentials. |
-| 8.5 | The reference client, bridge and test agent pass the spec 1.0 conformance suite | `not-started` | Depends on `spec/conformance/`. |
-| 8.6 | v1.0 is tagged | `not-started` | — |
+| 8.1 | Troika Consulting and Wise Crowds run end to end with role rotation and the turned-back state (a turned-away client receives no consultation content until turn-back) | `not-started` | Engine test + Playwright; catalog §5 priority 1–2. |
+| 8.2 | Ecocycle Planning runs end to end: personal placements overlay onto the shared board, trap zones highlight, action cards attach | `not-started` | Catalog §3 Ecocycle entry. |
+| 8.3 | Folding Spectrogram's fold pairs opposite positions deterministically | `not-started` | Property-tested like the other grouping rules. |
+| 8.4 | Options Place runs with participant-created sessions and mid-round moves | `not-started` | Self-selected grouping extension. |
+| 8.5 | Every new structure ships as a definition file plus view components; the engine-agnostic guard and fifth-structure fixture test still pass | `not-started` | Same guards as 3.3 / 7.3. |
+
+## Phase 9: Integrations and companion mode — not-started
+
+| # | Exit criterion | Status | Evidence / external step |
+| --- | --- | --- | --- |
+| 9.1 | A recorded dry run: a Meet call with 8 people using companion mode completes Impromptu Networking → 1-2-4-All | `not-started` | External step: schedule and record the call; link the recording in this file. |
+| 9.2 | The generated `.ics` imports cleanly into Google Calendar, Outlook and Apple Calendar | `not-started` | External step: import into each calendar and record the result. |
+
+## Phase 10: Hardening and v1.0 launch — not-started
+
+| # | Exit criterion | Status | Evidence / external step |
+| --- | --- | --- | --- |
+| 10.1 | The threat model's mitigations are implemented or explicitly accepted | `not-started` | Needs the written threat model first. |
+| 10.2 | An a11y audit passes | `not-started` | Planned: automated axe checks plus a manual audit. |
+| 10.3 | A self-host guide is verified on a fresh Cloudflare account | `not-started` | External step: follow `README.md` "Self-hosting" on a new account. |
+| 10.4 | The production deploy passes a 30-person load test | `not-started` | External step: needs the production domain and credentials. |
+| 10.5 | The reference client, bridge and test agent pass the spec 1.0 conformance suite | `not-started` | Depends on `spec/conformance/`. |
+| 10.6 | v1.0 is tagged | `not-started` | — |
 
 ---
 

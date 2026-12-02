@@ -60,7 +60,7 @@ Consequences for development:
 3. **Physical gestures become state, not pixels.** "Client turns their back" (Troika) is a
    visibility/mute state, not a drawing. "Stand on the line" (Folding Spectrogram) is a
    position value on a rendered axis. Translate the gesture; do not simulate the room.
-4. **Companion mode constrains every surface.** ROADMAP Phase 7 requires a ~360–420px
+4. **Companion mode constrains every surface.** ROADMAP Phase 9 requires a ~360–420px
    layout beside a video call. Every surface below must degrade to a narrow column: lists
    stack, matrices scroll or collapse to one quadrant at a time, canvases zoom-to-fit.
    Design the narrow form first.
@@ -1074,21 +1074,25 @@ pause/extend/skip, rounds, summary screens.
 
 ## 6. Suggested build order
 
+This order is now scheduled in the roadmap: step 1 is **Phase 7** (structure-specific
+visuals for the v1 library), steps 2–4 are **Phase 8** (visual vocabulary and the next
+structures), and step 5 stays in the §5 backlog.
+
 1. **Make the four shipped structures visual first** (they exercise the cheapest, highest
    leverage primitives): 1-2-4-All merge ladder + Chatterfall harvest; Impromptu Networking
    partner card + connection trail; W3 filling ladder; 15% Solutions card with
    control/permission flags. This answers `docs/ISSUES.md` without any new engine concept
    beyond held submissions and per-entry flags.
 2. **Roles + spotlight** (priority 1–2 rows): unlocks Troika Consulting and Wise Crowds —
-   both ROADMAP §5 backlog names — and the turned-back/listening-only state they share.
-3. **Template family** (placement + overlay): Ecocycle Planning first (backlog name,
-   flagship template), then Agreement & Certainty and Critical Uncertainties on the same
-   machinery; Folding Spectrogram's axis and fold alongside.
-4. **Self-selection + stations**: Options Place and Shift & Share (backlog name); the
-   grouping-model extension is the cost, pay it once.
-5. **Canvas family last**: Drawing Together (backlog name) and Social Network Webbing need
-   genuinely new artifact kinds and components; everything before them is lists, cards,
-   positions, and roles.
+   and the turned-back/listening-only state they share.
+3. **Template family** (placement + overlay): Ecocycle Planning first (flagship template),
+   then Agreement & Certainty and Critical Uncertainties on the same machinery; Folding
+   Spectrogram's axis and fold alongside.
+4. **Self-selection + stations**: Options Place and Shift & Share; the grouping-model
+   extension is the cost, pay it once.
+5. **Canvas family last**: Drawing Together and Social Network Webbing need genuinely new
+   artifact kinds and components; everything before them is lists, cards, positions, and
+   roles.
 
 Every step keeps the Phase 3 exit criterion intact: a new structure is a definition file
 plus optional view components; the engine interprets, it never special-cases.

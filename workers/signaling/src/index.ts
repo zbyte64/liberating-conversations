@@ -7,7 +7,7 @@
  *   GET  /metrics            → summed room counters (numbers only; used by the swarm harness)
  *
  * Nothing here persists anything, and no route logs a message. The Worker holds no state
- * between requests; rate limits and per-IP protections arrive in Phase 8 at this layer.
+ * between requests; rate limits and per-IP protections arrive in Phase 10 at this layer.
  */
 import { SIGNALING_VERSION, type Env } from './env.js';
 import { ROOM_ID_PATTERN } from './limits.js';

@@ -18,7 +18,7 @@ spec, plus the fixtures the reference implementation is tested against.
 If the agent needed an import from `packages/`, the spec would not be implementable on its own
 — which is the property this check exists to keep true.
 
-**Still to come (Phase 8): the full suite.**
+**Still to come (Phase 10): the full suite.**
 
 - `fixtures/` — golden messages and schema-valid/invalid documents for each version.
 - `checks.md` — the numbered expectations: version negotiation, envelope validation,

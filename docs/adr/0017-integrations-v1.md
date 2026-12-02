@@ -17,6 +17,6 @@ v1 integrates through **formats, not SDKs**:
 ## Consequences
 
 - No native Zoom/Meet/Teams apps in v1; the output works with all of them.
-- The `.ics` must import cleanly into Google Calendar, Outlook and Apple Calendar (Phase 7
+- The `.ics` must import cleanly into Google Calendar, Outlook and Apple Calendar (Phase 9
   exit criterion).
 - Companion mode constrains the UI early: every view needs a narrow variant.
