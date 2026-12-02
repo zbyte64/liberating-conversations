@@ -39,7 +39,7 @@
             "invitation": "What is one thing we could each do, starting this week, to make our meetings worth the time they take?",
             "attribution": {
               "authors": "Henri Lipmanowicz and Keith McCandless",
-              "url": "https://www.liberatingstructures.com/1-1-2-4-all/"
+              "url": "https://www.liberatingstructures.com/1-2-4-all"
             },
             "steps": [
               {
@@ -57,6 +57,9 @@
                   "skippable": true
                 },
                 "visibility": "agents-excluded",
+                "surface": {
+                  "component": "merge-ladder"
+                },
                 "artifacts": [
                   {
                     "id": "notes",
@@ -82,6 +85,9 @@
                   "skippable": true
                 },
                 "visibility": "agents-excluded",
+                "surface": {
+                  "component": "merge-ladder"
+                },
                 "artifacts": [
                   {
                     "id": "notes",
@@ -109,6 +115,9 @@
                   "skippable": true
                 },
                 "visibility": "agents-excluded",
+                "surface": {
+                  "component": "merge-ladder"
+                },
                 "artifacts": [
                   {
                     "id": "notes",
@@ -141,6 +150,12 @@
                   "skippable": true
                 },
                 "visibility": "all",
+                "surface": {
+                  "component": "chatterfall",
+                  "artifacts": [
+                    "ideas"
+                  ]
+                },
                 "artifacts": [
                   {
                     "id": "notes",
@@ -155,6 +170,14 @@
                     "scope": "group",
                     "carry": "none",
                     "label": "Harvest"
+                  },
+                  {
+                    "id": "ideas",
+                    "kind": "notes",
+                    "scope": "participant",
+                    "carry": "own",
+                    "label": "Our idea",
+                    "held": true
                   }
                 ]
               }
@@ -167,7 +190,7 @@
             "invitation": "What is something you care about that you could move forward this month?",
             "attribution": {
               "authors": "Henri Lipmanowicz and Keith McCandless",
-              "url": "https://www.liberatingstructures.com/7-15-solutions/"
+              "url": "https://www.liberatingstructures.com/15-percent-solutions"
             },
             "steps": [
               {
@@ -185,10 +208,16 @@
                   "skippable": true
                 },
                 "visibility": "agents-excluded",
+                "surface": {
+                  "component": "fifteen-card",
+                  "artifacts": [
+                    "solo-notes"
+                  ]
+                },
                 "artifacts": [
                   {
                     "id": "solo-notes",
-                    "kind": "notes",
+                    "kind": "list",
                     "scope": "participant",
                     "carry": "own",
                     "label": "My 15%"
@@ -212,10 +241,16 @@
                   "skippable": true
                 },
                 "visibility": "group",
+                "surface": {
+                  "component": "fifteen-card",
+                  "artifacts": [
+                    "solo-notes"
+                  ]
+                },
                 "artifacts": [
                   {
                     "id": "solo-notes",
-                    "kind": "notes",
+                    "kind": "list",
                     "scope": "participant",
                     "carry": "own",
                     "label": "My 15%"
@@ -244,6 +279,12 @@
                   "skippable": true
                 },
                 "visibility": "all",
+                "surface": {
+                  "component": "fifteen-card",
+                  "artifacts": [
+                    "solo-notes"
+                  ]
+                },
                 "artifacts": [
                   {
                     "id": "my-next-step",
@@ -407,7 +448,7 @@
           "artifactId": "solo-notes",
           "owner": "p2",
           "scope": "participant",
-          "text": "my fifteen",
+          "text": "[\"note-Bo\",\"my fifteen\"]",
           "updatedAt": 1700000600000
         },
         {
@@ -673,7 +714,7 @@
               "invitation": "What is one thing we could each do, starting this week, to make our meetings worth the time they take?",
               "attribution": {
                 "authors": "Henri Lipmanowicz and Keith McCandless",
-                "url": "https://www.liberatingstructures.com/1-1-2-4-all/"
+                "url": "https://www.liberatingstructures.com/1-2-4-all"
               },
               "steps": [
                 {
@@ -691,6 +732,9 @@
                     "skippable": true
                   },
                   "visibility": "agents-excluded",
+                  "surface": {
+                    "component": "merge-ladder"
+                  },
                   "artifacts": [
                     {
                       "id": "notes",
@@ -716,6 +760,9 @@
                     "skippable": true
                   },
                   "visibility": "agents-excluded",
+                  "surface": {
+                    "component": "merge-ladder"
+                  },
                   "artifacts": [
                     {
                       "id": "notes",
@@ -743,6 +790,9 @@
                     "skippable": true
                   },
                   "visibility": "agents-excluded",
+                  "surface": {
+                    "component": "merge-ladder"
+                  },
                   "artifacts": [
                     {
                       "id": "notes",
@@ -775,6 +825,12 @@
                     "skippable": true
                   },
                   "visibility": "all",
+                  "surface": {
+                    "component": "chatterfall",
+                    "artifacts": [
+                      "ideas"
+                    ]
+                  },
                   "artifacts": [
                     {
                       "id": "notes",
@@ -789,6 +845,14 @@
                       "scope": "group",
                       "carry": "none",
                       "label": "Harvest"
+                    },
+                    {
+                      "id": "ideas",
+                      "kind": "notes",
+                      "scope": "participant",
+                      "carry": "own",
+                      "label": "Our idea",
+                      "held": true
                     }
                   ]
                 }
@@ -801,7 +865,7 @@
               "invitation": "What is something you care about that you could move forward this month?",
               "attribution": {
                 "authors": "Henri Lipmanowicz and Keith McCandless",
-                "url": "https://www.liberatingstructures.com/7-15-solutions/"
+                "url": "https://www.liberatingstructures.com/15-percent-solutions"
               },
               "steps": [
                 {
@@ -819,10 +883,16 @@
                     "skippable": true
                   },
                   "visibility": "agents-excluded",
+                  "surface": {
+                    "component": "fifteen-card",
+                    "artifacts": [
+                      "solo-notes"
+                    ]
+                  },
                   "artifacts": [
                     {
                       "id": "solo-notes",
-                      "kind": "notes",
+                      "kind": "list",
                       "scope": "participant",
                       "carry": "own",
                       "label": "My 15%"
@@ -846,10 +916,16 @@
                     "skippable": true
                   },
                   "visibility": "group",
+                  "surface": {
+                    "component": "fifteen-card",
+                    "artifacts": [
+                      "solo-notes"
+                    ]
+                  },
                   "artifacts": [
                     {
                       "id": "solo-notes",
-                      "kind": "notes",
+                      "kind": "list",
                       "scope": "participant",
                       "carry": "own",
                       "label": "My 15%"
@@ -878,6 +954,12 @@
                     "skippable": true
                   },
                   "visibility": "all",
+                  "surface": {
+                    "component": "fifteen-card",
+                    "artifacts": [
+                      "solo-notes"
+                    ]
+                  },
                   "artifacts": [
                     {
                       "id": "my-next-step",
@@ -1366,7 +1448,7 @@
           "artifactId": "solo-notes",
           "owner": "p2",
           "scope": "participant",
-          "text": "my fifteen",
+          "text": "[\"note-Bo\",\"my fifteen\"]",
           "updatedAt": 1700000600000
         }
       }
@@ -1422,7 +1504,7 @@
             "artifactId": "solo-notes",
             "owner": "p2",
             "scope": "participant",
-            "text": "my fifteen",
+            "text": "[\"note-Bo\",\"my fifteen\"]",
             "updatedAt": 1700000600000
           }
         ],

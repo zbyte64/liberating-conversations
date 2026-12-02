@@ -16,7 +16,7 @@ import { structureDefinitionSchema } from './schema.js';
 import type { StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for 15% Solutions. */
-export const FIFTEEN_PERCENT_SOLUTIONS_URL = 'https://www.liberatingstructures.com/7-15-solutions/';
+export const FIFTEEN_PERCENT_SOLUTIONS_URL = 'https://www.liberatingstructures.com/15-percent-solutions';
 
 /** The structure id used in sessions, strings and exports. */
 export const FIFTEEN_PERCENT_SOLUTIONS_ID = 'fifteen-percent-solutions';
@@ -59,7 +59,8 @@ export const fifteenPercentSolutions: StructureInput = {
       artifacts: [
         {
           id: 'solo-notes',
-          kind: { kind: 'notes' },
+          // A list, so each line can carry its own flags: "within my control", "willing to share".
+          kind: { kind: 'list' },
           scope: 'participant',
           carry: 'own',
           label: 'My 15%',
@@ -67,6 +68,7 @@ export const fifteenPercentSolutions: StructureInput = {
       ],
       visibility: 'agents-excluded',
       views: ['participant', 'facilitator'],
+      surface: { component: 'fifteen-card', artifacts: ['solo-notes'] },
     },
     {
       id: 'consultation',
@@ -81,7 +83,8 @@ export const fifteenPercentSolutions: StructureInput = {
       artifacts: [
         {
           id: 'solo-notes',
-          kind: { kind: 'notes' },
+          // A list, so each line can carry its own flags: "within my control", "willing to share".
+          kind: { kind: 'list' },
           scope: 'participant',
           carry: 'own',
           label: 'My 15%',
@@ -96,6 +99,7 @@ export const fifteenPercentSolutions: StructureInput = {
       ],
       visibility: 'group',
       views: ['participant', 'facilitator'],
+      surface: { component: 'fifteen-card', artifacts: ['solo-notes'] },
     },
     {
       id: 'share',
@@ -118,6 +122,7 @@ export const fifteenPercentSolutions: StructureInput = {
       ],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
+      surface: { component: 'fifteen-card', artifacts: ['solo-notes'] },
     },
   ],
 };

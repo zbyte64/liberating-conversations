@@ -17,6 +17,7 @@ import {
   IMPROMPTU_NETWORKING_URL,
   NEXT_STEP_ID,
   ONE_TWO_FOUR_ALL_ID,
+  ONE_TWO_FOUR_ALL_URL,
   STRUCTURES,
   WHAT_SO_WHAT_NOW_WHAT_ID,
   WHAT_SO_WHAT_NOW_WHAT_URL,
@@ -171,6 +172,76 @@ describe('15% Solutions: solo, then small-group consultation', () => {
     const commitment = share?.artifacts.find((artifact) => artifact.id === 'my-next-step');
     expect(commitment?.kind).toMatchObject({ kind: 'commitment', basedOn: 'solo-notes' });
     expect(commitment?.scope).toBe('participant');
+  });
+});
+
+describe('each structure declares the surface it is drawn with (Phase 7)', () => {
+  const surfacesOf = (id: string): (string | undefined)[] =>
+    (findStructure(id)?.steps ?? []).map((step) => step.surface?.component);
+
+  it('gives 1-2-4-All a merge ladder up to the all step, and a Chatterfall wall there', () => {
+    expect(surfacesOf(ONE_TWO_FOUR_ALL_ID)).toEqual([
+      'merge-ladder',
+      'merge-ladder',
+      'merge-ladder',
+      'chatterfall',
+    ]);
+    const all = findStructure(ONE_TWO_FOUR_ALL_ID)?.steps[3];
+    expect(all?.surface?.artifacts).toEqual(['ideas']);
+  });
+
+  it('holds each person’s Chatterfall idea until the facilitator releases it', () => {
+    const ideas = findStructure(ONE_TWO_FOUR_ALL_ID)
+      ?.steps[3]?.artifacts.find((artifact) => artifact.id === 'ideas');
+    expect(ideas).toMatchObject({ kind: { kind: 'notes' }, scope: 'participant', held: true });
+    // The foursome's pick stays an ordinary value: only the person's own idea is held.
+    const harvest = findStructure(ONE_TWO_FOUR_ALL_ID)
+      ?.steps[3]?.artifacts.find((artifact) => artifact.id === 'harvest');
+    expect(harvest?.held).toBe(false);
+  });
+
+  it('gives Impromptu Networking a partner card for its rounds only', () => {
+    expect(surfacesOf(IMPROMPTU_NETWORKING_ID)).toEqual([undefined, 'partner-card', undefined]);
+  });
+
+  it('gives every What, So What, Now What? step a filling ladder fed by its rungs', () => {
+    const steps = findStructure(WHAT_SO_WHAT_NOW_WHAT_ID)?.steps ?? [];
+    expect(steps.every((step) => step.surface?.component === 'w3-ladder')).toBe(true);
+    // The ladder a step draws names the artifacts of the passes before it, never its own only.
+    expect(steps[7]?.surface?.artifacts).toEqual(['so-what-list', 'meaning-notes', 'next-step']);
+  });
+
+  it('gives 15% Solutions a card on every step, over the solo list', () => {
+    const steps = findStructure(FIFTEEN_PERCENT_SOLUTIONS_ID)?.steps ?? [];
+    expect(steps.map((step) => step.surface?.component)).toEqual([
+      'fifteen-card',
+      'fifteen-card',
+      'fifteen-card',
+    ]);
+    expect(steps.every((step) => step.surface?.artifacts?.[0] === 'solo-notes')).toBe(true);
+  });
+
+  it('collects the 15% solo lines as a list, so each one can carry its own flags', () => {
+    const solo = findStructure(FIFTEEN_PERCENT_SOLUTIONS_ID)?.steps[0];
+    expect(solo?.artifacts.find((artifact) => artifact.id === 'solo-notes')?.kind).toMatchObject({
+      kind: 'list',
+    });
+  });
+
+  it('links every structure to its canonical Liberating Structures page', () => {
+    expect(ONE_TWO_FOUR_ALL_URL).toBe('https://www.liberatingstructures.com/1-2-4-all');
+    expect(IMPROMPTU_NETWORKING_URL).toBe(
+      'https://www.liberatingstructures.com/impromptu-networking',
+    );
+    expect(WHAT_SO_WHAT_NOW_WHAT_URL).toBe(
+      'https://www.liberatingstructures.com/what-so-what-now-what',
+    );
+    expect(FIFTEEN_PERCENT_SOLUTIONS_URL).toBe(
+      'https://www.liberatingstructures.com/15-percent-solutions',
+    );
+    for (const structure of STRUCTURES) {
+      expect(structureDefinitionSchema.safeParse(structure).success, structure.id).toBe(true);
+    }
   });
 });
 

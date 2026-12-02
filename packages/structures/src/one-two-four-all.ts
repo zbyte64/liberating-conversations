@@ -15,7 +15,7 @@ import { structureDefinitionSchema } from './schema.js';
 import type { StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for 1-2-4-All. */
-export const ONE_TWO_FOUR_ALL_URL = 'https://www.liberatingstructures.com/1-1-2-4-all/';
+export const ONE_TWO_FOUR_ALL_URL = 'https://www.liberatingstructures.com/1-2-4-all';
 
 /** The structure id used in sessions, strings and exports. */
 export const ONE_TWO_FOUR_ALL_ID = '1-2-4-all';
@@ -66,6 +66,7 @@ export const oneTwoFourAll: StructureInput = {
       ],
       visibility: 'agents-excluded',
       views: ['participant', 'facilitator'],
+      surface: { component: 'merge-ladder' },
     },
     {
       id: 'pairs',
@@ -88,6 +89,7 @@ export const oneTwoFourAll: StructureInput = {
       ],
       visibility: 'agents-excluded',
       views: ['participant', 'facilitator'],
+      surface: { component: 'merge-ladder' },
     },
     {
       id: 'foursomes',
@@ -117,6 +119,7 @@ export const oneTwoFourAll: StructureInput = {
       ],
       visibility: 'agents-excluded',
       views: ['participant', 'facilitator'],
+      surface: { component: 'merge-ladder' },
     },
     {
       id: 'all',
@@ -143,9 +146,21 @@ export const oneTwoFourAll: StructureInput = {
           carry: 'none',
           label: 'Harvest',
         },
+        {
+          // Chatterfall's wall: each person holds one idea of their own until the facilitator
+          // releases the artifact, and then everybody's land at once. `harvest` above stays the
+          // foursome's single pick.
+          id: 'ideas',
+          kind: { kind: 'notes' },
+          scope: 'participant',
+          carry: 'own',
+          held: true,
+          label: 'Our idea',
+        },
       ],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
+      surface: { component: 'chatterfall', artifacts: ['ideas'] },
     },
   ],
 };

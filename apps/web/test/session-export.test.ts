@@ -219,7 +219,9 @@ describe('session export: the scripted golden session', () => {
       markdown.indexOf('### Ask your group for help'),
     );
     expect(fifteen).toContain('my fifteen');
-    expect(fifteen).not.toContain('note-Bo');
+    // `solo-notes` is a list now (each line needs its own flags), so the carried note and the
+    // new one are both entries of it, in order, instead of the second replacing the first.
+    expect(fifteen).toContain('1. note-Bo');
     // The clipboard summary is the short form of the same facts.
     const summary = sessionSummaryText(host.state);
     expect(summary).toContain('Golden session — 4 participants');

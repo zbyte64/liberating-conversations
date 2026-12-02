@@ -18,7 +18,7 @@ import type { StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for What, So What, Now What?. */
 export const WHAT_SO_WHAT_NOW_WHAT_URL =
-  'https://www.liberatingstructures.com/9-what-so-what-now-what-w/';
+  'https://www.liberatingstructures.com/what-so-what-now-what';
 
 /** The structure id used in sessions, strings and exports. */
 export const WHAT_SO_WHAT_NOW_WHAT_ID = 'what-so-what-now-what';
@@ -75,6 +75,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'agents-excluded',
       views: ['participant', 'facilitator'],
+      surface: { component: 'w3-ladder', artifacts: ['observations'] },
     },
     {
       id: 'what-group',
@@ -97,6 +98,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'group',
       views: ['participant', 'facilitator'],
+      surface: { component: 'w3-ladder', artifacts: ['observations', 'what-list'] },
     },
     {
       id: 'what-all',
@@ -120,6 +122,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
+      surface: { component: 'w3-ladder', artifacts: ['observations', 'what-list'] },
     },
     {
       id: 'so-what-solo',
@@ -141,6 +144,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'agents-excluded',
       views: ['participant', 'facilitator'],
+      surface: { component: 'w3-ladder', artifacts: ['what-list', 'meaning-notes'] },
     },
     {
       id: 'so-what-group',
@@ -162,6 +166,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'group',
       views: ['participant', 'facilitator'],
+      surface: { component: 'w3-ladder', artifacts: ['what-list', 'meaning-notes', 'so-what-list'] },
     },
     {
       id: 'so-what-all',
@@ -183,6 +188,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
+      surface: { component: 'w3-ladder', artifacts: ['what-list', 'meaning-notes', 'so-what-list'] },
     },
     {
       id: 'now-what-solo',
@@ -204,6 +210,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'all',
       views: ['participant', 'facilitator'],
+      surface: { component: 'w3-ladder', artifacts: ['so-what-list', 'meaning-notes', 'next-step'] },
     },
     {
       id: 'now-what-group',
@@ -225,6 +232,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'group',
       views: ['participant', 'facilitator'],
+      surface: { component: 'w3-ladder', artifacts: ['so-what-list', 'meaning-notes', 'next-step'] },
     },
     {
       id: 'now-what-all',
@@ -247,6 +255,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
+      surface: { component: 'w3-ladder', artifacts: ['so-what-list', 'meaning-notes', 'next-step'] },
     },
   ],
 };

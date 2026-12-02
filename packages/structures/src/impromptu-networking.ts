@@ -16,8 +16,7 @@ import { structureDefinitionSchema } from './schema.js';
 import type { StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Impromptu Networking. */
-export const IMPROMPTU_NETWORKING_URL =
-  'https://www.liberatingstructures.com/2-impromptu-networking/';
+export const IMPROMPTU_NETWORKING_URL = 'https://www.liberatingstructures.com/impromptu-networking';
 
 /** The structure id used in sessions, strings and exports. */
 export const IMPROMPTU_NETWORKING_ID = 'impromptu-networking';
@@ -94,6 +93,7 @@ export const impromptuNetworking: StructureInput = {
       ],
       visibility: 'agents-excluded',
       views: ['participant', 'facilitator'],
+      surface: { component: 'partner-card' },
     },
     {
       id: 'harvest',
