@@ -117,18 +117,43 @@ test.describe('1-2-4-All in the browser', () => {
       await expect(hostPage.getByTestId('group')).toHaveCount(1);
       await expect(hostPage.getByTestId('group')).toContainText('Hosty');
 
-      // Step 4 — the shared All view.
+      // Step 4 — the All step: the Chatterfall surface, where each person's idea is held
+      // until the facilitator releases the wall.
       await hostPage.getByTestId('advance-step').click();
       await expect(hostPage.getByTestId('step-title')).toHaveText('All — Harvest together');
-      await expect(hostPage.getByTestId('all-view')).toBeVisible();
-      // The note from the solo step is in the harvest, with its author.
-      await expect(hostPage.getByTestId('harvest-entry').filter({ hasText: 'Ada' })).toContainText(
+      await expect(hostPage.getByTestId('chatterfall')).toBeVisible();
+      await expect(hostPage.getByTestId('chatterfall-wall')).toBeVisible();
+      const ada = guests[0];
+      const bo = guests[1];
+      if (!ada || !bo) throw new Error('two participants are needed for the wall');
+
+      // The note from the solo step travelled the ladder into this step's notes: exactly one card
+      // of the step holds it (another person's), and Ada still reads it as her own carried note.
+      await expect(
+        hostPage
+          .locator('[data-testid="artifact"][data-artifact="notes"]')
+          .filter({ hasText: 'a note carried to the All view' }),
+      ).toHaveCount(1);
+      await expect(ada.page.getByTestId('my-notes')).toContainText(
         'a note carried to the All view',
       );
-      await expect(guests[0]?.page.getByTestId('all-view')).toBeVisible();
-      await expect(guests[0]?.page.getByTestId('harvest-entry')).toContainText(
-        'a note carried to the All view',
-      );
+
+      // --- Chatterfall: Ada and Bo each hold an idea; nobody else sees it until Release.
+      await ada.page.getByTestId('note-input').fill('Ada idea, held');
+      await ada.page.getByTestId('save-note').click();
+      await expect(ada.page.getByTestId('chatterfall-held')).toBeVisible();
+      await bo.page.getByTestId('note-input').fill('Bo idea, held');
+      await bo.page.getByTestId('save-note').click();
+      // Held means held: the walls of the other people stay empty.
+      await expect(bo.page.getByTestId('chatterfall-entry')).toHaveCount(0);
+      await expect(hostPage.getByTestId('chatterfall-entry')).toHaveCount(0);
+
+      // The facilitator releases the wall, and every held idea lands at once.
+      await hostPage.getByTestId('release-ideas').click();
+      await expect(hostPage.getByTestId('chatterfall-entry')).toHaveCount(2, { timeout: 10_000 });
+      await expect(bo.page.getByTestId('chatterfall-wall')).toContainText('Ada idea, held');
+      await expect(ada.page.getByTestId('chatterfall-wall')).toContainText('Bo idea, held');
+      await expect(ada.page.getByTestId('chatterfall-released')).toBeVisible();
 
       // The timer: the facilitator starts the harvest clock, pauses it and resumes it. The
       // countdown is rendered from the host's end timestamp, which every client formats with

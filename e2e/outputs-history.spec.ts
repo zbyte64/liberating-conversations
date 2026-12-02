@@ -163,10 +163,11 @@ test.describe('outputs and local history in the browser', () => {
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(host.page, 'zebra-note-731');
 
-      // Every person is admitted with `facilitate` (Phase 6 member defaults), so the guest sees the
-      // panel too; who holds that scope is what the roster controls change.
+      // Admission grants the everyday scopes, not `facilitate` (ADR 0030), so mid-string the panel
+      // is the host's: who holds that scope is what the roster controls change, and the closing
+      // summary opens it to everybody.
       await expect(host.page.getByTestId('session-export')).toBeVisible();
-      await expect(guest.page.getByTestId('session-export')).toBeVisible();
+      await expect(guest.page.getByTestId('session-export')).toHaveCount(0);
 
       // --- Walk to the all-hands harvest, where the guest writes.
       await host.page.getByTestId('advance-step').click();
