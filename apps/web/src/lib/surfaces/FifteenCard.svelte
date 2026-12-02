@@ -25,18 +25,19 @@
   /** The list the card is about: the artifact the step's surface names. */
   const listId = $derived(
     view.surface?.artifacts?.[0] ??
-      view.artifacts.find((artifact) => artifact.kind === 'list' && artifact.scope === 'participant')
-        ?.artifactId,
+      view.artifacts.find(
+        (artifact) => artifact.kind === 'list' && artifact.scope === 'participant',
+      )?.artifactId,
   );
 
   /** This person's own list, when the running step is where they write it. */
   const mine = $derived(
-    view.artifacts.find((artifact) => artifact.artifactId === listId && artifact.owner === ownPeerId),
+    view.artifacts.find(
+      (artifact) => artifact.artifactId === listId && artifact.owner === ownPeerId,
+    ),
   );
   /** True when the running step collects the list, which is when flags may be set. */
-  const flaggable = $derived(
-    view.artifacts.some((artifact) => artifact.artifactId === listId),
-  );
+  const flaggable = $derived(view.artifacts.some((artifact) => artifact.artifactId === listId));
 
   /** The room's harvest: only the entries their authors shared. */
   const shared = $derived(permittedEntries(view.priorRungs, view.entryTags, listId));
@@ -102,12 +103,7 @@
     <form class="composer" onsubmit={save}>
       <label>
         <span class="muted">What can you do on your own?</span>
-        <input
-          type="text"
-          data-testid="note-input"
-          bind:value={draft}
-          maxlength="280"
-        />
+        <input type="text" data-testid="note-input" bind:value={draft} maxlength="280" />
       </label>
       <button type="submit" data-testid="save-note">Add</button>
     </form>
@@ -122,9 +118,7 @@
       </li>
     {/each}
     {#if shared.length === 0}
-      <li class="muted" data-testid="fifteen-harvest-empty">
-        Nobody has shared a line yet.
-      </li>
+      <li class="muted" data-testid="fifteen-harvest-empty">Nobody has shared a line yet.</li>
     {/if}
   </ul>
 

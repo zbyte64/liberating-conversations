@@ -39,7 +39,11 @@ const HOST: SessionMember = {
 };
 
 /** A room with the host and one ordinary participant, `p1`, and the log of everything so far. */
-function room(): { host: SessionHost; clock: ReturnType<typeof fixedClock>; log: SequencedEvent[] } {
+function room(): {
+  host: SessionHost;
+  clock: ReturnType<typeof fixedClock>;
+  log: SequencedEvent[];
+} {
   const clock = fixedClock(10_000);
   const host = new SessionHost({ sessionId: 'chatterfall', stateHost: 'host', clock });
   const log: SequencedEvent[] = [host.addMember(HOST)];

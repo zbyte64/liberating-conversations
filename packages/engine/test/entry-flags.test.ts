@@ -87,7 +87,11 @@ function room(): { host: SessionHost; log: SequencedEvent[] } {
   if (!started.accepted) throw new Error(started.reason);
   log.push(...started.events);
   for (const peer of ['p1', 'p2']) {
-    const posted = host.run(peer, { type: 'postNote', artifactId: 'solo-notes', list: ['one step'] });
+    const posted = host.run(peer, {
+      type: 'postNote',
+      artifactId: 'solo-notes',
+      list: ['one step'],
+    });
     if (!posted.accepted) throw new Error(posted.reason);
     log.push(...posted.events);
   }

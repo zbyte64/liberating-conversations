@@ -892,7 +892,9 @@ export class FlowSession {
             },
           }
         : {}),
-      heldArtifacts: declared.filter((artifact) => artifact.held === true).map((artifact) => artifact.id),
+      heldArtifacts: declared
+        .filter((artifact) => artifact.held === true)
+        .map((artifact) => artifact.id),
       trail,
       priorRungs,
       entryTags,

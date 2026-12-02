@@ -21,7 +21,10 @@ describe('the ladder rail', () => {
     for (const index of [-3, 0, 9]) {
       const states = rungStates(index, 4);
       expect(states, `index ${index}`).toHaveLength(4);
-      expect(states.filter((state) => state === 'current'), `index ${index}`).toHaveLength(1);
+      expect(
+        states.filter((state) => state === 'current'),
+        `index ${index}`,
+      ).toHaveLength(1);
     }
   });
 

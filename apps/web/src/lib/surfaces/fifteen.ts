@@ -37,7 +37,10 @@ export function permittedEntries(
   const shared = new Set(
     entryTags
       .filter((entry) => entry.tags.includes(SHARE_FLAG))
-      .map((entry) => `${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}\u0000${entry.entry}`),
+      .map(
+        (entry) =>
+          `${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}\u0000${entry.entry}`,
+      ),
   );
   return rungs
     .filter((rung) => rung.artifactId === artifactId)

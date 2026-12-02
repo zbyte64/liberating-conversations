@@ -77,12 +77,7 @@
     {/if}
 
     {#each filled as rung, index (rung.stepId + ':' + index)}
-      <li
-        class="rung"
-        data-testid="w3-rung"
-        data-active="false"
-        data-artifact={rung.artifactId}
-      >
+      <li class="rung" data-testid="w3-rung" data-active="false" data-artifact={rung.artifactId}>
         <p class="rung-title" data-testid="w3-rung-label">{rung.label}</p>
         <ol class="rung-entries">
           {#each rung.entries as entry, position (position)}

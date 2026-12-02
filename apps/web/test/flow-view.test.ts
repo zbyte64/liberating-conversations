@@ -509,10 +509,12 @@ describe('flow view: held submissions (Phase 7)', () => {
     participant.saveNote('ideas', 'the ada idea');
     expect(participant.view().harvest).toHaveLength(1);
     host.release('ideas');
-    expect(participant.view().harvest.map((entry) => entry.text).sort()).toEqual([
-      'the ada idea',
-      'the host idea',
-    ]);
+    expect(
+      participant
+        .view()
+        .harvest.map((entry) => entry.text)
+        .sort(),
+    ).toEqual(['the ada idea', 'the host idea']);
   });
 
   it("keeps a held value's entry flags out of everybody else's view", () => {

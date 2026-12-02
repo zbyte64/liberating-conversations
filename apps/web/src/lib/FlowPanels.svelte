@@ -83,7 +83,9 @@
   const surface = $derived(surfaceFor(view.surface?.component));
   /** The label to offer a release under, from the plan the step carries. */
   function labelOf(artifactId: string): string {
-    return view.artifacts.find((artifact) => artifact.artifactId === artifactId)?.label ?? artifactId;
+    return (
+      view.artifacts.find((artifact) => artifact.artifactId === artifactId)?.label ?? artifactId
+    );
   }
 </script>
 
@@ -275,7 +277,6 @@
         {/if}
       </section>
     {/if}
-
   {/if}
 
   {#if view.refusal}

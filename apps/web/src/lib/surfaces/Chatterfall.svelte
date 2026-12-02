@@ -16,7 +16,6 @@
   // The release itself is the facilitator's: the console in `FlowPanels.svelte` owns the button,
   // because revealing everybody's held work at once is a facilitation decision, not an author's.
 
-
   import type { SurfaceProps } from '#lib/surfaces/props';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import { LANDED, revealAt, type RevealFrame } from '#lib/surfaces/animation';
@@ -102,8 +101,7 @@
     <form class="composer" onsubmit={save}>
       <label>
         <span class="muted">My idea ({mine?.label ?? 'the wall'})</span>
-        <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="2"
-        ></textarea>
+        <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="2"></textarea>
       </label>
       <button type="submit" data-testid="save-note">Hold my idea</button>
     </form>

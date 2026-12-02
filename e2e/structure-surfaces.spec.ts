@@ -126,10 +126,7 @@ test.describe('structure surfaces in the browser', () => {
       await expect(room.page.getByTestId('step-title')).toHaveText('What — in small groups');
       await expect(room.page.getByTestId('w3-rung')).toHaveCount(2);
       await expect(room.page.getByTestId('w3-rung').first()).toHaveAttribute('data-active', 'true');
-      await expect(room.page.getByTestId('w3-rung').last()).toHaveAttribute(
-        'data-active',
-        'false',
-      );
+      await expect(room.page.getByTestId('w3-rung').last()).toHaveAttribute('data-active', 'false');
       await expect(room.page.getByTestId('w3-rung').last()).toContainText('the room went quiet');
       await expect(room.page.getByTestId('note-input')).toHaveCount(1);
     } finally {
@@ -225,14 +222,21 @@ test.describe('structure surfaces in the browser', () => {
 
   test('every surface fits and still works at 360px', async ({ browser }) => {
     test.setTimeout(240_000);
-    const surfaces: readonly { readonly id: string; readonly step: string; readonly testid: string }[] =
-      [
-        { id: '1-2-4-all', step: '1 — Think alone', testid: 'merge-ladder' },
-        { id: '1-2-4-all', step: 'All — Harvest together', testid: 'chatterfall' },
-        { id: 'impromptu-networking', step: 'Meet, in rounds', testid: 'partner-card' },
-        { id: 'what-so-what-now-what', step: 'What — on your own', testid: 'w3-ladder' },
-        { id: 'fifteen-percent-solutions', step: 'What can you do on your own?', testid: 'fifteen-card' },
-      ];
+    const surfaces: readonly {
+      readonly id: string;
+      readonly step: string;
+      readonly testid: string;
+    }[] = [
+      { id: '1-2-4-all', step: '1 — Think alone', testid: 'merge-ladder' },
+      { id: '1-2-4-all', step: 'All — Harvest together', testid: 'chatterfall' },
+      { id: 'impromptu-networking', step: 'Meet, in rounds', testid: 'partner-card' },
+      { id: 'what-so-what-now-what', step: 'What — on your own', testid: 'w3-ladder' },
+      {
+        id: 'fifteen-percent-solutions',
+        step: 'What can you do on your own?',
+        testid: 'fifteen-card',
+      },
+    ];
     for (const surface of surfaces) {
       const room = await newRoom(browser, surface.id, []);
       try {
@@ -258,7 +262,10 @@ test.describe('structure surfaces in the browser', () => {
         await composer.fill('a line that fits');
         await room.page.getByTestId('save-note').first().click();
         await expect(room.page.getByTestId('note-input').first()).toHaveValue('');
-        expect(await scrollWidth(room.page), `${surface.testid} overflows after a write`).toBeLessThanOrEqual(360);
+        expect(
+          await scrollWidth(room.page),
+          `${surface.testid} overflows after a write`,
+        ).toBeLessThanOrEqual(360);
       } finally {
         await room.close();
       }

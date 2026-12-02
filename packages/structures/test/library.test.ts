@@ -191,12 +191,14 @@ describe('each structure declares the surface it is drawn with (Phase 7)', () =>
   });
 
   it('holds each person’s Chatterfall idea until the facilitator releases it', () => {
-    const ideas = findStructure(ONE_TWO_FOUR_ALL_ID)
-      ?.steps[3]?.artifacts.find((artifact) => artifact.id === 'ideas');
+    const ideas = findStructure(ONE_TWO_FOUR_ALL_ID)?.steps[3]?.artifacts.find(
+      (artifact) => artifact.id === 'ideas',
+    );
     expect(ideas).toMatchObject({ kind: { kind: 'notes' }, scope: 'participant', held: true });
     // The foursome's pick stays an ordinary value: only the person's own idea is held.
-    const harvest = findStructure(ONE_TWO_FOUR_ALL_ID)
-      ?.steps[3]?.artifacts.find((artifact) => artifact.id === 'harvest');
+    const harvest = findStructure(ONE_TWO_FOUR_ALL_ID)?.steps[3]?.artifacts.find(
+      (artifact) => artifact.id === 'harvest',
+    );
     expect(harvest?.held).toBe(false);
   });
 

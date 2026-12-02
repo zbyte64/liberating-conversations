@@ -74,9 +74,14 @@ describe('the permitted harvest of a 15% session', () => {
 
 describe('the flags on one entry', () => {
   it('reads the flags this author set', () => {
-    expect(flagsOf([flag({ tags: ['control', 'share'] })], 'solo-notes', 'ada', 'ask the team lead once')).toEqual(
-      ['control', 'share'],
-    );
+    expect(
+      flagsOf(
+        [flag({ tags: ['control', 'share'] })],
+        'solo-notes',
+        'ada',
+        'ask the team lead once',
+      ),
+    ).toEqual(['control', 'share']);
   });
 
   it('reads no flags for an entry nobody flagged', () => {

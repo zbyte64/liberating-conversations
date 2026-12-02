@@ -16,7 +16,8 @@ import { structureDefinitionSchema } from './schema.js';
 import type { StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for 15% Solutions. */
-export const FIFTEEN_PERCENT_SOLUTIONS_URL = 'https://www.liberatingstructures.com/15-percent-solutions';
+export const FIFTEEN_PERCENT_SOLUTIONS_URL =
+  'https://www.liberatingstructures.com/15-percent-solutions';
 
 /** The structure id used in sessions, strings and exports. */
 export const FIFTEEN_PERCENT_SOLUTIONS_ID = 'fifteen-percent-solutions';

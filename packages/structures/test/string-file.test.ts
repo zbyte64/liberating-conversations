@@ -232,7 +232,9 @@ describe('what a declared surface needs from the plan (Phase 7)', () => {
   });
 
   it('carries surface, label and held through a file round-trip', () => {
-    const file = toStringFile(decoratedString, (id) => (id === 'decorated' ? decorated : undefined));
+    const file = toStringFile(decoratedString, (id) =>
+      id === 'decorated' ? decorated : undefined,
+    );
     const read = readStringFile(JSON.stringify(file));
     if (!read.ok) throw new Error(read.error);
     expect(read.file).toEqual(file);

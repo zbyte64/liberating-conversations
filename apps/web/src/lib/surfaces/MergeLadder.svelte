@@ -95,8 +95,7 @@
     <form class="composer" onsubmit={save}>
       <label>
         <span class="muted">My notes ({view.stepTitle})</span>
-        <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="2"
-        ></textarea>
+        <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="2"></textarea>
       </label>
       <button type="submit" data-testid="save-note">Save note</button>
     </form>

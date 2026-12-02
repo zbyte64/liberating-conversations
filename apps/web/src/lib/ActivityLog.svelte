@@ -12,7 +12,6 @@
   let { entries }: { entries: readonly ActivityEntry[] } = $props();
 </script>
 
-
 {#if entries.length > 0}
   <section data-testid="activity-log" aria-labelledby="activity-heading">
     <h2 id="activity-heading">What happened</h2>

@@ -166,7 +166,10 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'w3-ladder', artifacts: ['what-list', 'meaning-notes', 'so-what-list'] },
+      surface: {
+        component: 'w3-ladder',
+        artifacts: ['what-list', 'meaning-notes', 'so-what-list'],
+      },
     },
     {
       id: 'so-what-all',
@@ -188,7 +191,10 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
-      surface: { component: 'w3-ladder', artifacts: ['what-list', 'meaning-notes', 'so-what-list'] },
+      surface: {
+        component: 'w3-ladder',
+        artifacts: ['what-list', 'meaning-notes', 'so-what-list'],
+      },
     },
     {
       id: 'now-what-solo',
@@ -210,7 +216,10 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'all',
       views: ['participant', 'facilitator'],
-      surface: { component: 'w3-ladder', artifacts: ['so-what-list', 'meaning-notes', 'next-step'] },
+      surface: {
+        component: 'w3-ladder',
+        artifacts: ['so-what-list', 'meaning-notes', 'next-step'],
+      },
     },
     {
       id: 'now-what-group',
@@ -232,7 +241,10 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'w3-ladder', artifacts: ['so-what-list', 'meaning-notes', 'next-step'] },
+      surface: {
+        component: 'w3-ladder',
+        artifacts: ['so-what-list', 'meaning-notes', 'next-step'],
+      },
     },
     {
       id: 'now-what-all',
@@ -255,7 +267,10 @@ export const whatSoWhatNowWhat: StructureInput = {
       ],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
-      surface: { component: 'w3-ladder', artifacts: ['so-what-list', 'meaning-notes', 'next-step'] },
+      surface: {
+        component: 'w3-ladder',
+        artifacts: ['so-what-list', 'meaning-notes', 'next-step'],
+      },
     },
   ],
 };
