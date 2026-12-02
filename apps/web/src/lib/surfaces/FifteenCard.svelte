@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FlowView } from '@libcon/agent-peer';
+  import type { SurfaceProps } from '#lib/surfaces/props';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import { flagsOf, permittedEntries } from '#lib/surfaces/fifteen';
 
@@ -16,13 +16,7 @@
   //
   // `surfaces/fifteen.ts` holds the two rules that decide this, so they are unit-tested.
 
-  interface Props {
-    readonly view: FlowView;
-    readonly ownPeerId: string;
-    readonly onSaveNote: (artifactId: string, text: string) => void;
-    readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
-    readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
-  }
+  type Props = SurfaceProps;
 
   let { view, ownPeerId, onSaveNote, onVote, onFlagEntry }: Props = $props();
 

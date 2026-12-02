@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { surfaceSchema } from '@libcon/structures';
+
 import { LANDED, easeOut, revealAt } from '#lib/surfaces/animation';
 import { rungStates } from '#lib/surfaces/ladder';
+import { SURFACE_COMPONENTS, isSurfaceComponent } from '#lib/surfaces/registry';
 
 describe('the ladder rail', () => {
   it('marks the rungs behind the room done and the ones in front ahead', () => {
@@ -58,5 +61,19 @@ describe('the released wall reveal', () => {
   it('gives a card a smaller fall as it lands', () => {
     expect(revealAt(0, 100).offsetPx).toBeGreaterThan(revealAt(0, 300).offsetPx);
     expect(revealAt(0, 400).offsetPx).toBe(0);
+  });
+});
+describe('the surface dispatcher', () => {
+  it('can draw every component name the definition schema accepts', () => {
+    // A name the schema accepts but the app cannot draw would fall back to the generic panels
+    // without a word: the two lists are compared, not assumed to agree.
+    expect([...SURFACE_COMPONENTS].sort()).toEqual(
+      [...surfaceSchema.shape.component.options].sort(),
+    );
+  });
+
+  it('refuses a component name this build does not ship', () => {
+    expect(isSurfaceComponent('whiteboard')).toBe(false);
+    expect(isSurfaceComponent('merge-ladder')).toBe(true);
   });
 });

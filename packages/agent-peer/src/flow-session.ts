@@ -271,6 +271,12 @@ export interface FlowView {
     readonly component: string;
     readonly artifacts?: readonly string[];
   };
+  /**
+   * The current step's artifacts whose values wait for a release (Phase 7), by id. Declaration
+   * data, not state: every peer holds the plan, so a facilitator can offer the release before
+   * anybody has written — and without learning who has.
+   */
+  readonly heldArtifacts: readonly string[];
   /** The partners this person has already met in a rotating step, oldest first. */
   readonly trail: readonly {
     readonly partner: string;
@@ -886,6 +892,7 @@ export class FlowSession {
             },
           }
         : {}),
+      heldArtifacts: declared.filter((artifact) => artifact.held === true).map((artifact) => artifact.id),
       trail,
       priorRungs,
       entryTags,

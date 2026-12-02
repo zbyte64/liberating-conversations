@@ -17,16 +17,11 @@
   // because revealing everybody's held work at once is a facilitation decision, not an author's.
 
 
-  import type { FlowView } from '@libcon/agent-peer';
+  import type { SurfaceProps } from '#lib/surfaces/props';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import { LANDED, revealAt, type RevealFrame } from '#lib/surfaces/animation';
 
-  interface Props {
-    readonly view: FlowView;
-    readonly ownPeerId: string;
-    readonly onSaveNote: (artifactId: string, text: string) => void;
-    readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
-  }
+  type Props = SurfaceProps;
 
   let { view, ownPeerId, onSaveNote, onVote }: Props = $props();
 

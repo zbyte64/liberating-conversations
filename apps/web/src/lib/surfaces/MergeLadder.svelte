@@ -14,16 +14,11 @@
   // Styling is global (`app.css`, the `.ladder`/`.note-card` classes); the component carries no
   // `<style>` block, like the rest of the app.
 
-  import type { FlowView } from '@libcon/agent-peer';
+  import type { SurfaceProps } from '#lib/surfaces/props';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import { rungStates } from '#lib/surfaces/ladder';
 
-  interface Props {
-    readonly view: FlowView;
-    readonly ownPeerId: string;
-    readonly onSaveNote: (artifactId: string, text: string) => void;
-    readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
-  }
+  type Props = SurfaceProps;
 
   let { view, ownPeerId, onSaveNote, onVote }: Props = $props();
 

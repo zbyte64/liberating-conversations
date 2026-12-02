@@ -1,0 +1,37 @@
+/**
+ * The surface dispatcher (Phase 7): which component a step's declared `surface` names.
+ *
+ * A definition declares a component name (`merge-ladder`, `chatterfall`, …); the engine carries
+ * it as opaque data. This is the one place the name meets a Svelte component, so the engine
+ * stays structure- and UI-agnostic and the app decides what "a merge ladder" looks like.
+ *
+ * A step that declares no surface, or a name this build does not ship, gets `null`: the caller
+ * then draws the generic panels, which is what every structure used before Phase 7 and what a
+ * definition-only structure still gets.
+ */
+import type { Component } from 'svelte';
+
+import Chatterfall from './Chatterfall.svelte';
+import FifteenCard from './FifteenCard.svelte';
+import MergeLadder from './MergeLadder.svelte';
+import PartnerCard from './PartnerCard.svelte';
+import W3Ladder from './W3Ladder.svelte';
+import { isSurfaceComponent, type SurfaceComponentName } from './registry';
+import type { SurfaceProps } from './props';
+
+/** The component a surface name maps to; every surface takes the same props. */
+export type SurfaceComponent = Component<SurfaceProps>;
+
+/** Exhaustive by type: a name added to the registry fails to compile until it has a component. */
+const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent>> = {
+  'merge-ladder': MergeLadder,
+  chatterfall: Chatterfall,
+  'partner-card': PartnerCard,
+  'w3-ladder': W3Ladder,
+  'fifteen-card': FifteenCard,
+};
+
+/** The component a step's declared surface names, or `null` for the generic panels. */
+export function surfaceFor(component: string | undefined): SurfaceComponent | null {
+  return component !== undefined && isSurfaceComponent(component) ? SURFACES[component] : null;
+}

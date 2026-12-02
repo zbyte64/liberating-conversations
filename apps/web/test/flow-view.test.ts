@@ -524,3 +524,17 @@ describe('flow view: held submissions (Phase 7)', () => {
     expect(host.view().entryTags).toEqual([]);
   });
 });
+
+describe('flow view: a step whose values wait for release (Phase 7)', () => {
+  it("names the step's held artifacts before anybody has written", () => {
+    const { host } = room();
+    host.startString(heldPlan());
+    expect(host.view().heldArtifacts).toEqual(['ideas', 'lines']);
+  });
+
+  it('names no held artifact in a step that releases nothing', () => {
+    const { host } = room();
+    host.start('1-2-4-all');
+    expect(host.view().heldArtifacts).toEqual([]);
+  });
+});

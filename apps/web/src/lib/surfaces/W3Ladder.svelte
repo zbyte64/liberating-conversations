@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FlowView } from '@libcon/agent-peer';
+  import type { SurfaceProps } from '#lib/surfaces/props';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
 
   // The filling ladder of What, So What, Now What? (Phase 7).
@@ -14,12 +14,7 @@
   // here names a structure or an artifact id: the step's own surface declares which artifacts
   // feed the ladder.
 
-  interface Props {
-    readonly view: FlowView;
-    readonly ownPeerId: string;
-    readonly onSaveNote: (artifactId: string, text: string) => void;
-    readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
-  }
+  type Props = SurfaceProps;
 
   let { view, ownPeerId, onSaveNote, onVote }: Props = $props();
 

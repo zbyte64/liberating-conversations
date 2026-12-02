@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FlowView } from '@libcon/agent-peer';
+  import type { SurfaceProps } from '#lib/surfaces/props';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
 
   // The partner card (Phase 7): the rotating-pairs step of Impromptu Networking.
@@ -14,13 +14,7 @@
   // two and a half seconds. It is CSS-animated and the animation is dropped for a reader who
   // asks for reduced motion.
 
-  interface Props {
-    readonly view: FlowView;
-    readonly timeLeft: string;
-    readonly ownPeerId: string;
-    readonly onSaveNote: (artifactId: string, text: string) => void;
-    readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
-  }
+  type Props = SurfaceProps;
 
   let { view, timeLeft, ownPeerId, onSaveNote, onVote }: Props = $props();
 

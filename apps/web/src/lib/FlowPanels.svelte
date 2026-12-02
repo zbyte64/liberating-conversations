@@ -3,6 +3,7 @@
   import { CAPABILITIES } from '@libcon/engine';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import SummaryScreen from '#lib/SummaryScreen.svelte';
+  import { surfaceFor } from '#lib/surfaces/index';
 
   // The room's facilitator console, participant view and shared All view (Phase 2 UI), plus
   // the Phase 3 pieces: the summary screen between structures and what the step collects.
@@ -10,8 +11,14 @@
   // All of it renders from one `FlowView` (`lib/flow-session.ts`), so this component only
   // sorts the same state into panels. Which panels a person gets depends on their
   // capabilities, not on a separate role switch: the facilitator console appears for anyone
-  // holding `facilitate`, the All view whenever the current step is the shared harvest, and
-  // every participant always has "my group, prompt, my notes, time left".
+  // holding `facilitate`, and every participant always has "my group, prompt, my notes, time
+  // left".
+  //
+  // Phase 7: a step that declares a `surface` renders the component it names (`surfaces/`) in
+  // place of the generic artifact cards and note composer; a step that declares none — every
+  // structure before this phase, and any definition-only structure — renders exactly what it
+  // always did. The facilitator console, roster, groups and timer stay outside the surface:
+  // running the room and reading one step are different jobs.
 
   interface Props {
     readonly view: FlowView;
@@ -28,6 +35,10 @@
     readonly onSkipTimer: () => void;
     readonly onSaveNote: (artifact: string, text: string) => void;
     readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
+    /** Reveal a held artifact's values to the room (a facilitator's action). */
+    readonly onRelease: (artifactId: string) => void;
+    /** Flag one entry of this person's own list. */
+    readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
     /** This browser's own peer id, so the host controls skip its own entry. */
     readonly ownPeerId: string;
     readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
@@ -49,6 +60,8 @@
     onSkipTimer,
     onSaveNote,
     onVote,
+    onRelease,
+    onFlagEntry,
     ownPeerId,
     onGrant,
     onRevoke,
@@ -66,7 +79,12 @@
     draft = '';
   }
 
-  const isHarvest = $derived(view.stepId === 'all');
+  /** The purpose-built surface this step declares, when this build can draw it. */
+  const surface = $derived(surfaceFor(view.surface?.component));
+  /** The label to offer a release under, from the plan the step carries. */
+  function labelOf(artifactId: string): string {
+    return view.artifacts.find((artifact) => artifact.artifactId === artifactId)?.label ?? artifactId;
+  }
 </script>
 
 {#if view.summary}
@@ -158,13 +176,18 @@
     </p>
     <p data-testid="step-prompt">{view.prompt}</p>
 
-    <ArtifactPanels
-      artifacts={view.artifacts}
-      dots={view.dots}
-      clusters={view.clusters}
-      {onSaveNote}
-      {onVote}
-    />
+    {#if surface}
+      {@const Surface = surface}
+      <Surface {view} {timeLeft} {ownPeerId} {onSaveNote} {onVote} {onFlagEntry} />
+    {:else}
+      <ArtifactPanels
+        artifacts={view.artifacts}
+        dots={view.dots}
+        clusters={view.clusters}
+        {onSaveNote}
+        {onVote}
+      />
+    {/if}
 
     {#if view.canFacilitate}
       <section
@@ -197,6 +220,15 @@
           {#if view.timerPolicy.skippable}
             <button type="button" data-testid="skip-timer" onclick={onSkipTimer}>Skip</button>
           {/if}
+          {#each view.heldArtifacts as artifactId (artifactId)}
+            <button
+              type="button"
+              data-testid={`release-${artifactId}`}
+              onclick={() => onRelease(artifactId)}
+            >
+              Release “{labelOf(artifactId)}”
+            </button>
+          {/each}
           <button type="button" data-testid="advance-step" onclick={onAdvance}>Next step</button>
           <button type="button" data-testid="finish-structure" onclick={onFinishStructure}>
             Finish this structure
@@ -216,7 +248,7 @@
       </section>
     {/if}
 
-    {#if view.myGroup}
+    {#if view.myGroup && !surface}
       <section class="mine" aria-labelledby="my-group-heading" data-testid="participant-view">
         <h3 id="my-group-heading">My group</h3>
         <p data-testid="my-group">{view.myGroup.names.join(', ')}</p>
@@ -239,18 +271,6 @@
       </section>
     {/if}
 
-    {#if isHarvest}
-      <section class="all-view" aria-labelledby="all-heading" data-testid="all-view">
-        <h3 id="all-heading">Everyone’s notes</h3>
-        <ul data-testid="harvest">
-          {#each view.harvest as entry, index (index)}
-            <li data-testid="harvest-entry">
-              <strong>{entry.name}</strong>: <span data-testid="harvest-text">{entry.text}</span>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/if}
   {/if}
 
   {#if view.refusal}
