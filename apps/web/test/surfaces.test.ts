@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+
+import { LANDED, easeOut, revealAt } from '#lib/surfaces/animation';
+import { rungStates } from '#lib/surfaces/ladder';
+
+describe('the ladder rail', () => {
+  it('marks the rungs behind the room done and the ones in front ahead', () => {
+    expect(rungStates(2, 4)).toEqual(['done', 'done', 'current', 'ahead']);
+  });
+
+  it('marks the first and last rungs current at the ends of the ladder', () => {
+    expect(rungStates(0, 4)[0]).toBe('current');
+    expect(rungStates(3, 4)[3]).toBe('current');
+    expect(rungStates(3, 4).filter((state) => state === 'current')).toHaveLength(1);
+  });
+
+  it('marks exactly one rung current when the step index is out of range', () => {
+    for (const index of [-3, 0, 9]) {
+      const states = rungStates(index, 4);
+      expect(states, `index ${index}`).toHaveLength(4);
+      expect(states.filter((state) => state === 'current'), `index ${index}`).toHaveLength(1);
+    }
+  });
+
+  it('draws one rung for a session that has not started', () => {
+    expect(rungStates(0, 0)).toEqual(['current']);
+  });
+});
+
+describe('the released wall reveal', () => {
+  it('eases out of 0 and lands exactly at 1', () => {
+    expect(easeOut(0)).toBe(0);
+    expect(easeOut(1)).toBe(1);
+  });
+
+  it('eases faster than a straight line, and never backwards', () => {
+    expect(easeOut(0.25)).toBeGreaterThan(0.25);
+    expect(easeOut(0.5)).toBeGreaterThan(easeOut(0.25));
+    expect(easeOut(0.75)).toBeGreaterThan(easeOut(0.5));
+  });
+
+  it('holds a later card at its start until its turn comes', () => {
+    expect(revealAt(3, 0)).toMatchObject({ progress: 0, opacity: 0 });
+    expect(revealAt(0, 0)).toMatchObject({ progress: 0, opacity: 0 });
+  });
+
+  it('lands a card after its own duration, however late the tick', () => {
+    expect(revealAt(0, 400)).toEqual(LANDED);
+    expect(revealAt(5, 60_000)).toEqual(LANDED);
+  });
+
+  it('staggers the cards so the first lands before the last', () => {
+    const elapsed = 450;
+    expect(revealAt(0, elapsed).opacity).toBe(1);
+    expect(revealAt(4, elapsed).opacity).toBeLessThan(1);
+  });
+
+  it('gives a card a smaller fall as it lands', () => {
+    expect(revealAt(0, 100).offsetPx).toBeGreaterThan(revealAt(0, 300).offsetPx);
+    expect(revealAt(0, 400).offsetPx).toBe(0);
+  });
+});

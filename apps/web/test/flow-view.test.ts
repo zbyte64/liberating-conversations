@@ -353,7 +353,7 @@ describe('flow view: labels, groups and the connection trail (Phase 7)', () => {
     // Solo reflection: one person per group.
     expect(host.view().myGroup?.members).toEqual(['host']);
     host.advance();
-    expect(host.view().myGroup?.members.sort()).toEqual(['ada', 'host']);
+    expect([...(host.view().myGroup?.members ?? [])].sort()).toEqual(['ada', 'host']);
   });
 
   it('names the partners a person has already met, in the order they met them', () => {

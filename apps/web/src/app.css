@@ -161,3 +161,111 @@ button {
   gap: 0.25rem;
   flex: 1;
 }
+
+.composer textarea {
+  font: inherit;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--muted);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* ---------------------------------------------------------- structure surfaces
+ *
+ * One block per surface family (Phase 7). Everything is single-column by default and widens
+ * with `auto-fill`, so a 360px phone gets the same surfaces as a desktop with no separate
+ * layout to keep in step.
+ */
+
+.surface {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.cards,
+.wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.5rem;
+}
+
+.note-card {
+  background: var(--bg);
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.note-card p {
+  margin: 0.25rem 0;
+}
+
+.note-card[data-mine='true'] {
+  border-color: var(--accent);
+  border-width: 2px;
+}
+
+.ladder {
+  display: flex;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ladder .rung {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+.ladder .rung[data-state='done'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ladder .rung[data-state='current'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+.ladder .rung-number,
+.ladder .rung-title {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.ladder .rung-title {
+  font-weight: 400;
+  font-size: 0.875rem;
+}
+
+/* A wall note arrives with the animation in `surfaces/animation.ts`; a reader who asked for
+ * less motion gets it in place. */
+@media (prefers-reduced-motion: reduce) {
+  .wall .note-card {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
+
+@media (max-width: 40rem) {
+  .cards,
+  .wall {
+    grid-template-columns: 1fr;
+  }
+
+  .ladder {
+    flex-direction: column;
+  }
+}
