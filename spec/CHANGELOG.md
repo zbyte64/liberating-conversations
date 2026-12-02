@@ -3,6 +3,41 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 0.3.0-draft — Phase 7 (structure visuals)
+
+Additive. A 0.2 peer keeps interoperating: every new field is optional, the two new commands
+ride the existing `flow-command` body and their events the existing `flow-event` body, and a
+client that knows neither simply draws its generic panels.
+
+- **Declared surfaces.** A step may carry `surface: { component, artifacts? }`, naming the
+  view component it is drawn with (`merge-ladder`, `chatterfall`, `partner-card`, `w3-ladder`,
+  `fifteen-card`) and the artifact ids that component reads. `component` is data the engine
+  carries and never interprets — the same standing as `visibility` — so declaring a surface
+  cannot change what the engine does, and a name a client does not ship falls back to that
+  client's generic panels.
+- **Artifact metadata in the plan.** Each artifact in a plan now records its `label` ("My
+  15%") and, when the definition declares it, `held: true`.
+- **Held submissions.** `postNote` into an artifact declared `held` stamps the value `held`
+  (omitted otherwise). `release` (capability `facilitate`) takes `{ artifactId, stepId? }` and
+  has one effect: a `released` event naming the step and artifact.
+  - **Holding is a view contract**, like `agents-excluded`: the value is written and
+    broadcast at once, every replica holds it, and the *view* shows it to its author alone
+    until the `released` event clears the flag. The room key remains the trust boundary
+    (ADR 0028); a held value is no more private on the wire than any other value.
+  - `released` is idempotent: releasing an empty or already-released artifact is accepted and
+    changes nothing, because a facilitator double-click must not produce a refusal.
+  - A held value that is carried into a later step stays held.
+- **Per-entry flags.** `flagEntry` (capability `contribute`) takes `{ artifactId, entry, tags }`
+  and sets the flags of one entry of the sender's **own** list; the owner is always the sender,
+  so there is no way to flag somebody else's line. State gains `entryTags`, keyed by
+  (step, artifact, owner, entry); an empty `tags` list clears an entry's flags. The engine
+  stores the strings and never interprets them: `control` and `share` are a convention between
+  a definition's surface and its clients.
+- **View.** `FlowView` gains `surface`, `heldArtifacts`, `trail`, `priorRungs`, `entryTags`,
+  `GroupView.members` and `ArtifactView.held`; `ArtifactView.label` is the plan's label.
+- **No new rejection reasons.** The two commands reuse `no-session`, `unknown-artifact`,
+  `invalid`, `agents-excluded`, `no-core-group` and `missing-capability`.
+
 ## 0.2.0-draft — Phase 6 (agents)
 
 Additive. A 0.1 peer keeps interoperating: the new fields are optional, the new commands and

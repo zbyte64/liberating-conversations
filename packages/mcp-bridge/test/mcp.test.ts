@@ -65,6 +65,8 @@ describe('MCP tools over an agent-hosted room', () => {
           'post_note',
           'cluster_artifacts',
           'tag_artifact',
+          'release',
+          'flag_entry',
           'summarize_step',
           'advance_step',
           'set_timer',

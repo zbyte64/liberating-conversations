@@ -129,7 +129,14 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         timerRunning: view.timerRunning,
         timerPaused: view.timerPaused,
         groups: view.groups,
+        myGroup: view.myGroup,
         visibility: view.visibility,
+        // Phase 7: the surface the step declares, the values waiting for a release, the partner
+        // trail of a rotation, the earlier rungs of a structure and the per-entry flags.
+        surface: view.surface,
+        heldArtifacts: view.heldArtifacts,
+        trail: view.trail,
+        priorRungs: view.priorRungs,
       });
     },
   );
@@ -148,6 +155,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         artifacts: view.artifacts,
         clusters: view.clusters,
         tags: view.tags,
+        entryTags: view.entryTags,
         harvest: view.harvest,
         dots: view.dots,
       });
@@ -273,6 +281,42 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         tags,
       });
       return result.ok ? ok({ tagged: artifactId, owner, tags }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'release',
+    {
+      title: 'Release a held artifact',
+      description:
+        'Reveal every held value of an artifact to the room (facilitate). Releasing twice is accepted and changes nothing.',
+      inputSchema: { artifactId: z.string(), stepId: z.string().optional() },
+    },
+    async ({ artifactId, stepId }) => {
+      const result = await run({
+        type: 'release',
+        artifactId,
+        ...(stepId !== undefined ? { stepId } : {}),
+      });
+      return result.ok ? ok({ released: artifactId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'flag_entry',
+    {
+      title: 'Flag one of my list entries',
+      description:
+        'Flag one entry of this peer’s own list (contribute): "control" for within my control, "share" for willing to share. An empty list clears the flags.',
+      inputSchema: {
+        artifactId: z.string(),
+        entry: z.string(),
+        tags: z.array(z.string()),
+      },
+    },
+    async ({ artifactId, entry, tags }) => {
+      const result = await run({ type: 'flagEntry', artifactId, entry, tags });
+      return result.ok ? ok({ flagged: entry, tags }) : result.result;
     },
   );
 

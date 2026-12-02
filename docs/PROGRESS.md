@@ -30,7 +30,7 @@ Supporting Phase 0 items (not exit criteria, listed for completeness):
 | --- | --- | --- |
 | pnpm workspace, TypeScript strict, ESLint flat config, Prettier | `done-verified-locally` | `pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint` |
 | SvelteKit app + signaling Worker skeletons, free-tier-only wrangler configs | `done-verified-locally` | `pnpm build` (app adapter output + Worker dry-run bundle) |
-| Vitest across the workspace (157 tests at the end of Phase 0; 309 with two skipped after Phase 2; 486 with two skipped after Phase 3; 583 with two skipped after Phase 4; 603 with two skipped after Phase 5; 700 with two skipped after Phase 6, including the bridge, its MCP surface and the conformance guard) and Playwright (6 tests at the end of Phase 2, 10 after Phase 3, 13 after Phase 4, 16 after Phase 5, 21 after Phase 6, incl. four browser contexts, three host-loss scenarios, a persistent-profile restart, a post-session network trace, and five agent scenarios) | `done-verified-locally` | `pnpm test`, `pnpm test:e2e` |
+| Vitest across the workspace (157 tests at the end of Phase 0; 309 with two skipped after Phase 2; 486 with two skipped after Phase 3; 583 with two skipped after Phase 4; 603 with two skipped after Phase 5; 700 with two skipped after Phase 6; 788 with two skipped after Phase 7, including the bridge, its MCP surface and the conformance guard) and Playwright (6 tests at the end of Phase 2, 10 after Phase 3, 13 after Phase 4, 16 after Phase 5, 21 after Phase 6, 28 after Phase 7 (structure surfaces, Chatterfall release, permitted harvest, 360px), incl. four browser contexts, three host-loss scenarios, a persistent-profile restart, a post-session network trace, and five agent scenarios) | `done-verified-locally` | `pnpm test`, `pnpm test:e2e` |
 | `LICENSE` (GPLv3), `spec/LICENSE` (MIT), `NOTICE`, content guideline | `done-verified-locally` | files at the paths named in the brief; `spec/VERSION` = `0.1.0-draft` |
 | `CONTRIBUTING.md` (dual licensing of `packages/protocol` and `spec/`) | `done-verified-locally` | `CONTRIBUTING.md` § "Licensing of contributions" |
 | ADRs for all §2 decisions | `done-verified-locally` | `docs/adr/` — 21 records plus an index |
@@ -127,14 +127,21 @@ Supporting Phase 3 items (not exit criteria):
 | 6.2 | An agent without `facilitate` cannot advance steps; a delegate cannot escalate its scope or kick the host (both tested) | `done-verified-locally` | `pnpm vitest run packages/engine/test/permissions.test.ts packages/engine/test/agents.test.ts` (host protection: `cannot-target-host` for a delegate's grant/revoke of the room host; scope rules; `agents-excluded`; rate limit) and `pnpm test:e2e e2e/agents.spec.ts -g "6.2"` (the MCP `advance_step` is refused `missing-capability` and the step does not move). |
 | 6.3 | A test agent written only from `spec/` joins and posts a note | `done-verified-locally` | `pnpm test:spec-agent`: starts the signaling Worker in workerd, runs `spec/conformance/agent/spec-agent.mjs` (imports only `node:crypto`; guarded by `pnpm vitest run spec/conformance`), which joins as an agent, is admitted, and posts "note from the spec agent" on the shared All step; the reference host's state shows the artifact. |
 
-## Phase 7: Structure-specific visuals for the v1 library — not-started
+## Phase 7: Structure-specific visuals for the v1 library — done
+
+The four v1 definitions declare their surfaces (`surface.component`), and the app draws them:
+`merge-ladder` and `chatterfall` (1-2-4-All), `partner-card` (Impromptu Networking), `w3-ladder`
+(What, So What, Now What?) and `fifteen-card` (15% Solutions). Two mechanics back them: a held
+artifact whose values stay their author's until a facilitator `release`s them, and per-entry
+flags (`flagEntry`) an author sets on their own list lines. Both are data plus view rules — the
+engine stores, the client renders.
 
 | # | Exit criterion | Status | Evidence / external step |
 | --- | --- | --- | --- |
-| 7.1 | Each of the four v1 structures renders its declared surface end to end (merge ladder carry-over, Chatterfall release, W3 ladder with prior rounds visible, permitted-only 15% harvest) | `not-started` | Design inventory: `docs/STRUCTURE_VISUAL_CATALOG.md` §1–§3, §6 step 1. |
-| 7.2 | A definition that declares no surface still runs on the generic panels (the Phase 3 test-only fifth structure unchanged) | `not-started` | Extends `packages/engine/test/fixture-structure.test.ts`. |
-| 7.3 | The engine-agnostic guard still passes: no surface logic in `packages/engine/src` | `not-started` | `packages/engine/test/agnostic.test.ts`. |
-| 7.4 | Every surface is operable at 360px width | `not-started` | Checked in the e2e run. |
+| 7.1 | Each of the four v1 structures renders its declared surface end to end (merge ladder carry-over, Chatterfall release, W3 ladder with prior rounds visible, permitted-only 15% harvest) | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts e2e/one-two-four-all.spec.ts`: the W3 ladder keeps the filled rung readable and inactive while the running one takes input; 15% shows only the lines their author marked `share`; the partner card names the partner and the trail grows across rounds; on 1-2-4-All two guests' held ideas stay off every other wall until the host clicks Release, then land at once. Unit half: `pnpm vitest run packages/engine/test/chatterfall.test.ts packages/engine/test/entry-flags.test.ts packages/structures/test/library.test.ts apps/web/test/flow-view.test.ts apps/web/test/fifteen.test.ts`. |
+| 7.2 | A definition that declares no surface still runs on the generic panels (the Phase 3 test-only fifth structure unchanged) | `done-verified-locally` | `pnpm vitest run packages/engine/test/fixture-structure.test.ts` (the fixture definition is untouched and the engine runs it) and `pnpm test:e2e e2e/structure-surfaces.spec.ts -g "no declared surface"` (the `next-step` structure renders `artifact` cards and no surface testid). |
+| 7.3 | The engine-agnostic guard still passes: no surface logic in `packages/engine/src` | `done-verified-locally` | `pnpm vitest run packages/engine/test/agnostic.test.ts`: the engine's `src` carries the surface as opaque data and names no structure id, title or library import. |
+| 7.4 | Every surface is operable at 360px width | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts -g "360px"`: each of the five surfaces is opened at `width: 360`, `document.documentElement.scrollWidth` is asserted `<= 360`, and its composer is filled and saved. |
 
 ## Phase 8: Visual vocabulary and the next structures — not-started
 

@@ -140,6 +140,14 @@ scope in `spec/agent-interface/README.md` §1. The events are `artifactsClustere
 `capabilities` are the nine scope names, and `agent: true` on a member (and on its knock)
 badges it and subjects it to the exclusion rules.
 
+**Surface vocabulary (0.3).** A structure step may declare `surface` (component name plus the
+artifact ids it reads) and an artifact may declare `held`; both travel in the plan and the
+engine treats them as data. Two commands ride the same bodies: `release` (`facilitate`) and
+`flagEntry` (`contribute`), with the events `released` and `entryTagged` and the state list
+`entryTags`. Holding is a view contract, not encryption: the room key remains the trust
+boundary (ADR 0028), and a 0.2 peer that knows neither command simply renders its generic
+panels. `spec/CHANGELOG.md` has the field list.
+
 **Rate limits.** The relay keeps a per-socket token bucket: a burst of 300 frames, refilled at
 60 per second. The state host keeps one token bucket per peer (30 commands at once, refilling
 at 5 per second) and answers `flow-refusal` with reason `rate-limited` when it is empty; a

@@ -26,6 +26,15 @@ state, not pixels (turned-back = per-role visibility; standing on the line = a p
 value). The catalog is the design inventory; ROADMAP Phases 7–8 schedule the work, and the
 former integrations/hardening phases move to 9–10.
 
+## Implementation (Phase 7)
+
+The decision above landed as: a step's optional `surface: { component, artifacts? }` in the
+structure schema (carried opaquely into the plan), a dispatcher in `apps/web/src/lib/surfaces/`
+that maps the five component names to Svelte components with the generic panels as the
+fallback, and two generic mechanics the surfaces needed — a `held` artifact with a
+facilitator `release`, and per-entry `flagEntry` tags. The engine still names no structure:
+`packages/engine/test/agnostic.test.ts` is unchanged and green.
+
 ## Consequences
 
 - The UX contrast with Miro/Excalidraw is the product's point: the board is the structure,

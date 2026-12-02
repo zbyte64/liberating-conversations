@@ -21,9 +21,9 @@ Nine names. A command names the scope it needs; a member may hold any subset.
 | Scope           | Gates                                                                                   |
 | --------------- | --------------------------------------------------------------------------------------- |
 | `observe`       | Being in the room and reading what its view shows.                                      |
-| `contribute`    | `postNote` (a note, list entry or commitment) and `vote` (a dot).                       |
+| `contribute`    | `postNote` (a note, list entry or commitment), `vote` (a dot) and `flagEntry` (one of the sender's own list entries). |
 | `organize`      | `cluster` and `tag`: reshaping how values are _read_, never rewriting them.             |
-| `facilitate`    | `start`, `advanceStep`, `finishStructure`, `nextStructure` and the five timer commands. |
+| `facilitate`    | `start`, `advanceStep`, `finishStructure`, `nextStructure`, `release` (revealing held values) and the five timer commands. |
 | `design`        | `proposeString`, `acceptProposal`, `rejectProposal` (the string, before it runs).       |
 | `host:admit`    | `admit` and `deny` — the lobby.                                                         |
 | `host:grant`    | `grant` and `revoke` — other members' scopes.                                           |
@@ -153,8 +153,8 @@ any of the bound fields makes decryption fail.
 | URI                  | Contents                                                                                                                                           |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `libcon://session`   | `{ roomId, peerId, isHost, state }` — the state as this agent may see it (redacted, §3).                                                           |
-| `libcon://step`      | `{ structureId, structureTitle, stepId, stepTitle, prompt, round, rounds, timeLeft, remainingMs, timerRunning, timerPaused, groups, visibility }`. |
-| `libcon://artifacts` | `{ artifacts, clusters, tags, harvest, dots }` for the current step.                                                                               |
+| `libcon://step`      | `{ structureId, structureTitle, stepId, stepTitle, prompt, round, rounds, timeLeft, remainingMs, timerRunning, timerPaused, groups, myGroup, visibility, surface?, heldArtifacts, trail, priorRungs }`. |
+| `libcon://artifacts` | `{ artifacts, clusters, tags, entryTags, harvest, dots }` for the current step.                                                                     |
 | `libcon://activity`  | The room's decisions, newest first: `{ seq, at, actor, actorName, text, kind, agent }`.                                                            |
 | `libcon://catalog`   | `{ structures: [StructurePlan] }` — the library an agent designs from.                                                                             |
 | `libcon://schema`    | `{ structure, string, expandedString }` — the JSON Schemas a proposal must satisfy.                                                                |
@@ -167,6 +167,8 @@ any of the bound fields makes decryption fail.
 | `post_note`         | `{ artifactId, text?, list?, forOwner? }`                                        | `contribute`     |
 | `cluster_artifacts` | `{ artifactId, stepId?, clusters: [{ label, members: [{owner, artifactId}] }] }` | `organize`       |
 | `tag_artifact`      | `{ artifactId, owner, stepId?, tags: string[] }`                                 | `organize`       |
+| `release`           | `{ artifactId, stepId? }` — reveals every held value of that artifact            | `facilitate`     |
+| `flag_entry`        | `{ artifactId, entry, tags: string[] }` — flags one of this agent's own entries   | `contribute`     |
 | `summarize_step`    | `{ text, artifactId? }` — posts the summary as this agent's note                 | `contribute`     |
 | `advance_step`      | `{ action?: 'advance' \| 'finish' \| 'next' }` — auto by default                 | `facilitate`     |
 | `set_timer`         | `{ action: 'start' \| 'pause' \| 'resume' \| 'extend' \| 'skip', byMs? }`        | `facilitate`     |
