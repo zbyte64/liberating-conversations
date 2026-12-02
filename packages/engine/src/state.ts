@@ -70,6 +70,7 @@ export function createSession(options: {
     settings: {},
     clusters: [],
     tags: [],
+    entryTags: [],
     proposals: [],
     updatedAt: 0,
     seq: 0,
@@ -106,6 +107,7 @@ export function cloneState(state: SessionState): SessionState {
       })),
     })),
     tags: state.tags.map((entry) => ({ ...entry, tags: [...entry.tags] })),
+    entryTags: state.entryTags.map((entry) => ({ ...entry, tags: [...entry.tags] })),
     proposals: state.proposals.map((proposal) => ({
       ...proposal,
       string: cloneString(proposal.string),
@@ -465,6 +467,34 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.outputs = next.outputs.map(revealed);
       return next;
     }
+    case 'entryTagged': {
+      // One flag set per (step, artifact, owner, entry): a later command replaces the earlier
+      // answer instead of stacking two readings of the same line.
+      const others = next.entryTags.filter(
+        (entry) =>
+          !(
+            entry.stepId === event.stepId &&
+            entry.artifactId === event.artifactId &&
+            entry.owner === event.owner &&
+            entry.entry === event.entry
+          ),
+      );
+      // An empty list clears the entry's flags instead of storing an empty entry.
+      next.entryTags =
+        event.tags.length === 0
+          ? others
+          : [
+              ...others,
+              {
+                stepId: event.stepId,
+                artifactId: event.artifactId,
+                owner: event.owner,
+                entry: event.entry,
+                tags: [...event.tags],
+              },
+            ];
+      return next;
+    }
     case 'stringProposed': {
       const others = next.proposals.filter((proposal) => proposal.id !== event.proposal.id);
       // Bounded: a room that has been open for a long time keeps the newest handful, so the
@@ -583,6 +613,10 @@ export function redactForAgent(state: SessionState, agentPeer: string): SessionS
     }))
     .filter((entry) => entry.clusters.length > 0);
   next.tags = next.tags.filter((entry) =>
+    kept.has(`${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}`),
+  );
+  // A flag belongs to a value: when the value leaves, so do its flags.
+  next.entryTags = next.entryTags.filter((entry) =>
     kept.has(`${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}`),
   );
   return next;

@@ -55,8 +55,10 @@ const SAMPLE: Record<Command['type'], Command> = {
     clusters: [{ label: 'ideas', members: [{ owner: 'mate', artifactId: 'notes' }] }],
   },
   tag: { type: 'tag', artifactId: 'notes', owner: 'mate', tags: ['idea'] },
-  // Phase 7: revealing a held artifact the seed's step declares as held.
+  // Phase 7: revealing a held artifact the seed's step declares as held, and flagging one
+  // entry of a list the sender wrote itself (`waiting` posts it in the seed).
   release: { type: 'release', artifactId: 'line' },
+  flagEntry: { type: 'flagEntry', artifactId: 'ideas', entry: 'one idea', tags: ['control'] },
   proposeString: { type: 'proposeString', string: startOf('engine-fixture').string },
   // The ids are replaced with the seeded proposal's own id in the matrix below.
   acceptProposal: { type: 'acceptProposal', proposalId: 'prop-1' },
@@ -76,8 +78,8 @@ const SAMPLE: Record<Command['type'], Command> = {
  * - `vote`: `mate` has written a `notes` value in the solo step, which a `dots` artifact may
  *   vote for;
  * - `acceptProposal`/`rejectProposal`: an un-started seed holds one proposal from `alice`;
- * - `release`: the session runs `heldFixture`, whose `line` artifact is held, and `waiting`
- *   has written one;
+ * - `release`/`flagEntry`: the session runs `heldFixture`, whose `line` artifact is held and
+ *   whose `ideas` list `waiting` has written an entry into;
  * - everything else: the structure has started at the solo step, where notes are collected.
  */
 function seeded(
@@ -118,8 +120,10 @@ function seeded(
     host.run('alice', { type: 'startTimer' });
     if (options.running !== true) host.run('alice', { type: 'pauseTimer' });
     if (options.plan === HELD_FIXTURE) {
-      // The held structure's values belong to `waiting`, the peer the matrix sends as.
+      // The held structure's values belong to `waiting`, the peer the matrix sends as: a held
+      // line to release and a list entry to flag.
       host.run('waiting', { type: 'postNote', artifactId: 'line', text: 'held idea' });
+      host.run('waiting', { type: 'postNote', artifactId: 'ideas', list: ['one idea'] });
     } else {
       // A note for somebody else's dots to land on.
       host.run('mate', { type: 'postNote', artifactId: 'notes', text: 'mate idea' });
@@ -168,8 +172,8 @@ describe('permission matrix: every command needs its capability', () => {
       const host = seeded({
         started: design ? false : true,
         running: type === 'pauseTimer',
-        // A command that acts on a held artifact runs the structure that declares one.
-        plan: type === 'release' ? HELD_FIXTURE : undefined,
+        // The two Phase 7 commands act on a held artifact and a list: run that structure.
+        plan: type === 'release' || type === 'flagEntry' ? HELD_FIXTURE : undefined,
       });
       if (type === 'nextStructure') {
         // The command only makes sense with an open summary screen: finish the first entry.

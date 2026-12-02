@@ -74,6 +74,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   cluster: 'organize',
   tag: 'organize',
   release: 'facilitate',
+  flagEntry: 'contribute',
   proposeString: 'design',
   acceptProposal: 'design',
   rejectProposal: 'design',
@@ -152,6 +153,8 @@ export function validateCommand(
       return tag(state, command);
     case 'release':
       return release(state, command);
+    case 'flagEntry':
+      return flagEntry(state, from, command);
     case 'proposeString':
       return proposeString(state, from, command, context);
     case 'acceptProposal':
@@ -1232,6 +1235,67 @@ function release(
   return {
     ok: true,
     events: [{ type: 'released', stepId: step.id, artifactId: command.artifactId }],
+  };
+}
+
+/**
+ * Flag one entry of the sender's own list (Phase 7). The tag strings are a convention between
+ * the surface and the definition ("control", "share"); the engine only stores them.
+ *
+ * The owner is always the sender: there is no `forOwner`, so no peer can put a flag on somebody
+ * else's line. Naming an entry that the sender's value does not hold is refused, which is what
+ * keeps a stale client from flagging a line that was since rewritten.
+ */
+function flagEntry(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'flagEntry' }>,
+): CommandResult {
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared) {
+    return reject('unknown-artifact', `this step collects no artifact ${command.artifactId}`);
+  }
+  if (declared.kind !== 'list') {
+    return reject('invalid', `the artifact ${declared.id} is not a list`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const owner = ownerOf(state, from, declared.scope === 'group');
+  if (owner === undefined) {
+    return reject('no-core-group', `${from} is not in a group this step writes to`);
+  }
+  const entry = command.entry.trim();
+  const value = state.artifacts.find(
+    (artifact) => artifact.artifactId === declared.id && artifact.owner === owner,
+  );
+  if (entry === '' || !value || !listOf(value).includes(entry)) {
+    return reject('unknown-artifact', `${command.entry} is not an entry of ${declared.id}`);
+  }
+  if (command.tags.length > 8) return reject('invalid', 'an entry takes at most 8 flags');
+  const tags: string[] = [];
+  for (const raw of command.tags) {
+    const flag = raw.trim();
+    if (flag.length === 0 || flag.length > 40) {
+      return reject('invalid', 'a flag is 1 to 40 characters');
+    }
+    if (!tags.includes(flag)) tags.push(flag);
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'entryTagged',
+        stepId: step.id,
+        artifactId: declared.id,
+        owner,
+        entry,
+        tags,
+      },
+    ],
   };
 }
 

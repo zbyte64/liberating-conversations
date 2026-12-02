@@ -307,6 +307,18 @@ export interface SessionState {
     readonly owner: string;
     readonly tags: readonly string[];
   }[];
+  /**
+   * Flags an author put on one entry of its own list, keyed by (step, artifact, owner, entry)
+   * (Phase 7). Per entry, not per value: "this one is within my control" is a statement about
+   * one line of a 15% list. The engine stores the tag strings and never interprets them.
+   */
+  readonly entryTags: readonly {
+    readonly stepId: string;
+    readonly artifactId: string;
+    readonly owner: string;
+    readonly entry: string;
+    readonly tags: readonly string[];
+  }[];
   /** Strings proposed for this room and not yet accepted or rejected, newest last. */
   readonly proposals: readonly StringProposal[];
   /** Host-clock timestamp of the last applied event. */
@@ -450,6 +462,16 @@ export type Command =
    * empty or already-released artifact is accepted and changes nothing.
    */
   | { readonly type: 'release'; readonly artifactId: string; readonly stepId?: string }
+  /**
+   * Flag one entry of the sender's own list (Phase 7). There is no way to name someone else:
+   * a flag is a statement the author makes about their own line.
+   */
+  | {
+      readonly type: 'flagEntry';
+      readonly artifactId: string;
+      readonly entry: string;
+      readonly tags: readonly string[];
+    }
   /** Propose a string for this room, before the session runs (`design`). */
   | { readonly type: 'proposeString'; readonly string: LsStringPlan }
   | { readonly type: 'acceptProposal'; readonly proposalId: string }
@@ -572,6 +594,15 @@ export type Event =
    * visible to the room. One event for the whole artifact, so a wall fills in one apply.
    */
   | { readonly type: 'released'; readonly stepId: string; readonly artifactId: string }
+  /** One entry of a list was flagged; an empty `tags` list clears the entry's flags. */
+  | {
+      readonly type: 'entryTagged';
+      readonly stepId: string;
+      readonly artifactId: string;
+      readonly owner: string;
+      readonly entry: string;
+      readonly tags: readonly string[];
+    }
   /** A string was proposed for the room (design mode). */
   | { readonly type: 'stringProposed'; readonly proposal: StringProposal }
   /** A human accepted a proposal: its string replaces the room's carried string. */
