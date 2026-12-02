@@ -144,7 +144,8 @@ Supporting Phase 3 items (not exit criteria):
 | 8.2 | Ecocycle Planning runs end to end: personal placements overlay onto the shared board, trap zones highlight, action cards attach | `not-started` | Catalog §3 Ecocycle entry. |
 | 8.3 | Folding Spectrogram's fold pairs opposite positions deterministically | `not-started` | Property-tested like the other grouping rules. |
 | 8.4 | Options Place runs with participant-created sessions and mid-round moves | `not-started` | Self-selected grouping extension. |
-| 8.5 | Every new structure ships as a definition file plus view components; the engine-agnostic guard and fifth-structure fixture test still pass | `not-started` | Same guards as 3.3 / 7.3. |
+| 8.5 | Shift & Share runs with presenter stations and scheduled audience rotation between rounds | `not-started` | Stations + rotation rota; catalog §3 Shift & Share entry. |
+| 8.6 | Every new structure ships as a definition file plus view components; the engine-agnostic guard and fifth-structure fixture test still pass | `not-started` | Same guards as 3.3 / 7.3. |
 
 ## Phase 9: Integrations and companion mode — not-started
 

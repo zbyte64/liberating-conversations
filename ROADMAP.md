@@ -279,7 +279,7 @@ The UX contrast with Miro and Excalidraw, applied first to the four structures t
 
 Grow the shared visual components and the schema primitives the catalog ranks highest (§5), then ship the backlog structures that compose them (§6 steps 2–4). Each new structure is a definition file plus view components — the Phase 3 exit criterion stays intact.
 
-- **Intra-group roles**: named seats (client/consultant, host/scribe, elder/youth), rotating per round or held across rounds, with per-role visibility including the turned-back / listening-only state. Unlocks **Troika Consulting** and **Wise Crowds** (both §5 backlog names), plus Helping Heuristics and DAD later.
+- **Intra-group roles**: named seats (client/consultant, host/scribe, elder/youth), rotating per round or held across rounds, with per-role visibility including the turned-back / listening-only state. Unlocks **Troika Consulting** and **Wise Crowds**, plus Helping Heuristics and DAD later.
 - **Spotlight / fishbowl**: inner speakers, outer observers, a question queue, phase-gated speaking rights (shared by Wise Crowds, UX Fishbowl, Celebrity Interview).
 - **Mid-step role/direction swaps with sub-timers** (9 Whys, HSR, Positive Gossip).
 - **Fixed-template placement**: cards placed on zones/axes/quadrants of a pre-drawn diagram, with personal→shared overlay. Unlocks **Ecocycle Planning** first (flagship template), then Agreement & Certainty and Critical Uncertainties on the same machinery.
@@ -293,6 +293,7 @@ Grow the shared visual components and the schema primitives the catalog ranks hi
 - Ecocycle Planning runs end to end: personal placements overlay onto the shared board, trap zones highlight, action cards attach to trapped items.
 - Folding Spectrogram's fold pairs opposite positions deterministically (property-tested like the other grouping rules).
 - Options Place runs with participant-created sessions and mid-round moves.
+- Shift & Share runs with presenter stations and scheduled audience rotation between rounds.
 - Every new structure ships as a definition file plus view components; the engine-agnostic guard and the fifth-structure fixture test still pass.
 
 ### Phase 9: Integrations and companion mode
