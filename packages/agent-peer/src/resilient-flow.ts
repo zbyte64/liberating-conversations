@@ -714,6 +714,16 @@ export class ResilientFlow {
     this.command({ type: 'postNote', artifactId, text });
   }
 
+  /** Reveal a held artifact's values to the room (a facilitator's action). */
+  release(artifactId: string, stepId?: string): void {
+    this.command({ type: 'release', artifactId, ...(stepId !== undefined ? { stepId } : {}) });
+  }
+
+  /** Flag one entry of this person's own list ("control", "share"). */
+  flagEntry(artifactId: string, entry: string, tags: readonly string[]): void {
+    this.command({ type: 'flagEntry', artifactId, entry, tags: [...tags] });
+  }
+
   /** Give an admitted peer scopes (`host:grant`); the engine refuses what you do not hold. */
   grant(peer: string, capabilities: readonly string[]): void {
     this.command({ type: 'grant', peer, capabilities: [...capabilities] });

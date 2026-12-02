@@ -337,3 +337,86 @@ describe('flow view: agents excluded from a step', () => {
     ]);
   });
 });
+
+describe('flow view: labels, groups and the connection trail (Phase 7)', () => {
+  it("shows the definition's own label for an artifact, not its id", () => {
+    const { host } = room();
+    host.start('1-2-4-all');
+    const notes = host.view().artifacts.find((artifact) => artifact.artifactId === 'notes');
+    expect(notes?.label).toBe('My notes');
+  });
+
+  it('names the members of my group by peer id as well as by name', () => {
+    const { host } = room();
+    host.start('1-2-4-all');
+    // Solo reflection: one person per group.
+    expect(host.view().myGroup?.members).toEqual(['host']);
+    host.advance();
+    expect(host.view().myGroup?.members.sort()).toEqual(['ada', 'host']);
+  });
+
+  it('names the partners a person has already met, in the order they met them', () => {
+    const { host } = room();
+    // Four people, so every round seats two pairs and the circle has somebody new for the
+    // second round (an odd roster is one trio, where everybody meets everybody at once).
+    host.admitPeer('bee', 'Bee', []);
+    host.admitPeer('cam', 'Cam', []);
+    host.start('impromptu-networking');
+    host.advance(); // into the rotating rounds step
+    expect(host.view().trail).toEqual([]);
+    const firstRound = host.view().myGroup?.members.find((peer) => peer !== 'host');
+    host.advance(); // round 2: round 1's pairing is recorded
+    expect(host.view().trail.map((entry) => entry.partner)).toEqual([firstRound]);
+    host.advance(); // round 3: two partnerships recorded
+    const trail = host.view().trail;
+    expect(trail).toHaveLength(2);
+    expect(new Set(trail.map((entry) => entry.partner)).size).toBe(2);
+    expect(trail[0]?.partner).toBe(firstRound);
+    expect(trail[0]?.partnerName).toBe(
+      host.view().roster.find((member) => member.peer === firstRound)?.name,
+    );
+  });
+});
+
+describe('flow view: prior rungs of a structure (Phase 7)', () => {
+  it('shows what an earlier step of the same structure collected, with its label', () => {
+    const { host } = room();
+    host.start('what-so-what-now-what');
+    host.saveNote('observations', 'the room went quiet');
+    host.advance();
+    const rung = host.view().priorRungs.find((entry) => entry.stepId === 'what-solo');
+    expect(rung?.label).toBe('What I observed');
+    expect(rung?.entries).toEqual([{ ownerName: 'host', text: 'the room went quiet' }]);
+  });
+
+  it('leaves the earlier steps out when the structure is still on its first step', () => {
+    const { host } = room();
+    host.start('what-so-what-now-what');
+    expect(host.view().priorRungs).toEqual([]);
+  });
+});
+
+describe('flow view: per-entry flags (Phase 7)', () => {
+  it("shows the flags an author put on one entry of the step's list", () => {
+    const { host } = room();
+    host.start('impromptu-networking');
+    for (let guard = 0; guard < 20 && host.view().stepId !== 'harvest'; guard += 1) host.advance();
+    expect(host.view().stepId).toBe('harvest');
+    host.saveNote('harvest', 'what a partner said');
+    host.flagEntry('harvest', 'what a partner said', ['share']);
+    expect(host.view().entryTags).toMatchObject([
+      { artifactId: 'harvest', entry: 'what a partner said', tags: ['share'] },
+    ]);
+  });
+
+  it('keeps another step’s flags out of the current step', () => {
+    const { host } = room();
+    host.start('impromptu-networking');
+    for (let guard = 0; guard < 20 && host.view().stepId !== 'harvest'; guard += 1) host.advance();
+    host.saveNote('harvest', 'what a partner said');
+    host.flagEntry('harvest', 'what a partner said', ['share']);
+    host.finishStructure();
+    host.nextStructure();
+    expect(host.view().entryTags).toEqual([]);
+  });
+});

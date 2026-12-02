@@ -133,6 +133,8 @@ export interface RosterView {
 export interface GroupView {
   readonly id: string;
   readonly names: readonly string[];
+  /** The peer ids behind those names, so a surface can say "I am with this person". */
+  readonly members: readonly string[];
 }
 
 /** A note in the shared harvest. */
@@ -147,8 +149,10 @@ export interface ArtifactView {
   readonly artifactId: string;
   readonly kind: string;
   readonly scope: 'participant' | 'group';
-  /** The label the structure gives it ("My 15%", "What we saw"). */
+  /** The label the structure gives it ("My 15%", "What we saw"), or the id when it has none. */
   readonly label: string;
+  /** True while this value is held: written by its author, not yet released to the room. */
+  readonly held: boolean;
   /** The id to send back with `postNote`/`vote`: the same declaration id. */
   readonly owner: string;
   /** A person's or group's value: text for a note, entries for a list, dots for votes. */
@@ -257,6 +261,37 @@ export interface FlowView {
     readonly artifactId: string;
     readonly owner: string;
     readonly ownerName: string;
+    readonly tags: readonly string[];
+  }[];
+  /**
+   * The purpose-built surface the current step declares (Phase 7). Absent means the step has
+   * none: the page draws its generic panels. The component name is data — the page maps it.
+   */
+  readonly surface?: {
+    readonly component: string;
+    readonly artifacts?: readonly string[];
+  };
+  /** The partners this person has already met in a rotating step, oldest first. */
+  readonly trail: readonly {
+    readonly partner: string;
+    readonly partnerName: string;
+  }[];
+  /**
+   * Earlier steps of this structure, oldest first, as a ladder reads them: what the room has
+   * already written there. Visibility-filtered like the harvest, so a held value stays its
+   * author's and an agent sees only what it may read.
+   */
+  readonly priorRungs: readonly {
+    readonly stepId: string;
+    readonly label: string;
+    readonly entries: readonly { readonly ownerName: string; readonly text: string }[];
+  }[];
+  /** Flags authors put on their own list entries in the current step ("control", "share"). */
+  readonly entryTags: readonly {
+    readonly artifactId: string;
+    readonly owner: string;
+    readonly ownerName: string;
+    readonly entry: string;
     readonly tags: readonly string[];
   }[];
   /** The room's decisions, newest first (admissions, grants, proposals, step moves). */
@@ -560,6 +595,16 @@ export class FlowSession {
     this.command({ type: 'postNote', artifactId, text });
   }
 
+  /** Reveal a held artifact's values to the room (a facilitator's action). */
+  release(artifactId: string, stepId?: string): void {
+    this.command({ type: 'release', artifactId, ...(stepId !== undefined ? { stepId } : {}) });
+  }
+
+  /** Flag one entry of this person's own list ("control", "share"). */
+  flagEntry(artifactId: string, entry: string, tags: readonly string[]): void {
+    this.command({ type: 'flagEntry', artifactId, entry, tags: [...tags] });
+  }
+
   // -------------------------------------------------------------- view
 
   /** Everything the page renders, derived from the current state. */
@@ -581,10 +626,14 @@ export class FlowSession {
       }
       return 'group';
     };
+    // Two boundaries, both view contracts (the room key is the trust boundary, ADR 0028):
+    // a held value is its author's until a facilitator releases it, and an agent reads only
+    // what the step shares with agents (plus its own values).
     const visible = (value: Artifact): boolean =>
-      !meAgent ||
-      visibilityOf(value.stepId, value.artifactId) === 'all' ||
-      value.owner === this.#ownPeerId;
+      (value.held !== true || value.owner === this.#ownPeerId) &&
+      (!meAgent ||
+        visibilityOf(value.stepId, value.artifactId) === 'all' ||
+        value.owner === this.#ownPeerId);
     const structure = state.current
       ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
       : undefined;
@@ -595,6 +644,7 @@ export class FlowSession {
     const groups: GroupView[] = state.groups.map((group) => ({
       id: group.id,
       names: group.members.map(nameOf),
+      members: [...group.members],
     }));
     const myGroup = groups.find((group) =>
       state.groups
@@ -661,9 +711,10 @@ export class FlowSession {
           artifactId: artifact.id,
           kind: artifact.kind,
           scope: artifact.scope,
-          // The plan carries no label: the artifact id is what a person reads in the plan
-          // view, and the structure's own wording lives in the definition.
-          label: artifact.id,
+          // The definition's own wording ("My 15%"), falling back to the id for a plan that
+          // declares no label.
+          label: artifact.label ?? artifact.id,
+          held: value?.held === true,
           owner,
           text: value?.text ?? '',
           entries: kindIsList(artifact.kind) ? listOf(value) : [],
@@ -705,6 +756,51 @@ export class FlowSession {
         ownerName: nameOfOwner(entry.owner),
         tags: entry.tags,
       }));
+    // The flags of an entry travel with the value they belong to: a value its reader may not
+    // see takes its flags with it, so a held line's tags cannot leak before its release.
+    const visibleValues = new Set(
+      state.artifacts.filter(visible).map((value) => `${value.artifactId}\u0000${value.owner}`),
+    );
+    const entryTags = step
+      ? state.entryTags
+          .filter(
+            (entry) =>
+              entry.stepId === step.id &&
+              visibleValues.has(`${entry.artifactId}\u0000${entry.owner}`),
+          )
+          .map((entry) => ({
+            artifactId: entry.artifactId,
+            owner: entry.owner,
+            ownerName: nameOfOwner(entry.owner),
+            entry: entry.entry,
+            tags: [...entry.tags],
+          }))
+      : [];
+    const trail = (state.rotation?.seen ?? [])
+      .filter(([first, second]) => first === this.#ownPeerId || second === this.#ownPeerId)
+      .map(([first, second]) => (first === this.#ownPeerId ? second : first))
+      .filter((partner, index, all) => all.indexOf(partner) === index)
+      .map((partner) => ({ partner, partnerName: nameOf(partner) }));
+    const priorRungs: Array<FlowView['priorRungs'][number]> = [];
+    for (const prior of structure?.steps.slice(0, state.current?.stepIndex ?? 0) ?? []) {
+      for (const artifact of prior.artifacts) {
+        if (artifact.kind === 'none') continue;
+        // A surface names the artifact ids it stacks; a step that declares none shows every
+        // artifact the earlier steps wrote.
+        if (step?.surface?.artifacts && !step.surface.artifacts.includes(artifact.id)) continue;
+        const values = state.outputs.filter(
+          (value) =>
+            value.stepId === prior.id && value.artifactId === artifact.id && visible(value),
+        );
+        const entries = values.flatMap((value) =>
+          (kindIsList(artifact.kind) ? listOf(value) : [value.text])
+            .filter((text) => text !== '')
+            .map((text) => ({ ownerName: nameOfOwner(value.owner), text })),
+        );
+        if (entries.length === 0) continue;
+        priorRungs.push({ stepId: prior.id, label: artifact.label ?? artifact.id, entries });
+      }
+    }
     return {
       started: state.current !== null,
       stopped: state.stopped,
@@ -759,6 +855,17 @@ export class FlowSession {
       })),
       clusters,
       tags,
+      ...(step?.surface
+        ? {
+            surface: {
+              component: step.surface.component,
+              ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
+            },
+          }
+        : {}),
+      trail,
+      priorRungs,
+      entryTags,
       activity: activityOf(state, this.log),
     };
   }
