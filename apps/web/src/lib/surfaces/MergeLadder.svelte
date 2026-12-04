@@ -1,62 +1,101 @@
 <script lang="ts">
-  // The merge ladder (Phase 7): the 1 → 2 → 4 → all shape of a structure whose steps widen.
+  // 1-2-4-All: one continuous sticky-note board that widens (catalog §3, Phase 7 reopen).
   //
-  // What it renders, from `FlowView` alone:
-  //
-  // - the rail: one rung per step of the structure (`surfaces/ladder.ts` decides the marks), so
-  // a person can see how far the room has climbed without reading a step counter;
-  // - the notes the ladder is about: what the people this person is with now have written
-  // (`myGroup.members`), which is what "1 become 2 become 4" means. Their own carried note is
-  // the page's "My notes" strip above the surface, so it is not repeated here;
-  // - the composer that writes this person's note for the current rung;
-  // - every other artifact of the step through the generic cards, so nothing a step collects
-  // becomes unwritable just because the step has a surface.
-  //
-  // Styling is global (`app.css`, the `.ladder`/`.note-card` classes); the component carries no
-  // `<style>` block, like the rest of the app.
+  // My notes are here at every rung — the board follows me from solo to pairs to foursomes.
+  // When the group widens, my neighbours' cards join the same board (their color, their
+  // provenance); nothing is re-typed and nothing of mine disappears. The ladder is a slim
+  // progress mark, not a panel. The foursome's pick is dot voting on the cards themselves:
+  // a dot on a card, taken back the same way — no drag target, no second composer.
 
   import type { SurfaceProps } from '#lib/surfaces/props';
-  import ArtifactPanels from '#lib/ArtifactPanels.svelte';
+  import { asCard } from '#lib/surfaces/props';
+  import type { BoardCard } from '#lib/surfaces/board';
+  import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { rungStates } from '#lib/surfaces/ladder';
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onVote }: Props = $props();
-
-  let draft = $state('');
+  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote, onVote }: Props =
+    $props();
 
   const states = $derived(rungStates(view.stepIndex, view.stepCount));
 
-  /** The note artifact the ladder climbs with: the step's own participant-scoped notes. */
+  /** The notes artifact the ladder climbs with. */
   const notesId = $derived(
     view.artifacts.find((artifact) => artifact.kind === 'notes' && artifact.scope === 'participant')
       ?.artifactId,
   );
-  /** Everybody else's notes in this step, narrowed to the people this person is with now. */
-  const neighbours = $derived(
-    view.artifacts.filter(
-      (artifact) =>
-        artifact.artifactId === notesId &&
-        artifact.owner !== ownPeerId &&
-        (view.myGroup?.members.includes(artifact.owner) ?? false),
-    ),
+
+  /** My board: every card I wrote in this structure, newest copy of each (follows me). */
+  const mine = $derived(
+    view.myNotesBoard.filter((card) => notesId !== undefined && card.artifactId === notesId),
   );
 
-  /** The step's other artifacts, which the generic cards render. */
-  const rest = $derived(view.artifacts.filter((artifact) => artifact.artifactId !== notesId));
+  /** My neighbours' cards at this rung: the people I am with now, on the same board. */
+  const neighbours = $derived(
+    view.artifacts
+      .filter(
+        (artifact) =>
+          artifact.artifactId === notesId &&
+          artifact.owner !== ownPeerId &&
+          (view.myGroup?.members.includes(artifact.owner) ?? false),
+      )
+      .map(asCard)
+      .filter((card): card is BoardCard => card !== null),
+  );
 
-  function save(event: SubmitEvent): void {
-    event.preventDefault();
-    const text = draft.trim();
-    if (text === '' || notesId === undefined) return;
-    onSaveNote(notesId, text);
-    draft = '';
+  const boardCards = $derived([...mine, ...neighbours]);
+
+  /** The foursome's pick: a votes artifact the step declares, spent on the board's cards. */
+  const votesId = $derived(
+    view.artifacts.find((artifact) => artifact.kind === 'votes')?.artifactId,
+  );
+  /** The step's dot allocation (the plan's jar), so the board knows when dots run out. */
+  const allocation = $derived(
+    view.artifacts.find((artifact) => artifact.kind === 'votes')?.jar ?? 2,
+  );
+  const dotsLeft = $derived(Math.max(0, allocation - view.myDots.length));
+
+  function dotCount(card: BoardCard): number {
+    return (
+      view.dots.find(
+        (count) =>
+          count.forOwner === card.owner &&
+          count.forId === card.artifactId &&
+          count.forNote === card.noteId,
+      )?.dots ?? 0
+    );
+  }
+
+  function myDot(card: BoardCard): boolean {
+    return view.myDots.some(
+      (dot) =>
+        dot.forOwner === card.owner && dot.forId === card.artifactId && dot.forNote === card.noteId,
+    );
+  }
+
+  /** A dot on a card — or the same gesture taking it back (the engine's one rule). */
+  function castDot(card: BoardCard): void {
+    if (votesId === undefined) return;
+    onVote({
+      artifactId: votesId,
+      forOwner: card.owner,
+      forId: card.artifactId,
+      noteFor: card.noteId,
+    });
+  }
+
+  /** The rung mark for a born-step: the step's own title head ("2 — Pair up" → "2"). */
+  function rungLabel(stepId: string): string {
+    const step = view.structureSteps.find((candidate) => candidate.id === stepId);
+    const head = step?.title.split('—')[0]?.trim();
+    return head && head.length <= 4 ? head : (step?.title ?? stepId);
   }
 </script>
 
 <section class="surface" data-testid="merge-ladder" aria-labelledby="merge-ladder-heading">
-  <h3 id="merge-ladder-heading" class="muted">The ladder</h3>
-  <ol class="ladder">
+  <h3 id="merge-ladder-heading" class="sr-only">The merge ladder</h3>
+  <ol class="ladder ladder-slim" aria-label="Progress through 1, 2, 4, All">
     {#each states as state, index (index)}
       <li
         class="rung"
@@ -65,49 +104,35 @@
         data-active={state === 'current'}
         aria-current={state === 'current' ? 'step' : undefined}
       >
-        <span class="rung-number">{index + 1}</span>
-        {#if state === 'current'}
-          <span class="rung-title" data-testid="merge-rung-title">{view.stepTitle}</span>
-        {/if}
+        <span class="rung-number">{['1', '2', '4', 'All'][index] ?? index + 1}</span>
       </li>
     {/each}
   </ol>
 
   {#if notesId}
-    <div class="cards">
-      {#each neighbours as card (card.owner)}
-        <article class="note-card" data-testid="ladder-card">
-          <p class="muted">{card.ownerName}</p>
-          {#if card.text}
-            <p data-testid="ladder-text">{card.text}</p>
-          {:else}
-            <p class="muted">Nothing yet.</p>
-          {/if}
-        </article>
-      {/each}
-      {#if neighbours.length === 0}
-        <p class="muted" data-testid="ladder-alone">
-          Nobody else in this rung yet: what you write travels with you to the next one.
-        </p>
-      {/if}
-    </div>
-
-    <form class="composer" onsubmit={save}>
-      <label>
-        <span class="muted">My notes ({view.stepTitle})</span>
-        <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="2"></textarea>
-      </label>
-      <button type="submit" data-testid="save-note">Save note</button>
-    </form>
+    <NoteBoard
+      cards={boardCards}
+      {ownPeerId}
+      stepId={view.stepId}
+      {rungLabel}
+      testId="ladder-board"
+      emptyText="Write your first note: it travels with you up the ladder."
+      onAdd={(text) => onSaveNote(notesId, text)}
+      onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+      onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+      onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+      dotCount={votesId ? dotCount : undefined}
+      myDot={votesId ? myDot : undefined}
+      onDot={votesId ? castDot : undefined}
+      dotsLeft={votesId ? dotsLeft : undefined}
+    />
   {/if}
 
-  {#if rest.length > 0}
-    <ArtifactPanels
-      artifacts={rest}
-      dots={view.dots}
-      clusters={view.clusters}
-      {onSaveNote}
-      {onVote}
-    />
+  {#if votesId}
+    <p class="muted dot-hint" data-testid="dot-hint">
+      {dotsLeft > 0
+        ? `Our pick: put your ${dotsLeft === 1 ? 'last dot' : `${dotsLeft} dots`} on the ideas you would bring to the room.`
+        : 'Your dots are placed — tap a dotted card to take one back.'}
+    </p>
   {/if}
 </section>

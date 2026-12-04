@@ -1,28 +1,22 @@
 <script lang="ts">
-  import type { SurfaceProps } from '#lib/surfaces/props';
-  import ArtifactPanels from '#lib/ArtifactPanels.svelte';
-  import { flagsOf, permittedEntries } from '#lib/surfaces/fifteen';
+  // The 15% Solutions board (Phase 7 reopen).
+  //
+  // My actions are sticky cards like everywhere else (catalog §2.1). Two gestures live on
+  // the card itself: a "within my control" stamp and a share flip — only flipped cards reach
+  // the room's harvest wall. The flags are the engine's entry tags ("control", "share"); the
+  // engine stores the strings and never interprets them.
 
-  // The 15% Solutions card (Phase 7).
-  //
-  // The structure asks one person two questions about each line they wrote: is this within my
-  // own control, and am I willing to share it? Both are per-entry flags (the engine stores tag
-  // strings and never interprets them), so this card is where the flags earn their keep:
-  //
-  // - the author's own list, each line with a "within my control" checkbox and a "share with the
-  //   room" checkbox, both writing the entry's whole flag set;
-  // - the room's harvest, which shows only the lines their authors shared — never the ones they
-  //   kept to themselves, and never a line somebody else marked as shared.
-  //
-  // `surfaces/fifteen.ts` holds the two rules that decide this, so they are unit-tested.
+  import type { SurfaceProps } from '#lib/surfaces/props';
+  import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
+  import { flagsOf, permittedEntries } from '#lib/surfaces/fifteen';
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onVote, onFlagEntry }: Props = $props();
+  let { view, ownPeerId, onSaveNote, onFlagEntry }: Props = $props();
 
   let draft = $state('');
 
-  /** The list the card is about: the artifact the step's surface names. */
+  /** The list the board is about: the artifact the step's surface names. */
   const listId = $derived(
     view.surface?.artifacts?.[0] ??
       view.artifacts.find(
@@ -36,20 +30,16 @@
       (artifact) => artifact.artifactId === listId && artifact.owner === ownPeerId,
     ),
   );
-  /** True when the running step collects the list, which is when flags may be set. */
   const flaggable = $derived(view.artifacts.some((artifact) => artifact.artifactId === listId));
 
-  /** The room's harvest: only the entries their authors shared. */
+  /** The room's harvest: only the lines their authors shared. */
   const shared = $derived(permittedEntries(view.priorRungs, view.entryTags, listId));
-
-  /** Every artifact the card does not own, rendered by the generic cards. */
-  const rest = $derived(view.artifacts.filter((artifact) => artifact.artifactId !== listId));
 
   function tagsFor(entry: string): readonly string[] {
     return flagsOf(view.entryTags, listId, ownPeerId, entry);
   }
 
-  /** Toggle one flag on one of this person's own entries, keeping the other flag as it was. */
+  /** Toggle one flag on one of this person's own lines, keeping the other flag as it was. */
   function toggle(entry: string, flag: string, on: boolean): void {
     if (listId === undefined) return;
     const tags = tagsFor(entry).filter((tag) => tag !== flag);
@@ -66,69 +56,81 @@
 </script>
 
 <section class="surface fifteen-card" data-testid="fifteen-card" aria-labelledby="fifteen-heading">
-  <h3 id="fifteen-heading" class="muted">My 15%</h3>
+  <h3 id="fifteen-heading" class="sr-only">My 15%</h3>
 
   {#if mine && mine.entries.length > 0}
-    <ul class="entries" data-testid="fifteen-entries">
+    <div class="fifteen-board" data-testid="fifteen-entries">
       {#each mine.entries as entry (entry)}
         {@const tags = tagsFor(entry)}
-        <li class="note-card" data-testid="fifteen-entry" data-entry={entry}>
-          <p data-testid="fifteen-entry-text">{entry}</p>
+        <article
+          class="sticky fifteen-sticky"
+          class:shared={tags.includes('share')}
+          data-testid="fifteen-entry"
+          data-entry={entry}
+          style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]}
+        >
+          <p class="sticky-text" data-testid="fifteen-entry-text">{entry}</p>
           {#if flaggable}
-            <label class="flag">
-              <input
-                type="checkbox"
+            <footer class="sticky-foot fifteen-gestures">
+              <button
+                type="button"
+                class="stamp"
+                class:on={tags.includes('control')}
                 data-testid="flag-control"
-                checked={tags.includes('control')}
-                onchange={(event) => toggle(entry, 'control', event.currentTarget.checked)}
-              />
-              Within my control
-            </label>
-            <label class="flag">
-              <input
-                type="checkbox"
+                aria-pressed={tags.includes('control')}
+                onclick={() => toggle(entry, 'control', !tags.includes('control'))}
+              >
+                ✓ within my control
+              </button>
+              <button
+                type="button"
+                class="flip"
+                class:on={tags.includes('share')}
                 data-testid="flag-share"
-                checked={tags.includes('share')}
-                onchange={(event) => toggle(entry, 'share', event.currentTarget.checked)}
-              />
-              I am willing to share this
-            </label>
+                aria-pressed={tags.includes('share')}
+                onclick={() => toggle(entry, 'share', !tags.includes('share'))}
+              >
+                {tags.includes('share') ? 'shared' : 'share'}
+              </button>
+            </footer>
           {/if}
-        </li>
+        </article>
       {/each}
-    </ul>
+    </div>
   {/if}
 
   {#if mine && flaggable}
-    <form class="composer" onsubmit={save}>
-      <label>
-        <span class="muted">What can you do on your own?</span>
-        <input type="text" data-testid="note-input" bind:value={draft} maxlength="280" />
-      </label>
-      <button type="submit" data-testid="save-note">Add</button>
+    <form class="board-composer" onsubmit={save}>
+      <textarea
+        data-testid="note-input"
+        bind:value={draft}
+        placeholder="What can you do on your own? Enter to add"
+        maxlength="280"
+        rows="1"
+        onkeydown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            save(event as unknown as SubmitEvent);
+          }
+        }}></textarea>
     </form>
   {/if}
 
-  <h4 class="muted">What the room shares</h4>
-  <ul class="entries" data-testid="fifteen-harvest">
+  <div class="wall fifteen-wall" data-testid="fifteen-harvest">
     {#each shared as entry, index (entry.owner + ':' + index)}
-      <li class="note-card" data-testid="fifteen-shared">
-        <p class="muted">{entry.ownerName}</p>
-        <p data-testid="fifteen-shared-text">{entry.text}</p>
-      </li>
+      <article
+        class="sticky wall-sticky"
+        data-testid="fifteen-shared"
+        style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
+      >
+        <p class="sticky-text" data-testid="fifteen-shared-text">{entry.text}</p>
+        <footer class="sticky-foot">
+          <span class="sticky-author">{entry.ownerName}</span>
+        </footer>
+      </article>
     {/each}
     {#if shared.length === 0}
-      <li class="muted" data-testid="fifteen-harvest-empty">Nobody has shared a line yet.</li>
+      <p class="muted" data-testid="fifteen-harvest-empty">Nobody has shared a line yet.</p>
     {/if}
-  </ul>
-
-  {#if rest.length > 0}
-    <ArtifactPanels
-      artifacts={rest}
-      dots={view.dots}
-      clusters={view.clusters}
-      {onSaveNote}
-      {onVote}
-    />
-  {/if}
+  </div>
 </section>

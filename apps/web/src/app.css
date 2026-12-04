@@ -366,3 +366,469 @@ pre {
     flex-direction: column;
   }
 }
+
+/* ---------------------------------------------------------- the sticky-note board
+ *
+ * Catalog §2.1–§2.3: paper cards on a table. A card is absolutely placed by fractions of the
+ * board (shared state), tilted a deterministic ±2°, colored by its author. Drag follows the
+ * pointer live; a tear-off leaves an undo toast; the composer sits at the board's edge and
+ * Enter posts. At 360px the board becomes a vertical flow — same cards, same gestures.
+ */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.prompt-card {
+  font-size: 1.15rem;
+  line-height: 1.45;
+  background: var(--surface);
+  border-left: 4px solid var(--accent);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  margin: 0;
+}
+
+.surface-meta {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.note-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.9rem;
+  align-content: start;
+  min-height: 16rem;
+  padding: 0.9rem;
+  border-radius: 0.75rem;
+  background:
+    radial-gradient(
+        circle at 1px 1px,
+        color-mix(in srgb, var(--muted) 22%, transparent) 1px,
+        transparent 0
+      )
+      0 0 / 22px 22px,
+    var(--surface);
+  overflow: hidden;
+}
+
+.board-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+}
+
+/* A card with no shared place yet is a normal grid item: cards never overlap in the flow,
+ * whatever their text length (touch has no hover to rescue a covered control). A card that
+ * has been placed — dragged, nudged, or restored from shared state — is absolutely placed by
+ * its fractions of the board instead. */
+.sticky {
+  position: relative;
+  width: auto;
+  max-width: none;
+  padding: 0.6rem 0.7rem 0.4rem;
+  border-radius: 2px;
+  color: #26221a;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.18),
+    0 6px 14px rgb(0 0 0 / 0.12);
+  transform: rotate(var(--tilt, 0deg));
+  transition: box-shadow 150ms ease-out;
+  cursor: grab;
+  touch-action: none;
+  overflow-wrap: anywhere;
+}
+
+.sticky.placed {
+  position: absolute;
+  width: 11rem;
+  max-width: 42%;
+  transition:
+    left 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms ease-out;
+}
+
+.sticky.dragging {
+  transition: box-shadow 150ms ease-out;
+  box-shadow:
+    0 4px 8px rgb(0 0 0 / 0.22),
+    0 16px 32px rgb(0 0 0 / 0.2);
+  cursor: grabbing;
+  z-index: 7;
+}
+
+/* The card under the pointer (or the keyboard focus) comes to the front: a neighbour's card
+ * never sits on top of the control you are aiming at. */
+.sticky:hover,
+.sticky:focus-within {
+  z-index: 6;
+}
+
+.sticky:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sticky.held {
+  outline: 2px dashed color-mix(in srgb, #26221a 45%, transparent);
+  outline-offset: -4px;
+}
+
+.sticky-text {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+  line-height: 1.35;
+  white-space: pre-wrap;
+}
+
+.sticky-edit {
+  width: 100%;
+  font: inherit;
+  font-size: 0.95rem;
+  border: none;
+  background: rgb(255 255 255 / 0.55);
+  color: inherit;
+  border-radius: 2px;
+  resize: vertical;
+}
+
+.sticky-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  color: color-mix(in srgb, #26221a 62%, transparent);
+}
+
+.sticky-author {
+  font-weight: 600;
+}
+
+.sticky-born {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 0 0.35rem;
+}
+
+.sticky-seal {
+  border-radius: 999px;
+  padding: 0 0.35rem;
+  background: color-mix(in srgb, #26221a 14%, transparent);
+}
+
+.sticky-tear {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 0.1rem 0.3rem;
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.sticky:hover .sticky-tear,
+.sticky:focus-within .sticky-tear {
+  opacity: 0.75;
+}
+
+.sticky-tear:hover {
+  opacity: 1;
+  background: rgb(0 0 0 / 0.08);
+}
+
+.board-composer {
+  display: flex;
+  margin-top: 0.5rem;
+}
+
+.board-composer textarea {
+  flex: 1;
+  font: inherit;
+  padding: 0.55rem 0.8rem;
+  border-radius: 999px;
+  border: 1px dashed var(--muted);
+  background: var(--bg);
+  color: var(--fg);
+  resize: none;
+}
+
+.board-composer textarea:focus {
+  border-style: solid;
+  border-color: var(--accent);
+  outline: none;
+}
+
+.board-post {
+  flex: 0 0 auto;
+  width: 2.4rem;
+  height: 2.4rem;
+  margin-left: 0.4rem;
+  border-radius: 50%;
+  border: 1px dashed var(--muted);
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 1.2rem;
+  line-height: 1;
+  padding: 0;
+}
+
+.undo-toast {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  margin: 0.5rem 0 0;
+  padding: 0.4rem 0.8rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
+  border: 1px solid var(--muted);
+}
+
+/* The wall and other read-only card grids: same paper, laid out in flow. */
+.wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.75rem;
+}
+
+.wall-sticky,
+.rung-sticky,
+.fifteen-sticky {
+  position: static;
+  width: auto;
+  max-width: none;
+  cursor: default;
+}
+
+.fifteen-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.75rem;
+}
+
+.fifteen-gestures {
+  gap: 0.4rem;
+}
+
+.stamp,
+.flip {
+  font-size: 0.72rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #26221a 40%, transparent);
+  background: transparent;
+  color: #26221a;
+}
+
+.stamp.on {
+  background: #2e7d4f;
+  border-color: #2e7d4f;
+  color: #fff;
+}
+
+.flip.on {
+  background: #26221a;
+  border-color: #26221a;
+  color: #fff9b1;
+}
+
+.fifteen-sticky.shared {
+  box-shadow:
+    0 0 0 2px #26221a,
+    0 6px 14px rgb(0 0 0 / 0.12);
+}
+
+/* The slim ladder: a progress mark, not a panel. */
+.ladder-slim {
+  gap: 0.35rem;
+}
+
+.ladder-slim .rung {
+  flex: 0 0 auto;
+  min-width: 2.2rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+}
+
+/* The dot: a voter's mark on a card. Always visible (a count is public), filled when it is
+ * yours; the same tap takes it back. */
+.sticky-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border: 1px solid color-mix(in srgb, #26221a 35%, transparent);
+  background: transparent;
+  color: color-mix(in srgb, #26221a 55%, transparent);
+  font-size: 0.72rem;
+  line-height: 1;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.sticky-dot.on {
+  background: #26221a;
+  border-color: #26221a;
+  color: #fff9b1;
+}
+
+.sticky-dot:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dot-hint {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+/* W3: the rung cards sit in a flow grid inside their lane. */
+.rung-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+/* The partner stage: two seats facing, the round timer between. */
+.pair-stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  padding: 1rem 0;
+}
+
+.seat {
+  display: grid;
+  place-items: center;
+  width: 7rem;
+  height: 7rem;
+  border-radius: 1rem;
+  color: #26221a;
+  font-weight: 700;
+  box-shadow: 0 6px 14px rgb(0 0 0 / 0.14);
+  transform: rotate(-1.5deg);
+}
+
+.seat.them {
+  transform: rotate(1.5deg);
+}
+
+.pair-stage.shuffling .seat {
+  animation: seat-shuffle 600ms ease-in-out;
+}
+
+@keyframes seat-shuffle {
+  0% {
+    transform: translateX(0) rotate(0deg);
+  }
+  40% {
+    transform: translateX(0.9rem) rotate(3deg);
+  }
+  100% {
+    transform: translateX(0) rotate(0deg);
+  }
+}
+
+.timer-ring {
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.trail-chip {
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+  color: #26221a;
+  font-size: 0.85rem;
+  box-shadow: 0 2px 5px rgb(0 0 0 / 0.12);
+}
+
+.partner-round {
+  text-align: center;
+  margin: 0;
+}
+
+/* Drawers: the room's chrome during a surface step (catalog §1.4). */
+.room-drawer,
+.groups-drawer {
+  margin: 0.5rem 0;
+}
+
+.room-drawer > summary,
+.groups-drawer > summary,
+.facilitator > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.facilitator {
+  border: 1px solid var(--surface);
+  border-radius: 0.75rem;
+  padding: 0.5rem 0.9rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sticky {
+    transition: none;
+  }
+
+  .pair-stage.shuffling .seat {
+    animation: none;
+  }
+}
+
+/* Narrow form (catalog §1.5): the board becomes a vertical flow of cards in placement
+ * order — free placement becomes ordering, and no note is ever hidden. */
+@media (max-width: 40rem) {
+  .note-board {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.7rem;
+    min-height: 8rem;
+  }
+
+  .note-board .sticky {
+    position: static;
+    width: auto;
+    max-width: none;
+  }
+
+  .board-empty {
+    position: static;
+  }
+
+  .wall,
+  .fifteen-board,
+  .rung-cards {
+    grid-template-columns: 1fr;
+  }
+}

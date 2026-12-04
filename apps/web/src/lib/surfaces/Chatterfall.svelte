@@ -1,71 +1,52 @@
 <script lang="ts">
-  // Chatterfall (Phase 7): the harvest step of an all-hands structure, where every person's idea
-  // is written, held, and then dropped on the wall at once when the facilitator releases it.
+  // Chatterfall (Phase 7 reopen): the harvest wall. Every person holds their ideas on their
+  // own board — sealed to everyone else — until the facilitator releases the artifact; then
+  // every held card flips face-up and cascades onto the wall at once (catalog §2.3).
   //
-  // What it renders, from `FlowView` alone:
-  //
-  // - the composer that holds this person's own entry (`onSaveNote` into the artifact the step's
-  // surface names);
-  // - a "held" marker while the author's entry is still theirs alone;
-  // - the wall: every *released* value of that artifact, revealed with the staggered fall in
-  // `surfaces/animation.ts` (and plainly, with no clock, when the reader asks for reduced
-  // motion);
-  // - every other artifact of the step through the generic cards — the foursome's pick, the
-  // step's notes — so the surface adds a wall rather than replacing what the step collects.
-  //
-  // The release itself is the facilitator's: the console in `FlowPanels.svelte` owns the button,
-  // because revealing everybody's held work at once is a facilitation decision, not an author's.
+  // My board stays visible and editable beside the wall: the harvest never takes my notes
+  // away from me. The release itself is the facilitator's (the console owns the button).
 
   import type { SurfaceProps } from '#lib/surfaces/props';
-  import ArtifactPanels from '#lib/ArtifactPanels.svelte';
+  import { asCard } from '#lib/surfaces/props';
+  import type { BoardCard } from '#lib/surfaces/board';
+  import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { LANDED, revealAt, type RevealFrame } from '#lib/surfaces/animation';
+  import { colorIndexOf, NOTE_COLORS, tiltOf } from '#lib/surfaces/board';
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onVote }: Props = $props();
+  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: Props = $props();
 
-  let draft = $state('');
-
-  /**
-   * The artifact the wall reads: the one the step's surface names, or — for a surface that
-   * names none — the first held artifact the step collects.
-   */
+  /** The artifact the wall reads: the one the surface names, or the first held one. */
   const wallId = $derived(
     view.surface?.artifacts?.[0] ??
       view.artifacts.find((artifact) => artifact.held)?.artifactId ??
       view.artifacts.find((artifact) => artifact.kind === 'notes')?.artifactId,
   );
-  const mine = $derived(
-    view.artifacts.find(
-      (artifact) => artifact.artifactId === wallId && artifact.owner === ownPeerId,
-    ),
-  );
-  /** The released wall: every value of the wall's artifact that is no longer held. */
-  const wall = $derived(
-    view.artifacts.filter(
-      (artifact) =>
-        artifact.artifactId === wallId && artifact.held !== true && artifact.text.trim() !== '',
-    ),
-  );
+
   /**
-   * The step's other artifacts for the generic cards. This person's own carried note is left
-   * out: the page's "My notes" strip already shows it, and a step should not print one line
-   * twice.
+   * My whole board at the harvest: every card I wrote in this structure, carried notes and
+   * held ideas alike — the board follows me here too (catalog §2.2). The wall itself is the
+   * released ideas artifact; my notes stay mine to edit beside it.
    */
-  const rest = $derived(
-    view.artifacts.filter(
-      (artifact) =>
-        artifact.artifactId !== wallId &&
-        !(artifact.scope === 'participant' && artifact.owner === ownPeerId),
-    ),
+  const mine = $derived(view.myNotesBoard);
+
+  /** The wall: every released card of the wall's artifact, from everybody. */
+  const wall = $derived(
+    view.artifacts
+      .filter(
+        (artifact) =>
+          artifact.artifactId === wallId && artifact.held !== true && artifact.text.trim() !== '',
+      )
+      .map(asCard)
+      .filter((card): card is BoardCard => card !== null),
   );
 
-  /** Milliseconds since the wall last grew; `LANDED.progress`-worth of time means at rest. */
+  /** Milliseconds since the wall last grew; infinity means at rest (no motion). */
   let clock = $state(Number.POSITIVE_INFINITY);
 
   $effect(() => {
     const count = wall.length;
-    // Already in place, or a reader who asked for no motion: nothing to animate.
     if (count === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const started = performance.now();
     const last = (count - 1) * 90 + 400;
@@ -85,47 +66,57 @@
       : revealAt(index, clock);
   }
 
-  function save(event: SubmitEvent): void {
-    event.preventDefault();
-    const text = draft.trim();
-    if (text === '' || wallId === undefined) return;
-    onSaveNote(wallId, text);
-    draft = '';
+  function rungLabel(stepId: string): string {
+    const step = view.structureSteps.find((candidate) => candidate.id === stepId);
+    return step?.title ?? stepId;
   }
 </script>
 
 <section class="surface" data-testid="chatterfall" aria-labelledby="chatterfall-heading">
-  <h3 id="chatterfall-heading" class="muted">Chatterfall</h3>
+  <h3 id="chatterfall-heading" class="sr-only">Chatterfall</h3>
 
   {#if wallId}
-    <form class="composer" onsubmit={save}>
-      <label>
-        <span class="muted">My idea ({mine?.label ?? 'the wall'})</span>
-        <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="2"></textarea>
-      </label>
-      <button type="submit" data-testid="save-note">Hold my idea</button>
-    </form>
-
-    {#if mine?.held}
-      <p class="muted" data-testid="chatterfall-held">
-        Held: only you can see this until the facilitator releases the wall.
-      </p>
-    {:else if mine?.text}
-      <p class="muted" data-testid="chatterfall-released">On the wall.</p>
-    {/if}
+    <p class="muted chatterfall-hint" data-testid="chatterfall-hint">
+      {#if mine.some((card) => card.held)}
+        <span data-testid="chatterfall-held">
+          Your ideas are sealed until the facilitator releases the wall.
+        </span>
+      {:else if mine.length > 0}
+        <span data-testid="chatterfall-released">On the wall.</span>
+      {:else}
+        Write your ideas: they stay yours until the release.
+      {/if}
+    </p>
+    <NoteBoard
+      cards={mine}
+      {ownPeerId}
+      stepId={view.stepId}
+      {rungLabel}
+      testId="chatterfall-mine"
+      composerPlaceholder="Hold an idea… Enter to seal it"
+      emptyText="Your held ideas appear here."
+      onAdd={(text) => onSaveNote(wallId, text)}
+      onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+      onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+      onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+    />
   {/if}
 
   <div class="wall" data-testid="chatterfall-wall">
-    {#each wall as card, index (card.owner + ':' + index)}
+    {#each wall as card, index (card.noteId)}
       {@const frame = frameFor(index)}
       <article
-        class="note-card"
+        class="sticky wall-sticky"
         data-testid="chatterfall-entry"
+        data-note={card.noteId}
         style:opacity={frame.opacity}
-        style:transform={`translateY(${frame.offsetPx}px)`}
+        style:transform="translateY({frame.offsetPx}px) rotate({tiltOf(card.noteId)}deg)"
+        style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
       >
-        <p class="muted">{card.ownerName}</p>
-        <p data-testid="chatterfall-text">{card.text}</p>
+        <p class="sticky-text" data-testid="chatterfall-text">{card.text}</p>
+        <footer class="sticky-foot">
+          <span class="sticky-author">{card.ownerName}</span>
+        </footer>
       </article>
     {/each}
     {#if wall.length === 0}
@@ -135,13 +126,16 @@
     {/if}
   </div>
 
-  {#if rest.length > 0}
-    <ArtifactPanels
-      artifacts={rest}
-      dots={view.dots}
-      clusters={view.clusters}
-      {onSaveNote}
-      {onVote}
-    />
-  {/if}
+  {#each view.clusters as grouping (grouping.artifactId)}
+    <section class="card" data-testid="clusters" aria-label="Clusters of {grouping.artifactId}">
+      {#each grouping.clusters as cluster (cluster.label)}
+        <p>
+          <strong data-testid="cluster-label">{cluster.label}</strong>
+          {#if cluster.members.length > 0}
+            : {cluster.members.map((member) => `${member.ownerName} — ${member.text}`).join(' · ')}
+          {/if}
+        </p>
+      {/each}
+    </section>
+  {/each}
 </section>

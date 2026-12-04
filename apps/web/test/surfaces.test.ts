@@ -5,6 +5,7 @@ import { surfaceSchema } from '@libcon/structures';
 import { LANDED, easeOut, revealAt } from '#lib/surfaces/animation';
 import { rungStates } from '#lib/surfaces/ladder';
 import { SURFACE_COMPONENTS, isSurfaceComponent } from '#lib/surfaces/registry';
+import { clamp01, colorIndexOf, flowPosition, NOTE_COLORS, tiltOf } from '#lib/surfaces/board';
 
 describe('the ladder rail', () => {
   it('marks the rungs behind the room done and the ones in front ahead', () => {
@@ -78,5 +79,38 @@ describe('the surface dispatcher', () => {
   it('refuses a component name this build does not ship', () => {
     expect(isSurfaceComponent('whiteboard')).toBe(false);
     expect(isSurfaceComponent('merge-ladder')).toBe(true);
+  });
+});
+
+describe('the sticky-note board helpers', () => {
+  it('gives one author one color, stable across calls', () => {
+    const first = colorIndexOf('ada');
+    expect(colorIndexOf('ada')).toBe(first);
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(first).toBeLessThan(NOTE_COLORS.length);
+    // Different authors spread across the palette (not all on one color).
+    const colors = new Set(['ada', 'bo', 'cy', 'dee', 'eli', 'fay'].map(colorIndexOf));
+    expect(colors.size).toBeGreaterThan(1);
+  });
+
+  it('tilts each card deterministically within ±2 degrees', () => {
+    for (const noteId of ['n1', 'n2', 'n17', 'n123']) {
+      const tilt = tiltOf(noteId);
+      expect(tilt).toBe(tiltOf(noteId));
+      expect(Math.abs(tilt)).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('lays unplaced cards in a loose grid, in order', () => {
+    expect(flowPosition(0)).toEqual({ x: 0.04, y: 0.04 });
+    expect(flowPosition(1).x).toBeGreaterThan(flowPosition(0).x);
+    expect(flowPosition(3).y).toBeGreaterThan(flowPosition(0).y);
+    expect(flowPosition(3).x).toBe(flowPosition(0).x);
+  });
+
+  it('clamps a dragged place to the board', () => {
+    expect(clamp01(-0.3)).toBe(0);
+    expect(clamp01(1.4)).toBe(1);
+    expect(clamp01(0.5)).toBe(0.5);
   });
 });

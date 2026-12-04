@@ -40,11 +40,11 @@ Take turns. Each person reads one or two ideas from their own notes and says wha
 
 ### 4 — Join another pair
 
-Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four work out which one or two you would bring to the whole room — and why that one.
+Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four put your dots on the one or two you would bring to the whole room — the cards with the most dots are your pick.
 
-#### group-point (notes, group)
+#### pick-dots (votes, participant)
 
-- g3-1: foursome pick
+- Ada (“note-Ada”): 1 dot(s)
 
 ### All — Harvest together
 

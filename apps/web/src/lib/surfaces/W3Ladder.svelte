@@ -1,22 +1,20 @@
 <script lang="ts">
-  import type { SurfaceProps } from '#lib/surfaces/props';
-  import ArtifactPanels from '#lib/ArtifactPanels.svelte';
+  // The filling ladder of What, So What, Now What? (Phase 7 reopen).
+  //
+  // Three rungs of sticky-note lanes filling bottom-up: the rung the room is on takes input;
+  // the filled ones stay visible below it, dimmed but readable — the room climbs the ladder
+  // instead of replacing it. The active rung is a real board when it collects note cards;
+  // list and commitment rungs keep their own capture, rendered as cards.
 
-  // The filling ladder of What, So What, Now What? (Phase 7).
-  //
-  // The structure is three passes over the same room, and the point of it is that the later pass
-  // reads the earlier one instead of remembering it. So the surface stacks the rungs: the one the
-  // room is on at the top (the only one that takes input), the ones already filled below it,
-  // dimmed but legible, newest first — the room climbs the ladder rather than replacing it.
-  //
-  // What is on a rung comes from `priorRungs`, which the view builds from the values earlier
-  // steps of this structure actually collected (visibility-filtered like the harvest). Nothing
-  // here names a structure or an artifact id: the step's own surface declares which artifacts
-  // feed the ladder.
+  import type { SurfaceProps } from '#lib/surfaces/props';
+  import { asCard } from '#lib/surfaces/props';
+  import type { BoardCard } from '#lib/surfaces/board';
+  import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
+  import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
 
   type Props = SurfaceProps;
 
-  let { view, onSaveNote, onVote }: Props = $props();
+  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: Props = $props();
 
   let draft = $state('');
 
@@ -24,11 +22,20 @@
   const current = $derived(
     view.artifacts.find((artifact) => artifact.kind !== 'votes' && artifact.kind !== 'none'),
   );
-  const rest = $derived(view.artifacts.filter((artifact) => artifact !== current));
 
-  /** What the current rung holds: a list's entries, or a note's one line. */
+  /** The active rung's note cards (a notes artifact is a board). */
+  const currentCards = $derived(
+    current?.kind === 'notes'
+      ? view.artifacts
+          .filter((artifact) => artifact.artifactId === current.artifactId)
+          .map(asCard)
+          .filter((card): card is BoardCard => card !== null)
+      : [],
+  );
+
+  /** A list or commitment rung: its lines as cards (read-only arrangement, own capture). */
   const currentLines = $derived(
-    current === undefined
+    current === undefined || current.kind === 'notes'
       ? []
       : current.entries.length > 0
         ? current.entries
@@ -50,54 +57,64 @@
 </script>
 
 <section class="surface w3-ladder" data-testid="w3-ladder" aria-labelledby="w3-heading">
-  <h3 id="w3-heading" class="muted">The ladder</h3>
+  <h3 id="w3-heading" class="sr-only">The ladder</h3>
 
   <ol class="ladder ladder-stack">
     {#if current}
       <li class="rung" data-testid="w3-rung" data-active="true" data-artifact={current.artifactId}>
         <p class="rung-title" data-testid="w3-rung-label">{current.label}</p>
-        {#if currentLines.length > 0}
-          <ol class="rung-entries">
-            {#each currentLines as entry, index (index)}
-              <li data-testid="w3-entry">{entry}</li>
-            {/each}
-          </ol>
+        {#if current.kind === 'notes'}
+          <NoteBoard
+            cards={currentCards}
+            {ownPeerId}
+            stepId={view.stepId}
+            testId="w3-board"
+            emptyText="Nothing on this rung yet."
+            onAdd={(text) => onSaveNote(current.artifactId, text)}
+            onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+            onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+            onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+          />
         {:else}
-          <p class="muted" data-testid="w3-empty">Nothing yet.</p>
+          {#if currentLines.length > 0}
+            <ol class="rung-entries">
+              {#each currentLines as entry, index (index)}
+                <li data-testid="w3-entry">{entry}</li>
+              {/each}
+            </ol>
+          {:else}
+            <p class="muted" data-testid="w3-empty">Nothing yet.</p>
+          {/if}
+          <form class="composer" onsubmit={save}>
+            <label>
+              <span class="muted">Add to “{current.label}”</span>
+              <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="2"
+              ></textarea>
+            </label>
+            <button type="submit" data-testid="save-note">Save</button>
+          </form>
         {/if}
-        <form class="composer" onsubmit={save}>
-          <label>
-            <span class="muted">Add to “{current.label}”</span>
-            <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="2"
-            ></textarea>
-          </label>
-          <button type="submit" data-testid="save-note">Save</button>
-        </form>
       </li>
     {/if}
 
     {#each filled as rung, index (rung.stepId + ':' + index)}
       <li class="rung" data-testid="w3-rung" data-active="false" data-artifact={rung.artifactId}>
         <p class="rung-title" data-testid="w3-rung-label">{rung.label}</p>
-        <ol class="rung-entries">
+        <div class="rung-cards">
           {#each rung.entries as entry, position (position)}
-            <li data-testid="w3-entry">
-              <span class="muted">{entry.ownerName}:</span>
-              {entry.text}
-            </li>
+            <article
+              class="sticky rung-sticky"
+              data-testid="w3-entry"
+              style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
+            >
+              <p class="sticky-text">{entry.text}</p>
+              <footer class="sticky-foot">
+                <span class="sticky-author">{entry.ownerName}</span>
+              </footer>
+            </article>
           {/each}
-        </ol>
+        </div>
       </li>
     {/each}
   </ol>
-
-  {#if rest.length > 0}
-    <ArtifactPanels
-      artifacts={rest}
-      dots={view.dots}
-      clusters={view.clusters}
-      {onSaveNote}
-      {onVote}
-    />
-  {/if}
 </section>

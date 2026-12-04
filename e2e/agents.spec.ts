@@ -9,6 +9,7 @@
  * scripts in `packages/mcp-bridge/README.md`; these prove the same paths locally.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { consoleClick } from './helpers';
 
 import { joinAgent, hostAgent, type ScriptedAgent } from './support/agent.js';
 import { traceOnFailure, watch } from './support/trace.js';
@@ -227,7 +228,7 @@ test.describe('Phase 6 agents', () => {
 
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
-      for (let step = 0; step < 3; step += 1) await room.page.getByTestId('advance-step').click();
+      for (let step = 0; step < 3; step += 1) await consoleClick(room.page, 'advance-step');
       await expect(room.page.getByTestId('step-title')).toHaveText(/All — Harvest together/);
 
       for (const [index, text] of ['fresh start', 'walk more'].entries()) {
@@ -241,8 +242,17 @@ test.describe('Phase 6 agents', () => {
         )
         .toBeGreaterThanOrEqual(2);
 
+      // One cluster member per (owner, artifact): a board holds many cards per person now.
       const values = agent.peer.state.artifacts.filter((value) => value.stepId === 'all');
-      const members = values.map((value) => ({ owner: value.owner, artifactId: value.artifactId }));
+      const seen = new Set<string>();
+      const members = values
+        .map((value) => ({ owner: value.owner, artifactId: value.artifactId }))
+        .filter((member) => {
+          const key = `${member.owner}:${member.artifactId}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
       const clustered = await agent.tool('cluster_artifacts', {
         artifactId: 'notes',
         clusters: [{ label: 'Fresh starts', members }],
@@ -355,6 +365,8 @@ test.describe('Phase 6 agents', () => {
       await expect(room.page.getByTestId('flow-structure')).toHaveText('1-2-4-All', {
         timeout: 30_000,
       });
+      // During a surface step the activity log lives in its drawer (the clutter budget).
+      await room.page.locator('.room-drawer summary').filter({ hasText: 'Room activity' }).click();
       await expect(
         room.page.getByTestId('activity-entry').filter({ hasText: 'accepted the proposal' }),
       ).toBeVisible({ timeout: 30_000 });

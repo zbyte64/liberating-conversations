@@ -6,6 +6,7 @@ import {
   type BrowserContext,
   type Page,
 } from '@playwright/test';
+import { consoleClick } from './helpers';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -99,11 +100,11 @@ async function admit(hostPage: Page, name: string): Promise<void> {
     .click();
 }
 
-/** Post a note in the current step through the participant view's own note box. */
+/** Post a note card in the current step and see it on the poster's own board. */
 async function postNote(page: Page, text: string): Promise<void> {
-  await page.getByTestId('note-input').fill(text);
-  await page.getByTestId('save-note').click();
-  await expect(page.getByTestId('my-notes')).toContainText(text);
+  await page.getByTestId('note-input').first().fill(text);
+  await page.getByTestId('note-input').first().press('Enter');
+  await expect(page.locator('[data-testid="note-card"]').filter({ hasText: text })).toHaveCount(1);
 }
 
 /** Open the export panel's text detail and return its Markdown. */
@@ -170,17 +171,17 @@ test.describe('outputs and local history in the browser', () => {
       await expect(guest.page.getByTestId('session-export')).toHaveCount(0);
 
       // --- Walk to the all-hands harvest, where the guest writes.
-      await host.page.getByTestId('advance-step').click();
-      await host.page.getByTestId('advance-step').click();
-      await host.page.getByTestId('advance-step').click();
+      await consoleClick(host.page, 'advance-step');
+      await consoleClick(host.page, 'advance-step');
+      await consoleClick(host.page, 'advance-step');
       await expect(host.page.getByTestId('step-title')).toHaveText('All — Harvest together');
-      const harvest = guest.page.locator('[data-testid="artifact"][data-artifact="harvest"]');
-      await harvest.getByTestId('artifact-input').fill('harvest idea');
-      await harvest.getByTestId('artifact-save').click();
-      await expect(harvest.getByTestId('artifact-value')).toContainText('harvest idea');
+      // The harvest step's wall is Chatterfall: the guest holds an idea of their own.
+      await guest.page.getByTestId('note-input').first().fill('harvest idea');
+      await guest.page.getByTestId('note-input').first().press('Enter');
+      await expect(guest.page.getByTestId('chatterfall-mine')).toContainText('harvest idea');
 
       // --- Close the string: everyone now sees the export, with the replicated output.
-      await host.page.getByTestId('finish-structure').click();
+      await consoleClick(host.page, 'finish-structure');
       await expect(host.page.getByTestId('summary-last')).toBeVisible();
       await expect(guest.page.getByTestId('summary-screen')).toBeVisible();
       // Everything after this point must carry no session content.
@@ -252,10 +253,10 @@ test.describe('outputs and local history in the browser', () => {
       await page.getByTestId('start-session').click();
       await expect(page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(page, 'restart-note-42');
-      await page.getByTestId('advance-step').click();
-      await page.getByTestId('advance-step').click();
-      await page.getByTestId('advance-step').click();
-      await page.getByTestId('finish-structure').click();
+      await consoleClick(page, 'advance-step');
+      await consoleClick(page, 'advance-step');
+      await consoleClick(page, 'advance-step');
+      await consoleClick(page, 'finish-structure');
       await expect(page.getByTestId('summary-last')).toBeVisible();
       await expect(page.getByTestId('export-status')).toHaveText(
         'Saved to history on this device.',
@@ -328,10 +329,10 @@ test.describe('outputs and local history in the browser', () => {
       await expect(guest.page.getByTestId('saving-consent')).toHaveCount(0);
 
       // --- Close the string while saving is disabled: the guest sees why, and cannot save.
-      await host.page.getByTestId('advance-step').click();
-      await host.page.getByTestId('advance-step').click();
-      await host.page.getByTestId('advance-step').click();
-      await host.page.getByTestId('finish-structure').click();
+      await consoleClick(host.page, 'advance-step');
+      await consoleClick(host.page, 'advance-step');
+      await consoleClick(host.page, 'advance-step');
+      await consoleClick(host.page, 'finish-structure');
       await expect(host.page.getByTestId('summary-last')).toBeVisible();
       await expect(guest.page.getByTestId('summary-screen')).toBeVisible();
       await expect(guest.page.getByTestId('saving-disabled-note')).toBeVisible();

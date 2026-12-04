@@ -1,12 +1,13 @@
 import type { FlowView } from '@libcon/agent-peer';
+import type { BoardCard } from '#lib/surfaces/board';
 
 /**
  * What every structure surface receives (Phase 7).
  *
  * One shape for all of them, so the dispatcher (`surfaces/index.ts`) can render whichever
  * component a step declared without a per-component prop list. A surface reads `view` for its
- * data and calls back for the three things a person can do from it: write a note, cast a dot,
- * and flag one of their own list entries.
+ * data and calls back for the gestures a person makes on it: add a note card, edit one, move
+ * one, tear one off, cast a dot, flag a list entry.
  */
 export interface SurfaceProps {
   readonly view: FlowView;
@@ -14,7 +15,34 @@ export interface SurfaceProps {
   readonly timeLeft: string;
   /** This browser's own peer id, so a surface can say "mine" without guessing. */
   readonly ownPeerId: string;
+  /** Add one note card to the step's board (appends; never overwrites). */
   readonly onSaveNote: (artifactId: string, text: string) => void;
-  readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
+  /** Edit one of this person's own cards in place. */
+  readonly onEditNote: (artifactId: string, noteId: string, text: string) => void;
+  /** Move one of this person's own cards (fractions of the board, 0–1). */
+  readonly onMoveNote: (artifactId: string, noteId: string, x: number, y: number) => void;
+  /** Tear one of this person's own cards off the board. */
+  readonly onDeleteNote: (artifactId: string, noteId: string) => void;
+  readonly onVote: (options: {
+    artifactId: string;
+    forOwner: string;
+    forId: string;
+    noteFor?: string;
+  }) => void;
   readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
+}
+
+/** An artifact value of the current step as a board card (notes values only). */
+export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
+  if (value.noteId === undefined || value.text === '') return null;
+  return {
+    artifactId: value.artifactId,
+    noteId: value.noteId,
+    owner: value.owner,
+    ownerName: value.ownerName,
+    text: value.text,
+    stepId: value.stepId,
+    bornStepId: value.bornStepId ?? value.stepId,
+    held: value.held,
+  };
 }

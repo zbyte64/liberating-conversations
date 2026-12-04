@@ -101,7 +101,7 @@
               {
                 "id": "foursomes",
                 "title": "4 — Join another pair",
-                "prompt": "Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four work out which one or two you would bring to the whole room — and why that one.",
+                "prompt": "Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four put your dots on the one or two you would bring to the whole room — the cards with the most dots are your pick.",
                 "grouping": {
                   "kind": "merge",
                   "max": 5,
@@ -127,11 +127,12 @@
                     "label": "My notes"
                   },
                   {
-                    "id": "group-point",
-                    "kind": "notes",
-                    "scope": "group",
-                    "carry": "group",
-                    "label": "Our foursome's pick"
+                    "id": "pick-dots",
+                    "kind": "votes",
+                    "scope": "participant",
+                    "carry": "none",
+                    "label": "Our pick",
+                    "jar": 2
                   }
                 ]
               },
@@ -401,6 +402,7 @@
           "owner": "p0",
           "scope": "participant",
           "text": "note-Hosty",
+          "noteId": "n9",
           "updatedAt": 1700000270000
         },
         {
@@ -409,6 +411,7 @@
           "owner": "p1",
           "scope": "participant",
           "text": "note-Ada",
+          "noteId": "n10",
           "updatedAt": 1700000300000
         },
         {
@@ -417,6 +420,7 @@
           "owner": "p2",
           "scope": "participant",
           "text": "note-Bo",
+          "noteId": "n11",
           "updatedAt": 1700000330000
         },
         {
@@ -425,14 +429,15 @@
           "owner": "p3",
           "scope": "participant",
           "text": "note-Cy",
+          "noteId": "n12",
           "updatedAt": 1700000360000
         },
         {
           "stepId": "foursomes",
-          "artifactId": "group-point",
-          "owner": "g3-1",
-          "scope": "group",
-          "text": "foursome pick",
+          "artifactId": "pick-dots",
+          "owner": "p0",
+          "scope": "participant",
+          "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n10\",\"side\":\"yes\"}]",
           "updatedAt": 1700000450000
         },
         {
@@ -441,6 +446,7 @@
           "owner": "g4-1",
           "scope": "group",
           "text": "harvest idea",
+          "noteId": "n17",
           "updatedAt": 1700000510000
         },
         {
@@ -776,7 +782,7 @@
                 {
                   "id": "foursomes",
                   "title": "4 — Join another pair",
-                  "prompt": "Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four work out which one or two you would bring to the whole room — and why that one.",
+                  "prompt": "Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four put your dots on the one or two you would bring to the whole room — the cards with the most dots are your pick.",
                   "grouping": {
                     "kind": "merge",
                     "max": 5,
@@ -802,11 +808,12 @@
                       "label": "My notes"
                     },
                     {
-                      "id": "group-point",
-                      "kind": "notes",
-                      "scope": "group",
-                      "carry": "group",
-                      "label": "Our foursome's pick"
+                      "id": "pick-dots",
+                      "kind": "votes",
+                      "scope": "participant",
+                      "carry": "none",
+                      "label": "Our pick",
+                      "jar": 2
                     }
                   ]
                 },
@@ -1024,6 +1031,7 @@
           "owner": "p0",
           "scope": "participant",
           "text": "note-Hosty",
+          "noteId": "n9",
           "updatedAt": 1700000270000
         }
       }
@@ -1040,6 +1048,7 @@
           "owner": "p1",
           "scope": "participant",
           "text": "note-Ada",
+          "noteId": "n10",
           "updatedAt": 1700000300000
         }
       }
@@ -1056,6 +1065,7 @@
           "owner": "p2",
           "scope": "participant",
           "text": "note-Bo",
+          "noteId": "n11",
           "updatedAt": 1700000330000
         }
       }
@@ -1072,6 +1082,7 @@
           "owner": "p3",
           "scope": "participant",
           "text": "note-Cy",
+          "noteId": "n12",
           "updatedAt": 1700000360000
         }
       }
@@ -1109,6 +1120,8 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
+            "noteId": "n9",
+            "bornStepId": "solo",
             "updatedAt": 1700000270000
           },
           {
@@ -1117,6 +1130,8 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
+            "noteId": "n10",
+            "bornStepId": "solo",
             "updatedAt": 1700000300000
           },
           {
@@ -1125,6 +1140,8 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
+            "noteId": "n11",
+            "bornStepId": "solo",
             "updatedAt": 1700000330000
           },
           {
@@ -1133,6 +1150,8 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
+            "noteId": "n12",
+            "bornStepId": "solo",
             "updatedAt": 1700000360000
           }
         ],
@@ -1172,6 +1191,8 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
+            "noteId": "n9",
+            "bornStepId": "solo",
             "updatedAt": 1700000270000
           },
           {
@@ -1180,6 +1201,8 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
+            "noteId": "n10",
+            "bornStepId": "solo",
             "updatedAt": 1700000300000
           },
           {
@@ -1188,6 +1211,8 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
+            "noteId": "n11",
+            "bornStepId": "solo",
             "updatedAt": 1700000330000
           },
           {
@@ -1196,6 +1221,8 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
+            "noteId": "n12",
+            "bornStepId": "solo",
             "updatedAt": 1700000360000
           }
         ],
@@ -1212,15 +1239,19 @@
       "at": 1700000450000,
       "by": "p0",
       "event": {
-        "type": "artifactPosted",
+        "type": "voted",
         "artifact": {
           "stepId": "foursomes",
-          "artifactId": "group-point",
-          "owner": "g3-1",
-          "scope": "group",
-          "text": "foursome pick",
+          "artifactId": "pick-dots",
+          "owner": "p0",
+          "scope": "participant",
+          "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n10\",\"side\":\"yes\"}]",
           "updatedAt": 1700000450000
-        }
+        },
+        "voter": "p0",
+        "forId": "notes",
+        "forOwner": "p1",
+        "side": "yes"
       }
     },
     {
@@ -1251,6 +1282,8 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
+            "noteId": "n9",
+            "bornStepId": "solo",
             "updatedAt": 1700000270000
           },
           {
@@ -1259,6 +1292,8 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
+            "noteId": "n10",
+            "bornStepId": "solo",
             "updatedAt": 1700000300000
           },
           {
@@ -1267,6 +1302,8 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
+            "noteId": "n11",
+            "bornStepId": "solo",
             "updatedAt": 1700000330000
           },
           {
@@ -1275,6 +1312,8 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
+            "noteId": "n12",
+            "bornStepId": "solo",
             "updatedAt": 1700000360000
           }
         ],
@@ -1298,6 +1337,7 @@
           "owner": "g4-1",
           "scope": "group",
           "text": "harvest idea",
+          "noteId": "n17",
           "updatedAt": 1700000510000
         }
       }
@@ -1320,6 +1360,8 @@
               "owner": "p0",
               "scope": "participant",
               "text": "note-Hosty",
+              "noteId": "n9",
+              "bornStepId": "solo",
               "updatedAt": 1700000270000
             },
             {
@@ -1328,6 +1370,8 @@
               "owner": "p1",
               "scope": "participant",
               "text": "note-Ada",
+              "noteId": "n10",
+              "bornStepId": "solo",
               "updatedAt": 1700000300000
             },
             {
@@ -1336,6 +1380,8 @@
               "owner": "p2",
               "scope": "participant",
               "text": "note-Bo",
+              "noteId": "n11",
+              "bornStepId": "solo",
               "updatedAt": 1700000330000
             },
             {
@@ -1344,6 +1390,8 @@
               "owner": "p3",
               "scope": "participant",
               "text": "note-Cy",
+              "noteId": "n12",
+              "bornStepId": "solo",
               "updatedAt": 1700000360000
             },
             {
@@ -1352,6 +1400,7 @@
               "owner": "g4-1",
               "scope": "group",
               "text": "harvest idea",
+              "noteId": "n17",
               "updatedAt": 1700000510000
             }
           ],
@@ -1402,6 +1451,8 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
+            "noteId": "n9",
+            "bornStepId": "solo",
             "updatedAt": 1700000270000
           },
           {
@@ -1410,6 +1461,8 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
+            "noteId": "n10",
+            "bornStepId": "solo",
             "updatedAt": 1700000300000
           },
           {
@@ -1418,6 +1471,8 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
+            "noteId": "n11",
+            "bornStepId": "solo",
             "updatedAt": 1700000330000
           },
           {
@@ -1426,6 +1481,8 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
+            "noteId": "n12",
+            "bornStepId": "solo",
             "updatedAt": 1700000360000
           }
         ],
@@ -1481,6 +1538,8 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
+            "noteId": "n9",
+            "bornStepId": "solo",
             "updatedAt": 1700000270000
           },
           {
@@ -1489,15 +1548,9 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
+            "noteId": "n10",
+            "bornStepId": "solo",
             "updatedAt": 1700000300000
-          },
-          {
-            "stepId": "consultation",
-            "artifactId": "solo-notes",
-            "owner": "p3",
-            "scope": "participant",
-            "text": "note-Cy",
-            "updatedAt": 1700000360000
           },
           {
             "stepId": "consultation",
@@ -1505,7 +1558,18 @@
             "owner": "p2",
             "scope": "participant",
             "text": "[\"note-Bo\",\"my fifteen\"]",
+            "bornStepId": "solo",
             "updatedAt": 1700000600000
+          },
+          {
+            "stepId": "consultation",
+            "artifactId": "solo-notes",
+            "owner": "p3",
+            "scope": "participant",
+            "text": "note-Cy",
+            "noteId": "n12",
+            "bornStepId": "solo",
+            "updatedAt": 1700000360000
           }
         ],
         "timer": {

@@ -126,9 +126,19 @@ function script(): Scripted {
   act('p3', { type: 'postNote', artifactId: 'notes', text: 'note-Cy' });
   // Pairs: no writes.
   act('p0', { type: 'advanceStep' });
-  // Foursomes: one group value.
+  // Foursomes: the pick is dot voting on the cards — two dots on Ada's solo note.
   act('p0', { type: 'advanceStep' });
-  act('p0', { type: 'postNote', artifactId: 'group-point', text: 'foursome pick' });
+  const adaNote = host.state.artifacts.find(
+    (value) => value.artifactId === 'notes' && value.owner === 'p1' && value.noteId !== undefined,
+  );
+  act('p0', {
+    type: 'vote',
+    artifactId: 'pick-dots',
+    forOwner: 'p1',
+    forId: 'notes',
+    noteFor: adaNote?.noteId,
+    side: 'yes',
+  });
   // All: a harvest, then the structure's summary.
   act('p0', { type: 'advanceStep' });
   act('p1', { type: 'postNote', artifactId: 'harvest', text: 'harvest idea' });

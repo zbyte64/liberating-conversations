@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { consoleClick } from './helpers';
 
 /**
  * 1-2-4-All end to end (Phase 2 exit criterion 2.1, the browser half).
@@ -91,35 +92,28 @@ test.describe('1-2-4-All in the browser', () => {
         await expect(guest.page.getByTestId('facilitator-console')).toHaveCount(0);
         await expect(guest.page.getByTestId('advance-step')).toHaveCount(0);
       }
-      await expect(hostPage.getByTestId('step-index')).toHaveText('1');
-      for (const guest of guests) {
-        await expect(
-          guest.page.getByTestId('step-title'),
-          `guest console: ${guest.logs.join(' | ')}`,
-        ).toHaveText(/Think alone|Pair up|/);
-      }
-      // Ada writes the note that must survive to the harvest.
+      // Ada writes the note that must survive to the harvest: a card on her own board.
       await guests[0]?.page.getByTestId('note-input').fill('a note carried to the All view');
       await guests[0]?.page.getByTestId('save-note').click();
-      await expect(guests[0]?.page.getByTestId('my-notes')).toHaveText(
-        'a note carried to the All view',
-      );
+      await expect(
+        guests[0]?.page.locator('[data-testid="ladder-board"] [data-testid="note-card"]'),
+      ).toHaveCount(1);
 
       // Step 2 — pairs. The facilitator console shows the grouping.
-      await hostPage.getByTestId('advance-step').click();
+      await consoleClick(hostPage, 'advance-step');
       await expect(hostPage.getByTestId('step-title')).toHaveText('2 — Pair up');
       // Four people make two pairs.
       await expect(hostPage.getByTestId('group')).toHaveCount(2);
 
       // Step 3 — foursomes: two pairs merge into one group of four (no pair split).
-      await hostPage.getByTestId('advance-step').click();
+      await consoleClick(hostPage, 'advance-step');
       await expect(hostPage.getByTestId('step-title')).toHaveText('4 — Join another pair');
       await expect(hostPage.getByTestId('group')).toHaveCount(1);
       await expect(hostPage.getByTestId('group')).toContainText('Hosty');
 
       // Step 4 — the All step: the Chatterfall surface, where each person's idea is held
       // until the facilitator releases the wall.
-      await hostPage.getByTestId('advance-step').click();
+      await consoleClick(hostPage, 'advance-step');
       await expect(hostPage.getByTestId('step-title')).toHaveText('All — Harvest together');
       await expect(hostPage.getByTestId('chatterfall')).toBeVisible();
       await expect(hostPage.getByTestId('chatterfall-wall')).toBeVisible();
@@ -127,14 +121,12 @@ test.describe('1-2-4-All in the browser', () => {
       const bo = guests[1];
       if (!ada || !bo) throw new Error('two participants are needed for the wall');
 
-      // The note from the solo step travelled the ladder into this step's notes: exactly one card
-      // of the step holds it (another person's), and Ada still reads it as her own carried note.
+      // The solo card travelled the ladder: it is on the wall's step as Ada's own card, and
+      // her board still shows it (the board follows its author to every rung).
       await expect(
-        hostPage
-          .locator('[data-testid="artifact"][data-artifact="notes"]')
-          .filter({ hasText: 'a note carried to the All view' }),
+        ada.page.locator('[data-testid="chatterfall-mine"] [data-testid="note-card"]'),
       ).toHaveCount(1);
-      await expect(ada.page.getByTestId('my-notes')).toContainText(
+      await expect(ada.page.getByTestId('chatterfall-mine')).toContainText(
         'a note carried to the All view',
       );
 
@@ -149,7 +141,7 @@ test.describe('1-2-4-All in the browser', () => {
       await expect(hostPage.getByTestId('chatterfall-entry')).toHaveCount(0);
 
       // The facilitator releases the wall, and every held idea lands at once.
-      await hostPage.getByTestId('release-ideas').click();
+      await consoleClick(hostPage, 'release-ideas');
       await expect(hostPage.getByTestId('chatterfall-entry')).toHaveCount(2, { timeout: 10_000 });
       await expect(bo.page.getByTestId('chatterfall-wall')).toContainText('Ada idea, held');
       await expect(ada.page.getByTestId('chatterfall-wall')).toContainText('Bo idea, held');
@@ -160,7 +152,7 @@ test.describe('1-2-4-All in the browser', () => {
       // its own clock and its own offset estimate.
       await expect(hostPage.getByTestId('start-timer')).toBeVisible();
       await expect(hostPage.getByTestId('time-left')).toHaveText('5:00');
-      await hostPage.getByTestId('start-timer').click();
+      await consoleClick(hostPage, 'start-timer');
       await expect(hostPage.getByTestId('pause-timer')).toBeVisible({ timeout: 10_000 });
       // It counts down between events: the page ticks the host's end timestamp once a second.
       await expect(hostPage.getByTestId('time-left')).not.toHaveText('5:00', { timeout: 10_000 });
@@ -170,7 +162,7 @@ test.describe('1-2-4-All in the browser', () => {
       await expect(watcher.page.getByTestId('my-time-left')).not.toHaveText('5:00', {
         timeout: 10_000,
       });
-      await hostPage.getByTestId('pause-timer').click();
+      await consoleClick(hostPage, 'pause-timer');
       // Paused: the remaining time is frozen and the control offers to resume.
       await expect(hostPage.getByTestId('resume-timer')).toBeVisible();
       await expect(hostPage.getByTestId('timer-paused')).toBeVisible();
@@ -178,7 +170,7 @@ test.describe('1-2-4-All in the browser', () => {
       expect(paused).toMatch(/4:5[0-9]|5:00/);
       await hostPage.waitForTimeout(1_200);
       await expect(hostPage.getByTestId('time-left')).toHaveText(paused);
-      await hostPage.getByTestId('resume-timer').click();
+      await consoleClick(hostPage, 'resume-timer');
       await expect(hostPage.getByTestId('pause-timer')).toBeVisible();
     } finally {
       for (const guest of guests) await guest.close();

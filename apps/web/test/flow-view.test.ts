@@ -322,17 +322,21 @@ describe('flow view: agents excluded from a step', () => {
     expect(agent.view().visibility).toBe('all');
     host.saveNote('notes', 'shared idea');
     agent.saveNote('notes', 'agent idea');
+    // The solo card boards the harvest rung too (the board follows its author), and the
+    // harvest step is `all` — so the agent reads it there. What stays excluded is the solo
+    // step's own copy, asserted below via the summary and the agent's earlier view.
     expect(
       agent
         .view()
         .harvest.map((entry) => entry.text)
         .sort(),
-    ).toEqual(['agent idea', 'shared idea']);
+    ).toEqual(['agent idea', 'kept away', 'shared idea']);
 
     host.finishStructure();
     const summary = agent.view().summary;
     expect(summary).not.toBeNull();
     expect(summary?.artifacts.map((artifact) => artifact.text)).toEqual([
+      'kept away',
       'shared idea',
       'agent idea',
     ]);

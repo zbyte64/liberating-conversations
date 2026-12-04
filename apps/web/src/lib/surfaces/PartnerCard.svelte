@@ -1,26 +1,21 @@
 <script lang="ts">
-  import type { SurfaceProps } from '#lib/surfaces/props';
-  import ArtifactPanels from '#lib/ArtifactPanels.svelte';
+  // The partner card (Phase 7 reopen): sitting down with someone.
+  //
+  // The partner's presence front and center — two color tiles facing each other — the round
+  // timer as a ring around the pair, and the connection trail as a thread of partner chips
+  // that grows each round. Between rounds, a brief shuffle: tiles slide while the engine
+  // finds the next pairing. Speech-first: a composer only when the step collects notes.
 
-  // The partner card (Phase 7): the rotating-pairs step of Impromptu Networking.
-  //
-  // The screen answers the two questions a person has in a rotation — "who am I with now?" and
-  // "who have I already met?" — from data the engine already keeps: `myGroup.members` for the
-  // current pair, `trail` for the partnerships the rotation has recorded, `round`/`rounds` for
-  // where the step is. Nothing here names a structure: the card reads the view.
-  //
-  // Between rounds the card says so, briefly: the engine moves the room to a fresh pairing while
-  // people are still talking, so a banner ("finding your next partner") explains the gap for
-  // two and a half seconds. It is CSS-animated and the animation is dropped for a reader who
-  // asks for reduced motion.
+  import type { SurfaceProps } from '#lib/surfaces/props';
+  import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
+  import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
 
   type Props = SurfaceProps;
 
-  let { view, timeLeft, ownPeerId, onSaveNote, onVote }: Props = $props();
+  let { view, timeLeft, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: Props =
+    $props();
 
-  let draft = $state('');
-
-  /** The people this person is with in this round, by name. */
+  /** The people this person is with in this round. */
   const partners = $derived(
     view.roster.filter(
       (member) =>
@@ -28,23 +23,24 @@
     ),
   );
 
-  /** The step's participant notes, which the card writes into. */
+  const ownName = $derived(view.roster.find((member) => member.peer === ownPeerId)?.name ?? 'You');
+
+  /** The step's participant notes, when it collects any (speech-first otherwise). */
   const notesId = $derived(
     view.artifacts.find((artifact) => artifact.kind === 'notes' && artifact.scope === 'participant')
       ?.artifactId,
   );
-  const rest = $derived(view.artifacts.filter((artifact) => artifact.artifactId !== notesId));
+  const cards = $derived(
+    view.myNotesBoard.filter((card) => notesId !== undefined && card.artifactId === notesId),
+  );
 
-  // The round just changed: a short-lived banner, cleared by a timer the effect owns. The
-  // previous round is a plain local (not `$state`): the effect is the only reader, and the
-  // first run — entering the step at round 1 — is not a change worth announcing.
+  // The round just changed: a short-lived shuffle, cleared by a timer the effect owns.
   let previousRound = 0;
   let finding = $state(false);
   $effect(() => {
     const round = view.round;
     if (round === previousRound) return;
     if (round <= previousRound) {
-      // A new step: its count starts again at 1, which is not a round change.
       previousRound = round;
       return;
     }
@@ -56,18 +52,10 @@
     }, 2_500);
     return () => clearTimeout(timer);
   });
-
-  function save(event: SubmitEvent): void {
-    event.preventDefault();
-    const text = draft.trim();
-    if (text === '' || notesId === undefined) return;
-    onSaveNote(notesId, text);
-    draft = '';
-  }
 </script>
 
 <section class="surface partner-card" data-testid="partner-card" aria-labelledby="partner-heading">
-  <h3 id="partner-heading" class="muted">With you now</h3>
+  <h3 id="partner-heading" class="sr-only">With you now</h3>
 
   {#if finding}
     <p class="banner" role="status" data-testid="finding-partner">
@@ -75,47 +63,59 @@
     </p>
   {/if}
 
-  {#if partners.length > 0}
-    <ul class="partners">
+  <div class="pair-stage" class:shuffling={finding}>
+    <div class="seat me" style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]}>
+      <span data-testid="partner-me">{ownName}</span>
+    </div>
+    <div class="timer-ring" data-testid="partner-timer" aria-label="{timeLeft} left">
+      <span>{timeLeft}</span>
+    </div>
+    {#if partners.length > 0}
       {#each partners as partner (partner.peer)}
-        <li class="note-card" data-testid="partner-name">{partner.name}</li>
+        <div
+          class="seat them"
+          data-testid="partner-name"
+          style:background={NOTE_COLORS[colorIndexOf(partner.peer)]}
+        >
+          <span>{partner.name}</span>
+        </div>
       {/each}
-    </ul>
-  {:else}
-    <p class="muted" data-testid="partner-none">You are on your own for now.</p>
-  {/if}
+    {:else}
+      <p class="muted" data-testid="partner-none">You are on your own for now.</p>
+    {/if}
+  </div>
 
-  <p class="muted" data-testid="partner-round">
+  <p class="muted partner-round" data-testid="partner-round">
     Round <span data-testid="partner-round-number">{view.round}</span> of
-    <span data-testid="partner-round-count">{view.rounds}</span> — {timeLeft} left
+    <span data-testid="partner-round-count">{view.rounds}</span>
   </p>
 
   {#if view.trail.length > 0}
-    <h4 class="muted">Already met</h4>
-    <ol class="trail" data-testid="connection-trail">
+    <ol class="trail" data-testid="connection-trail" aria-label="Already met">
       {#each view.trail as entry (entry.partner)}
-        <li class="note-card" data-testid="trail-entry">{entry.partnerName}</li>
+        <li
+          class="trail-chip"
+          data-testid="trail-entry"
+          style:background={NOTE_COLORS[colorIndexOf(entry.partner)]}
+        >
+          {entry.partnerName}
+        </li>
       {/each}
     </ol>
   {/if}
 
   {#if notesId}
-    <form class="composer" onsubmit={save}>
-      <label>
-        <span class="muted">What partners told me</span>
-        <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="2"></textarea>
-      </label>
-      <button type="submit" data-testid="save-note">Save note</button>
-    </form>
-  {/if}
-
-  {#if rest.length > 0}
-    <ArtifactPanels
-      artifacts={rest}
-      dots={view.dots}
-      clusters={view.clusters}
-      {onSaveNote}
-      {onVote}
+    <NoteBoard
+      {cards}
+      {ownPeerId}
+      stepId={view.stepId}
+      testId="partner-board"
+      composerPlaceholder="What partners told me… Enter to post"
+      emptyText="Anything worth remembering from the conversation."
+      onAdd={(text) => onSaveNote(notesId, text)}
+      onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+      onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+      onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
     />
   {/if}
 </section>

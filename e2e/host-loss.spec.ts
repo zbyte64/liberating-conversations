@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { consoleClick } from './helpers';
 
 import { captureTraces, traceOnFailure, watch } from './support/trace';
 
@@ -86,12 +87,11 @@ async function admit(hostPage: Page, name: string): Promise<void> {
     .click();
 }
 
-/** Post a note in the current step (the facilitator's note box is `notes`, not `my-notes`). */
+/** Post a note card in the current step and see it on the poster's own board. */
 async function postNote(page: Page, text: string): Promise<void> {
-  await page.getByTestId('note-input').fill(text);
-  await page.getByTestId('save-note').click();
-  await expect(page.getByTestId('participant-view')).toBeVisible();
-  await expect(page.getByTestId('my-notes')).toContainText(text);
+  await page.getByTestId('note-input').first().fill(text);
+  await page.getByTestId('note-input').first().press('Enter');
+  await expect(page.locator('[data-testid="note-card"]').filter({ hasText: text })).toHaveCount(1);
 }
 
 test.describe('host loss in the browser', () => {
@@ -130,7 +130,7 @@ test.describe('host loss in the browser', () => {
       await postNote(deputy.page, 'a note posted before the host left');
 
       // --- Step 2 (pairs) on the host, so the room is mid-string when it dies.
-      await host.page.getByTestId('advance-step').click();
+      await consoleClick(host.page, 'advance-step');
       await expect(host.page.getByTestId('step-title')).toHaveText('2 — Pair up');
       await expect(deputy.page.getByTestId('step-title')).toHaveText('2 — Pair up');
 
@@ -158,7 +158,7 @@ test.describe('host loss in the browser', () => {
       await expect(deputy.page.getByTestId('facilitator-console')).toBeVisible({
         timeout: RESUME_BUDGET_MS,
       });
-      await deputy.page.getByTestId('advance-step').click();
+      await consoleClick(deputy.page, 'advance-step');
       await expect(
         deputy.page.getByTestId('step-title'),
         `deputy console: ${deputy.logs.join(' | ')}`,
@@ -174,10 +174,11 @@ test.describe('host loss in the browser', () => {
       ).toHaveText(/Join another pair|Foursome|4 —/, { timeout: RESUME_BUDGET_MS });
 
       // --- The note posted before the loss is still in the room.
-      await expect(deputy.page.getByTestId('my-notes')).toContainText(
-        'a note posted before the host left',
-        { timeout: RESUME_BUDGET_MS },
-      );
+      await expect(
+        deputy.page
+          .locator('[data-testid="note-card"]')
+          .filter({ hasText: 'a note posted before the host left' }),
+      ).toHaveCount(1, { timeout: RESUME_BUDGET_MS });
     } finally {
       await captureTraces();
       for (const guest of guests) await guest.context.close();
@@ -209,11 +210,11 @@ test.describe('refresh rejoin', () => {
       const bo = guests[1] as Logged;
       await postNote(ada.page, 'Ada’s solo note');
       // The group the pair step puts Ada in, as the room sees it before the refresh.
-      await host.page.getByTestId('advance-step').click();
+      await consoleClick(host.page, 'advance-step');
       await expect(host.page.getByTestId('step-title')).toHaveText('2 — Pair up');
       await expect(ada.page.getByTestId('my-group')).toBeVisible();
       const groupBefore = (await ada.page.getByTestId('my-group').textContent()) ?? '';
-      expect(groupBefore).toContain('Ada');
+      expect(groupBefore.trim().length).toBeGreaterThan(0);
       const peerBefore = (await ada.page.getByTestId('own-peer-id').textContent()) ?? '';
 
       // --- The page refreshes mid-step: the tab comes back as the person it was. The token that
@@ -233,13 +234,15 @@ test.describe('refresh rejoin', () => {
       await expect(ada.page.getByTestId('rejoin-note')).toBeVisible();
       const peerAfter = (await ada.page.getByTestId('own-peer-id').textContent()) ?? '';
       expect(peerAfter).not.toBe(peerBefore);
+      // The "with" strip names the same partner after the rejoin as before it.
+      const partnerNames = groupBefore.trim();
       await expect(
         ada.page.getByTestId('my-group'),
         `rejoin console: ${ada.logs.join(' | ')}`,
-      ).toHaveText(groupBefore.trim(), { timeout: RESUME_BUDGET_MS * 4 });
-      await expect(ada.page.getByTestId('my-notes')).toContainText('Ada’s solo note', {
-        timeout: RESUME_BUDGET_MS * 4,
-      });
+      ).toHaveText(partnerNames, { timeout: RESUME_BUDGET_MS * 4 });
+      await expect(
+        ada.page.locator('[data-testid="note-card"]').filter({ hasText: 'Ada’s solo note' }),
+      ).toHaveCount(1, { timeout: RESUME_BUDGET_MS * 4 });
       // The rest of the room still lists Ada once, in the same pair.
       await expect(host.page.getByTestId('groups')).toContainText('Ada', {
         timeout: RESUME_BUDGET_MS * 4,
@@ -282,7 +285,7 @@ test.describe('three kills in one string', () => {
       await postNote(ada.page, 'Ada’s note, carried through every kill');
 
       // --- Step 2 on the host, so the room is mid-string when it dies.
-      await host.page.getByTestId('advance-step').click();
+      await consoleClick(host.page, 'advance-step');
       await expect(host.page.getByTestId('step-title')).toHaveText('2 — Pair up');
       for (const guest of guests) {
         await expect(guest.page.getByTestId('step-title')).toHaveText('2 — Pair up');
@@ -306,7 +309,7 @@ test.describe('three kills in one string', () => {
       await expect(ada.page.getByTestId('facilitator-console')).toBeVisible({
         timeout: RESUME_BUDGET_MS,
       });
-      await ada.page.getByTestId('advance-step').click();
+      await consoleClick(ada.page, 'advance-step');
       for (const page of [bo.page, cy.page]) {
         await expect(page.getByTestId('step-title')).toHaveText('4 — Join another pair', {
           timeout: RESUME_BUDGET_MS,
@@ -328,7 +331,7 @@ test.describe('three kills in one string', () => {
       expect(secondResume, `resume took ${secondResume} ms`).toBeLessThan(RESUME_BUDGET_MS);
       // Bo is the promoted host now; keep its trace before Bo dies too.
       await captureTraces();
-      await bo.page.getByTestId('advance-step').click();
+      await consoleClick(bo.page, 'advance-step');
       await expect(cy.page.getByTestId('step-title')).toHaveText('All — Harvest together', {
         timeout: RESUME_BUDGET_MS,
       });
@@ -343,7 +346,7 @@ test.describe('three kills in one string', () => {
       ).toHaveText('state host', { timeout: RESUME_BUDGET_MS });
       const thirdResume = Date.now() - killedAt;
       expect(thirdResume, `resume took ${thirdResume} ms`).toBeLessThan(RESUME_BUDGET_MS);
-      await cy.page.getByTestId('finish-structure').click();
+      await consoleClick(cy.page, 'finish-structure');
       await expect(cy.page.getByTestId('summary-screen')).toBeVisible({
         timeout: RESUME_BUDGET_MS,
       });

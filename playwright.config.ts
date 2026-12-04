@@ -41,7 +41,7 @@ export default defineConfig({
     ? undefined
     : [
         {
-          command: `pnpm run e2e:serve -- --port ${PORT}`,
+          command: `pnpm run e2e:serve`,
           cwd: process.cwd(),
           url: baseURL,
           reuseExistingServer: !process.env['CI'],

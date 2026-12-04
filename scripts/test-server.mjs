@@ -40,7 +40,7 @@ const option = (name, fallback) => {
   const at = args.indexOf(`--${name}`);
   return at > -1 ? args[at + 1] : fallback;
 };
-const port = option('port', '4173');
+const port = option('port', process.env['E2E_PORT'] ?? '4173');
 const ip = option('ip', '127.0.0.1');
 const https = args.includes('--https');
 const origin = process.env['PUBLIC_ORIGIN'] ?? `${https ? 'https' : 'http'}://localhost:${port}`;

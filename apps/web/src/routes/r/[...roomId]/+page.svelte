@@ -100,6 +100,13 @@
   const origin = $derived(browserOrigin ?? data.publicOrigin);
   const signalingUrl = $derived(toRoomWebSocketUrl(origin, data.roomId));
   let draft = $state('');
+  /** During a surface step the room's chrome lives in drawers (catalog §1.4). The drawer
+   * stands open off a surface step (messages are ordinary chrome there) and closes when a
+   * surface step begins, so the participant's screen is the board. */
+  const surfaceActive = $derived(
+    flowView?.started === true && flowView.surface !== undefined && !flowView.summary,
+  );
+  let roomDrawer = $derived(!surfaceActive);
   let session: RoomSession | null = null;
   let flow = $state.raw<ResilientFlow | null>(null);
   let flowView = $state<FlowView | null>(null);
@@ -758,10 +765,12 @@
     {:else if view.phase === 'admitted'}
       <p class="muted">
         You are in as <strong data-testid="own-name">{view.name}</strong>
-        {#if view.ownPeerId}(<code data-testid="own-peer-id">{view.ownPeerId}</code>){/if}. Relay
-        sockets in the room:
-        <span data-testid="relay-info">{view.relaySockets}</span>{#if view.isHost}
-          , {view.knocks.length} waiting to be let in{/if}.
+        {#if view.ownPeerId}(<code data-testid="own-peer-id">{view.ownPeerId}</code>){/if}
+        {#if !surfaceActive}
+          . Relay sockets in the room:
+          <span data-testid="relay-info">{view.relaySockets}</span>{#if view.isHost}
+            , {view.knocks.length} waiting to be let in{/if}
+        {/if}.
       </p>
 
       {#if roles}
@@ -830,7 +839,14 @@
       {/if}
 
       {#if flowView?.activity.length}
-        <ActivityLog entries={flowView.activity} />
+        {#if surfaceActive}
+          <details class="room-drawer">
+            <summary>Room activity</summary>
+            <ActivityLog entries={flowView.activity} />
+          </details>
+        {:else}
+          <ActivityLog entries={flowView.activity} />
+        {/if}
       {/if}
 
       {#if view.isHost}
@@ -864,7 +880,9 @@
             </ul>
           {/if}
         </section>
+      {/if}
 
+      {#if view.isHost && (!surfaceActive || roomDrawer)}
         <section aria-labelledby="roster-heading">
           <h2 id="roster-heading">Roster</h2>
           {#if view.roster.length === 0}
@@ -899,26 +917,30 @@
         </p>
       {/if}
 
-      <label class="field">
-        <input
-          type="checkbox"
-          data-testid="restore-toggle"
-          checked={restoreOn}
-          onchange={toggleRestore}
-        />
-        <span> Keep a copy of this session on this device (restore offer and local history) </span>
-      </label>
-
-      {#if flowView?.canHost}
+      {#if !surfaceActive || flowView?.canHost}
         <label class="field">
           <input
             type="checkbox"
-            data-testid="saving-consent"
-            checked={!flowView.localSavingDisabled}
-            onchange={toggleSavingConsent}
+            data-testid="restore-toggle"
+            checked={restoreOn}
+            onchange={toggleRestore}
           />
-          <span>Allow everyone to keep a local copy of this session</span>
+          <span>
+            Keep a copy of this session on this device (restore offer and local history)
+          </span>
         </label>
+
+        {#if flowView?.canHost}
+          <label class="field">
+            <input
+              type="checkbox"
+              data-testid="saving-consent"
+              checked={!flowView.localSavingDisabled}
+              onchange={toggleSavingConsent}
+            />
+            <span>Allow everyone to keep a local copy of this session</span>
+          </label>
+        {/if}
       {/if}
 
       {#if !view.isHost && restoreOn && restored !== null}
@@ -958,6 +980,9 @@
           onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
           onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
           onKick={(peer) => flow?.kick(peer)}
+          onEditNote={(artifactId, noteId, text) => flow?.editNote(artifactId, noteId, text)}
+          onMoveNote={(artifactId, noteId, x, y) => flow?.moveNote(artifactId, noteId, x, y)}
+          onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
         />
       {/if}
 
@@ -973,25 +998,44 @@
         />
       {/if}
 
-      <section aria-labelledby="messages-heading">
-        <h2 id="messages-heading">Messages</h2>
-        <ul data-testid="messages">
-          {#each view.messages as message, index (index)}
-            <li>
-              <strong>{message.name}</strong>:
-              <span data-testid="message-text">{message.text}</span>
-              <span class="muted">({message.path})</span>
-            </li>
-          {/each}
-        </ul>
-        <form onsubmit={send} class="composer">
-          <label>
-            <span class="muted">Say something (encrypted end to end)</span>
-            <input type="text" bind:value={draft} maxlength="4000" data-testid="message-input" />
-          </label>
-          <button type="submit" data-testid="send-button">Send</button>
-        </form>
-      </section>
+      {#if !surfaceActive || roomDrawer}
+        <details class="room-drawer" bind:open={roomDrawer}>
+          <summary>Room</summary>
+          <section aria-labelledby="messages-heading">
+            <h2 id="messages-heading">Messages</h2>
+            <ul data-testid="messages">
+              {#each view.messages as message, index (index)}
+                <li>
+                  <strong>{message.name}</strong>:
+                  <span data-testid="message-text">{message.text}</span>
+                  <span class="muted">({message.path})</span>
+                </li>
+              {/each}
+            </ul>
+            <form onsubmit={send} class="composer">
+              <label>
+                <span class="muted">Say something (encrypted end to end)</span>
+                <input
+                  type="text"
+                  bind:value={draft}
+                  maxlength="4000"
+                  data-testid="message-input"
+                />
+              </label>
+              <button type="submit" data-testid="send-button">Send</button>
+            </form>
+          </section>
+        </details>
+      {:else}
+        <details
+          class="room-drawer"
+          ontoggle={(event) => {
+            roomDrawer = event.currentTarget.open;
+          }}
+        >
+          <summary>Room</summary>
+        </details>
+      {/if}
     {/if}
 
     {#if view.connectionNote}

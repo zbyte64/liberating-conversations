@@ -34,11 +34,22 @@
     readonly onExtendTimer: () => void;
     readonly onSkipTimer: () => void;
     readonly onSaveNote: (artifact: string, text: string) => void;
-    readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
+    readonly onVote: (options: {
+      artifactId: string;
+      forOwner: string;
+      forId: string;
+      noteFor?: string;
+    }) => void;
     /** Reveal a held artifact's values to the room (a facilitator's action). */
     readonly onRelease: (artifactId: string) => void;
     /** Flag one entry of this person's own list. */
     readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
+    /** Edit one of this person's own note cards in place. */
+    readonly onEditNote: (artifactId: string, noteId: string, text: string) => void;
+    /** Move one of this person's own note cards on its board. */
+    readonly onMoveNote: (artifactId: string, noteId: string, x: number, y: number) => void;
+    /** Tear one of this person's own note cards off the board. */
+    readonly onDeleteNote: (artifactId: string, noteId: string) => void;
     /** This browser's own peer id, so the host controls skip its own entry. */
     readonly ownPeerId: string;
     readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
@@ -62,6 +73,9 @@
     onVote,
     onRelease,
     onFlagEntry,
+    onEditNote,
+    onMoveNote,
+    onDeleteNote,
     ownPeerId,
     onGrant,
     onRevoke,
@@ -81,6 +95,26 @@
 
   /** The purpose-built surface this step declares, when this build can draw it. */
   const surface = $derived(surfaceFor(view.surface?.component));
+  /**
+   * The console drawer is open on a generic step and collapsed on a surface step (the
+   * clutter budget), but it is a drawer the facilitator controls: an explicit state, reset
+   * only when the surface/no-surface situation changes — a view update never re-closes it
+   * under the facilitator's hand.
+   */
+  let consoleOpen = $state(surface === null);
+  let lastSurface = surface !== null;
+  $effect(() => {
+    const hasSurface = surface !== null;
+    if (hasSurface === lastSurface) return;
+    lastSurface = hasSurface;
+    consoleOpen = !hasSurface;
+  });
+  /** The people this person is with, themselves excluded (the "with" strip). */
+  const withNames = $derived(
+    view.myGroup
+      ? view.myGroup.names.filter((_, index) => view.myGroup?.members[index] !== ownPeerId)
+      : [],
+  );
   /** The label to offer a release under, from the plan the step carries. */
   function labelOf(artifactId: string): string {
     return (
@@ -109,7 +143,7 @@
 
   <!-- The roster is a host's before the session starts too: scopes are granted, revoked and
        people removed while everyone is still joining. -->
-  {#if view.canFacilitate}
+  {#if view.canFacilitate && (!view.started || !surface)}
     <section aria-labelledby="roster-heading">
       <h3 id="roster-heading">Everyone here</h3>
       <ul data-testid="flow-roster">
@@ -165,22 +199,50 @@
       <button type="button" data-testid="start-session" onclick={onStart}>Start 1-2-4-All</button>
     {/if}
   {:else}
-    <p class="muted" data-testid="flow-step">
-      <span data-testid="flow-structure">{view.structureTitle}</span>
-      (<span data-testid="structure-index">{view.structureIndex + 1}</span> of
-      <span data-testid="structure-count">{view.structureCount}</span> in this string) — step
-      <span data-testid="step-index">{view.stepIndex + 1}</span> of
-      <span data-testid="step-count">{view.stepCount}</span>:
-      <strong data-testid="step-title">{view.stepTitle}</strong>
-      {#if view.rounds > 1}
-        <span class="muted" data-testid="round">round {view.round} of {view.rounds}</span>
-      {/if}
-    </p>
-    <p data-testid="step-prompt">{view.prompt}</p>
+    {#if surface}
+      <!-- A surface step keeps the screen to the clutter budget (catalog §1.4): one prompt
+           card, the board, one timer, who I'm with. The step counter lives in the console. -->
+      <p class="prompt-card" data-testid="step-prompt">{view.prompt}</p>
+      <p class="muted surface-meta">
+        <strong data-testid="step-title">{view.stepTitle}</strong>
+        {#if view.rounds > 1}
+          <span data-testid="round">round {view.round} of {view.rounds}</span>
+        {/if}
+      </p>
+      <p class="muted surface-meta">
+        <span data-testid="my-time-left">{timeLeft}</span>
+        {#if withNames.length > 0}
+          · with <span data-testid="my-group">{withNames.join(', ')}</span>
+        {/if}
+      </p>
+    {:else}
+      <p class="muted" data-testid="flow-step">
+        <span data-testid="flow-structure">{view.structureTitle}</span>
+        (<span data-testid="structure-index">{view.structureIndex + 1}</span> of
+        <span data-testid="structure-count">{view.structureCount}</span> in this string) — step
+        <span data-testid="step-index">{view.stepIndex + 1}</span> of
+        <span data-testid="step-count">{view.stepCount}</span>:
+        <strong data-testid="step-title">{view.stepTitle}</strong>
+        {#if view.rounds > 1}
+          <span class="muted" data-testid="round">round {view.round} of {view.rounds}</span>
+        {/if}
+      </p>
+      <p data-testid="step-prompt">{view.prompt}</p>
+    {/if}
 
     {#if surface}
       {@const Surface = surface}
-      <Surface {view} {timeLeft} {ownPeerId} {onSaveNote} {onVote} {onFlagEntry} />
+      <Surface
+        {view}
+        {timeLeft}
+        {ownPeerId}
+        {onSaveNote}
+        {onEditNote}
+        {onMoveNote}
+        {onDeleteNote}
+        {onVote}
+        {onFlagEntry}
+      />
     {:else}
       <ArtifactPanels
         artifacts={view.artifacts}
@@ -192,16 +254,22 @@
     {/if}
 
     {#if view.canFacilitate}
-      <section
-        class="facilitator"
-        aria-labelledby="facilitator-heading"
-        data-testid="facilitator-console"
-      >
-        <h3 id="facilitator-heading">Facilitator</h3>
-        <p>
-          Time left: <strong data-testid="time-left">{timeLeft}</strong>
+      <details class="facilitator" data-testid="facilitator-console" bind:open={consoleOpen}>
+        <summary>
+          Facilitator — <strong data-testid="time-left">{timeLeft}</strong>
           {#if view.timerPaused}<span class="muted" data-testid="timer-paused">(paused)</span>{/if}
-        </p>
+          {#if surface}
+            <span class="muted" data-testid="flow-step">
+              <span data-testid="flow-structure">{view.structureTitle}</span> — step
+              <span data-testid="step-index">{view.stepIndex + 1}</span> of
+              <span data-testid="step-count">{view.stepCount}</span>:
+              <strong>{view.stepTitle}</strong>
+              {#if view.rounds > 1}
+                <span>round {view.round} of {view.rounds}</span>
+              {/if}
+            </span>
+          {/if}
+        </summary>
         <div class="choices">
           {#if view.timerRunning}
             {#if view.timerPolicy.pausable}
@@ -236,10 +304,11 @@
             Finish this structure
           </button>
         </div>
-      </section>
-
-      <section aria-labelledby="groups-heading">
-        <h3 id="groups-heading">Groups</h3>
+      </details>
+    {/if}
+    {#if view.canFacilitate}
+      <details class="groups-drawer">
+        <summary>Groups</summary>
         <ul data-testid="groups">
           {#each view.groups as group (group.id)}
             <li data-testid="group">
@@ -247,13 +316,13 @@
             </li>
           {/each}
         </ul>
-      </section>
+      </details>
     {/if}
 
     <!-- Where this person is, in every step: who they are with, and how long is left. A step
          with a declared surface reads this strip and adds its own body below; the generic note
          composer is the surface-less fallback, so a surface step has exactly one composer. -->
-    {#if view.myGroup}
+    {#if view.myGroup && !surface}
       <section class="mine" aria-labelledby="my-group-heading" data-testid="participant-view">
         <h3 id="my-group-heading">My group</h3>
         <p data-testid="my-group">{view.myGroup.names.join(', ')}</p>

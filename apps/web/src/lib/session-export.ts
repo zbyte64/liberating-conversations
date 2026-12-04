@@ -305,18 +305,29 @@ export function exportSessionMarkdown(options: {
   return `${blocks.join('\n\n')}\n`;
 }
 
-/** One line per (target owner, target artifact), the most-voted first. */
+/** One line per dotted target (a card when the dot names one), the most-voted first. */
 function voteLines(state: SessionState, stepId: string, artifactId: string): string {
-  const counts = new Map<string, { for: string; entry: string; count: number }>();
+  const counts = new Map<string, { for: string; entry: string; note?: string; count: number }>();
   for (const output of outputsFor(state, stepId, artifactId)) {
     for (const dot of votesOf(output)) {
       if (dot.side !== 'yes') continue;
-      const key = `${dot.for}\u0000${dot.entry}`;
+      const key = `${dot.for}\u0000${dot.entry}\u0000${dot.note ?? ''}`;
       const held = counts.get(key);
       if (held) held.count += 1;
-      else counts.set(key, { for: dot.for, entry: dot.entry, count: 1 });
+      else counts.set(key, { for: dot.for, entry: dot.entry, note: dot.note, count: 1 });
     }
   }
+  // A dot on a card names the card's text, so the export reads as ideas, not ids.
+  const cardText = (target: { for: string; entry: string; note?: string }): string => {
+    if (target.note === undefined) return target.entry;
+    const card = state.outputs.find(
+      (value) =>
+        value.owner === target.for &&
+        value.artifactId === target.entry &&
+        value.noteId === target.note,
+    );
+    return card ? `“${card.text}”` : target.entry;
+  };
   return [...counts.values()]
     .sort(
       (first, second) =>
@@ -324,7 +335,9 @@ function voteLines(state: SessionState, stepId: string, artifactId: string): str
         first.for.localeCompare(second.for) ||
         first.entry.localeCompare(second.entry),
     )
-    .map((target) => `- ${ownerName(state, target.for)} (${target.entry}): ${target.count} dot(s)`)
+    .map(
+      (target) => `- ${ownerName(state, target.for)} (${cardText(target)}): ${target.count} dot(s)`,
+    )
     .join('\n');
 }
 
