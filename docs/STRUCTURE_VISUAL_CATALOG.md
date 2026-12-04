@@ -5,11 +5,20 @@ structure gets a purpose-built visual surface instead of a generic canvas.
 
 **Why this document exists.** After using the app it became clear that the structures need
 to be rooted in visual elements users interact with (see `docs/ISSUES.md`: "Interface is
-cluttered without a graphical UI"). Our contrast with Miro and Excalidraw: they hand every
-group the same infinite board and every tool, and the facilitator must draw the structure
-onto it. We do the opposite — each structure ships only the visual elements it needs,
-pre-arranged, and the engine drives them. The board is the structure, not a container for
-it. This catalog is the inventory that future structure views are built from.
+cluttered without a graphical UI"). The first attempt at structure surfaces (Phase 7, first
+pass) drew ladder rails over the old panels and missed the intent entirely: one overwritable
+note per person, earlier notes gone from view, guests unable to see their own notes after the
+solo step, and a screen full of buttons and labels irrelevant to the task. This document is
+now the **binding specification** for the redo: §1–§2 define the material (sticky notes), the
+clutter budget, and the motion grammar; every surface is reviewed against them, and a
+wiring-only pass does not count.
+
+Our contrast with Miro and Excalidraw is about *chrome, not feel*. They hand every group the
+same infinite board and every tool, and the facilitator must draw the structure onto it. We
+do the opposite — each structure ships only the visual elements it needs, pre-arranged, and
+the engine drives them. But the material itself should feel like theirs: paper cards you can
+pick up, drag, stack, and tear off, with motion that makes the structure legible. The board
+is the structure, not a container for it — and it should be a place people want to touch.
 
 **Sources and license.** Every structure page on
 [liberatingstructures.com](https://www.liberatingstructures.com/) was reviewed on
@@ -36,34 +45,76 @@ defaults (guideline rule 7).
 
 ---
 
-## 1. Design stance: structure-specific surfaces, not a whiteboard
+## 1. Design stance: structure-specific boards, not a whiteboard
 
 | | Miro / Excalidraw | This app |
 |---|---|---|
-| Surface | One infinite canvas, same for every activity | One purpose-built surface per structure (or per step) |
+| Surface | One infinite canvas, same for every activity | One purpose-built board per structure (or per step) |
 | Tools | Full toolbar: shapes, pens, frames, connectors, everything | Only the interactions the current step needs |
 | Layout | Facilitator draws the template by hand before the session | Template is the structure definition; it renders pre-arranged |
 | Flow | Manual: facilitator announces steps, people move themselves | Engine advances steps, re-groups, moves artifacts, runs timers |
-| Clutter control | None — everything stays on the board | Elements appear when their step starts and retire when it ends |
+| Clutter control | None — everything stays on the board | The clutter budget (§1.4): elements appear when their step starts and retire when it ends |
+| Feel | Tactile: drag, drop, stack, scribble, tear off | **The same tactile feel** (§2.1–§2.3) — this is what we borrow |
 
-Consequences for development:
+### 1.1 What we borrow, and what we don't
 
-1. **A view is declared, not inferred.** Steps already declare `views`; extend the model so
-   a step (or structure) declares a *surface* — which visual component renders it and which
-   artifact kinds feed it. Adding a structure stays "definition file + optional view
-   components" (ROADMAP Phase 3 exit criterion); the engine never learns structure-specific
-   rendering.
-2. **Progressive disclosure.** A participant in the solo step of 1-2-4-All sees one prompt
-   and their own notes — not the roster, not the harvest wall, not voting dots. The
-   facilitator console keeps the controls; the participant surface keeps only the current
-   interaction.
-3. **Physical gestures become state, not pixels.** "Client turns their back" (Troika) is a
-   visibility/mute state, not a drawing. "Stand on the line" (Folding Spectrogram) is a
-   position value on a rendered axis. Translate the gesture; do not simulate the room.
-4. **Companion mode constrains every surface.** ROADMAP Phase 9 requires a ~360–420px
-   layout beside a video call. Every surface below must degrade to a narrow column: lists
-   stack, matrices scroll or collapse to one quadrant at a time, canvases zoom-to-fit.
-   Design the narrow form first.
+Borrow from Miro/Excalidraw: the sticky note as the universal artifact; direct manipulation
+(grab a card, move it, drop it on another); the sense that the board is a shared physical
+space; motion that shows where things came from and where they went. Do **not** borrow: the
+infinite canvas, the toolbar, freeform drawing tools, or any control the current step does
+not need. A participant in the solo step of 1-2-4-All should see a prompt and a board of
+their own stickies — not a roster, not a harvest wall, not voting dots, not a step counter
+paragraph.
+
+### 1.2 A view is declared, not inferred
+
+Steps already declare `views`; extend the model so a step (or structure) declares a
+*surface* — which visual component renders it and which artifact kinds feed it. Adding a
+structure stays "definition file + optional view components" (ROADMAP Phase 3 exit
+criterion); the engine never learns structure-specific rendering.
+
+### 1.3 Physical gestures become state, not pixels
+
+"Client turns their back" (Troika) is a visibility/mute state, not a drawing. "Stand on the
+line" (Folding Spectrogram) is a position value on a rendered axis. Translate the gesture;
+do not simulate the room.
+
+### 1.4 The clutter budget (binding, per surface)
+
+Every surface declares what a **participant** sees during a step, and nothing else renders
+inline. The default inventory:
+
+1. **The prompt** — one card, large, the only prose on screen.
+2. **The board** — the step's artifacts as manipulable cards (§2.1).
+3. **The composer** — always ready at the board's edge; Enter posts; no Save button.
+4. **The timer** — one ring or slim bar; never duplicated elsewhere on screen.
+5. **Who I'm with** — names or color chips of my current group, and only when the group is
+   larger than one.
+6. **The step's own affordances** — e.g. the share flip (15%), the held seal (Chatterfall),
+   the dot on a card (1-2-4-All's foursome pick). Nothing generic.
+
+What must **not** render inline for a participant: the roster, capability strings, other
+groups' tables, "step 2 of 4" text (the surface's own progress mark replaces it), the
+activity log, export/history controls, facilitator buttons, structure summaries, attribution
+(an info drawer holds it). Facilitator controls live in a console drawer, collapsed to
+timer + next-step by default; the roster and scopes open on demand.
+
+Rules of thumb, enforced in the Playwright clutter audit:
+
+- At most ~6 visible interactive controls on a participant screen during a step.
+- No information appears twice (one timer, one prompt, one home for my notes).
+- Every label earns its place: if removing it would not confuse a first-time participant,
+  remove it.
+- Progressive disclosure across steps: elements appear when their step starts and retire
+  when it ends; prior-step content stays visible only when the structure needs it (W3's
+  dimmed rungs), never as chrome.
+
+### 1.5 Companion mode constrains every surface
+
+ROADMAP Phase 9 requires a ~360–420px layout beside a video call. Every surface below must
+degrade to a narrow column: boards become a vertical flow of cards with drag-to-reorder
+(§2.1), matrices scroll or collapse to one quadrant at a time, canvases zoom-to-fit. Design
+the narrow form first.
 
 ---
 
@@ -93,15 +144,78 @@ these as shared components; a structure view composes them.
 | Turn object | A token that grants the floor and is passed around | Conversation Café |
 | Timer + signal | Round countdown and the switch/rotate/go cue | All; load-bearing in Impromptu Networking, Troika, Mad Tea, 25/10, Helping Heuristics |
 
-Two mechanics deserve special note because they are interaction patterns, not components:
+### 2.1 The sticky note (binding specification)
 
-- **Carry-over is the visual story.** In 1-2-4-All the same notes visibly travel from
-  "my paper" into the pair surface, then the quartet surface, then the wall. Rendering that
-  movement (not re-typing) is what makes the structure legible. The schema's `carry` field
-  already models it; the UI must show it.
+The note is the universal artifact. Every `notes` artifact is a **board of note cards**,
+never one overwritable text field. Each note has:
+
+- **Identity** — a stable id, an author, a color, a position, and a *born-step* (provenance:
+  which rung of the structure created it). Identity survives carry-over, export, and rejoin.
+- **Paper feel** — a soft-shadowed card, slight rotation jitter (±2°) so a board looks
+  hand-placed, a warm palette. Color is per author by default (consistent across steps, so
+  "Ada's yellow" is recognizable at the harvest) with a per-note override. Cards size to
+  their text up to a cap; a long note expands on tap instead of truncating.
+- **Add** — the composer sits at the board's edge, always ready. Enter posts a card that
+  pops in beside it, immediately draggable. No modal, no Save button, no ceremony.
+- **Edit** — tap/click a card to edit it in place (the card itself becomes the input);
+  Enter or blur commits, Esc cancels. Editing one note never touches another.
+- **Move** — drag a card anywhere on its board. Position is shared state: the group sees
+  the same arrangement. Free placement, overlap allowed, last-touched on top; double-tap
+  brings a card forward. Authors move their own notes; surfaces may let group members
+  rearrange shared cards (1-2-4-All's pair/quartet board does).
+- **Delete** — a tear-off: drag to the board's tear strip, or the small × on hover/focus.
+  The card tears away and an undo toast holds it for a few seconds. Deletion is removal
+  with memory, never a silent overwrite.
+- **Stack / cluster** — drop one card on another to stack them; a stack fans out on tap.
+  Agent clustering (`organize` scope) produces the same stacks, so human and agent
+  arrangement are one mechanic.
+- **Provenance mark** — a small corner glyph shows the rung a note was born on (1/2/4/All,
+  or the W3 rung). It travels with the note, so the harvest can be traced back to a person
+  and a moment without a report.
+- **Held notes** — a Chatterfall submission renders sealed (face-down) to everyone but its
+  author until the release; the release is a cascade (§2.3), not a list refresh.
+- **Keyboard** — Tab to cards, arrow keys nudge position, Enter edits, Delete tears off,
+  Ctrl+Z undoes. Every gesture has a key path.
+- **Touch** — long-press lifts a card, drag moves it, tap edits; identical semantics.
+- **Narrow form (360px)** — the board degrades to a vertical flow of cards in placement
+  order with drag-to-reorder. Free placement becomes ordering; no note is ever hidden or
+  collapsed away.
+
+### 2.2 Boards and carry-over: one continuous space
+
+- **Carry-over is the visual story.** In 1-2-4-All the same cards visibly travel from my
+  board into the pair board, then the quartet board, then the wall — animated, keeping
+  color and provenance, never re-typed. The schema's `carry` field models it; the view
+  must expose **every** note a person wrote (full history, all steps), not just the last
+  value. "My notes" is a board that follows me, including for guests, including in round 2.
+- **Widening merges boards.** When a group widens (pair → quartet), the new members' cards
+  glide into the same board; when it narrows or rotates, cards travel with their owners.
+  The board is one continuous space across the structure, not a sequence of screens.
 - **Silence and withholding are states.** Troika's turned back, Wise Crowds' camera-off,
   HSR's respectful silence, Chatterfall's held Enter, Grief Walking's private writing: the
   UI needs explicit "listening only", "held", and "private" states, not just input boxes.
+
+### 2.3 Motion grammar
+
+Motion exists to make the structure legible, not to decorate. One vocabulary, shared by
+every surface; all of it collapses to instant state changes under `prefers-reduced-motion`
+(with a brief highlight so the change is still noticed).
+
+| Event | Motion | Feel |
+|---|---|---|
+| Note added | Card pops in with a slight settle and rotation | ~150 ms, paper landing on a table |
+| Note moved | Follows the pointer live; shadow lifts while held, settles on drop | Direct, no easing lag |
+| Note deleted | Tear-off: card crumples/slides off, undo toast appears | ~200 ms |
+| Carry-over / step advance | Cards lift and glide to their new board region; provenance marks fade in | 400–600 ms, the structure happening |
+| Regrouping (pairs, rotation) | Owner tiles shuffle to new seats; cards travel with them | 400–600 ms |
+| Chatterfall release | Held cards flip face-up and cascade onto the wall, staggered 30–50 ms apart | ~1 s total, the "waterfall" |
+| Finding a partner (Impromptu) | Brief shuffle of tiles before the new pair settles | ~600 ms, anticipation |
+| Timer ends | One gentle pulse of the ring/bar | 300 ms, a cue not an alarm |
+| Share flip (15%) | Card turns to its public face; shared cards fly to the wall | ~300 ms |
+
+Rules: no animation longer than ~1 s except the cascade; nothing moves without a state
+change behind it; motion never blocks input (a card can be grabbed mid-glide); the same
+event always uses the same motion, across structures.
 
 ---
 
@@ -122,14 +236,23 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   chat column of held ideas.
 - **Interactions:** reflect silently, write, share and build in pairs, merge pairs into
   quartets keeping ideas distinct, harvest a few ideas to the whole room.
-- **Digital surface:** a **merge ladder**. Solo step: one prompt + my notes. Pair step: my
-  notes beside my partner's, nothing else. Quartet step: the two pairs' notes side by side.
-  Harvest: the wall, filled by Chatterfall (type-and-hold, release on signal) or by picking
-  notes to post. Show the ladder position (1→2→4→All) as the only navigation. No freeform
-  canvas.
-- **Model fit:** grouping `solo → pairs → merge(4) → all` and `notes` with `carry: own`
-  already express it. Missing: Chatterfall as a release mechanic (held submissions), and a
-  visual that animates carry-over between surfaces.
+- **Digital surface:** one continuous **sticky-note board that widens**, not four screens
+  of boxes. Solo: my board, the prompt, an always-ready composer — I write as many notes
+  as I want. Pairs: my notes stay exactly where I left them and my partner's cards glide
+  in beside them (their color, their provenance); we rearrange, stack, and build on each
+  other's cards on the same board. Quartet: the second pair's cards join; the group picks
+  one or two to bring to the room by putting dots on the cards themselves — the most-dotted
+  card is the pick, and the same tap takes a dot back. No drag target, no second composer.
+  Harvest: the
+  wall fills by Chatterfall (held notes release as a cascade) while my own board stays
+  visible and editable beside it. The ladder is a slim 1→2→4→All progress mark, not a
+  panel. The per-rung screen is exactly the clutter budget (§1.4): prompt, board,
+  composer, timer, who I'm with — nothing else.
+- **Model fit:** grouping `solo → pairs → merge(4) → all` exists. Missing — the Phase 7
+  reopen: the **multi-note artifact model** (today `notes` is one overwritable text per
+  owner, so earlier notes are lost and carry-over moves only the last value); note
+  identity, position, and edit/move/delete commands; full-history carry with provenance;
+  the board component and its motion (§2.1–§2.3); the Chatterfall cascade on release.
 
 ### Impromptu Networking [v1]
 
@@ -141,12 +264,13 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Visual elements:** no materials, no written artifact. The "network" is the visible web
   of people re-pairing; open floor, standing pairs.
 - **Interactions:** reflect, walk to a new partner, talk, listen, rotate twice, share.
-- **Digital surface:** a **partner card** — who I'm with now, the two questions, the round
-  timer — plus a **connection trail** showing my previous partners (the network made
-  visible). Between rounds, a brief "finding your next partner" state. Nothing to write
-  unless the facilitator opts in; the structure is speech.
-- **Model fit:** `rotatePairs` with `avoidRounds` covers the grouping. Missing: per-round
-  prompt switching and a partnership-history visual (the engine already knows the history).
+- **Digital surface:** a **partner card** that feels like sitting down with someone: the
+  partner's name on a large color tile facing mine, the two questions as big prompt cards,
+  a round timer ring around the pair, and a **connection trail** — a thread of partner
+  chips that grows each round (the network made visible). Between rounds, a brief animated
+  shuffle ("finding your next partner") where tiles slide to new seats (§2.3).
+  Speech-first: no composer unless the facilitator opts in; the screen is the pair, not a
+  form. Nothing else renders (§1.4).
 
 ### 9 Whys
 
@@ -240,12 +364,13 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   actions.
 - **Interactions:** write, share, ask clarifying questions, coach, check authority, request
   permission, share.
-- **Digital surface:** **my 15% card** — a short list where each item can be marked "within
-  my control" during coaching; the group surface shows each member's card with a
-  coaching/questions thread per item. Permission-to-share toggle per item; harvest shows
-  only permitted items. The 85/15 framing can be a one-line header, not a chart.
-- **Model fit:** shipped. Gaps: per-item control flag and permission-to-share (same consent
-  mechanic as 9 Whys), item-level discussion threads.
+- **Digital surface:** **my 15% board** — action stickies I add, rearrange, and tear off
+  like any board (§2.1). Two gestures live on the card itself: a "within my control"
+  stamp (a corner toggle that visibly marks the card during coaching) and a **share flip**
+  (the card turns to its public face; only flipped cards fly to the harvest wall). The
+  group surface shows each member's board with a per-card question thread — coaching
+  happens on the cards, not in a separate panel. The 85/15 framing is a one-line header,
+  not a chart.
 
 ### Troika Consulting [backlog]
 
@@ -281,13 +406,14 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   meanings, inner = actions); one shared flip chart; paper each.
 - **Interactions:** observe, write, share in breakouts, chart facts, infer, hypothesize,
   decide actions.
-- **Digital surface:** a **three-rung ladder** that fills bottom-up: facts collected in
-  round 1 stay visible (dimmed) under round 2's meanings, under round 3's actions. Each
-  rung is a lane of notes; the current rung is the only active input. The nested-shape
-  template is an alternative harvest view: actions nested inside meanings inside facts,
-  showing the derivation. Optionally a fourth "What If?" rung.
-- **Model fit:** shipped as three sequential phases. Gaps: persistent prior-round lanes
-  (carry `group`/`all` exists; the *visual* stacking is new), optional conditional rung.
+- **Digital surface:** a **three-rung ladder of sticky-note lanes** filling bottom-up:
+  facts (round 1) stay visible — dimmed but readable — under meanings (round 2), under
+  actions (round 3). The notes are the same cards as everywhere else (§2.1): draggable
+  within the active rung, tap to edit; prior rungs are read-only but never hidden, and a
+  prior note can be pulled up into the active rung as a starting point (a copy that keeps
+  its provenance). The ladder itself is the diagram — no separate rail, no step counter.
+  The nested-shape template is an alternative harvest view: actions nested inside meanings
+  inside facts, showing the derivation. Optionally a fourth "What If?" rung.
 
 ### Discovery and Action Dialogue (DAD)
 
@@ -1051,6 +1177,8 @@ components, keeping "structures are data" (ROADMAP §1.6).
 
 | Priority | Primitive | Unlocks |
 |---|---|---|
+| 0 | **Multi-note artifact model** (note identity, color, position, provenance; append/edit/move/delete commands; carry moves every note; full-history view) | Every notes-based structure — the root fix for "only the last note survives": 1-2-4-All, W3, 15%, 9 Whys, Wicked Questions, Min Specs, Creative Destruction, and the whole template family |
+| 0 | **Sticky-note board + motion grammar** (§2.1–§2.3: drag/edit/tear-off/stack, carry animation, Chatterfall cascade) and the clutter budget (§1.4) | Every surface; the shared component all structure views compose |
 | 1 | **Chatterfall** (held submissions released on signal) | 1-2-4-All harvest, 9 Whys, Mad Tea/Calm Tea, Wise Crowds, Panarchy, STAR, Critical Uncertainties, Future~Present |
 | 1 | **Intra-group roles** (named seats; rotate per round or hold; per-role visibility incl. turned-back/listening-only) | Troika, Wise Crowds, Helping Heuristics, DAD, 9 Whys swap, HSR swap, Future~Present, Talking with Pixies, Celebrity Interview, WINFY spokespeople |
 | 1 | **Mid-step role/direction swap with sub-timers** | 9 Whys, HSR, Positive Gossip, Impromptu Networking rounds, Troika, Helping Heuristics |
@@ -1069,8 +1197,9 @@ components, keeping "structures are data" (ROADMAP §1.6).
 | 5 | **String-level persistent board + multi-session resume** | SKW, Simple Ethnography cycles, Design Storyboards → string export |
 
 Existing primitives that already cover most of the rest: grouping rules (all six kinds),
-`notes`/`list`/`votes`/`commitment`, carry-over, visibility scopes, timers with
-pause/extend/skip, rounds, summary screens.
+`list`/`votes`/`commitment`, carry-over, visibility scopes, timers with pause/extend/skip,
+rounds, summary screens. `notes` exists but is single-valued today; the priority-0 row is
+what turns it into a board.
 
 ## 6. Suggested build order
 
@@ -1078,11 +1207,12 @@ This order is now scheduled in the roadmap: step 1 is **Phase 7** (structure-spe
 visuals for the v1 library), steps 2–4 are **Phase 8** (visual vocabulary and the next
 structures), and step 5 stays in the §5 backlog.
 
-1. **Make the four shipped structures visual first** (they exercise the cheapest, highest
-   leverage primitives): 1-2-4-All merge ladder + Chatterfall harvest; Impromptu Networking
-   partner card + connection trail; W3 filling ladder; 15% Solutions card with
-   control/permission flags. This answers `docs/ISSUES.md` without any new engine concept
-   beyond held submissions and per-entry flags.
+1. **Make the four shipped structures immersive** (Phase 7, reopened): first the multi-note
+   model and the sticky-note board (§2.1–§2.3), then 1-2-4-All's widening board +
+   Chatterfall cascade; Impromptu Networking's partner card + animated rotation; W3's
+   filling note-lanes; 15% Solutions' stamp-and-flip cards. The clutter budget (§1.4) is
+   enforced per surface, and the phase closes on a visual review against this document —
+   not on wiring alone.
 2. **Roles + spotlight** (priority 1–2 rows): unlocks Troika Consulting and Wise Crowds —
    and the turned-back/listening-only state they share.
 3. **Template family** (placement + overlay): Ecocycle Planning first (flagship template),

@@ -127,14 +127,18 @@ Supporting Phase 3 items (not exit criteria):
 | 6.2 | An agent without `facilitate` cannot advance steps; a delegate cannot escalate its scope or kick the host (both tested) | `done-verified-locally` | `pnpm vitest run packages/engine/test/permissions.test.ts packages/engine/test/agents.test.ts` (host protection: `cannot-target-host` for a delegate's grant/revoke of the room host; scope rules; `agents-excluded`; rate limit) and `pnpm test:e2e e2e/agents.spec.ts -g "6.2"` (the MCP `advance_step` is refused `missing-capability` and the step does not move). |
 | 6.3 | A test agent written only from `spec/` joins and posts a note | `done-verified-locally` | `pnpm test:spec-agent`: starts the signaling Worker in workerd, runs `spec/conformance/agent/spec-agent.mjs` (imports only `node:crypto`; guarded by `pnpm vitest run spec/conformance`), which joins as an agent, is admitted, and posts "note from the spec agent" on the shared All step; the reference host's state shows the artifact. |
 
-## Phase 7: Structure-specific visuals for the v1 library — done
+## Phase 7: Immersive sticky-note surfaces for the v1 library — reopened
 
-The four v1 definitions declare their surfaces (`surface.component`), and the app draws them:
-`merge-ladder` and `chatterfall` (1-2-4-All), `partner-card` (Impromptu Networking), `w3-ladder`
-(What, So What, Now What?) and `fifteen-card` (15% Solutions). Two mechanics back them: a held
-artifact whose values stay their author's until a facilitator `release`s them, and per-entry
-flags (`flagEntry`) an author sets on their own list lines. Both are data plus view rules — the
-engine stores, the client renders.
+The first pass is shipped and locally green (criteria below), but the user rejected the
+result: ladder rails over the old panels instead of an immersive sticky-note board, only the
+last note survives (`postNote` replaces the owner's value and `carryArtifacts` carries the
+latest per owner), a guest cannot see their own notes after the solo step, and the screen
+stays cluttered. `ROADMAP.md` Phase 7 is rewritten and `docs/STRUCTURE_VISUAL_CATALOG.md`
+§1–§2 is now the binding spec (multi-note model, sticky-note behavior, clutter budget,
+motion grammar). The first-pass criteria are kept below as the floor already met; the new
+criteria are open.
+
+First pass (shipped; superseded by the reopen):
 
 | # | Exit criterion | Status | Evidence / external step |
 | --- | --- | --- | --- |
@@ -142,6 +146,17 @@ engine stores, the client renders.
 | 7.2 | A definition that declares no surface still runs on the generic panels (the Phase 3 test-only fifth structure unchanged) | `done-verified-locally` | `pnpm vitest run packages/engine/test/fixture-structure.test.ts` (the fixture definition is untouched and the engine runs it) and `pnpm test:e2e e2e/structure-surfaces.spec.ts -g "no declared surface"` (the `next-step` structure renders `artifact` cards and no surface testid). |
 | 7.3 | The engine-agnostic guard still passes: no surface logic in `packages/engine/src` | `done-verified-locally` | `pnpm vitest run packages/engine/test/agnostic.test.ts`: the engine's `src` carries the surface as opaque data and names no structure id, title or library import. |
 | 7.4 | Every surface is operable at 360px width | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts -g "360px"`: each of the five surfaces is opened at `width: 360`, `document.documentElement.scrollWidth` is asserted `<= 360`, and its composer is filled and saved. |
+
+Reopened criteria (from the rewritten ROADMAP Phase 7):
+
+| # | Exit criterion | Status | Evidence / external step |
+| --- | --- | --- | --- |
+| 7.5 | Multi-note model: many notes per person survive every step of 1-2-4-All and a full string; edit/move/delete of one note never touches another; exports contain every note (property-tested) | `done-verified-locally` | `pnpm vitest run packages/engine/test/note-model.test.ts` (9 tests: append never overwrites, edit/move/delete are the author's, identity and born-step travel solo→pairs→foursomes→all, a torn card stays torn at the next rung, a card stays within its structure) plus the full engine suite (341 tests). `postNote` appends a card with a deterministic `noteId`; `editNote`/`moveNote`/`deleteNote` are new commands; carry moves every card of the structure; the export golden carries every note (`apps/web/test/session-export.test.ts`, regenerated). |
+| 7.6 | Playwright per structure: a guest writes three notes solo, sees and edits all three in pairs, drags and deletes one with undo; partner notes join the same board; the harvest cascade lands every held note at once with the author's board still visible | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts` → "a guest writes three notes solo and keeps all three in pairs (7.6)": three cards, in-place edit, pointer drag to a shared position, tear-off + undo, tear-off that stays gone at the next rung; Bo's card joins Ada's board at pairs; at the foursome the pick is a dot vote on a card — Bo dots Ada's card, the count is shared, and the same tap takes it back (no drag target). Unit half: `packages/engine/test/note-model.test.ts` ("dot voting lands on one card of a board"). `e2e/one-two-four-all.spec.ts`: the solo card is on Ada's harvest board and the Chatterfall release lands both held ideas at once. |
+| 7.7 | Clutter audit: during a participant step the roster, capability toggles, groups table and facilitator controls are absent from the participant surface; only budgeted controls render (catalog §1.4) | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts` → "the clutter budget (7.7)": a guest's surface step renders none of flow-roster/member-controls/cap-toggle/groups/facilitator-console/participant-view/my-notes/restore-toggle/messages; the host console is a collapsed drawer; prompt, board, composer and timer are present. |
+| 7.8 | Visual review against catalog §1–§2: recorded screenshots at desktop and 360px; the board reads as sticky notes, motion shows carry-over, reviewer signs off that it is engaging | `done-needs-external-verification` | Screenshots captured from a live four-person room (solo board, pairs board, 360px flow): colored paper cards with author names and provenance marks on a dotted board, slim 1→2→4→All pills, one prompt, one composer, no roster or button wall; carry-over glides cards between rungs (CSS transition on shared position). The user's sign-off that it is engaging is the external step. |
+| 7.9 | Surface-less definitions still run on generic panels; engine-agnostic guard passes with the generic note commands | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts` → "no declared surface" (next-step renders artifact cards, no surface testid); `pnpm vitest run packages/engine/test/agnostic.test.ts packages/engine/test/fixture-structure.test.ts`. |
+| 7.10 | Every surface fully operable at 360px and by keyboard alone | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts` → "every surface fits and still works at 360px" (five surfaces, no horizontal overflow, composer posts) and "the board is operable by keyboard alone" (type+Enter posts, arrows nudge a focused card, Enter edits, Escape cancels, Delete tears off, Ctrl+Z undoes). |
 
 ## Phase 8: Visual vocabulary and the next structures — not-started
 

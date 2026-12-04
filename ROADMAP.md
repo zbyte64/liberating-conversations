@@ -14,7 +14,7 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 4. **Companion, not replacement.** Voice and video stay in Zoom, Meet, or Teams. This app provides the structure: steps, prompts, groupings, timers, and captured output.
 5. **Agents are visible, admitted participants.** An agent never joins silently. It has a badge and scoped capabilities, and the host can revoke those capabilities or remove the agent at any time, including any host duties delegated to it.
 6. **Structures are data.** Every LS is a declarative definition interpreted by one engine. Adding a structure should not require new engine code.
-7. **Structures are visual.** Each structure renders its own purpose-built surface — only the visual elements its steps need, pre-arranged and engine-driven — never a generic whiteboard. Miro and Excalidraw hand every group the same infinite canvas and full toolbar; we tailor the UX to the structure. `docs/STRUCTURE_VISUAL_CATALOG.md` is the inventory of those elements.
+7. **Structures are visual.** Each structure renders its own purpose-built surface — only the visual elements its steps need, pre-arranged and engine-driven. Miro and Excalidraw are the reference for the *feel*: a board of sticky notes people can pick up, drag, stack, and tear off, with motion that makes group changes legible — not their infinite canvas and full toolbar. We borrow the material and the direct manipulation, never the generic chrome. The bar is engaging: a participant should want to touch the board. `docs/STRUCTURE_VISUAL_CATALOG.md` §1–§2 is the binding specification (sticky-note behavior, clutter budget, motion grammar); every surface is reviewed against it.
 
 ## 2. Decisions
 
@@ -32,7 +32,7 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 | Outputs | Markdown/JSON export, plus opt-in local history in IndexedDB | No cloud history; each participant owns their own copy |
 | Frontend | SvelteKit + `adapter-cloudflare`, Svelte 5 runes | Pages and the signaling Worker ship as one deployment |
 | v1 structures | 1-2-4-All, Impromptu Networking, What So What Now What, 15% Solutions | Together these exercise pairs, rotation, small groups, and multi-phase debriefs |
-| Structure visuals | Structure-specific surfaces, not a generic canvas; the surface a step renders is declared in its definition | Only the elements the current step needs are shown; adding a structure stays a definition file plus optional view components; the catalog (`docs/STRUCTURE_VISUAL_CATALOG.md`) drives Phases 7–8 |
+| Structure visuals | Structure-specific *boards*: tactile sticky-note workspaces, not a generic canvas and not panels with a ladder diagram; the surface a step renders is declared in its definition | The catalog's note spec, clutter budget and motion grammar (§1–§2) bind every surface; adding a structure stays a definition file plus optional view components; Phases 7–8 are reviewed against the bar, not just against wiring |
 | Integrations (v1) | `.ics` / invite text generation, compact "companion mode" layout | No native Zoom/Meet/Teams apps in v1 |
 | Licensing | Code under **CC BY-SA 4.0** (the MCP bridge in `packages/mcp-bridge` stays GPLv3); `spec/` under **MIT**; Liberating Structures text reusable with attribution and links to liberatingstructures.com | LS publishes its site text under CC BY-SA 4.0 — the same license — so we may reuse and adapt it with attribution, and ShareAlike keeps adaptations open. The MIT spec still lets third parties copy the schemas into clients under any license |
 | Distribution | Public instance at `libcon.zbyte64.com`; self-hosting fully supported | The origin comes from one deploy-time variable; invite links carry the origin, so clients and the bridge work against any instance |
@@ -85,8 +85,11 @@ flowchart LR
   - a grouping rule (`solo`, `pairs`, `groupsOf(n, min, max)`, `merge(prev)`, `rotatePairs(avoidRepeats)`, `all`)
   - a duration and any per-round repeats
   - prompts
-  - the artifacts it collects (notes, votes, ranked items)
-  - how artifacts carry into the next step
+  - the artifacts it collects (notes, votes, ranked items). A `notes` artifact is a **board of
+    note cards**, never one overwritable text field: each note has an identity, a color, an
+    author, and a place; editing, moving, and deleting a single note are separate commands
+  - how artifacts carry into the next step (every note travels and keeps its identity — a
+    person sees all of their notes, and where they came from, at every later step)
   - the visual surface it renders (a declared view component fed by the step's artifacts; the generic note/list/vote panels are the fallback)
 
   Defined as a JSON Schema so agents can read and generate structures.
@@ -257,23 +260,71 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 - An agent without `facilitate` cannot advance steps, and an agent with delegated host duties cannot escalate its own scope or kick the host; both are tested.
 - A test agent written only from `spec/`, without importing the bridge, joins and posts a note.
 
-### Phase 7: Structure-specific visuals for the v1 library
+### Phase 7: Immersive sticky-note surfaces for the v1 library
 
-The UX contrast with Miro and Excalidraw, applied first to the four structures that already run (Phases 2–3, untouched): each gets a purpose-built surface showing only what its current step needs, instead of the same panels for every structure. `docs/STRUCTURE_VISUAL_CATALOG.md` (§1–§3, §6 step 1) is the design inventory; this phase answers `docs/ISSUES.md` ("Interface is cluttered without a graphical UI").
+Reopened. The first pass shipped ladder rails and single-text composers over the old panels
+and failed the intent: participants could not see or manage more than one note, earlier notes
+vanished from view, guests lost sight of their own notes after the solo step, and the screen
+stayed a wall of buttons and labels. This phase now delivers the catalog's binding
+specification (`docs/STRUCTURE_VISUAL_CATALOG.md` §1–§2): a tactile sticky-note board per
+structure, Miro/Excalidraw-grade direct manipulation, a per-step clutter budget, and motion
+that shows the structure happening. Effort is not a reason to ship less; the exit criteria are
+the bar. Phases 2–3's engine semantics stay intact except for the note-model correction below.
 
-- **Declared surfaces**: a step (or structure) declares which view component renders it and which artifacts feed it; the engine stays agnostic — surfaces are data plus optional components, exactly like the Phase 3 fifth-structure rule. The current panels remain the fallback for definitions that declare no surface.
-- **1-2-4-All merge ladder**: my notes visibly travel solo → pair → quartet → harvest wall; the ladder position (1→2→4→All) is the only navigation.
-- **Chatterfall**: type-and-hold submissions released together on the facilitator's signal, used by the 1-2-4-All harvest (the catalog's highest-leverage primitive; later structures reuse it).
-- **Impromptu Networking partner card**: who I'm with now, the two questions, the round timer, and a connection trail of previous partners; a brief "finding your next partner" state between rounds.
-- **W3 filling ladder**: facts → meanings → actions stack bottom-up; prior rounds stay visible but inactive; only the current rung accepts input.
-- **15% Solutions card**: my list with a "within my control" flag per item and a permission-to-share toggle; the harvest shows only permitted items.
-- **Progressive disclosure**: a participant sees only the current step's interaction; facilitator controls stay in the console. Every surface works in the narrow companion width (Phase 9) — design the narrow form first.
+- **Note model (engine + protocol, the root fix)**:
+  - `notes` artifacts hold **many note cards**, each with a stable id, text, color, author,
+    and position; `postNote` appends a card, new commands edit, move, and delete one card.
+    No note is ever silently overwritten by writing another.
+  - Carry-over moves **every** note, keeping identity, color, and authorship; the view
+    exposes each person's full note history (all steps) and the current group's board, with
+    provenance (which rung a note was born on).
+  - Deletion is removal with a short undo, never data loss by overwrite; exports include
+    every note, not just the last value.
+- **Sticky-note board (the shared primitive)**: the note spec in catalog §2.1 — paper-like
+  cards, drag to rearrange, tap to edit inline, tear-off to delete with undo, one-tap add
+  (Enter from an always-ready composer, no Save button ceremony), color per author or per
+  note, stacking and clustering by drag. Keyboard and touch equivalents for every gesture.
+- **1-2-4-All**: one continuous board, not four screens of boxes. My notes are visible and
+  editable at **every** rung, including round 2 and for guests; my partner's/quartet's notes
+  join the same board as the group widens, animated from their owners; the ladder shrinks to
+  a slim progress mark. Harvest: my board stays beside the wall; Chatterfall releases held
+  notes as a cascade onto the wall. The foursome pick is dot voting on the cards — the
+  most-dotted card is the pick, and the same tap takes a dot back.
+- **Clutter budget (catalog §1.4, enforced per surface)**: a participant's screen during a
+  step shows only the prompt, the board, the composer, the timer, and who I'm with. Roster,
+  capability lists, groups table, step counters, activity log, and facilitator controls move
+  into the console/drawers; nothing irrelevant to the current interaction renders inline.
+- **Impromptu Networking partner card**: the partner's presence front and center (name,
+  avatar-color tile), the two questions as large cards, a round timer ring, the connection
+  trail as a growing thread of partner chips; a brief animated "finding your next partner"
+  shuffle between rounds. Speech-first: no composer unless opted in.
+- **W3 filling ladder**: three stacked lanes of sticky notes filling bottom-up; prior rungs
+  stay visible, dimmed but readable, notes draggable within the active rung; the ladder
+  itself is the diagram, no separate rail.
+- **15% Solutions**: my card is a small board of action stickies; "within my control" and
+  permission-to-share are gestures on the card (a stamp, a flip), not checkbox rows; the
+  harvest wall receives only shared cards, flying in.
+- **Motion and feel (catalog §2.3)**: step transitions animate the regrouping (cards travel,
+  seats shuffle), Chatterfall lands as a cascade, adds pop in, deletes tear off; all motion
+  honors reduced-motion. The board must feel like paper on a table, not a form.
 
 **Exit:**
-- Each of the four structures renders its declared surface end to end in Playwright: notes visibly carry across the merge ladder, a Chatterfall release lands every held entry at once, the W3 ladder keeps prior rounds visible, and only permitted 15% items reach the harvest.
-- A definition that declares no surface still runs on the generic panels (the Phase 3 test-only fifth structure is unchanged).
-- The engine-agnostic guard still passes: no surface logic in `packages/engine/src`.
-- Every surface is operable at 360px width (checked in the e2e run).
+- The note model is proven at the engine level: multiple notes per person survive every step
+  of 1-2-4-All and a full string; edit/move/delete of one note never touches another; exports
+  contain every note. Property-tested like the grouping rules.
+- Playwright, per structure: a participant (guest included) writes three notes in the solo
+  step, sees and edits all three in the pair step, drags one to a new position and deletes
+  one with undo; the partner's notes appear on the same board; at the harvest every held
+  note lands at once and the author's own board is still visible.
+- Clutter audit in Playwright: during a participant step, the roster, capability toggles,
+  groups table, and facilitator controls are absent from the participant surface; the
+  visible interactive elements are only the budgeted ones.
+- Visual review against catalog §1–§2 (recorded screenshots at desktop and 360px): the board
+  reads as sticky notes, motion shows carry-over, and the reviewer signs off that it is
+  engaging — wiring-only passes do not close this phase.
+- A definition that declares no surface still runs on the generic panels; the engine-agnostic
+  guard still passes (note commands are generic, no structure ids in `packages/engine/src`).
+- Every surface is fully operable at 360px width and by keyboard alone (checked in the e2e run).
 
 ### Phase 8: Visual vocabulary and the next structures
 
