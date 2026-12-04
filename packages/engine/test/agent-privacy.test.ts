@@ -165,9 +165,21 @@ describe('redactForAgent', () => {
   it('keeps the shared harvest and the agent’s own values, drops the excluded step', () => {
     const { host } = walked();
     const redacted = redactForAgent(host.state, 'agent');
+    // The live board is the harvest step's, where the fixture re-declares `notes`: a card
+    // carried there is readable because the step that holds it is `all`. What must never
+    // happen is the excluded step's own copy reaching the agent — in the board or the record.
     const texts = redacted.artifacts.map((artifact) => artifact.text);
     expect(texts).toContain('shared harvest');
-    expect(texts).not.toContain('hidden from agents');
+    expect(
+      redacted.artifacts.some(
+        (artifact) => artifact.stepId === 'solo' && artifact.text === 'hidden from agents',
+      ),
+    ).toBe(false);
+    expect(
+      redacted.outputs.some(
+        (artifact) => artifact.stepId === 'solo' && artifact.text === 'hidden from agents',
+      ),
+    ).toBe(false);
     // The agent's own cluster over an excluded value does not survive either.
     expect(redacted.clusters).toEqual([]);
     // The roster and the string stay whole: a badge needs every member, a view needs the plan.

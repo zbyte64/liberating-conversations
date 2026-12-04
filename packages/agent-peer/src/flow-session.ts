@@ -19,6 +19,7 @@ import {
   isCapability,
   remainingForClient,
   rolesOf,
+  votesOf,
   type Artifact,
   type Command,
   type FlowTransport,
@@ -143,6 +144,21 @@ export interface HarvestEntry {
   readonly text: string;
 }
 
+/** One note card as a board renders it: identity, author, place and provenance. */
+export interface NoteCardView {
+  readonly artifactId: string;
+  readonly noteId: string;
+  readonly owner: string;
+  readonly ownerName: string;
+  readonly text: string;
+  /** The step this copy sits in (the current rung for a carried card). */
+  readonly stepId: string;
+  /** The step the card was born in; the provenance mark reads it. */
+  readonly bornStepId: string;
+  readonly pos?: { readonly x: number; readonly y: number };
+  readonly held: boolean;
+}
+
 /** One value a step collects, as the view shows it. */
 export interface ArtifactView {
   /** The declaration in the current step: `notes`, `list`, `votes`, `commitment`. */
@@ -160,12 +176,23 @@ export interface ArtifactView {
   readonly entries: readonly string[];
   /** The writer's display name (a person, or "Group g1-1"). */
   readonly ownerName: string;
+  /** The step this value sits in (the current rung for a carried card). */
+  readonly stepId: string;
+  /** The card's stable identity (`notes` values); the board animates and edits by it. */
+  readonly noteId?: string;
+  /** The step the card was born in (provenance); absent means born where it sits. */
+  readonly bornStepId?: string;
+  /** Where the card sits on its board, fractions 0–1; absent means flow order. */
+  readonly pos?: { readonly x: number; readonly y: number };
+  /** A votes declaration's dot allocation (the plan's jar); absent for other kinds. */
+  readonly jar?: number;
 }
 
-/** A dot count on one entry in a voting step. */
+/** A dot count on one entry in a voting step; `forNote` names one card of a notes target. */
 export interface DotCount {
   readonly forOwner: string;
   readonly forId: string;
+  readonly forNote?: string;
   readonly dots: number;
 }
 
@@ -213,11 +240,26 @@ export interface FlowView {
   readonly groups: readonly GroupView[];
   readonly myGroup: GroupView | null;
   readonly myNotes: string;
+  /**
+   * Every note card this person wrote in the running structure, across all its steps, in the
+   * order they were written — the board that follows them (catalog §2.2). A card appears once,
+   * at its newest copy, so an edit in a later rung does not duplicate it. Visibility-filtered
+   * like the harvest: a held card stays its author's until the release.
+   */
+  readonly myNotesBoard: readonly NoteCardView[];
+  /** The running structure's steps, in order: surfaces name rungs without a library. */
+  readonly structureSteps: readonly { readonly id: string; readonly title: string }[];
   readonly harvest: readonly HarvestEntry[];
   /** What the current step collects, as this person sees it. */
   readonly artifacts: readonly ArtifactView[];
   /** Dot counts for a `votes` artifact of this step. */
   readonly dots: readonly DotCount[];
+  /** The dots this person has cast in the running step, as (target owner, artifact, card). */
+  readonly myDots: readonly {
+    readonly forOwner: string;
+    readonly forId: string;
+    readonly forNote?: string;
+  }[];
   /** Timer actions the current step allows. */
   readonly timerPolicy: TimerPolicyView;
   /** The summary screen, when one is showing. */
@@ -571,11 +613,12 @@ export class FlowSession {
     this.command({ type: 'nextStructure' });
   }
 
-  /** One dot for somebody's entry (`vote`), or the same command to take it back. */
+  /** One dot for somebody's entry or note card (`vote`), or the same command to take it back. */
   vote(options: {
     readonly artifactId: string;
     readonly forOwner: string;
     readonly forId: string;
+    readonly noteFor?: string;
     readonly side?: 'yes' | 'no';
     readonly allocation?: number;
   }): void {
@@ -606,9 +649,24 @@ export class FlowSession {
     this.command({ type: 'skipTimer' });
   }
 
-  /** Save this person's own notes for the current step. */
+  /** Add one note card to the current step's board (`postNote` appends; it never overwrites). */
   saveNote(artifactId: string, text: string): void {
     this.command({ type: 'postNote', artifactId, text });
+  }
+
+  /** Edit one of this person's own cards in place; its identity and place stay. */
+  editNote(artifactId: string, noteId: string, text: string): void {
+    this.command({ type: 'editNote', artifactId, noteId, text });
+  }
+
+  /** Move one of this person's own cards on its board (fractions of the board, 0–1). */
+  moveNote(artifactId: string, noteId: string, x: number, y: number): void {
+    this.command({ type: 'moveNote', artifactId, noteId, x, y });
+  }
+
+  /** Tear one of this person's own cards off the board. */
+  deleteNote(artifactId: string, noteId: string): void {
+    this.command({ type: 'deleteNote', artifactId, noteId });
   }
 
   /** Reveal a held artifact's values to the room (a facilitator's action). */
@@ -676,14 +734,47 @@ export class FlowSession {
       return group ? `Group ${group.id}` : owner;
     };
 
+    // A note's owner is a peer for participant-scoped artifacts and a group id for
+    // group-scoped ones; the view resolves both to a display name.
     const ownNotes = state.artifacts
       .filter(
         (artifact) =>
           artifact.owner === this.#ownPeerId &&
           artifact.scope === 'participant' &&
+          artifact.noteId === undefined &&
           (step ? artifact.stepId === step.id : true),
       )
       .map((artifact) => artifact.text);
+    // Every card this person wrote in the running structure, newest copy of each, in the
+    // order the session produced them: the board that follows them across rungs.
+    const structureStepIds = new Set(structure?.steps.map((candidate) => candidate.id) ?? []);
+    const myCards = new Map<string, Artifact>();
+    for (const value of state.outputs) {
+      if (
+        value.owner !== this.#ownPeerId ||
+        value.noteId === undefined ||
+        value.deleted === true ||
+        !structureStepIds.has(value.stepId) ||
+        !visible(value)
+      ) {
+        continue;
+      }
+      const key = `${value.artifactId}\u0000${value.noteId}`;
+      const current = myCards.get(key);
+      if (!current || value.updatedAt >= current.updatedAt) myCards.set(key, value);
+    }
+    const cardView = (value: Artifact): NoteCardView => ({
+      artifactId: value.artifactId,
+      noteId: value.noteId as string,
+      owner: value.owner,
+      ownerName: nameOfOwner(value.owner),
+      text: value.text,
+      stepId: value.stepId,
+      bornStepId: value.bornStepId ?? value.stepId,
+      ...(value.pos ? { pos: { ...value.pos } } : {}),
+      held: value.held === true,
+    });
+    const myNotesBoard = [...myCards.values()].map(cardView);
     const harvest = state.artifacts
       .filter((artifact) => artifact.scope === 'participant' && visible(artifact))
       .map((artifact) => ({ name: nameOfOwner(artifact.owner), text: artifact.text }));
@@ -735,6 +826,11 @@ export class FlowSession {
           text: value?.text ?? '',
           entries: kindIsList(artifact.kind) ? listOf(value) : [],
           ownerName: owner === '' ? '' : nameOfOwner(owner),
+          stepId: value?.stepId ?? step?.id ?? '',
+          ...(value?.noteId !== undefined ? { noteId: value.noteId } : {}),
+          ...(value !== undefined ? { bornStepId: value.bornStepId ?? value.stepId } : {}),
+          ...(value?.pos ? { pos: { ...value.pos } } : {}),
+          ...(artifact.jar !== undefined ? { jar: artifact.jar } : {}),
         });
       }
     }
@@ -746,6 +842,24 @@ export class FlowSession {
           ),
         )
       : [];
+    // The dots this person cast in the running step: their own votes value, read as targets.
+    const myDots = (
+      votes
+        ? state.artifacts.filter(
+            (value) =>
+              value.artifactId === votes.id &&
+              value.stepId === step?.id &&
+              value.owner === this.#ownPeerId,
+          )
+        : []
+    )
+      .flatMap((value) => votesOf(value))
+      .filter((dot) => dot.side === 'yes')
+      .map((dot) => ({
+        forOwner: dot.for,
+        forId: dot.entry,
+        ...(dot.note !== undefined ? { forNote: dot.note } : {}),
+      }));
     const timer = step?.timer;
     const clusters = state.clusters
       .filter((entry) => step !== undefined && entry.stepId === step.id)
@@ -854,9 +968,15 @@ export class FlowSession {
       groups,
       myGroup: myGroup ?? null,
       myNotes: ownNotes.join('\n\n'),
+      myNotesBoard,
+      structureSteps: (structure?.steps ?? []).map((candidate) => ({
+        id: candidate.id,
+        title: candidate.title,
+      })),
       harvest,
       artifacts,
       dots,
+      myDots,
       timerPolicy: {
         pausable: timer?.pausable ?? true,
         extendable: timer?.extendable ?? true,
@@ -1006,11 +1126,13 @@ function countDots(artifacts: readonly { readonly text: string }[]): DotCount[] 
       if (typeof dot !== 'object' || dot === null) continue;
       const record = dot as Record<string, unknown>;
       if (typeof record['entry'] !== 'string' || typeof record['for'] !== 'string') continue;
-      const key = `${record['for']}\u0000${record['entry']}`;
+      const note = typeof record['note'] === 'string' ? record['note'] : undefined;
+      const key = `${record['for']}\u0000${record['entry']}\u0000${note ?? ''}`;
       const current = counts.get(key);
       counts.set(key, {
         forOwner: record['for'],
         forId: record['entry'],
+        ...(note !== undefined ? { forNote: note } : {}),
         dots: (current?.dots ?? 0) + 1,
       });
     }

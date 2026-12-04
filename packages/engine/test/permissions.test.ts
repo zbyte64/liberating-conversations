@@ -48,6 +48,10 @@ const SAMPLE: Record<Command['type'], Command> = {
   // Phase 3 artifacts: a dot for somebody else's note, and a note of one's own.
   vote: { type: 'vote', artifactId: 'dots', forOwner: 'mate', forId: 'notes', side: 'yes' },
   postNote: { type: 'postNote', artifactId: 'notes', text: 'a note' },
+  // The note-card gestures act on the sender's own card; the seed gives `waiting` one below.
+  editNote: { type: 'editNote', artifactId: 'notes', noteId: 'n1', text: 'edited' },
+  moveNote: { type: 'moveNote', artifactId: 'notes', noteId: 'n1', x: 0.5, y: 0.5 },
+  deleteNote: { type: 'deleteNote', artifactId: 'notes', noteId: 'n1' },
   // Phase 6: organizing what people wrote (the solo step's notes) and designing the string.
   cluster: {
     type: 'cluster',
@@ -127,6 +131,8 @@ function seeded(
     } else {
       // A note for somebody else's dots to land on.
       host.run('mate', { type: 'postNote', artifactId: 'notes', text: 'mate idea' });
+      // The sender's own card, for the edit/move/delete gestures to act on.
+      host.run('waiting', { type: 'postNote', artifactId: 'notes', text: 'waiting idea' });
     }
   } else {
     // Design happens before the session runs: an un-started seed carries one proposal, so
@@ -193,14 +199,22 @@ describe('permission matrix: every command needs its capability', () => {
         ...new Set(capability === 'host:grant' ? [capability, ...handed] : [capability]),
       ];
       host.run('alice', { type: 'grant', peer: 'waiting', capabilities: needed });
-      // A proposal's id is born from the seed's seq; the sample only knows its shape.
-      const sample: Command =
-        type === 'acceptProposal' || type === 'rejectProposal'
-          ? {
-              type,
-              proposalId: host.state.proposals[0]?.id ?? 'prop-1',
-            }
-          : SAMPLE[type];
+      // A proposal's id is born from the seed's seq; the sample only knows its shape. The
+      // note gestures name the sender's own card, whose id the seed just produced.
+      const ownNoteId =
+        host.state.artifacts.find(
+          (value) => value.owner === 'waiting' && value.noteId !== undefined,
+        )?.noteId ?? 'n1';
+      let sample: Command = SAMPLE[type];
+      if (type === 'acceptProposal' || type === 'rejectProposal') {
+        sample = { type, proposalId: host.state.proposals[0]?.id ?? 'prop-1' };
+      } else if (type === 'editNote') {
+        sample = { type: 'editNote', artifactId: 'notes', noteId: ownNoteId, text: 'edited' };
+      } else if (type === 'moveNote') {
+        sample = { type: 'moveNote', artifactId: 'notes', noteId: ownNoteId, x: 0.5, y: 0.5 };
+      } else if (type === 'deleteNote') {
+        sample = { type: 'deleteNote', artifactId: 'notes', noteId: ownNoteId };
+      }
       const result = host.run('waiting', sample);
       expect(
         result.accepted,

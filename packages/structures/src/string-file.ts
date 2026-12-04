@@ -131,7 +131,7 @@ export interface ResolvableStructure {
     };
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
-      readonly kind: { readonly kind: string };
+      readonly kind: { readonly kind: string; readonly allocation?: number };
       readonly scope: 'participant' | 'group';
       readonly carry: 'none' | 'own' | 'group';
       /** The label a client shows beside the artifact, e.g. "My 15%". */
@@ -203,6 +203,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         carry: artifact.carry,
         ...(artifact.label !== undefined ? { label: artifact.label } : {}),
         ...(artifact.held === true ? { held: true } : {}),
+        ...(artifact.kind.kind === 'votes' ? { jar: artifact.kind.allocation } : {}),
       })),
     })),
   };
@@ -338,6 +339,7 @@ function readPlans(
             carry,
             ...(typeof label === 'string' && label !== '' ? { label } : {}),
             ...(item['held'] === true ? { held: true } : {}),
+            ...(typeof item['jar'] === 'number' ? { jar: item['jar'] } : {}),
           };
         }),
       };

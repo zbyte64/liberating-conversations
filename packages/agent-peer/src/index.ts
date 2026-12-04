@@ -41,6 +41,7 @@ export {
   type FlowView,
   type GroupView,
   type HarvestEntry,
+  type NoteCardView,
   type RosterView,
   type SummaryView,
   type TimerPolicyView,

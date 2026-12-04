@@ -281,6 +281,7 @@ describe('session host: steps and notes', () => {
         owner: 'host',
         scope: 'participant',
         text: 'a fresh idea',
+        noteId: 'n3',
         updatedAt: 10_000,
       },
     ]);
@@ -288,7 +289,7 @@ describe('session host: steps and notes', () => {
     refuse(
       host,
       'host',
-      { type: 'postNote', artifactId: 'group-point', text: 'x' },
+      { type: 'postNote', artifactId: 'no-such-artifact', text: 'x' },
       'unknown-artifact',
     );
   });
@@ -484,6 +485,7 @@ describe('session outputs and settings', () => {
         owner: 'host',
         scope: 'participant',
         text: 'a first idea',
+        noteId: 'n5',
         updatedAt: 10_000,
       },
     ]);

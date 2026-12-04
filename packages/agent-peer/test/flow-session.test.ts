@@ -159,7 +159,7 @@ describe('flow session: participant view', () => {
     const { host, participant } = room();
     host.start('1-2-4-all');
     participant.saveNote('notes', 'my first idea');
-    expect(participant.view().myNotes).toBe('my first idea');
+    expect(participant.view().myNotesBoard.map((card) => card.text)).toEqual(['my first idea']);
     expect(host.view().harvest.map((entry) => [entry.name, entry.text])).toEqual([
       ['Ada', 'my first idea'],
     ]);
@@ -199,6 +199,6 @@ describe('flow session: the All view', () => {
     expect(view.stepTitle).toContain('Harvest');
     expect(view.harvest.map((entry) => entry.text).sort()).toEqual(['from Ada', 'from the host']);
     expect(view.groups).toHaveLength(1);
-    expect(host.view().myNotes).toBe('from the host');
+    expect(host.view().myNotesBoard.map((card) => card.text)).toEqual(['from the host']);
   });
 });

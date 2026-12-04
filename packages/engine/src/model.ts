@@ -179,8 +179,10 @@ export interface Group {
 }
 
 /**
- * One artifact value. Notes are free text; the step's artifact declares its kind, scope and
- * carry rule.
+ * One artifact value. A `notes` value is one note card: writing appends a card, it never
+ * replaces another — each card keeps its identity (`noteId`), its author, its place on the
+ * board and the step it was born in, across carry-over, export and rejoin. Lists, votes and
+ * commitments stay one value per owner, as they always were.
  */
 export interface Artifact {
   readonly stepId: string;
@@ -195,6 +197,28 @@ export interface Artifact {
   readonly scope: 'participant' | 'group';
   /** The text a note holds, or a compact JSON value for other kinds. */
   readonly text: string;
+  /**
+   * The card's stable identity (`notes` values only). Assigned once, at the first write, and
+   * kept by every later edit, move, carry and rejoin — the board animates by it and exports
+   * name it. Absent on lists, votes and commitments.
+   */
+  readonly noteId?: string;
+  /**
+   * The step the card was born in, kept across carry-over so the harvest can be traced back
+   * to a rung. Absent means "born where it sits" (the value's own `stepId`).
+   */
+  readonly bornStepId?: string;
+  /**
+   * Where the card sits on its board: fractions of the board's width/height (0–1), so the
+   * same arrangement renders at any size. Absent means the board places it in flow order.
+   * Shared state: the group sees the same arrangement.
+   */
+  readonly pos?: { readonly x: number; readonly y: number };
+  /**
+   * A torn-off card: removed from every live board, kept in the session record (`outputs`)
+   * so the export still names it and an undo can re-post it. Never carried into a new step.
+   */
+  readonly deleted?: boolean;
   /**
    * A held submission: written and broadcast, but visible to its author alone until a
    * facilitator releases the step's artifact (Phase 7). Omitted for an ordinary value, so a
@@ -414,13 +438,16 @@ export type Command =
   | { readonly type: 'skipTimer' }
   /**
    * A dot: round `side` votes for the artifact `forId` (owned by `forOwner`). The same command
-   * takes the dot back. `allocation` is the step's declared dot count.
+   * takes the dot back. `allocation` is the step's declared dot count. `noteFor` names one
+   * note card of a `notes` target: a board holds many cards per owner, so a dot lands on a
+   * card, not on the artifact as a whole.
    */
   | {
       readonly type: 'vote';
       readonly artifactId: string;
       readonly forOwner: string;
       readonly forId: string;
+      readonly noteFor?: string;
       readonly side: 'yes' | 'no';
       readonly allocation?: number;
     }
@@ -439,6 +466,23 @@ export type Command =
       /** Write on behalf of the owner: only a facilitator may name somebody else. */
       readonly forOwner?: string;
     }
+  /** Edit one note card in place (`notes`): the card keeps its id, place and provenance. */
+  | {
+      readonly type: 'editNote';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly text: string;
+    }
+  /** Move one note card on its board (`notes`): fractions of the board, 0–1. */
+  | {
+      readonly type: 'moveNote';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly x: number;
+      readonly y: number;
+    }
+  /** Tear one note card off the board (`notes`). The event carries the card, so undo re-posts it. */
+  | { readonly type: 'deleteNote'; readonly artifactId: string; readonly noteId: string }
   /**
    * Gather this step's artifact values into labelled clusters (`organize`). Clusters are held
    * next to the values, never written into them, so the artifact text stays as written.
@@ -565,6 +609,12 @@ export type Event =
   | { readonly type: 'timerChanged'; readonly timer: TimerState | null }
   | { readonly type: 'groupingChanged'; readonly groups: readonly Group[] }
   | { readonly type: 'artifactPosted'; readonly artifact: Artifact }
+  /** One note card was edited in place; its identity, place and provenance are unchanged. */
+  | { readonly type: 'noteEdited'; readonly artifact: Artifact }
+  /** One note card moved on its board. */
+  | { type: 'noteMoved'; readonly artifact: Artifact }
+  /** One note card was torn off. The removed card travels with the event: undo re-posts it. */
+  | { readonly type: 'noteDeleted'; readonly artifact: Artifact }
   /** A vote was added (`points` > 0) or taken back (`points` = 0). */
   | {
       readonly type: 'voted';
@@ -637,6 +687,7 @@ export type RejectionReason =
   | 'cannot-grant-unheld'
   | 'cannot-change-own-scope'
   | 'unknown-artifact'
+  | 'unknown-note'
   | 'empty-note'
   | 'no-core-group'
   | 'agents-excluded'

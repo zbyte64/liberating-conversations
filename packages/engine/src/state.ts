@@ -406,6 +406,31 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.outputs = upsertArtifact(next.outputs, event.artifact);
       return next;
     }
+    case 'noteEdited':
+    case 'noteMoved': {
+      // A card keeps its identity: replace it by (step, artifact, owner, noteId), never by
+      // owner alone — one person's board holds many cards.
+      next.artifacts = upsertArtifact(next.artifacts, event.artifact);
+      next.outputs = upsertArtifact(next.outputs, event.artifact);
+      return next;
+    }
+    case 'noteDeleted': {
+      const gone = (artifact: Artifact): boolean =>
+        artifact.artifactId === event.artifact.artifactId &&
+        artifact.owner === event.artifact.owner &&
+        artifact.noteId === event.artifact.noteId;
+      next.artifacts = next.artifacts.filter(
+        (artifact) => !(gone(artifact) && artifact.stepId === event.artifact.stepId),
+      );
+      // The record marks every copy of the card torn: it keeps the text for the export, and
+      // a later carry reads the mark so a deleted card never comes back at any rung.
+      next.outputs = next.outputs.map((artifact) =>
+        gone(artifact) ? { ...artifact, deleted: true } : artifact,
+      );
+      // The card leaves the live board; the session record (`outputs`) keeps it, so the
+      // export still names every note the room wrote and an undo can re-post the same card.
+      return next;
+    }
     case 'voted': {
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
       next.outputs = upsertArtifact(next.outputs, event.artifact);
@@ -517,17 +542,24 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
   }
 }
 
-/** Replace the value with the same (step, artifact, owner), or add it. */
+/**
+ * Replace the value with the same identity, or add it. A note card's identity is
+ * (step, artifact, owner, noteId) — one person's board holds many cards; every other kind is
+ * one value per (step, artifact, owner), as it always was. A replaced card keeps its place
+ * in the list: the board's flow layout reads that order, so an edit never rearranges the
+ * other cards.
+ */
 function upsertArtifact(artifacts: readonly Artifact[], artifact: Artifact): Artifact[] {
-  const others = artifacts.filter(
+  const copy = { ...artifact, ...(artifact.pos ? { pos: { ...artifact.pos } } : {}) };
+  const at = artifacts.findIndex(
     (candidate) =>
-      !(
-        candidate.stepId === artifact.stepId &&
-        candidate.artifactId === artifact.artifactId &&
-        candidate.owner === artifact.owner
-      ),
+      candidate.stepId === artifact.stepId &&
+      candidate.artifactId === artifact.artifactId &&
+      candidate.owner === artifact.owner &&
+      (artifact.noteId === undefined || candidate.noteId === artifact.noteId),
   );
-  return [...others, { ...artifact }];
+  if (at < 0) return [...artifacts, copy];
+  return artifacts.map((candidate, index) => (index === at ? copy : candidate));
 }
 
 /** Members of a group, as the UI shows them. */

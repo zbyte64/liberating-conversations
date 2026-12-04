@@ -95,9 +95,9 @@ export const oneTwoFourAll: StructureInput = {
       id: 'foursomes',
       title: '4 — Join another pair',
       prompt:
-        'Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four work out which one or two you would bring to the whole room — and why that one.',
+        'Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four put your dots on the one or two you would bring to the whole room — the cards with the most dots are your pick.',
       facilitatorNote:
-        'Pairs stay together inside the foursome. Ask for one idea per foursome rather than a list.',
+        'Pairs stay together inside the foursome. Ask for one idea per foursome rather than a list; the dots make the pick visible without anyone arguing for their own card.',
       grouping: { kind: 'merge', size: 4, max: 5 },
       durationMs: 300_000,
       rounds: 1,
@@ -110,11 +110,14 @@ export const oneTwoFourAll: StructureInput = {
           label: 'My notes',
         },
         {
-          id: 'group-point',
-          kind: { kind: 'notes' },
-          scope: 'group',
-          carry: 'group',
-          label: "Our foursome's pick",
+          // The foursome's pick is dot voting on the board's cards: each person spends two
+          // dots on the ideas they would bring to the room, and the most-dotted card is the
+          // pick. No second composer, no drag target — a dot on a card, taken back the same way.
+          id: 'pick-dots',
+          kind: { kind: 'votes', allocation: 2 },
+          scope: 'participant',
+          carry: 'none',
+          label: 'Our pick',
         },
       ],
       visibility: 'agents-excluded',

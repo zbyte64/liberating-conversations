@@ -1,0 +1,281 @@
+/**
+ * The multi-note model (Phase 7 reopen, catalog §2.1): a `notes` artifact is a board of
+ * cards, never one overwritable field. Every card keeps its identity across edit, move,
+ * carry and rejoin; writing another note never touches the first; a torn-off card leaves
+ * the live board but stays in the session record, and the event carries it for undo.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  applyEvent,
+  fixedClock,
+  SessionHost,
+  HOST_CAPABILITIES,
+  DEFAULT_MEMBER_CAPABILITIES,
+  type Artifact,
+  type SessionMember,
+} from '../src/index.js';
+import type { LsStringPlan, StructurePlan } from '../src/index.js';
+import { ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
+
+function newHost(): { host: SessionHost } {
+  const host = new SessionHost({
+    sessionId: 'notes',
+    stateHost: 'host',
+    clock: fixedClock(10_000),
+    rateLimit: { burst: 1000, perSecond: 1000 },
+  });
+  const member = (peer: string, name: string): SessionMember => ({
+    peer,
+    name,
+    capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+    agent: false,
+    joinedAt: 0,
+  });
+  host.addMember(member('host', 'Hosty'));
+  for (const [peer, name] of [
+    ['ada', 'Ada'],
+    ['bo', 'Bo'],
+    ['cy', 'Cy'],
+  ] as const) {
+    host.knock({ peer, name });
+    const admitted = host.run('host', { type: 'admit', peer });
+    if (!admitted.accepted) throw new Error(admitted.reason);
+  }
+  return { host };
+}
+
+function cardsOf(host: SessionHost, owner: string, stepId?: string): Artifact[] {
+  return host.state.artifacts.filter(
+    (value) =>
+      value.owner === owner &&
+      value.noteId !== undefined &&
+      (stepId === undefined || value.stepId === stepId),
+  );
+}
+
+describe('a notes artifact is a board of cards', () => {
+  it('appends: three writes are three cards, none overwritten', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    for (const text of ['first idea', 'second idea', 'third idea']) {
+      const result = host.run('ada', { type: 'postNote', artifactId: 'notes', text });
+      expect(result.accepted).toBe(true);
+    }
+    const cards = cardsOf(host, 'ada');
+    expect(cards.map((card) => card.text)).toEqual(['first idea', 'second idea', 'third idea']);
+    expect(new Set(cards.map((card) => card.noteId)).size).toBe(3);
+  });
+
+  it('editing one card never touches another; identity and provenance stay', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'keep me' });
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'change me' });
+    const [first, second] = cardsOf(host, 'ada') as [Artifact, Artifact];
+    const edited = host.run('ada', {
+      type: 'editNote',
+      artifactId: 'notes',
+      noteId: second.noteId as string,
+      text: 'changed',
+    });
+    expect(edited.accepted).toBe(true);
+    const cards = cardsOf(host, 'ada');
+    expect(cards.map((card) => card.text)).toEqual(['keep me', 'changed']);
+    expect(cards[1]?.noteId).toBe(second.noteId);
+    expect(cards[0]?.updatedAt).toBe(first.updatedAt);
+  });
+
+  it('moving one card stores a shared position; out-of-board positions are refused', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'place me' });
+    const card = cardsOf(host, 'ada')[0] as Artifact;
+    const moved = host.run('ada', {
+      type: 'moveNote',
+      artifactId: 'notes',
+      noteId: card.noteId as string,
+      x: 0.25,
+      y: 0.75,
+    });
+    expect(moved.accepted).toBe(true);
+    expect(cardsOf(host, 'ada')[0]?.pos).toEqual({ x: 0.25, y: 0.75 });
+    for (const [x, y] of [
+      [-0.1, 0.5],
+      [0.5, 1.2],
+      [Number.NaN, 0],
+    ] as const) {
+      const refused = host.run('ada', {
+        type: 'moveNote',
+        artifactId: 'notes',
+        noteId: card.noteId as string,
+        x,
+        y,
+      });
+      expect(refused.accepted).toBe(false);
+      if (!refused.accepted) expect(refused.reason).toBe('invalid');
+    }
+  });
+
+  it('tearing a card off removes it from the board, keeps it in the record, and the event carries it', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'stay' });
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'tear me' });
+    const torn = cardsOf(host, 'ada')[1] as Artifact;
+    const deleted = host.run('ada', {
+      type: 'deleteNote',
+      artifactId: 'notes',
+      noteId: torn.noteId as string,
+    });
+    expect(deleted.accepted).toBe(true);
+    if (deleted.accepted) {
+      expect(deleted.events[0]?.event).toEqual({ type: 'noteDeleted', artifact: torn });
+    }
+    expect(cardsOf(host, 'ada').map((card) => card.text)).toEqual(['stay']);
+    // The session record keeps every note the room wrote — the export names them all.
+    expect(host.state.outputs.some((value) => value.noteId === torn.noteId)).toBe(true);
+    // Undo: applying the carried card as a post puts the same identity back.
+    const restored = applyEvent(host.state, { type: 'artifactPosted', artifact: torn }, 11_000);
+    expect(
+      restored.artifacts.some((value) => value.noteId === torn.noteId && value.text === 'tear me'),
+    ).toBe(true);
+  });
+
+  it('the gestures are the author’s: another peer cannot edit, move or tear off a card', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'mine' });
+    const card = cardsOf(host, 'ada')[0] as Artifact;
+    const noteId = card.noteId as string;
+    for (const command of [
+      { type: 'editNote', artifactId: 'notes', noteId, text: 'not yours' },
+      { type: 'moveNote', artifactId: 'notes', noteId, x: 0, y: 0 },
+      { type: 'deleteNote', artifactId: 'notes', noteId },
+    ] as const) {
+      const refused = host.run('bo', command);
+      expect(refused.accepted).toBe(false);
+      if (!refused.accepted) expect(refused.reason).toBe('unknown-note');
+    }
+    expect(cardsOf(host, 'ada').map((value) => value.text)).toEqual(['mine']);
+  });
+
+  it('every card travels solo → pairs → foursomes → harvest, with identity and born-step', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    for (const text of ['one', 'two', 'three']) {
+      host.run('ada', { type: 'postNote', artifactId: 'notes', text });
+    }
+    const born = cardsOf(host, 'ada').map((card) => card.noteId);
+    for (const stepId of ['pairs', 'foursomes', 'all']) {
+      host.run('host', { type: 'advanceStep' });
+      const cards = cardsOf(host, 'ada', stepId);
+      expect(
+        cards.map((card) => card.text),
+        `at ${stepId}`,
+      ).toEqual(['one', 'two', 'three']);
+      expect(cards.map((card) => card.noteId)).toEqual(born);
+      expect(cards.every((card) => card.bornStepId === 'solo')).toBe(true);
+      // The guest's own cards are on the live board at every rung — the symptom that
+      // reopened the phase, asserted where it was reported.
+      expect(cards).toHaveLength(3);
+    }
+  });
+
+  it('an edit made after a carry is the copy the next rung carries', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'draft' });
+    host.run('host', { type: 'advanceStep' });
+    const atPairs = cardsOf(host, 'ada', 'pairs')[0] as Artifact;
+    host.run('ada', {
+      type: 'editNote',
+      artifactId: 'notes',
+      noteId: atPairs.noteId as string,
+      text: 'final',
+    });
+    host.run('host', { type: 'advanceStep' });
+    const atFoursomes = cardsOf(host, 'ada', 'foursomes');
+    expect(atFoursomes.map((card) => card.text)).toEqual(['final']);
+    expect(atFoursomes).toHaveLength(1);
+  });
+
+  it('a card stays within its structure: the next entry starts a fresh board', () => {
+    const { host } = newHost();
+    // Two entries of the same structure share step ids, so the board's boundary is the
+    // entry: a card born in entry 0 never boards entry 1. The string declares distinct ids
+    // per entry by renaming the second copy's steps — the engine reads plans, not names.
+    const plan = startTwoOf(ONE_TWO_FOUR_ALL).string;
+    const second = plan.structures[1] as StructurePlan;
+    const renamed: LsStringPlan = {
+      ...plan,
+      structures: [
+        plan.structures[0] as StructurePlan,
+        {
+          ...second,
+          id: '1-2-4-all-again',
+          steps: second.steps.map((step) => ({ ...step, id: `${step.id}-2` })),
+        },
+      ],
+      steps: [
+        { structureId: ONE_TWO_FOUR_ALL, run: 'full', carryOver: [] },
+        { structureId: '1-2-4-all-again', run: 'full', carryOver: [] },
+      ],
+    };
+    host.run('host', { type: 'start', string: renamed });
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'first run' });
+    for (let index = 0; index < 3; index += 1) host.run('host', { type: 'advanceStep' });
+    host.run('host', { type: 'finishStructure' });
+    host.run('host', { type: 'nextStructure' });
+    expect(cardsOf(host, 'ada')).toEqual([]);
+    // The record still holds the first run's card.
+    expect(host.state.outputs.some((value) => value.text === 'first run')).toBe(true);
+  });
+
+  it('a torn-off card does not come back at the next rung', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'keep' });
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'drop' });
+    const dropped = cardsOf(host, 'ada')[1] as Artifact;
+    host.run('ada', {
+      type: 'deleteNote',
+      artifactId: 'notes',
+      noteId: dropped.noteId as string,
+    });
+    host.run('host', { type: 'advanceStep' });
+    expect(cardsOf(host, 'ada', 'pairs').map((card) => card.text)).toEqual(['keep']);
+  });
+
+  it('dot voting lands on one card of a board, and the same command takes it back', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'first card' });
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'second card' });
+    host.run('host', { type: 'advanceStep' });
+    host.run('host', { type: 'advanceStep' });
+    const [first, second] = cardsOf(host, 'ada', 'foursomes') as [Artifact, Artifact];
+    const vote = (noteId: string): void => {
+      const result = host.run('bo', {
+        type: 'vote',
+        artifactId: 'pick-dots',
+        forOwner: 'ada',
+        forId: 'notes',
+        noteFor: noteId,
+        side: 'yes',
+      });
+      expect(result.accepted).toBe(true);
+    };
+    vote(first.noteId as string);
+    // One dot on one card: the other card of the same owner is untouched.
+    const dots = host.state.artifacts.filter((value) => value.artifactId === 'pick-dots');
+    expect(dots).toHaveLength(1);
+    expect(JSON.parse(dots[0]?.text ?? '[]')).toEqual([
+      { for: 'ada', entry: 'notes', note: first.noteId, side: 'yes' },
+    ]);
+    vote(first.noteId as string);
+    const emptied = host.state.artifacts.filter((value) => value.artifactId === 'pick-dots');
+    expect(JSON.parse(emptied[0]?.text ?? '[]')).toHaveLength(0);
+    void second;
+  });
+});

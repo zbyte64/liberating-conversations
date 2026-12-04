@@ -709,9 +709,24 @@ export class ResilientFlow {
     this.command({ type: 'skipTimer' });
   }
 
-  /** Save this person's own notes for the current step. */
+  /** Add one note card to the current step's board (`postNote` appends; it never overwrites). */
   saveNote(artifactId: string, text: string): void {
     this.command({ type: 'postNote', artifactId, text });
+  }
+
+  /** Edit one of this person's own cards in place; its identity and place stay. */
+  editNote(artifactId: string, noteId: string, text: string): void {
+    this.command({ type: 'editNote', artifactId, noteId, text });
+  }
+
+  /** Move one of this person's own cards on its board (fractions of the board, 0–1). */
+  moveNote(artifactId: string, noteId: string, x: number, y: number): void {
+    this.command({ type: 'moveNote', artifactId, noteId, x, y });
+  }
+
+  /** Tear one of this person's own cards off the board. */
+  deleteNote(artifactId: string, noteId: string): void {
+    this.command({ type: 'deleteNote', artifactId, noteId });
   }
 
   /** Reveal a held artifact's values to the room (a facilitator's action). */
@@ -739,11 +754,12 @@ export class ResilientFlow {
     this.command({ type: 'kick', peer });
   }
 
-  /** One dot for somebody's entry (`vote`), or the same command to take it back. */
+  /** One dot for somebody's entry or note card (`vote`), or the same command to take it back. */
   vote(options: {
     readonly artifactId: string;
     readonly forOwner: string;
     readonly forId: string;
+    readonly noteFor?: string;
     readonly side?: 'yes' | 'no';
     readonly allocation?: number;
   }): void {

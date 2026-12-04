@@ -75,6 +75,9 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   tag: 'organize',
   release: 'facilitate',
   flagEntry: 'contribute',
+  editNote: 'contribute',
+  moveNote: 'contribute',
+  deleteNote: 'contribute',
   proposeString: 'design',
   acceptProposal: 'design',
   rejectProposal: 'design',
@@ -147,6 +150,12 @@ export function validateCommand(
       return vote(state, from, command, context);
     case 'postNote':
       return postNote(state, from, command, context);
+    case 'editNote':
+      return editNote(state, from, command, context);
+    case 'moveNote':
+      return moveNote(state, from, command, context);
+    case 'deleteNote':
+      return deleteNote(state, from, command);
     case 'cluster':
       return cluster(state, command);
     case 'tag':
@@ -433,7 +442,14 @@ function advanceStep(state: SessionState): CommandResult {
           groups: groupsForStep(step, state.roster, state.groups, currentIndex, rotation),
           // A round is the same step again: its artifacts stay (with the same ids the step
           // declares, so a running list keeps growing) rather than starting over.
-          artifacts: carryArtifacts(step, state.artifacts, [], index),
+          artifacts: carryArtifacts(
+            step,
+            state.artifacts,
+            [],
+            index,
+            state.outputs,
+            stepIdsOf(structure),
+          ),
           timer: timerOf(step, round + 1),
           rotation,
         },
@@ -458,7 +474,14 @@ function advanceStep(state: SessionState): CommandResult {
         // The step just finished supplies the units an `exact`/`merge` rule folds (a pair step's
         // pairs into foursomes); every other rule ignores them and works from the roster.
         groups: groupsForStep(next, state.roster, state.groups, nextIndex, rotation),
-        artifacts: carryArtifacts(next, state.artifacts, [], index),
+        artifacts: carryArtifacts(
+          next,
+          state.artifacts,
+          [],
+          index,
+          state.outputs,
+          stepIdsOf(structure),
+        ),
         timer: timerOf(next, 1),
         rotation,
       },
@@ -515,7 +538,14 @@ export function nextStructure(state: SessionState): CommandResult {
         stringIndex: index,
         from: 'next',
         groups: groupsForStep(step, state.roster, [], stepIndex, rotation),
-        artifacts: carryArtifacts(step, state.artifacts, entry.carryOver, index),
+        artifacts: carryArtifacts(
+          step,
+          state.artifacts,
+          entry.carryOver,
+          index,
+          state.outputs,
+          stepIdsOf(structure),
+        ),
         timer: timerOf(step, 1),
         rotation,
       },
@@ -817,26 +847,30 @@ function timerOf(step: StepPlan, round: number): TimerState {
  * The artifacts a step starts with. Three sources, all structure-agnostic:
  *
  * 1. **the step's own earlier value** — an artifact id the step declares that already exists
- *    starts from what was written, so a structure can reopen a value in a later step (a list
- *    started in one step and continued in another) without losing work;
+ *    starts from what was written. For `notes` that is **every card** the session holds under
+ *    the id (a board that follows its authors across steps); for other kinds it is the latest
+ *    value per owner, so a list started in one step continues in another without losing work;
  * 2. **the previous step's carried value** — the same id with `carry: own`/`group`;
  * 3. **the string's carry-overs** — an entry moves `fromArtifact` of the previous entry into
  *    `toArtifact` of this one, each person's (`own`) or each group's (`group`).
  *
+ * A carried note keeps its identity, place and provenance (`noteId`, `pos`, `bornStepId`),
+ * so the board can animate the same card into the wider group instead of re-typing it.
  * Config objects (`votes`) are not copied: their value is per-voter and starts empty.
- * `note` carries no scope, so a note of a person stays personal into a group-scoped artifact.
  */
 export function carryArtifacts(
   step: StepPlan,
   previous: readonly Artifact[],
   carryOver: readonly CarryOver[],
   stringIndex: number,
+  outputs: readonly Artifact[] = [],
+  structureStepIds?: ReadonlySet<string>,
 ): Artifact[] {
   void stringIndex;
   const carried: Artifact[] = [];
   const seen = new Set<string>();
   const push = (source: Artifact, declaredId: string, scope: Artifact['scope']): void => {
-    const key = `${declaredId}\u0000${source.owner}`;
+    const key = `${declaredId}\u0000${source.owner}\u0000${source.noteId ?? ''}`;
     if (seen.has(key)) return;
     seen.add(key);
     carried.push({
@@ -845,6 +879,10 @@ export function carryArtifacts(
       owner: source.owner,
       scope: source.scope === 'participant' ? 'participant' : scope,
       text: source.text,
+      // Identity travels: the card is the same card at the next rung.
+      ...(source.noteId !== undefined ? { noteId: source.noteId } : {}),
+      bornStepId: source.bornStepId ?? source.stepId,
+      ...(source.pos !== undefined ? { pos: { ...source.pos } } : {}),
       // A value still held stays held: carrying it forward is not a release, and the step it
       // moves into may be the one the facilitator releases in.
       ...(source.held === true ? { held: true } : {}),
@@ -853,11 +891,28 @@ export function carryArtifacts(
   };
   for (const declared of step.artifacts) {
     if (declared.kind === 'votes' || declared.carry === 'none') continue;
-    // 1 — the step declares an id that already exists (in any earlier step of this session):
-    // it starts from the latest value, so a structure can reopen a person's note in a later
-    // step without losing it. "Latest" is the highest `updatedAt` for that owner.
-    for (const artifact of latestOf(previous, declared.id)) {
-      push(artifact, declared.id, declared.scope);
+    if (declared.kind === 'notes') {
+      // 1 — a notes board is every card of the running structure written under the id, in
+      // the order the session produced them. The current step's values shadow older copies
+      // of the same card (an edit made after the last carry), so a round never loses what
+      // was just written. Another structure's cards stay in that structure's record.
+      const cards = new Map<string, Artifact>();
+      for (const value of [...outputs, ...previous]) {
+        if (value.artifactId !== declared.id || value.noteId === undefined) continue;
+        if (value.deleted === true) continue;
+        if (structureStepIds && !structureStepIds.has(value.stepId)) continue;
+        cards.set(`${value.owner}\u0000${value.noteId}`, value);
+      }
+      for (const card of cards.values()) {
+        // A card torn off anywhere in the structure stays off every board.
+        if (card.deleted !== true) push(card, declared.id, declared.scope);
+      }
+    } else {
+      // 1 — the step declares an id that already exists: it starts from the latest value per
+      // owner, so a structure can reopen a list in a later step without losing it.
+      for (const artifact of latestOf(previous, declared.id)) {
+        push(artifact, declared.id, declared.scope);
+      }
     }
     // 2 — the string's carry-overs move one artifact id into another across entries.
     for (const carry of carryOver) {
@@ -883,6 +938,11 @@ function latestOf(previous: readonly Artifact[], artifactId: string): Artifact[]
   return [...newest.values()];
 }
 
+/** The step ids of one structure: the boundary a notes board carries within. */
+function stepIdsOf(structure: StructurePlan): ReadonlySet<string> {
+  return new Set(structure.steps.map((step) => step.id));
+}
+
 /** Read the entries a list (or note) artifact holds. */
 export function listOf(artifact: Artifact): string[] {
   if (artifact.text.trimStart().startsWith('[')) {
@@ -899,15 +959,13 @@ export function listOf(artifact: Artifact): string[] {
 }
 
 /**
- * Write an entry into the step's artifact. One rule per kind, so the artifact kinds of Phase 3
- * each have a small, testable command:
+ * Write into the step's artifact. One rule per kind:
  *
- * - `notes` and `commitment` **replace** the owner's value (a sticky note is one line, a
- *   commitment is the current one);
- * - `list` **adds** an entry (numbers are kept as written), or replaces `entry` when the
- *   caller names the entry it is changing;
- * - `votes` is never written by a note: the count is kept in its own JSON and changes only
- *   through `vote`.
+ * - `notes` **appends a card**: every write is a new note with its own identity, never an
+ *   overwrite of the last one (the board is many notes, catalog §2.1);
+ * - `commitment` replaces the owner's value (the current promise);
+ * - `list` adds an entry, or replaces `entry` when the caller names the entry it is changing;
+ * - `votes` is never written by a note: the count changes only through `vote`.
  */
 function postNote(
   state: SessionState,
@@ -950,11 +1008,10 @@ function postNote(
     value = JSON.stringify(entries);
   } else {
     if (text === undefined || text === '') return reject('empty-note', 'a note needs some text');
-    if (text.length > 2000) return reject('invalid', 'a note is at most 2000 characters');
-    const current = state.artifacts.find(
-      (artifact) => artifact.artifactId === declared.id && artifact.owner === owner,
-    );
     if (declared.kind === 'list') {
+      const current = state.artifacts.find(
+        (artifact) => artifact.artifactId === declared.id && artifact.owner === owner,
+      );
       const held = current ? listOf(current) : [];
       const replacing = command.entry === undefined ? -1 : held.indexOf(command.entry);
       value = JSON.stringify(
@@ -970,6 +1027,9 @@ function postNote(
     owner,
     scope: declared.scope,
     text: value,
+    // A note card is born with its identity; the id is deterministic (the host's next seq),
+    // so every replica agrees on it without another round trip.
+    ...(declared.kind === 'notes' ? { noteId: `n${state.seq + 1}` } : {}),
     // A held artifact's value is written at once but stays private to its author until a
     // facilitator releases the artifact (see `release`). Omitted otherwise, so a value of an
     // ordinary artifact is exactly what it was before holding existed.
@@ -977,6 +1037,131 @@ function postNote(
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
+}
+
+/**
+ * The sender's own card under (current step, artifact, noteId), or a refusal. Editing, moving
+ * and tearing off are the author's gestures: there is no `forOwner`, so nobody can rewrite or
+ * rearrange somebody else's card by naming it.
+ */
+function ownCard(
+  state: SessionState,
+  from: string,
+  artifactId: string,
+  noteId: string,
+):
+  | { readonly ok: true; readonly artifact: Artifact }
+  | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string } {
+  const step = currentStep(state);
+  if (!step) return { ok: false, reason: 'no-session', detail: 'the session has not started' };
+  const declared = step.artifacts.find((artifact) => artifact.id === artifactId);
+  if (!declared || declared.kind !== 'notes') {
+    return {
+      ok: false,
+      reason: 'unknown-artifact',
+      detail: `this step collects no notes under ${artifactId}`,
+    };
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return {
+      ok: false,
+      reason: 'agents-excluded',
+      detail: 'this step keeps its content away from agents',
+    };
+  }
+  const artifact = state.artifacts.find(
+    (value) =>
+      value.stepId === step.id &&
+      value.artifactId === artifactId &&
+      value.noteId === noteId &&
+      value.owner === from,
+  );
+  if (!artifact) {
+    return {
+      ok: false,
+      reason: 'unknown-note',
+      detail: `${noteId} is not your card on ${artifactId}`,
+    };
+  }
+  return { ok: true, artifact };
+}
+
+/** Edit one of the sender's own cards in place; identity, place and provenance stay. */
+function editNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'editNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const found = ownCard(state, from, command.artifactId, command.noteId);
+  if (!found.ok) return found;
+  const text = command.text.trim();
+  if (text === '') return reject('empty-note', 'a note needs some text');
+  if (text.length > 2000) return reject('invalid', 'a note is at most 2000 characters');
+  return {
+    ok: true,
+    events: [{ type: 'noteEdited', artifact: { ...found.artifact, text, updatedAt: context.now } }],
+  };
+}
+
+/** Move one of the sender's own cards; the position is a fraction of the board (0–1). */
+function moveNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'moveNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const found = ownCard(state, from, command.artifactId, command.noteId);
+  if (!found.ok) return found;
+  if (
+    !Number.isFinite(command.x) ||
+    !Number.isFinite(command.y) ||
+    command.x < 0 ||
+    command.x > 1 ||
+    command.y < 0 ||
+    command.y > 1
+  ) {
+    return reject('invalid', 'a card position is a fraction of the board, 0 to 1');
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'noteMoved',
+        artifact: {
+          ...found.artifact,
+          pos: { x: command.x, y: command.y },
+          updatedAt: context.now,
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * Tear one of the sender's own cards off the board. The event names the copy that sits in
+ * the current step (the board's live copy), so the reducer removes what the person sees;
+ * the record marks every copy of the card torn. Undo re-posts the carried card.
+ */
+function deleteNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'deleteNote' }>,
+): CommandResult {
+  const found = ownCard(state, from, command.artifactId, command.noteId);
+  if (!found.ok) return found;
+  const step = currentStep(state);
+  const live = step
+    ? state.artifacts.find(
+        (value) =>
+          value.stepId === step.id &&
+          value.artifactId === command.artifactId &&
+          value.owner === from &&
+          value.noteId === command.noteId,
+      )
+    : undefined;
+  return { ok: true, events: [{ type: 'noteDeleted', artifact: live ?? found.artifact }] };
 }
 
 /**
@@ -998,10 +1183,11 @@ export function ownerOf(
 
 // ------------------------------------------------------------------ voting
 
-/** One dot a voter cast. */
+/** One dot a voter cast. `note` names one card of a `notes` target, when the dot is on a card. */
 export interface VoteDot {
   readonly for: string;
   readonly entry: string;
+  readonly note?: string;
   readonly side: 'yes' | 'no';
 }
 
@@ -1048,7 +1234,8 @@ function vote(
     (artifact) =>
       artifact.artifactId === command.forId &&
       artifact.owner === command.forOwner &&
-      artifact.stepId === step.id,
+      artifact.stepId === step.id &&
+      (command.noteFor === undefined || artifact.noteId === command.noteFor),
   );
   if (!target) return reject('unknown-artifact', `${command.forId} is not written yet`);
   if (command.forId === command.artifactId) {
@@ -1066,7 +1253,10 @@ function vote(
   const dots = current ? votesOf(current) : [];
   const existing = dots.findIndex(
     (dot) =>
-      dot.for === command.forOwner && dot.entry === command.forId && dot.side === command.side,
+      dot.for === command.forOwner &&
+      dot.entry === command.forId &&
+      dot.note === command.noteFor &&
+      dot.side === command.side,
   );
   let next: VoteDot[];
   if (existing >= 0) {
@@ -1076,7 +1266,15 @@ function vote(
     if (dots.length >= allocation) {
       return reject('invalid', `all ${allocation} dots are already placed`);
     }
-    next = [...dots, { for: command.forOwner, entry: command.forId, side: command.side }];
+    next = [
+      ...dots,
+      {
+        for: command.forOwner,
+        entry: command.forId,
+        ...(command.noteFor !== undefined ? { note: command.noteFor } : {}),
+        side: command.side,
+      },
+    ];
   }
   const artifact: Artifact = {
     stepId: step.id,
