@@ -1,0 +1,258 @@
+# Visual libraries: integration guide
+
+How structure surfaces get their tactile feel from a small set of MIT-licensed libraries
+composed over the engine, instead of from a whiteboard SDK. The decision and its trade-offs
+are recorded in [ADR 32](adr/0032-visual-libraries-compose-mit.md); the binding UX
+specification stays [`STRUCTURE_VISUAL_CATALOG.md`](STRUCTURE_VISUAL_CATALOG.md) §1–§2. This
+document says which library serves which part of that specification, where each one plugs
+into `apps/web`, and what a spike must prove before a surface is rebuilt on it.
+
+Versions and download figures were checked against the npm registry on 2026-12-08.
+
+---
+
+## 1. Ground rules for every visual library
+
+1. **The engine is the store of record.** A library renders what `FlowView` projects and turns
+   gestures into engine commands (`postNote`, `editNote`, `moveNote`, `deleteNote`, `vote`).
+   No library keeps a synced document of its own. Held Chatterfall notes, private journals
+   and turned-back states are enforced by the projection, so sealed content never reaches a
+   library store on another peer.
+2. **DOM first.** Cards, seats, chips and zones are Svelte-rendered DOM: real buttons, focus,
+   ARIA and `data-testid`s, so the clutter audit, the keyboard-only run and the 360px run keep
+   working. Canvas-style rendering is limited to freehand strokes.
+3. **Licence-clean.** MIT or Apache-2.0 only: no licence keys, no mandatory watermark, no
+   telemetry. Anything else breaks "free to host" and self-hosting (ROADMAP §1–§2) or the
+   no-inline-attribution rule (catalog §1.4).
+4. **Framework-free core.** Each library has a vanilla core with a thin Svelte binding (or none),
+   so a later framework change does not mean redoing the board.
+5. **Load per surface.** Libraries used by one structure only (Svelte Flow, perfect-freehand)
+   are dynamically imported by that surface's component.
+6. **One motion switch.** `prefers-reduced-motion` is read in one place; every animation
+   collapses to an instant state change plus a brief highlight (catalog §2.3).
+
+## 2. The stack
+
+| Library | Version | Licence | Role | Loaded by |
+|---|---|---|---|---|
+| [`motion`](https://motion.dev/docs/layout-animations) | 15.x (`animateLayout` needs ≥14.1) | MIT | Motion grammar: carry-over glide, regrouping shuffle, Chatterfall cascade, flips, pop-in | Every surface |
+| [`@dnd-kit/svelte`](https://dndkit.com/svelte/quickstart) (+ `@dnd-kit/dom`) | 0.5.x, **pin exactly** (pre-1.0) | MIT | Drag, drop targets, collision, pointer/touch/keyboard sensors, screen-reader announcements | Every board |
+| [`@formkit/auto-animate`](https://auto-animate.formkit.com/) | 0.11.x | MIT | Zero-config animation for small lists that are not note cards | Chips, queues, trails |
+| [`roughjs`](https://roughjs.com/) | 4.6.x | MIT | Hand-drawn rendering of fixed templates (loops, quadrants, petals, rings, bands) | Template surfaces |
+| [`@xyflow/svelte`](https://svelteflow.dev/) | 2.0.x | MIT | Node/edge graph editing | Social Network Webbing only |
+| [`perfect-freehand`](https://github.com/steveruizok/perfect-freehand) | 1.2.x | MIT | Pressure-sensitive stroke outlines | Drawing Together, Spiral Journal |
+
+## 3. Catalog element → library
+
+| Catalog element (§2) | Library | Notes |
+|---|---|---|
+| Sticky note: move, tear-off, stack (§2.1) | dnd-kit | The board, the tear strip and each card are drop targets |
+| Sticky note: add, edit, dots, provenance, held seal | Svelte | Plain markup in `NoteBoard.svelte`; no library needed |
+| Carry-over, widening merge, regrouping (§2.2–§2.3) | Motion `animateLayout` + `data-layout-id` | A card keeps its `noteId` as layout id on every board, so it glides between components |
+| Chatterfall release cascade | Motion `animate` + `stagger` | Replaces the hand-rolled `surfaces/animation.ts` |
+| Share flip (15%), held seal flip | Motion `animate` (`rotateY`) | Card faces are two DOM children |
+| Pop-in / tear-off | Svelte `in:` / `out:` transitions | Vanilla Motion has no exit-animation equivalent of React's `AnimatePresence` |
+| Narrow form (360px) drag-to-reorder | dnd-kit `createSortable` | See §4.5 for the ordering question |
+| Fixed templates (Ecocycle, 2×2, P2P, Panarchy, STAR, W3 nested view) | rough.js drawing + dnd-kit zones | Geometry is data; zones are droppables |
+| Spectrum line, STAR axes | dnd-kit with an axis-locking modifier | A position is a value on the axis (catalog §1.3) |
+| Seats, spotlight, stations, talking token | Svelte layout + Motion `animateLayout` | Seat changes are layout changes |
+| Partner trail, question queue, title mosaic | auto-animate | Not note cards, so no shared layout ids |
+| Network map (Social Network Webbing) | Svelte Flow | Rings drawn with rough.js behind the nodes |
+| Drawing canvas (Drawing Together, Spiral Journal) | perfect-freehand on a fixed SVG page | Five-symbol palette as rough.js stamps |
+
+## 4. Integration design
+
+### 4.1 The seam: `NoteBoard` keeps its contract
+
+`apps/web/src/lib/surfaces/NoteBoard.svelte` already owns no session state: cards come in as
+`BoardCard[]`, gestures leave as `onAdd` / `onEdit` / `onMove` / `onDelete` / `onDot`. The
+libraries replace its internals (the pointer arming, hit-testing and drag maths in `press`,
+`dragMove` and `drop`); its props stay as they are. The five surfaces
+(`MergeLadder`, `Chatterfall`, `W3Ladder`, `FifteenCard`, `PartnerCard`) and the engine do not
+change for the drag/motion swap.
+
+New shared module, proposed: `apps/web/src/lib/surfaces/motion.ts`, holding the grammar table
+(durations and easings from catalog §2.3), the reduced-motion switch and the
+`transition()` wrapper below. It replaces `animation.ts`.
+
+### 4.2 Motion: layout animations driven by state changes
+
+`animateLayout(scope, update, options)` measures every `data-layout` / `data-layout-id`
+element inside `scope`, runs `update`, measures again and animates the difference with
+transforms. Elements with the same `data-layout-id` in different places are treated as the
+same element, so a card leaving my board and appearing on the pair board glides between them.
+
+Svelte applies DOM updates asynchronously, so the update must be flushed inside the callback
+for Motion to measure the new layout:
+
+```ts
+import { animateLayout } from 'motion';
+import { flushSync } from 'svelte';
+
+export function transition(scope: Element, update: () => void, kind: MotionKind): void {
+  if (kind === 'none' || reducedMotion()) {
+    update();
+    return; // reduced motion: the caller adds the brief highlight (catalog §2.3)
+  }
+  void animateLayout(scope, () => {
+    update();
+    flushSync();
+  }, GRAMMAR[kind]);
+}
+```
+
+**Where it hooks in.** Remote state reaches the page as a new `FlowView` assigned in
+`apps/web/src/routes/r/[...roomId]/+page.svelte` (`flowView = next`). That assignment runs
+through `transition(surfaceRoot, () => { flowView = next; }, kindOf(previous, next))`, where
+`kindOf` classifies the change from the two views:
+
+| Change between views | Kind | Grammar (§2.3) |
+|---|---|---|
+| Step advanced with carry | `carry` | 400–600 ms glide |
+| Group membership changed | `regroup` | 400–600 ms shuffle |
+| Held notes released | `cascade` | staggered 30–50 ms, about 1 s total |
+| Anything else (a note typed, a dot cast) | `none` | no layout animation |
+
+`none` for ordinary updates follows the rule "nothing moves without a state change behind it".
+The classifier is a pure function over two views, so it is unit-tested in
+`apps/web/test/` like `flow-view.test.ts`.
+
+**Markup.** Every card renders `data-layout-id={card.noteId}`; boards, lanes and seats that
+resize render `data-layout`. Paper shadow and rounded corners are bound with Motion's
+`styleEffect` so they are not squashed while a card scales.
+
+**Cascade.** The Chatterfall release is
+`animate(cards, { opacity: [0, 1], y: [-12, 0] }, { delay: stagger(step) })`, with `step`
+chosen from the card count so the whole cascade stays under about 1 s (catalog §2.3 rule).
+
+**Exits.** Vanilla Motion cannot animate an element out after removal, so the tear-off uses a
+Svelte `out:` transition on the card. Pop-in uses `in:`.
+
+### 4.3 dnd-kit: drag and drop on boards and templates
+
+- **Provider.** One `DragDropProvider` per surface. `createDraggable` / `createDroppable`
+  read its context, so they are called in child components (the card, the zone), never in the
+  component that renders the provider.
+- **Draggables.** Each card attaches `createDraggable({ id: noteId, disabled })` through
+  `{@attach draggable.attach}`. `disabled` mirrors the engine's rule (authors move their own
+  notes; a surface may open shared rearranging). The engine still validates every command.
+- **Drop targets.** The board itself (`board:<key>`), the tear strip (`tear`), each card
+  (`card:<noteId>`, for stacking) and, from Phase 8, template zones (`zone:<id>`).
+- **Drop → command.** `onDragEnd` maps the target to one command and nothing else:
+
+  | Target | Command |
+  |---|---|
+  | `board:*` | `onMove(card, x, y)`, with fractions from the drop point and `clamp01` |
+  | `tear` | the existing local tear-off with undo, then `onDelete` |
+  | `card:*` | stack. **Engine gap:** there is no stack command yet (catalog §2.1) |
+  | `zone:*` | template placement (Phase 8 primitive) |
+
+- **Sensors.**
+  - `PointerSensor` with a 4 px `Distance` constraint replaces today's hand-rolled 4 px arming,
+    so a click stays click-to-edit.
+  - A `Delay` constraint (about 200–250 ms, with tolerance) gives touch its long-press lift
+    (catalog §2.1).
+  - The existing `cardKey` handler keeps arrows-nudge, Enter-edits and Delete-tears.
+    `KeyboardSensor` is added only for moving a card between zones on template boards, with
+    keys that do not collide with Enter-to-edit. Its default bindings are to be checked in
+    the spike.
+- **Plugins.** Keep `Accessibility` (announcements, with our wording) and `Feedback` (lifts the
+  held card above the rest, which gives "last-touched on top"). Configure
+  `Feedback.configure({ dropAnimation: null })` so the settle-on-drop comes from one system
+  only (CSS or Motion), never two.
+
+### 4.4 The integration risk: grabbing a card mid-glide
+
+Motion's layout animation and dnd-kit's drag both drive the card's `transform`. Catalog §2.3
+requires that a card can be grabbed mid-glide. On `onDragStart` the board cancels the running
+layout animation for that card (the controls returned by `animateLayout`) and starts the drag
+from the card's current on-screen rectangle. Whether this is clean is the first thing the
+spike proves (§5); the fallbacks are in §6.
+
+### 4.5 Narrow form (360px)
+
+The board degrades to a vertical flow of cards (catalog §1.5, §2.1). Reordering uses dnd-kit
+`createSortable` on the same card elements; carry-over animation still comes from Motion.
+
+Open model question: the engine stores a card's place as fractions (`pos.x`, `pos.y`). The
+narrow form orders cards by placement, so a reorder must become a `moveNote` that changes
+that order: either reorder by rewriting `y` between neighbours, or add an explicit order to
+the note model. Decide before the narrow-form rebuild.
+
+auto-animate is **not** used on note cards: two layout systems on one element would fight.
+It serves the small lists outside the card system (Impromptu's partner trail, question
+queues, the 9 Whys title mosaic) through `use:autoAnimate`.
+
+### 4.6 rough.js: templates that look hand-drawn
+
+Template geometry (zone polygons, loop paths, axis ends) is data in fractions of the board,
+declared next to the surface component. The component draws it with rough.js into an SVG
+layer behind the cards, with a **fixed `seed` per template** so every peer sees the same
+wobble. Zones are separate, invisible DOM regions registered as dnd-kit droppables. rough.js
+draws; it never receives events. Zone highlighting (Ecocycle trap zones, occupied quadrants)
+is CSS on the zone element.
+
+### 4.7 Svelte Flow: Social Network Webbing only
+
+The one surface that needs edges. Lock the viewport (no pan/zoom, `fitView`, bounded
+`nodeExtent`); draw the Core / Immediate / Periphery rings with rough.js behind the nodes;
+nodes are person cards rendered as Svelte components. Gate changes through
+`onnodeschange` and `onbeforedelete` so only permitted moves reach the engine; `onconnect`
+becomes the graph artifact's add-edge command. Closing-triangle detection is a pure function
+over the graph artifact, unit-tested. Svelte Flow renders an attribution badge by default; it
+must be hidden (`proOptions`) to meet catalog §1.4. Dynamically imported.
+
+### 4.8 perfect-freehand: bounded drawing pages
+
+A fixed-size SVG page per participant; pointer events collect `[x, y, pressure]`;
+`getStroke(points, options)` returns an outline polygon rendered as one SVG path. Each stroke
+is one entry in a single-author drawing artifact (no CRDT, per catalog Drawing Together). The
+five symbols are rough.js stamps placed with dnd-kit. The gallery view renders the same
+artifact read-only. Dynamically imported.
+
+## 5. Delivery plan
+
+The order follows catalog §6 and ROADMAP Phases 7–8.
+
+1. **Spike (Phase 7):** rebuild `NoteBoard` internals on dnd-kit and add `motion.ts` with the
+   `flowView` hook, exercised through 1-2-4-All. It must show, recorded at desktop and 360px:
+   - my cards glide from my board into the pair board, then the quartet board, keeping colour
+     and provenance;
+   - a card can be grabbed mid-glide;
+   - drag, tear-off with undo, and dots work by pointer, touch long-press and keyboard;
+   - reduced motion gives instant changes with a highlight;
+   - the existing `structure-surfaces`, `one-two-four-all`, clutter-audit, keyboard-only and
+     360px specs pass, with only the drag helper in `e2e/helpers.ts` changed;
+   - the added bundle size is recorded in `docs/PROGRESS.md`.
+2. **Remaining v1 surfaces (Phase 7):** Chatterfall cascade on Motion (delete
+   `animation.ts`), W3 lanes, 15% flip, Impromptu seat shuffle and trail (auto-animate).
+3. **Template family (Phase 8):** rough.js templates and dnd-kit zones for Ecocycle Planning
+   first, then Agreement & Certainty and Critical Uncertainties; axis modifier for Folding
+   Spectrogram and STAR.
+4. **Canvas family (backlog):** Svelte Flow for Social Network Webbing, perfect-freehand for
+   Drawing Together.
+
+## 6. Risks and fallbacks
+
+| Risk | Mitigation | Fallback |
+|---|---|---|
+| Motion and dnd-kit fight over `transform` (§4.4) | Cancel the layout animation on drag start; measure from the visual rectangle | GSAP Flip + Draggable, which treat drag and layout as one system. GSAP's licence is a free proprietary licence, not open source, so adopting it needs its own ADR. Last resort: React, where Motion's `drag` and `layout` share one transform |
+| `flushSync` inside `animateLayout` misses Svelte updates | Spike covers a full step advance | Measure-then-animate by hand around `tick()` |
+| dnd-kit is pre-1.0 | Pin an exact version; all dnd-kit calls stay inside `NoteBoard` and the zone component | The vanilla `@dnd-kit/dom` API underneath is shared, so a Svelte-binding break is local |
+| Motion and the test suite | Functional e2e runs with `reducedMotion: 'reduce'`; one visual spec runs with motion on | — |
+| Vanilla Motion has no exit animations | Svelte `out:` transitions | — |
+
+## 7. Considered and rejected
+
+| Option | Why not |
+|---|---|
+| tldraw | Production needs a licence key; the free hobby licence is discretionary and requires a watermark on the canvas; self-hosters each need their own key. Conflicts with ROADMAP principle 2 and catalog §1.4. See ADR 32 |
+| Excalidraw | No custom element types (excalidraw#4957 open since 2022, #8184 closed as not planned), so cards with dots, seals and stamps cannot be built |
+| Quickdraw | Draws on a 2D canvas with no ARIA; custom shapes are only on its roadmap |
+| Plait | No Svelte binding; the React board is a single prerelease |
+| BlockSuite / AFFiNE edgeless | The standalone packages are no longer published regularly (last `@blocksuite/affine` release 2025-07) |
+| Konva, Fabric.js, PixiJS, Leafer UI | Canvas drawing libraries: we would rebuild a whiteboard and lose DOM accessibility, buttons on cards and test ids |
+| Pragmatic drag and drop | Built on native HTML5 drag, so the browser draws the drag ghost: no tilt or shadow lift while held (catalog §2.1), and free placement is awkward |
+| interact.js | No keyboard path built in |
+| Swapy | GPL-3.0 |
+| Migrating to React for Motion | No longer needed: `animateLayout` brings Motion's layout and shared-element animations to plain DOM |

@@ -152,5 +152,6 @@ statement ships with the public instance in Phase 10.
 - [`ROADMAP.md`](ROADMAP.md) — principles, decisions, architecture, phases with exit criteria
 - [`docs/PROGRESS.md`](docs/PROGRESS.md) — per-phase status and the command that proves it
 - [`docs/adr/`](docs/adr/) — the architecture decision records behind §2
+- [`docs/VISUAL_LIBRARIES.md`](docs/VISUAL_LIBRARIES.md) — which visual libraries the structure surfaces use, and how they plug in
 - [`spec/README.md`](spec/README.md) — spec versioning policy
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to run, test and license contributions
