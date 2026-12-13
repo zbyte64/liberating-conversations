@@ -12,6 +12,7 @@
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { LANDED, revealAt, type RevealFrame } from '#lib/surfaces/animation';
   import { colorIndexOf, NOTE_COLORS, tiltOf } from '#lib/surfaces/board';
+  import { reducedMotion } from '#lib/surfaces/motion';
 
   type Props = SurfaceProps;
 
@@ -47,7 +48,7 @@
 
   $effect(() => {
     const count = wall.length;
-    if (count === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (count === 0 || reducedMotion()) return;
     const started = performance.now();
     const last = (count - 1) * 90 + 400;
     let frame = requestAnimationFrame(function tick(now: number) {

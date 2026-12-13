@@ -1,4 +1,12 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type BrowserContextOptions,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import { consoleClick } from './helpers';
 
 /**
@@ -30,8 +38,13 @@ interface Joiner {
   readonly logs: readonly string[];
 }
 
-async function knocker(browser: Browser, invite: string, name: string): Promise<Joiner> {
-  const context = await browser.newContext();
+async function knocker(
+  browser: Browser,
+  invite: string,
+  name: string,
+  options: BrowserContextOptions = {},
+): Promise<Joiner> {
+  const context = await browser.newContext(options);
   const page = await context.newPage();
   const logs: string[] = [];
   page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
@@ -55,6 +68,7 @@ async function newRoom(
   browser: Browser,
   structureId: string,
   names: readonly string[],
+  guestOptions: BrowserContextOptions = {},
 ): Promise<Room> {
   // The builder's draft is what the room starts on, so one structure is built there first.
   const hostContext = await browser.newContext();
@@ -72,7 +86,7 @@ async function newRoom(
   await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
   const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
   const guests: Joiner[] = [];
-  for (const name of names) guests.push(await knocker(browser, invite, name));
+  for (const name of names) guests.push(await knocker(browser, invite, name, guestOptions));
   if (names.length > 0) await expect(page.getByTestId('knock')).toHaveCount(names.length);
   for (const name of names) {
     await page
@@ -491,6 +505,295 @@ test.describe('structure surfaces in the browser', () => {
       await expect(ada.page.getByTestId('note-undo')).toBeVisible();
       await ada.page.keyboard.press('Control+z');
       await expect(card).toHaveCount(1);
+    } finally {
+      await room.close();
+    }
+  });
+});
+
+/** The centre of a laid-out element, in page pixels. */
+async function centreOf(locator: Locator): Promise<{ x: number; y: number }> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('the element must be laid out');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function writeNote(page: Page, text: string): Promise<void> {
+  await page.getByTestId('note-input').fill(text);
+  await page.getByTestId('note-input').press('Enter');
+}
+
+async function advanceTo(room: Room, title: string): Promise<void> {
+  await consoleClick(room.page, 'advance-step');
+  await expect(room.page.getByTestId('step-title')).toHaveText(title);
+}
+
+/** The left edge of a card relative to its board, for "it landed on the right half". */
+async function offsetIn(card: Locator, board: Locator): Promise<number> {
+  const [cardBox, boardBox] = await Promise.all([card.boundingBox(), board.boundingBox()]);
+  return cardBox && boardBox ? cardBox.x - boardBox.x : 0;
+}
+
+/**
+ * Records whether any card glided (Motion wrote a transform on a `[data-layout-id]` card) or
+ * flashed (the reduced-motion highlight) from now on.
+ */
+async function watchMotion(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const flags = window as unknown as { __glided: boolean; __flashed: boolean };
+    flags.__glided = false;
+    flags.__flashed = false;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        const element = record.target;
+        if (!(element instanceof HTMLElement) || !element.hasAttribute('data-layout-id')) continue;
+        const transform = element.style.transform;
+        if (transform !== '' && transform !== 'none') flags.__glided = true;
+        if (element.hasAttribute('data-flash')) flags.__flashed = true;
+      }
+    }).observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'data-flash'],
+    });
+  });
+}
+
+async function motionFlag(page: Page, flag: '__glided' | '__flashed'): Promise<boolean> {
+  return page.evaluate(
+    (name) => (window as unknown as Record<string, boolean>)[name] === true,
+    flag,
+  );
+}
+
+/** Motion on, with a video of the run for the visual sign-off (PROGRESS S1/S2). */
+function motionOn(viewport: { width: number; height: number }): BrowserContextOptions {
+  return {
+    viewport,
+    reducedMotion: 'no-preference',
+    recordVideo: { dir: test.info().outputPath('video'), size: viewport },
+  };
+}
+
+/** Ada writes two notes at "1 — Think alone" and the room walks to "4 — Join another pair". */
+async function walkToFoursomes(room: Room, ada: Joiner): Promise<string> {
+  await room.page.getByTestId('start-session').click();
+  await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+  await writeNote(ada.page, 'carried first');
+  await writeNote(ada.page, 'carried second');
+  const card = ada.page
+    .getByTestId('ladder-board')
+    .getByTestId('note-card')
+    .filter({ hasText: 'carried first' });
+  await expect(card).toHaveCount(1);
+  const background = await card.evaluate((node) => (node as HTMLElement).style.background);
+  await advanceTo(room, '2 — Pair up');
+  await advanceTo(room, '4 — Join another pair');
+  return background;
+}
+
+test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', () => {
+  test('a card dragged onto the tear strip tears off and comes back with undo', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, '1-2-4-all', ['Ada']);
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the tear test needs a guest');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      await writeNote(ada.page, 'tear me');
+      const board = ada.page.getByTestId('ladder-board');
+      const card = board.getByTestId('note-card').filter({ hasText: 'tear me' });
+      const start = await centreOf(card);
+      await ada.page.mouse.move(start.x, start.y);
+      await ada.page.mouse.down();
+      await ada.page.mouse.move(start.x + 10, start.y, { steps: 2 });
+      // The strip appears only while a card is lifted.
+      const strip = ada.page.getByTestId('tear-strip');
+      await expect(strip).toBeVisible();
+      const target = await centreOf(strip);
+      await ada.page.mouse.move(target.x, target.y, { steps: 8 });
+      await ada.page.mouse.up();
+      await expect(ada.page.getByTestId('note-undo')).toBeVisible();
+      await expect(board.getByTestId('note-card')).toHaveCount(0);
+      await expect(strip).toHaveCount(0);
+      await ada.page.getByTestId('note-undo-button').click();
+      await expect(board.getByTestId('note-card')).toHaveCount(1);
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('a long press lifts a card on touch, a tap edits, a tap dots', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, '1-2-4-all', ['Ada'], { hasTouch: true });
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the touch test needs a guest');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      await writeNote(ada.page, 'touch me');
+      const board = ada.page.getByTestId('ladder-board');
+      const card = board.getByTestId('note-card').filter({ hasText: 'touch me' });
+      const start = await centreOf(card);
+      const boardBox = await board.boundingBox();
+      if (!boardBox) throw new Error('the board must be laid out');
+      const end = { x: boardBox.x + boardBox.width * 0.7, y: boardBox.y + boardBox.height * 0.5 };
+
+      // Press and hold past the long-press delay, then drag the finger across the board.
+      const cdp = await ada.page.context().newCDPSession(ada.page);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: start.x, y: start.y }],
+      });
+      await ada.page.waitForTimeout(400);
+      for (let step = 1; step <= 8; step += 1) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [
+            {
+              x: start.x + ((end.x - start.x) * step) / 8,
+              y: start.y + ((end.y - start.y) * step) / 8,
+            },
+          ],
+        });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(() => offsetIn(card, board)).toBeGreaterThan(boardBox.width * 0.4);
+
+      // A quick tap is not a long press: it opens the editor.
+      await card.getByTestId('note-text').tap();
+      await expect(ada.page.getByTestId('note-edit')).toBeVisible();
+      await ada.page.keyboard.press('Escape');
+
+      // A tap on the dot is a vote, never a lift.
+      await advanceTo(room, '2 — Pair up');
+      await advanceTo(room, '4 — Join another pair');
+      const dot = card.getByTestId('note-dot');
+      await dot.tap();
+      await expect(dot).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('the narrow board reorders by drag (360px)', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, '1-2-4-all', ['Ada'], {
+      viewport: { width: 360, height: 720 },
+    });
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the reorder test needs a guest');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      for (const text of ['first', 'second', 'third']) await writeNote(ada.page, text);
+      const board = ada.page.getByTestId('ladder-board');
+      const order = async (): Promise<string[]> =>
+        (await board.getByTestId('note-text').allTextContents()).map((text) => text.trim());
+      await expect.poll(order).toEqual(['first', 'second', 'third']);
+
+      const start = await centreOf(board.getByTestId('note-card').filter({ hasText: 'third' }));
+      const target = await centreOf(board.getByTestId('note-card').filter({ hasText: 'first' }));
+      await ada.page.mouse.move(start.x, start.y);
+      await ada.page.mouse.down();
+      await ada.page.mouse.move(start.x + 10, start.y, { steps: 2 });
+      await ada.page.mouse.move(target.x, target.y, { steps: 8 });
+      await ada.page.mouse.up();
+      await expect.poll(order).toEqual(['third', 'first', 'second']);
+
+      // The step change drops every optimistic place: the order now comes from shared state.
+      await advanceTo(room, '2 — Pair up');
+      await expect.poll(order).toEqual(['third', 'first', 'second']);
+    } finally {
+      await room.close();
+    }
+  });
+
+  for (const form of [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: '360px', viewport: { width: 360, height: 720 } },
+  ]) {
+    test(`carry-over glides my cards onto the harvest board (${form.name})`, async ({
+      browser,
+    }) => {
+      test.setTimeout(180_000);
+      const room = await newRoom(browser, '1-2-4-all', ['Ada'], motionOn(form.viewport));
+      const ada = room.guests[0];
+      if (!ada) throw new Error('the carry test needs a guest');
+      try {
+        const background = await walkToFoursomes(room, ada);
+        await watchMotion(ada.page);
+        await advanceTo(room, 'All — Harvest together');
+        await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
+        const mine = ada.page.getByTestId('chatterfall-mine');
+        await expect(mine).toContainText('carried first');
+        await expect(mine).toContainText('carried second');
+        // The card keeps its author's colour across the carry.
+        const carried = mine.getByTestId('note-card').filter({ hasText: 'carried first' });
+        expect(await carried.evaluate((node) => (node as HTMLElement).style.background)).toBe(
+          background,
+        );
+      } finally {
+        await room.close();
+      }
+    });
+  }
+
+  test('a card can be grabbed mid-glide', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const viewport = { width: 1280, height: 800 };
+    const room = await newRoom(browser, '1-2-4-all', ['Ada'], motionOn(viewport));
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the mid-glide test needs a guest');
+    try {
+      await walkToFoursomes(room, ada);
+      await watchMotion(ada.page);
+      await advanceTo(room, 'All — Harvest together');
+      await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
+      const board = ada.page.getByTestId('chatterfall-mine');
+      const card = board.getByTestId('note-card').first();
+      const before = await card.boundingBox();
+      if (!before) throw new Error('the gliding card must be laid out');
+      const cx = before.x + before.width / 2;
+      const cy = before.y + before.height / 2;
+      await ada.page.mouse.move(cx, cy);
+      await ada.page.mouse.down();
+      await ada.page.mouse.move(cx + 10, cy, { steps: 2 });
+      // The card follows the pointer; it does not jump to where the glide would have ended.
+      const held = await card.boundingBox();
+      if (!held) throw new Error('the held card must be laid out');
+      expect(Math.abs(held.x - (before.x + 10))).toBeLessThan(24);
+
+      const boardBox = await board.boundingBox();
+      if (!boardBox) throw new Error('the board must be laid out');
+      await ada.page.mouse.move(
+        boardBox.x + boardBox.width * 0.7,
+        boardBox.y + boardBox.height * 0.5,
+        {
+          steps: 8,
+        },
+      );
+      await ada.page.mouse.up();
+      await expect.poll(() => offsetIn(card, board)).toBeGreaterThan(boardBox.width * 0.4);
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('reduced motion swaps the glide for a highlight', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, '1-2-4-all', ['Ada'], { reducedMotion: 'reduce' });
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the reduced-motion test needs a guest');
+    try {
+      await walkToFoursomes(room, ada);
+      await watchMotion(ada.page);
+      await advanceTo(room, 'All — Harvest together');
+      await expect.poll(() => motionFlag(ada.page, '__flashed')).toBe(true);
+      expect(await motionFlag(ada.page, '__glided')).toBe(false);
     } finally {
       await room.close();
     }

@@ -68,6 +68,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@dnd-kit/dom':
+        specifier: 0.5.4
+        version: 0.5.4
+      '@dnd-kit/svelte':
+        specifier: 0.5.4
+        version: 0.5.4(svelte@5.59.2(@typescript-eslint/types@8.74.0))
       '@libcon/agent-peer':
         specifier: workspace:*
         version: link:../../packages/agent-peer
@@ -83,6 +89,9 @@ importers:
       '@libcon/transport':
         specifier: workspace:*
         version: link:../../packages/transport
+      motion:
+        specifier: ^15.0.2
+        version: 15.0.2
     devDependencies:
       '@sveltejs/adapter-cloudflare':
         specifier: ^9.0.1
@@ -292,6 +301,26 @@ packages:
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
+
+  '@dnd-kit/abstract@0.5.4':
+    resolution: {integrity: sha512-5lrYqX/AI86jI2xoSdWET2fmGNkOpS7h59fRNSE8QxL4r1b0dFHkDpvgOZSY1hz66haBJHr/2QClWcGhdy8euA==}
+
+  '@dnd-kit/collision@0.5.4':
+    resolution: {integrity: sha512-NTMdGhB80JYwqztebIOm1O6Yq1s2JPzK5dxFJDxh+A8Y4etgS4jFM5TUhW2m0bKCqwHdio6+143ngJ426fd++w==}
+
+  '@dnd-kit/dom@0.5.4':
+    resolution: {integrity: sha512-bfEh8xIj205oI3ZOvBw2/v4ufJOr77dFLI3GbDZ4ldJLPVefmxQnCy4jiNmzFJr6Q7rYy7eLdls5L6Aub6VKPg==}
+
+  '@dnd-kit/geometry@0.5.4':
+    resolution: {integrity: sha512-nGRKETydN5FdbgEDakMf0SpVf79bb5zECR/iLXd7D0D9kdJPs7rUe/XLqn6I8J1j3YneZkV2P9bhtQH6Ny+FZw==}
+
+  '@dnd-kit/state@0.5.4':
+    resolution: {integrity: sha512-nf8A6NnJIj1rYnnpkkGIeRL2bZrXUE7qmqavUIjJekw7W2f1xc1ikKzzwppDD4CtEyPP76Z4RxEq9QgGfFMliA==}
+
+  '@dnd-kit/svelte@0.5.4':
+    resolution: {integrity: sha512-gAYQueKturhwvKNo74GpzXsDu9iQWcgFCygp1rNKB4JfTH7/N5h6FjhLazEJG/INvDo9CP2tlYRBvfRMQ8tm8A==}
+    peerDependencies:
+      svelte: ^5.29.0
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -742,6 +771,9 @@ packages:
 
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
+
+  '@preact/signals-core@1.15.0':
+    resolution: {integrity: sha512-iYhZ8rLdxFjzrBhQol4fKeSgYUJzjVEqeYeIJdT6EbcFSOpbMtA6org/SdJ2mBxVqvRJVdRD67SH+kKGpNTlMg==}
 
   '@rolldown/binding-android-arm-eabi@1.3.4':
     resolution: {integrity: sha512-xCW8CkL/ualx/SbYqeG9iK87lJCZGDQ0soE+kaORJ0Bd+pHALyE4qK7BStmEAyYWLEzZ3/biSIpA6/7GDFvzIg==}
@@ -1413,6 +1445,20 @@ packages:
     resolution: {integrity: sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==}
     engines: {node: '>= 0.6'}
 
+  framer-motion@15.0.2:
+    resolution: {integrity: sha512-/yY8W6Fkgno4UreORp3I/DzVa2IBCjMWEZ4/c0QdYApKpsBaVY1eRRVbLMh1DviJsZvl/hCDCkrjMGXec2dgsw==}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+      react-dom: ^18.0.0 || ^19.0.0
+      remix: ^3.1.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
+      remix:
+        optional: true
+
   fresh@2.0.0:
     resolution: {integrity: sha512-Rx/WycZ60HOaqLKAi6cHRKKI7zxWbJ31MhntmtwMoaTeF7XFH9hhBp8vITaMidfljRQ6eYWCKkaTK+ykVJHP2A==}
     engines: {node: '>= 0.8'}
@@ -1692,6 +1738,26 @@ packages:
   minimatch@11.0.9:
     resolution: {integrity: sha512-KCFkfyjqerNlSstjlhIGNXIKZGA/6O4V4RlhZ+Dsr621SPPw0mzlypE9D9ZOoPiVefHID+j7/XuMMlqfD/F60Q==}
     engines: {node: 20 || >=22}
+
+  motion-dom@15.0.2:
+    resolution: {integrity: sha512-fFpgpfgrANJ7Xp+MY7USe//PCHPXMsWOq7udKFP0qhNLsv8+r/vTm3qTMQZL5NWKNtxBltDUNvIA2UZMFCql9g==}
+
+  motion-utils@15.0.0:
+    resolution: {integrity: sha512-n1UOgSR8ec3XouH9/QG9JCPYgnzzETEAYtbb1CzMHgm2n2hz+udAY30PzyecDOsSBd8Mh7ZdOq3VwyqQieAnFg==}
+
+  motion@15.0.2:
+    resolution: {integrity: sha512-rMvRwalAK0f36b/6QJKeGQIPTJrkqt54+Nf2bXsxouavWMt7T+bRvWe7k43do1S+GXYWINNHkOuAUGRNXF5fhg==}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+      react-dom: ^18.0.0 || ^19.0.0
+      remix: ^3.1.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
+      remix:
+        optional: true
 
   mri@1.2.0:
     resolution: {integrity: sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA==}
@@ -2337,6 +2403,44 @@ snapshots:
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
 
+  '@dnd-kit/abstract@0.5.4':
+    dependencies:
+      '@dnd-kit/geometry': 0.5.4
+      '@dnd-kit/state': 0.5.4
+      tslib: 2.9.1
+
+  '@dnd-kit/collision@0.5.4':
+    dependencies:
+      '@dnd-kit/abstract': 0.5.4
+      '@dnd-kit/geometry': 0.5.4
+      tslib: 2.9.1
+
+  '@dnd-kit/dom@0.5.4':
+    dependencies:
+      '@dnd-kit/abstract': 0.5.4
+      '@dnd-kit/collision': 0.5.4
+      '@dnd-kit/geometry': 0.5.4
+      '@dnd-kit/state': 0.5.4
+      tslib: 2.9.1
+
+  '@dnd-kit/geometry@0.5.4':
+    dependencies:
+      '@dnd-kit/state': 0.5.4
+      tslib: 2.9.1
+
+  '@dnd-kit/state@0.5.4':
+    dependencies:
+      '@preact/signals-core': 1.15.0
+      tslib: 2.9.1
+
+  '@dnd-kit/svelte@0.5.4(svelte@5.59.2(@typescript-eslint/types@8.74.0))':
+    dependencies:
+      '@dnd-kit/abstract': 0.5.4
+      '@dnd-kit/dom': 0.5.4
+      '@dnd-kit/state': 0.5.4
+      svelte: 5.59.2(@typescript-eslint/types@8.74.0)
+      tslib: 2.9.1
+
   '@emnapi/runtime@1.11.3':
     dependencies:
       tslib: 2.9.1
@@ -2657,6 +2761,8 @@ snapshots:
       supports-color: 10.2.2
 
   '@poppinss/exception@1.2.3': {}
+
+  '@preact/signals-core@1.15.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.3.4':
     optional: true
@@ -3364,6 +3470,11 @@ snapshots:
 
   forwarded@0.2.0: {}
 
+  framer-motion@15.0.2:
+    dependencies:
+      motion-dom: 15.0.2
+      motion-utils: 15.0.0
+
   fresh@2.0.0: {}
 
   fsevents@2.3.3:
@@ -3591,6 +3702,16 @@ snapshots:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.1.0
+
+  motion-dom@15.0.2:
+    dependencies:
+      motion-utils: 15.0.0
+
+  motion-utils@15.0.0: {}
+
+  motion@15.0.2:
+    dependencies:
+      framer-motion: 15.0.2
 
   mri@1.2.0: {}
 
@@ -3954,8 +4075,7 @@ snapshots:
     dependencies:
       typescript: 6.0.3
 
-  tslib@2.9.1:
-    optional: true
+  tslib@2.9.1: {}
 
   type-check@0.4.0:
     dependencies:

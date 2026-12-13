@@ -35,6 +35,8 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // Functional runs are deterministic: no glides (ADR 0032). Motion tests opt in per context.
+    reducedMotion: 'reduce',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: process.env['PLAYWRIGHT_BASE_URL']

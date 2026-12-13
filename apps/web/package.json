@@ -14,11 +14,14 @@
     "deploy": "wrangler deploy --config wrangler.toml"
   },
   "dependencies": {
+    "@dnd-kit/dom": "0.5.4",
+    "@dnd-kit/svelte": "0.5.4",
+    "@libcon/agent-peer": "workspace:*",
     "@libcon/engine": "workspace:*",
     "@libcon/protocol": "workspace:*",
     "@libcon/structures": "workspace:*",
     "@libcon/transport": "workspace:*",
-    "@libcon/agent-peer": "workspace:*"
+    "motion": "^15.0.2"
   },
   "devDependencies": {
     "@sveltejs/adapter-cloudflare": "^9.0.1",

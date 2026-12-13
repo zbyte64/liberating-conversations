@@ -25,6 +25,8 @@
   import { resolveRoomKey, roomSessionFor, stripKeyFromAddress } from '#lib/room-client';
   import { RoomSession, type KnockEntry, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
+  import { transition } from '#lib/surfaces/motion';
+  import { kindOf } from '#lib/surfaces/motion-kind';
   import SessionExport from '#lib/SessionExport.svelte';
   import { indexedDbHistoryStore, type HistoryStore } from '#lib/history.js';
   import { liveRemaining } from '#lib/live-timer.js';
@@ -110,6 +112,8 @@
   let session: RoomSession | null = null;
   let flow = $state.raw<ResilientFlow | null>(null);
   let flowView = $state<FlowView | null>(null);
+  /** The scope Motion measures when a view change moves cards (motion.ts `transition`). */
+  let surfaceRoot = $state<HTMLDivElement | null>(null);
   /** When that view's countdown was measured, and the local clock the page renders it with. */
   let viewAt = Date.now();
   let clockNow = $state(Date.now());
@@ -349,7 +353,14 @@
     viewAt = Date.now();
     created.onChange((next) => {
       const wasStopped = flowView?.stopped ?? false;
-      flowView = next;
+      // Synchronous: deriveRoles() and cacheSession() below read the new view.
+      transition(
+        surfaceRoot,
+        () => {
+          flowView = next;
+        },
+        kindOf(flowView, next),
+      );
       viewAt = Date.now();
       sessionState = created.state;
       if (created.isHost) electedHost = created.ownSocket;
@@ -960,30 +971,32 @@
       {/if}
 
       {#if flowView}
-        <FlowPanels
-          view={flowView}
-          timeLeft={liveTimeLeft}
-          ownPeerId={flow?.ownPeerId ?? ''}
-          onStart={startSession}
-          onAdvance={() => flow?.advance()}
-          onFinishStructure={() => flow?.finishStructure()}
-          onNextStructure={() => flow?.nextStructure()}
-          onStartTimer={() => flow?.startTimer()}
-          onPauseTimer={() => flow?.pauseTimer()}
-          onResumeTimer={() => flow?.resumeTimer()}
-          onExtendTimer={() => flow?.extendTimer(60_000)}
-          onSkipTimer={() => flow?.skipTimer()}
-          onSaveNote={(artifact, text) => flow?.saveNote(artifact, text)}
-          onVote={(options) => flow?.vote(options)}
-          onRelease={(artifactId) => flow?.release(artifactId)}
-          onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
-          onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
-          onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
-          onKick={(peer) => flow?.kick(peer)}
-          onEditNote={(artifactId, noteId, text) => flow?.editNote(artifactId, noteId, text)}
-          onMoveNote={(artifactId, noteId, x, y) => flow?.moveNote(artifactId, noteId, x, y)}
-          onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
-        />
+        <div class="surface-root" bind:this={surfaceRoot}>
+          <FlowPanels
+            view={flowView}
+            timeLeft={liveTimeLeft}
+            ownPeerId={flow?.ownPeerId ?? ''}
+            onStart={startSession}
+            onAdvance={() => flow?.advance()}
+            onFinishStructure={() => flow?.finishStructure()}
+            onNextStructure={() => flow?.nextStructure()}
+            onStartTimer={() => flow?.startTimer()}
+            onPauseTimer={() => flow?.pauseTimer()}
+            onResumeTimer={() => flow?.resumeTimer()}
+            onExtendTimer={() => flow?.extendTimer(60_000)}
+            onSkipTimer={() => flow?.skipTimer()}
+            onSaveNote={(artifact, text) => flow?.saveNote(artifact, text)}
+            onVote={(options) => flow?.vote(options)}
+            onRelease={(artifactId) => flow?.release(artifactId)}
+            onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
+            onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
+            onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
+            onKick={(peer) => flow?.kick(peer)}
+            onEditNote={(artifactId, noteId, text) => flow?.editNote(artifactId, noteId, text)}
+            onMoveNote={(artifactId, noteId, x, y) => flow?.moveNote(artifactId, noteId, x, y)}
+            onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
+          />
+        </div>
       {/if}
 
       {#if flow && sessionState && flowView && flowView.structureCount > 0 && (flowView.stopped || flowView.canFacilitate)}

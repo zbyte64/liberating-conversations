@@ -5,7 +5,16 @@ import { surfaceSchema } from '@libcon/structures';
 import { LANDED, easeOut, revealAt } from '#lib/surfaces/animation';
 import { rungStates } from '#lib/surfaces/ladder';
 import { SURFACE_COMPONENTS, isSurfaceComponent } from '#lib/surfaces/registry';
-import { clamp01, colorIndexOf, flowPosition, NOTE_COLORS, tiltOf } from '#lib/surfaces/board';
+import {
+  clamp01,
+  colorIndexOf,
+  dropPlace,
+  flowPosition,
+  narrowOrder,
+  NOTE_COLORS,
+  reorderPlace,
+  tiltOf,
+} from '#lib/surfaces/board';
 
 describe('the ladder rail', () => {
   it('marks the rungs behind the room done and the ones in front ahead', () => {
@@ -112,5 +121,79 @@ describe('the sticky-note board helpers', () => {
     expect(clamp01(-0.3)).toBe(0);
     expect(clamp01(1.4)).toBe(1);
     expect(clamp01(0.5)).toBe(0.5);
+  });
+
+  it('orders the narrow form by placement: top to bottom, then left to right, then input order', () => {
+    const items = [
+      { id: 'a', x: 0.5, y: 0.2 },
+      { id: 'b', x: 0.1, y: 0.2 },
+      { id: 'c', x: 0.9, y: 0.1 },
+      { id: 'd', x: 0.1, y: 0.2 },
+    ];
+    expect(narrowOrder(items, (item) => item).map((item) => item.id)).toEqual(['c', 'b', 'd', 'a']);
+  });
+
+  describe('a narrow-form reorder', () => {
+    const places = [0, 1, 2].map(flowPosition);
+
+    it('moves a card up before its target, between the board top and the target', () => {
+      const place = reorderPlace(places, 2, 0);
+      expect(place?.x).toBeCloseTo(0.68);
+      expect(place?.y).toBeCloseTo(0.02);
+    });
+
+    it('splits x when the new neighbours share a y', () => {
+      const place = reorderPlace(places, 0, 1);
+      expect(place?.x).toBeCloseTo(0.52);
+      expect(place?.y).toBeCloseTo(0.04);
+    });
+
+    it('moves a card down after the last card, toward the board bottom', () => {
+      const place = reorderPlace(places, 0, 2);
+      expect(place?.x).toBeCloseTo(0.04);
+      expect(place?.y).toBeCloseTo(0.52);
+    });
+
+    it('does nothing when the card stays put', () => {
+      expect(reorderPlace(places, 1, 1)).toBeNull();
+    });
+
+    it('splits x on a tie at the board top', () => {
+      const place = reorderPlace(
+        [
+          { x: 0.5, y: 0 },
+          { x: 0.2, y: 0.3 },
+        ],
+        1,
+        0,
+      );
+      expect(place?.x).toBeCloseTo(0.25);
+      expect(place?.y).toBeCloseTo(0);
+    });
+
+    it('yields the new order once applied and re-sorted', () => {
+      const moved = reorderPlace(places, 2, 0);
+      expect(moved).not.toBeNull();
+      const after = places.map((place, index) => (index === 2 && moved ? moved : place));
+      expect(narrowOrder([0, 1, 2], (index) => after[index] ?? { x: 0, y: 0 })).toEqual([2, 0, 1]);
+    });
+  });
+
+  describe('a drop on the board', () => {
+    const board = { left: 100, top: 80, width: 800, height: 400 };
+
+    it('places the card top-left as fractions of the board', () => {
+      const place = dropPlace({ x: 500, y: 300 }, { x: 50, y: 20 }, board);
+      expect(place?.x).toBeCloseTo(0.4375);
+      expect(place?.y).toBeCloseTo(0.5);
+    });
+
+    it('clamps a drop left of the board to its edge', () => {
+      expect(dropPlace({ x: 20, y: 300 }, { x: 50, y: 20 }, board)?.x).toBe(0);
+    });
+
+    it('refuses a board with no size', () => {
+      expect(dropPlace({ x: 500, y: 300 }, { x: 0, y: 0 }, { ...board, width: 0 })).toBeNull();
+    });
   });
 });

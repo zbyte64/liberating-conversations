@@ -58,3 +58,50 @@ export function flowPosition(index: number): { x: number; y: number } {
 export function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
+
+type Place = { readonly x: number; readonly y: number };
+
+/** The narrow form's order (catalog §2.1): cards by placement, top to bottom, then left to right. */
+export function narrowOrder<T>(items: readonly T[], place: (item: T, index: number) => Place): T[] {
+  return items
+    .map((item, index) => ({ item, index, at: place(item, index) }))
+    .sort((a, b) => a.at.y - b.at.y || a.at.x - b.at.x || a.index - b.index)
+    .map((entry) => entry.item);
+}
+
+/**
+ * The place that moves the card at narrow index `from` next to the card at `to` (before it
+ * when moving up, after it when moving down). Rewrites y between the new neighbours; when
+ * they share a y, the x splits them instead. `null` when the card would not move.
+ */
+export function reorderPlace(places: readonly Place[], from: number, to: number): Place | null {
+  const dragged = places[from];
+  if (from === to || dragged === undefined || places[to] === undefined) return null;
+  const rest = places.filter((_, index) => index !== from);
+  const prev = rest[to - 1];
+  const next = rest[to];
+  const lo = prev?.y ?? 0;
+  const hi = next?.y ?? 1;
+  const y = (lo + hi) / 2;
+  const tie = (prev !== undefined && y === lo) || (next !== undefined && y === hi);
+  const x = tie ? ((prev?.x ?? 0) + (next?.x ?? 1)) / 2 : dragged.x;
+  return { x: clamp01(x), y: clamp01(y) };
+}
+
+/** A drop as fractions of the board: the card's top-left (pointer minus where it was grabbed). */
+export function dropPlace(
+  pointer: Place,
+  grab: Place,
+  board: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  },
+): Place | null {
+  if (board.width <= 0 || board.height <= 0) return null;
+  return {
+    x: clamp01((pointer.x - grab.x - board.left) / board.width),
+    y: clamp01((pointer.y - grab.y - board.top) / board.height),
+  };
+}

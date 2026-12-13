@@ -52,7 +52,7 @@ Versions and download figures were checked against the npm registry on 2026-12-0
 | Chatterfall release cascade | Motion `animate` + `stagger` | Replaces the hand-rolled `surfaces/animation.ts` |
 | Share flip (15%), held seal flip | Motion `animate` (`rotateY`) | Card faces are two DOM children |
 | Pop-in / tear-off | Svelte `in:` / `out:` transitions | Vanilla Motion has no exit-animation equivalent of React's `AnimatePresence` |
-| Narrow form (360px) drag-to-reorder | dnd-kit `createSortable` | See §4.5 for the ordering question |
+| Narrow form (360px) drag-to-reorder | dnd-kit card droppables (`card:<noteId>`, narrow form only) | The drop rewrites `pos.y` between neighbours (§4.5) |
 | Fixed templates (Ecocycle, 2×2, P2P, Panarchy, STAR, W3 nested view) | rough.js drawing + dnd-kit zones | Geometry is data; zones are droppables |
 | Spectrum line, STAR axes | dnd-kit with an axis-locking modifier | A position is a value on the axis (catalog §1.3) |
 | Seats, spotlight, stations, talking token | Svelte layout + Motion `animateLayout` | Seat changes are layout changes |
@@ -133,18 +133,26 @@ Svelte `out:` transition on the card. Pop-in uses `in:`.
 - **Provider.** One `DragDropProvider` per surface. `createDraggable` / `createDroppable`
   read its context, so they are called in child components (the card, the zone), never in the
   component that renders the provider.
-- **Draggables.** Each card attaches `createDraggable({ id: noteId, disabled })` through
-  `{@attach draggable.attach}`. `disabled` mirrors the engine's rule (authors move their own
-  notes; a surface may open shared rearranging). The engine still validates every command.
+- **Draggables.** Each card the person may move attaches `createDraggable({ id: noteId })`
+  through `{@attach draggable.attach}`; the attach mirrors the engine's rule (authors move
+  their own notes; a surface may open shared rearranging). The engine still validates every
+  command. Found in the spike: never use `disabled` for this. The `Accessibility` plugin
+  writes `aria-disabled` from it, and `aria-disabled` covers the card's focusable
+  descendants, so a neighbour's dot button and the edit field would read as disabled. A card
+  nobody may lift is simply not attached, and a card being edited is refused in
+  `onBeforeDragStart`.
 - **Drop targets.** The board itself (`board:<key>`), the tear strip (`tear`), each card
-  (`card:<noteId>`, for stacking) and, from Phase 8, template zones (`zone:<id>`).
+  (`card:<noteId>`, the narrow-form reorder; stacking later) and, from Phase 8, template zones
+  (`zone:<id>`). The tear strip overlays the board's bottom edge and is rendered only while a
+  card is lifted, so it costs nothing against the clutter budget. A lifted card's own
+  `card:` target is disabled (dnd-kit does not exclude the source from collisions).
 - **Drop → command.** `onDragEnd` maps the target to one command and nothing else:
 
   | Target | Command |
   |---|---|
   | `board:*` | `onMove(card, x, y)`, with fractions from the drop point and `clamp01` |
   | `tear` | the existing local tear-off with undo, then `onDelete` |
-  | `card:*` | stack. **Engine gap:** there is no stack command yet (catalog §2.1) |
+  | `card:*` | narrow form: reorder (§4.5). Wide form: card targets are disabled, so a drop on a card is a board move. Stacking: **engine gap**, no stack command yet (catalog §2.1) |
   | `zone:*` | template placement (Phase 8 primitive) |
 
 - **Sensors.**
@@ -154,8 +162,12 @@ Svelte `out:` transition on the card. Pop-in uses `in:`.
     (catalog §2.1).
   - The existing `cardKey` handler keeps arrows-nudge, Enter-edits and Delete-tears.
     `KeyboardSensor` is added only for moving a card between zones on template boards, with
-    keys that do not collide with Enter-to-edit. Its default bindings are to be checked in
-    the spike.
+    keys that do not collide with Enter-to-edit. Checked in the spike (0.5.4): its defaults
+    are start `Space`/`Enter`, cancel `Escape`, end `Space`/`Enter`/`Tab`, and the arrow keys
+    move, so they collide with Enter-to-edit and arrow-nudge. The board does not use it.
+  - The default `PointerSensor` refuses to start a drag on a `button`, `textarea`, `input` or
+    `a`, so a card's tear and dot buttons stay plain clicks; after a real drag it swallows
+    the click, so a drop never reads as click-to-edit.
 - **Plugins.** Keep `Accessibility` (announcements, with our wording) and `Feedback` (lifts the
   held card above the rest, which gives "last-touched on top"). Configure
   `Feedback.configure({ dropAnimation: null })` so the settle-on-drop comes from one system
@@ -163,21 +175,34 @@ Svelte `out:` transition on the card. Pop-in uses `in:`.
 
 ### 4.4 The integration risk: grabbing a card mid-glide
 
-Motion's layout animation and dnd-kit's drag both drive the card's `transform`. Catalog §2.3
-requires that a card can be grabbed mid-glide. On `onDragStart` the board cancels the running
-layout animation for that card (the controls returned by `animateLayout`) and starts the drag
-from the card's current on-screen rectangle. Whether this is clean is the first thing the
-spike proves (§5); the fallbacks are in §6.
+Catalog §2.3 requires that a card can be grabbed mid-glide. Result of the spike: the two
+libraries do not share a property, so no cancellation is needed.
+
+- dnd-kit's `Feedback` lifts the card into the top layer (`position: fixed`, a `popover`),
+  pins its `transform` with `!important` to the computed value at drag start, and moves it
+  with the CSS `translate` property. A card grabbed mid-glide is frozen where it was and
+  follows the pointer from there.
+- Motion owns `transform`; the card's tilt moved from `transform: rotate()` to the CSS
+  `rotate` property, so the three never overwrite each other.
+- A dragged card drops its `data-layout-id`, so a layout animation never measures the
+  top-layer card mid-drag.
+
+`pnpm test:e2e e2e/structure-surfaces.spec.ts -g "mid-glide"` grabs a card while the harvest
+carry is gliding: the held card stays within 24 px of the pointer's offset and lands where it
+is dropped. The §6 fallbacks were not needed.
 
 ### 4.5 Narrow form (360px)
 
-The board degrades to a vertical flow of cards (catalog §1.5, §2.1). Reordering uses dnd-kit
-`createSortable` on the same card elements; carry-over animation still comes from Motion.
+The board degrades to a vertical flow of cards (catalog §1.5, §2.1), ordered by placement:
+top to bottom, then left to right (`narrowOrder` in `surfaces/board.ts`). Carry-over
+animation still comes from Motion.
 
-Open model question: the engine stores a card's place as fractions (`pos.x`, `pos.y`). The
-narrow form orders cards by placement, so a reorder must become a `moveNote` that changes
-that order: either reorder by rewriting `y` between neighbours, or add an explicit order to
-the note model. Decide before the narrow-form rebuild.
+Decided in the spike: a reorder is one `moveNote` and needs no model change. Dropping a card
+on another (`card:<noteId>` targets, enabled only in the narrow form) sets the moved card's
+`y` to the midpoint between its new neighbours; when they share a `y`, the `x` splits them
+instead (`reorderPlace`). There is no order field. `createSortable` is not used: its
+optimistic DOM reordering would fight Svelte's keyed `#each` and Motion's layout animation
+over the same elements.
 
 auto-animate is **not** used on note cards: two layout systems on one element would fight.
 It serves the small lists outside the card system (Impromptu's partner trail, question

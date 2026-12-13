@@ -43,4 +43,5 @@ engine stays the store of record; no library keeps a synced document.
   Phase 7 spike in the integration guide must pass before more surfaces move to it.
 - Functional e2e runs under reduced motion; one visual spec covers motion.
 - Engine gaps surfaced by the libraries are scheduled as model work, not worked around in the
-  view: a stack command, and an explicit order for the narrow-form reorder.
+  view: a stack command. The narrow-form reorder needs no model change: it rewrites the moved
+  card's `pos.y` between its new neighbours in one `moveNote` (integration guide §4.5).

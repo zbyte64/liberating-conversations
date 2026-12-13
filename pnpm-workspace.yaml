@@ -11,3 +11,10 @@ strictPeerDependencies: false
 allowBuilds:
   esbuild: true
   workerd: true
+minimumReleaseAgeExclude:
+  - '@dnd-kit/abstract@0.5.4'
+  - '@dnd-kit/collision@0.5.4'
+  - '@dnd-kit/dom@0.5.4'
+  - '@dnd-kit/geometry@0.5.4'
+  - '@dnd-kit/state@0.5.4'
+  - '@dnd-kit/svelte@0.5.4'
