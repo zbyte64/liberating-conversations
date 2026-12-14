@@ -535,28 +535,51 @@ async function offsetIn(card: Locator, board: Locator): Promise<number> {
 }
 
 /**
- * Records whether any card glided (Motion wrote a transform on a `[data-layout-id]` card) or
- * flashed (the reduced-motion highlight) from now on.
+ * Records whether anything matching `selector` moved from now on — Motion wrote a transform on
+ * it, or a script-made Web Animation ran on it (Motion's accelerated values, auto-animate;
+ * CSS transitions and keyframes do not count) — or flashed (the reduced-motion highlight).
+ * A second call replaces the first.
  */
-async function watchMotion(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const flags = window as unknown as { __glided: boolean; __flashed: boolean };
+async function watchMotion(page: Page, selector = '[data-layout-id]'): Promise<void> {
+  await page.evaluate((watched) => {
+    const flags = window as unknown as {
+      __glided: boolean;
+      __flashed: boolean;
+      __watch: number;
+      __watcher?: MutationObserver;
+    };
+    flags.__watcher?.disconnect();
     flags.__glided = false;
     flags.__flashed = false;
-    new MutationObserver((records) => {
+    flags.__watch = (flags.__watch ?? 0) + 1;
+    const generation = flags.__watch;
+    const scripted = (animation: Animation): boolean =>
+      !(animation instanceof CSSTransition) &&
+      !(animation instanceof CSSAnimation) &&
+      Number(animation.effect?.getTiming().duration) > 0;
+    const sample = (): void => {
+      if (flags.__watch !== generation) return;
+      for (const element of document.querySelectorAll(watched)) {
+        if (element.getAnimations().some(scripted)) flags.__glided = true;
+      }
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+    flags.__watcher = new MutationObserver((records) => {
       for (const record of records) {
         const element = record.target;
-        if (!(element instanceof HTMLElement) || !element.hasAttribute('data-layout-id')) continue;
+        if (!(element instanceof HTMLElement) || !element.matches(watched)) continue;
         const transform = element.style.transform;
         if (transform !== '' && transform !== 'none') flags.__glided = true;
         if (element.hasAttribute('data-flash')) flags.__flashed = true;
       }
-    }).observe(document.body, {
+    });
+    flags.__watcher.observe(document.body, {
       subtree: true,
       attributes: true,
       attributeFilter: ['style', 'data-flash'],
     });
-  });
+  }, selector);
 }
 
 async function motionFlag(page: Page, flag: '__glided' | '__flashed'): Promise<boolean> {
@@ -794,6 +817,128 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
       await advanceTo(room, 'All — Harvest together');
       await expect.poll(() => motionFlag(ada.page, '__flashed')).toBe(true);
       expect(await motionFlag(ada.page, '__glided')).toBe(false);
+    } finally {
+      await room.close();
+    }
+  });
+});
+
+test.describe('motion on the v1 surfaces (VISUAL_LIBRARIES §5 step 2)', () => {
+  const desktop = { width: 1280, height: 800 };
+
+  for (const form of [
+    { name: 'motion on', motion: true, flag: '__glided' as const },
+    { name: 'reduced motion', motion: false, flag: '__flashed' as const },
+  ]) {
+    test(`released ideas cascade onto the wall (${form.name})`, async ({ browser }) => {
+      test.setTimeout(180_000);
+      const options: BrowserContextOptions = form.motion
+        ? motionOn(desktop)
+        : { reducedMotion: 'reduce' };
+      const room = await newRoom(browser, '1-2-4-all', ['Ada'], options);
+      const ada = room.guests[0];
+      if (!ada) throw new Error('the cascade test needs a guest');
+      try {
+        await room.page.getByTestId('start-session').click();
+        await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+        await advanceTo(room, '2 — Pair up');
+        await advanceTo(room, '4 — Join another pair');
+        await advanceTo(room, 'All — Harvest together');
+        await writeNote(ada.page, 'an idea held for the wall');
+        await expect(ada.page.getByTestId('chatterfall-held')).toBeVisible();
+        await expect(ada.page.getByTestId('chatterfall-entry')).toHaveCount(0);
+
+        await watchMotion(ada.page, '[data-testid="chatterfall-entry"]');
+        await consoleClick(room.page, 'release-ideas');
+        await expect(ada.page.getByTestId('chatterfall-wall')).toContainText(
+          'an idea held for the wall',
+          { timeout: 10_000 },
+        );
+        await expect.poll(() => motionFlag(ada.page, form.flag), { intervals: [20] }).toBe(true);
+        // However it arrived, the card ends fully on the wall.
+        await expect(ada.page.getByTestId('chatterfall-entry')).toHaveCSS('opacity', '1');
+      } finally {
+        await room.close();
+      }
+    });
+  }
+
+  test('the W3 ladder glides a note from the board into its filled rung', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'what-so-what-now-what', ['Ada'], motionOn(desktop));
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the ladder motion test needs a guest');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('What — on your own');
+      await writeNote(ada.page, 'the room went quiet');
+      await expect(ada.page.getByTestId('w3-board')).toContainText('the room went quiet');
+
+      await watchMotion(ada.page, '[data-testid="w3-entry"]');
+      await advanceTo(room, 'What — in small groups');
+      await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
+      await expect(ada.page.getByTestId('w3-rung').last()).toContainText('the room went quiet');
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('a shared 15% card turns over, then flies to the harvest', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'fifteen-percent-solutions', ['Ada'], motionOn(desktop));
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the flip test needs a guest');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('What can you do on your own?');
+      await writeNote(ada.page, 'ask once, in the standup');
+      const card = ada.page.getByTestId('fifteen-entry').filter({ hasText: 'ask once' });
+      await expect(card).toHaveCount(1);
+
+      // The flip answers the flag, not the click: it runs when the shared face arrives.
+      await watchMotion(ada.page, '[data-testid="fifteen-entry"]');
+      await card.getByTestId('flag-share').click();
+      await expect(card.getByTestId('flag-share')).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
+
+      await watchMotion(ada.page, '[data-testid="fifteen-shared"]');
+      await advanceTo(room, 'Ask your group for help');
+      await expect(ada.page.getByTestId('fifteen-shared')).toContainText('ask once', {
+        timeout: 10_000,
+      });
+      await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('a new partner slides in, and the trail eases its new chip in', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(
+      browser,
+      'impromptu-networking',
+      ['Ada', 'Bo', 'Cy'],
+      motionOn(desktop),
+    );
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the shuffle test needs a guest');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('Think for a minute');
+      await advanceTo(room, 'Meet, in rounds');
+      await expect(ada.page.getByTestId('partner-name')).toHaveCount(1);
+
+      await watchMotion(ada.page, '[data-testid="partner-name"]');
+      await consoleClick(room.page, 'advance-step');
+      await expect(ada.page.getByTestId('partner-round-number')).toHaveText('2');
+      await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
+
+      // auto-animate skips entries off-screen, so the trail is looked at, as a person would.
+      await ada.page.getByTestId('connection-trail').scrollIntoViewIfNeeded();
+      await watchMotion(ada.page, '[data-testid="trail-entry"]');
+      await consoleClick(room.page, 'advance-step');
+      await expect(ada.page.getByTestId('trail-entry')).toHaveCount(2);
+      await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
     } finally {
       await room.close();
     }

@@ -1,7 +1,8 @@
 <script lang="ts">
   // Chatterfall (Phase 7 reopen): the harvest wall. Every person holds their ideas on their
   // own board — sealed to everyone else — until the facilitator releases the artifact; then
-  // every held card flips face-up and cascades onto the wall at once (catalog §2.3).
+  // every held card flips face-up and cascades onto the wall at once (catalog §2.3). The
+  // cascade is Motion's (`cascade` in surfaces/motion.ts), started by the wall's new cards.
   //
   // My board stays visible and editable beside the wall: the harvest never takes my notes
   // away from me. The release itself is the facilitator's (the console owns the button).
@@ -10,9 +11,9 @@
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
-  import { LANDED, revealAt, type RevealFrame } from '#lib/surfaces/animation';
   import { colorIndexOf, NOTE_COLORS, tiltOf } from '#lib/surfaces/board';
-  import { reducedMotion } from '#lib/surfaces/motion';
+  import { cascade } from '#lib/surfaces/motion';
+  import { arrivals } from '#lib/surfaces/motion-kind';
 
   type Props = SurfaceProps;
 
@@ -43,29 +44,20 @@
       .filter((card): card is BoardCard => card !== null),
   );
 
-  /** Milliseconds since the wall last grew; infinity means at rest (no motion). */
-  let clock = $state(Number.POSITIVE_INFINITY);
+  let wallEl = $state<HTMLDivElement | null>(null);
+  const released = arrivals();
 
+  // A release is the state change: the cards new to the wall cascade, in wall order. The
+  // wall a person arrives to is already in place.
   $effect(() => {
-    const count = wall.length;
-    if (count === 0 || reducedMotion()) return;
-    const started = performance.now();
-    const last = (count - 1) * 90 + 400;
-    let frame = requestAnimationFrame(function tick(now: number) {
-      clock = now - started;
-      frame = clock < last ? requestAnimationFrame(tick) : 0;
-    });
-    clock = 0;
-    return () => {
-      if (frame !== 0) cancelAnimationFrame(frame);
-    };
+    const fresh = new Set(released(wall.map((card) => card.noteId)));
+    if (fresh.size === 0 || wallEl === null) return;
+    cascade(
+      [...wallEl.querySelectorAll<HTMLElement>('[data-note]')].filter((element) =>
+        fresh.has(element.dataset['note'] ?? ''),
+      ),
+    );
   });
-
-  function frameFor(index: number): RevealFrame {
-    return clock === Number.POSITIVE_INFINITY || Number.isNaN(clock)
-      ? LANDED
-      : revealAt(index, clock);
-  }
 
   function rungLabel(stepId: string): string {
     const step = view.structureSteps.find((candidate) => candidate.id === stepId);
@@ -103,15 +95,13 @@
     />
   {/if}
 
-  <div class="wall" data-testid="chatterfall-wall">
-    {#each wall as card, index (card.noteId)}
-      {@const frame = frameFor(index)}
+  <div class="wall" data-testid="chatterfall-wall" bind:this={wallEl}>
+    {#each wall as card (card.noteId)}
       <article
         class="sticky wall-sticky"
         data-testid="chatterfall-entry"
         data-note={card.noteId}
-        style:opacity={frame.opacity}
-        style:transform="translateY({frame.offsetPx}px) rotate({tiltOf(card.noteId)}deg)"
+        style:--tilt="{tiltOf(card.noteId)}deg"
         style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
       >
         <p class="sticky-text" data-testid="chatterfall-text">{card.text}</p>

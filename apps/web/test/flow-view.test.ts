@@ -394,6 +394,12 @@ describe('flow view: prior rungs of a structure (Phase 7)', () => {
     expect(rung?.entries).toMatchObject([
       { owner: 'host', ownerName: 'host', text: 'the room went quiet' },
     ]);
+    // The card keeps its identity on the ladder, so it glides from the board into its rung.
+    const noteId = rung?.entries[0]?.noteId;
+    expect(noteId).toEqual(expect.any(String));
+    expect(
+      host.view().priorRungs.flatMap((entry) => entry.entries.map((line) => line.noteId)),
+    ).toContain(noteId);
   });
 
   it('leaves the earlier steps out when the structure is still on its first step', () => {

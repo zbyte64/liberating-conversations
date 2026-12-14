@@ -4,26 +4,37 @@
  * else. A view change goes through `transition()`, which lets Motion glide every
  * `[data-layout-id]` card from where it was to where the new view puts it — or, under
  * reduced motion, applies the change instantly and briefly highlights what moved.
+ *
+ * The surfaces' own moments live here too, each started by the state change behind it: the
+ * Chatterfall release cascade, the 15% share flip and its fly to the wall, the Impromptu
+ * partner shuffle, and auto-animate for small lists that are not note cards.
  */
+import autoAnimate from '@formkit/auto-animate';
 import {
+  animate,
   animateLayout,
   flushLayoutSnapshots,
   motionValue,
+  stagger,
   styleEffect,
   type AnimationOptions,
 } from 'motion';
 import { flushSync } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
 
-import type { MotionKind } from './motion-kind';
+import { CASCADE_LAND_S, cascadeStep, type MotionKind } from './motion-kind';
 
-const GLIDE: AnimationOptions = { duration: 0.5, ease: [0.22, 1, 0.36, 1] }; // catalog §2.3: 400–600 ms
+const EASE: AnimationOptions['ease'] = [0.22, 1, 0.36, 1];
+const GLIDE: AnimationOptions = { duration: 0.5, ease: EASE }; // catalog §2.3: 400–600 ms
 export const GRAMMAR: Record<Exclude<MotionKind, 'none'>, AnimationOptions> = {
   carry: GLIDE,
   regroup: GLIDE,
 };
 export const POP_MS = 150; // note added
 export const TEAR_MS = 200; // note deleted
+const FLIP_S = 0.3; // share flip
+const SHUFFLE_S = 0.6; // finding a partner
+const LIST_MS = 250; // a chip joining a small list
 const FLASH_MS = 600; // the reduced-motion highlight
 
 export const PAPER_SHADOW = '0 1px 2px rgb(0 0 0 / 0.18), 0 6px 14px rgb(0 0 0 / 0.12)';
@@ -73,16 +84,100 @@ function layoutRects(scope: Element): Map<string, DOMRect> {
 }
 
 function flashChanged(scope: Element, before: Map<string, DOMRect>): void {
+  const moved: HTMLElement[] = [];
   for (const element of scope.querySelectorAll<HTMLElement>('[data-layout-id]')) {
     const was = before.get(element.dataset['layoutId'] ?? '');
     const now = element.getBoundingClientRect();
     if (was !== undefined && Math.abs(was.left - now.left) < 1 && Math.abs(was.top - now.top) < 1) {
       continue;
     }
+    moved.push(element);
+  }
+  flash(moved);
+}
+
+/** The reduced-motion stand-in for any movement: a brief highlight on what changed. */
+function flash(elements: Iterable<HTMLElement>): void {
+  for (const element of elements) {
     element.dataset['flash'] = '';
     setTimeout(() => delete element.dataset['flash'], FLASH_MS);
   }
 }
+
+/**
+ * The Chatterfall release (catalog §2.3): the newly released cards turn face-up and fall onto
+ * the wall one after another, the whole wall in about a second.
+ */
+export function cascade(cards: readonly HTMLElement[]): void {
+  if (cards.length === 0) return;
+  if (reducedMotion()) {
+    flash(cards);
+    return;
+  }
+  animate(
+    [...cards],
+    { opacity: [0, 1], y: [-12, 0], rotateY: [-90, 0] },
+    { duration: CASCADE_LAND_S, ease: EASE, delay: stagger(cascadeStep(cards.length)) },
+  );
+}
+
+/** A card that arrives as a copy of another flies in from where that one sits (15% → wall). */
+export function flyFrom(card: HTMLElement, from: DOMRect): void {
+  if (reducedMotion()) {
+    flash([card]);
+    return;
+  }
+  const to = card.getBoundingClientRect();
+  animate(card, { x: [from.left - to.left, 0], y: [from.top - to.top, 0] }, GLIDE);
+}
+
+const faces = new WeakMap<Element, string>();
+
+/**
+ * Turns a card over when the face it shows changes (the 15% share flip). The face it mounts
+ * with does not move; only a change of face does.
+ */
+export function face(name: string): Attachment<HTMLElement> {
+  return (node) => {
+    const was = faces.get(node);
+    faces.set(node, name);
+    if (was === undefined || was === name) return;
+    if (reducedMotion()) {
+      flash([node]);
+      return;
+    }
+    animate(node, { rotateY: [90, 0] }, { duration: FLIP_S, ease: EASE });
+  };
+}
+
+/**
+ * Finding a partner (catalog §2.3): my seat sways while the new partners' tiles slide in and
+ * settle beside it.
+ */
+export function shuffle(mine: HTMLElement | null, arrived: readonly HTMLElement[]): void {
+  if (arrived.length === 0) return;
+  if (reducedMotion()) {
+    flash(arrived);
+    return;
+  }
+  const options: AnimationOptions = { duration: SHUFFLE_S, ease: 'easeInOut' };
+  if (mine !== null) animate(mine, { x: [0, -10, 0] }, options);
+  animate([...arrived], { x: [48, -6, 0], opacity: [0, 1, 1] }, options);
+}
+
+/**
+ * A small list that is not note cards (the partner trail): auto-animate eases chips in and
+ * along. Off under reduced motion, decided here rather than by auto-animate's own check.
+ */
+export const autoList: Attachment<HTMLElement> = (node) => {
+  if (reducedMotion()) return;
+  const controller = autoAnimate(node, {
+    duration: LIST_MS,
+    easing: 'ease-out',
+    disrespectUserMotionPreference: true,
+  });
+  return () => controller.destroy?.();
+};
 
 /** Svelte transition params for a note being added; instant under reduced motion. */
 export const popIn = () => ({ duration: reducedMotion() ? 0 : POP_MS, start: 0.85, opacity: 0 });

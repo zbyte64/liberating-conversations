@@ -325,16 +325,9 @@ pre {
   }
 }
 
-/* A wall note arrives with the animation in `surfaces/animation.ts`; a reader who asked for
- * less motion gets it already in place. */
 @media (prefers-reduced-motion: reduce) {
   .partner-card .banner {
     animation: none;
-  }
-
-  .wall .note-card {
-    transform: none !important;
-    opacity: 1 !important;
   }
 }
 
@@ -598,11 +591,13 @@ pre {
   border: 1px solid var(--muted);
 }
 
-/* The wall and other read-only card grids: same paper, laid out in flow. */
+/* The wall and other read-only card grids: same paper, laid out in flow. The perspective
+ * gives the release cascade and the share flip their depth (surfaces/motion.ts). */
 .wall {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
   gap: 0.75rem;
+  perspective: 60rem;
 }
 
 .wall-sticky,
@@ -618,6 +613,7 @@ pre {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   gap: 0.75rem;
+  perspective: 60rem;
 }
 
 .fifteen-gestures {
@@ -724,27 +720,12 @@ pre {
   color: #26221a;
   font-weight: 700;
   box-shadow: 0 6px 14px rgb(0 0 0 / 0.14);
-  transform: rotate(-1.5deg);
+  /* The tilt is `rotate`, so Motion's shuffle can own `transform`. */
+  rotate: -1.5deg;
 }
 
 .seat.them {
-  transform: rotate(1.5deg);
-}
-
-.pair-stage.shuffling .seat {
-  animation: seat-shuffle 600ms ease-in-out;
-}
-
-@keyframes seat-shuffle {
-  0% {
-    transform: translateX(0) rotate(0deg);
-  }
-  40% {
-    transform: translateX(0.9rem) rotate(3deg);
-  }
-  100% {
-    transform: translateX(0) rotate(0deg);
-  }
+  rotate: 1.5deg;
 }
 
 .timer-ring {
@@ -794,10 +775,6 @@ pre {
 @media (prefers-reduced-motion: reduce) {
   .sticky {
     transition: none;
-  }
-
-  .pair-stage.shuffling .seat {
-    animation: none;
   }
 }
 

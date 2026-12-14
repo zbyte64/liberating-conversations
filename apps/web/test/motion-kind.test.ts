@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { kindOf, type MotionView } from '#lib/surfaces/motion-kind';
+import {
+  arrivals,
+  CASCADE_LAND_S,
+  cascadeStep,
+  kindOf,
+  type MotionView,
+} from '#lib/surfaces/motion-kind';
 
 const view = (overrides: Partial<MotionView> = {}): MotionView => ({
   started: true,
@@ -43,5 +49,43 @@ describe('the motion a view change gets', () => {
 
   it('leaves an unchanged view still', () => {
     expect(kindOf(view(), view())).toBe('none');
+  });
+});
+
+describe('the Chatterfall release pace', () => {
+  it('spaces a small wall 50 ms apart', () => {
+    expect(cascadeStep(1)).toBe(0.05);
+    expect(cascadeStep(3)).toBe(0.05);
+  });
+
+  it('tightens the gap so a mid-sized wall lands in about a second', () => {
+    const step = cascadeStep(16);
+    expect(step).toBeGreaterThan(0.03);
+    expect(step).toBeLessThan(0.05);
+    expect(CASCADE_LAND_S + 15 * step).toBeCloseTo(1);
+  });
+
+  it('never goes below 30 ms, however large the wall', () => {
+    expect(cascadeStep(500)).toBe(0.03);
+  });
+});
+
+describe('what arrived since the last look', () => {
+  it('reports nothing on the first look', () => {
+    expect(arrivals()(['a', 'b'])).toEqual([]);
+  });
+
+  it('reports only the keys that are new', () => {
+    const seen = arrivals();
+    seen(['a', 'b']);
+    expect(seen(['b', 'a', 'c'])).toEqual(['c']);
+    expect(seen(['a', 'c'])).toEqual([]);
+  });
+
+  it('reports a key again once it left and came back', () => {
+    const seen = arrivals();
+    seen(['a']);
+    seen([]);
+    expect(seen(['a'])).toEqual(['a']);
   });
 });

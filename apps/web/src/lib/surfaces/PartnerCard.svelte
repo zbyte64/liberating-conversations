@@ -3,12 +3,15 @@
   //
   // The partner's presence front and center — two color tiles facing each other — the round
   // timer as a ring around the pair, and the connection trail as a thread of partner chips
-  // that grows each round. Between rounds, a brief shuffle: tiles slide while the engine
-  // finds the next pairing. Speech-first: a composer only when the step collects notes.
+  // that grows each round. Between rounds, a brief shuffle: the new partner's tile slides in
+  // beside mine (Motion), and the trail eases its new chip in (auto-animate). Speech-first: a
+  // composer only when the step collects notes.
 
   import type { SurfaceProps } from '#lib/surfaces/props';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
+  import { autoList, shuffle } from '#lib/surfaces/motion';
+  import { arrivals } from '#lib/surfaces/motion-kind';
 
   type Props = SurfaceProps;
 
@@ -34,7 +37,23 @@
     view.myNotesBoard.filter((card) => notesId !== undefined && card.artifactId === notesId),
   );
 
-  // The round just changed: a short-lived shuffle, cleared by a timer the effect owns.
+  let mySeat = $state<HTMLDivElement | null>(null);
+  let stage = $state<HTMLDivElement | null>(null);
+  const partnersSeen = arrivals();
+
+  // A new partner is the state change: their tile slides in and settles beside mine.
+  $effect(() => {
+    const fresh = new Set(partnersSeen(partners.map((partner) => partner.peer)));
+    if (fresh.size === 0 || stage === null) return;
+    shuffle(
+      mySeat,
+      [...stage.querySelectorAll<HTMLElement>('[data-peer]')].filter((seat) =>
+        fresh.has(seat.dataset['peer'] ?? ''),
+      ),
+    );
+  });
+
+  // The round just changed: a short-lived banner, cleared by a timer the effect owns.
   let previousRound = 0;
   let finding = $state(false);
   $effect(() => {
@@ -63,8 +82,8 @@
     </p>
   {/if}
 
-  <div class="pair-stage" class:shuffling={finding}>
-    <div class="seat me" style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]}>
+  <div class="pair-stage" bind:this={stage}>
+    <div class="seat me" style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]} bind:this={mySeat}>
       <span data-testid="partner-me">{ownName}</span>
     </div>
     <div class="timer-ring" data-testid="partner-timer" aria-label="{timeLeft} left">
@@ -75,6 +94,7 @@
         <div
           class="seat them"
           data-testid="partner-name"
+          data-peer={partner.peer}
           style:background={NOTE_COLORS[colorIndexOf(partner.peer)]}
         >
           <span>{partner.name}</span>
@@ -91,7 +111,7 @@
   </p>
 
   {#if view.trail.length > 0}
-    <ol class="trail" data-testid="connection-trail" aria-label="Already met">
+    <ol class="trail" data-testid="connection-trail" aria-label="Already met" {@attach autoList}>
       {#each view.trail as entry (entry.partner)}
         <li
           class="trail-chip"

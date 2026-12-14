@@ -337,6 +337,8 @@ export interface FlowView {
       readonly owner: string;
       readonly ownerName: string;
       readonly text: string;
+      /** The note's identity when the rung was a notes board, so a card keeps it on the ladder. */
+      readonly noteId?: string;
     }[];
   }[];
   /**
@@ -933,6 +935,7 @@ export class FlowSession {
               owner: value.owner,
               ownerName: nameOfOwner(value.owner),
               text,
+              ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
             })),
         );
         if (entries.length === 0) continue;

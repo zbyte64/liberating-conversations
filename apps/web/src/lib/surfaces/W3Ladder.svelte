@@ -5,12 +5,17 @@
   // the filled ones stay visible below it, dimmed but readable — the room climbs the ladder
   // instead of replacing it. The active rung is a real board when it collects note cards;
   // list and commitment rungs keep their own capture, rendered as cards.
+  //
+  // The ladder climbs visibly: a rung keeps one layout identity across steps, and a note
+  // keeps its own, so on a step advance the cards glide from the board into their filled
+  // rung and the filled rungs slide down (Motion, through the page's `transition()`).
 
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
+  import { paper } from '#lib/surfaces/motion';
 
   type Props = SurfaceProps;
 
@@ -97,15 +102,24 @@
       </li>
     {/if}
 
-    {#each filled as rung, index (rung.stepId + ':' + index)}
-      <li class="rung" data-testid="w3-rung" data-active="false" data-artifact={rung.artifactId}>
+    {#each filled as rung (rung.stepId + ':' + rung.artifactId)}
+      <li
+        class="rung"
+        data-testid="w3-rung"
+        data-active="false"
+        data-artifact={rung.artifactId}
+        data-layout="position"
+        data-layout-id="rung:{rung.stepId}:{rung.artifactId}"
+      >
         <p class="rung-title" data-testid="w3-rung-label">{rung.label}</p>
         <div class="rung-cards">
-          {#each rung.entries as entry, position (position)}
+          {#each rung.entries as entry, position (entry.noteId ?? position)}
             <article
               class="sticky rung-sticky"
               data-testid="w3-entry"
+              data-layout-id={entry.noteId}
               style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
+              {@attach paper(false)}
             >
               <p class="sticky-text">{entry.text}</p>
               <footer class="sticky-foot">

@@ -5,10 +5,16 @@
   // the card itself: a "within my control" stamp and a share flip — only flipped cards reach
   // the room's harvest wall. The flags are the engine's entry tags ("control", "share"); the
   // engine stores the strings and never interprets them.
+  //
+  // Motion: a card turns over when its share flag changes, and when the shared lines reach
+  // the harvest (the step after they were flipped) my own fly in from my card while the
+  // room's cascade in.
 
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { flagsOf, permittedEntries } from '#lib/surfaces/fifteen';
+  import { cascade, face, flyFrom } from '#lib/surfaces/motion';
+  import { arrivals } from '#lib/surfaces/motion-kind';
 
   type Props = SurfaceProps;
 
@@ -35,6 +41,31 @@
   /** The room's harvest: only the lines their authors shared. */
   const shared = $derived(permittedEntries(view.priorRungs, view.entryTags, listId));
 
+  let boardEl = $state<HTMLDivElement | null>(null);
+  let harvestEl = $state<HTMLDivElement | null>(null);
+  const sharedSeen = arrivals();
+  const keyOf = (owner: string, text: string): string => `${owner}\u0000${text}`;
+
+  $effect(() => {
+    const fresh = new Set(sharedSeen(shared.map((entry) => keyOf(entry.owner, entry.text))));
+    if (fresh.size === 0 || harvestEl === null) return;
+    const sources = new Map(
+      [...(boardEl?.querySelectorAll<HTMLElement>('[data-entry]') ?? [])].map((card) => [
+        keyOf(ownPeerId, card.dataset['entry'] ?? ''),
+        card.getBoundingClientRect(),
+      ]),
+    );
+    const others: HTMLElement[] = [];
+    for (const card of harvestEl.querySelectorAll<HTMLElement>('[data-owner]')) {
+      const key = keyOf(card.dataset['owner'] ?? '', card.dataset['entry'] ?? '');
+      if (!fresh.has(key)) continue;
+      const from = sources.get(key);
+      if (from === undefined) others.push(card);
+      else flyFrom(card, from);
+    }
+    cascade(others);
+  });
+
   function tagsFor(entry: string): readonly string[] {
     return flagsOf(view.entryTags, listId, ownPeerId, entry);
   }
@@ -59,7 +90,7 @@
   <h3 id="fifteen-heading" class="sr-only">My 15%</h3>
 
   {#if mine && mine.entries.length > 0}
-    <div class="fifteen-board" data-testid="fifteen-entries">
+    <div class="fifteen-board" data-testid="fifteen-entries" bind:this={boardEl}>
       {#each mine.entries as entry (entry)}
         {@const tags = tagsFor(entry)}
         <article
@@ -68,6 +99,7 @@
           data-testid="fifteen-entry"
           data-entry={entry}
           style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]}
+          {@attach face(tags.includes('share') ? 'public' : 'private')}
         >
           <p class="sticky-text" data-testid="fifteen-entry-text">{entry}</p>
           {#if flaggable}
@@ -116,11 +148,13 @@
     </form>
   {/if}
 
-  <div class="wall fifteen-wall" data-testid="fifteen-harvest">
+  <div class="wall fifteen-wall" data-testid="fifteen-harvest" bind:this={harvestEl}>
     {#each shared as entry, index (entry.owner + ':' + index)}
       <article
         class="sticky wall-sticky"
         data-testid="fifteen-shared"
+        data-owner={entry.owner}
+        data-entry={entry.text}
         style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
       >
         <p class="sticky-text" data-testid="fifteen-shared-text">{entry.text}</p>

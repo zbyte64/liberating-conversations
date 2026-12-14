@@ -34,7 +34,8 @@ client that knows neither simply draws its generic panels.
   stores the strings and never interprets them: `control` and `share` are a convention between
   a definition's surface and its clients.
 - **View.** `FlowView` gains `surface`, `heldArtifacts`, `trail`, `priorRungs`, `entryTags`,
-  `GroupView.members` and `ArtifactView.held`; `ArtifactView.label` is the plan's label.
+  `GroupView.members` and `ArtifactView.held`; `ArtifactView.label` is the plan's label. A
+  `priorRungs` entry written on a notes board also carries the note's optional `noteId`.
 - **No new rejection reasons.** The two commands reuse `no-session`, `unknown-artifact`,
   `invalid`, `agents-excluded`, `no-core-group` and `missing-capability`.
 

@@ -49,14 +49,16 @@ Versions and download figures were checked against the npm registry on 2026-12-0
 | Sticky note: move, tear-off, stack (§2.1) | dnd-kit | The board, the tear strip and each card are drop targets |
 | Sticky note: add, edit, dots, provenance, held seal | Svelte | Plain markup in `NoteBoard.svelte`; no library needed |
 | Carry-over, widening merge, regrouping (§2.2–§2.3) | Motion `animateLayout` + `data-layout-id` | A card keeps its `noteId` as layout id on every board, so it glides between components |
-| Chatterfall release cascade | Motion `animate` + `stagger` | Replaces the hand-rolled `surfaces/animation.ts` |
-| Share flip (15%), held seal flip | Motion `animate` (`rotateY`) | Card faces are two DOM children |
+| Chatterfall release cascade | Motion `animate` + `stagger` (`cascade()`) | Started by the wall's new cards; replaced `surfaces/animation.ts` |
+| Share flip (15%), held seal flip | Motion `animate` (`rotateY`, `face()`) | One element: the new face turns in from edge-on when the flag changes |
+| Shared card to the harvest (15%) | Motion `animate` from the source card's rectangle (`flyFrom()`) | The wall copy and my card coexist, so they cannot share a layout id |
 | Pop-in / tear-off | Svelte `in:` / `out:` transitions | Vanilla Motion has no exit-animation equivalent of React's `AnimatePresence` |
 | Narrow form (360px) drag-to-reorder | dnd-kit card droppables (`card:<noteId>`, narrow form only) | The drop rewrites `pos.y` between neighbours (§4.5) |
 | Fixed templates (Ecocycle, 2×2, P2P, Panarchy, STAR, W3 nested view) | rough.js drawing + dnd-kit zones | Geometry is data; zones are droppables |
 | Spectrum line, STAR axes | dnd-kit with an axis-locking modifier | A position is a value on the axis (catalog §1.3) |
-| Seats, spotlight, stations, talking token | Svelte layout + Motion `animateLayout` | Seat changes are layout changes |
-| Partner trail, question queue, title mosaic | auto-animate | Not note cards, so no shared layout ids |
+| Seats, spotlight, stations, talking token | Svelte layout + Motion `animate` (`shuffle()`) | A new partner's tile slides in beside mine; tilt is CSS `rotate` |
+| Partner trail, question queue, title mosaic | auto-animate (`autoList`) | Not note cards, so no shared layout ids; skips entries off-screen |
+| W3 rungs | Motion `animateLayout` | Rungs carry `data-layout="position"` + a rung id; entries keep the note's id |
 | Network map (Social Network Webbing) | Svelte Flow | Rings drawn with rough.js behind the nodes |
 | Drawing canvas (Drawing Together, Spiral Journal) | perfect-freehand on a fixed SVG page | Five-symbol palette as rough.js stamps |
 
@@ -71,9 +73,10 @@ libraries replace its internals (the pointer arming, hit-testing and drag maths 
 (`MergeLadder`, `Chatterfall`, `W3Ladder`, `FifteenCard`, `PartnerCard`) and the engine do not
 change for the drag/motion swap.
 
-New shared module, proposed: `apps/web/src/lib/surfaces/motion.ts`, holding the grammar table
-(durations and easings from catalog §2.3), the reduced-motion switch and the
-`transition()` wrapper below. It replaces `animation.ts`.
+Shared module: `apps/web/src/lib/surfaces/motion.ts`, holding the grammar table (durations
+and easings from catalog §2.3), the reduced-motion switch, the `transition()` wrapper below
+and each surface's own motion. Its pure half (`kindOf`, `cascadeStep`, `arrivals`) is
+`motion-kind.ts`. `animation.ts` was deleted in step 2.
 
 ### 4.2 Motion: layout animations driven by state changes
 
@@ -110,20 +113,36 @@ through `transition(surfaceRoot, () => { flowView = next; }, kindOf(previous, ne
 |---|---|---|
 | Step advanced with carry | `carry` | 400–600 ms glide |
 | Group membership changed | `regroup` | 400–600 ms shuffle |
-| Held notes released | `cascade` | staggered 30–50 ms, about 1 s total |
-| Anything else (a note typed, a dot cast) | `none` | no layout animation |
+| Anything else (a note typed, a dot cast, a release) | `none` | no layout animation |
 
 `none` for ordinary updates follows the rule "nothing moves without a state change behind it".
 The classifier is a pure function over two views, so it is unit-tested in
-`apps/web/test/` like `flow-view.test.ts`.
+`apps/web/test/motion-kind.test.ts`.
 
-**Markup.** Every card renders `data-layout-id={card.noteId}`; boards, lanes and seats that
-resize render `data-layout`. Paper shadow and rounded corners are bound with Motion's
-`styleEffect` so they are not squashed while a card scales.
+**Markup.** Every card renders `data-layout-id={card.noteId}`; boards that resize render
+`data-layout`. W3's filled rungs render `data-layout="position"` with
+`data-layout-id="rung:<stepId>:<artifactId>"`, and their entries the note's id
+(`FlowView.priorRungs[].entries[].noteId`), so a step advance glides the cards from the board
+into their rung. Paper shadow and rounded corners are bound with Motion's `styleEffect` so
+they are not squashed while a card scales.
 
-**Cascade.** The Chatterfall release is
-`animate(cards, { opacity: [0, 1], y: [-12, 0] }, { delay: stagger(step) })`, with `step`
-chosen from the card count so the whole cascade stays under about 1 s (catalog §2.3 rule).
+**Arrivals, not layout.** Some moments are elements entering rather than moving, so
+`animateLayout` has nothing to measure. Each surface keeps an `arrivals()` memory of the keys
+it has shown, and an `$effect` animates the ones new since its last run. What a person arrives
+to does not move.
+
+| Moment (§2.3) | Surface | Motion |
+|---|---|---|
+| Chatterfall release | `Chatterfall` | `cascade()`: `{ opacity: [0, 1], y: [-12, 0], rotateY: [-90, 0] }`, `delay: stagger(cascadeStep(n))`, 30–50 ms apart, about 1 s |
+| Share flip | `FifteenCard` | `face()` attachment: `rotateY: [90, 0]` over 300 ms when the face changes, never on mount |
+| Shared card to the harvest | `FifteenCard` | `flyFrom()`: my card's copy flies in from my card; the room's copies cascade |
+| Finding a partner | `PartnerCard` | `shuffle()`: the new tile slides in (`x: [48, -6, 0]`), mine sways, 600 ms |
+| Trail grows | `PartnerCard` | `autoList` attachment: auto-animate, 250 ms |
+
+Under reduced motion every one of them is the `data-flash` highlight instead. auto-animate
+also reads `prefers-reduced-motion` itself when it attaches. `autoList` makes the decision
+before it gets there (not attached at all under reduced motion) and passes
+`disrespectUserMotionPreference`, so the library's own read never decides anything.
 
 **Exits.** Vanilla Motion cannot animate an element out after removal, so the tear-off uses a
 Svelte `out:` transition on the card. Pop-in uses `in:`.
@@ -251,6 +270,9 @@ The order follows catalog §6 and ROADMAP Phases 7–8.
    - the added bundle size is recorded in `docs/PROGRESS.md`.
 2. **Remaining v1 surfaces (Phase 7):** Chatterfall cascade on Motion (delete
    `animation.ts`), W3 lanes, 15% flip, Impromptu seat shuffle and trail (auto-animate).
+   Done; see §4.2 "Arrivals, not layout". Proven by `pnpm test:e2e
+   e2e/structure-surfaces.spec.ts -g "step 2"` (motion on, plus the release under reduced
+   motion). The size it added is recorded in `docs/PROGRESS.md`.
 3. **Template family (Phase 8):** rough.js templates and dnd-kit zones for Ecocycle Planning
    first, then Agreement & Certainty and Critical Uncertainties; axis modifier for Folding
    Spectrogram and STAR.

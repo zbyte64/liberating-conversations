@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { surfaceSchema } from '@libcon/structures';
 
-import { LANDED, easeOut, revealAt } from '#lib/surfaces/animation';
 import { rungStates } from '#lib/surfaces/ladder';
 import { SURFACE_COMPONENTS, isSurfaceComponent } from '#lib/surfaces/registry';
 import {
@@ -43,39 +42,6 @@ describe('the ladder rail', () => {
   });
 });
 
-describe('the released wall reveal', () => {
-  it('eases out of 0 and lands exactly at 1', () => {
-    expect(easeOut(0)).toBe(0);
-    expect(easeOut(1)).toBe(1);
-  });
-
-  it('eases faster than a straight line, and never backwards', () => {
-    expect(easeOut(0.25)).toBeGreaterThan(0.25);
-    expect(easeOut(0.5)).toBeGreaterThan(easeOut(0.25));
-    expect(easeOut(0.75)).toBeGreaterThan(easeOut(0.5));
-  });
-
-  it('holds a later card at its start until its turn comes', () => {
-    expect(revealAt(3, 0)).toMatchObject({ progress: 0, opacity: 0 });
-    expect(revealAt(0, 0)).toMatchObject({ progress: 0, opacity: 0 });
-  });
-
-  it('lands a card after its own duration, however late the tick', () => {
-    expect(revealAt(0, 400)).toEqual(LANDED);
-    expect(revealAt(5, 60_000)).toEqual(LANDED);
-  });
-
-  it('staggers the cards so the first lands before the last', () => {
-    const elapsed = 450;
-    expect(revealAt(0, elapsed).opacity).toBe(1);
-    expect(revealAt(4, elapsed).opacity).toBeLessThan(1);
-  });
-
-  it('gives a card a smaller fall as it lands', () => {
-    expect(revealAt(0, 100).offsetPx).toBeGreaterThan(revealAt(0, 300).offsetPx);
-    expect(revealAt(0, 400).offsetPx).toBe(0);
-  });
-});
 describe('the surface dispatcher', () => {
   it('can draw every component name the definition schema accepts', () => {
     // A name the schema accepts but the app cannot draw would fall back to the generic panels
