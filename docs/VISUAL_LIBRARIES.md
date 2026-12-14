@@ -428,7 +428,9 @@ The order follows catalog §6 and ROADMAP Phases 7–8.
    Crowds (roles within a group, the client's turned back with the consultants' notes held
    until the client turns round), Shift & Share (volunteer stations, audience groups rotating
    between them), 25/10 Crowdsourcing (1–5 ratings, blind card routing, a ranked reveal; runs
-   from six people).
+   from six people). Done (§4.6), each structure in its own commit, proven by its own spec under
+   `e2e/` (`spiral-journal`, `min-specs`, `creative-destruction`, `troika-consulting`,
+   `wise-crowds`, `shift-and-share`, `twenty-five-ten`).
 
 ## 6. Risks and fallbacks
 
