@@ -462,13 +462,9 @@ export class Hub {
         : null,
       sendSignal: async (body) => {
         if (!this.#leg?.isOpen) return;
-        const envelope = await this.#box.seal('signal', body as SignalBody, peerId);
-        this.#leg.send({ type: 'chat', envelope });
+        this.#relay(await this.#box.seal('signal', body as SignalBody, peerId));
       },
-      sendRelay: (envelope) => {
-        if (!this.#leg?.isOpen) return;
-        this.#leg.send({ type: 'chat', envelope });
-      },
+      sendRelay: (envelope) => this.#relay(envelope),
       seal: async (body) => this.#box.seal('relay', body as MessageBody, peerId),
       open: (raw, expectedFrom) => this.#box.open(raw, expectedFrom),
       receive: (from, body, path) => this.accepted(from, body as MessageBody, path),
@@ -484,8 +480,12 @@ export class Hub {
       return;
     }
     if (!this.#leg?.isOpen) return;
-    const envelope = await this.#box.seal('relay', body, peerId);
-    this.#leg.send({ type: 'chat', envelope });
+    this.#relay(await this.#box.seal('relay', body, peerId));
+  }
+
+  /** Put a sealed envelope on the relay. The leg can close while the envelope is sealed. */
+  #relay(envelope: unknown): void {
+    if (this.#leg?.isOpen) this.#leg.send({ type: 'chat', envelope });
   }
 
   async #broadcastRoster(): Promise<void> {

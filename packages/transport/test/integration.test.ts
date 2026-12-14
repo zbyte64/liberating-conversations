@@ -62,7 +62,9 @@ describe('forced-relay mode (P2P disabled)', () => {
     expect(hub.lobby[0]).toMatchObject({ name: 'Ada', kind: 'browser' });
 
     await hub.admit(hub.lobby[0]!.peerId);
-    await waitFor(() => hub.roster.length === 1);
+    expect(hub.roster).toHaveLength(1);
+    // `admit` resolves once the hub has sent the admit; the participant opens it later.
+    await waitFor(() => paths.length > 0);
     expect(paths).toEqual(['relay']);
 
     await participant.chat('hello from Ada');

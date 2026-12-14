@@ -18,12 +18,22 @@ import {
   type SignalBody,
 } from '@libcon/protocol';
 
-/** Box that seals outgoing bodies and opens incoming envelopes for one peer identity. */
+/**
+ * Box that seals outgoing bodies and opens incoming envelopes for one peer identity.
+ *
+ * Seals settle in seq order and opens settle in call order. The crypto runs in parallel and
+ * WebCrypto may finish it in any order, but a receiver keeps only the highest seq it has seen
+ * from each sender (`DeDuplicator`). If seq N+1 is sent, or opened, before seq N, then N is
+ * dropped as a duplicate and lost for good.
+ */
 export class EnvelopeBox {
   readonly #roomKey: string;
   readonly #roomId: string;
   #peerId: string;
   #seq = 0;
+  /** The last seal and the last open handed out; the next one settles after it. */
+  #sealed: Promise<unknown> = Promise.resolve();
+  #opened: Promise<unknown> = Promise.resolve();
 
   constructor(roomKey: string, roomId: string, peerId = 'unjoined') {
     this.#roomKey = roomKey;
@@ -41,14 +51,10 @@ export class EnvelopeBox {
   }
 
   /** Seal one body. `to` is the recipient when the envelope is targeted. */
-  async seal(
-    type: EnvelopeType,
-    body: MessageBody | SignalBody,
-    to?: string,
-  ): Promise<SealedEnvelope> {
+  seal(type: EnvelopeType, body: MessageBody | SignalBody, to?: string): Promise<SealedEnvelope> {
     const seq = this.#seq;
     this.#seq = seq + 1;
-    return sealMessage(
+    const sealing = sealMessage(
       this.#roomKey,
       {
         v: PROTOCOL_VERSION,
@@ -60,10 +66,23 @@ export class EnvelopeBox {
       },
       body,
     );
+    const settled = after(this.#sealed, sealing);
+    this.#sealed = settled.catch(() => undefined);
+    return settled;
   }
 
   /** Open an envelope received from `expectedFrom`. Null when it fails any check. */
-  async open(
+  open(
+    raw: unknown,
+    expectedFrom?: string,
+  ): Promise<{ envelope: SealedEnvelope; body: MessageBody | SignalBody } | null> {
+    const opening = this.#unseal(raw, expectedFrom);
+    const settled = after(this.#opened, opening);
+    this.#opened = settled.catch(() => undefined);
+    return settled;
+  }
+
+  async #unseal(
     raw: unknown,
     expectedFrom?: string,
   ): Promise<{ envelope: SealedEnvelope; body: MessageBody | SignalBody } | null> {
@@ -76,6 +95,14 @@ export class EnvelopeBox {
     if (!opened.ok) return null;
     return { envelope, body: opened.body };
   }
+}
+
+/** `work`'s outcome, delivered no earlier than `previous` settles (either way). */
+function after<T>(previous: Promise<unknown>, work: Promise<T>): Promise<T> {
+  return previous.then(
+    () => work,
+    () => work,
+  );
 }
 
 const OPEN = 1;

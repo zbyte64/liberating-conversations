@@ -1,5 +1,5 @@
 import { generateRoomKey } from '@libcon/protocol';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /** Wait for a condition (bounded), for tests that would otherwise race a slow scheduler. */
 async function waitUntil(predicate: () => boolean, what: string, timeoutMs = 2_000): Promise<void> {
@@ -12,6 +12,7 @@ async function waitUntil(predicate: () => boolean, what: string, timeoutMs = 2_0
 
 import { Backoff } from '../src/backoff.js';
 import { ClockSync, estimateOffset, median, sampleFrom } from '../src/clock.js';
+import { EnvelopeBox } from '../src/envelope-box.js';
 import { Hub } from '../src/hub.js';
 import { DeDuplicator, OrderingBuffer } from '../src/ordering.js';
 import { Participant } from '../src/participant.js';
@@ -110,6 +111,79 @@ describe('ordering and de-duplication', () => {
     dedupe.rewindTo('p2', 4);
     expect(dedupe.highest('p2')).toBe(4);
     expect(dedupe.accept('p2', 5)).toBe(true);
+  });
+
+  describe('when the crypto finishes out of order', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** The first `method` call starts only once the second has finished. */
+    function slowFirst(method: 'encrypt' | 'decrypt'): void {
+      const subtle = globalThis.crypto.subtle;
+      // The spy forwards whatever arguments the codec passed; the real method checks them.
+      const original = subtle[method].bind(subtle) as (...args: unknown[]) => Promise<ArrayBuffer>;
+      // ES2023 lib: no `Promise.withResolvers`.
+      let secondDone = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        secondDone = resolve;
+      });
+      let calls = 0;
+      vi.spyOn(subtle, method).mockImplementation((async (...args: unknown[]) => {
+        calls += 1;
+        if (calls === 1) {
+          await gate;
+          return original(...args);
+        }
+        const result = await original(...args);
+        secondDone();
+        return result;
+      }) as never);
+    }
+
+    const ROOM = 'room_fake_0000001';
+    const body = (text: string) => ({
+      type: 'chat' as const,
+      seq: 0,
+      clock: { offset: 0, age: 0 },
+      body: text,
+    });
+
+    it('seals settle in seq order, so a receiver keeps every frame', async () => {
+      const roomKey = generateRoomKey();
+      const sender = new EnvelopeBox(roomKey, ROOM, 'p1');
+      await sender.seal('relay', body('warm the key cache'));
+      slowFirst('encrypt');
+      const sent: number[] = [];
+      await Promise.all(
+        ['first', 'second'].map((text) =>
+          sender.seal('relay', body(text)).then((envelope) => sent.push(envelope.seq)),
+        ),
+      );
+      expect(sent).toEqual([1, 2]);
+    });
+
+    it('opens settle in arrival order, so the de-duplicator drops nothing', async () => {
+      const roomKey = generateRoomKey();
+      const sender = new EnvelopeBox(roomKey, ROOM, 'p1');
+      const receiver = new EnvelopeBox(roomKey, ROOM, 'p2');
+      const first = await sender.seal('relay', body('first'));
+      const second = await sender.seal('relay', body('second'));
+      await receiver.open(await sender.seal('relay', body('warm the key cache')));
+      slowFirst('decrypt');
+      const dedupe = new DeDuplicator();
+      const kept: number[] = [];
+      await Promise.all(
+        [first, second].map((envelope) =>
+          receiver.open(envelope).then((opened) => {
+            if (opened && dedupe.accept(opened.envelope.from, opened.envelope.seq)) {
+              kept.push(opened.envelope.seq);
+            }
+          }),
+        ),
+      );
+      expect(kept).toEqual([first.seq, second.seq]);
+    });
   });
 
   it('orders by sender clock, then arrival, then sender', () => {
