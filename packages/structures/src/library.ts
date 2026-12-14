@@ -22,6 +22,7 @@ import { minSpecsDefinition } from './min-specs.js';
 import { creativeDestructionDefinition } from './creative-destruction.js';
 import { spiralJournalDefinition } from './spiral-journal.js';
 import { troikaConsultingDefinition } from './troika-consulting.js';
+import { wiseCrowdsDefinition } from './wise-crowds.js';
 import { whatSoWhatNowWhatDefinition } from './what-so-what-now-what.js';
 import type { StructureDefinition } from './schema.js';
 
@@ -41,6 +42,7 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
   nextStepDefinition,
   spiralJournalDefinition,
   troikaConsultingDefinition,
+  wiseCrowdsDefinition,
   minSpecsDefinition,
   creativeDestructionDefinition,
 ]);

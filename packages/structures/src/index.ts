@@ -103,6 +103,12 @@ export {
   troikaConsulting,
   troikaConsultingDefinition,
 } from './troika-consulting.js';
+export {
+  WISE_CROWDS_ID,
+  WISE_CROWDS_URL,
+  wiseCrowds,
+  wiseCrowdsDefinition,
+} from './wise-crowds.js';
 export { MIN_SPECS_ID, MIN_SPECS_URL, minSpecs } from './min-specs.js';
 export {
   CREATIVE_DESTRUCTION_ID,

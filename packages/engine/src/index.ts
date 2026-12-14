@@ -52,7 +52,7 @@ export {
   rolesOf,
   type CapabilityName,
 } from './capabilities.js';
-export { clientOfGroup, roleInGroup, type StepRole } from './roles.js';
+export { clientOfGroup, roleInGroup, spotlightOfStep, type StepRole } from './roles.js';
 export {
   COMMAND_CAPABILITY,
   COMMAND_TYPES,
@@ -129,6 +129,7 @@ export type {
   SessionMember,
   SessionSettings,
   SessionState,
+  Spotlight,
   StepPlan,
   StepPosition,
   StringEntry,

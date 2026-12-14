@@ -148,6 +148,12 @@ engine treats them as data. Two commands ride the same bodies: `release` (`facil
 boundary (ADR 0028), and a 0.2 peer that knows neither command simply renders its generic
 panels. `spec/CHANGELOG.md` has the field list.
 
+**Spotlight vocabulary (0.3).** A step declaring `roles: { round, pick: 'chosen' }` takes the
+`spotlight` command (`contribute`; setting the client needs `facilitate`): `round`, optional
+`client` and `consultants`. The event is `spotlightSet` and the state list `spotlights`. A
+`without: 'spotlight'` grouping leaves the round's client and consultants out of every group;
+everyone else in a group is an `observer`.
+
 **Template-family vocabulary.** A position artifact (`kind: 'position'`) is placed with
 `setPosition` (`contribute`): `artifactId`, `axis` and a `value` from 0 to 1. The event is
 `artifactPosted`, and the stored text is one JSON object of that person's axes. A `writer:

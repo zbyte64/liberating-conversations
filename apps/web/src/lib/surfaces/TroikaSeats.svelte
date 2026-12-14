@@ -4,11 +4,10 @@
   // client's chair turns its back (Motion, or an instant flash under reduced motion). The ideas
   // pad is the consultants' alone until the turn-back; each person's takeaways are private. The
   // phase logic lives in `troika.ts`; the pads are `NoteBoard`s.
-  import { animate } from 'motion';
-  import type { Attachment } from 'svelte/attachments';
   import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
+  import Chair from './Chair.svelte';
   import NoteBoard from './NoteBoard.svelte';
-  import { paper, reducedMotion } from './motion';
+  import { paper } from './motion';
   import { asCard, type SurfaceProps } from './props';
   import { PHASE_LABEL, PHASES, phaseOf, seatsOf, type Seat } from './troika';
 
@@ -57,48 +56,20 @@
         : [];
     }),
   );
-
-  /**
-   * The client's chair turns its back in consult and turns round again in takeaways: the chair
-   * flips like a card, and its rear face reads "listening", so no name is ever upside down.
-   */
-  function turn(turned: boolean): Attachment<HTMLElement> {
-    return (node) => {
-      const still = reducedMotion();
-      animate(
-        node,
-        { rotateY: turned ? 180 : 0 },
-        { duration: still ? 0 : 0.6, ease: [0.22, 1, 0.36, 1] },
-      );
-      if (!still) return;
-      node.dataset['flash'] = '';
-      setTimeout(() => delete node.dataset['flash'], 600);
-    };
-  }
 </script>
 
 {#snippet table(list: readonly Seat[], mini: boolean)}
   <div class="table" class:mini data-testid={mini ? 'troika-group' : 'troika-table'}>
     {#each list as seat (seat.peer)}
-      <div
-        class="chair"
-        class:client={seat.isClient}
-        data-testid="troika-chair"
-        data-client={seat.isClient}
-        style:left="{seat.x * 100}%"
-        style:top="{seat.y * 100}%"
-      >
-        <span
-          class="turn"
-          data-testid="troika-chair-flip"
-          {@attach turn(seat.isClient && phase === 'consult')}
-        >
-          <span class="side">{seat.label}</span>
-          {#if seat.isClient}
-            <span class="side rear">{seat.label}<span class="mark">listening</span></span>
-          {/if}
-        </span>
-      </div>
+      <Chair
+        label={seat.label}
+        isClient={seat.isClient}
+        turned={phase === 'consult'}
+        {mini}
+        x={seat.x}
+        y={seat.y}
+        testId="troika-chair"
+      />
     {/each}
     {#if !mini && challenge !== undefined && challenge.text !== ''}
       <div
@@ -249,47 +220,6 @@
   }
   .table.mini {
     width: 9rem;
-  }
-  .chair {
-    position: absolute;
-    translate: -50% -50%;
-    min-width: 5rem;
-    padding: 0.3rem 0.5rem;
-    border: 1px solid var(--muted);
-    border-radius: 0.5rem;
-    background: var(--surface);
-    text-align: center;
-    font-size: 0.9rem;
-    white-space: nowrap;
-  }
-  .chair.client {
-    border: 2px solid var(--accent);
-  }
-  /* A chair flips like a card; its rear face is the turned back. */
-  .chair .turn {
-    display: grid;
-    transform-style: preserve-3d;
-  }
-  .chair .side {
-    grid-area: 1 / 1;
-    backface-visibility: hidden;
-  }
-  .chair .side.rear {
-    transform: rotateY(180deg);
-    color: var(--muted);
-  }
-  .chair .mark {
-    display: block;
-    color: var(--muted);
-    font-size: 0.75rem;
-  }
-  .table.mini .chair {
-    min-width: 0;
-    padding: 0.1rem 0.3rem;
-    font-size: 0.6rem;
-  }
-  .table.mini .chair .mark {
-    display: none;
   }
   .challenge {
     position: absolute;

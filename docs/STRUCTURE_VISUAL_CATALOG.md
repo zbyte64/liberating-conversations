@@ -491,7 +491,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   anonymous card routing (swap without author identity), per-card score aggregation and
   ranked reveal. The engine's RNG injection makes the routing deterministic-testable.
 
-### Wise Crowds [backlog]
+### Wise Crowds [Phase 8]
 
 <https://www.liberatingstructures.com/wise-crowds>
 
@@ -512,6 +512,12 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** missing: spotlight view (a subset of `all` with speaking rights),
   client-chosen consultants (participant-selected grouping), observer-only role, client
   rotation across rounds. Shares the turned-back state with Troika — build once.
+- **Built (Phase 8):** `packages/structures/src/wise-crowds.ts` on the `spotlight-stage`
+  surface: the select step takes volunteers' challenges and the client order, each round's
+  client picks up to three consultants (`spotlight` command, `pick: 'chosen'`), the client
+  turns away during consult while advice stays hidden from them until takeaways, observers
+  share observations in satellite groups without the spotlight people, and the insights step
+  runs as a Chatterfall.
 
 ### Min Specs [Phase 8]
 

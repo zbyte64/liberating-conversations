@@ -21,6 +21,7 @@ import {
   remainingForClient,
   roleInGroup,
   rolesOf,
+  spotlightOfStep,
   votesOf,
   type StepRole,
   type Artifact,
@@ -141,6 +142,14 @@ export interface GroupView {
   readonly members: readonly string[];
   /** The group's client this step (a roles step): the peer whose turn it is, if any. */
   readonly client?: string | undefined;
+}
+
+/** A round's spotlight (`roles.pick: 'chosen'`): client and consultants by peer id (names: roster). */
+export interface SpotlightView {
+  readonly round: number;
+  /** Absent until the facilitator (or the round's client) names one. */
+  readonly client?: string | undefined;
+  readonly consultants: readonly string[];
 }
 
 /** A note in the shared harvest. */
@@ -289,6 +298,8 @@ export interface FlowView {
   readonly role?: StepRole | undefined;
   /** The peer id of my group's client this step, when the step declares `roles`. */
   readonly clientOf?: string | undefined;
+  /** The spotlights chosen so far in this structure run, one per round (`roles.pick: 'chosen'`). */
+  readonly spotlights: readonly SpotlightView[];
   readonly myNotes: string;
   /**
    * Every note card this person wrote in the running structure, across all its steps, in the
@@ -779,6 +790,18 @@ export class FlowSession {
       ...(reason !== undefined ? { reason } : {}),
     });
   }
+  /** Choose a round's spotlight: its client (`null` clears it) and up to three consultants. */
+  spotlight(
+    round: number,
+    change: { readonly client?: string | null; readonly consultants?: readonly string[] },
+  ): void {
+    this.command({
+      type: 'spotlight',
+      round,
+      ...(change.client !== undefined ? { client: change.client } : {}),
+      ...(change.consultants !== undefined ? { consultants: [...change.consultants] } : {}),
+    });
+  }
 
   /** Reveal a held artifact's values to the room (a facilitator's action). */
   release(artifactId: string, stepId?: string): void {
@@ -843,7 +866,7 @@ export class FlowSession {
         value.stepId === step.id &&
         step.artifacts.find((artifact) => artifact.id === value.artifactId)?.hiddenFrom ===
           'client' &&
-        roleInGroup(step, myMembers, this.#ownPeerId) === 'client'
+        roleInGroup(step, myMembers, this.#ownPeerId, spotlight) === 'client'
       ) &&
       (!meAgent ||
         visibilityOf(value.stepId, value.artifactId) === 'all' ||
@@ -852,6 +875,10 @@ export class FlowSession {
       ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
       : undefined;
     const step = state.current ? structure?.steps[state.current.stepIndex] : undefined;
+    const spotlight =
+      step === undefined
+        ? undefined
+        : spotlightOfStep(step, state.spotlights, state.stringIndex ?? 0);
     const nameOf = (peer: string): string =>
       state.roster.find((member) => member.peer === peer)?.name ?? peer;
 
@@ -1147,8 +1174,16 @@ export class FlowSession {
       })),
       groups,
       myGroup: myGroup ?? null,
-      role: step === undefined ? undefined : roleInGroup(step, myMembers, this.#ownPeerId),
+      role:
+        step === undefined ? undefined : roleInGroup(step, myMembers, this.#ownPeerId, spotlight),
       clientOf: step === undefined ? undefined : clientOfGroup(step, myMembers),
+      spotlights: state.spotlights
+        .filter((spotlight) => spotlight.stringIndex === (state.stringIndex ?? 0))
+        .map((spotlight) => ({
+          round: spotlight.round,
+          ...(spotlight.client !== undefined ? { client: spotlight.client } : {}),
+          consultants: [...spotlight.consultants],
+        })),
       myNotes: ownNotes.join('\n\n'),
       myNotesBoard,
       structureSteps: (structure?.steps ?? []).map((candidate) => ({

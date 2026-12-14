@@ -97,6 +97,11 @@ export interface GroupingPlan {
   readonly from?: string;
   /** `fold`: which of that artifact's axes orders the line (absent: its first axis). */
   readonly axis?: string;
+  /**
+   * `groupsOf`, a refinement that needs the step's `roles`: the round's spotlight (its client
+   * and consultants) is left out of the groups, and each is seated in no group.
+   */
+  readonly without?: 'spotlight';
 }
 
 /** Which timer actions a step allows (a definition declares it; the engine obeys it). */
@@ -146,10 +151,13 @@ export interface StepPlan {
     readonly activeZone?: string;
   };
   /**
-   * The step's client rotation (a consulting trio): in round `round` the group's `round`-th
-   * member is the client, in group order. Absent: the step has no client.
+   * The step's client part. `rotate` (a consulting trio): in round `round` the group's
+   * `round`-th member is the client, in group order. `chosen` (a spotlight): the facilitator
+   * and the client pick the round's spotlight (see {@link Spotlight}); `round` 0 marks the step
+   * that chooses every round's client, and any other `round` marks the step that runs that
+   * round. Absent: the step has no client.
    */
-  readonly roles?: { readonly round: number; readonly pick: 'rotate' };
+  readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
   readonly artifacts: readonly ArtifactPlan[];
 }
 
@@ -392,12 +400,26 @@ export interface SessionState {
     readonly entry: string;
     readonly tags: readonly string[];
   }[];
+  /** Spotlights chosen for the rounds of a running structure entry (a spotlight). */
+  readonly spotlights: readonly Spotlight[];
   /** Strings proposed for this room and not yet accepted or rejected, newest last. */
   readonly proposals: readonly StringProposal[];
   /** Host-clock timestamp of the last applied event. */
   readonly updatedAt: number;
   /** The highest event seq applied. 0 means "no events yet". */
   readonly seq: number;
+}
+
+/**
+ * The spotlight of one round of a structure entry (catalog §1). Its client is a
+ * human member; its consultants are 1–3 other human members. Keyed by the string entry, so a
+ * structure run twice keeps each run's spotlights apart. No client: the round has no spotlight.
+ */
+export interface Spotlight {
+  readonly stringIndex: number;
+  readonly round: number;
+  readonly client?: string;
+  readonly consultants: readonly string[];
 }
 
 /**
@@ -568,6 +590,18 @@ export type Command =
       readonly noteId: string;
       readonly status: string | null;
       readonly reason?: string;
+    }
+  /**
+   * Choose a round's spotlight (`roles.pick: 'chosen'`). `client` sets the round's client
+   * (`null` clears it, and its consultants with it); changing the client clears the round's
+   * consultants. `consultants` sets 1–3 distinct human members, none the client. The client
+   * needs `facilitate`; the consultants may be set by the round's client or a facilitator.
+   */
+  | {
+      readonly type: 'spotlight';
+      readonly round: number;
+      readonly client?: string | null;
+      readonly consultants?: readonly string[];
     }
   /**
    * Gather this step's artifact values into labelled clusters (`organize`). Clusters are held
@@ -741,6 +775,8 @@ export type Event =
       readonly entry: string;
       readonly tags: readonly string[];
     }
+  /** A round's spotlight changed: the whole record after the change. */
+  | { readonly type: 'spotlightSet'; readonly spotlight: Spotlight }
   /** A string was proposed for the room (design mode). */
   | { readonly type: 'stringProposed'; readonly proposal: StringProposal }
   /** A human accepted a proposal: its string replaces the room's carried string. */

@@ -23,6 +23,7 @@ import {
 } from '../src/index.js';
 import {
   CANVAS_FIXTURE,
+  CHOSEN_FIXTURE,
   FIXTURE,
   HELD_FIXTURE,
   STATUS_FIXTURE,
@@ -70,6 +71,8 @@ const SAMPLE: Record<Command['type'], Command> = {
   // Phase 3 artifacts: a dot for somebody else's note, and a note of one's own.
   vote: { type: 'vote', artifactId: 'dots', forOwner: 'mate', forId: 'notes', side: 'yes' },
   postNote: { type: 'postNote', artifactId: 'notes', text: 'a note' },
+  // Wise Crowds: a facilitator names the spotlight's client for round 1.
+  spotlight: { type: 'spotlight', round: 1, client: 'mate' },
   // Phase 8 (canvas family): a link between two cards, and a mark on one's own drawing.
   link: { type: 'link', artifactId: 'links', from: 'n1', to: 'n2', relation: 'knows' },
   draw: { type: 'draw', artifactId: 'sketch', mark: STROKE },
@@ -218,15 +221,17 @@ describe('permission matrix: every command needs its capability', () => {
         running: type === 'pauseTimer',
         // The two Phase 7 commands act on a held artifact and a list: run that structure.
         plan:
-          type === 'release' || type === 'flagEntry'
-            ? HELD_FIXTURE
-            : type === 'setPosition'
-              ? POSITION_FIXTURE
-              : type === 'link' || type === 'draw' || type === 'undoMark'
-                ? CANVAS_FIXTURE
-                : type === 'markNote'
-                  ? STATUS_FIXTURE
-                  : undefined,
+          type === 'spotlight'
+            ? CHOSEN_FIXTURE
+            : type === 'release' || type === 'flagEntry'
+              ? HELD_FIXTURE
+              : type === 'setPosition'
+                ? POSITION_FIXTURE
+                : type === 'link' || type === 'draw' || type === 'undoMark'
+                  ? CANVAS_FIXTURE
+                  : type === 'markNote'
+                    ? STATUS_FIXTURE
+                    : undefined,
       });
       if (type === 'nextStructure') {
         // The command only makes sense with an open summary screen: finish the first entry.
@@ -275,7 +280,8 @@ describe('permission matrix: every command needs its capability', () => {
       } else if (type === 'markNote') {
         sample = { type: 'markNote', artifactId: 'circles', noteId: ownNoteId, status: 'circled' };
       }
-      const result = host.run('waiting', sample);
+      // Wise Crowds: a facilitator names the spotlight, so the matrix sends it as `mate`.
+      const result = host.run(type === 'spotlight' ? 'mate' : 'waiting', sample);
       expect(
         result.accepted,
         `${type} with ${needed.join('+')}: ${'reason' in result ? result.reason : 'accepted'}`,

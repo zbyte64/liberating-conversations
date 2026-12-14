@@ -334,6 +334,11 @@ Built with the rest of the template family (§5 step 3):
   shows only the listening line and a private takeaways pad, while the consultants share an
   ideas pad hidden from the client (`hiddenFrom: 'client'`) until the takeaways step carries it
   across. A facilitator who runs several groups also sees a small seat map per group.
+- **Spotlight stage** (`spotlight-stage`, Wise Crowds). The client and their consultants sit in
+  the centre as `Chair`s (the same chair as Troika's seats, which keeps its `troika-chair` test
+  id); observers see the same stage with their own private observation pad and the satellite
+  groups; the client's turn-away reuses Troika's flip and reduced-motion highlight. The client
+  queue and the chair slots are plain in-flow markup, not a canvas.
 
 ### 4.7 Svelte Flow: Social Network Webbing only
 

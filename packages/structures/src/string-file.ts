@@ -39,6 +39,8 @@ export interface StructureStepSummary {
     /** A fold grouping's source position artifact and the axis it folds on. */
     readonly from?: string;
     readonly axis?: string;
+    /** `groupsOf` left out of the groups: the round's spotlight (Wise Crowds). */
+    readonly without?: 'spotlight';
   };
   /** Length of one round. */
   readonly durationMs: number;
@@ -53,7 +55,7 @@ export interface StructureStepSummary {
   /** Who may see what this step writes; written explicitly by the summariser. */
   readonly visibility?: 'all' | 'group' | 'agents-excluded';
   /** The client rotation this step runs (Troika Consulting); absent for an ordinary step. */
-  readonly roles?: { readonly round: number; readonly pick: 'rotate' };
+  readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
   /**
    * The purpose-built visual surface this step renders (Phase 7). Recorded only when the
    * definition declares one, so an older plan and a generic step stay byte-identical.
@@ -144,6 +146,8 @@ export interface ResolvableStructure {
       readonly count?: number;
       readonly from?: string;
       readonly axis?: string;
+      /** `groupsOf` left out of the groups: the round's spotlight (Wise Crowds). */
+      readonly without?: 'spotlight';
     };
     readonly durationMs: number;
     readonly rounds: number;
@@ -156,7 +160,7 @@ export interface ResolvableStructure {
     /** Who may see what this step writes; absent means `group`. */
     readonly visibility?: 'all' | 'group' | 'agents-excluded';
     /** The client rotation this step runs (Troika Consulting). */
-    readonly roles?: { readonly round: number; readonly pick: 'rotate' };
+    readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
     /** The purpose-built surface this step renders; absent means generic panels. */
     readonly surface?: {
       readonly component: string;
@@ -299,6 +303,7 @@ function groupingOf(rule: {
   readonly count?: number;
   readonly from?: string;
   readonly axis?: string;
+  readonly without?: 'spotlight';
 }): StructureStepSummary['grouping'] {
   // Only the numbers the rule kind means; `exact` and `merge` use `size`, `groupsOf` `min`/`max`,
   // and `fold` its `from` position artifact, the `axis` it folds on and its `size`.
@@ -310,6 +315,7 @@ function groupingOf(rule: {
     ...(rule.count !== undefined ? { count: rule.count } : {}),
     ...(rule.from !== undefined ? { from: rule.from } : {}),
     ...(rule.axis !== undefined ? { axis: rule.axis } : {}),
+    ...(rule.without !== undefined ? { without: rule.without } : {}),
   };
 }
 
@@ -432,6 +438,7 @@ function readPlans(
           count: number('count'),
           ...(typeof grouping['from'] === 'string' ? { from: grouping['from'] } : {}),
           ...(typeof grouping['axis'] === 'string' ? { axis: grouping['axis'] } : {}),
+          ...(grouping['without'] === 'spotlight' ? { without: 'spotlight' as const } : {}),
         },
         durationMs: Number(value['durationMs'] ?? 0),
         rounds: Number(value['rounds'] ?? 1),

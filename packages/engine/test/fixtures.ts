@@ -297,6 +297,51 @@ export const heldCarryFixture: StructurePlan = oneStep({
   ],
 });
 
+/** The id of the two-step fixture below: a held note that the next step does not hold. */
+export const HELD_OPEN_CARRY_FIXTURE = 'held-open-carry';
+
+/** A held `line` that carries into a step declaring the same artifact unheld: it is shared there. */
+export const heldOpenCarryFixture: StructurePlan = oneStep({
+  id: HELD_OPEN_CARRY_FIXTURE,
+  steps: [
+    {
+      id: 'first',
+      title: 'First',
+      prompt: 'Write one line.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'line',
+          kind: { kind: 'notes' },
+          label: 'Held line',
+          scope: 'participant',
+          carry: 'own',
+          held: true,
+        },
+      ],
+      visibility: 'all',
+    },
+    {
+      id: 'second',
+      title: 'Second',
+      prompt: 'Say one more thing.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'line',
+          kind: { kind: 'notes' },
+          label: 'Held line',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 export const POSITION_CARRY_FIXTURE = 'position-carry';
 
 /** A solo place on `stance`, then a fold step that reads the same artifact's places. */
@@ -569,15 +614,48 @@ export const groupStatusFixture: StructurePlan = oneStep({
   ],
 });
 
+/** The id of the chosen-spotlight fixture below. */
+export const CHOSEN_FIXTURE = 'chosen-fixture';
+
+/**
+ * A two-step structure for Wise Crowds' spotlight: a step that chooses every round's client
+ * (`round` 0), then a round step (`round` 1) whose satellites are grouped without the spotlight.
+ */
+export const chosenFixture: StructurePlan = oneStep({
+  id: CHOSEN_FIXTURE,
+  steps: [
+    {
+      id: 'select',
+      title: 'Select',
+      prompt: 'Choose the spotlight.',
+      grouping: { kind: 'groupsOf', min: 2, max: 3 },
+      durationMs: 60_000,
+      roles: { round: 0, pick: 'chosen' },
+      visibility: 'all',
+    },
+    {
+      id: 'round-one',
+      title: 'Round one',
+      prompt: 'Work with the spotlight.',
+      grouping: { kind: 'groupsOf', min: 2, max: 3, without: 'spotlight' },
+      durationMs: 60_000,
+      roles: { round: 1, pick: 'chosen' },
+      visibility: 'all',
+    },
+  ],
+});
+
 /** Every step the engine can run in a test: the shipped plans plus the fixture. */
 export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   engineFixture,
+  chosenFixture,
   heldFixture,
   positionFixture,
   facilitatorFixture,
   positionCarryFixture,
   positionHeldFixture,
   heldCarryFixture,
+  heldOpenCarryFixture,
   attachFixture,
   canvasFixture,
   statusFixture,

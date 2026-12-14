@@ -69,6 +69,11 @@ export const groupingRuleSchema = z
         kind: z.literal('groupsOf'),
         min: z.number().int().min(1).max(30),
         max: z.number().int().min(1).max(30),
+        /**
+         * `spotlight` (Wise Crowds' satellites): the round's client and consultants are left out
+         * of the groups, so the rest of the room forms them. Needs the step's `roles`.
+         */
+        without: z.literal('spotlight').optional(),
       })
       .meta({ title: 'GroupsOfGrouping' }),
     z
@@ -386,6 +391,7 @@ export const surfaceSchema = z
       'spec-sieve',
       'reckoning-board',
       'troika-seats',
+      'spotlight-stage',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
@@ -517,14 +523,15 @@ export const structureStepSchema = z
     /** The purpose-built surface this step renders; absent, a client draws its generic panels. */
     surface: surfaceSchema.optional(),
     /**
-     * A client rotation (Troika Consulting): in round `round` the group's `round`-th member is
-     * the client, in group order. `pick: 'rotate'` is the only rule so far; a chosen-client
-     * rule (Wise Crowds' `chosen`) would be a further value here, not a second field.
+     * A client role per round. `rotate` (Troika Consulting): in round `round` the group's
+     * `round`-th member is the client, in group order. `chosen` (Wise Crowds): the facilitator
+     * picks the round's client and consultants; `round` 0 marks the step that chooses every
+     * round's client, and a round step names its own round (1–6).
      */
     roles: z
       .object({
-        round: z.number().int().min(1).max(6),
-        pick: z.enum(['rotate']).default('rotate'),
+        round: z.number().int().min(0).max(6),
+        pick: z.enum(['rotate', 'chosen']).default('rotate'),
       })
       .optional(),
   })
@@ -535,6 +542,22 @@ export const structureStepSchema = z
         message: 'roles needs a group of two or more, not a solo grouping',
         path: ['roles'],
       });
+    }
+    if (step.roles?.pick === 'rotate' && step.roles.round < 1) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a rotating client needs a round of 1 or more',
+        path: ['roles', 'round'],
+      });
+    }
+    if (step.grouping.kind === 'groupsOf' && step.grouping.without !== undefined) {
+      if (step.roles?.pick !== 'chosen') {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a grouping without the spotlight needs a chosen client on this step',
+          path: ['grouping', 'without'],
+        });
+      }
     }
     if (step.roles === undefined) {
       for (const artifact of step.artifacts) {
@@ -591,7 +614,7 @@ export const structureDefinitionSchema = z
           .default('Before we move on: what came out of {structure} that {next} should build on?'),
       })
       .optional(),
-    steps: z.array(structureStepSchema).min(1).max(20),
+    steps: z.array(structureStepSchema).min(1).max(24),
   })
   .superRefine((structure, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: 'custom', message, path: ['steps'] });

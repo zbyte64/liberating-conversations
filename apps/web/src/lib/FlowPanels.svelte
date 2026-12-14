@@ -60,6 +60,11 @@
       status: string | null,
       reason?: string,
     ) => void;
+    /** Choose a round's spotlight: its client (`null` clears it) and up to three consultants. */
+    readonly onSpotlight: (
+      round: number,
+      change: { readonly client?: string | null; readonly consultants?: readonly string[] },
+    ) => void;
     /** Tear one of this person's own note cards off the board. */
     readonly onDeleteNote: (artifactId: string, noteId: string) => void;
     readonly onSetPosition: (artifactId: string, axis: string, value: number) => void;
@@ -92,6 +97,7 @@
     onEditNote,
     onMoveNote,
     onMarkNote,
+    onSpotlight,
     onDeleteNote,
     onSetPosition,
     onLink,
@@ -261,6 +267,7 @@
         {onEditNote}
         {onMoveNote}
         {onMarkNote}
+        {onSpotlight}
         {onDeleteNote}
         {onSetPosition}
         {onLink}

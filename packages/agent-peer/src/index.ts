@@ -43,6 +43,7 @@ export {
   type HarvestEntry,
   type NoteCardView,
   type RosterView,
+  type SpotlightView,
   type SummaryView,
   type TimerPolicyView,
 } from './flow-session.js';

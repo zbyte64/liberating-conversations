@@ -18,7 +18,7 @@ import {
   type SequencedEvent,
   type SessionMember,
 } from '../src/index.js';
-import { HELD_CARRY_FIXTURE, HELD_FIXTURE, startOf } from './fixtures.js';
+import { HELD_CARRY_FIXTURE, HELD_FIXTURE, HELD_OPEN_CARRY_FIXTURE, startOf } from './fixtures.js';
 
 const HOST: SessionMember = {
   peer: 'host',
@@ -200,6 +200,20 @@ describe('holding survives a carry', () => {
     );
     expect(carried?.held).toBe(true);
     expect(carried?.text).toBe('still mine');
+  });
+});
+
+describe('a carry into a step that does not hold the value', () => {
+  it('shares the carried value: nothing in the next step could release it', () => {
+    const { host } = room();
+    accept(host, 'host', startOf(HELD_OPEN_CARRY_FIXTURE));
+    accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'now shared' });
+    accept(host, 'host', { type: 'advanceStep' });
+    const carried = host.state.artifacts.find(
+      (artifact) => artifact.artifactId === 'line' && artifact.owner === 'p1',
+    );
+    expect(carried?.held).not.toBe(true);
+    expect(carried?.text).toBe('now shared');
   });
 });
 

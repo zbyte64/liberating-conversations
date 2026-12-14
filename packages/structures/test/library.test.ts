@@ -34,6 +34,7 @@ import {
   artifactKindSchema,
   findStructure,
   TROIKA_CONSULTING_ID,
+  WISE_CROWDS_ID,
   stepArtifactSchema,
   structureDefinitionSchema,
   type StepArtifact,
@@ -53,7 +54,7 @@ const V1 = [
 ];
 
 describe('the shipped library', () => {
-  it('ships the v1 structures, Ecocycle, the template-family four, the canvas pair, the follow-up, Spiral Journal and Min Specs, each validating at load', () => {
+  it('ships the v1 structures, Ecocycle, the template-family four, the canvas pair, the follow-up, Spiral Journal, Troika Consulting, Wise Crowds and Min Specs, each validating at load', () => {
     expect(STRUCTURES.map((structure) => structure.id)).toEqual([
       ...V1,
       DRAWING_TOGETHER_ID,
@@ -61,6 +62,7 @@ describe('the shipped library', () => {
       NEXT_STEP_ID,
       SPIRAL_JOURNAL_ID,
       TROIKA_CONSULTING_ID,
+      WISE_CROWDS_ID,
       MIN_SPECS_ID,
       CREATIVE_DESTRUCTION_ID,
     ]);

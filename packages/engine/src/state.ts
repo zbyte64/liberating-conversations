@@ -71,6 +71,7 @@ export function createSession(options: {
     clusters: [],
     tags: [],
     entryTags: [],
+    spotlights: [],
     proposals: [],
     updatedAt: 0,
     seq: 0,
@@ -108,6 +109,10 @@ export function cloneState(state: SessionState): SessionState {
     })),
     tags: state.tags.map((entry) => ({ ...entry, tags: [...entry.tags] })),
     entryTags: state.entryTags.map((entry) => ({ ...entry, tags: [...entry.tags] })),
+    spotlights: state.spotlights.map((spotlight) => ({
+      ...spotlight,
+      consultants: [...spotlight.consultants],
+    })),
     proposals: state.proposals.map((proposal) => ({
       ...proposal,
       string: cloneString(proposal.string),
@@ -497,6 +502,17 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
           : artifact;
       next.artifacts = next.artifacts.map(revealed);
       next.outputs = next.outputs.map(revealed);
+      return next;
+    }
+    case 'spotlightSet': {
+      // One record per (string entry, round): a later choice replaces the earlier one.
+      const { stringIndex, round } = event.spotlight;
+      next.spotlights = [
+        ...next.spotlights.filter(
+          (spotlight) => spotlight.stringIndex !== stringIndex || spotlight.round !== round,
+        ),
+        { ...event.spotlight, consultants: [...event.spotlight.consultants] },
+      ];
       return next;
     }
     case 'entryTagged': {

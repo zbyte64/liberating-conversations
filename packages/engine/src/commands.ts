@@ -34,7 +34,7 @@ import {
   pairs,
 } from './grouping.js';
 import { capacityRefusal, decodeMark, decodeMarks, inkAllowance, type Mark } from './drawing.js';
-import { roleInGroup } from './roles.js';
+import { roleInGroup, spotlightOfStep } from './roles.js';
 import { groupOf, memberOf, unique } from './state.js';
 import type {
   Artifact,
@@ -51,6 +51,7 @@ import type {
   RotationState,
   SessionMember,
   SessionState,
+  Spotlight,
   StepPlan,
   StringEntry,
   StructurePlan,
@@ -92,6 +93,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   draw: 'contribute',
   undoMark: 'contribute',
   markNote: 'contribute',
+  spotlight: 'contribute',
 };
 
 /** Every command type, for exhaustiveness checks and the permission matrix. */
@@ -175,6 +177,8 @@ export function validateCommand(
       return deleteNote(state, from, command);
     case 'markNote':
       return markNote(state, from, command, context);
+    case 'spotlight':
+      return spotlight(state, from, command);
     case 'cluster':
       return cluster(state, command);
     case 'tag':
@@ -458,7 +462,15 @@ function advanceStep(state: SessionState): CommandResult {
           stepIndex: currentIndex,
           stringIndex: index,
           from: 'round',
-          groups: groupsForStep(step, state.roster, state.groups, currentIndex, rotation),
+          groups: groupsForStep(
+            step,
+            state.roster,
+            state.groups,
+            currentIndex,
+            rotation,
+            undefined,
+            spotlightOfStep(step, state.spotlights, index),
+          ),
           // A round is the same step again: its artifacts stay (with the same ids the step
           // declares, so a running list keeps growing) rather than starting over.
           artifacts: carryArtifacts(
@@ -499,6 +511,7 @@ function advanceStep(state: SessionState): CommandResult {
           nextIndex,
           rotation,
           foldPositions(state, next, step),
+          spotlightOfStep(next, state.spotlights, index),
         ),
         artifacts: carryArtifacts(
           next,
@@ -619,7 +632,9 @@ export function currentStep(state: SessionState): StepPlan | undefined {
  *   `rotation.round` is the 0-based index of the turn, so the first round of a step is turn 0;
  * - `exact` makes groups of exactly `size` (a trio structure), leaving one smaller group;
  * - `callout` makes `count` one-person groups (whoever calls) and one group of everybody else;
- * - `fold` orders people by their `positions` (see {@link foldPositions}) and folds the line.
+ * - `fold` orders people by their `positions` (see {@link foldPositions}) and folds the line;
+ * - `groupsOf` with `without: 'spotlight'` leaves the round's client and consultants out, so
+ *   they are seated in no group (`spotlight` is the round's record, when one is chosen).
  */
 export function groupsForStep(
   step: StepPlan,
@@ -628,6 +643,7 @@ export function groupsForStep(
   stepIndex: number,
   rotation: RotationState | null = null,
   positions?: ReadonlyMap<string, number>,
+  spotlight?: Spotlight,
 ): Group[] {
   const humans = roster.filter((member) => !member.agent).map((member) => member.peer);
   const agents = roster.filter((member) => member.agent).map((member) => member.peer);
@@ -641,9 +657,24 @@ export function groupsForStep(
     case 'pairs':
       raw.push(...pairs(people));
       break;
-    case 'groupsOf':
-      raw.push(...groupsOf(people, rule.min ?? 3, rule.max ?? 4));
+    case 'groupsOf': {
+      const left = new Set(
+        rule.without === 'spotlight' && spotlight !== undefined
+          ? [
+              ...(spotlight.client !== undefined ? [spotlight.client] : []),
+              ...spotlight.consultants,
+            ]
+          : [],
+      );
+      raw.push(
+        ...groupsOf(
+          people.filter((peer) => !left.has(peer)),
+          rule.min ?? 3,
+          rule.max ?? 4,
+        ),
+      );
       break;
+    }
     case 'merge': {
       // Fold the previous step's groups; a solo step's groups are single people, which the
       // merge treats as units to combine. `merge` is the tested unit-preserving algorithm
@@ -960,9 +991,12 @@ export function carryArtifacts(
       ...(source.status !== undefined ? { status: source.status } : {}),
       ...(source.statusBy !== undefined ? { statusBy: source.statusBy } : {}),
       ...(source.reason !== undefined ? { reason: source.reason } : {}),
-      // A value still held stays held: carrying it forward is not a release, and the step it
-      // moves into may be the one the facilitator releases in.
-      ...(source.held === true ? { held: true } : {}),
+      // A value still held stays held while the step it moves into declares that artifact held:
+      // that is the step the facilitator releases in. Carried into a step that does not hold
+      // it, the value is shared (nothing there could release it).
+      ...(source.held === true && step.artifacts.some((a) => a.id === declaredId && a.held === true)
+        ? { held: true }
+        : {}),
       updatedAt: source.updatedAt,
     });
   };
@@ -1064,7 +1098,14 @@ function writerRefusal(
   }
   if (declared.hiddenFrom === 'client' && step !== undefined) {
     const members = groupOf(state, from)?.members ?? [];
-    if (roleInGroup(step, members, from) === 'client') {
+    if (
+      roleInGroup(
+        step,
+        members,
+        from,
+        spotlightOfStep(step, state.spotlights, state.stringIndex ?? 0),
+      ) === 'client'
+    ) {
       return {
         ok: false,
         reason: 'missing-capability',
@@ -1922,6 +1963,114 @@ function release(
     ok: true,
     events: [{ type: 'released', stepId: step.id, artifactId: command.artifactId }],
   };
+}
+
+/** The rounds the running structure's chosen steps run: the highest `roles.round` among them. */
+function spotlightRounds(structure: StructurePlan | undefined): number {
+  let rounds = 0;
+  for (const step of structure?.steps ?? []) {
+    if (step.roles?.pick === 'chosen') rounds = Math.max(rounds, step.roles.round);
+  }
+  return rounds;
+}
+
+/**
+ * Choose a round's spotlight (catalog §1, the spotlight structures): the client, and the consultants of that
+ * client. Only a step that declares `roles` with `pick: 'chosen'` takes one, and only for the
+ * round it runs (`roles.round` 0 is the step that chooses every round's client).
+ *
+ * The client needs `facilitate`. Changing the client to someone else clears that round's
+ * consultants; `client: null` clears the client and the consultants. The consultants may be set
+ * by the round's client or by a facilitator: 1–3 distinct people, none of them the client.
+ * A `without: 'spotlight'` grouping regroups in the same command, so the event list carries the
+ * new groups.
+ */
+function spotlight(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'spotlight' }>,
+): CommandResult {
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  if (step.roles?.pick !== 'chosen') return reject('invalid', 'this step chooses no spotlight');
+  const rounds = spotlightRounds(currentStructure(state));
+  if (!Number.isInteger(command.round) || command.round < 1 || command.round > rounds) {
+    return reject('invalid', `this structure has no round ${command.round}`);
+  }
+  if (step.roles.round !== 0 && step.roles.round !== command.round) {
+    return reject(
+      'invalid',
+      `this step runs round ${step.roles.round}, not round ${command.round}`,
+    );
+  }
+  if (command.client === undefined && command.consultants === undefined) {
+    return reject('invalid', 'a spotlight names a client, consultants, or both');
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const stringIndex = state.stringIndex ?? 0;
+  const current = state.spotlights.find(
+    (entry) => entry.stringIndex === stringIndex && entry.round === command.round,
+  );
+  let client = current?.client;
+  let consultants = current?.consultants ?? [];
+  if (command.client !== undefined) {
+    if (!holds(sender, 'facilitate')) {
+      return reject('missing-capability', 'only a facilitator may choose the client');
+    }
+    if (command.client === null) {
+      client = undefined;
+      consultants = [];
+    } else {
+      const chosen = memberOf(state, command.client);
+      if (!chosen) return reject('unknown-peer', `${command.client} is not in the room`);
+      if (chosen.agent) return reject('invalid', 'a client is a person, not an agent');
+      if (command.client !== client) consultants = [];
+      client = command.client;
+    }
+  }
+  if (command.consultants !== undefined) {
+    if (client === undefined) {
+      return reject('invalid', `round ${command.round} has no client to consult`);
+    }
+    if (from !== client && !holds(sender, 'facilitate')) {
+      return reject(
+        'missing-capability',
+        'only the client or a facilitator may choose consultants',
+      );
+    }
+    const picked = command.consultants;
+    if (picked.length < 1 || picked.length > 3) {
+      return reject('invalid', 'a round has 1 to 3 consultants');
+    }
+    if (new Set(picked).size !== picked.length) {
+      return reject('invalid', 'the consultants are distinct people');
+    }
+    if (picked.includes(client)) return reject('invalid', 'the client does not consult');
+    for (const peer of picked) {
+      const member = memberOf(state, peer);
+      if (!member) return reject('unknown-peer', `${peer} is not in the room`);
+      if (member.agent) return reject('invalid', 'a consultant is a person, not an agent');
+    }
+    consultants = [...picked];
+  }
+  const record: Spotlight = {
+    stringIndex,
+    round: command.round,
+    ...(client !== undefined ? { client } : {}),
+    consultants,
+  };
+  const events: Event[] = [{ type: 'spotlightSet', spotlight: record }];
+  if (step.grouping.kind === 'groupsOf' && step.grouping.without === 'spotlight') {
+    const stepIndex = state.current?.stepIndex ?? 0;
+    events.push({
+      type: 'groupingChanged',
+      groups: groupsForStep(step, state.roster, state.groups, stepIndex, null, undefined, record),
+    });
+  }
+  return { ok: true, events };
 }
 
 /**

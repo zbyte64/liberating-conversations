@@ -182,7 +182,7 @@
         },
         "steps": {
           "minItems": 1,
-          "maxItems": 20,
+          "maxItems": 24,
           "type": "array",
           "items": {
             "$ref": "#/$defs/StructureStep"
@@ -308,14 +308,15 @@
           "properties": {
             "round": {
               "type": "integer",
-              "minimum": 1,
+              "minimum": 0,
               "maximum": 6
             },
             "pick": {
               "default": "rotate",
               "type": "string",
               "enum": [
-                "rotate"
+                "rotate",
+                "chosen"
               ]
             }
           },
@@ -392,6 +393,10 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 30
+            },
+            "without": {
+              "type": "string",
+              "const": "spotlight"
             }
           },
           "required": [
@@ -806,7 +811,8 @@
             "drawing-board",
             "spec-sieve",
             "reckoning-board",
-            "troika-seats"
+            "troika-seats",
+            "spotlight-stage"
           ]
         },
         "artifacts": {

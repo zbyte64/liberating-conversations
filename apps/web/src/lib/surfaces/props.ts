@@ -46,6 +46,11 @@ export interface SurfaceProps {
   readonly onDraw: (artifactId: string, mark: string) => void;
   /** Take back this person's last drawing mark (`undoMark`). */
   readonly onUndoMark: (artifactId: string) => void;
+  /** Choose a round's spotlight: its client (`null` clears it) and up to three consultants. */
+  readonly onSpotlight: (
+    round: number,
+    change: { readonly client?: string | null; readonly consultants?: readonly string[] },
+  ) => void;
   readonly onVote: (options: {
     artifactId: string;
     forOwner: string;

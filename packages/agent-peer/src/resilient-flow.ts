@@ -750,6 +750,18 @@ export class ResilientFlow {
       ...(reason !== undefined ? { reason } : {}),
     });
   }
+  /** Choose a round's spotlight: its client (`null` clears it) and up to three consultants. */
+  spotlight(
+    round: number,
+    change: { readonly client?: string | null; readonly consultants?: readonly string[] },
+  ): void {
+    this.command({
+      type: 'spotlight',
+      round,
+      ...(change.client !== undefined ? { client: change.client } : {}),
+      ...(change.consultants !== undefined ? { consultants: [...change.consultants] } : {}),
+    });
+  }
 
   /** Reveal a held artifact's values to the room (a facilitator's action). */
   release(artifactId: string, stepId?: string): void {

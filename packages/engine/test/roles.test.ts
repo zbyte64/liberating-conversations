@@ -9,6 +9,8 @@ import {
   fixedClock,
   roleInGroup,
   SessionHost,
+  spotlightOfStep,
+  type Spotlight,
   type StepPlan,
 } from '../src/index.js';
 import { startOf } from './fixtures.js';
@@ -28,6 +30,45 @@ const HOST_CAPS = [
 ];
 
 const roundOf = (n: number): Pick<StepPlan, 'roles'> => ({ roles: { round: n, pick: 'rotate' } });
+const chosenRound = (n: number): Pick<StepPlan, 'roles'> => ({
+  roles: { round: n, pick: 'chosen' },
+});
+const SPOTLIGHT: Spotlight = {
+  stringIndex: 0,
+  round: 1,
+  client: 'c',
+  consultants: ['a'],
+};
+
+describe('the chosen spotlight', () => {
+  it('a round step is governed by the record for its own round', () => {
+    expect(spotlightOfStep(chosenRound(1), [SPOTLIGHT], 0)).toEqual(SPOTLIGHT);
+    expect(spotlightOfStep(chosenRound(2), [SPOTLIGHT], 0)).toBeUndefined();
+    expect(spotlightOfStep(chosenRound(1), [SPOTLIGHT], 1)).toBeUndefined();
+  });
+
+  it('the round-0 step governs no single round, and a rotation names no spotlight', () => {
+    expect(spotlightOfStep(chosenRound(0), [SPOTLIGHT], 0)).toBeUndefined();
+    expect(spotlightOfStep(roundOf(1), [SPOTLIGHT], 0)).toBeUndefined();
+  });
+
+  it('the client and consultants have their roles, and the rest of the group observes', () => {
+    const members = ['a', 'b', 'c', 'd'];
+    expect(roleInGroup(chosenRound(1), members, 'c', SPOTLIGHT)).toBe('client');
+    expect(roleInGroup(chosenRound(1), members, 'a', SPOTLIGHT)).toBe('consultant');
+    expect(roleInGroup(chosenRound(1), members, 'b', SPOTLIGHT)).toBe('observer');
+    expect(roleInGroup(chosenRound(1), members, 'z', SPOTLIGHT)).toBeUndefined();
+  });
+
+  it('a client left out of the groups keeps her role', () => {
+    expect(roleInGroup(chosenRound(1), ['b', 'd'], 'c', SPOTLIGHT)).toBe('client');
+    expect(roleInGroup(chosenRound(1), ['b', 'd'], 'a', SPOTLIGHT)).toBe('consultant');
+  });
+
+  it('with no client chosen, everybody in a group observes', () => {
+    expect(roleInGroup(chosenRound(1), ['a', 'b'], 'a')).toBe('observer');
+  });
+});
 
 describe('the client rotation', () => {
   it('a trio gives each member one round, and the fourth round has no client', () => {

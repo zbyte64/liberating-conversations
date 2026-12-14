@@ -112,6 +112,21 @@ client that knows none of them simply draws its generic panels.
   values, their group members' and their group's: a solo step is private to its author.
   Facilitators still see every group, and values only a facilitator may write (`writer: 'facilitator'`) reach everyone.
 
+- **Spotlights.** A step may declare `roles: { round, pick: 'chosen' }`; `round` 0 marks the step
+  that chooses every round's client. The `spotlight` command (`contribute`; setting the client
+  needs `facilitate`) names a round's `client` and up to three `consultants`, distinct people and
+  none of them the client; `client: null` clears both. The state list `spotlights` and the event
+  `spotlightSet` keep one record per string entry and round. A `groupsOf` grouping may declare
+  `without: 'spotlight'`, leaving the round's client and consultants out of every group; everyone
+  else in a group is an `observer`. The library gains `wise-crowds`, the surface `component` enum
+  gains `spotlight-stage`, and a structure may now run up to 24 steps.
+
+- **Held values carry only into a step that holds them.** A value still held when it carries into
+  the next step stays held only if that step declares the same artifact `held: true`. Carried into a
+  step that declares it unheld, it becomes shared: nothing there could release it. Before, a held
+  value kept its hold across every carry. A structure whose held artifact is meant to stay private
+  must declare it held in each step it carries through.
+
 ## 0.2.0-draft — Phase 6 (agents)
 
 Additive. A 0.1 peer keeps interoperating: the new fields are optional, the new commands and
