@@ -8,6 +8,19 @@
 export type RungState = 'done' | 'current' | 'ahead';
 
 /**
+ * The short mark a carried card's provenance shows for the step it was born in: the step
+ * title's head ("2 — Pair up" → "2"), or the whole title when it has no short head.
+ */
+export function rungMark(
+  steps: readonly { readonly id: string; readonly title: string }[],
+  stepId: string,
+): string {
+  const step = steps.find((candidate) => candidate.id === stepId);
+  const head = step?.title.split('—')[0]?.trim();
+  return head && head.length <= 4 ? head : (step?.title ?? stepId);
+}
+
+/**
  * One state per rung.
  *
  * A step index outside the ladder — a session that has not started yet, or a plan a stale

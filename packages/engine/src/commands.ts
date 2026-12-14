@@ -881,6 +881,8 @@ export function carryArtifacts(
       text: source.text,
       // Identity travels: the card is the same card at the next rung.
       ...(source.noteId !== undefined ? { noteId: source.noteId } : {}),
+      // The card it hangs on keeps its place in the chain across the rung.
+      ...(source.attachedTo !== undefined ? { attachedTo: source.attachedTo } : {}),
       bornStepId: source.bornStepId ?? source.stepId,
       ...(source.pos !== undefined ? { pos: { ...source.pos } } : {}),
       // A value still held stays held: carrying it forward is not a release, and the step it
@@ -1021,12 +1023,31 @@ function postNote(
       value = text;
     }
   }
+  if (declared.attachTo === undefined && command.attachedTo !== undefined) {
+    return reject('invalid', `the artifact ${declared.id} does not hang on another artifact`);
+  }
+  if (declared.attachTo !== undefined) {
+    if (command.attachedTo === undefined) {
+      return reject('invalid', `a note on ${declared.id} must name the card it hangs on`);
+    }
+    // Only a live card of this step can be hung on: a torn-off card is not a place to attach.
+    const target = state.artifacts.some(
+      (value) =>
+        value.stepId === step.id &&
+        value.artifactId === declared.attachTo &&
+        value.noteId === command.attachedTo &&
+        value.deleted !== true,
+    );
+    if (!target)
+      return reject('unknown-note', `no live card ${command.attachedTo} on ${declared.attachTo}`);
+  }
   const artifact: Artifact = {
     stepId: step.id,
     artifactId: declared.id,
     owner,
     scope: declared.scope,
     text: value,
+    ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
     // A note card is born with its identity; the id is deterministic (the host's next seq),
     // so every replica agrees on it without another round trip.
     ...(declared.kind === 'notes' ? { noteId: `n${state.seq + 1}` } : {}),

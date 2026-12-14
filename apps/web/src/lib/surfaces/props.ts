@@ -15,8 +15,11 @@ export interface SurfaceProps {
   readonly timeLeft: string;
   /** This browser's own peer id, so a surface can say "mine" without guessing. */
   readonly ownPeerId: string;
-  /** Add one note card to the step's board (appends; never overwrites). */
-  readonly onSaveNote: (artifactId: string, text: string) => void;
+  /**
+   * Add one note card to the step's board (appends; never overwrites). `attachedTo` hangs it
+   * on a card of the artifact the declaration's `attachTo` names.
+   */
+  readonly onSaveNote: (artifactId: string, text: string, attachedTo?: string) => void;
   /** Edit one of this person's own cards in place. */
   readonly onEditNote: (artifactId: string, noteId: string, text: string) => void;
   /** Move one of this person's own cards (fractions of the board, 0–1). */
@@ -44,5 +47,20 @@ export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
     stepId: value.stepId,
     bornStepId: value.bornStepId ?? value.stepId,
     held: value.held,
+  };
+}
+
+/**
+ * An artifact value as a card that keeps its shared place and what it hangs on: a template
+ * board overlays everybody's cards where their authors put them, so placement disagreement is
+ * visible (catalog Ecocycle Planning).
+ */
+export function asPlacedCard(value: FlowView['artifacts'][number]): BoardCard | null {
+  const card = asCard(value);
+  if (card === null) return null;
+  return {
+    ...card,
+    ...(value.pos ? { pos: { x: value.pos.x, y: value.pos.y } } : {}),
+    ...(value.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
   };
 }

@@ -550,3 +550,27 @@ describe('flow view: a step whose values wait for release (Phase 7)', () => {
     expect(host.view().heldArtifacts).toEqual([]);
   });
 });
+
+describe('flow view: the Ecocycle board (template, zones and attached notes)', () => {
+  it('names the board template and the trap zones the traps step lights', () => {
+    const { host } = room();
+    host.startString(planForString(stringOf('ecocycle-planning')));
+    expect(host.view().surface?.template).toBe('ecocycle');
+    for (let step = 0; step < 3; step += 1) host.advance();
+    expect(host.view().surface?.highlight).toEqual(['rigidity-trap', 'scarcity-trap']);
+  });
+
+  it('a first step hangs on the card of the activity it addresses, and the view says so', () => {
+    const { host, participant } = room();
+    host.startString(planForString(stringOf('ecocycle-planning')));
+    host.saveNote('activities', 'run the old plant');
+    const activity = host.view().artifacts.find((artifact) => artifact.artifactId === 'activities');
+    for (let step = 0; step < 4; step += 1) host.advance();
+    host.saveNote('actions', 'stop the old line', activity?.noteId);
+    const action = participant
+      .view()
+      .artifacts.find((artifact) => artifact.artifactId === 'actions');
+    expect(action?.attachTo).toBe('activities');
+    expect(action?.attachedTo).toBe(activity?.noteId);
+  });
+});

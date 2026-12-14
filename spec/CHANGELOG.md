@@ -9,6 +9,17 @@ Additive. A 0.2 peer keeps interoperating: every new field is optional, the two 
 ride the existing `flow-command` body and their events the existing `flow-event` body, and a
 client that knows neither simply draws its generic panels.
 
+- **Notes that hang on another note.** A `notes` artifact may declare `attachTo`, the id of a
+  different notes artifact in the same step. `postNote` takes an optional `attachedTo`, the
+  id of a live card on that artifact, and the new artifact records it as `attachedTo`. A
+  missing or unknown target is refused. Edits and moves keep the attachment; carry-over keeps
+  it. Plans and views carry `attachTo` and `attachedTo` only when set.
+- **Template boards.** A surface may use `component: 'template-board'` with `template` (the
+  ids in `BOARD_TEMPLATES`, currently `ecocycle`) and an optional `highlight` list of that
+  template's zone ids. The view names both. A template-board without a template, a template on
+  another component, and a highlight outside the template are refused at load.
+- **Ecocycle Planning** is a shipped structure (`ecocycle-planning`). A structure's
+  `totalDurationMs` may reach two hours, since it is the sum of its steps.
 - **Declared surfaces.** A step may carry `surface: { component, artifacts? }`, naming the
   view component it is drawn with (`merge-ladder`, `chatterfall`, `partner-card`, `w3-ladder`,
   `fifteen-card`) and the artifact ids that component reads. `component` is data the engine

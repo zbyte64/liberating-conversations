@@ -709,9 +709,14 @@ export class ResilientFlow {
     this.command({ type: 'skipTimer' });
   }
 
-  /** Add one note card to the current step's board (`postNote` appends; it never overwrites). */
-  saveNote(artifactId: string, text: string): void {
-    this.command({ type: 'postNote', artifactId, text });
+  /** Add one note card to the current step's board; `attachedTo` hangs it on an `attachTo` card. */
+  saveNote(artifactId: string, text: string, attachedTo?: string): void {
+    this.command({
+      type: 'postNote',
+      artifactId,
+      text,
+      ...(attachedTo !== undefined ? { attachedTo } : {}),
+    });
   }
 
   /** Edit one of this person's own cards in place; its identity and place stay. */

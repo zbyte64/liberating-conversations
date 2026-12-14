@@ -30,7 +30,7 @@ Supporting Phase 0 items (not exit criteria, listed for completeness):
 | --- | --- | --- |
 | pnpm workspace, TypeScript strict, ESLint flat config, Prettier | `done-verified-locally` | `pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint` |
 | SvelteKit app + signaling Worker skeletons, free-tier-only wrangler configs | `done-verified-locally` | `pnpm build` (app adapter output + Worker dry-run bundle) |
-| Vitest across the workspace (157 tests at the end of Phase 0; 309 with two skipped after Phase 2; 486 with two skipped after Phase 3; 583 with two skipped after Phase 4; 603 with two skipped after Phase 5; 700 with two skipped after Phase 6; 788 with two skipped after Phase 7, including the bridge, its MCP surface and the conformance guard) and Playwright (6 tests at the end of Phase 2, 10 after Phase 3, 13 after Phase 4, 16 after Phase 5, 21 after Phase 6, 28 after Phase 7 (structure surfaces, Chatterfall release, permitted harvest, 360px), 38 after the visual-libraries spike, 43 after its step 2, incl. four browser contexts, three host-loss scenarios, a persistent-profile restart, a post-session network trace, and five agent scenarios) | `done-verified-locally` | `pnpm test`, `pnpm test:e2e` |
+| Vitest across the workspace (157 tests at the end of Phase 0; 309 with two skipped after Phase 2; 486 with two skipped after Phase 3; 583 with two skipped after Phase 4; 603 with two skipped after Phase 5; 700 with two skipped after Phase 6; 788 with two skipped after Phase 7, including the bridge, its MCP surface and the conformance guard) and Playwright (6 tests at the end of Phase 2, 10 after Phase 3, 13 after Phase 4, 16 after Phase 5, 21 after Phase 6, 28 after Phase 7 (structure surfaces, Chatterfall release, permitted harvest, 360px), 38 after the visual-libraries spike, 43 after its step 2, 45 after its step 3 (Ecocycle Planning), incl. four browser contexts, three host-loss scenarios, a persistent-profile restart, a post-session network trace, and five agent scenarios) | `done-verified-locally` | `pnpm test`, `pnpm test:e2e` |
 | `LICENSE` (GPLv3), `spec/LICENSE` (MIT), `NOTICE`, content guideline | `done-verified-locally` | files at the paths named in the brief; `spec/VERSION` = `0.1.0-draft` |
 | `CONTRIBUTING.md` (dual licensing of `packages/protocol` and `spec/`) | `done-verified-locally` | `CONTRIBUTING.md` § "Licensing of contributions" |
 | ADRs for all §2 decisions | `done-verified-locally` | `docs/adr/` — 21 records plus an index |
@@ -180,12 +180,22 @@ Visual libraries step 2 (VISUAL_LIBRARIES.md §5 step 2: the remaining v1 surfac
 | T5 | Existing structure-surfaces, 1-2-4-All and spike tests pass unedited | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts e2e/one-two-four-all.spec.ts`: 21 passed (the 16 from the spike and 5 new runs). `watchMotion` takes a selector now and also counts script-made Web Animations. The spike's calls use the default selector and are unchanged. |
 | T6 | Added bundle size recorded | `done-verified-locally` | Same measurement as S6: 654,235 → 683,224 bytes raw (+28,989), 208,418 → 218,251 bytes gzip -9 (+9,833), for auto-animate plus Motion's `animate`/`stagger` and the surface changes together. |
 
-## Phase 8: Visual vocabulary and the next structures — not-started
+Visual libraries step 3 (VISUAL_LIBRARIES.md §5 step 3, Ecocycle Planning and the template machinery; the other template structures are still to come):
+
+| # | Exit criterion | Status | Evidence / external step |
+| --- | --- | --- | --- |
+| U1 | Ecocycle Planning runs end to end on a rough.js diagram with dnd-kit zones | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts -g "placements overlay"`. Two guests place cards from the tray onto the diagram. In pairs each sees the other's card where its author put it. At "Find the traps" the occupied rigidity trap lights on both screens and the empty scarcity trap does not. At "First steps" a first step is offered only on the trapped card, and once written it hangs on that card for both guests. This is criterion 8.2. |
+| U2 | Zones are derived from a card's place, never stored | `done-verified-locally` | `pnpm vitest run apps/web/test/template.test.ts`: the four phases, a straddling card counted in both regions, both traps, judging a card by its centre, occupancy, and web geometry matching `BOARD_TEMPLATES`. The schema refusals and the engine's `attachedTo` rules are in `packages/structures/test` and `packages/engine/test/note-model.test.ts`. |
+| U3 | The diagram works at 360px and by keyboard | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts -g "diagram scrolls"`: the page does not scroll sideways, the diagram keeps its 8:5 shape inside its own scrolling frame, and `Shift`+arrow moves a waiting card onto the diagram with the focus following it. |
+| U4 | The existing structure-surfaces, 1-2-4-All, spike and step-2 tests pass unedited | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts e2e/one-two-four-all.spec.ts`: 23 passed (the 21 from step 2 plus the 2 above). |
+| U5 | Added bundle size recorded | `done-verified-locally` | Same measurement as S6: 683,224 → 726,598 bytes raw (+43,374), 218,251 → 232,146 bytes gzip -9 (+13,895). rough.js and its helpers account for 27,105 raw / 8,777 gzip of that, in a chunk loaded only when a template surface first draws. |
+
+## Phase 8: Visual vocabulary and the next structures — 8.2 done, the rest not started
 
 | # | Exit criterion | Status | Evidence / external step |
 | --- | --- | --- | --- |
 | 8.1 | Troika Consulting and Wise Crowds run end to end with role rotation and the turned-back state (a turned-away client receives no consultation content until turn-back) | `not-started` | Engine test + Playwright; catalog §5 priority 1–2. |
-| 8.2 | Ecocycle Planning runs end to end: personal placements overlay onto the shared board, trap zones highlight, action cards attach | `not-started` | Catalog §3 Ecocycle entry. |
+| 8.2 | Ecocycle Planning runs end to end: personal placements overlay onto the shared board, trap zones highlight, action cards attach | `done-verified-locally` | `pnpm test:e2e e2e/structure-surfaces.spec.ts -g "Ecocycle"` (see U1–U3 above). |
 | 8.3 | Folding Spectrogram's fold pairs opposite positions deterministically | `not-started` | Property-tested like the other grouping rules. |
 | 8.4 | Options Place runs with participant-created sessions and mid-round moves | `not-started` | Self-selected grouping extension. |
 | 8.5 | Shift & Share runs with presenter stations and scheduled audience rotation between rounds | `not-started` | Stations + rotation rota; catalog §3 Shift & Share entry. |

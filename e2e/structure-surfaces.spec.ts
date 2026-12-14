@@ -944,3 +944,152 @@ test.describe('motion on the v1 surfaces (VISUAL_LIBRARIES §5 step 2)', () => {
     }
   });
 });
+
+/**
+ * Drag a card by its centre to a point on a board, given as fractions of the board: the
+ * pointer path a person takes (lift after a few pixels, then travel).
+ */
+async function dragOnto(page: Page, card: Locator, board: Locator, fx: number, fy: number) {
+  const [cardBox, boardBox] = await Promise.all([card.boundingBox(), board.boundingBox()]);
+  if (!cardBox || !boardBox) throw new Error('the card and the board must be laid out');
+  const x = cardBox.x + cardBox.width / 2;
+  const y = cardBox.y + cardBox.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 10, y, { steps: 2 });
+  await page.mouse.move(boardBox.x + boardBox.width * fx, boardBox.y + boardBox.height * fy, {
+    steps: 10,
+  });
+  await page.mouse.up();
+}
+
+test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
+  test('placements overlay, an occupied trap lights up, and a first step hangs on its card', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    // Tall enough that the tray and the whole diagram are on screen together for the drags.
+    const room = await newRoom(browser, 'ecocycle-planning', ['Bo', 'Ada'], {
+      viewport: { width: 1280, height: 1500 },
+    });
+    const bo = room.guests[0];
+    const ada = room.guests[1];
+    if (!ada || !bo) throw new Error('the Ecocycle test needs two guests');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — My Ecocycle');
+
+      // A new card waits in the tray until it is dragged onto the diagram.
+      const adaBoard = ada.page.getByTestId('template-cards');
+      await ada.page.getByTestId('note-input').fill('Weekly report');
+      await ada.page.getByTestId('note-input').press('Enter');
+      const adaTray = ada.page.getByTestId('board-tray');
+      await expect(adaTray.getByTestId('note-card')).toHaveCount(1);
+      await dragOnto(ada.page, adaTray.getByTestId('note-card'), adaBoard, 0.915, 0.5);
+      await expect(adaBoard.getByTestId('note-card')).toHaveCount(1);
+      await expect(ada.page.getByTestId('board-tray')).toHaveCount(0);
+
+      const boBoard = bo.page.getByTestId('template-cards');
+      await bo.page.getByTestId('note-input').fill('Hackathon');
+      await bo.page.getByTestId('note-input').press('Enter');
+      await dragOnto(
+        bo.page,
+        bo.page.getByTestId('board-tray').getByTestId('note-card'),
+        boBoard,
+        0.25,
+        0.75,
+      );
+      await expect(boBoard.getByTestId('note-card')).toHaveCount(1);
+      // Alone, Ada's Ecocycle holds only her own card.
+      await expect(adaBoard.getByTestId('note-card')).toHaveCount(1);
+
+      // Pairs: Bo's card lands on Ada's diagram where Bo put it (the birth quarter).
+      await advanceTo(room, '2 — Compare in pairs');
+      const hackathon = adaBoard.getByTestId('note-card').filter({ hasText: 'Hackathon' });
+      await expect(adaBoard.getByTestId('note-card')).toHaveCount(2);
+      await expect
+        .poll(async () => {
+          const [card, board] = await Promise.all([
+            hackathon.boundingBox(),
+            adaBoard.boundingBox(),
+          ]);
+          if (!card || !board) return '';
+          const cx = (card.x + card.width / 2 - board.x) / board.width;
+          const cy = (card.y + card.height / 2 - board.y) / board.height;
+          return cx < 0.5 && cy > 0.5 ? 'birth' : `${cx.toFixed(2)},${cy.toFixed(2)}`;
+        })
+        .toBe('birth');
+
+      await advanceTo(room, '3 — The shared Ecocycle');
+      await expect(boBoard.getByTestId('note-card')).toHaveCount(2);
+      // No trap is watched yet: nothing lights.
+      await expect(ada.page.locator('[data-testid="template-zone"][data-lit="true"]')).toHaveCount(
+        0,
+      );
+
+      // The traps step watches both traps: the occupied one lights, the empty one does not.
+      await advanceTo(room, '4 — Find the traps');
+      const zone = (page: Page, id: string) =>
+        page.locator(`[data-testid="template-zone"][data-zone="${id}"]`);
+      await expect(zone(ada.page, 'rigidity-trap')).toHaveAttribute('data-lit', 'true');
+      await expect(zone(bo.page, 'rigidity-trap')).toHaveAttribute('data-lit', 'true');
+      await expect(zone(ada.page, 'scarcity-trap')).toHaveAttribute('data-lit', 'false');
+
+      // First steps hang on trapped cards only, in the room's view of the same card.
+      await advanceTo(room, '5 — First steps');
+      const report = adaBoard.getByTestId('note-card').filter({ hasText: 'Weekly report' });
+      await expect(hackathon.getByTestId('first-step-add')).toHaveCount(0);
+      await report.getByTestId('first-step-add').click();
+      await ada.page.getByTestId('first-step-input').fill('Pause it for a month');
+      await ada.page.getByTestId('first-step-input').press('Enter');
+      await expect(report.getByTestId('first-step')).toHaveText(/Pause it for a month/);
+      await expect(
+        boBoard
+          .getByTestId('note-card')
+          .filter({ hasText: 'Weekly report' })
+          .getByTestId('first-step'),
+      ).toHaveText(/Pause it for a month/);
+      // Writing the step neither edited nor moved the card it hangs on.
+      await expect(ada.page.getByTestId('note-edit')).toHaveCount(0);
+      await expect(zone(ada.page, 'rigidity-trap')).toHaveAttribute('data-lit', 'true');
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('at 360px the diagram scrolls instead of reflowing, and the keyboard places a card', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const room = await newRoom(browser, 'ecocycle-planning', ['Ada'], {
+      viewport: { width: 360, height: 720 },
+    });
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the 360px test needs a guest');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — My Ecocycle');
+      await ada.page.getByTestId('note-input').fill('Budget review');
+      await ada.page.getByTestId('note-input').press('Enter');
+      const tray = ada.page.getByTestId('board-tray');
+      await expect(tray.getByTestId('note-card')).toHaveCount(1);
+
+      // The page never scrolls sideways; the diagram keeps its shape and scrolls in its frame.
+      expect(await scrollWidth(ada.page)).toBeLessThanOrEqual(360);
+      const board = ada.page.getByTestId('template-cards');
+      const boardBox = await board.boundingBox();
+      expect(boardBox?.width ?? 0).toBeGreaterThan(600);
+      expect((boardBox?.width ?? 0) / (boardBox?.height ?? 1)).toBeCloseTo(1.6, 1);
+
+      // Keyboard alone: focus the waiting card and nudge it onto the diagram.
+      await tray.getByTestId('note-card').focus();
+      await ada.page.keyboard.press('Shift+ArrowRight');
+      await expect(board.getByTestId('note-card')).toHaveCount(1);
+      await expect(ada.page.getByTestId('board-tray')).toHaveCount(0);
+      await expect(board.getByTestId('note-card')).toHaveClass(/placed/);
+      await expect(board.getByTestId('note-card')).toBeFocused();
+    } finally {
+      await room.close();
+    }
+  });
+});

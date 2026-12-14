@@ -15,6 +15,7 @@ import Chatterfall from './Chatterfall.svelte';
 import FifteenCard from './FifteenCard.svelte';
 import MergeLadder from './MergeLadder.svelte';
 import PartnerCard from './PartnerCard.svelte';
+import TemplateBoard from './TemplateBoard.svelte';
 import W3Ladder from './W3Ladder.svelte';
 import { isSurfaceComponent, type SurfaceComponentName } from './registry';
 import type { SurfaceProps } from './props';
@@ -29,6 +30,7 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent>> = {
   'partner-card': PartnerCard,
   'w3-ladder': W3Ladder,
   'fifteen-card': FifteenCard,
+  'template-board': TemplateBoard,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */

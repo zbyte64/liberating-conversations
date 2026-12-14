@@ -30,13 +30,28 @@
     readonly movable: boolean;
     /** Another card may be dropped on this one to reorder (narrow form only). */
     readonly reorderable: boolean;
+    /**
+     * Read when the card leaves this spot: true while the card is still on the board (it moved
+     * from a diagram's tray onto the diagram), so it leaves without the tear-off animation.
+     */
+    readonly staying?: () => boolean;
     readonly onkeydown: (event: KeyboardEvent) => void;
     readonly onclick: (event: MouseEvent) => void;
     readonly children: Snippet;
   }
 
-  let { card, place, placed, mine, movable, reorderable, onkeydown, onclick, children }: Props =
-    $props();
+  let {
+    card,
+    place,
+    placed,
+    mine,
+    movable,
+    reorderable,
+    staying,
+    onkeydown,
+    onclick,
+    children,
+  }: Props = $props();
 
   const draggable = createDraggable({
     get id() {
@@ -75,7 +90,7 @@
   {onkeydown}
   {onclick}
   in:scale={popIn()}
-  out:fly={tearOut()}
+  out:fly={staying?.() ? { duration: 0 } : tearOut()}
   {@attach movable ? draggable.attach : undefined}
   {@attach droppable.attach}
   {@attach paper(draggable.isDragging)}

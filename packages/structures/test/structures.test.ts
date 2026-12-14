@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ONE_TWO_FOUR_ALL_ID,
+  ECOCYCLE_PLANNING_ID,
   ONE_TWO_FOUR_ALL_URL,
   STRUCTURES,
+  ecocyclePlanning,
   findStructure,
   lsStringSchema,
   oneTwoFourAll,
@@ -15,7 +17,7 @@ import {
 describe('1-2-4-All as data', () => {
   it('is the shipped definition, found by its id', () => {
     // Phase 3 ships four v1 structures and the follow-up; 1-2-4-All is still in the library.
-    expect(STRUCTURES).toHaveLength(5);
+    expect(STRUCTURES).toHaveLength(6);
     const parsed = structureDefinitionSchema.parse(oneTwoFourAll);
     expect(findStructure(ONE_TWO_FOUR_ALL_ID)).toEqual(parsed);
     // The shipped definition is the raw data with every default filled in, nothing else.
@@ -237,5 +239,65 @@ describe('LS string schema', () => {
     expect(lsStringSchema.safeParse({ ...string, steps: [{ structureId: 'x' }] }).success).toBe(
       false,
     );
+  });
+});
+
+describe('the Ecocycle board as data', () => {
+  // A fresh copy of the shipped definition per case, so a mutation never leaks between them.
+  const copy = (): StructureInput => structuredClone(ecocyclePlanning);
+  const step = (input: StructureInput, index: number) => {
+    const found = input.steps[index];
+    if (!found) throw new Error(`no step ${index}`);
+    return found;
+  };
+  const actionsOf = (input: StructureInput) => {
+    const found = step(input, 4).artifacts?.find((artifact) => artifact.id === 'actions');
+    if (!found) throw new Error('no actions artifact');
+    return found;
+  };
+
+  it('is found by its id and validates against the structure schema', () => {
+    expect(findStructure(ECOCYCLE_PLANNING_ID)?.id).toBe(ECOCYCLE_PLANNING_ID);
+    expect(structureDefinitionSchema.safeParse(ecocyclePlanning).success).toBe(true);
+  });
+
+  it('rejects a template-board surface without a template', () => {
+    const input = copy();
+    delete step(input, 0).surface?.template;
+    expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
+  });
+
+  it('rejects a template on a surface that is not a template board', () => {
+    const input = copy();
+    step(input, 0).surface = { component: 'chatterfall', template: 'ecocycle' };
+    expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
+  });
+
+  it('rejects a highlight zone the template does not have', () => {
+    const input = copy();
+    step(input, 3).surface = {
+      component: 'template-board',
+      template: 'ecocycle',
+      highlight: ['no-such-zone'],
+    };
+    expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
+  });
+
+  it('rejects an attachTo that names no artifact of the step', () => {
+    const input = copy();
+    actionsOf(input).kind = { kind: 'notes', attachTo: 'ghost' };
+    expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
+  });
+
+  it('rejects an attachTo that names the artifact itself', () => {
+    const input = copy();
+    actionsOf(input).kind = { kind: 'notes', attachTo: 'actions' };
+    expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
+  });
+
+  it('rejects an attachTo on an artifact that is not notes', () => {
+    const input = copy();
+    actionsOf(input).kind = { kind: 'list', attachTo: 'activities' } as never;
+    expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
   });
 });

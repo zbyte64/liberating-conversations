@@ -781,7 +781,7 @@ pre {
 /* Narrow form (catalog §1.5): the board becomes a vertical flow of cards in placement
  * order — free placement becomes ordering, and no note is ever hidden. */
 @media (max-width: 40rem) {
-  .note-board {
+  .note-board:not(.diagram) {
     display: flex;
     flex-direction: column;
     gap: 0.6rem;
@@ -789,7 +789,7 @@ pre {
     min-height: 8rem;
   }
 
-  .note-board .sticky {
+  .note-board:not(.diagram) .sticky {
     position: static;
     width: auto;
     max-width: none;
@@ -836,4 +836,155 @@ pre {
 [data-flash] {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* A plain board's wrapper is invisible to layout; a diagram's scrolls sideways when the
+ * screen is narrower than the diagram (catalog §1.5: templates scroll, they never reflow). */
+.board-wrap {
+  display: contents;
+}
+
+.diagram-scroll {
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+/* A fixed template: the board keeps the template's shape, so a place means the same zone on
+ * every screen. Cards are a fixed share of its width (template.ts `CARD_CENTRE` assumes 15%). */
+.note-board.diagram {
+  display: block;
+  aspect-ratio: var(--board-aspect, 8 / 5);
+  min-width: 40rem;
+  min-height: 0;
+  padding: 0;
+  container-type: inline-size;
+}
+
+.note-board.diagram .sticky.placed {
+  width: 15%;
+  max-width: none;
+  padding: 0.35rem 0.45rem 0.25rem;
+  font-size: clamp(0.7rem, 1.6cqi, 0.85rem);
+}
+
+/* Cards that have no place yet wait above the diagram until they are dragged onto it. */
+.board-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.6rem;
+  min-height: 3rem;
+  margin-bottom: 0.6rem;
+  padding: 0.6rem;
+  border: 2px dashed color-mix(in srgb, var(--muted) 40%, transparent);
+  border-radius: 0.75rem;
+}
+
+.board-tray .tray-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.board-tray .sticky {
+  width: 11rem;
+}
+
+/* The drawing: rough.js strokes in the muted ink, the zones' names in the margin of each. */
+.template-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--muted);
+  pointer-events: none;
+}
+
+.template-label {
+  fill: var(--muted);
+  stroke: none;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.template-label.spot {
+  font-size: 20px;
+  font-weight: 500;
+}
+
+/* Zones are drop targets laid over the drawing: invisible until a card hovers one, or until a
+ * zone the step watches (Ecocycle's traps) holds a card. */
+.template-zone {
+  position: absolute;
+  border-radius: 0.5rem;
+  transition: background-color 200ms ease-out;
+}
+
+.template-zone.round {
+  border-radius: 50%;
+}
+
+.template-zone.over {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.template-zone.watched {
+  outline: 2px dashed color-mix(in srgb, #b3261e 45%, transparent);
+  outline-offset: -2px;
+}
+
+.template-zone.lit {
+  background: color-mix(in srgb, #b3261e 18%, transparent);
+  outline-color: #b3261e;
+}
+
+/* First steps (Ecocycle's action notes) ride on their card in the reserved colour: white
+ * paper with a deep teal edge, a colour no author's cards wear. */
+.first-steps {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.first-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem;
+  padding: 0.2rem 0.35rem;
+  border-left: 4px solid #0f766e;
+  border-radius: 2px;
+  background: #ffffff;
+  font-size: 0.85em;
+}
+
+.first-step-text {
+  flex: 1 1 auto;
+}
+
+.first-step-remove,
+.first-step-add {
+  border: none;
+  background: none;
+  color: #0f766e;
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.first-step-add {
+  margin-top: 0.25rem;
+  padding: 0.1rem 0.3rem;
+  border: 1px dashed #0f766e;
+  border-radius: 2px;
+}
+
+.first-step-input {
+  width: 100%;
+  margin-top: 0.25rem;
+  font: inherit;
+  font-size: 0.85em;
 }

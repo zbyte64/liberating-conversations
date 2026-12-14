@@ -60,6 +60,8 @@ export interface ArtifactPlan {
   readonly label?: string;
   /** Values stay private to their author until a facilitator releases the artifact. */
   readonly held?: boolean;
+  /** A notes artifact whose cards each hang on a card of this artifact (the step's `attachTo`). */
+  readonly attachTo?: string;
 }
 
 /** A grouping rule, as the engine needs it: the kind and the numbers that shape it. */
@@ -111,6 +113,8 @@ export interface StepPlan {
   readonly surface?: {
     readonly component: string;
     readonly artifacts?: readonly string[];
+    readonly template?: string;
+    readonly highlight?: readonly string[];
   };
   readonly artifacts: readonly ArtifactPlan[];
 }
@@ -214,6 +218,11 @@ export interface Artifact {
    * Shared state: the group sees the same arrangement.
    */
   readonly pos?: { readonly x: number; readonly y: number };
+  /**
+   * The card (noteId) of the step's `attachTo` artifact this note hangs on; kept by every edit,
+   * move and carry. Absent on every other value.
+   */
+  readonly attachedTo?: string;
   /**
    * A torn-off card: removed from every live board, kept in the session record (`outputs`)
    * so the export still names it and an undo can re-post it. Never carried into a new step.
@@ -459,6 +468,8 @@ export type Command =
       readonly type: 'postNote';
       readonly artifactId: string;
       readonly text?: string;
+      /** The card of the `attachTo` artifact this note hangs on; required when the artifact declares one. */
+      readonly attachedTo?: string;
       readonly artifact?: string;
       readonly list?: readonly string[];
       /** Which entry a list replaces (a callout for a "call out the name" step). */

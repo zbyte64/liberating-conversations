@@ -859,7 +859,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   shared artifact, robust/hedging sorting lanes. Shares the matrix primitive with
   Agreement & Certainty.
 
-### Ecocycle Planning [backlog]
+### Ecocycle Planning [Phase 8]
 
 <https://www.liberatingstructures.com/ecocycle-planning>
 
@@ -883,6 +883,9 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** missing: fixed-diagram placement artifact (card + phase region, optional
   second region), personal→shared overlay, zone highlighting, attached action cards.
   The flagship template-family structure; Panarchy, P2P and SKW reuse the machinery.
+- **Built (Phase 8):** `packages/structures/src/ecocycle-planning.ts` on the `template-board`
+  surface. Zones are derived from each card's `pos`, and first steps are notes with
+  `attachedTo` (VISUAL_LIBRARIES.md §4.6).
 
 ### Panarchy
 

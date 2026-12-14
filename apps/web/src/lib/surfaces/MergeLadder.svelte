@@ -11,7 +11,7 @@
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
-  import { rungStates } from '#lib/surfaces/ladder';
+  import { rungMark, rungStates } from '#lib/surfaces/ladder';
 
   type Props = SurfaceProps;
 
@@ -85,12 +85,7 @@
     });
   }
 
-  /** The rung mark for a born-step: the step's own title head ("2 — Pair up" → "2"). */
-  function rungLabel(stepId: string): string {
-    const step = view.structureSteps.find((candidate) => candidate.id === stepId);
-    const head = step?.title.split('—')[0]?.trim();
-    return head && head.length <= 4 ? head : (step?.title ?? stepId);
-  }
+  const rungLabel = (stepId: string): string => rungMark(view.structureSteps, stepId);
 </script>
 
 <section class="surface" data-testid="merge-ladder" aria-labelledby="merge-ladder-heading">

@@ -26,6 +26,8 @@ export const artifactIdSchema = z
 
 /** Milliseconds. Durations are always positive integers. */
 const durationMsSchema = z.number().int().min(1_000).max(3_600_000);
+// A structure's total is the sum of its steps, so it may run past one step's hour (Ecocycle: 75 min).
+const totalDurationMsSchema = z.number().int().min(1_000).max(7_200_000);
 
 /**
  * How a step divides the participants into groups.
@@ -106,7 +108,13 @@ export const artifactKindSchema = z
     // Every member is strict: a declaration carries its own kind's options and nothing else,
     // so an option that belongs to `list` is a validation error on a `notes`.
     z.strictObject({ kind: z.literal('none') }).meta({ title: 'NoArtifact' }),
-    z.strictObject({ kind: z.literal('notes') }).meta({ title: 'NotesArtifact' }),
+    z
+      .strictObject({
+        kind: z.literal('notes'),
+        /** Each note attaches to one card of this other notes artifact of the same step (Ecocycle's first steps on trapped items). */
+        attachTo: artifactIdSchema.optional(),
+      })
+      .meta({ title: 'NotesArtifact' }),
     z
       .strictObject({
         kind: z.literal('list'),
@@ -193,6 +201,20 @@ export const stepViewSchema = z
   .enum(['facilitator', 'participant', 'all'])
   .meta({ id: 'StepView' });
 
+/** The fixed diagrams a `template-board` surface can draw, and the zone ids each one has. */
+export const BOARD_TEMPLATES = {
+  ecocycle: [
+    'birth',
+    'maturity',
+    'creative-destruction',
+    'renewal',
+    'rigidity-trap',
+    'scarcity-trap',
+  ],
+} as const satisfies Record<string, readonly string[]>;
+export const boardTemplateSchema = z.enum(['ecocycle']).meta({ id: 'BoardTemplate' });
+export type BoardTemplateId = z.infer<typeof boardTemplateSchema>;
+
 /**
  * The purpose-built visual surface a step renders (Phase 7). `component` is the name of a view
  * component the client knows how to draw — data the engine carries and never interprets, like
@@ -202,9 +224,59 @@ export const stepViewSchema = z
 export const surfaceSchema = z
   .object({
     /** Which view component renders this step. Opaque to the engine. */
-    component: z.enum(['merge-ladder', 'chatterfall', 'partner-card', 'w3-ladder', 'fifteen-card']),
+    component: z.enum([
+      'merge-ladder',
+      'chatterfall',
+      'partner-card',
+      'w3-ladder',
+      'fifteen-card',
+      'template-board',
+    ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
+    /** The fixed diagram a `template-board` draws. */
+    template: boardTemplateSchema.optional(),
+    /** The template's zone ids that light up while a card sits in them (for example, traps). */
+    highlight: z
+      .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
+      .max(8)
+      .optional(),
+  })
+  .superRefine((surface, ctx) => {
+    if (surface.component === 'template-board' && surface.template === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a template-board surface needs a template',
+        path: ['template'],
+      });
+    }
+    if (surface.component !== 'template-board' && surface.template !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'only a template-board surface takes a template',
+        path: ['template'],
+      });
+    }
+    if (surface.highlight !== undefined) {
+      if (surface.component !== 'template-board') {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'only a template-board surface takes highlight',
+          path: ['highlight'],
+        });
+      } else if (surface.template !== undefined) {
+        const zones: readonly string[] = BOARD_TEMPLATES[surface.template];
+        for (const zone of surface.highlight) {
+          if (!zones.includes(zone)) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `${zone} is not a zone of ${surface.template}`,
+              path: ['highlight'],
+            });
+          }
+        }
+      }
+    }
   })
   .meta({ id: 'StepSurface', description: 'The purpose-built visual surface a step renders.' });
 
@@ -268,7 +340,7 @@ export const structureDefinitionSchema = z
     /** The invitation shown before the first step. */
     invitation: z.string().min(1).max(600),
     /** Declared for validation; the engine derives it from the steps as well. */
-    totalDurationMs: durationMsSchema.optional(),
+    totalDurationMs: totalDurationMsSchema.optional(),
     /**
      * Phase 3: what the facilitator sees between this structure and the next one in an LS
      * string — a summary screen, filled by the engine from the session's own artifacts. The
@@ -295,6 +367,17 @@ export const structureDefinitionSchema = z
       seen.add(step.id);
       const artifacts = new Set<string>();
       for (const artifact of step.artifacts) {
+        if (artifact.kind.kind === 'notes' && artifact.kind.attachTo !== undefined) {
+          const attachTo = artifact.kind.attachTo;
+          const target = step.artifacts.find((other) => other.id === attachTo);
+          if (attachTo === artifact.id || target?.kind.kind !== 'notes') {
+            ctx.addIssue({
+              code: 'custom',
+              message: `artifact ${artifact.id} attaches to ${attachTo}, which is not another notes artifact of step ${step.id}`,
+              path: ['steps'],
+            });
+          }
+        }
         if (artifacts.has(artifact.id)) {
           ctx.addIssue({
             code: 'custom',

@@ -244,11 +244,72 @@ export const heldCarryFixture: StructurePlan = oneStep({
   ],
 });
 
+export const ATTACH_FIXTURE = 'attach-fixture';
+
+/**
+ * A one-step structure for the attachment rules: `ideas` is a plain notes artifact, and
+ * `replies` is a notes artifact whose cards hang on a card of `ideas`.
+ */
+export const attachFixture: StructurePlan = oneStep({
+  id: ATTACH_FIXTURE,
+  steps: [
+    {
+      id: 'solo',
+      title: 'Solo',
+      prompt: 'Write ideas, then replies to them.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'ideas',
+          kind: { kind: 'notes' },
+          label: 'Ideas',
+          scope: 'participant',
+          carry: 'own',
+        },
+        {
+          id: 'replies',
+          kind: { kind: 'notes', attachTo: 'ideas' },
+          label: 'Replies',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+    {
+      id: 'next',
+      title: 'Next',
+      prompt: 'Carry the cards on.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'ideas',
+          kind: { kind: 'notes' },
+          label: 'Ideas',
+          scope: 'participant',
+          carry: 'own',
+        },
+        {
+          id: 'replies',
+          kind: { kind: 'notes', attachTo: 'ideas' },
+          label: 'Replies',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 /** Every step the engine can run in a test: the shipped plans plus the fixture. */
 export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   engineFixture,
   heldFixture,
   heldCarryFixture,
+  attachFixture,
   ...STRUCTURES,
 ]);
 

@@ -13,6 +13,8 @@ export {
   artifactKindSchema,
   artifactScopeSchema,
   attributionSchema,
+  BOARD_TEMPLATES,
+  boardTemplateSchema,
   carrySchema,
   groupingRuleSchema,
   stepArtifactSchema,
@@ -26,6 +28,7 @@ export {
   type ArtifactKindName,
   type ArtifactScope,
   type Attribution,
+  type BoardTemplateId,
   type GroupingRule,
   type StepArtifact,
   type StepSurface,
@@ -54,6 +57,11 @@ export {
   FIFTEEN_PERCENT_SOLUTIONS_URL,
   fifteenPercentSolutions,
 } from './fifteen-percent-solutions.js';
+export {
+  ECOCYCLE_PLANNING_ID,
+  ECOCYCLE_PLANNING_URL,
+  ecocyclePlanning,
+} from './ecocycle-planning.js';
 export { NEXT_STEP_ID, NEXT_STEP_INVITATION, nextStep } from './next-step.js';
 export { STRUCTURES, findStructure } from './library.js';
 export {

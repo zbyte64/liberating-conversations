@@ -33,7 +33,7 @@
     readonly onResumeTimer: () => void;
     readonly onExtendTimer: () => void;
     readonly onSkipTimer: () => void;
-    readonly onSaveNote: (artifact: string, text: string) => void;
+    readonly onSaveNote: (artifact: string, text: string, attachedTo?: string) => void;
     readonly onVote: (options: {
       artifactId: string;
       forOwner: string;

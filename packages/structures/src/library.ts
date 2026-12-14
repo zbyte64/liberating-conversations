@@ -7,6 +7,7 @@
  * definitions it runs — which is what keeps "a fifth structure needs only a definition file"
  * true (see `packages/engine/test/agnostic.test.ts`).
  */
+import { ecocyclePlanningDefinition } from './ecocycle-planning.js';
 import { fifteenPercentSolutionsDefinition } from './fifteen-percent-solutions.js';
 import { impromptuNetworkingDefinition } from './impromptu-networking.js';
 import { nextStepDefinition } from './next-step.js';
@@ -20,6 +21,7 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
   impromptuNetworkingDefinition,
   whatSoWhatNowWhatDefinition,
   fifteenPercentSolutionsDefinition,
+  ecocyclePlanningDefinition,
   nextStepDefinition,
 ]);
 

@@ -161,7 +161,7 @@
         "totalDurationMs": {
           "type": "integer",
           "minimum": 1000,
-          "maximum": 3600000
+          "maximum": 7200000
         },
         "summaryScreen": {
           "type": "object",
@@ -503,6 +503,9 @@
             "kind": {
               "type": "string",
               "const": "notes"
+            },
+            "attachTo": {
+              "$ref": "#/$defs/ArtifactId"
             }
           },
           "required": [
@@ -627,7 +630,8 @@
             "chatterfall",
             "partner-card",
             "w3-ladder",
-            "fifteen-card"
+            "fifteen-card",
+            "template-board"
           ]
         },
         "artifacts": {
@@ -636,12 +640,29 @@
           "items": {
             "$ref": "#/$defs/ArtifactId"
           }
+        },
+        "template": {
+          "$ref": "#/$defs/BoardTemplate"
+        },
+        "highlight": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          }
         }
       },
       "required": [
         "component"
       ],
       "description": "The purpose-built visual surface a step renders."
+    },
+    "BoardTemplate": {
+      "type": "string",
+      "enum": [
+        "ecocycle"
+      ]
     }
   }
 }

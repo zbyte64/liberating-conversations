@@ -16,6 +16,12 @@
   // KeyboardSensor would take Enter and the arrows). A just-moved card keeps its new place
   // locally until the `moveNote` echo arrives, so it never snaps back. A tear-off is local
   // until the undo window closes, then one `deleteNote` — the undo never needs a round trip.
+  //
+  // A board with a `backdrop` is a diagram (a fixed template, VISUAL_LIBRARIES.md §4.6): the
+  // backdrop draws under the cards and may lay `zone:<id>` drop targets over the board, which
+  // place a card exactly as the board does. A diagram keeps its geometry at every width (it
+  // scrolls in the narrow form instead of becoming a column), and a card with no place yet
+  // waits in a tray above it until it is dragged onto the diagram.
 
   import {
     Accessibility,
@@ -26,7 +32,7 @@
     type DragStartEvent,
   } from '@dnd-kit/dom';
   import { DragDropProvider } from '@dnd-kit/svelte';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { MediaQuery, SvelteMap } from 'svelte/reactivity';
 
   import {
@@ -60,6 +66,12 @@
     readonly composerPlaceholder?: string;
     /** Extra corner controls per card (the 15% stamp and share flip). */
     readonly cardExtras?: Snippet<[BoardCard]>;
+    /** What hangs on a card under its text (Ecocycle's first steps). */
+    readonly cardAttachments?: Snippet<[BoardCard]>;
+    /** A diagram drawn under the cards: the board becomes a fixed template. */
+    readonly backdrop?: Snippet;
+    /** The tray's line while cards wait for a place on the diagram. */
+    readonly trayHint?: string;
     /** Read-only boards (the wall, prior rungs) take no gestures. */
     readonly readOnly?: boolean;
     readonly testId?: string;
@@ -81,6 +93,9 @@
     dotsLeft,
     composerPlaceholder = 'Write a note… Enter to post',
     cardExtras,
+    cardAttachments,
+    backdrop,
+    trayHint = 'Drag each card onto the board.',
     readOnly = false,
     testId = 'note-board',
     emptyText = 'Nothing here yet.',
@@ -96,6 +111,9 @@
 
   /** The narrow form (catalog §1.5): a vertical flow in placement order. */
   const narrow = new MediaQuery('(max-width: 40rem)');
+  /** A diagram keeps its geometry at every width, so only a plain board flows when narrow. */
+  const diagram = $derived(backdrop !== undefined);
+  const flowing = $derived(narrow.current && !diagram);
   /** Optimistic places of just-moved cards, until the `moveNote` echo carries them. */
   const localPos = new SvelteMap<string, { x: number; y: number }>();
   /** The card being dragged, and where on it the pointer grabbed (px from its top-left). */
@@ -108,7 +126,14 @@
   const shown = $derived(cards.filter((card) => !torn.some((t) => t.noteId === card.noteId)));
   /** Each card's index in `shown`: its flow slot when it has no place yet. */
   const indexOf = $derived(new Map(shown.map((card, index) => [card.noteId, index])));
-  const ordered = $derived(narrow.current ? narrowOrder(shown, placeOf) : shown);
+  const ordered = $derived(flowing ? narrowOrder(shown, placeOf) : shown);
+  /** On a diagram, a card with no place yet waits in the tray; everything else is on the board. */
+  const onBoard = $derived(diagram ? ordered.filter(isPlaced) : ordered);
+  const tray = $derived(diagram ? ordered.filter((card) => !isPlaced(card)) : []);
+
+  function isPlaced(card: BoardCard): boolean {
+    return card.pos !== undefined || localPos.has(card.noteId);
+  }
 
   function placeOf(card: BoardCard, index: number): { x: number; y: number } {
     return localPos.get(card.noteId) ?? card.pos ?? flowPosition(index);
@@ -277,7 +302,11 @@
       tearOff(card);
     } else if (targetId.startsWith('card:')) {
       reorder(card, targetId.slice('card:'.length));
-    } else if (targetId.startsWith('board:') && !narrow.current && boardEl) {
+    } else if (
+      (targetId.startsWith('board:') || targetId.startsWith('zone:')) &&
+      !flowing &&
+      boardEl
+    ) {
       const place = dropPlace(
         event.operation.position.current,
         drag.grab,
@@ -285,7 +314,7 @@
       );
       if (place) moveTo(card, place);
     }
-    // Anything else (no target, or the board in the narrow form): the card goes home.
+    // Anything else (no target, or a flowing board in the narrow form): the card goes home.
   }
 
   /** Narrow-form reorder: the dropped card lands next to the card it was dropped on. */
@@ -315,7 +344,8 @@
       return;
     }
     if (!mine || !onMove) return;
-    const step = 0.02;
+    // Shift takes bigger steps: across a diagram's zone in a few presses.
+    const step = event.shiftKey ? 0.1 : 0.02;
     const pos = placeOf(card, index);
     const delta: Record<string, [number, number]> = {
       ArrowLeft: [-step, 0],
@@ -326,7 +356,14 @@
     const move = delta[event.key];
     if (move) {
       event.preventDefault();
+      const fromTray = diagram && !isPlaced(card);
       moveTo(card, { x: clamp01(pos.x + move[0]), y: clamp01(pos.y + move[1]) });
+      // Leaving the tray re-creates the card on the diagram: keep the keyboard on it.
+      if (fromTray) {
+        void tick().then(() =>
+          boardEl?.querySelector<HTMLElement>(`[data-note="${card.noteId}"]`)?.focus(),
+        );
+      }
     }
   }
 
@@ -369,115 +406,134 @@
   onDragStart={dragStart}
   onDragEnd={dragEnd}
 >
-  <DropZone
-    id="board:{testId}"
-    class="note-board"
-    data-testid={testId}
-    data-layout=""
-    bind:element={boardEl}
-  >
-    {#each ordered as card (card.noteId)}
-      {@const index = indexOf.get(card.noteId) ?? 0}
-      {@const mine = card.owner === ownPeerId && !readOnly}
-      <StickyCard
-        {card}
-        place={placeOf(card, index)}
-        placed={card.pos !== undefined || localPos.has(card.noteId)}
-        {mine}
-        movable={mine && onMove !== undefined}
-        reorderable={mine && onMove !== undefined && narrow.current}
-        onkeydown={(event) => cardKey(event, card, index)}
-        onclick={(event) => {
-          if (event.defaultPrevented || event.detail === 0) return; // keyboard is cardKey's job
-          if (mine) startEdit(card);
-        }}
-      >
-        {#if editingId === card.noteId}
-          <textarea
-            class="sticky-edit"
-            data-testid="note-edit"
-            value={editDraft}
-            oninput={(event) => {
-              editDraft = event.currentTarget.value;
-            }}
-            onkeydown={(event) => editKey(event, card)}
-            onblur={() => commitEdit(card.noteId)}
-            maxlength="2000"
-            rows="3"></textarea>
-        {:else}
-          <p class="sticky-text" data-testid="note-text">
-            {card.text}
-          </p>
-        {/if}
-        <footer class="sticky-foot">
-          <span class="sticky-author">{card.ownerName}</span>
-          {#if rungLabel && card.bornStepId !== card.stepId}
-            <span
-              class="sticky-born"
-              data-testid="note-born"
-              title="Born in {rungLabel(card.bornStepId)}"
-            >
-              {rungLabel(card.bornStepId)}
-            </span>
-          {/if}
-          {#if card.held}
-            <span class="sticky-seal" data-testid="note-held">held</span>
-          {/if}
-          {#if onDot}
-            {@const count = dotCount?.(card) ?? 0}
-            {@const dotted = myDot?.(card) ?? false}
-            <button
-              type="button"
-              class="sticky-dot"
-              class:on={dotted}
-              data-testid="note-dot"
-              aria-pressed={dotted}
-              aria-label={dotted ? 'Take your dot back' : 'Put a dot on this note'}
-              disabled={!dotted && (dotsLeft ?? 0) <= 0}
-              onclick={(event) => {
-                event.stopPropagation();
-                onDot(card);
-              }}
-            >
-              ●{#if count > 0}<span data-testid="note-dot-count">{count}</span>{/if}
-            </button>
-          {/if}
-          {#if cardExtras}
-            {@render cardExtras(card)}
-          {/if}
-          {#if mine}
-            <button
-              type="button"
-              class="sticky-tear"
-              data-testid="note-tear"
-              aria-label="Tear off this note"
-              onclick={(event) => {
-                event.stopPropagation();
-                tearOff(card);
-              }}
-            >
-              ×
-            </button>
-          {/if}
-        </footer>
-      </StickyCard>
-    {/each}
-    {#if shown.length === 0}
-      <p class="muted board-empty" data-testid="board-empty">{emptyText}</p>
-    {/if}
-    {#if dragging !== null}
-      <DropZone
-        id="tear"
-        priority={4}
-        class="tear-strip"
-        data-testid="tear-strip"
-        aria-hidden="true"
-      >
-        Drop here to tear it off
-      </DropZone>
-    {/if}
-  </DropZone>
+  {#if diagram && (tray.length > 0 || shown.length === 0)}
+    <div class="board-tray" data-testid="board-tray">
+      <p class="muted tray-hint">{shown.length === 0 ? emptyText : trayHint}</p>
+      {#each tray as card (card.noteId)}
+        {@render sticky(card)}
+      {/each}
+    </div>
+  {/if}
+  <div class={diagram ? 'diagram-scroll' : 'board-wrap'}>
+    <DropZone
+      id="board:{testId}"
+      class={diagram ? 'note-board diagram' : 'note-board'}
+      data-testid={testId}
+      data-layout=""
+      bind:element={boardEl}
+    >
+      {@render backdrop?.()}
+      {#each onBoard as card (card.noteId)}
+        {@render sticky(card)}
+      {/each}
+      {#if shown.length === 0 && !diagram}
+        <p class="muted board-empty" data-testid="board-empty">{emptyText}</p>
+      {/if}
+      {#if dragging !== null}
+        <DropZone
+          id="tear"
+          priority={4}
+          class="tear-strip"
+          data-testid="tear-strip"
+          aria-hidden="true"
+        >
+          Drop here to tear it off
+        </DropZone>
+      {/if}
+    </DropZone>
+  </div>
 </DragDropProvider>
+
+{#snippet sticky(card: BoardCard)}
+  {@const index = indexOf.get(card.noteId) ?? 0}
+  {@const mine = card.owner === ownPeerId && !readOnly}
+  <StickyCard
+    {card}
+    place={placeOf(card, index)}
+    placed={isPlaced(card)}
+    {mine}
+    movable={mine && onMove !== undefined}
+    reorderable={mine && onMove !== undefined && flowing}
+    staying={() => shown.some((candidate) => candidate.noteId === card.noteId)}
+    onkeydown={(event) => cardKey(event, card, index)}
+    onclick={(event) => {
+      if (event.defaultPrevented || event.detail === 0) return; // keyboard is cardKey's job
+      if (mine) startEdit(card);
+    }}
+  >
+    {#if editingId === card.noteId}
+      <textarea
+        class="sticky-edit"
+        data-testid="note-edit"
+        value={editDraft}
+        oninput={(event) => {
+          editDraft = event.currentTarget.value;
+        }}
+        onkeydown={(event) => editKey(event, card)}
+        onblur={() => commitEdit(card.noteId)}
+        maxlength="2000"
+        rows="3"></textarea>
+    {:else}
+      <p class="sticky-text" data-testid="note-text">
+        {card.text}
+      </p>
+    {/if}
+    {#if cardAttachments}
+      {@render cardAttachments(card)}
+    {/if}
+    <footer class="sticky-foot">
+      <span class="sticky-author">{card.ownerName}</span>
+      {#if rungLabel && card.bornStepId !== card.stepId}
+        <span
+          class="sticky-born"
+          data-testid="note-born"
+          title="Born in {rungLabel(card.bornStepId)}"
+        >
+          {rungLabel(card.bornStepId)}
+        </span>
+      {/if}
+      {#if card.held}
+        <span class="sticky-seal" data-testid="note-held">held</span>
+      {/if}
+      {#if onDot}
+        {@const count = dotCount?.(card) ?? 0}
+        {@const dotted = myDot?.(card) ?? false}
+        <button
+          type="button"
+          class="sticky-dot"
+          class:on={dotted}
+          data-testid="note-dot"
+          aria-pressed={dotted}
+          aria-label={dotted ? 'Take your dot back' : 'Put a dot on this note'}
+          disabled={!dotted && (dotsLeft ?? 0) <= 0}
+          onclick={(event) => {
+            event.stopPropagation();
+            onDot(card);
+          }}
+        >
+          ●{#if count > 0}<span data-testid="note-dot-count">{count}</span>{/if}
+        </button>
+      {/if}
+      {#if cardExtras}
+        {@render cardExtras(card)}
+      {/if}
+      {#if mine}
+        <button
+          type="button"
+          class="sticky-tear"
+          data-testid="note-tear"
+          aria-label="Tear off this note"
+          onclick={(event) => {
+            event.stopPropagation();
+            tearOff(card);
+          }}
+        >
+          ×
+        </button>
+      {/if}
+    </footer>
+  </StickyCard>
+{/snippet}
 
 {#if torn.length > 0}
   <p class="undo-toast" role="status" data-testid="note-undo">

@@ -985,7 +985,7 @@
             onResumeTimer={() => flow?.resumeTimer()}
             onExtendTimer={() => flow?.extendTimer(60_000)}
             onSkipTimer={() => flow?.skipTimer()}
-            onSaveNote={(artifact, text) => flow?.saveNote(artifact, text)}
+            onSaveNote={(artifact, text, attachedTo) => flow?.saveNote(artifact, text, attachedTo)}
             onVote={(options) => flow?.vote(options)}
             onRelease={(artifactId) => flow?.release(artifactId)}
             onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}

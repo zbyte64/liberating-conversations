@@ -16,7 +16,7 @@ import {
   type SessionMember,
 } from '../src/index.js';
 import type { LsStringPlan, StructurePlan } from '../src/index.js';
-import { ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
+import { ATTACH_FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf, startWith } from './fixtures.js';
 
 function newHost(): { host: SessionHost } {
   const host = new SessionHost({
@@ -277,5 +277,84 @@ describe('a notes artifact is a board of cards', () => {
     const emptied = host.state.artifacts.filter((value) => value.artifactId === 'pick-dots');
     expect(JSON.parse(emptied[0]?.text ?? '[]')).toHaveLength(0);
     void second;
+  });
+});
+
+describe('notes that hang on another artifact', () => {
+  const noteOf = (host: SessionHost, artifactId: string, stepId = 'solo'): Artifact | undefined =>
+    host.state.artifacts.find(
+      (value) => value.artifactId === artifactId && value.stepId === stepId,
+    );
+
+  it('a reply attaches to a live card and keeps the link through a move and a carry', () => {
+    const { host } = newHost();
+    host.run('host', startWith([ATTACH_FIXTURE]));
+    host.run('ada', { type: 'postNote', artifactId: 'ideas', text: 'idea' });
+    const idea = noteOf(host, 'ideas') as Artifact;
+    const reply = host.run('ada', {
+      type: 'postNote',
+      artifactId: 'replies',
+      text: 'reply',
+      attachedTo: idea.noteId,
+    });
+    expect(reply.accepted).toBe(true);
+    const placed = noteOf(host, 'replies') as Artifact;
+    expect(placed.attachedTo).toBe(idea.noteId);
+    host.run('ada', {
+      type: 'moveNote',
+      artifactId: 'replies',
+      noteId: placed.noteId as string,
+      x: 0.5,
+      y: 0.5,
+    });
+    expect(noteOf(host, 'replies')?.attachedTo).toBe(idea.noteId);
+    host.run('host', { type: 'advanceStep' });
+    expect(noteOf(host, 'replies', 'next')?.attachedTo).toBe(idea.noteId);
+  });
+
+  it('a reply must name a live card of the artifact it hangs on', () => {
+    const { host } = newHost();
+    host.run('host', startWith([ATTACH_FIXTURE]));
+    const missing = host.run('ada', { type: 'postNote', artifactId: 'replies', text: 'x' });
+    expect(missing.accepted).toBe(false);
+    if (!missing.accepted) expect(missing.reason).toBe('invalid');
+    const unknown = host.run('ada', {
+      type: 'postNote',
+      artifactId: 'replies',
+      text: 'x',
+      attachedTo: 'n-none',
+    });
+    expect(unknown.accepted).toBe(false);
+    if (!unknown.accepted) expect(unknown.reason).toBe('unknown-note');
+    host.run('ada', { type: 'postNote', artifactId: 'ideas', text: 'idea' });
+    const idea = noteOf(host, 'ideas') as Artifact;
+    host.run('ada', {
+      type: 'deleteNote',
+      artifactId: 'ideas',
+      noteId: idea.noteId as string,
+    });
+    const torn = host.run('ada', {
+      type: 'postNote',
+      artifactId: 'replies',
+      text: 'x',
+      attachedTo: idea.noteId,
+    });
+    expect(torn.accepted).toBe(false);
+    if (!torn.accepted) expect(torn.reason).toBe('unknown-note');
+  });
+
+  it('a plain notes artifact refuses an attachment', () => {
+    const { host } = newHost();
+    host.run('host', startWith([ATTACH_FIXTURE]));
+    host.run('ada', { type: 'postNote', artifactId: 'ideas', text: 'idea' });
+    const idea = noteOf(host, 'ideas') as Artifact;
+    const refused = host.run('ada', {
+      type: 'postNote',
+      artifactId: 'ideas',
+      text: 'second',
+      attachedTo: idea.noteId,
+    });
+    expect(refused.accepted).toBe(false);
+    if (!refused.accepted) expect(refused.reason).toBe('invalid');
   });
 });

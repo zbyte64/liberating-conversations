@@ -12,6 +12,8 @@ export interface BoardCard {
   readonly bornStepId: string;
   readonly pos?: { readonly x: number; readonly y: number };
   readonly held: boolean;
+  /** The card this one hangs on (an Ecocycle first step on its activity). */
+  readonly attachedTo?: string;
 }
 
 /**

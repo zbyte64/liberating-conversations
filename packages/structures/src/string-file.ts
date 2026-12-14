@@ -56,6 +56,8 @@ export interface StructureStepSummary {
   readonly surface?: {
     readonly component: string;
     readonly artifacts?: readonly string[];
+    readonly template?: string;
+    readonly highlight?: readonly string[];
   };
   /** What the step collects: id, kind, who owns a value, and how it carries. */
   readonly artifacts: ReadonlyArray<{
@@ -67,6 +69,8 @@ export interface StructureStepSummary {
     readonly label?: string;
     /** Held until a facilitator releases the artifact (Phase 7). */
     readonly held?: boolean;
+    /** A notes artifact whose cards each hang on a card of this artifact (Ecocycle first steps). */
+    readonly attachTo?: string;
   }>;
 }
 
@@ -128,10 +132,16 @@ export interface ResolvableStructure {
     readonly surface?: {
       readonly component: string;
       readonly artifacts?: readonly string[];
+      readonly template?: string;
+      readonly highlight?: readonly string[];
     };
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
-      readonly kind: { readonly kind: string; readonly allocation?: number };
+      readonly kind: {
+        readonly kind: string;
+        readonly allocation?: number;
+        readonly attachTo?: string;
+      };
       readonly scope: 'participant' | 'group';
       readonly carry: 'none' | 'own' | 'group';
       /** The label a client shows beside the artifact, e.g. "My 15%". */
@@ -193,6 +203,8 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
             surface: {
               component: step.surface.component,
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
+              ...(step.surface.template ? { template: step.surface.template } : {}),
+              ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
             },
           }
         : {}),
@@ -204,6 +216,9 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         ...(artifact.label !== undefined ? { label: artifact.label } : {}),
         ...(artifact.held === true ? { held: true } : {}),
         ...(artifact.kind.kind === 'votes' ? { jar: artifact.kind.allocation } : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.attachTo !== undefined
+          ? { attachTo: artifact.kind.attachTo }
+          : {}),
       })),
     })),
   };
@@ -296,15 +311,24 @@ function readPlans(
           ? (rawSurface as Record<string, unknown>)
           : undefined;
       const component = surfaceRecord?.['component'];
+      const template = surfaceRecord?.['template'];
       const surface: StructureStepSummary['surface'] =
         typeof component === 'string' && component !== ''
           ? {
               component,
               ...(Array.isArray(surfaceRecord?.['artifacts'])
                 ? {
-                    artifacts: (surfaceRecord['artifacts'] as unknown[])
-                      .filter((entry): entry is string => typeof entry === 'string')
-                      .map((entry) => entry),
+                    artifacts: (surfaceRecord['artifacts'] as unknown[]).filter(
+                      (entry): entry is string => typeof entry === 'string',
+                    ),
+                  }
+                : {}),
+              ...(typeof template === 'string' && template !== '' ? { template } : {}),
+              ...(Array.isArray(surfaceRecord?.['highlight'])
+                ? {
+                    highlight: (surfaceRecord['highlight'] as unknown[]).filter(
+                      (entry): entry is string => typeof entry === 'string',
+                    ),
                   }
                 : {}),
             }
@@ -340,6 +364,9 @@ function readPlans(
             ...(typeof label === 'string' && label !== '' ? { label } : {}),
             ...(item['held'] === true ? { held: true } : {}),
             ...(typeof item['jar'] === 'number' ? { jar: item['jar'] } : {}),
+            ...(typeof item['attachTo'] === 'string' && item['attachTo'] !== ''
+              ? { attachTo: item['attachTo'] }
+              : {}),
           };
         }),
       };

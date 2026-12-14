@@ -38,7 +38,7 @@ Versions and download figures were checked against the npm registry on 2026-12-0
 | [`motion`](https://motion.dev/docs/layout-animations) | 15.x (`animateLayout` needs ≥14.1) | MIT | Motion grammar: carry-over glide, regrouping shuffle, Chatterfall cascade, flips, pop-in | Every surface |
 | [`@dnd-kit/svelte`](https://dndkit.com/svelte/quickstart) (+ `@dnd-kit/dom`) | 0.5.x, **pin exactly** (pre-1.0) | MIT | Drag, drop targets, collision, pointer/touch/keyboard sensors, screen-reader announcements | Every board |
 | [`@formkit/auto-animate`](https://auto-animate.formkit.com/) | 0.11.x | MIT | Zero-config animation for small lists that are not note cards | Chips, queues, trails |
-| [`roughjs`](https://roughjs.com/) | 4.6.x | MIT | Hand-drawn rendering of fixed templates (loops, quadrants, petals, rings, bands) | Template surfaces |
+| [`roughjs`](https://roughjs.com/) | 4.6.x | MIT | Hand-drawn rendering of fixed templates (loops, quadrants, petals, rings, bands) | Template surfaces (dynamic import in `TemplateBoard`) |
 | [`@xyflow/svelte`](https://svelteflow.dev/) | 2.0.x | MIT | Node/edge graph editing | Social Network Webbing only |
 | [`perfect-freehand`](https://github.com/steveruizok/perfect-freehand) | 1.2.x | MIT | Pressure-sensitive stroke outlines | Drawing Together, Spiral Journal |
 
@@ -54,7 +54,8 @@ Versions and download figures were checked against the npm registry on 2026-12-0
 | Shared card to the harvest (15%) | Motion `animate` from the source card's rectangle (`flyFrom()`) | The wall copy and my card coexist, so they cannot share a layout id |
 | Pop-in / tear-off | Svelte `in:` / `out:` transitions | Vanilla Motion has no exit-animation equivalent of React's `AnimatePresence` |
 | Narrow form (360px) drag-to-reorder | dnd-kit card droppables (`card:<noteId>`, narrow form only) | The drop rewrites `pos.y` between neighbours (§4.5) |
-| Fixed templates (Ecocycle, 2×2, P2P, Panarchy, STAR, W3 nested view) | rough.js drawing + dnd-kit zones | Geometry is data; zones are droppables |
+| Fixed templates (Ecocycle, 2×2, P2P, Panarchy, STAR, W3 nested view) | rough.js drawing + dnd-kit zones (`TemplateBoard`) | Geometry is data (`surfaces/template.ts`); a card's zones are derived from its `pos`; `zone:<id>` droppables (§4.6) |
+| Trap highlight, first steps on a trapped card (Ecocycle) | CSS on the zone + Svelte; auto-animate on the step list | A step's `surface.highlight` names the zones that light while occupied; first steps are notes with `attachedTo` |
 | Spectrum line, STAR axes | dnd-kit with an axis-locking modifier | A position is a value on the axis (catalog §1.3) |
 | Seats, spotlight, stations, talking token | Svelte layout + Motion `animate` (`shuffle()`) | A new partner's tile slides in beside mine; tilt is CSS `rotate` |
 | Partner trail, question queue, title mosaic | auto-animate (`autoList`) | Not note cards, so no shared layout ids; skips entries off-screen |
@@ -161,8 +162,8 @@ Svelte `out:` transition on the card. Pop-in uses `in:`.
   nobody may lift is simply not attached, and a card being edited is refused in
   `onBeforeDragStart`.
 - **Drop targets.** The board itself (`board:<key>`), the tear strip (`tear`), each card
-  (`card:<noteId>`, the narrow-form reorder; stacking later) and, from Phase 8, template zones
-  (`zone:<id>`). The tear strip overlays the board's bottom edge and is rendered only while a
+  (`card:<noteId>`, the narrow-form reorder; stacking later) and template zones
+  (`zone:<id>`, §4.6). The tear strip overlays the board's bottom edge and is rendered only while a
   card is lifted, so it costs nothing against the clutter budget. A lifted card's own
   `card:` target is disabled (dnd-kit does not exclude the source from collisions).
 - **Drop → command.** `onDragEnd` maps the target to one command and nothing else:
@@ -172,7 +173,7 @@ Svelte `out:` transition on the card. Pop-in uses `in:`.
   | `board:*` | `onMove(card, x, y)`, with fractions from the drop point and `clamp01` |
   | `tear` | the existing local tear-off with undo, then `onDelete` |
   | `card:*` | narrow form: reorder (§4.5). Wide form: card targets are disabled, so a drop on a card is a board move. Stacking: **engine gap**, no stack command yet (catalog §2.1) |
-  | `zone:*` | template placement (Phase 8 primitive) |
+  | `zone:*` | the same `onMove` as `board:*`: the zone a card is in is derived from its place (§4.6) |
 
 - **Sensors.**
   - `PointerSensor` with a 4 px `Distance` constraint replaces today's hand-rolled 4 px arming,
@@ -223,18 +224,51 @@ instead (`reorderPlace`). There is no order field. `createSortable` is not used:
 optimistic DOM reordering would fight Svelte's keyed `#each` and Motion's layout animation
 over the same elements.
 
+A diagram does not flow. It keeps its shape at a minimum width of 40rem and scrolls inside
+its own frame (catalog §1.5: matrices scroll), so a place still means the same zone on a
+phone.
+
 auto-animate is **not** used on note cards: two layout systems on one element would fight.
 It serves the small lists outside the card system (Impromptu's partner trail, question
 queues, the 9 Whys title mosaic) through `use:autoAnimate`.
 
 ### 4.6 rough.js: templates that look hand-drawn
 
-Template geometry (zone polygons, loop paths, axis ends) is data in fractions of the board,
-declared next to the surface component. The component draws it with rough.js into an SVG
-layer behind the cards, with a **fixed `seed` per template** so every peer sees the same
-wobble. Zones are separate, invisible DOM regions registered as dnd-kit droppables. rough.js
-draws; it never receives events. Zone highlighting (Ecocycle trap zones, occupied quadrants)
-is CSS on the zone element.
+Template geometry (zone outlines, loop paths, axis ends) is data in fractions of the board,
+in `apps/web/src/lib/surfaces/template.ts`. The `template-board` surface (`TemplateBoard`)
+draws it with rough.js into an SVG layer behind the cards, with a **fixed `seed` per
+template** so every peer sees the same wobble. rough.js is dynamically imported by that
+surface, and only its `generator()` is used (`toPaths` gives path data that Svelte renders),
+so nothing of it touches the DOM or SSR. Zones are separate, invisible DOM regions
+registered as dnd-kit droppables. rough.js draws; it never receives events.
+
+Built with Ecocycle Planning (§5 step 3):
+
+- **Declared, not inferred.** A step names its diagram with
+  `surface: { component: 'template-board', template: 'ecocycle', highlight?: [zone ids] }`.
+  The zone ids a template has are listed in `BOARD_TEMPLATES` (`@libcon/structures`), so a
+  definition that highlights a zone the diagram does not have fails at load.
+  `apps/web/test/template.test.ts` checks that the web geometry draws exactly those zones.
+- **Placement is derived.** A card's place is its ordinary `pos`; no zone is stored and the
+  engine never learns about zones. The zones a card is in are a pure function of its centre
+  (`cardZones`: the card is 15% of the board wide, so its centre is a fixed offset from its
+  corner at every width). `region` zones tile the diagram, and a centre within `STRADDLE`
+  (3%) of a shared edge counts for both regions: the unresolved case the catalog asks for.
+  `spot` zones (the traps) lie over the regions and count only when the centre is inside.
+- **Overlay.** The board shows everybody's cards where their authors put them: mine and my
+  group's on a group step, the room's on a step whose visibility is `all`. Placement
+  disagreement is visible as spread, and placement is the vote.
+- **Highlighting** is CSS on the zone element: a zone the step `highlight`s is outlined, and
+  it is lit (`data-lit`) while a card sits in it.
+- **The tray.** A new card has no `pos` yet, so on a diagram it waits in a tray above the
+  board until it is dragged (or nudged with the keyboard) onto it. It leaves the tray without
+  the tear-off animation, and the keyboard focus follows it. `Shift` + arrow nudges 10% at a
+  time.
+- **Attached notes.** A `notes` artifact may declare `attachTo` another notes artifact of the
+  step, and each of its notes then carries `attachedTo: <noteId>` (an engine-validated,
+  additive protocol field). Ecocycle's first steps render on their activity card in the
+  reserved first-step colour, are offered only on cards in a highlighted zone, and go with
+  their card when it is torn off.
 
 ### 4.7 Svelte Flow: Social Network Webbing only
 
@@ -275,7 +309,9 @@ The order follows catalog §6 and ROADMAP Phases 7–8.
    motion). The size it added is recorded in `docs/PROGRESS.md`.
 3. **Template family (Phase 8):** rough.js templates and dnd-kit zones for Ecocycle Planning
    first, then Agreement & Certainty and Critical Uncertainties; axis modifier for Folding
-   Spectrogram and STAR.
+   Spectrogram and STAR. Ecocycle Planning and the shared template machinery are done (§4.6),
+   proven by `pnpm test:e2e e2e/structure-surfaces.spec.ts -g "Ecocycle"`. Agreement &
+   Certainty, Critical Uncertainties, Folding Spectrogram and STAR are still to come.
 4. **Canvas family (backlog):** Svelte Flow for Social Network Webbing, perfect-freehand for
    Drawing Together.
 

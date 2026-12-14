@@ -22,7 +22,8 @@
     "@libcon/protocol": "workspace:*",
     "@libcon/structures": "workspace:*",
     "@libcon/transport": "workspace:*",
-    "motion": "^15.0.2"
+    "motion": "^15.0.2",
+    "roughjs": "^4.6.6"
   },
   "devDependencies": {
     "@sveltejs/adapter-cloudflare": "^9.0.1",

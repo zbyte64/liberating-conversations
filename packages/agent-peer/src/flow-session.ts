@@ -157,6 +157,8 @@ export interface NoteCardView {
   readonly bornStepId: string;
   readonly pos?: { readonly x: number; readonly y: number };
   readonly held: boolean;
+  /** The card (noteId) of the step's `attachTo` artifact this note hangs on; absent otherwise. */
+  readonly attachedTo?: string;
 }
 
 /** One value a step collects, as the view shows it. */
@@ -186,6 +188,10 @@ export interface ArtifactView {
   readonly pos?: { readonly x: number; readonly y: number };
   /** A votes declaration's dot allocation (the plan's jar); absent for other kinds. */
   readonly jar?: number;
+  /** The artifact this notes artifact's cards hang on (the declaration's `attachTo`). */
+  readonly attachTo?: string;
+  /** The card (noteId) of `attachTo` this value hangs on; absent when it hangs on nothing. */
+  readonly attachedTo?: string;
 }
 
 /** A dot count on one entry in a voting step; `forNote` names one card of a notes target. */
@@ -312,6 +318,10 @@ export interface FlowView {
   readonly surface?: {
     readonly component: string;
     readonly artifacts?: readonly string[];
+    /** The board template a `template-board` surface draws (e.g. `ecocycle`). */
+    readonly template?: string;
+    /** The template's zones to light for this step (e.g. the trap zones). */
+    readonly highlight?: readonly string[];
   };
   /**
    * The current step's artifacts whose values wait for a release (Phase 7), by id. Declaration
@@ -651,9 +661,14 @@ export class FlowSession {
     this.command({ type: 'skipTimer' });
   }
 
-  /** Add one note card to the current step's board (`postNote` appends; it never overwrites). */
-  saveNote(artifactId: string, text: string): void {
-    this.command({ type: 'postNote', artifactId, text });
+  /** Add one note card to the current step's board; `attachedTo` hangs it on an `attachTo` card. */
+  saveNote(artifactId: string, text: string, attachedTo?: string): void {
+    this.command({
+      type: 'postNote',
+      artifactId,
+      text,
+      ...(attachedTo !== undefined ? { attachedTo } : {}),
+    });
   }
 
   /** Edit one of this person's own cards in place; its identity and place stay. */
@@ -775,6 +790,7 @@ export class FlowSession {
       bornStepId: value.bornStepId ?? value.stepId,
       ...(value.pos ? { pos: { ...value.pos } } : {}),
       held: value.held === true,
+      ...(value.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
     });
     const myNotesBoard = [...myCards.values()].map(cardView);
     const harvest = state.artifacts
@@ -833,6 +849,8 @@ export class FlowSession {
           ...(value !== undefined ? { bornStepId: value.bornStepId ?? value.stepId } : {}),
           ...(value?.pos ? { pos: { ...value.pos } } : {}),
           ...(artifact.jar !== undefined ? { jar: artifact.jar } : {}),
+          ...(artifact.attachTo !== undefined ? { attachTo: artifact.attachTo } : {}),
+          ...(value?.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
         });
       }
     }
@@ -1012,6 +1030,8 @@ export class FlowSession {
             surface: {
               component: step.surface.component,
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
+              ...(step.surface.template !== undefined ? { template: step.surface.template } : {}),
+              ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
             },
           }
         : {}),
