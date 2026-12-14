@@ -97,6 +97,7 @@ export {
 } from './social-network-webbing.js';
 export { NEXT_STEP_ID, NEXT_STEP_INVITATION, nextStep } from './next-step.js';
 export { SPIRAL_JOURNAL_ID, SPIRAL_JOURNAL_URL, spiralJournal } from './spiral-journal.js';
+export { MIN_SPECS_ID, MIN_SPECS_URL, minSpecs } from './min-specs.js';
 export { STRUCTURES, findStructure } from './library.js';
 export {
   KICKOFF_TEMPLATE_ID,

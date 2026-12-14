@@ -314,6 +314,12 @@ Built with the rest of the template family (§5 step 3):
   (`clampToZone` keeps its centre clear of the quadrant edges). Circling is note status
   (`statuses`, `marker`), and `carryStatus` is what the share step reads.
 
+- **Spec sieve** (`spec-sieve`, Min Specs). Each spec is a note card with Keep and Strike. A
+  strike opens a reason and moves the card to a closed pile that names its striker; the pile
+  is a `details` at 360px. `HandMark` strokes the strike with rough.js through the same dynamic
+  import the templates use, and the stroke is drawn at once under reduced motion. Cards pop in
+  and tear off with the same Svelte transitions as the boards.
+
 ### 4.7 Svelte Flow: Social Network Webbing only
 
 The one surface that needs edges. `NetworkMap.svelte` imports Svelte Flow and its CSS on

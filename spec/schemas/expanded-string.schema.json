@@ -506,6 +506,14 @@
             "$ref": "#/$defs/StatusId"
           }
         },
+        "dropStatus": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StatusId"
+          }
+        },
         "held": {
           "default": false,
           "type": "boolean"
@@ -769,7 +777,8 @@
             "template-board",
             "axis-board",
             "network-map",
-            "drawing-board"
+            "drawing-board",
+            "spec-sieve"
           ]
         },
         "artifacts": {

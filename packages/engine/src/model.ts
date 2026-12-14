@@ -75,6 +75,8 @@ export interface ArtifactPlan {
   readonly marker?: 'author' | 'group';
   /** `notes` carried with a status filter: only cards whose status is listed travel into the step. */
   readonly carryStatus?: readonly string[];
+  /** `notes` carried: cards whose status is listed do not travel into the step (`carryStatus`'s inverse). */
+  readonly dropStatus?: readonly string[];
 }
 
 /** A grouping rule, as the engine needs it: the kind and the numbers that shape it. */

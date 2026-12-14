@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DRAWING_TOGETHER_ID,
+  MIN_SPECS_ID,
   SOCIAL_NETWORK_WEBBING_ID,
   AGREEMENT_AND_CERTAINTY_ID,
   CRITICAL_UNCERTAINTIES_ID,
@@ -50,13 +51,14 @@ const V1 = [
 ];
 
 describe('the shipped library', () => {
-  it('ships the v1 structures, Ecocycle, the template-family four, the canvas pair, the follow-up and Spiral Journal, each validating at load', () => {
+  it('ships the v1 structures, Ecocycle, the template-family four, the canvas pair, the follow-up, Spiral Journal and Min Specs, each validating at load', () => {
     expect(STRUCTURES.map((structure) => structure.id)).toEqual([
       ...V1,
       DRAWING_TOGETHER_ID,
       SOCIAL_NETWORK_WEBBING_ID,
       NEXT_STEP_ID,
       SPIRAL_JOURNAL_ID,
+      MIN_SPECS_ID,
     ]);
     for (const structure of STRUCTURES) {
       expect(structureDefinitionSchema.safeParse(structure).success, structure.id).toBe(true);

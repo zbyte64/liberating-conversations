@@ -502,7 +502,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   client-chosen consultants (participant-selected grouping), observer-only role, client
   rotation across rounds. Shares the turned-back state with Troika — build once.
 
-### Min Specs [backlog]
+### Min Specs [Phase 8]
 
 <https://www.liberatingstructures.com/min-specs>
 
@@ -522,6 +522,12 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** `list` exists. Missing: per-entry status (kept/struck + reason), list
   merge across groups, consolidation into a single shared list (a harvest that edits, not
   just posts).
+
+- **Built (Phase 8):** `packages/structures/src/min-specs.ts` on the `spec-sieve` surface
+  (`apps/web/src/lib/surfaces/SpecSieve.svelte`). Each spec is kept or struck through; a strike
+  may carry a reason, names its striker, and can be restored. The purpose stays pinned, and the
+  live counter reads "N max specs → M min specs". Every spec not struck carries into the second pass
+  and consolidation. At 360px the struck pile is a closed `details`.
 
 ### Improv Prototyping
 

@@ -16,6 +16,7 @@ export const SURFACE_COMPONENTS = [
   'axis-board',
   'network-map',
   'drawing-board',
+  'spec-sieve',
 ] as const;
 
 /** A component name a definition may declare. */

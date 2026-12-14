@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { SPIRAL_JOURNAL_ID } from '@libcon/structures';
+import { MIN_SPECS_ID, SPIRAL_JOURNAL_ID } from '@libcon/structures';
 
 import {
   DEFAULT_MEMBER_CAPABILITIES,
@@ -210,6 +210,35 @@ describe('a group-marked card can be marked by its pair, not by an outsider', ()
       status: 'agreed',
       statusBy: pal,
     });
+  });
+});
+
+describe('a drop filter carries every card its status does not list', () => {
+  it('the second pass and consolidate receive the unmarked and kept specs, never the struck one', () => {
+    const host = newHost();
+    host.run('host', startOf(MIN_SPECS_ID));
+    host.run('host', { type: 'advanceStep' }); // max-specs
+    host.run('ada', { type: 'postNote', artifactId: 'specs', text: 'kept one' });
+    host.run('ada', { type: 'postNote', artifactId: 'specs', text: 'struck one' });
+    host.run('ada', { type: 'postNote', artifactId: 'specs', text: 'unmarked one' });
+    for (let step = 0; step < 2; step += 1) host.run('host', { type: 'advanceStep' }); // sieve
+
+    mark(host, 'ada', 'specs', cardIn(host, 'sieve', 'kept one').noteId as string, 'kept');
+    mark(
+      host,
+      'ada',
+      'specs',
+      cardIn(host, 'sieve', 'struck one').noteId as string,
+      'struck',
+      'off topic',
+    );
+
+    host.run('host', { type: 'advanceStep' }); // second-pass
+    expect(cardsOn(host, 'ada', 'specs', 'second-pass')).toEqual(['kept one', 'unmarked one']);
+    expect(cardIn(host, 'second-pass', 'kept one')).toMatchObject({ status: 'kept' });
+
+    host.run('host', { type: 'advanceStep' }); // consolidate
+    expect(cardsOn(host, 'ada', 'specs', 'consolidate')).toEqual(['kept one', 'unmarked one']);
   });
 });
 

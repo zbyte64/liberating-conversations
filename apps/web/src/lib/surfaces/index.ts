@@ -18,6 +18,7 @@ import FifteenCard from './FifteenCard.svelte';
 import MergeLadder from './MergeLadder.svelte';
 import NetworkMap from './NetworkMap.svelte';
 import PartnerCard from './PartnerCard.svelte';
+import SpecSieve from './SpecSieve.svelte';
 import TemplateBoard from './TemplateBoard.svelte';
 import W3Ladder from './W3Ladder.svelte';
 import { isSurfaceComponent, type SurfaceComponentName } from './registry';
@@ -37,6 +38,7 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent>> = {
   'axis-board': AxisBoard,
   'network-map': NetworkMap,
   'drawing-board': DrawingBoard,
+  'spec-sieve': SpecSieve,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */

@@ -163,7 +163,8 @@ that knows none of this sees the artifacts as ordinary values.
 **Note-status vocabulary (0.3).** A notes artifact may declare `statuses` and `marker`. `markNote`
 (`contribute`) sets or clears a note's `status` (a declared id, or `null`), with the event
 `noteMarked`, and the note carries `status`, `statusBy` and `reason`. A step artifact's
-`carryStatus` carries only the notes marked with a listed status. A `template-board` surface may
+`carryStatus` carries only the notes marked with a listed status, and `dropStatus` carries every
+note except those marked with a listed status. A `template-board` surface may
 name its `activeZone`. A peer that knows none of this sees the notes as ordinary cards.
 
 **Rate limits.** The relay keeps a per-socket token bucket: a burst of 300 frames, refilled at

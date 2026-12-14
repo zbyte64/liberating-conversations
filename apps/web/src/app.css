@@ -1588,3 +1588,257 @@ pre {
   color: var(--muted);
   font-size: 0.875rem;
 }
+
+/* The spec sieve (Min Specs): a purpose banner, the live specs, a struck pile, a counter. */
+.spec-sieve {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.spec-sieve textarea,
+.spec-sieve input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+}
+.spec-sieve button {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.6rem;
+}
+.purpose-banner {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+.purpose-label {
+  font-weight: 600;
+  margin-right: 0.25rem;
+}
+.purpose-waiting {
+  margin: 0;
+  color: var(--muted);
+}
+.purpose-form,
+.spec-composer,
+.first-step-form,
+.spec-edit {
+  display: grid;
+  gap: 0.4rem;
+}
+.spec-counter {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 600;
+}
+.counter-roll {
+  display: inline-block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .counter-roll {
+    animation: counter-roll 0.4s ease-out;
+  }
+}
+@keyframes counter-roll {
+  from {
+    transform: translateY(0.6em);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.spec-list,
+.struck-list,
+.first-step-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.spec-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 0.9rem;
+}
+.spec-card {
+  position: relative;
+  min-width: 0;
+  min-height: 7.5rem;
+  padding: 1.6rem 0.75rem 2.6rem;
+  border-radius: 2px;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.18),
+    0 6px 14px rgb(0 0 0 / 0.12);
+  transform: rotate(var(--tilt, 0deg));
+  overflow-wrap: anywhere;
+}
+.spec-text {
+  margin: 0;
+}
+.spec-text-own {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: text;
+}
+.spec-text-own:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.spec-mark {
+  position: absolute;
+  right: -0.4rem;
+  top: -0.6rem;
+  width: 1.8rem;
+  height: 1.8rem;
+  pointer-events: none;
+}
+.spec-tear {
+  position: absolute;
+  left: 0.2rem;
+  top: 0.2rem;
+  width: 2rem;
+  height: 2rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.55;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.spec-tear:hover,
+.spec-tear:focus-visible {
+  opacity: 1;
+}
+.spec-corner {
+  position: absolute;
+  right: 0.25rem;
+  bottom: 0.25rem;
+  display: flex;
+  gap: 0.2rem;
+}
+.spec-corner button {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+}
+.spec-corner button[aria-pressed='true'] {
+  background: rgb(0 0 0 / 0.14);
+}
+.spec-corner svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.reason {
+  display: grid;
+  gap: 0.2rem;
+  margin-top: 0.4rem;
+  font-size: 0.9rem;
+}
+.struck-pile {
+  min-width: 0;
+}
+.struck-pile summary {
+  min-height: 2.25rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+.struck-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+}
+.struck-card {
+  min-width: 0;
+  padding: 0.4rem 0.6rem;
+  border: 1px dashed var(--muted);
+  border-radius: 2px;
+  background: var(--surface);
+  font-size: 0.85rem;
+  opacity: 0.6;
+  transform: rotate(var(--tilt, 0deg));
+  overflow-wrap: anywhere;
+}
+.struck-line {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+.struck-text {
+  color: var(--muted);
+}
+.struck-reason {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  font-style: italic;
+}
+.struck-by {
+  margin: 0.2rem 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.first-steps-block {
+  display: grid;
+  gap: 0.75rem;
+}
+.first-step {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.first-step-by {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Hand-drawn marks (HandMark.svelte): a tick on a kept spec, a strike through a struck one. */
+.hand-mark {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.hand-mark-tick {
+  stroke: var(--accent);
+}
+.hand-mark-strike {
+  stroke: #b3261e;
+}
+.hand-mark path {
+  vector-effect: non-scaling-stroke;
+}
+.hand-mark path.draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw-on 0.4s ease-out forwards;
+}

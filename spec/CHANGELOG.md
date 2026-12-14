@@ -88,10 +88,15 @@ client that knows none of them simply draws its generic panels.
 - **Carry filter.** A step artifact may declare `carryStatus`, a list of status ids. Only the
   notes marked with a listed status carry over. It needs `carry` of `own` or `group`, and it is
   for notes only.
+- **Drop filter.** A step artifact may declare `dropStatus`, a list of status ids. Every note
+  carries over except those marked with a listed status. It has the same refinements as
+  `carryStatus`, and cannot be set together with it.
 - **Active zone.** A `template-board` surface may declare `activeZone`, one of the template's
   zones: the quadrant that the step fills.
 - **Spiral Journal.** `BOARD_TEMPLATES` gains `spiral-journal`, and the library gains the
   structure `spiral-journal`.
+- **Spec sieve.** The surface `component` enum gains `spec-sieve`, the strike-and-keep list for
+  Min Specs. No other field changes, and the library gains the structure `min-specs`.
 
 ## 0.2.0-draft — Phase 6 (agents)
 

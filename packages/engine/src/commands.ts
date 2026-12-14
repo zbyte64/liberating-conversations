@@ -986,6 +986,10 @@ export function carryArtifacts(
         if (declared.carryStatus !== undefined) {
           if (card.status === undefined || !declared.carryStatus.includes(card.status)) continue;
         }
+        // A drop filter (`dropStatus`) carries every card except those marked with a listed status.
+        if (declared.dropStatus !== undefined && card.status !== undefined) {
+          if (declared.dropStatus.includes(card.status)) continue;
+        }
         push(card, declared.id, declared.scope);
       }
     } else {

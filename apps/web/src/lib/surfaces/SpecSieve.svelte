@@ -1,0 +1,398 @@
+<script lang="ts">
+  // The spec sieve (Min Specs; catalog §Min Specs, contract §2). The purpose is pinned at the
+  // top; the specs are sticky notes the group keeps or strikes; a struck spec goes to a pile with
+  // who struck it and why, and can be restored; a counter reads max specs against min specs.
+  // The rules (what a step shows, who sees what, how the counter reads) are in `sieve.ts`.
+  // Specs carry the board's note look and its tilt; the marks are drawn by hand (HandMark).
+  import { tick } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { fly, scale } from 'svelte/transition';
+  import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
+  import HandMark from './HandMark.svelte';
+  import { popIn, tearOut } from './motion';
+  import { asCard, type SurfaceProps } from './props';
+  import {
+    counterText,
+    FIRST_STEP_ID,
+    PURPOSE_ID,
+    reasonOf,
+    shownTo,
+    SPECS_ID,
+    splitStruck,
+    type SieveMode,
+  } from './sieve';
+
+  let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote, onMarkNote }: SurfaceProps =
+    $props();
+
+  const everyone = $derived(view.visibility === 'all');
+  const members = $derived(view.myGroup?.members ?? []);
+  const declared = $derived(new Set(view.surface?.artifacts ?? []));
+  const commitmentStep = $derived(declared.has(FIRST_STEP_ID));
+  const purposeDeclared = $derived(declared.has(PURPOSE_ID));
+  const purpose = $derived(
+    view.artifacts.find((a) => a.artifactId === PURPOSE_ID && a.text !== ''),
+  );
+  const names = $derived(new Map(view.roster.map((member) => [member.peer, member.name])));
+  const wide = new MediaQuery('(min-width: 40rem)');
+
+  const specValues = $derived(view.artifacts.filter((a) => a.artifactId === SPECS_ID));
+  const statuses = $derived(specValues.find((a) => a.statuses !== undefined)?.statuses);
+  const keep = $derived(statuses?.[0]);
+  const strike = $derived(statuses?.[1]);
+  const carried = $derived(
+    specValues.some((a) => a.bornStepId !== undefined && a.bornStepId !== view.stepId),
+  );
+  const cards = $derived(
+    specValues.flatMap((value) => {
+      const card = asCard(value);
+      return card !== null && shownTo(card.owner, ownPeerId, members, everyone) ? [card] : [];
+    }),
+  );
+  const split = $derived(splitStruck(cards, strike));
+  const live = $derived(split.live);
+  const struck = $derived(split.struck);
+
+  const mode = $derived<SieveMode>(
+    statuses !== undefined ? (everyone ? 'room' : 'sieve') : everyone && carried ? 'room' : 'list',
+  );
+  const counter = $derived(counterText(mode, cards.length, live.length));
+  const canSieve = $derived(
+    !commitmentStep && mode !== 'list' && keep !== undefined && strike !== undefined,
+  );
+  const composerShown = $derived(
+    declared.has(SPECS_ID) &&
+      !commitmentStep &&
+      (mode === 'list' || (mode === 'sieve' && cards.length === 0)),
+  );
+  const firstSteps = $derived(
+    view.artifacts.filter((a) => a.artifactId === FIRST_STEP_ID && a.text !== ''),
+  );
+
+  let draft = $state('');
+  let purposeDraft = $state('');
+  let firstStepDraft = $state('');
+  let striking = $state<string | null>(null);
+  let reasonText = $state('');
+  let editing = $state<string | null>(null);
+  let editText = $state('');
+  let root = $state<HTMLElement | null>(null);
+  let pileSummary = $state<HTMLElement | null>(null);
+  let focusWanted: string | null = null;
+
+  const focusNow: Attachment<HTMLElement> = (node) => {
+    node.focus();
+  };
+
+  function ownEditable(card: BoardCard): boolean {
+    return !commitmentStep && mode !== 'room' && card.owner === ownPeerId;
+  }
+
+  function addSpec(event: SubmitEvent): void {
+    event.preventDefault();
+    const text = draft.trim();
+    if (text === '') return;
+    onSaveNote(SPECS_ID, text);
+    draft = '';
+  }
+
+  function savePurpose(event: SubmitEvent): void {
+    event.preventDefault();
+    const text = purposeDraft.trim();
+    if (text === '') return;
+    onSaveNote(PURPOSE_ID, text);
+    purposeDraft = '';
+  }
+
+  function saveFirstStep(event: SubmitEvent): void {
+    event.preventDefault();
+    const text = firstStepDraft.trim();
+    if (text === '') return;
+    onSaveNote(FIRST_STEP_ID, text);
+    firstStepDraft = '';
+  }
+
+  /** Editing opens on a click or Enter on the spec's own text, as on the note board. */
+  function startEdit(card: BoardCard): void {
+    editing = card.noteId;
+    editText = card.text;
+  }
+
+  function saveEdit(event: SubmitEvent, card: BoardCard): void {
+    event.preventDefault();
+    const text = editText.trim();
+    if (text !== '') onEditNote(SPECS_ID, card.noteId, text);
+    editing = null;
+  }
+
+  function keepToggle(card: BoardCard): void {
+    if (keep === undefined) return;
+    onMarkNote(SPECS_ID, card.noteId, card.status === keep ? null : keep);
+  }
+
+  /** The first press opens the reason; a second press on the same card strikes it. */
+  function openStrike(card: BoardCard): void {
+    if (striking === card.noteId) {
+      finishStrike(card, reasonText);
+      return;
+    }
+    striking = card.noteId;
+    reasonText = '';
+  }
+
+  /** Enter strikes with the reason typed; Escape strikes without one. */
+  function reasonKey(event: KeyboardEvent, card: BoardCard): void {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      finishStrike(card, reasonText);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      finishStrike(card, '');
+    }
+  }
+
+  function finishStrike(card: BoardCard, raw: string): void {
+    const after = nextLive(card.noteId);
+    striking = null;
+    reasonText = '';
+    if (strike !== undefined) onMarkNote(SPECS_ID, card.noteId, strike, reasonOf(raw));
+    void focusNote(after, pileSummary);
+  }
+
+  function restore(card: BoardCard): void {
+    focusWanted = card.noteId;
+    onMarkNote(SPECS_ID, card.noteId, null);
+  }
+
+  // A restored card is not live until the room's echo lands; focus it then, not before.
+  $effect(() => {
+    // Read the live list before the guard, so the effect re-runs when the echo lands.
+    const present = live.some((card) => card.noteId === focusWanted);
+    if (focusWanted !== null && present) {
+      const noteId = focusWanted;
+      focusWanted = null;
+      void focusNote(noteId, pileSummary);
+    }
+  });
+
+  /** The live card after this one, or before it when it is last: where focus goes on a strike. */
+  function nextLive(noteId: string): string | undefined {
+    const index = live.findIndex((card) => card.noteId === noteId);
+    return (live[index + 1] ?? live[index - 1])?.noteId;
+  }
+
+  /** Focus a live card's strike button after the list has re-rendered; else the pile summary. */
+  async function focusNote(
+    noteId: string | undefined,
+    fallback: HTMLElement | null,
+  ): Promise<void> {
+    await tick();
+    const target =
+      noteId === undefined
+        ? null
+        : root?.querySelector<HTMLElement>(
+            `[data-testid="spec-card"][data-note="${CSS.escape(noteId)}"] [data-testid="strike-toggle"]`,
+          );
+    (target ?? fallback)?.focus();
+  }
+</script>
+
+<section class="spec-sieve" data-testid="spec-sieve" bind:this={root}>
+  {#if purpose !== undefined}
+    <p class="purpose-banner" data-testid="purpose-banner">
+      <span class="purpose-label">Purpose:</span>
+      {purpose.text}
+    </p>
+  {:else if purposeDeclared && view.canFacilitate}
+    <form class="purpose-form" data-testid="purpose-form" onsubmit={savePurpose}>
+      <label for="purpose-input">Purpose: what must this group achieve?</label>
+      <textarea
+        id="purpose-input"
+        data-testid="purpose-input"
+        rows="2"
+        maxlength="2000"
+        bind:value={purposeDraft}></textarea>
+      <button type="submit" data-testid="purpose-save" disabled={purposeDraft.trim() === ''}>
+        Set purpose
+      </button>
+    </form>
+  {:else if purposeDeclared}
+    <p class="purpose-waiting" data-testid="purpose-waiting">
+      Waiting for the facilitator to state the purpose.
+    </p>
+  {/if}
+
+  {#if declared.has(SPECS_ID)}
+    <p class="spec-counter" data-testid="spec-counter" aria-live="polite">
+      {#key counter}<span class="counter-roll">{counter}</span>{/key}
+    </p>
+  {/if}
+
+  {#if composerShown}
+    <form class="spec-composer" data-testid="spec-composer" onsubmit={addSpec}>
+      <label for="spec-input">Add a spec</label>
+      <textarea
+        id="spec-input"
+        data-testid="spec-input"
+        rows="2"
+        maxlength="2000"
+        bind:value={draft}></textarea>
+      <button type="submit" data-testid="spec-save" disabled={draft.trim() === ''}>Add</button>
+    </form>
+  {/if}
+
+  {#if live.length > 0}
+    <ul class="spec-list" data-testid="spec-list">
+      {#each live as card (card.noteId)}
+        <li
+          class="spec-card"
+          data-testid="spec-card"
+          data-status={card.status ?? 'untested'}
+          data-note={card.noteId}
+          style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
+          style:--tilt="{tiltOf(card.noteId)}deg"
+          in:scale={popIn()}
+          out:fly={tearOut()}
+        >
+          {#if card.status === keep}
+            <span class="spec-mark"><HandMark kind="tick" noteId={card.noteId} /></span>
+          {/if}
+          {#if editing === card.noteId}
+            <form class="spec-edit" onsubmit={(event) => saveEdit(event, card)}>
+              <textarea
+                data-testid="edit-spec-input"
+                rows="2"
+                maxlength="2000"
+                bind:value={editText}
+                {@attach focusNow}></textarea>
+              <button type="submit" data-testid="edit-spec-save">Save</button>
+            </form>
+          {:else if ownEditable(card)}
+            <button
+              type="button"
+              class="spec-text spec-text-own"
+              data-testid="spec-text"
+              aria-label="Edit: {card.text}"
+              onclick={() => startEdit(card)}
+            >
+              {card.text}
+            </button>
+          {:else}
+            <p class="spec-text">{card.text}</p>
+          {/if}
+          {#if ownEditable(card) && editing !== card.noteId}
+            <button
+              type="button"
+              class="spec-tear"
+              data-testid="tear-spec"
+              aria-label="Tear off: {card.text}"
+              onclick={() => onDeleteNote(SPECS_ID, card.noteId)}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          {/if}
+          {#if canSieve}
+            <div class="spec-corner">
+              <button
+                type="button"
+                data-testid="keep-toggle"
+                aria-label="Keep: {card.text}"
+                aria-pressed={card.status === keep}
+                onclick={() => keepToggle(card)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" /></svg>
+              </button>
+              <button
+                type="button"
+                data-testid="strike-toggle"
+                aria-label="Strike: {card.text}"
+                onclick={() => openStrike(card)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5" /></svg>
+              </button>
+            </div>
+          {/if}
+          {#if striking === card.noteId}
+            <label class="reason">
+              <span>Why? (optional)</span>
+              <input
+                data-testid="reason-input"
+                maxlength="140"
+                bind:value={reasonText}
+                {@attach focusNow}
+                onkeydown={(event) => reasonKey(event, card)}
+              />
+            </label>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  {#if struck.length > 0}
+    <details class="struck-pile" data-testid="struck-pile" open={wide.current}>
+      <summary bind:this={pileSummary}>Struck ({struck.length})</summary>
+      <ul class="struck-list">
+        {#each struck as card (card.noteId)}
+          <li
+            class="struck-card"
+            data-testid="struck-card"
+            data-note={card.noteId}
+            style:--tilt="{tiltOf(card.noteId) / 2}deg"
+            in:scale={popIn()}
+            out:fly={tearOut()}
+          >
+            <span class="struck-line">
+              <span class="spec-text struck-text">{card.text}</span>
+              <HandMark kind="strike" noteId={card.noteId} />
+            </span>
+            {#if card.reason !== undefined}
+              <p class="struck-reason" data-testid="struck-reason">{card.reason}</p>
+            {/if}
+            <p class="struck-by" data-testid="struck-by">
+              struck by {names.get(card.statusBy ?? '') ?? 'someone'}
+            </p>
+            {#if canSieve}
+              <button
+                type="button"
+                data-testid="restore-button"
+                aria-label="Restore: {card.text}"
+                onclick={() => restore(card)}
+              >
+                Restore
+              </button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </details>
+  {/if}
+
+  {#if commitmentStep}
+    <div class="first-steps-block" data-testid="first-steps">
+      {#if firstSteps.length > 0}
+        <ul class="first-step-list">
+          {#each firstSteps as step, index (index)}
+            <li class="first-step" data-testid="first-step-entry">
+              <span class="first-step-text">{step.text}</span>
+              <span class="first-step-by">{step.ownerName}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <form class="first-step-form" onsubmit={saveFirstStep}>
+        <label for="first-step-input">My first step</label>
+        <textarea
+          id="first-step-input"
+          data-testid="first-step-input"
+          rows="2"
+          maxlength="240"
+          bind:value={firstStepDraft}></textarea>
+        <button type="submit" data-testid="first-step-save" disabled={firstStepDraft.trim() === ''}>
+          Save my first step
+        </button>
+      </form>
+    </div>
+  {/if}
+</section>

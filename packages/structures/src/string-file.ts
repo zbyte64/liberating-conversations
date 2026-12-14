@@ -90,6 +90,8 @@ export interface StructureStepSummary {
     readonly marker?: 'author' | 'group';
     /** Only the cards with one of these statuses carry into the step. */
     readonly carryStatus?: readonly string[];
+    /** The cards with one of these statuses do not carry into the step. */
+    readonly dropStatus?: readonly string[];
   }>;
 }
 
@@ -175,6 +177,7 @@ export interface ResolvableStructure {
       readonly scope: 'participant' | 'group';
       readonly carry: 'none' | 'own' | 'group';
       readonly carryStatus?: readonly string[];
+      readonly dropStatus?: readonly string[];
       readonly writer?: 'facilitator';
       /** The label a client shows beside the artifact, e.g. "My 15%". */
       readonly label?: string;
@@ -255,6 +258,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         ...(artifact.held === true ? { held: true } : {}),
         ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
         ...(artifact.carryStatus !== undefined ? { carryStatus: [...artifact.carryStatus] } : {}),
+        ...(artifact.dropStatus !== undefined ? { dropStatus: [...artifact.dropStatus] } : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.statuses !== undefined
           ? { statuses: [...artifact.kind.statuses] }
           : {}),
@@ -461,6 +465,13 @@ function readPlans(
             ...(Array.isArray(item['carryStatus'])
               ? {
                   carryStatus: (item['carryStatus'] as unknown[]).filter(
+                    (a): a is string => typeof a === 'string',
+                  ),
+                }
+              : {}),
+            ...(Array.isArray(item['dropStatus'])
+              ? {
+                  dropStatus: (item['dropStatus'] as unknown[]).filter(
                     (a): a is string => typeof a === 'string',
                   ),
                 }

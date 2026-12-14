@@ -258,6 +258,11 @@ export const stepArtifactSchema = z
      */
     carryStatus: z.array(statusIdSchema).min(1).max(4).optional(),
     /**
+     * Carry every card except those whose status is one of these (a notes artifact; `own` and
+     * `group` carry). The inverse of `carryStatus`: the unmarked cards still travel.
+     */
+    dropStatus: z.array(statusIdSchema).min(1).max(4).optional(),
+    /**
      * Held submissions (Phase 7): a value is written immediately but stays visible to its
      * author alone until a facilitator releases the artifact. Holding is a view contract, like
      * `agents-excluded` — the room key is still the trust boundary.
@@ -269,27 +274,37 @@ export const stepArtifactSchema = z
     label: z.string().min(1).max(64),
   })
   .superRefine((artifact, ctx) => {
-    if (artifact.carryStatus === undefined) return;
-    if (artifact.carry === 'none') {
+    if (artifact.carryStatus !== undefined && artifact.dropStatus !== undefined) {
       ctx.addIssue({
         code: 'custom',
-        message: 'carryStatus needs an own or group carry',
-        path: ['carryStatus'],
+        message: 'carryStatus and dropStatus cannot both be set',
+        path: ['dropStatus'],
       });
     }
-    if (artifact.kind.kind !== 'notes') {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'carryStatus is for notes only',
-        path: ['carryStatus'],
-      });
-    }
-    if (new Set(artifact.carryStatus).size !== artifact.carryStatus.length) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'carryStatus must be unique',
-        path: ['carryStatus'],
-      });
+    for (const filter of ['carryStatus', 'dropStatus'] as const) {
+      const statuses = artifact[filter];
+      if (statuses === undefined) continue;
+      if (artifact.carry === 'none') {
+        ctx.addIssue({
+          code: 'custom',
+          message: `${filter} needs an own or group carry`,
+          path: [filter],
+        });
+      }
+      if (artifact.kind.kind !== 'notes') {
+        ctx.addIssue({
+          code: 'custom',
+          message: `${filter} is for notes only`,
+          path: [filter],
+        });
+      }
+      if (new Set(statuses).size !== statuses.length) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `${filter} must be unique`,
+          path: [filter],
+        });
+      }
     }
   })
   .meta({ id: 'StepArtifact' });
@@ -363,6 +378,7 @@ export const surfaceSchema = z
       'axis-board',
       'network-map',
       'drawing-board',
+      'spec-sieve',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),

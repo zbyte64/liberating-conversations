@@ -18,6 +18,7 @@ import { impromptuNetworkingDefinition } from './impromptu-networking.js';
 import { nextStepDefinition } from './next-step.js';
 import { oneTwoFourAllDefinition } from './one-two-four-all.js';
 import { socialNetworkWebbingDefinition } from './social-network-webbing.js';
+import { minSpecsDefinition } from './min-specs.js';
 import { spiralJournalDefinition } from './spiral-journal.js';
 import { whatSoWhatNowWhatDefinition } from './what-so-what-now-what.js';
 import type { StructureDefinition } from './schema.js';
@@ -37,6 +38,7 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
   socialNetworkWebbingDefinition,
   nextStepDefinition,
   spiralJournalDefinition,
+  minSpecsDefinition,
 ]);
 
 /** Look a structure up by id. */
