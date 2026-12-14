@@ -173,6 +173,8 @@ that knows none of this sees the artifacts as ordinary values.
 note except those marked with a listed status. A `template-board` surface may
 name its `activeZone`. A peer that knows none of this sees the notes as ordinary cards.
 
+**Station vocabulary (0.3).** A grouping may be `stations`, with `from` (a notes artifact whose live cards name the presenters, one station each) and `round` (1 to 7). The audience is dealt across the stations once; round `r` moves every audience group one station on from round `r-1`, so each group visits every station in as many rounds as there are stations. A presenter is the first member of their station's group. A notes artifact may `attachTo` a station card. A value attached to a card stays visible to that card's author in every step, even after the audience has moved on; other groups keep the usual group hiding. A surface may use `component: 'station-map'`.
+
 **Roles (0.3).** A step may declare `roles` (`round`, `pick: 'rotate'`): the client of each group
 is derived from the group's member order, never stored. A step artifact with `hiddenFrom:
 'client'` is not shown to the group's client in that step, and a client's write to it is refused

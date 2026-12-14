@@ -447,7 +447,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   fixed question sequence as step content (seven sub-prompts with per-question timers),
   volunteer/invitee name capture.
 
-### Shift & Share [backlog]
+### Shift & Share [Phase 8]
 
 <https://www.liberatingstructures.com/shift-and-share>
 
@@ -468,6 +468,8 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** grouping can express "one group per presenter" only as `groupsOf`;
   missing: presenter role, station artifacts owned by a group but visitable by others,
   scheduled rotation of groups across stations (a rota, not re-pairing).
+
+- **Built (Phase 8):** `shift-and-share` runs 16 steps: the `stations` step (presenters write a station card), then seven rounds of `present` (6 min) and `feedback` (4 min) on the `stations` grouping, then the plenary (the ideas wall). The audience is dealt across the stations once and moves one station on each round, so every group visits every station. The station map (`station-map`) shows the station cards with the feedback slips hanging on them, a rail of stations with audience counts, and a marker for the viewer's current station; feedback notes stay on the presenter's card as the audience moves on. Not built: the online breakout-room variation.
 
 ### 25/10 Crowdsourcing [backlog]
 

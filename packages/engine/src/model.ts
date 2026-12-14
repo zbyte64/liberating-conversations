@@ -83,7 +83,7 @@ export interface ArtifactPlan {
 
 /** A grouping rule, as the engine needs it: the kind and the numbers that shape it. */
 export interface GroupingPlan {
-  /** `solo`, `pairs`, `groupsOf`, `merge`, `rotatePairs`, `exact`, `callout`, `fold` or `all`. */
+  /** `solo`, `pairs`, `groupsOf`, `merge`, `rotatePairs`, `exact`, `callout`, `fold`, `stations` or `all`. */
   readonly kind: string;
   /** `groupsOf`: the smallest group. */
   readonly min?: number;
@@ -97,6 +97,8 @@ export interface GroupingPlan {
   readonly from?: string;
   /** `fold`: which of that artifact's axes orders the line (absent: its first axis). */
   readonly axis?: string;
+  /** `stations`: the round (1-based) whose seating the rule makes. */
+  readonly round?: number;
   /**
    * `groupsOf`, a refinement that needs the step's `roles`: the round's spotlight (its client
    * and consultants) is left out of the groups, and each is seated in no group.

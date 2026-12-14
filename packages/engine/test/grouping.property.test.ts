@@ -21,6 +21,8 @@ import {
   placeLateJoiners,
   rotatePairs,
   solo,
+  stationRound,
+  type Station,
 } from '../src/grouping.js';
 
 /** A roster of `size` distinct people, in admission order. */
@@ -563,5 +565,64 @@ describe('fold (the Folding Spectrogram grouping) properties', () => {
       ),
       { numRuns: 200 },
     );
+  });
+});
+
+describe('stations: the station map seats every audience group, each round', () => {
+  /** A roster with 1 to 7 presenters (the first of a shuffled roster) and an audience of at least as many. */
+  const stationsArb = rosterArb.chain((people) =>
+    fc.integer({ min: 1, max: Math.min(7, Math.floor(people.length / 2)) }).map((count) => {
+      const stations: Station[] = people
+        .slice(0, count)
+        .map((presenter, index) => ({ id: `n${index + 1}`, presenter }));
+      return { people, stations };
+    }),
+  );
+
+  it('puts every human in exactly one group each round, each presenter with their own station', () => {
+    fc.assert(
+      fc.property(stationsArb, fc.integer({ min: 1, max: 7 }), ({ people, stations }, round) => {
+        const groups = stationRound(people, stations, round);
+        expectPartition(
+          groups.map((group) => group.members),
+          people,
+        );
+        expect(groups.map((group) => group.station)).toEqual(stations.map((station) => station.id));
+        for (const [index, group] of groups.entries()) {
+          expect(group.members[0]).toBe(stations[index]?.presenter);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('moves every audience group through every station once across the rounds', () => {
+    fc.assert(
+      fc.property(stationsArb, ({ people, stations }) => {
+        const visits = new Map<string, Set<string>>();
+        for (let round = 1; round <= stations.length; round += 1) {
+          for (const group of stationRound(people, stations, round)) {
+            const key = group.members.slice(1).sort().join('\u0000');
+            const seen = visits.get(key) ?? new Set<string>();
+            expect(seen.has(group.station ?? ''), key).toBe(false);
+            seen.add(group.station ?? '');
+            visits.set(key, seen);
+          }
+        }
+        expect(visits.size).toBe(stations.length);
+        for (const seen of visits.values()) expect(seen.size).toBe(stations.length);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('falls back to one group of everybody when there are no station cards', () => {
+    fc.assert(
+      fc.property(rosterArb, fc.integer({ min: 1, max: 7 }), (people, round) => {
+        expect(stationRound(people, [], round)).toEqual([{ members: people }]);
+      }),
+      { numRuns: 100 },
+    );
+    expect(stationRound([], [], 1)).toEqual([]);
   });
 });

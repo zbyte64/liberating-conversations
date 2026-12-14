@@ -386,6 +386,40 @@ function seededOrder(people: readonly string[], seed: string): string[] {
     .map((entry) => entry.person);
 }
 
+/** A station of a `stations` step: the card that names it, and the presenter who wrote it. */
+export interface Station {
+  readonly id: string;
+  readonly presenter: string;
+}
+
+/**
+ * The groups of one `stations` round (the station rotation). Each station's presenter sits with the
+ * audience group at that station. The audience (`people` who present nowhere, in roster order)
+ * is dealt once into one group per station, by a seed made of the station ids, so the same
+ * people travel together from round to round. In round `round` (1-based) audience group k sits
+ * at station `(k + round − 1) mod N`. With no stations, everybody is one group with no station.
+ */
+export function stationRound(
+  people: readonly string[],
+  stations: readonly Station[],
+  round: number,
+): { readonly station?: string; readonly members: string[] }[] {
+  if (stations.length === 0) return people.length > 0 ? [{ members: [...people] }] : [];
+  const presenters = new Set(stations.map((station) => station.presenter));
+  const audience = people.filter((person) => !presenters.has(person));
+  const count = stations.length;
+  const seed = stations
+    .map((station) => station.id)
+    .sort()
+    .join('\u0000');
+  const dealt = new Map(seededOrder(audience, seed).map((person, index) => [person, index]));
+  return stations.map((station, index) => {
+    const group = (((index - (round - 1)) % count) + count) % count;
+    const members = audience.filter((person) => (dealt.get(person) ?? 0) % count === group);
+    return { station: station.id, members: [station.presenter, ...members] };
+  });
+}
+
 /** Where late joiners go in the grouping of the current step. */
 export type PlacementRule =
   | { readonly kind: 'pairs' }

@@ -127,6 +127,8 @@ client that knows none of them simply draws its generic panels.
   value kept its hold across every carry. A structure whose held artifact is meant to stay private
   must declare it held in each step it carries through.
 
+- **Stations grouping and station map.** A grouping may be `stations`, with `from` (the notes artifact whose live cards are the stations) and `round` (1 to 7; the grouping plan reports it). The audience is dealt across the stations once, and each round moves every group one station on, so every group visits every station. A presenter is the first member of their station's group. A notes artifact may `attachTo` a station card: such a value stays visible to the card's author after the audience has moved on. The surface `component` enum gains `station-map`, and the library gains `shift-and-share`.
+
 ## 0.2.0-draft — Phase 6 (agents)
 
 Additive. A 0.1 peer keeps interoperating: the new fields are optional, the new commands and

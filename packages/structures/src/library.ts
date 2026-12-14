@@ -20,6 +20,7 @@ import { oneTwoFourAllDefinition } from './one-two-four-all.js';
 import { socialNetworkWebbingDefinition } from './social-network-webbing.js';
 import { minSpecsDefinition } from './min-specs.js';
 import { creativeDestructionDefinition } from './creative-destruction.js';
+import { shiftAndShareDefinition } from './shift-and-share.js';
 import { spiralJournalDefinition } from './spiral-journal.js';
 import { troikaConsultingDefinition } from './troika-consulting.js';
 import { wiseCrowdsDefinition } from './wise-crowds.js';
@@ -45,6 +46,7 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
   wiseCrowdsDefinition,
   minSpecsDefinition,
   creativeDestructionDefinition,
+  shiftAndShareDefinition,
 ]);
 
 /** Look a structure up by id. */

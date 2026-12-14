@@ -340,6 +340,8 @@ Built with the rest of the template family (§5 step 3):
   groups; the client's turn-away reuses Troika's flip and reduced-motion highlight. The client
   queue and the chair slots are plain in-flow markup, not a canvas.
 
+- **Station map** (`station-map`, Shift & Share). The station cards, their feedback slips, the station rail and the "You are here" marker are plain in-flow markup. The marker is a `data-layout-id` element that glides to the group's station through `transition()` (instant, with a `data-flash` highlight, under reduced motion). Below 40rem the rail is a column and the marker sits beside the group's own tile.
+
 ### 4.7 Svelte Flow: Social Network Webbing only
 
 The one surface that needs edges. `NetworkMap.svelte` imports Svelte Flow and its CSS on

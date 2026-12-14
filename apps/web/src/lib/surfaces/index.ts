@@ -22,6 +22,7 @@ import ReckoningBoard from './ReckoningBoard.svelte';
 import TroikaSeats from './TroikaSeats.svelte';
 import SpecSieve from './SpecSieve.svelte';
 import SpotlightStage from './SpotlightStage.svelte';
+import StationMap from './StationMap.svelte';
 import TemplateBoard from './TemplateBoard.svelte';
 import W3Ladder from './W3Ladder.svelte';
 import { isSurfaceComponent, type SurfaceComponentName } from './registry';
@@ -45,6 +46,7 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent>> = {
   'reckoning-board': ReckoningBoard,
   'troika-seats': TroikaSeats,
   'spotlight-stage': SpotlightStage,
+  'station-map': StationMap,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */

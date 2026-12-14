@@ -36,9 +36,11 @@ export interface StructureStepSummary {
     readonly max?: number;
     readonly size?: number;
     readonly count?: number;
-    /** A fold grouping's source position artifact and the axis it folds on. */
+    /** A fold grouping's source position artifact and the axis it folds on; a stations grouping's notes artifact. */
     readonly from?: string;
     readonly axis?: string;
+    /** A stations grouping's round (1-based). */
+    readonly round?: number;
     /** `groupsOf` left out of the groups: the round's spotlight (Wise Crowds). */
     readonly without?: 'spotlight';
   };
@@ -303,10 +305,12 @@ function groupingOf(rule: {
   readonly count?: number;
   readonly from?: string;
   readonly axis?: string;
+  readonly round?: number;
   readonly without?: 'spotlight';
 }): StructureStepSummary['grouping'] {
   // Only the numbers the rule kind means; `exact` and `merge` use `size`, `groupsOf` `min`/`max`,
-  // and `fold` its `from` position artifact, the `axis` it folds on and its `size`.
+  // `fold` its `from` position artifact, the `axis` it folds on and its `size`, and `stations`
+  // its `from` notes artifact and `round`.
   return {
     kind: rule.kind,
     ...(rule.min !== undefined ? { min: rule.min } : {}),
@@ -315,6 +319,7 @@ function groupingOf(rule: {
     ...(rule.count !== undefined ? { count: rule.count } : {}),
     ...(rule.from !== undefined ? { from: rule.from } : {}),
     ...(rule.axis !== undefined ? { axis: rule.axis } : {}),
+    ...(rule.round !== undefined ? { round: rule.round } : {}),
     ...(rule.without !== undefined ? { without: rule.without } : {}),
   };
 }
@@ -438,6 +443,7 @@ function readPlans(
           count: number('count'),
           ...(typeof grouping['from'] === 'string' ? { from: grouping['from'] } : {}),
           ...(typeof grouping['axis'] === 'string' ? { axis: grouping['axis'] } : {}),
+          ...(number('round') !== undefined ? { round: number('round') } : {}),
           ...(grouping['without'] === 'spotlight' ? { without: 'spotlight' as const } : {}),
         },
         durationMs: Number(value['durationMs'] ?? 0),

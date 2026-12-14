@@ -47,7 +47,7 @@ describe('generated structure and string JSON Schemas', () => {
 
   it('describe the grouping rules agents can read', () => {
     const structure = generated['structure.schema.json'] ?? '';
-    for (const kind of ['solo', 'pairs', 'groupsOf', 'merge', 'rotatePairs', 'all']) {
+    for (const kind of ['solo', 'pairs', 'groupsOf', 'merge', 'rotatePairs', 'stations', 'all']) {
       expect(structure, kind).toContain(`"const": "${kind}"`);
     }
     for (const field of ['durationMs', 'prompt', 'artifacts', 'visibility', 'attribution']) {

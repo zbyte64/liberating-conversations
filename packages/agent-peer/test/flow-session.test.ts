@@ -316,6 +316,36 @@ describe('flow session: group-visible steps keep their material to the group', (
     expect(texts(outsider as string)).not.toContain('an idea for our group only');
   });
 
+  it('a presenter keeps the feedback on their station card after the audience has moved on', () => {
+    const names = ['Ada', 'Bo', 'Cy', 'Dee', 'Eve', 'Fay'];
+    const { host, session } = hub(names.map((name) => ({ peer: name.toLowerCase(), name })));
+    host.start('shift-and-share');
+    session('ada').saveNote('stations', 'Ada: soil');
+    session('bo').saveNote('stations', 'Bo: water');
+    host.advance();
+    expect(host.view().stepId).toBe('r1-present');
+    const adaCard = session('ada')
+      .view()
+      .artifacts.find(
+        (artifact) => artifact.artifactId === 'stations' && artifact.ownerName === 'Ada',
+      )?.noteId;
+    expect(adaCard).toBeDefined();
+    const visitor = (session('ada').view().myGroup?.members ?? []).find((peer) => peer !== 'ada');
+    expect(visitor).toBeDefined();
+    host.advance();
+    expect(host.view().stepId).toBe('r1-feedback');
+    session(visitor as string).saveNote('feedback', 'Try a grid', adaCard);
+    host.advance();
+    expect(host.view().stepId).toBe('r2-present');
+    expect(session(visitor as string).view().myGroup?.members ?? []).not.toContain('ada');
+    expect(
+      session('ada')
+        .view()
+        .artifacts.filter((artifact) => artifact.artifactId === 'feedback')
+        .map((artifact) => artifact.text),
+    ).toEqual(['Try a grid']);
+  });
+
   it('a facilitator-written value reaches everyone in a solo step', () => {
     const { host, session } = hub([
       { peer: 'p1', name: 'Ada' },

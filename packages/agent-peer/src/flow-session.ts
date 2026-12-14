@@ -846,10 +846,21 @@ export class FlowSession {
     // and what only a facilitator may write (`writer: 'facilitator'`, a pinned purpose) is
     // addressed to everyone, not group material.
     const canOversee = me?.capabilities.includes('facilitate') ?? false;
+    // The cards I wrote: a value attached to one of them (feedback on my station card, Shift &
+    // Share) stays visible to me in every round, though its author may now sit elsewhere.
+    const myCardIds = new Set(
+      state.outputs
+        .filter(
+          (value) =>
+            value.owner === this.#ownPeerId && value.noteId !== undefined && value.deleted !== true,
+        )
+        .map((value) => value.noteId),
+    );
     const outsideMyGroup = (value: Artifact): boolean =>
       !meAgent &&
       !canOversee &&
       value.stepId === step?.id &&
+      !(value.attachedTo !== undefined && myCardIds.has(value.attachedTo)) &&
       value.owner !== this.#ownPeerId &&
       value.owner !== ownGroup?.id &&
       !myMembers.includes(value.owner) &&

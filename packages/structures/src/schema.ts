@@ -47,6 +47,8 @@ const totalDurationMsSchema = z.number().int().min(1_000).max(7_200_000);
  * - `all`: everybody in one group.
  * - `fold`: the line of a position artifact folded in half: the two ends pair, then the next two,
  *   and so on (`size: 4` folds the folded line again). See `packages/engine` `fold`.
+ * - `stations`: a presenter's group at each station card of `from`, with the audience dealt
+ *   into the stations and rotated by `round` (Shift & Share). See `packages/engine` `stationRound`.
  */
 export const groupingRuleSchema = z
   .discriminatedUnion('kind', [
@@ -106,6 +108,15 @@ export const groupingRuleSchema = z
         size: z.union([z.literal(2), z.literal(4)]).default(2),
       })
       .meta({ title: 'FoldGrouping' }),
+    z
+      .object({
+        kind: z.literal('stations'),
+        /** The notes artifact of the step before whose cards are the stations (one per presenter). */
+        from: artifactIdSchema,
+        /** The round this step is (1 to 7): audience group k sits at station (k + round − 1) mod N. */
+        round: z.number().int().min(1).max(7),
+      })
+      .meta({ title: 'StationsGrouping' }),
   ])
   .refine((rule) => rule.kind !== 'groupsOf' || rule.min <= rule.max, {
     message: 'min must not exceed max',
@@ -392,6 +403,7 @@ export const surfaceSchema = z
       'reckoning-board',
       'troika-seats',
       'spotlight-stage',
+      'station-map',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
@@ -686,6 +698,25 @@ export const structureDefinitionSchema = z
           );
         } else if (axis !== undefined && !axes.includes(axis)) {
           issue(`${axis} is not an axis of ${from}`);
+        }
+      }
+      if (step.grouping.kind === 'stations') {
+        const { from } = step.grouping;
+        const declares = (declared: (typeof structure.steps)[number] | undefined): boolean =>
+          declared?.artifacts.some(
+            (artifact) => artifact.id === from && artifact.kind.kind === 'notes',
+          ) === true;
+        if (step.rounds !== 1) {
+          issue(`step ${step.id} seats stations, so it runs one round`);
+        }
+        if (previous === undefined) {
+          issue(`step ${step.id} seats stations, so it cannot be the first step`);
+        } else if (!declares(previous)) {
+          issue(
+            `step ${step.id} seats stations from ${from}, a notes artifact of step ${previous.id}`,
+          );
+        } else if (!declares(step)) {
+          issue(`step ${step.id} must declare ${from} to carry the stations into it`);
         }
       }
       const { surface } = step;

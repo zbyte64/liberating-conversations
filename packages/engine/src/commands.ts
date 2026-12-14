@@ -32,6 +32,8 @@ import {
   merge,
   pairingsOfCircle,
   pairs,
+  stationRound,
+  type Station,
 } from './grouping.js';
 import { capacityRefusal, decodeMark, decodeMarks, inkAllowance, type Mark } from './drawing.js';
 import { roleInGroup, spotlightOfStep } from './roles.js';
@@ -512,6 +514,7 @@ function advanceStep(state: SessionState): CommandResult {
           rotation,
           foldPositions(state, next, step),
           spotlightOfStep(next, state.spotlights, index),
+          stationsOf(state, next, step),
         ),
         artifacts: carryArtifacts(
           next,
@@ -644,11 +647,25 @@ export function groupsForStep(
   rotation: RotationState | null = null,
   positions?: ReadonlyMap<string, number>,
   spotlight?: Spotlight,
+  stations?: readonly Station[],
 ): Group[] {
   const humans = roster.filter((member) => !member.agent).map((member) => member.peer);
   const agents = roster.filter((member) => member.agent).map((member) => member.peer);
   const people = humans;
   const rule = step.grouping;
+  if (rule.kind === 'stations') {
+    // A station group is named by its card, so it keeps its id across the rounds that seat it.
+    // Agents consult alone, as under every rule but `all`.
+    const seated = stationRound(people, stations ?? [], rule.round ?? 1).map((group) => ({
+      id: group.station === undefined ? `g${stepIndex + 1}-1` : `station-${group.station}`,
+      members: group.members,
+    }));
+    const alone = agents.map((agent, index) => ({
+      id: `g${stepIndex + 1}-${seated.length + index + 1}`,
+      members: [agent],
+    }));
+    return [...seated, ...alone];
+  }
   const raw: string[][] = [];
   switch (rule.kind) {
     case 'solo':
@@ -770,6 +787,33 @@ export function foldPositions(
     if (value !== undefined) values.set(artifact.owner, value);
   }
   return values;
+}
+
+/**
+ * The stations a `stations` step seats: the live cards of `from` that the step being left holds,
+ * one per presenter (their first card, in the order the session wrote them). Absent when the
+ * step does not seat stations.
+ */
+export function stationsOf(
+  state: SessionState,
+  step: StepPlan,
+  previous: StepPlan,
+): Station[] | undefined {
+  const rule = step.grouping;
+  if (rule.kind !== 'stations' || rule.from === undefined) return undefined;
+  const humans = new Set(
+    state.roster.filter((member) => !member.agent).map((member) => member.peer),
+  );
+  const presenters = new Set<string>();
+  const stations: Station[] = [];
+  for (const artifact of state.artifacts) {
+    if (artifact.stepId !== previous.id || artifact.artifactId !== rule.from) continue;
+    if (artifact.noteId === undefined || artifact.deleted === true) continue;
+    if (!humans.has(artifact.owner) || presenters.has(artifact.owner)) continue;
+    presenters.add(artifact.owner);
+    stations.push({ id: artifact.noteId, presenter: artifact.owner });
+  }
+  return stations;
 }
 
 /** Every partnership the past rounds produced (a trio contributes three). */

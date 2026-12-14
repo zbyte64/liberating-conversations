@@ -11,7 +11,7 @@ Contents:
   (authors, the canonical `https://` page, our own note), the optional summary screen shown
   between this structure and the next (`title`, `prompt` with `{structure}`/`{next}`), and
   ordered steps. Each step has a grouping rule (`solo`, `pairs`, `groupsOf`, `merge`,
-  `rotatePairs`, `exact`, `callout`, `all`), a duration and round count, a prompt, optional
+  `rotatePairs`, `exact`, `callout`, `all`, `fold`, `stations`), a duration and round count, a prompt, optional
   timer flags (pausable/extendable/skippable), the artifacts it collects (id, kind, scope,
   how they carry into later steps) and who may see them. The artifact kinds Phase 3 collects
   are `notes` (sticky notes), `list` (short lists, `ordered`/`maxLength`), `votes` (dot

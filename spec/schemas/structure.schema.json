@@ -370,6 +370,29 @@
             "from"
           ],
           "title": "FoldGrouping"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stations"
+            },
+            "from": {
+              "$ref": "#/$defs/ArtifactId"
+            },
+            "round": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "round"
+          ],
+          "title": "StationsGrouping"
         }
       ]
     },
@@ -684,7 +707,8 @@
             "spec-sieve",
             "reckoning-board",
             "troika-seats",
-            "spotlight-stage"
+            "spotlight-stage",
+            "station-map"
           ]
         },
         "artifacts": {

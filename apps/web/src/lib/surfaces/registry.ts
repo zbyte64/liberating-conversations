@@ -20,6 +20,7 @@ export const SURFACE_COMPONENTS = [
   'reckoning-board',
   'troika-seats',
   'spotlight-stage',
+  'station-map',
 ] as const;
 
 /** A component name a definition may declare. */

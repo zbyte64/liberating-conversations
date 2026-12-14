@@ -337,7 +337,7 @@ Grow the shared visual components and the schema primitives the catalog ranks hi
 - **Fixed-template placement**: cards placed on zones/axes/quadrants of a pre-drawn diagram, with personal→shared overlay. Unlocks **Ecocycle Planning** first (flagship template), then Agreement & Certainty and Critical Uncertainties on the same machinery.
 - **Spectrum axis + the fold**: position on a labeled axis; Folding Spectrogram pairs people across the midpoint from their positions (a grouping rule that reads artifact values).
 - **Per-entry status on lists**: struck/kept (Min Specs), flagged/stopped-with-commitment (Creative Destruction), circled (Spiral Journal).
-- **Self-selected grouping and stations**: participants choose a session/principle and may move mid-round — Options Place and Shift & Share; the grouping-model extension is paid once.
+- **Self-selected grouping**: participants choose a session/principle and may move mid-round — Options Place; the grouping-model extension is paid once.
 - Canvas-family artifacts (Drawing Together's bounded drawing page, Social Network Webbing's node/edge map) were built ahead of the remaining primitives, as step 4 of the visual-libraries delivery plan (`docs/VISUAL_LIBRARIES.md` §5): `drawing` and `links` artifact kinds, on perfect-freehand and Svelte Flow.
 
 **Exit:**

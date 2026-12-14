@@ -115,6 +115,7 @@ export {
   CREATIVE_DESTRUCTION_URL,
   creativeDestruction,
 } from './creative-destruction.js';
+export { SHIFT_AND_SHARE_ID, SHIFT_AND_SHARE_URL, shiftAndShare } from './shift-and-share.js';
 export { STRUCTURES, findStructure } from './library.js';
 export {
   KICKOFF_TEMPLATE_ID,
