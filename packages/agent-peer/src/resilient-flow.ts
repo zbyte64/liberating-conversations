@@ -740,6 +740,17 @@ export class ResilientFlow {
     this.command({ type: 'deleteNote', artifactId, noteId });
   }
 
+  /** Set one card's status (`markNote`), or clear it with `null`; a reason goes with a status. */
+  markNote(artifactId: string, noteId: string, status: string | null, reason?: string): void {
+    this.command({
+      type: 'markNote',
+      artifactId,
+      noteId,
+      status,
+      ...(reason !== undefined ? { reason } : {}),
+    });
+  }
+
   /** Reveal a held artifact's values to the room (a facilitator's action). */
   release(artifactId: string, stepId?: string): void {
     this.command({ type: 'release', artifactId, ...(stepId !== undefined ? { stepId } : {}) });

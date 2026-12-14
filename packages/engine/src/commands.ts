@@ -34,7 +34,7 @@ import {
   pairs,
 } from './grouping.js';
 import { capacityRefusal, decodeMark, decodeMarks, inkAllowance, type Mark } from './drawing.js';
-import { memberOf, unique } from './state.js';
+import { groupOf, memberOf, unique } from './state.js';
 import type {
   Artifact,
   ArtifactPlan,
@@ -90,6 +90,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   link: 'contribute',
   draw: 'contribute',
   undoMark: 'contribute',
+  markNote: 'contribute',
 };
 
 /** Every command type, for exhaustiveness checks and the permission matrix. */
@@ -171,6 +172,8 @@ export function validateCommand(
       return moveNote(state, from, command, context);
     case 'deleteNote':
       return deleteNote(state, from, command);
+    case 'markNote':
+      return markNote(state, from, command, context);
     case 'cluster':
       return cluster(state, command);
     case 'tag':
@@ -952,6 +955,10 @@ export function carryArtifacts(
       ...(source.attachedTo !== undefined ? { attachedTo: source.attachedTo } : {}),
       bornStepId: source.bornStepId ?? source.stepId,
       ...(source.pos !== undefined ? { pos: { ...source.pos } } : {}),
+      // A card's status, and the reason it carries, travel with it.
+      ...(source.status !== undefined ? { status: source.status } : {}),
+      ...(source.statusBy !== undefined ? { statusBy: source.statusBy } : {}),
+      ...(source.reason !== undefined ? { reason: source.reason } : {}),
       // A value still held stays held: carrying it forward is not a release, and the step it
       // moves into may be the one the facilitator releases in.
       ...(source.held === true ? { held: true } : {}),
@@ -974,7 +981,12 @@ export function carryArtifacts(
       }
       for (const card of cards.values()) {
         // A card torn off anywhere in the structure stays off every board.
-        if (card.deleted !== true) push(card, declared.id, declared.scope);
+        if (card.deleted === true) continue;
+        // A status filter (`carryStatus`) carries only the cards marked with a listed status.
+        if (declared.carryStatus !== undefined) {
+          if (card.status === undefined || !declared.carryStatus.includes(card.status)) continue;
+        }
+        push(card, declared.id, declared.scope);
       }
     } else {
       // 1 — the step declares an id that already exists: it starts from the latest value per
@@ -1326,6 +1338,86 @@ function moveNote(
       },
     ],
   };
+}
+
+/**
+ * Whether `from` may mark a card owned by `owner` under the step's marker rule: the author
+ * (`author`, the default), or a member of the card's group (`group`). Under `all` everyone may.
+ */
+function mayMark(
+  state: SessionState,
+  step: StepPlan,
+  declared: ArtifactPlan,
+  from: string,
+  owner: string,
+): boolean {
+  if (declared.marker !== 'group') return owner === from;
+  if (owner === from || step.grouping.kind === 'all') return true;
+  return groupOf(state, from)?.members.includes(owner) === true;
+}
+
+/**
+ * Set or clear one card's status in this step (`notes` with `statuses`). The status is one the
+ * step declares; `null` clears it along with its reason. A reason comes only with a status,
+ * trimmed, 1 to 140 characters. The event carries the whole card, so every board reads the
+ * same status and `statusBy` names the peer who set it.
+ */
+function markNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'markNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'notes' || declared.statuses === undefined) {
+    return reject('unknown-artifact', `this step marks no statuses on ${command.artifactId}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(declared, sender);
+  if (refused) return refused;
+  if (command.status !== null && !declared.statuses.includes(command.status)) {
+    return reject('invalid', `${command.status} is not a status of ${command.artifactId}`);
+  }
+  if (command.status === null && command.reason !== undefined) {
+    return reject('invalid', 'a reason needs a status');
+  }
+  const reason = command.reason?.trim();
+  if (reason !== undefined && (reason.length < 1 || reason.length > 140)) {
+    return reject('invalid', 'a reason is 1 to 140 characters');
+  }
+  const card = state.artifacts.find(
+    (value) =>
+      value.stepId === step.id &&
+      value.artifactId === command.artifactId &&
+      value.noteId === command.noteId &&
+      value.deleted !== true,
+  );
+  if (!card) {
+    return reject('unknown-note', `${command.noteId} is not a live card on ${command.artifactId}`);
+  }
+  if (!mayMark(state, step, declared, from, card.owner)) {
+    return reject(
+      'missing-capability',
+      `this step's marker rule does not let you mark ${command.noteId}`,
+    );
+  }
+  const { status: _status, statusBy: _statusBy, reason: _reason, ...plain } = card;
+  const artifact: Artifact =
+    command.status === null
+      ? { ...plain, updatedAt: context.now }
+      : {
+          ...plain,
+          status: command.status,
+          statusBy: from,
+          ...(reason !== undefined ? { reason } : {}),
+          updatedAt: context.now,
+        };
+  return { ok: true, events: [{ type: 'noteMarked', artifact }] };
 }
 
 /**

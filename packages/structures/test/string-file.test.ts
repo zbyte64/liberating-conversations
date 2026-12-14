@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   FIFTEEN_PERCENT_SOLUTIONS_ID,
+  SPIRAL_JOURNAL_ID,
   STRING_FILE_FORMAT,
   checkCarryOvers,
   expandedLsStringSchema,
@@ -241,6 +242,35 @@ describe('what a declared surface needs from the plan (Phase 7)', () => {
     expect(read.file.structures[0]?.steps[0]?.artifacts[0]).toMatchObject({
       label: 'Our idea',
       held: true,
+    });
+  });
+});
+
+describe('the Spiral Journal status and zone fields survive a file round-trip', () => {
+  const journal = parseLsString({
+    id: 'journal-string',
+    title: 'Journal string',
+    summary: 'One Spiral Journal.',
+    invitation: 'What is on your mind?',
+    steps: [{ structureId: SPIRAL_JOURNAL_ID }],
+  });
+
+  it('carries statuses, marker, carry filter and active zone through a file round-trip', () => {
+    const file = toStringFile(journal, resolve);
+    const read = readStringFile(JSON.stringify(file));
+    if (!read.ok) throw new Error(read.error);
+    expect(read.file).toEqual(file);
+    const structure = read.file.structures.find((entry) => entry.id === SPIRAL_JOURNAL_ID);
+    const steps = structure?.steps ?? [];
+    expect(steps.find((step) => step.id === 'protect')?.surface).toMatchObject({
+      activeZone: 'top-left',
+    });
+    expect(steps.find((step) => step.id === 'circle')?.artifacts[0]).toMatchObject({
+      statuses: ['circled'],
+      marker: 'author',
+    });
+    expect(steps.find((step) => step.id === 'share')?.artifacts[0]).toMatchObject({
+      carryStatus: ['circled'],
     });
   });
 });

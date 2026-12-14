@@ -159,6 +159,12 @@ export interface NoteCardView {
   readonly held: boolean;
   /** The card (noteId) of the step's `attachTo` artifact this note hangs on; absent otherwise. */
   readonly attachedTo?: string;
+  /** The status the card carries (`markNote`); absent when unmarked. */
+  readonly status?: string;
+  /** The peer who set the status. */
+  readonly statusBy?: string;
+  /** The reason given with the status, 1 to 140 characters. */
+  readonly reason?: string;
 }
 
 /** One value a step collects, as the view shows it. */
@@ -192,8 +198,18 @@ export interface ArtifactView {
   readonly attachTo?: string;
   /** The card (noteId) of `attachTo` this value hangs on; absent when it hangs on nothing. */
   readonly attachedTo?: string;
+  /** The status the card carries (`markNote`); absent when unmarked. */
+  readonly status?: string;
+  /** The peer who set the status. */
+  readonly statusBy?: string;
+  /** The reason given with the status, 1 to 140 characters. */
+  readonly reason?: string;
   /** Only the facilitator may write this artifact (the declaration's `writer`). */
   readonly writer?: 'facilitator';
+  /** The statuses a card of this artifact may carry (the declaration's `statuses`). */
+  readonly statuses?: readonly string[];
+  /** Who may mark a card: its author, or its group (the declaration's `marker`). */
+  readonly marker?: 'author' | 'group';
   /** A position artifact's axes, in declaration order. */
   readonly axes?: readonly string[];
   /** This person's place on each axis, 0–1; absent until they have placed themself. */
@@ -273,7 +289,12 @@ export interface FlowView {
    */
   readonly myNotesBoard: readonly NoteCardView[];
   /** The running structure's steps, in order: surfaces name rungs without a library. */
-  readonly structureSteps: readonly { readonly id: string; readonly title: string }[];
+  readonly structureSteps: readonly {
+    readonly id: string;
+    readonly title: string;
+    /** The template zone this step's new cards land in (`template-board` with an active zone). */
+    readonly activeZone?: string;
+  }[];
   readonly harvest: readonly HarvestEntry[];
   /** What the current step collects, as this person sees it. */
   readonly artifacts: readonly ArtifactView[];
@@ -347,6 +368,8 @@ export interface FlowView {
     readonly drawingsFrom?: readonly string[];
     /** The step ids whose drawings this step weaves together (`drawing-board` only). */
     readonly weaveFrom?: string;
+    /** The template zone new cards of this step land in (`template-board` only). */
+    readonly activeZone?: string;
   };
   /**
    * The current step's artifacts whose values wait for a release (Phase 7), by id. Declaration
@@ -737,6 +760,17 @@ export class FlowSession {
     this.command({ type: 'deleteNote', artifactId, noteId });
   }
 
+  /** Set one card's status (`markNote`), or clear it with `null`; a reason goes with a status. */
+  markNote(artifactId: string, noteId: string, status: string | null, reason?: string): void {
+    this.command({
+      type: 'markNote',
+      artifactId,
+      noteId,
+      status,
+      ...(reason !== undefined ? { reason } : {}),
+    });
+  }
+
   /** Reveal a held artifact's values to the room (a facilitator's action). */
   release(artifactId: string, stepId?: string): void {
     this.command({ type: 'release', artifactId, ...(stepId !== undefined ? { stepId } : {}) });
@@ -842,6 +876,9 @@ export class FlowSession {
       ...(value.pos ? { pos: { ...value.pos } } : {}),
       held: value.held === true,
       ...(value.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
+      ...(value.status !== undefined ? { status: value.status } : {}),
+      ...(value.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
+      ...(value.reason !== undefined ? { reason: value.reason } : {}),
     });
     const myNotesBoard = [...myCards.values()].map(cardView);
     const harvest = state.artifacts
@@ -902,6 +939,11 @@ export class FlowSession {
           ...(artifact.jar !== undefined ? { jar: artifact.jar } : {}),
           ...(artifact.attachTo !== undefined ? { attachTo: artifact.attachTo } : {}),
           ...(value?.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
+          ...(value?.status !== undefined ? { status: value.status } : {}),
+          ...(value?.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
+          ...(value?.reason !== undefined ? { reason: value.reason } : {}),
+          ...(artifact.statuses !== undefined ? { statuses: [...artifact.statuses] } : {}),
+          ...(artifact.marker !== undefined ? { marker: artifact.marker } : {}),
           ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
           ...(artifact.axes !== undefined ? { axes: [...artifact.axes] } : {}),
           ...(artifact.between !== undefined ? { between: artifact.between } : {}),
@@ -1071,6 +1113,9 @@ export class FlowSession {
       structureSteps: (structure?.steps ?? []).map((candidate) => ({
         id: candidate.id,
         title: candidate.title,
+        ...(candidate.surface?.activeZone !== undefined
+          ? { activeZone: candidate.surface.activeZone }
+          : {}),
       })),
       harvest,
       artifacts,
@@ -1116,6 +1161,9 @@ export class FlowSession {
                 : {}),
               ...(step.surface.weaveFrom !== undefined
                 ? { weaveFrom: step.surface.weaveFrom }
+                : {}),
+              ...(step.surface.activeZone !== undefined
+                ? { activeZone: step.surface.activeZone }
                 : {}),
             },
           }

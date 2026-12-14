@@ -18,6 +18,12 @@
  */
 import { z } from 'zod';
 
+/** A card status a notes artifact may carry, e.g. `circled` or `struck`. */
+export const statusIdSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{0,31}$/, 'status ids are lower-case kebab-case')
+  .meta({ id: 'StatusId' });
+
 /** Stable identifier of an artifact carried from step to step, e.g. `notes`. */
 export const artifactIdSchema = z
   .string()
@@ -136,6 +142,10 @@ export const artifactKindSchema = z
         kind: z.literal('notes'),
         /** Each note attaches to one card of this other notes artifact of the same step (Ecocycle's first steps on trapped items). */
         attachTo: artifactIdSchema.optional(),
+        /** The statuses a card may carry in this step (circled, kept/struck, we-do/stopped). Absent: no status. */
+        statuses: z.array(statusIdSchema).min(1).max(4).optional(),
+        /** Who may set a card's status: its `author` (the default) or anyone in the card's group (`group`). */
+        marker: z.enum(['author', 'group']).optional(),
       })
       .meta({ title: 'NotesArtifact' }),
     z
@@ -200,6 +210,22 @@ export const artifactKindSchema = z
       message: 'axes must be unique',
     },
   )
+  .refine(
+    (artifact) =>
+      artifact.kind !== 'notes' ||
+      artifact.statuses === undefined ||
+      new Set(artifact.statuses).size === artifact.statuses.length,
+    {
+      message: 'statuses must be unique',
+    },
+  )
+  .refine(
+    (artifact) =>
+      artifact.kind !== 'notes' || artifact.marker === undefined || artifact.statuses !== undefined,
+    {
+      message: 'marker needs statuses',
+    },
+  )
   .meta({
     id: 'ArtifactKind',
     description: 'What a step collects from participants.',
@@ -227,6 +253,11 @@ export const stepArtifactSchema = z
     scope: artifactScopeSchema.default('participant'),
     carry: carrySchema.default('own'),
     /**
+     * Carry only the cards whose status is one of these (a notes artifact; `own` and `group`
+     * carry). The uncircled cards never enter the step, so they stay private to their author.
+     */
+    carryStatus: z.array(statusIdSchema).min(1).max(4).optional(),
+    /**
      * Held submissions (Phase 7): a value is written immediately but stays visible to its
      * author alone until a facilitator releases the artifact. Holding is a view contract, like
      * `agents-excluded` — the room key is still the trust boundary.
@@ -236,6 +267,30 @@ export const stepArtifactSchema = z
     writer: z.enum(['facilitator']).optional(),
     /** Label shown in the UI, e.g. "My notes". */
     label: z.string().min(1).max(64),
+  })
+  .superRefine((artifact, ctx) => {
+    if (artifact.carryStatus === undefined) return;
+    if (artifact.carry === 'none') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'carryStatus needs an own or group carry',
+        path: ['carryStatus'],
+      });
+    }
+    if (artifact.kind.kind !== 'notes') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'carryStatus is for notes only',
+        path: ['carryStatus'],
+      });
+    }
+    if (new Set(artifact.carryStatus).size !== artifact.carryStatus.length) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'carryStatus must be unique',
+        path: ['carryStatus'],
+      });
+    }
   })
   .meta({ id: 'StepArtifact' });
 
@@ -265,6 +320,7 @@ export const BOARD_TEMPLATES = {
   ],
   'agreement-certainty': ['simple', 'complicated', 'complex', 'chaotic'],
   'scenario-matrix': ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'robust'],
+  'spiral-journal': ['top-left', 'top-right', 'bottom-right', 'bottom-left'],
 } as const satisfies Record<string, readonly string[]>;
 /** The axes an `axis-board` surface draws, one per position axis its artifact declares. */
 export const AXIS_TEMPLATES = {
@@ -272,7 +328,14 @@ export const AXIS_TEMPLATES = {
   star: ['separateness', 'tuning', 'action', 'reason'],
 } as const satisfies Record<string, readonly string[]>;
 export const boardTemplateSchema = z
-  .enum(['ecocycle', 'agreement-certainty', 'scenario-matrix', 'spectrum', 'star'])
+  .enum([
+    'ecocycle',
+    'agreement-certainty',
+    'scenario-matrix',
+    'spiral-journal',
+    'spectrum',
+    'star',
+  ])
   .meta({ id: 'BoardTemplate' });
 export type BoardTemplateId = z.infer<typeof boardTemplateSchema>;
 
@@ -322,12 +385,20 @@ export const surfaceSchema = z
       .string()
       .regex(/^[a-z][a-z0-9-]{0,31}$/)
       .optional(),
+    /** `template-board`: the zone new cards land in during this step; the other zones read as earlier pages. */
+    activeZone: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,31}$/)
+      .optional(),
   })
   .superRefine((surface, ctx) => {
     const issue = (
       message: string,
-      path: 'template' | 'highlight' | 'axesFrom' | 'drawingsFrom' | 'weaveFrom',
+      path: 'template' | 'highlight' | 'axesFrom' | 'drawingsFrom' | 'weaveFrom' | 'activeZone',
     ) => ctx.addIssue({ code: 'custom', message, path: [path] });
+    if (surface.activeZone !== undefined && surface.component !== 'template-board') {
+      issue('only a template-board surface takes activeZone', 'activeZone');
+    }
     if (surface.component === 'axis-board') {
       if (surface.template === undefined || !isAxisTemplate(surface.template)) {
         issue('an axis-board surface needs a spectrum or star template', 'template');
@@ -370,7 +441,7 @@ export const surfaceSchema = z
     }
     if (surface.template === undefined || !isBoardTemplate(surface.template)) {
       issue(
-        'a template-board surface needs an ecocycle, agreement-certainty or scenario-matrix template',
+        'a template-board surface needs an ecocycle, agreement-certainty, scenario-matrix or spiral-journal template',
         'template',
       );
       return;
@@ -378,6 +449,9 @@ export const surfaceSchema = z
     const zones: readonly string[] = BOARD_TEMPLATES[surface.template];
     for (const zone of surface.highlight ?? []) {
       if (!zones.includes(zone)) issue(`${zone} is not a zone of ${surface.template}`, 'highlight');
+    }
+    if (surface.activeZone !== undefined && !zones.includes(surface.activeZone)) {
+      issue(`${surface.activeZone} is not a zone of ${surface.template}`, 'activeZone');
     }
     if (surface.template === 'scenario-matrix' && surface.axesFrom === undefined) {
       issue('a scenario-matrix surface needs axesFrom', 'axesFrom');

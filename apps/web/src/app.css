@@ -945,6 +945,148 @@ pre {
   outline-color: #b3261e;
 }
 
+/* The prompt's quadrant is marked; the others are dimmed but stay readable. */
+.template-zone.active {
+  outline: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: -2px;
+}
+
+.template-zone.away {
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+
+.template-hint,
+.template-caption {
+  margin: 0.25rem 0;
+  text-align: center;
+  font-size: 0.875rem;
+}
+
+/* The spiral draws itself outward once; reduced motion never adds the class. */
+.template-art path.draw-on {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw-on 1.1s ease-out forwards;
+}
+
+@keyframes draw-on {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.status-toggle {
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--muted);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.status-toggle[aria-pressed='true'] {
+  border-color: #b3261e;
+  color: #b3261e;
+  font-weight: 600;
+}
+
+/* The Spiral Journal's circle step: the whole card is the toggle, and its ring the only mark. */
+.card-circle {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.card-circle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sticky:has(.circle-mark) {
+  position: relative;
+}
+
+/* A circled card's hand-drawn ring, drawn over the card and never taking events. */
+.circle-mark {
+  position: absolute;
+  left: -10%;
+  top: -14%;
+  width: 120%;
+  height: 128%;
+  overflow: visible;
+  fill: none;
+  stroke: #b3261e;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.circle-mark path {
+  vector-effect: non-scaling-stroke;
+}
+
+.circle-mark path.draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw-on 0.4s ease-out forwards;
+}
+
+.journal-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+}
+
+.journal-page {
+  min-width: 0;
+}
+
+.journal-page-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+.journal-page-art,
+.template-frame.page {
+  position: relative;
+  width: 100%;
+  aspect-ratio: var(--board-aspect);
+}
+
+.template-frame.page {
+  max-width: 40rem;
+  margin-inline: auto;
+}
+
+.journal-card {
+  position: absolute;
+  max-width: 40%;
+  margin: 0;
+  padding: 0.35rem 0.5rem;
+  border-radius: 2px;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.18),
+    0 6px 14px rgb(0 0 0 / 0.12);
+  color: #1b1b1b;
+  font-size: 0.8rem;
+}
+
+.journal-card p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.journal-loose {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 /* First steps (Ecocycle's action notes) ride on their card in the reserved colour: white
  * paper with a deep teal edge, a colour no author's cards wear. */
 .first-steps {

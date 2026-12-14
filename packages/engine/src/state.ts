@@ -414,6 +414,13 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.outputs = upsertArtifact(next.outputs, event.artifact);
       return next;
     }
+    case 'noteMarked': {
+      // A status is a property of one card: the same upsert key as a move, so the record and the
+      // board's live copy change together.
+      next.artifacts = upsertArtifact(next.artifacts, event.artifact);
+      next.outputs = upsertArtifact(next.outputs, event.artifact);
+      return next;
+    }
     case 'noteDeleted': {
       const gone = (artifact: Artifact): boolean =>
         artifact.artifactId === event.artifact.artifactId &&

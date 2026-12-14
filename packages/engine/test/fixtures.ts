@@ -505,6 +505,70 @@ export const canvasFixture: StructurePlan = oneStep({
   ],
 });
 
+/**
+ * A one-step structure whose notes carry statuses, so `markNote` has a board to mark: each
+ * card's author sets its status (`marker: 'author'`).
+ */
+export const STATUS_FIXTURE = 'status-fixture';
+
+export const statusFixture: StructurePlan = oneStep({
+  id: STATUS_FIXTURE,
+  steps: [
+    {
+      id: 'solo',
+      title: 'Solo',
+      prompt: 'Write, then circle what matters.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'circles',
+          kind: { kind: 'notes', statuses: ['circled', 'set-aside'], marker: 'author' },
+          label: 'Circles',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
+export const GROUP_STATUS_FIXTURE = 'group-status-fixture';
+
+/** Pairs whose cards any member of the card's own pair may mark (`marker: 'group'`). */
+export const groupStatusFixture: StructurePlan = oneStep({
+  id: GROUP_STATUS_FIXTURE,
+  steps: [
+    {
+      id: 'alone',
+      title: 'Alone',
+      prompt: 'Think alone first.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [],
+      visibility: 'all',
+    },
+    {
+      id: 'pairs',
+      title: 'Pairs',
+      prompt: 'Write, then agree on what matters with your pair.',
+      grouping: { kind: 'groupsOf', min: 2, max: 2 },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'agreed',
+          kind: { kind: 'notes', statuses: ['agreed'], marker: 'group' },
+          label: 'Agreed',
+          scope: 'participant',
+          carry: 'none',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 /** Every step the engine can run in a test: the shipped plans plus the fixture. */
 export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   engineFixture,
@@ -516,6 +580,8 @@ export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   heldCarryFixture,
   attachFixture,
   canvasFixture,
+  statusFixture,
+  groupStatusFixture,
   ...STRUCTURES,
 ]);
 

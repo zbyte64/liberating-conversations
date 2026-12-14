@@ -995,6 +995,8 @@
             onEditNote={(artifactId, noteId, text, attachedTo) =>
               flow?.editNote(artifactId, noteId, text, attachedTo)}
             onMoveNote={(artifactId, noteId, x, y) => flow?.moveNote(artifactId, noteId, x, y)}
+            onMarkNote={(artifactId, noteId, status, reason) =>
+              flow?.markNote(artifactId, noteId, status, reason)}
             onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
             onSetPosition={(artifactId, axis, value) => flow?.setPosition(artifactId, axis, value)}
             onLink={(artifactId, from, to, relation) => flow?.link(artifactId, from, to, relation)}

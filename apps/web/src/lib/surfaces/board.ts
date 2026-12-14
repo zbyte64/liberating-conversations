@@ -14,6 +14,10 @@ export interface BoardCard {
   readonly held: boolean;
   /** The card this one hangs on (an Ecocycle first step on its activity). */
   readonly attachedTo?: string;
+  /** The status the author set on the card (a step's declared status, e.g. `circled`), if any. */
+  readonly status?: string;
+  readonly statusBy?: string;
+  readonly reason?: string;
 }
 
 /**

@@ -53,6 +53,13 @@
     ) => void;
     /** Move one of this person's own note cards on its board. */
     readonly onMoveNote: (artifactId: string, noteId: string, x: number, y: number) => void;
+    /** Set or clear the status of one of this person's own cards (a step's declared statuses). */
+    readonly onMarkNote: (
+      artifactId: string,
+      noteId: string,
+      status: string | null,
+      reason?: string,
+    ) => void;
     /** Tear one of this person's own note cards off the board. */
     readonly onDeleteNote: (artifactId: string, noteId: string) => void;
     readonly onSetPosition: (artifactId: string, axis: string, value: number) => void;
@@ -84,6 +91,7 @@
     onFlagEntry,
     onEditNote,
     onMoveNote,
+    onMarkNote,
     onDeleteNote,
     onSetPosition,
     onLink,
@@ -252,6 +260,7 @@
         {onSaveNote}
         {onEditNote}
         {onMoveNote}
+        {onMarkNote}
         {onDeleteNote}
         {onSetPosition}
         {onLink}

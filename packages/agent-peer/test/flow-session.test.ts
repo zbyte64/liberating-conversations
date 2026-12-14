@@ -165,6 +165,23 @@ describe('flow session: participant view', () => {
     ]);
   });
 
+  it('shows a circled card with its status, who set it and why', () => {
+    const { host, participant } = room();
+    host.start('spiral-journal');
+    host.advance(); // protect
+    participant.saveNote('journal', 'keep me');
+    for (let step = 0; step < 4; step += 1) host.advance(); // circle
+    const card = participant.view().myNotesBoard[0];
+    if (!card) throw new Error('no card on the journal');
+    participant.markNote('journal', card.noteId, 'circled', 'the core');
+    expect(participant.view().myNotesBoard[0]).toMatchObject({
+      text: 'keep me',
+      status: 'circled',
+      statusBy: 'p1',
+      reason: 'the core',
+    });
+  });
+
   it("shows time left from the host's schedule, whatever this browser's clock says", () => {
     const { host, participantId } = room();
     host.start('1-2-4-all');

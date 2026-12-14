@@ -307,6 +307,13 @@ Built with the rest of the template family (§5 step 3):
   people's dots are unnamed; my shape and the mean shape of the shown dots are drawn over the
   compass. The pattern and action notes are plain boards beside it.
 
+- **Spiral Journal** (`template-board`, `spiral-journal`). The four quadrants are a rough.js
+  drawing whose zone names are the four prompts; the decorative spiral and the circle mark
+  (`CircleMark`, a rough.js ellipse) draw on once, or appear at once under reduced motion. Each
+  prompt step lights its quadrant, and a card placed in it counts only for that quadrant
+  (`clampToZone` keeps its centre clear of the quadrant edges). Circling is note status
+  (`statuses`, `marker`), and `carryStatus` is what the share step reads.
+
 ### 4.7 Svelte Flow: Social Network Webbing only
 
 The one surface that needs edges. `NetworkMap.svelte` imports Svelte Flow and its CSS on
@@ -384,6 +391,14 @@ The order follows catalog §6 and ROADMAP Phases 7–8.
    Together. Done (§4.7, §4.8), proven by `pnpm test:e2e e2e/network-map.spec.ts
    e2e/drawing-together.spec.ts`. ADR 32's licence rule was widened to the permissive family
    for Svelte Flow's d3 dependencies.
+5. **Backlog structures:** the catalog's `[backlog]` structures plus Spiral Journal, one at a
+   time and committed separately, so each shared primitive is built once: Spiral Journal
+   (note status, circling, sharing only what is circled), Min Specs and Creative Destruction
+   (struck or kept with a reason, marked by anyone in the group), Troika Consulting and Wise
+   Crowds (roles within a group, the client's turned back with the consultants' notes held
+   until the client turns round), Shift & Share (volunteer stations, audience groups rotating
+   between them), 25/10 Crowdsourcing (1–5 ratings, blind card routing, a ranked reveal; runs
+   from six people).
 
 ## 6. Risks and fallbacks
 

@@ -78,6 +78,21 @@ client that knows none of them simply draws its generic panels.
 - **No new rejection reasons.** The two commands reuse `no-session`, `unknown-artifact`,
   `invalid`, `agents-excluded`, `no-core-group` and `missing-capability`.
 
+- **Note status.** A notes artifact may declare `statuses` (one to four unique ids) and `marker`
+  (`author` or `group`; it needs `statuses`, and absent means `author`). `markNote`
+  (`contribute`) takes `{ artifactId, noteId, status, reason? }`: `status` is a declared id, or
+  `null` to clear the note's `status`, `statusBy` and `reason`. The event is `noteMarked`. With
+  `author` only the note's owner may mark it; with `group` the owner, a member of the owner's
+  group, and anyone under a grouping of `all` may. Refusals reuse `unknown-artifact`,
+  `unknown-note`, `missing-capability`, `invalid` and `agents-excluded`.
+- **Carry filter.** A step artifact may declare `carryStatus`, a list of status ids. Only the
+  notes marked with a listed status carry over. It needs `carry` of `own` or `group`, and it is
+  for notes only.
+- **Active zone.** A `template-board` surface may declare `activeZone`, one of the template's
+  zones: the quadrant that the step fills.
+- **Spiral Journal.** `BOARD_TEMPLATES` gains `spiral-journal`, and the library gains the
+  structure `spiral-journal`.
+
 ## 0.2.0-draft — Phase 6 (agents)
 
 Additive. A 0.1 peer keeps interoperating: the new fields are optional, the new commands and

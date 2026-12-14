@@ -69,6 +69,12 @@ export interface ArtifactPlan {
   /** `links`: the notes artifact whose cards a link joins, and the relations a link may name. */
   readonly between?: string;
   readonly relations?: readonly string[];
+  /** `notes`: the statuses a card may carry in this step (circled, kept/struck); absent: none. */
+  readonly statuses?: readonly string[];
+  /** `notes` with `statuses`: who may set a card's status; absent means `author`. */
+  readonly marker?: 'author' | 'group';
+  /** `notes` carried with a status filter: only cards whose status is listed travel into the step. */
+  readonly carryStatus?: readonly string[];
 }
 
 /** A grouping rule, as the engine needs it: the kind and the numbers that shape it. */
@@ -132,6 +138,8 @@ export interface StepPlan {
     readonly drawingsFrom?: readonly string[];
     /** `network-map`: the step whose links the map weaves. */
     readonly weaveFrom?: string;
+    /** `template-board`: the one zone this step lights; the others dim. */
+    readonly activeZone?: string;
   };
   readonly artifacts: readonly ArtifactPlan[];
 }
@@ -240,6 +248,12 @@ export interface Artifact {
    * move and carry. Absent on every other value.
    */
   readonly attachedTo?: string;
+  /** The status a card carries (a `statuses` artifact); absent on a card with none. */
+  readonly status?: string;
+  /** The peer who set `status`, so a marker's rule and the record both name them. */
+  readonly statusBy?: string;
+  /** Why a card carries its status (`struck` with a reason, a commitment); absent when none. */
+  readonly reason?: string;
   /**
    * A torn-off card: removed from every live board, kept in the session record (`outputs`)
    * so the export still names it and an undo can re-post it. Never carried into a new step.
@@ -536,6 +550,17 @@ export type Command =
   /** Tear one note card off the board (`notes`). The event carries the card, so undo re-posts it. */
   | { readonly type: 'deleteNote'; readonly artifactId: string; readonly noteId: string }
   /**
+   * Set or clear one card's status (`notes` with `statuses`). `null` clears it; `reason` comes
+   * only with a status, trimmed, 1–140 characters.
+   */
+  | {
+      readonly type: 'markNote';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly status: string | null;
+      readonly reason?: string;
+    }
+  /**
    * Gather this step's artifact values into labelled clusters (`organize`). Clusters are held
    * next to the values, never written into them, so the artifact text stays as written.
    */
@@ -667,6 +692,8 @@ export type Event =
   | { type: 'noteMoved'; readonly artifact: Artifact }
   /** One note card was torn off. The removed card travels with the event: undo re-posts it. */
   | { readonly type: 'noteDeleted'; readonly artifact: Artifact }
+  /** One note card's status was set or cleared; the record is the whole card. */
+  | { readonly type: 'noteMarked'; readonly artifact: Artifact }
   /** A vote was added (`points` > 0) or taken back (`points` = 0). */
   | {
       readonly type: 'voted';

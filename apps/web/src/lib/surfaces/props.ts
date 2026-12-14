@@ -29,6 +29,13 @@ export interface SurfaceProps {
   ) => void;
   /** Move one of this person's own cards (fractions of the board, 0–1). */
   readonly onMoveNote: (artifactId: string, noteId: string, x: number, y: number) => void;
+  /** Set (or clear, with `null`) the status of a card whose step declares statuses (e.g. circled). */
+  readonly onMarkNote: (
+    artifactId: string,
+    noteId: string,
+    status: string | null,
+    reason?: string,
+  ) => void;
   /** Tear one of this person's own cards off the board. */
   readonly onDeleteNote: (artifactId: string, noteId: string) => void;
   /** Set this person's place on one axis of a position artifact, 0–1 (`axis-board`). */
@@ -60,6 +67,9 @@ export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
     stepId: value.stepId,
     bornStepId: value.bornStepId ?? value.stepId,
     held: value.held,
+    ...(value.status !== undefined ? { status: value.status } : {}),
+    ...(value.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
+    ...(value.reason !== undefined ? { reason: value.reason } : {}),
   };
 }
 

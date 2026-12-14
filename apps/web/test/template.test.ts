@@ -10,10 +10,14 @@ import {
   axisValue,
   CARD_CENTRE,
   cardZones,
+  clampToZone,
   ECOCYCLE,
+  freeSpot,
   occupiedZones,
   SCENARIO_MATRIX,
   SPECTRUM,
+  SPIRAL_JOURNAL,
+  spiral,
   STAR,
   STRADDLE,
   TEMPLATES,
@@ -107,6 +111,34 @@ describe('axes', () => {
       'vertical',
       'horizontal',
     ]);
+  });
+});
+
+describe('the Spiral Journal quadrants', () => {
+  const topLeft = SPIRAL_JOURNAL.zones.find((zone) => zone.id === 'top-left');
+
+  it('pulls a card dropped outside its quadrant back inside, by its centre', () => {
+    if (topLeft === undefined) throw new Error('the top-left quadrant is missing');
+    const clamped = clampToZone({ x: 0.9, y: 0.9 }, topLeft);
+    expect(cardZones(SPIRAL_JOURNAL, clamped)).toEqual(['top-left']);
+  });
+
+  it('gives a free spot inside its quadrant, away from the cards already there', () => {
+    if (topLeft === undefined) throw new Error('the top-left quadrant is missing');
+    const first = freeSpot(topLeft, []);
+    const second = freeSpot(topLeft, [first]);
+    expect(cardZones(SPIRAL_JOURNAL, first)).toEqual(['top-left']);
+    expect(cardZones(SPIRAL_JOURNAL, second)).toEqual(['top-left']);
+    expect(Math.hypot(second.x - first.x, second.y - first.y)).toBeGreaterThan(0.05);
+  });
+
+  it('keeps every point of the spiral on the board', () => {
+    for (const point of spiral(4, 96)) {
+      expect(point.x).toBeGreaterThanOrEqual(0);
+      expect(point.x).toBeLessThanOrEqual(1);
+      expect(point.y).toBeGreaterThanOrEqual(0);
+      expect(point.y).toBeLessThanOrEqual(1);
+    }
   });
 });
 

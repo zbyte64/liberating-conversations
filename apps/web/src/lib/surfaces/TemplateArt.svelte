@@ -11,17 +11,19 @@
 
   interface Props {
     readonly drawing: Drawing;
+    /** Draw the curve strokes on, once (the Spiral Journal's spiral). */
+    readonly drawOn?: boolean;
     /** Run-time text for the drawing's `slot`s (the scenario matrix's axes). */
     readonly slots?: Readonly<Record<string, string>>;
     /** More SVG drawn over the strokes, in the same 1000-wide view box. */
     readonly children?: Snippet;
   }
 
-  let { drawing, slots = {}, children }: Props = $props();
+  let { drawing, drawOn = false, slots = {}, children }: Props = $props();
 
   const height = $derived(1000 / drawing.aspect);
 
-  let strokes = $state<{ d: string; width: number; dashed: boolean }[]>([]);
+  let strokes = $state<{ d: string; width: number; dashed: boolean; curve: boolean }[]>([]);
   $effect(() => {
     const current = drawing;
     let live = true;
@@ -53,9 +55,10 @@
                   options,
                 );
         const dashed = stroke.kind !== 'curve' && stroke.dashed === true;
+        const curve = stroke.kind === 'curve';
         return generator
           .toPaths(drawable)
-          .map((path) => ({ d: path.d, width: path.strokeWidth, dashed }));
+          .map((path) => ({ d: path.d, width: path.strokeWidth, dashed, curve }));
       });
     });
     return () => {
@@ -77,6 +80,8 @@
       d={stroke.d}
       stroke-width={stroke.width}
       stroke-dasharray={stroke.dashed ? '10 8' : undefined}
+      pathLength={stroke.curve && drawOn ? 1 : undefined}
+      class:draw-on={stroke.curve && drawOn}
     />
   {/each}
   {#each drawing.texts ?? [] as text, index (index)}

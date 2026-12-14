@@ -25,6 +25,7 @@ import {
   NEXT_STEP_ID,
   ONE_TWO_FOUR_ALL_ID,
   ONE_TWO_FOUR_ALL_URL,
+  SPIRAL_JOURNAL_ID,
   STRUCTURES,
   WHAT_SO_WHAT_NOW_WHAT_ID,
   WHAT_SO_WHAT_NOW_WHAT_URL,
@@ -49,12 +50,13 @@ const V1 = [
 ];
 
 describe('the shipped library', () => {
-  it('ships the v1 structures, Ecocycle, the template-family four, the canvas pair and the follow-up, each validating at load', () => {
+  it('ships the v1 structures, Ecocycle, the template-family four, the canvas pair, the follow-up and Spiral Journal, each validating at load', () => {
     expect(STRUCTURES.map((structure) => structure.id)).toEqual([
       ...V1,
       DRAWING_TOGETHER_ID,
       SOCIAL_NETWORK_WEBBING_ID,
       NEXT_STEP_ID,
+      SPIRAL_JOURNAL_ID,
     ]);
     for (const structure of STRUCTURES) {
       expect(structureDefinitionSchema.safeParse(structure).success, structure.id).toBe(true);

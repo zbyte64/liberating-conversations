@@ -370,6 +370,14 @@
           "default": "own",
           "$ref": "#/$defs/ArtifactCarry"
         },
+        "carryStatus": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StatusId"
+          }
+        },
         "held": {
           "default": false,
           "type": "boolean"
@@ -417,6 +425,21 @@
             },
             "attachTo": {
               "$ref": "#/$defs/ArtifactId"
+            },
+            "statuses": {
+              "minItems": 1,
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StatusId"
+              }
+            },
+            "marker": {
+              "type": "string",
+              "enum": [
+                "author",
+                "group"
+              ]
             }
           },
           "required": [
@@ -569,6 +592,10 @@
       ],
       "description": "What a step collects from participants."
     },
+    "StatusId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
     "ArtifactScope": {
       "type": "string",
       "enum": [
@@ -649,6 +676,10 @@
         "weaveFrom": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "activeZone": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         }
       },
       "required": [
@@ -662,6 +693,7 @@
         "ecocycle",
         "agreement-certainty",
         "scenario-matrix",
+        "spiral-journal",
         "spectrum",
         "star"
       ]

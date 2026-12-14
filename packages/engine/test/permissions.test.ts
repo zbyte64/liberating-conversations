@@ -25,6 +25,7 @@ import {
   CANVAS_FIXTURE,
   FIXTURE,
   HELD_FIXTURE,
+  STATUS_FIXTURE,
   ONE_TWO_FOUR_ALL,
   POSITION_FIXTURE,
   startOf,
@@ -73,6 +74,8 @@ const SAMPLE: Record<Command['type'], Command> = {
   link: { type: 'link', artifactId: 'links', from: 'n1', to: 'n2', relation: 'knows' },
   draw: { type: 'draw', artifactId: 'sketch', mark: STROKE },
   undoMark: { type: 'undoMark', artifactId: 'sketch' },
+  // The status board: the sender marks its own card circled.
+  markNote: { type: 'markNote', artifactId: 'circles', noteId: 'n1', status: 'circled' },
   // The seeded session runs `positionFixture`, whose `stance` position artifact is declared.
   setPosition: { type: 'setPosition', artifactId: 'stance', axis: 'stance', value: 0.5 },
   // The note-card gestures act on the sender's own card; the seed gives `waiting` one below.
@@ -155,6 +158,9 @@ function seeded(
       // line to release and a list entry to flag.
       host.run('waiting', { type: 'postNote', artifactId: 'line', text: 'held idea' });
       host.run('waiting', { type: 'postNote', artifactId: 'ideas', list: ['one idea'] });
+    } else if (options.plan === STATUS_FIXTURE) {
+      // The sender's own card on the status board, for markNote to mark.
+      host.run('waiting', { type: 'postNote', artifactId: 'circles', text: 'waiting idea' });
     } else if (options.plan === CANVAS_FIXTURE) {
       // Two people cards for a link to join, and one mark for undoMark to take back.
       host.run('mate', { type: 'postNote', artifactId: 'people', text: 'Ben' });
@@ -218,7 +224,9 @@ describe('permission matrix: every command needs its capability', () => {
               ? POSITION_FIXTURE
               : type === 'link' || type === 'draw' || type === 'undoMark'
                 ? CANVAS_FIXTURE
-                : undefined,
+                : type === 'markNote'
+                  ? STATUS_FIXTURE
+                  : undefined,
       });
       if (type === 'nextStructure') {
         // The command only makes sense with an open summary screen: finish the first entry.
@@ -264,6 +272,8 @@ describe('permission matrix: every command needs its capability', () => {
         };
       } else if (type === 'deleteNote') {
         sample = { type: 'deleteNote', artifactId: 'notes', noteId: ownNoteId };
+      } else if (type === 'markNote') {
+        sample = { type: 'markNote', artifactId: 'circles', noteId: ownNoteId, status: 'circled' };
       }
       const result = host.run('waiting', sample);
       expect(

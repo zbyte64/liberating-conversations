@@ -60,6 +60,11 @@ export interface TemplateZone {
    * Nested bands give the inner band the higher layer, so its box wins over the outer one's.
    */
   readonly layer?: number;
+  /**
+   * The drawing writes this zone's title at its top or bottom edge (`labelAt`). A card keeps
+   * clear of the title: below it in a zone at the top, above it in a zone at the bottom.
+   */
+  readonly labelClear?: boolean;
 }
 
 /**
@@ -116,6 +121,85 @@ export const CARD_CENTRE: Place = { x: 0.075, y: 0.07 };
 
 /** How close to a shared edge a card's centre may sit and still count for the region next door. */
 export const STRADDLE = 0.03;
+
+/** How far a card's edge keeps from a zone title's baseline, in board fractions (a title is ~26 of 1000 units tall). */
+const TITLE_GAP = 0.05;
+
+/**
+ * The card position (its top-left) that keeps the card's centre inside the zone's box, clear of
+ * its edges by more than `STRADDLE`, so a card belongs to this zone alone and not its neighbours.
+ */
+export function clampToZone(pos: Place, zone: TemplateZone): Place {
+  const box = zoneBox(zone.shape);
+  const inset = 2 * STRADDLE;
+  const left = box.left / 100 + inset - CARD_CENTRE.x;
+  const right = (box.left + box.width) / 100 - inset - CARD_CENTRE.x;
+  let top = box.top / 100 + inset - CARD_CENTRE.y;
+  let bottom = (box.top + box.height) / 100 - inset - CARD_CENTRE.y;
+  if (zone.labelClear === true) {
+    if (zone.labelAt.y < 0.5) top = Math.max(top, zone.labelAt.y + TITLE_GAP);
+    else bottom = Math.min(bottom, zone.labelAt.y - TITLE_GAP - 2 * CARD_CENTRE.y);
+  }
+  return {
+    x: Math.min(1, Math.max(0, Math.min(Math.max(pos.x, left), right))),
+    y: Math.min(1, Math.max(0, Math.min(Math.max(pos.y, top), bottom))),
+  };
+}
+
+/**
+ * The card position kept clear of the title of the `labelClear` zone its centre is in, so a
+ * card never covers a quadrant's name. `pos` is returned as it is where no zone has a title.
+ */
+export function clearOfTitles(template: BoardTemplate, pos: Place): Place {
+  const centre = { x: pos.x + CARD_CENTRE.x, y: pos.y + CARD_CENTRE.y };
+  const zone = template.zones.find(
+    (candidate) => candidate.labelClear === true && boxHolds(candidate.shape, centre),
+  );
+  return zone ? clampToZone(pos, zone) : pos;
+}
+
+function boxHolds(shape: ZoneShape, point: Place): boolean {
+  const box = zoneBox(shape);
+  return (
+    point.x * 100 >= box.left &&
+    point.x * 100 <= box.left + box.width &&
+    point.y * 100 >= box.top &&
+    point.y * 100 <= box.top + box.height
+  );
+}
+
+/**
+ * The spot inside a zone furthest from the cards already placed there (the first candidate on
+ * a tie). Candidates are a 4×4 grid over the zone, each clamped into it.
+ */
+export function freeSpot(zone: TemplateZone, taken: readonly Place[]): Place {
+  const box = zoneBox(zone.shape);
+  let best = clampToZone(
+    { x: box.left / 100 - CARD_CENTRE.x, y: box.top / 100 - CARD_CENTRE.y },
+    zone,
+  );
+  let bestGap = -1;
+  for (let row = 1; row <= 4; row += 1) {
+    for (let column = 1; column <= 4; column += 1) {
+      const spot = clampToZone(
+        {
+          x: (box.left + (box.width * column) / 5) / 100 - CARD_CENTRE.x,
+          y: (box.top + (box.height * row) / 5) / 100 - CARD_CENTRE.y,
+        },
+        zone,
+      );
+      const gap = taken.reduce(
+        (nearest, other) => Math.min(nearest, Math.hypot(other.x - spot.x, other.y - spot.y)),
+        Number.POSITIVE_INFINITY,
+      );
+      if (gap > bestGap) {
+        best = spot;
+        bestGap = gap;
+      }
+    }
+  }
+  return best;
+}
 
 /** Distance from a point to a zone (0 inside), in board fractions. */
 function distanceTo(shape: ZoneShape, point: Place): number {
@@ -367,11 +451,82 @@ export const SCENARIO_MATRIX: BoardTemplate = {
   ],
 };
 
+/**
+ * The Spiral Journal's spiral: an Archimedean curve of `turns` around the board's centre, from
+ * the centre out to nearly the edges. Fractions of the board: the x radius is the y radius
+ * divided by the aspect, so the spiral is round on the page.
+ */
+export function spiral(turns: number, steps: number): Place[] {
+  const points: Place[] = [];
+  for (let index = 0; index <= steps; index += 1) {
+    const t = (index / steps) * turns * Math.PI * 2;
+    const r = 0.03 + (0.42 * index) / steps;
+    points.push({
+      x: 0.5 + (r * Math.cos(t)) / (8 / 5),
+      y: 0.5 + r * Math.sin(t),
+    });
+  }
+  return points;
+}
+
+/**
+ * The Spiral Journal's diagram (catalog §2.2): a hand-drawn cross makes four quadrants, a spiral
+ * winds out from the centre, and a card goes into the quadrant of the step that wrote it.
+ * Quadrant zones are the step's `activeZone`; they carry no card state of their own.
+ */
+export const SPIRAL_JOURNAL: BoardTemplate = {
+  id: 'spiral-journal',
+  title: 'The Spiral Journal: four quadrants and a spiral of what you keep',
+  aspect: 8 / 5,
+  seed: 41,
+  strokes: [
+    { kind: 'line', from: { x: 0.5, y: 0.02 }, to: { x: 0.5, y: 0.98 } },
+    { kind: 'line', from: { x: 0.02, y: 0.5 }, to: { x: 0.98, y: 0.5 } },
+    { kind: 'curve', points: spiral(4, 96) },
+    { kind: 'ellipse', cx: 0.5, cy: 0.5, rx: 0.012, ry: 0.02 },
+  ],
+  zones: [
+    {
+      id: 'top-left',
+      label: 'Protect',
+      role: 'region',
+      labelClear: true,
+      shape: { kind: 'rect', x: 0, y: 0, w: 0.5, h: 0.5 },
+      labelAt: { x: 0.25, y: 0.06 },
+    },
+    {
+      id: 'top-right',
+      label: 'Resist',
+      role: 'region',
+      labelClear: true,
+      shape: { kind: 'rect', x: 0.5, y: 0, w: 0.5, h: 0.5 },
+      labelAt: { x: 0.75, y: 0.06 },
+    },
+    {
+      id: 'bottom-right',
+      label: 'Invent',
+      role: 'region',
+      labelClear: true,
+      shape: { kind: 'rect', x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
+      labelAt: { x: 0.75, y: 0.96 },
+    },
+    {
+      id: 'bottom-left',
+      label: 'Let go',
+      role: 'region',
+      labelClear: true,
+      shape: { kind: 'rect', x: 0, y: 0.5, w: 0.5, h: 0.5 },
+      labelAt: { x: 0.25, y: 0.96 },
+    },
+  ],
+};
+
 /** Every card template this build draws, by the id a definition's `surface.template` names. */
 export const TEMPLATES: Readonly<Record<string, BoardTemplate>> = {
   ecocycle: ECOCYCLE,
   'agreement-certainty': AGREEMENT_CERTAINTY,
   'scenario-matrix': SCENARIO_MATRIX,
+  'spiral-journal': SPIRAL_JOURNAL,
 };
 
 // ------------------------------------------------------------------ axes

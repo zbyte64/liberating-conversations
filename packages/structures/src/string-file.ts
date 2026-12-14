@@ -64,6 +64,7 @@ export interface StructureStepSummary {
     readonly axesFrom?: string;
     readonly drawingsFrom?: readonly string[];
     readonly weaveFrom?: string;
+    readonly activeZone?: string;
   };
   /** What the step collects: id, kind, who owns a value, and how it carries. */
   readonly artifacts: ReadonlyArray<{
@@ -84,6 +85,11 @@ export interface StructureStepSummary {
     /** A links artifact: the notes artifact its cards join, and the relations a link may name. */
     readonly between?: string;
     readonly relations?: readonly string[];
+    /** A notes artifact's card statuses, and who may mark them (`author` unless `group`). */
+    readonly statuses?: readonly string[];
+    readonly marker?: 'author' | 'group';
+    /** Only the cards with one of these statuses carry into the step. */
+    readonly carryStatus?: readonly string[];
   }>;
 }
 
@@ -152,6 +158,7 @@ export interface ResolvableStructure {
       readonly axesFrom?: string;
       readonly drawingsFrom?: readonly string[];
       readonly weaveFrom?: string;
+      readonly activeZone?: string;
     };
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
@@ -162,9 +169,12 @@ export interface ResolvableStructure {
         readonly axes?: readonly string[];
         readonly between?: string;
         readonly relations?: readonly string[];
+        readonly statuses?: readonly string[];
+        readonly marker?: 'author' | 'group';
       };
       readonly scope: 'participant' | 'group';
       readonly carry: 'none' | 'own' | 'group';
+      readonly carryStatus?: readonly string[];
       readonly writer?: 'facilitator';
       /** The label a client shows beside the artifact, e.g. "My 15%". */
       readonly label?: string;
@@ -232,6 +242,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
                 ? { drawingsFrom: [...step.surface.drawingsFrom] }
                 : {}),
               ...(step.surface.weaveFrom ? { weaveFrom: step.surface.weaveFrom } : {}),
+              ...(step.surface.activeZone ? { activeZone: step.surface.activeZone } : {}),
             },
           }
         : {}),
@@ -243,6 +254,13 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         ...(artifact.label !== undefined ? { label: artifact.label } : {}),
         ...(artifact.held === true ? { held: true } : {}),
         ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
+        ...(artifact.carryStatus !== undefined ? { carryStatus: [...artifact.carryStatus] } : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.statuses !== undefined
+          ? { statuses: [...artifact.kind.statuses] }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.marker !== undefined
+          ? { marker: artifact.kind.marker }
+          : {}),
         ...(artifact.kind.kind === 'votes' ? { jar: artifact.kind.allocation } : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.attachTo !== undefined
           ? { attachTo: artifact.kind.attachTo }
@@ -382,6 +400,9 @@ function readPlans(
                     ),
                   }
                 : {}),
+              ...(typeof surfaceRecord?.['activeZone'] === 'string'
+                ? { activeZone: surfaceRecord['activeZone'] }
+                : {}),
             }
           : undefined;
       return {
@@ -424,6 +445,22 @@ function readPlans(
             ...(Array.isArray(item['relations'])
               ? {
                   relations: (item['relations'] as unknown[]).filter(
+                    (a): a is string => typeof a === 'string',
+                  ),
+                }
+              : {}),
+            ...(Array.isArray(item['statuses'])
+              ? {
+                  statuses: (item['statuses'] as unknown[]).filter(
+                    (a): a is string => typeof a === 'string',
+                  ),
+                }
+              : {}),
+            ...(item['marker'] === 'author' ? { marker: 'author' as const } : {}),
+            ...(item['marker'] === 'group' ? { marker: 'group' as const } : {}),
+            ...(Array.isArray(item['carryStatus'])
+              ? {
+                  carryStatus: (item['carryStatus'] as unknown[]).filter(
                     (a): a is string => typeof a === 'string',
                   ),
                 }

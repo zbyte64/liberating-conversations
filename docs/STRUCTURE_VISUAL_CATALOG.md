@@ -967,7 +967,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   parameterized prompt lists (stems as structure data), rapid 30 s sub-rounds if the
   rotation variant is ever built.
 
-### Spiral Journal
+### Spiral Journal [Phase 8]
 
 <https://www.liberatingstructures.com/spiral-journal>
 
@@ -987,6 +987,12 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** missing: quadrant-page artifact (four fixed fields), selection/circling
   of existing entries (a highlight state on notes), private-until-shared visibility
   (`participant` scope exists; the share action is new).
+- **Built (Phase 8):** `packages/structures/src/spiral-journal.ts` on the `template-board`
+  surface with the `spiral-journal` template: four quadrants, one prompt per quadrant, each
+  step filling its quadrant (`activeZone`). The prompt steps write one `journal` notes
+  artifact; circling marks a card `circled`, and the share step carries only circled cards
+  (`carryStatus`). The spiral step is decorative and asks for no note.
+
 
 ### Folding Spectrogram
 
