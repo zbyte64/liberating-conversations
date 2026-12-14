@@ -52,6 +52,7 @@ export {
   rolesOf,
   type CapabilityName,
 } from './capabilities.js';
+export { clientOfGroup, roleInGroup, type StepRole } from './roles.js';
 export {
   COMMAND_CAPABILITY,
   COMMAND_TYPES,

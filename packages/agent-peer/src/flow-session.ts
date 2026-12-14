@@ -17,9 +17,12 @@ import {
   FlowPeer,
   formatRemaining,
   isCapability,
+  clientOfGroup,
   remainingForClient,
+  roleInGroup,
   rolesOf,
   votesOf,
+  type StepRole,
   type Artifact,
   type Command,
   type FlowTransport,
@@ -136,6 +139,8 @@ export interface GroupView {
   readonly names: readonly string[];
   /** The peer ids behind those names, so a surface can say "I am with this person". */
   readonly members: readonly string[];
+  /** The group's client this step (a roles step): the peer whose turn it is, if any. */
+  readonly client?: string | undefined;
 }
 
 /** A note in the shared harvest. */
@@ -280,6 +285,10 @@ export interface FlowView {
   readonly roster: readonly RosterView[];
   readonly groups: readonly GroupView[];
   readonly myGroup: GroupView | null;
+  /** My part in the running step when it declares `roles`: client, consultant or waiting. */
+  readonly role?: StepRole | undefined;
+  /** The peer id of my group's client this step, when the step declares `roles`. */
+  readonly clientOf?: string | undefined;
   readonly myNotes: string;
   /**
    * Every note card this person wrote in the running structure, across all its steps, in the
@@ -805,8 +814,37 @@ export class FlowSession {
     // Two boundaries, both view contracts (the room key is the trust boundary, ADR 0028):
     // a held value is its author's until a facilitator releases it, and an agent reads only
     // what the step shares with agents (plus its own values).
+    // My group's members, for the role a client-hidden artifact is judged against.
+    const ownGroup = state.groups.find((group) => group.members.includes(this.#ownPeerId));
+    const myMembers = ownGroup?.members ?? [];
+    // A group-visible step (`visibility: 'group'`) keeps its material to the group: a person
+    // who is not facilitating sees a value only when its owner is them, one of their group's
+    // members, or their group itself (group-scoped values). Facilitators oversee every group,
+    // and what only a facilitator may write (`writer: 'facilitator'`, a pinned purpose) is
+    // addressed to everyone, not group material.
+    const canOversee = me?.capabilities.includes('facilitate') ?? false;
+    const outsideMyGroup = (value: Artifact): boolean =>
+      !meAgent &&
+      !canOversee &&
+      value.stepId === step?.id &&
+      value.owner !== this.#ownPeerId &&
+      value.owner !== ownGroup?.id &&
+      !myMembers.includes(value.owner) &&
+      step?.artifacts.find((artifact) => artifact.id === value.artifactId)?.writer !==
+        'facilitator' &&
+      visibilityOf(value.stepId, value.artifactId) === 'group';
+    // A value hidden from the client (`hiddenFrom`) is not shown to the client of the running
+    // step: the consultants' pad is shut until they turn back (catalog §2.4).
     const visible = (value: Artifact): boolean =>
       (value.held !== true || value.owner === this.#ownPeerId) &&
+      !outsideMyGroup(value) &&
+      !(
+        step !== undefined &&
+        value.stepId === step.id &&
+        step.artifacts.find((artifact) => artifact.id === value.artifactId)?.hiddenFrom ===
+          'client' &&
+        roleInGroup(step, myMembers, this.#ownPeerId) === 'client'
+      ) &&
       (!meAgent ||
         visibilityOf(value.stepId, value.artifactId) === 'all' ||
         value.owner === this.#ownPeerId);
@@ -821,6 +859,7 @@ export class FlowSession {
       id: group.id,
       names: group.members.map(nameOf),
       members: [...group.members],
+      client: step === undefined ? undefined : clientOfGroup(step, group.members),
     }));
     const myGroup = groups.find((group) =>
       state.groups
@@ -1108,6 +1147,8 @@ export class FlowSession {
       })),
       groups,
       myGroup: myGroup ?? null,
+      role: step === undefined ? undefined : roleInGroup(step, myMembers, this.#ownPeerId),
+      clientOf: step === undefined ? undefined : clientOfGroup(step, myMembers),
       myNotes: ownNotes.join('\n\n'),
       myNotesBoard,
       structureSteps: (structure?.steps ?? []).map((candidate) => ({

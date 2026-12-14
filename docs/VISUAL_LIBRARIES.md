@@ -327,6 +327,13 @@ Built with the rest of the template family (§5 step 3):
   same step is a `none` transition, so the card moves with a component-level FLIP through
   `glideMoved`; a step change is the page's carry. Under reduced motion the mark is instant with
   a highlight.
+- **Troika seats** (`troika-seats`, Troika Consulting). A round table of named chairs with the
+  client's challenge as a sticky note in the middle and a phase strip (present, questions,
+  turned, takeaways). In consult the client's chair flips like a card (Motion `rotateY`; instant
+  with a highlight under reduced motion) and its rear face reads "listening"; the client's screen
+  shows only the listening line and a private takeaways pad, while the consultants share an
+  ideas pad hidden from the client (`hiddenFrom: 'client'`) until the takeaways step carries it
+  across. A facilitator who runs several groups also sees a small seat map per group.
 
 ### 4.7 Svelte Flow: Social Network Webbing only
 

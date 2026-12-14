@@ -203,6 +203,23 @@ describe('flow session: participant view', () => {
   });
 });
 
+describe('flow session: the Troika client rotation', () => {
+  it("hides the consultants' pad from the client, and shows it to the consultants", () => {
+    const { host, participant } = room();
+    host.admitPeer('p2', 'Bo', []);
+    host.start('troika-consulting');
+    // reflect, r1-present, r1-questions: three advances reach r1-consult.
+    host.advance();
+    host.advance();
+    host.advance();
+    expect(host.view().stepId).toBe('r1-consult');
+    const { role, artifacts } = participant.view();
+    expect(role).toBeDefined();
+    const seesIdeas = artifacts.some((artifact) => artifact.artifactId === 'ideas');
+    expect(seesIdeas).toBe(role !== 'client');
+  });
+});
+
 describe('flow session: the All view', () => {
   it('shows every note from the harvest, with its author', () => {
     const { host, participant } = room();
@@ -217,5 +234,101 @@ describe('flow session: the All view', () => {
     expect(view.harvest.map((entry) => entry.text).sort()).toEqual(['from Ada', 'from the host']);
     expect(view.groups).toHaveLength(1);
     expect(host.view().myNotesBoard.map((card) => card.text)).toEqual(['from the host']);
+  });
+});
+
+/** Several people on one loopback transport: the state host plus named guests. */
+function hub(guests: readonly { peer: string; name: string }[]): {
+  host: FlowSession;
+  session: (peer: string) => FlowSession;
+} {
+  const sessions = new Map<string, FlowSession>();
+  const transport = (self: string): FlowTransport => ({
+    send: (to, body) => sessions.get(to)?.receive(self, body),
+    broadcast: (body) => {
+      for (const [peer, session] of sessions) if (peer !== self) session.receive(self, body);
+    },
+  });
+  for (const peer of ['host', ...guests.map((guest) => guest.peer)]) {
+    sessions.set(
+      peer,
+      new FlowSession({
+        role: peer === 'host' ? 'state-host' : 'participant',
+        ownPeerId: peer,
+        sessionId: 'room_flow_00000002',
+        transport: transport(peer),
+        now: () => 1_000,
+      }),
+    );
+  }
+  const host = sessions.get('host') as FlowSession;
+  for (const guest of guests) host.admitPeer(guest.peer, guest.name, ['contribute']);
+  return { host, session: (peer) => sessions.get(peer) as FlowSession };
+}
+
+describe('flow session: group-visible steps keep their material to the group', () => {
+  it('a solo step shows each person only their own value', () => {
+    const { host, session } = hub([
+      { peer: 'p1', name: 'Ada' },
+      { peer: 'p2', name: 'Bo' },
+    ]);
+    host.start('troika-consulting');
+    session('p1').saveNote('challenge', 'Ada is stuck on the launch');
+    session('p2').saveNote('challenge', 'Bo is stuck on hiring');
+    const own = session('p2')
+      .view()
+      .artifacts.filter((artifact) => artifact.artifactId === 'challenge')
+      .map((artifact) => artifact.text);
+    expect(own).toEqual(['Bo is stuck on hiring']);
+    // The facilitator oversees every solo page.
+    expect(
+      host
+        .view()
+        .artifacts.filter((artifact) => artifact.artifactId === 'challenge')
+        .map((artifact) => artifact.text)
+        .sort(),
+    ).toEqual(['Ada is stuck on the launch', 'Bo is stuck on hiring']);
+  });
+
+  it("a groupsOf step shows a guest their group's values, not another group's", () => {
+    const names = ['Ada', 'Bo', 'Cy', 'Dee', 'Eve', 'Fay'];
+    const { host, session } = hub(names.map((name) => ({ peer: name.toLowerCase(), name })));
+    host.start('troika-consulting');
+    host.advance();
+    host.advance();
+    host.advance();
+    expect(host.view().stepId).toBe('r1-consult');
+    const members = session('ada').view().myGroup?.members ?? [];
+    const consultants = members.filter((peer) => session(peer).view().role === 'consultant');
+    const [writer, witness] = consultants;
+    expect(witness).toBeDefined();
+    session(writer as string).saveNote('ideas', 'an idea for our group only');
+    const outsider = names
+      .map((name) => name.toLowerCase())
+      .find((peer) => !members.includes(peer));
+    expect(outsider).toBeDefined();
+    const texts = (peer: string): string[] =>
+      session(peer)
+        .view()
+        .artifacts.filter((artifact) => artifact.artifactId === 'ideas')
+        .map((artifact) => artifact.text);
+    expect(texts(witness as string)).toContain('an idea for our group only');
+    expect(texts(outsider as string)).not.toContain('an idea for our group only');
+  });
+
+  it('a facilitator-written value reaches everyone in a solo step', () => {
+    const { host, session } = hub([
+      { peer: 'p1', name: 'Ada' },
+      { peer: 'p2', name: 'Bo' },
+    ]);
+    host.start('min-specs');
+    host.saveNote('purpose', 'Ship the release safely');
+    host.advance();
+    expect(host.view().stepId).toBe('max-specs');
+    const purposes = session('p1')
+      .view()
+      .artifacts.filter((artifact) => artifact.artifactId === 'purpose')
+      .map((artifact) => artifact.text);
+    expect(purposes).toEqual(['Ship the release safely']);
   });
 });

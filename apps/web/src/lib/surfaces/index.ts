@@ -19,6 +19,7 @@ import MergeLadder from './MergeLadder.svelte';
 import NetworkMap from './NetworkMap.svelte';
 import PartnerCard from './PartnerCard.svelte';
 import ReckoningBoard from './ReckoningBoard.svelte';
+import TroikaSeats from './TroikaSeats.svelte';
 import SpecSieve from './SpecSieve.svelte';
 import TemplateBoard from './TemplateBoard.svelte';
 import W3Ladder from './W3Ladder.svelte';
@@ -41,6 +42,7 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent>> = {
   'drawing-board': DrawingBoard,
   'spec-sieve': SpecSieve,
   'reckoning-board': ReckoningBoard,
+  'troika-seats': TroikaSeats,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */

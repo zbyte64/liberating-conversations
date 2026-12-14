@@ -33,6 +33,7 @@ import {
   WHAT_SO_WHAT_NOW_WHAT_URL,
   artifactKindSchema,
   findStructure,
+  TROIKA_CONSULTING_ID,
   stepArtifactSchema,
   structureDefinitionSchema,
   type StepArtifact,
@@ -59,6 +60,7 @@ describe('the shipped library', () => {
       SOCIAL_NETWORK_WEBBING_ID,
       NEXT_STEP_ID,
       SPIRAL_JOURNAL_ID,
+      TROIKA_CONSULTING_ID,
       MIN_SPECS_ID,
       CREATIVE_DESTRUCTION_ID,
     ]);

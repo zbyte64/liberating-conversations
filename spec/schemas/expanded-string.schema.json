@@ -302,6 +302,26 @@
         },
         "surface": {
           "$ref": "#/$defs/StepSurface"
+        },
+        "roles": {
+          "type": "object",
+          "properties": {
+            "round": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "pick": {
+              "default": "rotate",
+              "type": "string",
+              "enum": [
+                "rotate"
+              ]
+            }
+          },
+          "required": [
+            "round"
+          ]
         }
       },
       "required": [
@@ -522,6 +542,12 @@
           "type": "string",
           "enum": [
             "facilitator"
+          ]
+        },
+        "hiddenFrom": {
+          "type": "string",
+          "enum": [
+            "client"
           ]
         },
         "label": {
@@ -779,7 +805,8 @@
             "network-map",
             "drawing-board",
             "spec-sieve",
-            "reckoning-board"
+            "reckoning-board",
+            "troika-seats"
           ]
         },
         "artifacts": {

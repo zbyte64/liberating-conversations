@@ -167,6 +167,12 @@ that knows none of this sees the artifacts as ordinary values.
 note except those marked with a listed status. A `template-board` surface may
 name its `activeZone`. A peer that knows none of this sees the notes as ordinary cards.
 
+**Roles (0.3).** A step may declare `roles` (`round`, `pick: 'rotate'`): the client of each group
+is derived from the group's member order, never stored. A step artifact with `hiddenFrom:
+'client'` is not shown to the group's client in that step, and a client's write to it is refused
+with `missing-capability`. Like `held`, hiding is a view contract; the room key stays the trust
+boundary.
+
 **Rate limits.** The relay keeps a per-socket token bucket: a burst of 300 frames, refilled at
 60 per second. The state host keeps one token bucket per peer (30 commands at once, refilling
 at 5 per second) and answers `flow-refusal` with reason `rate-limited` when it is empty; a

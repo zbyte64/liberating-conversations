@@ -101,6 +101,16 @@ client that knows none of them simply draws its generic panels.
 - **Reckoning board.** The surface `component` enum gains `reckoning-board`, the three-column
   board for Creative Destruction. No other field changes, and the library gains the structure
   `creative-destruction`.
+- **Roles within a group.** A step may declare `roles: { round, pick: 'rotate' }`: in each group
+  the member at `(round - 1) % size` of the group's order is the client, the others are
+  consultants, and a group smaller than the round waits. A step artifact may declare
+  `hiddenFrom: 'client'`: its values in that step are not shown to the group's client, and the
+  engine refuses the client a write to it. Carried into the next step, the values reach the
+  client. The surface `component` enum gains `troika-seats`, and the library gains the structure
+  `troika-consulting`.
+- **Group visibility.** A `visibility: 'group'` step now shows a participant only their own
+  values, their group members' and their group's: a solo step is private to its author.
+  Facilitators still see every group, and values only a facilitator may write (`writer: 'facilitator'`) reach everyone.
 
 ## 0.2.0-draft — Phase 6 (agents)
 

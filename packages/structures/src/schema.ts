@@ -270,6 +270,11 @@ export const stepArtifactSchema = z
     held: z.boolean().default(false),
     /** `facilitator`: only a facilitator may write it (cards, moves, tear-offs and positions). */
     writer: z.enum(['facilitator']).optional(),
+    /**
+     * `client`: the step's client (its `roles`) cannot see these values and cannot write them.
+     * Only a step that declares `roles` may hide an artifact (checked on the step).
+     */
+    hiddenFrom: z.enum(['client']).optional(),
     /** Label shown in the UI, e.g. "My notes". */
     label: z.string().min(1).max(64),
   })
@@ -380,6 +385,7 @@ export const surfaceSchema = z
       'drawing-board',
       'spec-sieve',
       'reckoning-board',
+      'troika-seats',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
@@ -510,6 +516,36 @@ export const structureStepSchema = z
     views: z.array(stepViewSchema).min(1).max(3).optional(),
     /** The purpose-built surface this step renders; absent, a client draws its generic panels. */
     surface: surfaceSchema.optional(),
+    /**
+     * A client rotation (Troika Consulting): in round `round` the group's `round`-th member is
+     * the client, in group order. `pick: 'rotate'` is the only rule so far; a chosen-client
+     * rule (Wise Crowds' `chosen`) would be a further value here, not a second field.
+     */
+    roles: z
+      .object({
+        round: z.number().int().min(1).max(6),
+        pick: z.enum(['rotate']).default('rotate'),
+      })
+      .optional(),
+  })
+  .superRefine((step, ctx) => {
+    if (step.roles !== undefined && step.grouping.kind === 'solo') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'roles needs a group of two or more, not a solo grouping',
+        path: ['roles'],
+      });
+    }
+    if (step.roles === undefined) {
+      for (const artifact of step.artifacts) {
+        if (artifact.hiddenFrom === undefined) continue;
+        ctx.addIssue({
+          code: 'custom',
+          message: `${artifact.id} is hidden from the client, but the step declares no roles`,
+          path: ['artifacts'],
+        });
+      }
+    }
   })
   .meta({ id: 'StructureStep' });
 

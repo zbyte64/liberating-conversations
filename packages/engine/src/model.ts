@@ -64,6 +64,8 @@ export interface ArtifactPlan {
   readonly attachTo?: string;
   /** `facilitator`: only a peer with `facilitate` may write it (the step's `writer`). */
   readonly writer?: 'facilitator';
+  /** `client`: the step's client (its `roles`) cannot see these values, and cannot write them. */
+  readonly hiddenFrom?: 'client';
   /** `position`: the axes a person places themself on, in declaration order. */
   readonly axes?: readonly string[];
   /** `links`: the notes artifact whose cards a link joins, and the relations a link may name. */
@@ -143,6 +145,11 @@ export interface StepPlan {
     /** `template-board`: the one zone this step lights; the others dim. */
     readonly activeZone?: string;
   };
+  /**
+   * The step's client rotation (a consulting trio): in round `round` the group's `round`-th
+   * member is the client, in group order. Absent: the step has no client.
+   */
+  readonly roles?: { readonly round: number; readonly pick: 'rotate' };
   readonly artifacts: readonly ArtifactPlan[];
 }
 

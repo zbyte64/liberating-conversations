@@ -52,6 +52,8 @@ export interface StructureStepSummary {
   };
   /** Who may see what this step writes; written explicitly by the summariser. */
   readonly visibility?: 'all' | 'group' | 'agents-excluded';
+  /** The client rotation this step runs (Troika Consulting); absent for an ordinary step. */
+  readonly roles?: { readonly round: number; readonly pick: 'rotate' };
   /**
    * The purpose-built visual surface this step renders (Phase 7). Recorded only when the
    * definition declares one, so an older plan and a generic step stay byte-identical.
@@ -80,6 +82,8 @@ export interface StructureStepSummary {
     readonly attachTo?: string;
     /** Only the facilitator may write this artifact (Folding Spectrogram statements). */
     readonly writer?: 'facilitator';
+    /** Hidden from the step's client, and refused to them as a write (Troika Consulting). */
+    readonly hiddenFrom?: 'client';
     /** A position artifact's axes, in declaration order. */
     readonly axes?: readonly string[];
     /** A links artifact: the notes artifact its cards join, and the relations a link may name. */
@@ -151,6 +155,8 @@ export interface ResolvableStructure {
     };
     /** Who may see what this step writes; absent means `group`. */
     readonly visibility?: 'all' | 'group' | 'agents-excluded';
+    /** The client rotation this step runs (Troika Consulting). */
+    readonly roles?: { readonly round: number; readonly pick: 'rotate' };
     /** The purpose-built surface this step renders; absent means generic panels. */
     readonly surface?: {
       readonly component: string;
@@ -179,6 +185,8 @@ export interface ResolvableStructure {
       readonly carryStatus?: readonly string[];
       readonly dropStatus?: readonly string[];
       readonly writer?: 'facilitator';
+      /** Hidden from the step's client, and refused to them as a write (Troika Consulting). */
+      readonly hiddenFrom?: 'client';
       /** The label a client shows beside the artifact, e.g. "My 15%". */
       readonly label?: string;
       /** Values stay private to their author until a facilitator releases them. */
@@ -223,6 +231,8 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       grouping: groupingOf(step.grouping),
       durationMs: step.durationMs,
       rounds: step.rounds ?? 1,
+      // Written only when declared: the client rotation a step runs (Troika Consulting).
+      ...(step.roles ? { roles: { round: step.roles.round, pick: step.roles.pick } } : {}),
       timer: {
         pausable: step.timer?.pausable ?? true,
         extendable: step.timer?.extendable ?? true,
@@ -257,6 +267,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         ...(artifact.label !== undefined ? { label: artifact.label } : {}),
         ...(artifact.held === true ? { held: true } : {}),
         ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
+        ...(artifact.hiddenFrom !== undefined ? { hiddenFrom: artifact.hiddenFrom } : {}),
         ...(artifact.carryStatus !== undefined ? { carryStatus: [...artifact.carryStatus] } : {}),
         ...(artifact.dropStatus !== undefined ? { dropStatus: [...artifact.dropStatus] } : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.statuses !== undefined

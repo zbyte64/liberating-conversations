@@ -97,6 +97,12 @@ export {
 } from './social-network-webbing.js';
 export { NEXT_STEP_ID, NEXT_STEP_INVITATION, nextStep } from './next-step.js';
 export { SPIRAL_JOURNAL_ID, SPIRAL_JOURNAL_URL, spiralJournal } from './spiral-journal.js';
+export {
+  TROIKA_CONSULTING_ID,
+  TROIKA_CONSULTING_URL,
+  troikaConsulting,
+  troikaConsultingDefinition,
+} from './troika-consulting.js';
 export { MIN_SPECS_ID, MIN_SPECS_URL, minSpecs } from './min-specs.js';
 export {
   CREATIVE_DESTRUCTION_ID,

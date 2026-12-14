@@ -34,6 +34,7 @@ import {
   pairs,
 } from './grouping.js';
 import { capacityRefusal, decodeMark, decodeMarks, inkAllowance, type Mark } from './drawing.js';
+import { roleInGroup } from './roles.js';
 import { groupOf, memberOf, unique } from './state.js';
 import type {
   Artifact,
@@ -1048,15 +1049,30 @@ export function listOf(artifact: Artifact): string[] {
  * write to such an artifact (notes, moves, tear-offs, positions) answers with.
  */
 function writerRefusal(
+  state: SessionState,
+  step: StepPlan | undefined,
   declared: ArtifactPlan,
   sender: SessionMember,
+  from: string,
 ): { readonly ok: false; readonly reason: 'missing-capability'; readonly detail: string } | null {
-  if (declared.writer !== 'facilitator' || holds(sender, 'facilitate')) return null;
-  return {
-    ok: false,
-    reason: 'missing-capability',
-    detail: `only a facilitator may write ${declared.id}`,
-  };
+  if (declared.writer === 'facilitator' && !holds(sender, 'facilitate')) {
+    return {
+      ok: false,
+      reason: 'missing-capability',
+      detail: `only a facilitator may write ${declared.id}`,
+    };
+  }
+  if (declared.hiddenFrom === 'client' && step !== undefined) {
+    const members = groupOf(state, from)?.members ?? [];
+    if (roleInGroup(step, members, from) === 'client') {
+      return {
+        ok: false,
+        reason: 'missing-capability',
+        detail: `${declared.id} is hidden from the client this step`,
+      };
+    }
+  }
+  return null;
 }
 
 /**
@@ -1096,7 +1112,7 @@ function postNote(
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
-  const refused = writerRefusal(declared, sender);
+  const refused = writerRefusal(state, step, declared, sender, from);
   if (refused) return refused;
   const forOwner = command.forOwner ?? from;
   if (forOwner !== from && !holds(sender, 'facilitate')) {
@@ -1199,7 +1215,7 @@ function ownCard(
       detail: 'this step keeps its content away from agents',
     };
   }
-  const refused = writerRefusal(declared, sender);
+  const refused = writerRefusal(state, step, declared, sender, from);
   if (refused) return refused;
   const artifact = state.artifacts.find(
     (value) =>
@@ -1238,7 +1254,7 @@ function setPosition(
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
-  const refused = writerRefusal(declared, sender);
+  const refused = writerRefusal(state, step, declared, sender, from);
   if (refused) return refused;
   const axes = declared.axes ?? [];
   if (!axes.includes(command.axis)) {
@@ -1382,7 +1398,7 @@ function markNote(
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
-  const refused = writerRefusal(declared, sender);
+  const refused = writerRefusal(state, step, declared, sender, from);
   if (refused) return refused;
   if (command.status !== null && !declared.statuses.includes(command.status)) {
     return reject('invalid', `${command.status} is not a status of ${command.artifactId}`);
@@ -1497,7 +1513,7 @@ function link(
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
-  const refused = writerRefusal(declared, sender);
+  const refused = writerRefusal(state, step, declared, sender, from);
   if (refused) return refused;
   if (declared.relations?.includes(command.relation) !== true) {
     return reject('invalid', `${command.relation} is not a relation of ${declared.id}`);
@@ -1570,7 +1586,7 @@ function drawingWrite(
       detail: 'this step keeps its content away from agents',
     };
   }
-  const refused = writerRefusal(declared, sender);
+  const refused = writerRefusal(state, step, declared, sender, from);
   if (refused) return refused;
   const current = state.artifacts.find(
     (artifact) =>

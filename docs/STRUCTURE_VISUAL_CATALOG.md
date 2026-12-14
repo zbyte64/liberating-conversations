@@ -379,7 +379,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   happens on the cards, not in a separate panel. The 85/15 framing is a one-line header,
   not a chart.
 
-### Troika Consulting [backlog]
+### Troika Consulting [Phase 8]
 
 <https://www.liberatingstructures.com/troika-consulting>
 
@@ -399,6 +399,10 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** `groupsOf(3,3)` exists; rounds exist. Missing: **roles within a group**
   with a rotation schedule, and a per-role visibility/mute state (the turned back). This is
   the flagship case for role-aware views.
+- **Built (Phase 8):** `packages/structures/src/troika-consulting.ts` on the `troika-seats`
+  surface: the client rotates by `roles`, the consultants' ideas are `hiddenFrom: 'client'`
+  during consult and reach the client at the turn-back, and the client keeps a held takeaways
+  pad (VISUAL_LIBRARIES.md §4.6).
 
 ### What, So What, Now What? [v1]
 
