@@ -163,6 +163,59 @@ export const engineFixture: StructurePlan = planOf(
 /** The id of the held-submission fixture below. */
 export const HELD_FIXTURE = 'held-fixture';
 
+export const POSITION_FIXTURE = 'position-fixture';
+
+export const FACILITATOR_FIXTURE = 'facilitator-fixture';
+
+/** One step with a notes artifact only the facilitator may write (a `writer` declaration). */
+export const facilitatorFixture: StructurePlan = oneStep({
+  id: FACILITATOR_FIXTURE,
+  steps: [
+    {
+      id: 'solo',
+      title: 'Solo',
+      prompt: 'The facilitator writes the statement.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'notes',
+          kind: { kind: 'notes' },
+          label: 'Statement',
+          scope: 'participant',
+          carry: 'none',
+          writer: 'facilitator',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
+/** A one-step structure with a position artifact: a person's place on one axis. */
+export const positionFixture: StructurePlan = oneStep({
+  id: POSITION_FIXTURE,
+  steps: [
+    {
+      id: 'solo',
+      title: 'Solo',
+      prompt: 'Place yourself on the line.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'stance',
+          kind: { kind: 'position', axes: ['stance'] },
+          label: 'Where I stand',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 /**
  * A one-step structure for the Phase 7 mechanics: a held note (private to its author until a
  * facilitator releases it) and a plain list (whose entries its author may flag).
@@ -244,6 +297,94 @@ export const heldCarryFixture: StructurePlan = oneStep({
   ],
 });
 
+export const POSITION_CARRY_FIXTURE = 'position-carry';
+
+/** A solo place on `stance`, then a fold step that reads the same artifact's places. */
+export const positionCarryFixture: StructurePlan = oneStep({
+  id: POSITION_CARRY_FIXTURE,
+  steps: [
+    {
+      id: 'place',
+      title: 'Place',
+      prompt: 'Place yourself on the line.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'stance',
+          kind: { kind: 'position', axes: ['stance'] },
+          label: 'Where I stand',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+    {
+      id: 'fold',
+      title: 'Fold',
+      prompt: 'Pair the two ends.',
+      grouping: { kind: 'fold', from: 'stance', size: 2 },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'stance',
+          kind: { kind: 'position', axes: ['stance'] },
+          label: 'Where I stand',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
+export const POSITION_HELD_FIXTURE = 'position-held';
+
+/** Two steps that both declare a held `stance` position, so a carry has to keep it held. */
+export const positionHeldFixture: StructurePlan = oneStep({
+  id: POSITION_HELD_FIXTURE,
+  steps: [
+    {
+      id: 'first',
+      title: 'First',
+      prompt: 'Place yourself on the line.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'stance',
+          kind: { kind: 'position', axes: ['stance'] },
+          label: 'Held stance',
+          scope: 'participant',
+          carry: 'own',
+          held: true,
+        },
+      ],
+      visibility: 'all',
+    },
+    {
+      id: 'second',
+      title: 'Second',
+      prompt: 'Place yourself again.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'stance',
+          kind: { kind: 'position', axes: ['stance'] },
+          label: 'Held stance',
+          scope: 'participant',
+          carry: 'own',
+          held: true,
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 export const ATTACH_FIXTURE = 'attach-fixture';
 
 /**
@@ -308,6 +449,10 @@ export const attachFixture: StructurePlan = oneStep({
 export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   engineFixture,
   heldFixture,
+  positionFixture,
+  facilitatorFixture,
+  positionCarryFixture,
+  positionHeldFixture,
   heldCarryFixture,
   attachFixture,
   ...STRUCTURES,

@@ -104,6 +104,20 @@ function flash(elements: Iterable<HTMLElement>): void {
   }
 }
 
+const settled = new WeakMap<Element, unknown>();
+
+/**
+ * A value shown by an element's place without a layout change (another person's dot on an
+ * axis): CSS glides it there, and under reduced motion it flashes instead. The element's first
+ * value is an arrival, not a move. Attach as `{@attach settle(value)}`, so a new value re-runs it.
+ */
+export function settle(value: unknown): Attachment<HTMLElement> {
+  return (node) => {
+    if (settled.has(node) && settled.get(node) !== value && reducedMotion()) flash([node]);
+    settled.set(node, value);
+  };
+}
+
 /**
  * The Chatterfall release (catalog §2.3): the newly released cards turn face-up and fall onto
  * the wall one after another, the whole wall in about a second.

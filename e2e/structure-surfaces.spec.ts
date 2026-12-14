@@ -1093,3 +1093,371 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
     }
   });
 });
+
+/** The centre of a template zone on the page: where a card goes to sit in that zone. */
+async function zoneCentre(page: Page, zone: string): Promise<{ x: number; y: number }> {
+  return centreOf(page.locator(`[data-testid="template-zone"][data-zone="${zone}"]`));
+}
+
+/** Whether a point on the page lies inside a template zone's box. */
+async function inZone(page: Page, zone: string, point: { x: number; y: number }): Promise<boolean> {
+  const box = await page
+    .locator(`[data-testid="template-zone"][data-zone="${zone}"]`)
+    .boundingBox();
+  return (
+    box !== null &&
+    point.x >= box.x &&
+    point.x <= box.x + box.width &&
+    point.y >= box.y &&
+    point.y <= box.y + box.height
+  );
+}
+
+/** Drag a card by its centre to a point on the page: the pointer path a person takes. */
+async function dragTo(page: Page, card: Locator, to: { x: number; y: number }): Promise<void> {
+  const from = await centreOf(card);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 10, from.y, { steps: 2 });
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  await page.mouse.up();
+}
+
+/** Write a card, which waits in the tray, and drop it into a zone of the diagram. */
+async function writeAndPlace(page: Page, text: string, zone: string): Promise<Locator> {
+  await writeNote(page, text);
+  const tray = page.getByTestId('board-tray').getByTestId('note-card').filter({ hasText: text });
+  await expect(tray).toHaveCount(1);
+  await dragTo(page, tray, await zoneCentre(page, zone));
+  const placed = page
+    .getByTestId('template-cards')
+    .getByTestId('note-card')
+    .filter({ hasText: text });
+  await expect(placed).toHaveCount(1);
+  return placed;
+}
+
+test.describe('Agreement & Certainty', () => {
+  test('a challenge dropped in a band sits there, and no band lights up', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'agreement-and-certainty', ['Bo', 'Ada'], {
+      viewport: { width: 1280, height: 1500 },
+    });
+    const ada = room.guests[1];
+    if (!ada) throw new Error('the Agreement & Certainty test needs two guests');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — My challenges');
+      const placed = await writeAndPlace(ada.page, 'Staff turnover', 'complicated');
+      await expect
+        .poll(async () => inZone(ada.page, 'complicated', await centreOf(placed)))
+        .toBe(true);
+      await expect(ada.page.locator('[data-lit="true"]')).toHaveCount(0);
+    } finally {
+      await room.close();
+    }
+  });
+
+  test("the groups step shows my group's challenges over the matrix", async ({ browser }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'agreement-and-certainty', ['Bo', 'Ada'], {
+      viewport: { width: 1280, height: 1500 },
+    });
+    const bo = room.guests[0];
+    const ada = room.guests[1];
+    if (!ada || !bo) throw new Error('the Agreement & Certainty test needs two guests');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — My challenges');
+      await writeAndPlace(bo.page, 'Staff turnover', 'complicated');
+      await writeAndPlace(ada.page, 'Price war', 'complex');
+      await advanceTo(room, '2 — Our matrix');
+      const board = ada.page.getByTestId('template-cards');
+      await expect(
+        board.getByTestId('note-card').filter({ hasText: 'Staff turnover' }),
+      ).toHaveCount(1);
+      await expect(board.getByTestId('note-card').filter({ hasText: 'Price war' })).toHaveCount(1);
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('an approach hangs on a challenge in step 3, and the room sees it in step 4', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'agreement-and-certainty', ['Bo', 'Ada'], {
+      viewport: { width: 1280, height: 1500 },
+    });
+    const ada = room.guests[1];
+    if (!ada) throw new Error('the Agreement & Certainty test needs two guests');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — My challenges');
+      await writeAndPlace(ada.page, 'Price war', 'complex');
+      await advanceTo(room, '2 — Our matrix');
+      await advanceTo(room, '3 — How we approach it');
+      const challenge = ada.page
+        .getByTestId('template-cards')
+        .getByTestId('note-card')
+        .filter({ hasText: 'Price war' });
+      await challenge.getByTestId('first-step-add').click();
+      await challenge.getByTestId('first-step-input').fill('Pilot a pricing review');
+      await challenge.getByTestId('first-step-input').press('Enter');
+      const approach = ada.page
+        .getByTestId('first-step')
+        .filter({ hasText: 'Pilot a pricing review' });
+      await expect(approach).toHaveCount(1);
+      await advanceTo(room, "4 — The room's matrix");
+      await expect(approach).toHaveCount(1);
+    } finally {
+      await room.close();
+    }
+  });
+});
+
+test.describe('Critical Uncertainties', () => {
+  test('two dotted uncertainties become the two axes of the scenario matrix', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'critical-uncertainties', ['Bo', 'Ada'], {
+      viewport: { width: 1280, height: 1500 },
+    });
+    const ada = room.guests[1];
+    if (!ada) throw new Error('the Critical Uncertainties test needs two guests');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — What could change');
+      await writeNote(ada.page, 'demand rises');
+      await writeNote(ada.page, 'rules change');
+      await advanceTo(room, '2 — The most threatening');
+      await advanceTo(room, '3 — Choose two axes');
+      const dot = (text: string) =>
+        ada.page.getByTestId('note-card').filter({ hasText: text }).getByTestId('note-dot');
+      await dot('demand rises').click();
+      await dot('rules change').click();
+      await expect(dot('demand rises')).toHaveAttribute('aria-pressed', 'true');
+      await expect(dot('rules change')).toHaveAttribute('aria-pressed', 'true');
+      await advanceTo(room, "4 — Our quadrant's future");
+      await expect(ada.page.locator('[data-slot="x-title"]')).toHaveText(
+        /demand rises|rules change/,
+      );
+      await expect(ada.page.locator('[data-slot="y-title"]')).toHaveText(
+        /demand rises|rules change/,
+      );
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('a scenario dragged out of my quadrant lands back in it', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'critical-uncertainties', ['Bo', 'Ada'], {
+      viewport: { width: 1280, height: 1500 },
+    });
+    const ada = room.guests[1];
+    if (!ada) throw new Error('the Critical Uncertainties test needs two guests');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — What could change');
+      await advanceTo(room, '2 — The most threatening');
+      await advanceTo(room, '3 — Choose two axes');
+      await advanceTo(room, "4 — Our quadrant's future");
+      const placed = await writeAndPlace(ada.page, 'Slow demand, open rules', 'bottom-right');
+      // The clamp bounds the card's model position, so its top-left corner is what lands in the
+      // quadrant; the rendered card is wider than CARD_CENTRE, so its visible centre can overhang.
+      const corner = async () => {
+        const box = await placed.boundingBox();
+        return { x: box?.x ?? -1, y: box?.y ?? -1 };
+      };
+      await expect.poll(async () => inZone(ada.page, 'top-left', await corner())).toBe(true);
+      await expect.poll(async () => inZone(ada.page, 'bottom-right', await corner())).toBe(false);
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('a strategy dragged to robust lights it in sort, and a first step hangs on it', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'critical-uncertainties', ['Bo', 'Ada'], {
+      viewport: { width: 1280, height: 1500 },
+    });
+    const ada = room.guests[1];
+    if (!ada) throw new Error('the Critical Uncertainties test needs two guests');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — What could change');
+      await advanceTo(room, '2 — The most threatening');
+      await advanceTo(room, '3 — Choose two axes');
+      await advanceTo(room, "4 — Our quadrant's future");
+      await writeAndPlace(ada.page, 'Slow demand, open rules', 'top-left');
+      await advanceTo(room, '5 — Strategies for it');
+      await ada.page.getByTestId('add-to').filter({ hasText: 'Strategies' }).click();
+      await writeAndPlace(ada.page, 'Hedge the supply', 'bottom-left');
+      const strategy = ada.page
+        .getByTestId('template-cards')
+        .getByTestId('note-card')
+        .filter({ hasText: 'Hedge the supply' });
+      await expect(strategy.locator('.card-kind')).toHaveText('Strategies');
+      await advanceTo(room, '6 — Robust or hedging');
+      await dragTo(ada.page, strategy, await zoneCentre(ada.page, 'robust'));
+      await expect(ada.page.locator('[data-zone="robust"][data-lit="true"]')).toHaveCount(1);
+      await advanceTo(room, '7 — First steps');
+      await strategy.getByTestId('first-step-add').click();
+      await strategy.getByTestId('first-step-input').fill('Call two suppliers');
+      await strategy.getByTestId('first-step-input').press('Enter');
+      await expect(
+        ada.page.getByTestId('first-step').filter({ hasText: 'Call two suppliers' }),
+      ).toHaveCount(1);
+    } finally {
+      await room.close();
+    }
+  });
+});
+
+/** The page of the guest at `index`, failing the test when the room has no such guest. */
+function guestPage(room: Room, index: number): Page {
+  const joiner = room.guests[index];
+  if (joiner === undefined) throw new Error(`the room has no guest ${index}`);
+  return joiner.page;
+}
+
+/** My dot on one axis of the axis board. */
+function myDot(page: Page, axis: string): Locator {
+  return page.locator(`[data-testid="axis-dot-mine"][data-axis="${axis}"]`);
+}
+
+/** Places my dot on one axis from the keyboard, as a person does. */
+async function placeFromKeyboard(page: Page, axis: string, key: string): Promise<void> {
+  await myDot(page, axis).focus();
+  await page.keyboard.press(key);
+}
+
+async function hostStatement(page: Page, text: string): Promise<void> {
+  await page.getByTestId('axis-statement-input').fill(text);
+  await page.getByTestId('axis-statement-save').click();
+}
+
+test.describe('Folding Spectrogram', () => {
+  test('the statement reaches the room, and a dot is placed by keyboard and by pointer', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'folding-spectrogram', ['Ada']);
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('Statement 1 — Take your place');
+      await hostStatement(room.page, 'Remote work is the right default.');
+      const ada = guestPage(room, 0);
+      await expect(ada.getByTestId('axis-statement')).toContainText(
+        'Remote work is the right default.',
+      );
+
+      await placeFromKeyboard(ada, 'stance', 'Home');
+      await expect(myDot(ada, 'stance')).toHaveAttribute('aria-valuenow', '0');
+
+      // The pointer lands at 80% of the frame's width; the line runs 5%–95%, so 83%.
+      const frame = await ada.getByTestId('axis-frame').boundingBox();
+      if (frame === null) throw new Error('the axis frame must be laid out');
+      const from = await centreOf(myDot(ada, 'stance'));
+      await ada.mouse.move(from.x, from.y);
+      await ada.mouse.down();
+      await ada.mouse.move(frame.x + frame.width * 0.8, frame.y + frame.height * 0.62, {
+        steps: 8,
+      });
+      await ada.mouse.up();
+      await expect(myDot(ada, 'stance')).toHaveAttribute('aria-valuenow', '83');
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('a pair folds on the second step, and the line joins my dot to my partner’s', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'folding-spectrogram', ['Ada', 'Bo']);
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('Statement 1 — Take your place');
+      await hostStatement(room.page, 'Remote work is the right default.');
+      const ada = guestPage(room, 0);
+      const bo = guestPage(room, 1);
+      await placeFromKeyboard(ada, 'stance', 'Home');
+      await placeFromKeyboard(bo, 'stance', 'End');
+      await expect(myDot(ada, 'stance')).toHaveAttribute('aria-valuenow', '0');
+      await expect(myDot(bo, 'stance')).toHaveAttribute('aria-valuenow', '100');
+
+      await advanceTo(room, 'Statement 1 — Across the fold');
+      await expect(ada.getByTestId('axis-fold')).toContainText('Bo');
+      await expect(ada.locator('.fold-line')).toHaveCount(1);
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('the spectrum fits a 360px phone inside its own scroller and takes the keyboard', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'folding-spectrogram', ['Ada'], {
+      viewport: { width: 360, height: 720 },
+    });
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('Statement 1 — Take your place');
+      await hostStatement(room.page, 'Remote work is the right default.');
+      const ada = guestPage(room, 0);
+      await expect(ada.getByTestId('axis-frame')).toBeVisible();
+      expect(await scrollWidth(ada)).toBeLessThanOrEqual(360);
+      const scrolls = await ada.getByTestId('axis-frame').evaluate((node) => {
+        const scroller = node.parentElement;
+        return scroller !== null && scroller.scrollWidth > scroller.clientWidth;
+      });
+      expect(scrolls).toBe(true);
+
+      await placeFromKeyboard(ada, 'stance', 'End');
+      await expect(myDot(ada, 'stance')).toHaveAttribute('aria-valuenow', '100');
+    } finally {
+      await room.close();
+    }
+  });
+});
+
+test.describe('STAR', () => {
+  test('a solo STAR takes all four axes by keyboard, and the compare step shows unnamed dots and the mean', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'generative-relationships-star', ['Ada', 'Bo']);
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — My STAR');
+      const ada = guestPage(room, 0);
+      const bo = guestPage(room, 1);
+      const axes = ['separateness', 'tuning', 'action', 'reason'];
+      for (const page of [ada, bo]) {
+        for (const axis of axes) await placeFromKeyboard(page, axis, 'End');
+      }
+      // Separateness runs up from the centre, so ArrowDown moves it back towards the centre.
+      await placeFromKeyboard(ada, 'separateness', 'ArrowDown');
+      await expect(myDot(ada, 'separateness')).toHaveAttribute('aria-valuenow', '95');
+      await expect(ada.locator('.axis-shape.mine')).toHaveCount(1);
+
+      await advanceTo(room, '2 — Our compass');
+      await expect(ada.locator('[data-testid="axis-dot"]')).toHaveCount(4);
+      await expect(ada.locator('[data-testid="axis-dot"]').first()).toHaveAttribute(
+        'aria-label',
+        /^Someone:/,
+      );
+      await expect(ada.locator('.axis-shape.other')).toHaveCount(1);
+      await expect(ada.locator('.axis-shape.mean')).toHaveCount(1);
+      await expect(ada.getByTestId('axis-fold')).toHaveCount(0);
+    } finally {
+      await room.close();
+    }
+  });
+});

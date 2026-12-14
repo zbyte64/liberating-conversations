@@ -148,6 +148,12 @@ engine treats them as data. Two commands ride the same bodies: `release` (`facil
 boundary (ADR 0028), and a 0.2 peer that knows neither command simply renders its generic
 panels. `spec/CHANGELOG.md` has the field list.
 
+**Template-family vocabulary.** A position artifact (`kind: 'position'`) is placed with
+`setPosition` (`contribute`): `artifactId`, `axis` and a `value` from 0 to 1. The event is
+`artifactPosted`, and the stored text is one JSON object of that person's axes. A `writer:
+'facilitator'` artifact refuses other members with `missing-capability`. A peer that knows
+none of this sees the artifacts as ordinary values.
+
 **Rate limits.** The relay keeps a per-socket token bucket: a burst of 300 frames, refilled at
 60 per second. The state host keeps one token bucket per peer (30 commands at once, refilling
 at 5 per second) and answers `flow-refusal` with reason `rate-limited` when it is empty; a

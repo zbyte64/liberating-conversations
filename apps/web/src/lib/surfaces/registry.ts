@@ -13,6 +13,7 @@ export const SURFACE_COMPONENTS = [
   'w3-ladder',
   'fifteen-card',
   'template-board',
+  'axis-board',
 ] as const;
 
 /** A component name a definition may declare. */

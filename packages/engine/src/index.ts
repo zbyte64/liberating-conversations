@@ -62,6 +62,7 @@ export {
   core,
   exactGroups,
   flattenGroups,
+  fold,
   groupsOf,
   hashSeed,
   merge,

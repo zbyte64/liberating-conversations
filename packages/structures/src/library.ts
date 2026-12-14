@@ -7,7 +7,11 @@
  * definitions it runs — which is what keeps "a fifth structure needs only a definition file"
  * true (see `packages/engine/test/agnostic.test.ts`).
  */
+import { agreementAndCertaintyDefinition } from './agreement-and-certainty.js';
+import { criticalUncertaintiesDefinition } from './critical-uncertainties.js';
 import { ecocyclePlanningDefinition } from './ecocycle-planning.js';
+import { foldingSpectrogramDefinition } from './folding-spectrogram.js';
+import { generativeRelationshipsStarDefinition } from './generative-relationships-star.js';
 import { fifteenPercentSolutionsDefinition } from './fifteen-percent-solutions.js';
 import { impromptuNetworkingDefinition } from './impromptu-networking.js';
 import { nextStepDefinition } from './next-step.js';
@@ -22,6 +26,10 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
   whatSoWhatNowWhatDefinition,
   fifteenPercentSolutionsDefinition,
   ecocyclePlanningDefinition,
+  agreementAndCertaintyDefinition,
+  criticalUncertaintiesDefinition,
+  foldingSpectrogramDefinition,
+  generativeRelationshipsStarDefinition,
   nextStepDefinition,
 ]);
 

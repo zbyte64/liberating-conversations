@@ -773,6 +773,8 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   notes beside the compass. Same slider mechanic as Folding Spectrogram, four axes.
 - **Model fit:** missing: position/rating artifact (value on a labeled axis), overlay of
   personal values onto a group view. Shares the axis primitive with Folding Spectrogram.
+- **Built (Phase 8):** `packages/structures/src/generative-relationships-star.ts` on the
+  `axis-board` surface (`star`): a four-axis `position` per person (VISUAL_LIBRARIES.md §4.6).
 
 ### Agreement and Certainty
 
@@ -794,6 +796,9 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** missing: quadrant-placement artifact (card + position on a fixed 2×2),
   overlay/aggregation of group boards, mismatch flag. Shares the matrix primitive with
   Critical Uncertainties.
+- **Built (Phase 8):** `packages/structures/src/agreement-and-certainty.ts` on the
+  `template-board` surface (`agreement-certainty`, nested bands); the mismatch flag is an
+  attached "Current approach" note.
 
 ### Simple Ethnography
 
@@ -858,6 +863,9 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** `votes` exists. Missing: axis-labeling step, quadrant-owned regions of a
   shared artifact, robust/hedging sorting lanes. Shares the matrix primitive with
   Agreement & Certainty.
+- **Built (Phase 8):** `packages/structures/src/critical-uncertainties.ts` on the
+  `template-board` surface (`scenario-matrix`, axes from `axesFrom`). Quadrant ownership is a
+  surface rule; robust strategies go to a spot where the quadrants meet instead of lanes.
 
 ### Ecocycle Planning [Phase 8]
 
@@ -997,6 +1005,8 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   pairing (a new grouping kind that consumes an artifact), per-statement rounds. The
   axis primitive is shared with STAR; the fold is unique and genuinely better digital
   than physical.
+- **Built (Phase 8):** `packages/structures/src/folding-spectrogram.ts` on the `axis-board`
+  surface (`spectrum`), with the `fold` grouping and a facilitator-written statement.
 
 ### Positive Gossip
 

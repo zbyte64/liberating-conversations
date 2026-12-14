@@ -27,6 +27,7 @@ import {
   callers,
   core,
   exactGroups,
+  fold,
   groupsOf,
   merge,
   pairingsOfCircle,
@@ -35,6 +36,7 @@ import {
 import { memberOf, unique } from './state.js';
 import type {
   Artifact,
+  ArtifactPlan,
   Capability,
   CarryOver,
   Cluster,
@@ -83,6 +85,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   rejectProposal: 'design',
   vote: 'contribute',
   postNote: 'contribute',
+  setPosition: 'contribute',
 };
 
 /** Every command type, for exhaustiveness checks and the permission matrix. */
@@ -150,6 +153,8 @@ export function validateCommand(
       return vote(state, from, command, context);
     case 'postNote':
       return postNote(state, from, command, context);
+    case 'setPosition':
+      return setPosition(state, from, command, context);
     case 'editNote':
       return editNote(state, from, command, context);
     case 'moveNote':
@@ -473,7 +478,14 @@ function advanceStep(state: SessionState): CommandResult {
         from: 'step',
         // The step just finished supplies the units an `exact`/`merge` rule folds (a pair step's
         // pairs into foursomes); every other rule ignores them and works from the roster.
-        groups: groupsForStep(next, state.roster, state.groups, nextIndex, rotation),
+        groups: groupsForStep(
+          next,
+          state.roster,
+          state.groups,
+          nextIndex,
+          rotation,
+          foldPositions(state, next, step),
+        ),
         artifacts: carryArtifacts(
           next,
           state.artifacts,
@@ -592,7 +604,8 @@ export function currentStep(state: SessionState): StepPlan | undefined {
  * - `rotatePairs` turns the circle over the rotation's seats (see {@link rotationRound}).
  *   `rotation.round` is the 0-based index of the turn, so the first round of a step is turn 0;
  * - `exact` makes groups of exactly `size` (a trio structure), leaving one smaller group;
- * - `callout` makes `count` one-person groups (whoever calls) and one group of everybody else.
+ * - `callout` makes `count` one-person groups (whoever calls) and one group of everybody else;
+ * - `fold` orders people by their `positions` (see {@link foldPositions}) and folds the line.
  */
 export function groupsForStep(
   step: StepPlan,
@@ -600,6 +613,7 @@ export function groupsForStep(
   previous: readonly Group[],
   stepIndex: number,
   rotation: RotationState | null = null,
+  positions?: ReadonlyMap<string, number>,
 ): Group[] {
   const humans = roster.filter((member) => !member.agent).map((member) => member.peer);
   const agents = roster.filter((member) => member.agent).map((member) => member.peer);
@@ -641,6 +655,9 @@ export function groupsForStep(
     case 'exact':
       raw.push(...exactGroups(people, rule.size ?? 3));
       break;
+    case 'fold':
+      raw.push(...fold(people, (peer) => positions?.get(peer), rule.size === 4 ? 4 : 2));
+      break;
     case 'callout': {
       const chosen = callers(people, rule.count ?? 1);
       raw.push(...chosen);
@@ -668,6 +685,46 @@ export function groupsForStep(
     for (const agent of agents) raw.push([agent]);
   }
   return raw.map((members, index) => ({ id: `g${stepIndex + 1}-${index + 1}`, members }));
+}
+
+/** One value of a position artifact: its parsed axis values (absent or malformed: none). */
+function positionOf(artifact: Artifact): Readonly<Record<string, number>> {
+  try {
+    const parsed = JSON.parse(artifact.text) as unknown;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, number] => typeof entry[1] === 'number',
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Where each person stood on the axis a `fold` step orders its line by: the value of the
+ * position artifact (`from`) the step being left holds. The axis is the rule's, or else the
+ * artifact's first. Absent when the step does not fold, or nobody has a value yet (then
+ * everybody counts as the middle, so the line is roster order).
+ */
+export function foldPositions(
+  state: SessionState,
+  step: StepPlan,
+  previous: StepPlan,
+): ReadonlyMap<string, number> | undefined {
+  const rule = step.grouping;
+  if (rule.kind !== 'fold' || rule.from === undefined) return undefined;
+  const declared = previous.artifacts.find((artifact) => artifact.id === rule.from);
+  const axis = rule.axis ?? declared?.axes?.[0];
+  if (axis === undefined) return undefined;
+  const values = new Map<string, number>();
+  for (const artifact of state.artifacts) {
+    if (artifact.stepId !== previous.id || artifact.artifactId !== rule.from) continue;
+    const value = positionOf(artifact)[axis];
+    if (value !== undefined) values.set(artifact.owner, value);
+  }
+  return values;
 }
 
 /** Every partnership the past rounds produced (a trio contributes three). */
@@ -961,6 +1018,22 @@ export function listOf(artifact: Artifact): string[] {
 }
 
 /**
+ * A `writer: 'facilitator'` artifact takes writes from a facilitator only: the refusal every
+ * write to such an artifact (notes, moves, tear-offs, positions) answers with.
+ */
+function writerRefusal(
+  declared: ArtifactPlan,
+  sender: SessionMember,
+): { readonly ok: false; readonly reason: 'missing-capability'; readonly detail: string } | null {
+  if (declared.writer !== 'facilitator' || holds(sender, 'facilitate')) return null;
+  return {
+    ok: false,
+    reason: 'missing-capability',
+    detail: `only a facilitator may write ${declared.id}`,
+  };
+}
+
+/**
  * Write into the step's artifact. One rule per kind:
  *
  * - `notes` **appends a card**: every write is a new note with its own identity, never an
@@ -991,6 +1064,8 @@ function postNote(
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
+  const refused = writerRefusal(declared, sender);
+  if (refused) return refused;
   const forOwner = command.forOwner ?? from;
   if (forOwner !== from && !holds(sender, 'facilitate')) {
     return reject('missing-capability', 'only a facilitator may write for somebody else');
@@ -1091,6 +1166,8 @@ function ownCard(
       detail: 'this step keeps its content away from agents',
     };
   }
+  const refused = writerRefusal(declared, sender);
+  if (refused) return refused;
   const artifact = state.artifacts.find(
     (value) =>
       value.stepId === step.id &&
@@ -1106,6 +1183,57 @@ function ownCard(
     };
   }
   return { ok: true, artifact };
+}
+
+/**
+ * Place the sender on one axis of a `position` artifact. The value is rounded to three decimals
+ * and written with the owner's other axes, in declaration order; one value per person.
+ */
+function setPosition(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'setPosition' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'position') {
+    return reject('unknown-artifact', `this step collects no position under ${command.artifactId}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(declared, sender);
+  if (refused) return refused;
+  const axes = declared.axes ?? [];
+  if (!axes.includes(command.axis)) {
+    return reject('invalid', `${command.axis} is not an axis of ${declared.id}`);
+  }
+  if (!Number.isFinite(command.value) || command.value < 0 || command.value > 1) {
+    return reject('invalid', 'a position is a fraction of the axis, 0 to 1');
+  }
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id && artifact.artifactId === declared.id && artifact.owner === from,
+  );
+  const held = current ? positionOf(current) : {};
+  const values: Record<string, number> = {};
+  for (const axis of axes) {
+    const value = axis === command.axis ? command.value : held[axis];
+    if (value !== undefined) values[axis] = Math.round(value * 1000) / 1000;
+  }
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner: from,
+    scope: 'participant',
+    text: JSON.stringify(values),
+    ...(declared.held === true ? { held: true } : {}),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
 }
 
 /** Edit one of the sender's own cards in place; identity, place and provenance stay. */

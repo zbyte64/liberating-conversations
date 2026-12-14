@@ -36,6 +36,9 @@ export interface StructureStepSummary {
     readonly max?: number;
     readonly size?: number;
     readonly count?: number;
+    /** A fold grouping's source position artifact and the axis it folds on. */
+    readonly from?: string;
+    readonly axis?: string;
   };
   /** Length of one round. */
   readonly durationMs: number;
@@ -58,6 +61,7 @@ export interface StructureStepSummary {
     readonly artifacts?: readonly string[];
     readonly template?: string;
     readonly highlight?: readonly string[];
+    readonly axesFrom?: string;
   };
   /** What the step collects: id, kind, who owns a value, and how it carries. */
   readonly artifacts: ReadonlyArray<{
@@ -71,6 +75,10 @@ export interface StructureStepSummary {
     readonly held?: boolean;
     /** A notes artifact whose cards each hang on a card of this artifact (Ecocycle first steps). */
     readonly attachTo?: string;
+    /** Only the facilitator may write this artifact (Folding Spectrogram statements). */
+    readonly writer?: 'facilitator';
+    /** A position artifact's axes, in declaration order. */
+    readonly axes?: readonly string[];
   }>;
 }
 
@@ -117,6 +125,8 @@ export interface ResolvableStructure {
       readonly max?: number;
       readonly size?: number;
       readonly count?: number;
+      readonly from?: string;
+      readonly axis?: string;
     };
     readonly durationMs: number;
     readonly rounds: number;
@@ -134,6 +144,7 @@ export interface ResolvableStructure {
       readonly artifacts?: readonly string[];
       readonly template?: string;
       readonly highlight?: readonly string[];
+      readonly axesFrom?: string;
     };
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
@@ -141,9 +152,11 @@ export interface ResolvableStructure {
         readonly kind: string;
         readonly allocation?: number;
         readonly attachTo?: string;
+        readonly axes?: readonly string[];
       };
       readonly scope: 'participant' | 'group';
       readonly carry: 'none' | 'own' | 'group';
+      readonly writer?: 'facilitator';
       /** The label a client shows beside the artifact, e.g. "My 15%". */
       readonly label?: string;
       /** Values stay private to their author until a facilitator releases them. */
@@ -205,6 +218,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
               ...(step.surface.template ? { template: step.surface.template } : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
+              ...(step.surface.axesFrom ? { axesFrom: step.surface.axesFrom } : {}),
             },
           }
         : {}),
@@ -215,10 +229,12 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         carry: artifact.carry,
         ...(artifact.label !== undefined ? { label: artifact.label } : {}),
         ...(artifact.held === true ? { held: true } : {}),
+        ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
         ...(artifact.kind.kind === 'votes' ? { jar: artifact.kind.allocation } : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.attachTo !== undefined
           ? { attachTo: artifact.kind.attachTo }
           : {}),
+        ...(artifact.kind.axes !== undefined ? { axes: [...artifact.kind.axes] } : {}),
       })),
     })),
   };
@@ -231,14 +247,19 @@ function groupingOf(rule: {
   readonly max?: number;
   readonly size?: number;
   readonly count?: number;
+  readonly from?: string;
+  readonly axis?: string;
 }): StructureStepSummary['grouping'] {
-  // Only the numbers the rule kind means; `exact` and `merge` use `size`, `groupsOf` `min`/`max`.
+  // Only the numbers the rule kind means; `exact` and `merge` use `size`, `groupsOf` `min`/`max`,
+  // and `fold` its `from` position artifact, the `axis` it folds on and its `size`.
   return {
     kind: rule.kind,
     ...(rule.min !== undefined ? { min: rule.min } : {}),
     ...(rule.max !== undefined ? { max: rule.max } : {}),
     ...(rule.size !== undefined ? { size: rule.size } : {}),
     ...(rule.count !== undefined ? { count: rule.count } : {}),
+    ...(rule.from !== undefined ? { from: rule.from } : {}),
+    ...(rule.axis !== undefined ? { axis: rule.axis } : {}),
   };
 }
 
@@ -324,6 +345,9 @@ function readPlans(
                   }
                 : {}),
               ...(typeof template === 'string' && template !== '' ? { template } : {}),
+              ...(typeof surfaceRecord?.['axesFrom'] === 'string'
+                ? { axesFrom: surfaceRecord['axesFrom'] }
+                : {}),
               ...(Array.isArray(surfaceRecord?.['highlight'])
                 ? {
                     highlight: (surfaceRecord['highlight'] as unknown[]).filter(
@@ -343,6 +367,8 @@ function readPlans(
           max: number('max'),
           size: number('size'),
           count: number('count'),
+          ...(typeof grouping['from'] === 'string' ? { from: grouping['from'] } : {}),
+          ...(typeof grouping['axis'] === 'string' ? { axis: grouping['axis'] } : {}),
         },
         durationMs: Number(value['durationMs'] ?? 0),
         rounds: Number(value['rounds'] ?? 1),
@@ -366,6 +392,14 @@ function readPlans(
             ...(typeof item['jar'] === 'number' ? { jar: item['jar'] } : {}),
             ...(typeof item['attachTo'] === 'string' && item['attachTo'] !== ''
               ? { attachTo: item['attachTo'] }
+              : {}),
+            ...(item['writer'] === 'facilitator' ? { writer: 'facilitator' as const } : {}),
+            ...(Array.isArray(item['axes'])
+              ? {
+                  axes: (item['axes'] as unknown[]).filter(
+                    (a): a is string => typeof a === 'string',
+                  ),
+                }
               : {}),
           };
         }),

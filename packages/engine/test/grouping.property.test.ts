@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import {
   all,
   flattenGroups,
+  fold,
   groupsOf,
   hashSeed,
   merge,
@@ -466,6 +467,98 @@ describe('late-joiner placement', () => {
           const placed = placeLateJoiners(pairs(people), newcomers, { kind: 'pairs' });
           expectPartition(placed, [...people, ...newcomers]);
           for (const group of placed) expect(group.length).toBeLessThanOrEqual(3);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+});
+
+/** A roster with a random value per person: some missing, some tied. */
+const valuedArb = rosterArb.chain((people) =>
+  fc
+    .array(fc.option(fc.constantFrom(0, 0.25, 0.5, 0.75, 1), { nil: undefined }), {
+      minLength: people.length,
+      maxLength: people.length,
+    })
+    .map((values) => ({ people, values: new Map(people.map((p, i) => [p, values[i]])) })),
+);
+
+describe('fold (the Folding Spectrogram grouping) properties', () => {
+  it('partitions the roster for both sizes, missing and tied values included', () => {
+    fc.assert(
+      fc.property(
+        valuedArb,
+        fc.constantFrom(2 as const, 4 as const),
+        ({ people, values }, size) => {
+          expectPartition(
+            fold(people, (p) => values.get(p), size),
+            people,
+          );
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('with size 2, groups hold 2 or 3 people, with at most one trio and only for an odd count', () => {
+    fc.assert(
+      fc.property(valuedArb, ({ people, values }) => {
+        const groups = fold(people, (p) => values.get(p), 2);
+        const sizes = groups.map((g) => g.length);
+        for (const n of sizes) expect([2, 3]).toContain(n);
+        const trios = sizes.filter((n) => n === 3).length;
+        expect(trios).toBeLessThanOrEqual(1);
+        if (people.length % 2 === 0) expect(trios).toBe(0);
+        else expect(trios).toBe(1);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('with size 4, groups stay within 2 to 5 people', () => {
+    fc.assert(
+      fc.property(valuedArb, ({ people, values }) => {
+        for (const group of fold(people, (p) => values.get(p), 4)) {
+          expect(group.length).toBeGreaterThanOrEqual(2);
+          expect(group.length).toBeLessThanOrEqual(5);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('is deterministic: the same roster and values give the same groups', () => {
+    fc.assert(
+      fc.property(
+        valuedArb,
+        fc.constantFrom(2 as const, 4 as const),
+        ({ people, values }, size) => {
+          const value = (p: string) => values.get(p);
+          expect(fold(people, value, size)).toEqual(fold(people, value, size));
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('with distinct values and an even count, pairs the ranks i and n-1-i', () => {
+    fc.assert(
+      fc.property(
+        rosterArb.filter((people) => people.length % 2 === 0),
+        (people) => {
+          // Distinct values that rise with roster order, so the ranks are the roster indices.
+          const values = new Map(people.map((p, i) => [p, i / people.length]));
+          const groups = fold(people, (p) => values.get(p), 2);
+          const n = people.length;
+          const ranked = [...people].sort((a, b) => (values.get(a) ?? 0) - (values.get(b) ?? 0));
+          const expected = Array.from({ length: n / 2 }, (_, i) =>
+            [ranked[i] as string, ranked[n - 1 - i] as string].sort(
+              (a, b) => people.indexOf(a) - people.indexOf(b),
+            ),
+          );
+          const key = (g: readonly string[]) => g.join('\u0000');
+          expect(groups.map(key).sort()).toEqual(expected.map(key).sort());
         },
       ),
       { numRuns: 200 },

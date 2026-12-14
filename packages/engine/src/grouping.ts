@@ -182,6 +182,48 @@ export function core(people: readonly string[], excluded: readonly string[]): st
   return rest.length === 0 ? [] : [rest];
 }
 
+/**
+ * Fold a line in half (the `fold` grouping): `people` ordered by `value`
+ * (missing → 0.5, ties → roster order), then the two ends pair, then the next two in, and so on.
+ * An odd count's middle person joins the innermost pair (a trio). `size: 4` folds the folded
+ * line again: pair k (outermost first) joins pair m−1−k, and an odd count of pairs leaves the
+ * middle pair as a group of its own. Sizes are therefore 2 or 3 for `size: 2`, and 2 to 5 for
+ * `size: 4`. Members of a group are listed in roster order.
+ */
+export function fold(
+  people: readonly string[],
+  value: (peer: string) => number | undefined,
+  size: 2 | 4,
+): string[][] {
+  const rank = new Map(people.map((person, index) => [person, index]));
+  const line = people
+    .map((person, index) => ({ person, index, at: value(person) ?? 0.5 }))
+    .sort((a, b) => a.at - b.at || a.index - b.index)
+    .map((entry) => [entry.person]);
+  let folded = foldUnits(line, true);
+  if (size === 4) folded = foldUnits(folded, false);
+  return folded.map((group) => group.sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0)));
+}
+
+/**
+ * One fold of an ordered line of units: unit k pairs with unit n−1−k, outermost first. The
+ * middle unit of an odd line joins the innermost pair when `joinMiddle`, else stands alone.
+ */
+function foldUnits(units: readonly string[][], joinMiddle: boolean): string[][] {
+  const half = Math.floor(units.length / 2);
+  const groups: string[][] = [];
+  for (let index = 0; index < half; index += 1) {
+    groups.push([...(units[index] as string[]), ...(units[units.length - 1 - index] as string[])]);
+  }
+  if (units.length % 2 === 1) {
+    const middle = units[half] as string[];
+    const innermost = groups[half - 1];
+    if (joinMiddle && innermost !== undefined) innermost.push(...middle);
+    else groups.push([...middle]);
+  }
+  return groups;
+}
+
 /** Deterministic 32-bit hash (FNV-1a); the source of the seeded seat order below. */
 export function hashSeed(text: string): number {
   let hash = 0x811c9dc5;
@@ -351,7 +393,8 @@ export type PlacementRule =
   | { readonly kind: 'groupsOf'; readonly min: number; readonly max: number }
   | { readonly kind: 'all' }
   | { readonly kind: 'solo' }
-  | { readonly kind: 'rotatePairs' };
+  | { readonly kind: 'rotatePairs' }
+  | { readonly kind: 'fold'; readonly size: 2 | 4 };
 
 /**
  * Place late joiners into the existing grouping.
@@ -400,6 +443,8 @@ function capacityOf(rule: PlacementRule): number {
       return 3;
     case 'rotatePairs':
       return 3;
+    case 'fold':
+      return rule.size;
     case 'merge':
       return rule.max ?? rule.size + 2;
     case 'groupsOf':

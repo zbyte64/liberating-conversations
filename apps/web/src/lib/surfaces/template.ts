@@ -11,7 +11,7 @@
  * renders `zones` as invisible drop targets that light up when occupied.
  */
 
-type Place = { readonly x: number; readonly y: number };
+export type Place = { readonly x: number; readonly y: number };
 
 /** A zone's outline, in fractions of the board. */
 export type ZoneShape =
@@ -28,6 +28,18 @@ export type ZoneShape =
       readonly cy: number;
       readonly rx: number;
       readonly ry: number;
+    }
+  /**
+   * An L-shaped band around a corner of the board (`ox`, `oy`): every point whose larger
+   * distance from the corner along either edge lies in [`r0`, `r1`). Nested bands tile the
+   * board like the Agreement & Certainty matrix: simple at the corner, chaotic furthest out.
+   */
+  | {
+      readonly kind: 'band';
+      readonly ox: number;
+      readonly oy: number;
+      readonly r0: number;
+      readonly r1: number;
     };
 
 export interface TemplateZone {
@@ -43,11 +55,31 @@ export interface TemplateZone {
   readonly shape: ZoneShape;
   /** Where the zone's name is written, fractions of the board. */
   readonly labelAt: Place;
+  /**
+   * Which drop target wins where boxes overlap (higher wins). Absent: spots over regions.
+   * Nested bands give the inner band the higher layer, so its box wins over the outer one's.
+   */
+  readonly layer?: number;
 }
 
-/** A stroke rough.js draws: a smooth curve through points, or an ellipse. Board fractions. */
+/**
+ * A word written on the drawing. `slot` names text the surface supplies at run time (the
+ * scenario matrix's axes come from the room's dots); `text` is shown until it does.
+ */
+export interface TemplateText {
+  readonly text: string;
+  readonly at: Place;
+  /** Degrees clockwise, about `at`. */
+  readonly rotate?: number;
+  readonly anchor?: 'start' | 'middle' | 'end';
+  readonly size?: 'large' | 'small';
+  readonly slot?: string;
+}
+
+/** A stroke rough.js draws: a smooth curve through points, a line, or an ellipse. Board fractions. */
 export type TemplateStroke =
   | { readonly kind: 'curve'; readonly points: readonly Place[] }
+  | { readonly kind: 'line'; readonly from: Place; readonly to: Place; readonly dashed?: boolean }
   | {
       readonly kind: 'ellipse';
       readonly cx: number;
@@ -57,7 +89,8 @@ export type TemplateStroke =
       readonly dashed?: boolean;
     };
 
-export interface BoardTemplate {
+/** What `TemplateArt` draws: the hand-drawn strokes and the words written on them. */
+export interface Drawing {
   readonly id: string;
   /** The diagram's accessible name. */
   readonly title: string;
@@ -66,6 +99,11 @@ export interface BoardTemplate {
   /** rough.js seed: every peer draws the same wobble. */
   readonly seed: number;
   readonly strokes: readonly TemplateStroke[];
+  readonly texts?: readonly TemplateText[];
+}
+
+/** A diagram cards are placed on (`template-board`). */
+export interface BoardTemplate extends Drawing {
   readonly zones: readonly TemplateZone[];
 }
 
@@ -85,6 +123,10 @@ function distanceTo(shape: ZoneShape, point: Place): number {
     const dx = Math.max(shape.x - point.x, 0, point.x - (shape.x + shape.w));
     const dy = Math.max(shape.y - point.y, 0, point.y - (shape.y + shape.h));
     return Math.hypot(dx, dy);
+  }
+  if (shape.kind === 'band') {
+    const reach = Math.max(Math.abs(point.x - shape.ox), Math.abs(point.y - shape.oy));
+    return Math.max(shape.r0 - reach, 0, reach - shape.r1);
   }
   const nx = (point.x - shape.cx) / shape.rx;
   const ny = (point.y - shape.cy) / shape.ry;
@@ -195,8 +237,253 @@ export const ECOCYCLE: BoardTemplate = {
   ],
 };
 
-/** Every template this build draws, by the id a definition's `surface.template` names. */
-export const TEMPLATES: Readonly<Record<string, BoardTemplate>> = { ecocycle: ECOCYCLE };
+/** The L-shaped boundary of a band of `reach` around the bottom-left corner. */
+function corner(reach: number): TemplateStroke {
+  return {
+    kind: 'curve',
+    points: [
+      { x: reach, y: 1 },
+      { x: reach, y: 1 - reach },
+      { x: 0, y: 1 - reach },
+    ],
+  };
+}
+
+/**
+ * Agreement & Certainty's matching matrix. Certainty runs left to right (close to far),
+ * agreement bottom to top (close to far); the four kinds of challenge are nested bands out from
+ * the bottom-left corner, where both are close: simple, complicated, complex, chaotic.
+ */
+export const AGREEMENT_CERTAINTY: BoardTemplate = {
+  id: 'agreement-certainty',
+  title: 'The Agreement & Certainty matrix: simple, complicated, complex and chaotic',
+  aspect: 8 / 5,
+  seed: 17,
+  strokes: [corner(0.3), corner(0.55), corner(0.8)],
+  texts: [
+    { text: 'Close to certainty', at: { x: 0.01, y: 0.985 }, anchor: 'start', size: 'small' },
+    { text: 'Far from certainty →', at: { x: 0.99, y: 0.985 }, anchor: 'end', size: 'small' },
+    {
+      text: 'Far from agreement →',
+      at: { x: 0.03, y: 0.02 },
+      anchor: 'end',
+      rotate: -90,
+      size: 'small',
+    },
+  ],
+  zones: [
+    {
+      id: 'simple',
+      label: 'Simple',
+      role: 'region',
+      shape: { kind: 'band', ox: 0, oy: 1, r0: 0, r1: 0.3 },
+      labelAt: { x: 0.15, y: 0.86 },
+      layer: 4,
+    },
+    {
+      id: 'complicated',
+      label: 'Complicated',
+      role: 'region',
+      shape: { kind: 'band', ox: 0, oy: 1, r0: 0.3, r1: 0.55 },
+      labelAt: { x: 0.42, y: 0.6 },
+      layer: 3,
+    },
+    {
+      id: 'complex',
+      label: 'Complex',
+      role: 'region',
+      shape: { kind: 'band', ox: 0, oy: 1, r0: 0.55, r1: 0.8 },
+      labelAt: { x: 0.67, y: 0.35 },
+      layer: 2,
+    },
+    {
+      id: 'chaotic',
+      label: 'Chaotic',
+      role: 'region',
+      shape: { kind: 'band', ox: 0, oy: 1, r0: 0.8, r1: 1 },
+      labelAt: { x: 0.9, y: 0.1 },
+      layer: 1,
+    },
+  ],
+};
+
+/**
+ * Critical Uncertainties' scenario matrix: the room's two most-dotted uncertainties are the
+ * axes (`slot`s the surface fills), each quadrant is one future a group writes, and the
+ * robust spot where the quadrants meet holds the strategies that work in several futures.
+ */
+export const SCENARIO_MATRIX: BoardTemplate = {
+  id: 'scenario-matrix',
+  title: 'The scenario matrix: four futures and the strategies robust across them',
+  aspect: 8 / 5,
+  seed: 23,
+  strokes: [
+    { kind: 'line', from: { x: 0.02, y: 0.5 }, to: { x: 0.98, y: 0.5 } },
+    { kind: 'line', from: { x: 0.5, y: 0.03 }, to: { x: 0.5, y: 0.97 } },
+    { kind: 'ellipse', cx: 0.5, cy: 0.5, rx: 0.11, ry: 0.176, dashed: true },
+  ],
+  texts: [
+    { text: 'First axis', slot: 'x-title', at: { x: 0.98, y: 0.535 }, anchor: 'end' },
+    { text: 'less', at: { x: 0.02, y: 0.535 }, anchor: 'start', size: 'small' },
+    { text: 'Second axis', slot: 'y-title', at: { x: 0.515, y: 0.05 }, anchor: 'start' },
+    { text: 'less', at: { x: 0.515, y: 0.96 }, anchor: 'start', size: 'small' },
+  ],
+  zones: [
+    {
+      id: 'top-left',
+      label: 'A',
+      role: 'region',
+      shape: { kind: 'rect', x: 0, y: 0, w: 0.5, h: 0.5 },
+      labelAt: { x: 0.04, y: 0.08 },
+    },
+    {
+      id: 'top-right',
+      label: 'B',
+      role: 'region',
+      shape: { kind: 'rect', x: 0.5, y: 0, w: 0.5, h: 0.5 },
+      labelAt: { x: 0.96, y: 0.08 },
+    },
+    {
+      id: 'bottom-left',
+      label: 'C',
+      role: 'region',
+      shape: { kind: 'rect', x: 0, y: 0.5, w: 0.5, h: 0.5 },
+      labelAt: { x: 0.04, y: 0.94 },
+    },
+    {
+      id: 'bottom-right',
+      label: 'D',
+      role: 'region',
+      shape: { kind: 'rect', x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
+      labelAt: { x: 0.96, y: 0.94 },
+    },
+    {
+      id: 'robust',
+      label: 'Robust',
+      role: 'spot',
+      shape: { kind: 'ellipse', cx: 0.5, cy: 0.5, rx: 0.11, ry: 0.176 },
+      labelAt: { x: 0.5, y: 0.3 },
+    },
+  ],
+};
+
+/** Every card template this build draws, by the id a definition's `surface.template` names. */
+export const TEMPLATES: Readonly<Record<string, BoardTemplate>> = {
+  ecocycle: ECOCYCLE,
+  'agreement-certainty': AGREEMENT_CERTAINTY,
+  'scenario-matrix': SCENARIO_MATRIX,
+};
+
+// ------------------------------------------------------------------ axes
+
+/**
+ * One axis a person places themself on (`axis-board`): a straight line from `from` (value 0)
+ * to `to` (value 1), horizontal or vertical so dnd-kit's axis-locking modifier keeps a drag
+ * on it.
+ */
+export interface TemplateAxis {
+  /** The id a `position` artifact's `axes` names (`AXIS_TEMPLATES` in the structures package). */
+  readonly id: string;
+  readonly label: string;
+  readonly from: Place;
+  readonly to: Place;
+}
+
+/** A diagram people place themselves on (`axis-board`): a spectrum line, the STAR compass. */
+export interface AxisTemplate extends Drawing {
+  readonly axes: readonly TemplateAxis[];
+}
+
+/** Which way an axis runs on the board, for the drag modifier. */
+export function axisDirection(axis: TemplateAxis): 'horizontal' | 'vertical' {
+  return axis.from.y === axis.to.y ? 'horizontal' : 'vertical';
+}
+
+/** The point on the board a value sits at. */
+export function axisPoint(axis: TemplateAxis, value: number): Place {
+  return {
+    x: axis.from.x + (axis.to.x - axis.from.x) * value,
+    y: axis.from.y + (axis.to.y - axis.from.y) * value,
+  };
+}
+
+/** The value (0–1) a board point stands for on an axis: its projection, clamped to the axis. */
+export function axisValue(axis: TemplateAxis, point: Place): number {
+  const dx = axis.to.x - axis.from.x;
+  const dy = axis.to.y - axis.from.y;
+  const along = ((point.x - axis.from.x) * dx + (point.y - axis.from.y) * dy) / (dx * dx + dy * dy);
+  return Math.min(1, Math.max(0, along));
+}
+
+/**
+ * Folding Spectrogram's line: one statement, two ends. The dashed mark in the middle is where
+ * the line folds, so the people at the two ends meet.
+ */
+export const SPECTRUM: AxisTemplate = {
+  id: 'spectrum',
+  title: 'The spectrum line, from strongly disagree to strongly agree',
+  aspect: 3,
+  seed: 11,
+  strokes: [
+    { kind: 'line', from: { x: 0.05, y: 0.62 }, to: { x: 0.95, y: 0.62 } },
+    { kind: 'line', from: { x: 0.5, y: 0.5 }, to: { x: 0.5, y: 0.74 }, dashed: true },
+  ],
+  texts: [
+    { text: 'Strongly disagree', at: { x: 0.05, y: 0.82 }, anchor: 'start' },
+    { text: 'Strongly agree', at: { x: 0.95, y: 0.82 }, anchor: 'end' },
+    { text: 'the fold', at: { x: 0.5, y: 0.82 }, size: 'small' },
+  ],
+  axes: [
+    { id: 'stance', label: 'Where I stand', from: { x: 0.05, y: 0.62 }, to: { x: 0.95, y: 0.62 } },
+  ],
+};
+
+/**
+ * The STAR compass: four axes out from the centre, 0 at the centre and 1 at the rim, so a
+ * strong relationship draws a large star and a weak element a dent in it.
+ */
+export const STAR: AxisTemplate = {
+  id: 'star',
+  title: 'The STAR compass: separateness, tuning, action and reason to work together',
+  aspect: 1,
+  seed: 7,
+  // The rim sits 0.34 out, so each axis's name fits in the margin beyond it without crossing
+  // a ring; the long left name takes two short lines.
+  strokes: [
+    { kind: 'line', from: { x: 0.5, y: 0.5 }, to: { x: 0.5, y: 0.16 } },
+    { kind: 'line', from: { x: 0.5, y: 0.5 }, to: { x: 0.84, y: 0.5 } },
+    { kind: 'line', from: { x: 0.5, y: 0.5 }, to: { x: 0.5, y: 0.84 } },
+    { kind: 'line', from: { x: 0.5, y: 0.5 }, to: { x: 0.16, y: 0.5 } },
+    { kind: 'ellipse', cx: 0.5, cy: 0.5, rx: 0.17, ry: 0.17, dashed: true },
+    { kind: 'ellipse', cx: 0.5, cy: 0.5, rx: 0.34, ry: 0.34, dashed: true },
+  ],
+  texts: [
+    { text: 'Separateness', at: { x: 0.5, y: 0.1 } },
+    { text: 'Tuning', at: { x: 0.99, y: 0.51 }, anchor: 'end' },
+    { text: 'Action', at: { x: 0.5, y: 0.94 } },
+    { text: 'Reason to', at: { x: 0.01, y: 0.48 }, anchor: 'start', size: 'small' },
+    { text: 'work together', at: { x: 0.01, y: 0.53 }, anchor: 'start', size: 'small' },
+  ],
+  axes: [
+    {
+      id: 'separateness',
+      label: 'Separateness',
+      from: { x: 0.5, y: 0.5 },
+      to: { x: 0.5, y: 0.16 },
+    },
+    { id: 'tuning', label: 'Tuning', from: { x: 0.5, y: 0.5 }, to: { x: 0.84, y: 0.5 } },
+    { id: 'action', label: 'Action', from: { x: 0.5, y: 0.5 }, to: { x: 0.5, y: 0.84 } },
+    {
+      id: 'reason',
+      label: 'Reason to work together',
+      from: { x: 0.5, y: 0.5 },
+      to: { x: 0.16, y: 0.5 },
+    },
+  ],
+};
+
+/** Every axis template this build draws, by the id a definition's `surface.template` names. */
+export const AXES: Readonly<Record<string, AxisTemplate>> = { spectrum: SPECTRUM, star: STAR };
 
 /** A zone's bounding box as CSS percentages, for the drop-target element laid over it. */
 export function zoneBox(shape: ZoneShape): {
@@ -205,12 +492,34 @@ export function zoneBox(shape: ZoneShape): {
   width: number;
   height: number;
 } {
-  return shape.kind === 'rect'
-    ? { left: shape.x * 100, top: shape.y * 100, width: shape.w * 100, height: shape.h * 100 }
-    : {
+  switch (shape.kind) {
+    case 'rect':
+      return {
+        left: shape.x * 100,
+        top: shape.y * 100,
+        width: shape.w * 100,
+        height: shape.h * 100,
+      };
+    case 'ellipse':
+      return {
         left: (shape.cx - shape.rx) * 100,
         top: (shape.cy - shape.ry) * 100,
         width: shape.rx * 200,
         height: shape.ry * 200,
       };
+    case 'band': {
+      // The square out to the band's outer edge, clipped to the board: nested bands overlap,
+      // and the inner band's higher `layer` wins where they do.
+      const left = Math.max(0, shape.ox - shape.r1);
+      const top = Math.max(0, shape.oy - shape.r1);
+      const right = Math.min(1, shape.ox + shape.r1);
+      const bottom = Math.min(1, shape.oy + shape.r1);
+      return {
+        left: left * 100,
+        top: top * 100,
+        width: (right - left) * 100,
+        height: (bottom - top) * 100,
+      };
+    }
+  }
 }

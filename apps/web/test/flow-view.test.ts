@@ -409,6 +409,46 @@ describe('flow view: prior rungs of a structure (Phase 7)', () => {
   });
 });
 
+describe('flow view: position artifacts (template family)', () => {
+  it('names the axes of a position artifact on its step, before anyone has placed', () => {
+    const { host } = room();
+    host.start('folding-spectrogram');
+    const stance = host.view().artifacts.find((artifact) => artifact.artifactId === 'stance');
+    expect(stance?.axes).toEqual(['stance']);
+    expect(stance?.position).toBeUndefined();
+  });
+});
+
+describe('flow view: the dots that name a scenario matrix’s axes (template family)', () => {
+  it('keeps the dotted step whole for the scenarios step: its dots as JSON and its cards', () => {
+    const { host } = room();
+    host.start('critical-uncertainties');
+    host.saveNote('uncertainties', 'funding holds');
+    host.advance(); // into the pairs step
+    host.advance(); // into the axes step, where the uncertainties are dotted
+    const card = host.view().artifacts.find((artifact) => artifact.artifactId === 'uncertainties');
+    const noteId = card?.noteId;
+    if (noteId === undefined) throw new Error('the uncertainty is carried into the axes step');
+    host.vote({
+      artifactId: 'axis-dots',
+      forOwner: 'host',
+      forId: 'uncertainties',
+      noteFor: noteId,
+    });
+    host.advance(); // into the scenarios step, whose surface reads only `scenario`
+    expect(host.view().stepId).toBe('scenarios');
+    const { priorRungs } = host.view();
+    const dots = priorRungs.find((rung) => rung.artifactId === 'axis-dots')?.entries[0]?.text;
+    if (dots === undefined) throw new Error('the axis-dots rung carries its dots');
+    expect(JSON.parse(dots)).toMatchObject([{ entry: 'uncertainties', note: noteId, side: 'yes' }]);
+    // The dotted card's text: the record keeps it at the step it was written in.
+    const cards = priorRungs
+      .filter((rung) => rung.artifactId === 'uncertainties')
+      .flatMap((rung) => rung.entries);
+    expect(cards).toContainEqual(expect.objectContaining({ noteId, text: 'funding holds' }));
+  });
+});
+
 describe('flow view: per-entry flags (Phase 7)', () => {
   it("shows the flags an author put on one entry of the step's list", () => {
     const { host } = room();

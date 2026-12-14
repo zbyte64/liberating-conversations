@@ -26,6 +26,8 @@ export interface SurfaceProps {
   readonly onMoveNote: (artifactId: string, noteId: string, x: number, y: number) => void;
   /** Tear one of this person's own cards off the board. */
   readonly onDeleteNote: (artifactId: string, noteId: string) => void;
+  /** Set this person's place on one axis of a position artifact, 0–1 (`axis-board`). */
+  readonly onSetPosition: (artifactId: string, axis: string, value: number) => void;
   readonly onVote: (options: {
     artifactId: string;
     forOwner: string;

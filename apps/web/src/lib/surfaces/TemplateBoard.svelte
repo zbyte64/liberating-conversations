@@ -1,21 +1,24 @@
 <script lang="ts">
   // A fixed template (catalog §2, "Fixed template"; VISUAL_LIBRARIES.md §4.6): the step's
-  // cards placed on a pre-drawn diagram. Ecocycle Planning is the first: two loops, four
-  // phases, two traps.
+  // cards placed on a pre-drawn diagram. Ecocycle Planning, Agreement & Certainty and the
+  // Critical Uncertainties scenario matrix all draw here.
   //
-  // The diagram is drawn by rough.js under the template's fixed seed, so every peer sees the
-  // same hand-drawn wobble; it is loaded with this surface, not with the app. Zones are
-  // invisible dnd-kit drop targets laid over the drawing. Where a card sits is its ordinary
+  // The diagram is drawn by rough.js under the template's fixed seed (`TemplateArt`), so every
+  // peer sees the same hand-drawn wobble; it is loaded with this surface, not with the app.
+  // Zones are invisible dnd-kit drop targets laid over the drawing. Where a card sits is its ordinary
   // `pos`, and which zones it is in is derived from it (`template.ts`), never stored: the
   // board shows everybody's cards where their authors put them, so placement disagreement is
   // visible, and a zone the step highlights lights up while a card sits in it. Placement is
   // the vote — there is no separate voting control.
   //
-  // A step that declares a notes artifact with `attachTo` (Ecocycle's first steps) lets a
-  // person hang a note on a card: on a highlighted zone's cards only, when the step highlights
-  // any. The notes ride on their card in the reserved first-step colour.
+  // A step may declare several notes artifacts for its cards (the scenario and its strategies):
+  // each card carries a small kind label, and a choice says which artifact a new card goes to.
+  // A notes artifact with `attachTo` (Ecocycle's first steps, A&C's current approach, the
+  // strategies' first steps) hangs a note on a card. On the scenario matrix a person's cards
+  // stay in their group's quadrant, and the two axis titles come from the dots the group cast.
 
   import type { Attachment } from 'svelte/attachments';
+  import { SvelteMap } from 'svelte/reactivity';
 
   import { asPlacedCard, type SurfaceProps } from './props';
   import type { BoardCard } from './board';
@@ -23,26 +26,15 @@
   import { rungMark } from './ladder';
   import { autoList } from './motion';
   import NoteBoard from './NoteBoard.svelte';
-  import { cardZones, occupiedZones, TEMPLATES, zoneBox } from './template';
+  import { axisTitles, clampToQuadrant, quadrantsOf } from './scenario';
+  import TemplateArt from './TemplateArt.svelte';
+  import { cardZones, occupiedZones, TEMPLATES, zoneBox, type Place } from './template';
 
   let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: SurfaceProps =
     $props();
 
   const template = $derived(TEMPLATES[view.surface?.template ?? '']);
   const highlight = $derived(new Set(view.surface?.highlight ?? []));
-
-  /** The notes that hang on cards (`attachTo`), and the artifact whose cards they hang on. */
-  const attach = $derived(
-    view.artifacts.find((artifact) => artifact.kind === 'notes' && artifact.attachTo !== undefined),
-  );
-  const itemsId = $derived(
-    attach?.attachTo ??
-      view.artifacts.find(
-        (artifact) =>
-          artifact.kind === 'notes' &&
-          (view.surface?.artifacts?.includes(artifact.artifactId) ?? true),
-      )?.artifactId,
-  );
 
   /**
    * Whose cards this board overlays: everybody's on a step the room shares, otherwise mine and
@@ -54,15 +46,38 @@
     owner === ownPeerId ||
     (view.myGroup?.members.includes(owner) ?? false);
 
-  const cardsOf = (artifactId: string | undefined): BoardCard[] =>
+  const cardsOf = (artifactIds: readonly string[]): BoardCard[] =>
     view.artifacts
-      .filter((artifact) => artifact.artifactId === artifactId && shownOwner(artifact.owner))
+      .filter((artifact) => artifactIds.includes(artifact.artifactId) && shownOwner(artifact.owner))
       .map(asPlacedCard)
       .filter((card): card is BoardCard => card !== null);
 
-  const items = $derived(cardsOf(itemsId));
+  /** The notes artifacts that are cards of this board, in the order the step declares them. */
+  const cardArtifacts = $derived.by(() => {
+    const declared = view.surface?.artifacts;
+    const labels = new SvelteMap<string, string>();
+    for (const artifact of view.artifacts) {
+      if (artifact.kind !== 'notes' || artifact.attachTo !== undefined) continue;
+      if (declared !== undefined && !declared.includes(artifact.artifactId)) continue;
+      if (!labels.has(artifact.artifactId)) labels.set(artifact.artifactId, artifact.label);
+    }
+    return [...labels].map(([id, label]) => ({ id, label }));
+  });
+
+  /** The artifact a new card goes to: the one chosen, else the step's last-declared card artifact. */
+  let chosenArtifact = $state<string | undefined>(undefined);
+  const addTo = $derived(
+    cardArtifacts.find((artifact) => artifact.id === chosenArtifact) ?? cardArtifacts.at(-1),
+  );
+
+  /** The notes that hang on cards (`attachTo`), and the artifact whose cards they hang on. */
+  const attach = $derived(
+    view.artifacts.find((artifact) => artifact.kind === 'notes' && artifact.attachTo !== undefined),
+  );
+
+  const items = $derived(cardsOf(cardArtifacts.map((artifact) => artifact.id)));
   /** The first steps. Each renders on the card it hangs on; one whose card was torn off goes with it. */
-  const firstSteps = $derived(cardsOf(attach?.artifactId));
+  const firstSteps = $derived(cardsOf(attach ? [attach.artifactId] : []));
 
   const occupied = $derived(
     template
@@ -72,6 +87,38 @@
         )
       : new Set<string>(),
   );
+
+  /** The two axis titles of a scenario matrix, from the votes the group cast. */
+  const titles = $derived(
+    view.surface?.axesFrom ? axisTitles(view.priorRungs, view.surface.axesFrom) : {},
+  );
+
+  /**
+   * The scenario matrix's quadrants (scenario.ts). Only a step without a highlight places people
+   * in quadrants; the strategies' "robust" step highlights a zone and lets anyone move a card.
+   */
+  const agents = $derived(
+    new Set(view.roster.filter((member) => member.agent).map((member) => member.peer)),
+  );
+  const quadrants = $derived(quadrantsOf(view.groups, (peer) => agents.has(peer)));
+  const myQuadrant = $derived(
+    template?.id === 'scenario-matrix' && view.surface?.highlight === undefined
+      ? quadrants.get(ownPeerId)
+      : undefined,
+  );
+
+  /** The names of the people writing in a quadrant, for the quiet label beside its letter. */
+  function namesIn(zoneId: string): string {
+    return view.groups
+      .filter((group) => group.members.some((peer) => quadrants.get(peer) === zoneId))
+      .flatMap((group) => group.names)
+      .join(', ');
+  }
+
+  /** Where my card goes: inside my quadrant on the scenario matrix, anywhere else otherwise. */
+  function placedAt(x: number, y: number): Place {
+    return myQuadrant === undefined ? { x, y } : clampToQuadrant({ x, y }, myQuadrant);
+  }
 
   function inHighlight(card: BoardCard): boolean {
     if (!template || !card.pos) return false;
@@ -109,42 +156,6 @@
   const focusOnMount: Attachment<HTMLInputElement> = (node) => {
     node.focus();
   };
-
-  // rough.js draws the template's strokes once per template, in a 1000-wide view box.
-  let strokes = $state<{ d: string; width: number; dashed: boolean }[]>([]);
-  $effect(() => {
-    const current = template;
-    if (!current) return;
-    let live = true;
-    void import('roughjs').then(({ default: rough }) => {
-      if (!live) return;
-      const generator = rough.generator();
-      const height = 1000 / current.aspect;
-      strokes = current.strokes.flatMap((stroke) => {
-        const options = { seed: current.seed, roughness: 1.1, bowing: 1.2, strokeWidth: 2.5 };
-        const drawable =
-          stroke.kind === 'curve'
-            ? generator.curve(
-                stroke.points.map((point): [number, number] => [point.x * 1000, point.y * height]),
-                options,
-              )
-            : generator.ellipse(
-                stroke.cx * 1000,
-                stroke.cy * height,
-                stroke.rx * 2000,
-                stroke.ry * 2 * height,
-                options,
-              );
-        const dashed = stroke.kind === 'ellipse' && stroke.dashed === true;
-        return generator
-          .toPaths(drawable)
-          .map((path) => ({ d: path.d, width: path.strokeWidth, dashed }));
-      });
-    });
-    return () => {
-      live = false;
-    };
-  });
 </script>
 
 <section
@@ -155,9 +166,26 @@
 >
   <h3 id="template-board-heading" class="sr-only">{template?.title ?? 'The board'}</h3>
 
-  {#if template && itemsId}
+  {#if template && addTo}
     {@const current = template}
-    {@const cardsId = itemsId}
+    {@const cardsId = addTo.id}
+    {#if cardArtifacts.length > 1}
+      <div class="template-add-to" role="group" aria-label="Write new cards to">
+        <span class="muted">Write to</span>
+        {#each cardArtifacts as artifact (artifact.id)}
+          <button
+            type="button"
+            class="add-to-choice"
+            data-testid="add-to"
+            data-artifact={artifact.id}
+            aria-pressed={artifact.id === cardsId}
+            onclick={() => (chosenArtifact = artifact.id)}
+          >
+            {artifact.label}
+          </button>
+        {/each}
+      </div>
+    {/if}
     <div class="template-frame" style:--board-aspect={current.aspect}>
       <NoteBoard
         cards={items}
@@ -167,25 +195,15 @@
         testId="template-cards"
         emptyText="Write your first card, then drag it to where it sits on the diagram."
         trayHint="Drag each card to where it sits on the diagram."
+        composerPlaceholder="Write to {addTo.label}…"
         onAdd={(text) => onSaveNote(cardsId, text)}
         onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+        clampPlace={(_card, place) => placedAt(place.x, place.y)}
         onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
         onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
       >
         {#snippet backdrop()}
-          <svg
-            class="template-art"
-            viewBox="0 0 1000 {1000 / current.aspect}"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            {#each strokes as stroke, index (index)}
-              <path
-                d={stroke.d}
-                stroke-width={stroke.width}
-                stroke-dasharray={stroke.dashed ? '10 8' : undefined}
-              />
-            {/each}
+          <TemplateArt drawing={current} slots={titles}>
             {#each current.zones as zone (zone.id)}
               <text
                 class="template-label"
@@ -196,18 +214,31 @@
               >
                 {zone.label}
               </text>
+              {#if namesIn(zone.id) !== ''}
+                <text
+                  class="template-members"
+                  x={zone.labelAt.x * 1000}
+                  y={((zone.labelAt.y + (zone.labelAt.y < 0.5 ? 0.06 : -0.06)) * 1000) /
+                    current.aspect}
+                  text-anchor="middle"
+                >
+                  {namesIn(zone.id)}
+                </text>
+              {/if}
             {/each}
-          </svg>
+          </TemplateArt>
           {#each current.zones as zone (zone.id)}
             {@const box = zoneBox(zone.shape)}
             {@const watched = highlight.has(zone.id)}
             {@const lit = watched && occupied.has(zone.id)}
             <DropZone
               id="zone:{zone.id}"
-              priority={zone.role === 'spot' ? 2 : 1}
+              priority={zone.layer ?? (zone.role === 'spot' ? 2 : 1)}
               class="template-zone {zone.role}{zone.shape.kind === 'ellipse'
                 ? ' round'
-                : ''}{watched ? ' watched' : ''}{lit ? ' lit' : ''}"
+                : ''}{watched ? ' watched' : ''}{lit ? ' lit' : ''}{zone.id === myQuadrant
+                ? ' mine'
+                : ''}"
               style="left: {box.left}%; top: {box.top}%; width: {box.width}%; height: {box.height}%"
               data-testid="template-zone"
               data-zone={zone.id}
@@ -218,8 +249,13 @@
         {/snippet}
         {#snippet cardAttachments(card)}
           {@const steps = firstSteps.filter((step) => step.attachedTo === card.noteId)}
-          {#if steps.length > 0 || canAttach(card)}
-            <ul class="first-steps" aria-label="First steps" {@attach autoList}>
+          {#if cardArtifacts.length > 1}
+            <span class="card-kind" data-artifact={card.artifactId}>
+              {cardArtifacts.find((artifact) => artifact.id === card.artifactId)?.label ?? ''}
+            </span>
+          {/if}
+          {#if attach && (steps.length > 0 || canAttach(card))}
+            <ul class="first-steps" aria-label={attach.label} {@attach autoList}>
               {#each steps as step (step.noteId)}
                 <li class="first-step" data-testid="first-step" data-note={step.noteId}>
                   <span class="first-step-text">{step.text}</span>
@@ -229,7 +265,7 @@
                       type="button"
                       class="first-step-remove"
                       data-testid="first-step-remove"
-                      aria-label="Remove this first step"
+                      aria-label="Remove this {attach.label.toLowerCase()}"
                       onkeydown={(event) => event.stopPropagation()}
                       onclick={(event) => {
                         event.stopPropagation();
@@ -247,7 +283,7 @@
                 <input
                   class="first-step-input"
                   data-testid="first-step-input"
-                  placeholder="A first step… Enter adds it"
+                  placeholder="{attach.label}… Enter adds it"
                   maxlength="2000"
                   bind:value={stepDraft}
                   onkeydown={(event) => stepKey(event, card)}
@@ -269,7 +305,7 @@
                     stepDraft = '';
                   }}
                 >
-                  + First step
+                  + {attach.label}
                 </button>
               {/if}
             {/if}

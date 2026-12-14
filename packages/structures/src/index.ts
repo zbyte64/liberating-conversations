@@ -13,6 +13,7 @@ export {
   artifactKindSchema,
   artifactScopeSchema,
   attributionSchema,
+  AXIS_TEMPLATES,
   BOARD_TEMPLATES,
   boardTemplateSchema,
   carrySchema,
@@ -62,6 +63,26 @@ export {
   ECOCYCLE_PLANNING_URL,
   ecocyclePlanning,
 } from './ecocycle-planning.js';
+export {
+  AGREEMENT_AND_CERTAINTY_ID,
+  AGREEMENT_AND_CERTAINTY_URL,
+  agreementAndCertainty,
+} from './agreement-and-certainty.js';
+export {
+  CRITICAL_UNCERTAINTIES_ID,
+  CRITICAL_UNCERTAINTIES_URL,
+  criticalUncertainties,
+} from './critical-uncertainties.js';
+export {
+  FOLDING_SPECTROGRAM_ID,
+  FOLDING_SPECTROGRAM_URL,
+  foldingSpectrogram,
+} from './folding-spectrogram.js';
+export {
+  GENERATIVE_RELATIONSHIPS_STAR_ID,
+  GENERATIVE_RELATIONSHIPS_STAR_URL,
+  generativeRelationshipsStar,
+} from './generative-relationships-star.js';
 export { NEXT_STEP_ID, NEXT_STEP_INVITATION, nextStep } from './next-step.js';
 export { STRUCTURES, findStructure } from './library.js';
 export {

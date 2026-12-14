@@ -11,6 +11,7 @@
  */
 import type { Component } from 'svelte';
 
+import AxisBoard from './AxisBoard.svelte';
 import Chatterfall from './Chatterfall.svelte';
 import FifteenCard from './FifteenCard.svelte';
 import MergeLadder from './MergeLadder.svelte';
@@ -31,6 +32,7 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent>> = {
   'w3-ladder': W3Ladder,
   'fifteen-card': FifteenCard,
   'template-board': TemplateBoard,
+  'axis-board': AxisBoard,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */

@@ -39,6 +39,8 @@ const totalDurationMsSchema = z.number().int().min(1_000).max(7_200_000);
  *   the previous step's groups are the units, so nobody is separated from their partner.
  * - `rotatePairs`: a fresh round of pairs that avoids repeating earlier partnerships.
  * - `all`: everybody in one group.
+ * - `fold`: the line of a position artifact folded in half: the two ends pair, then the next two,
+ *   and so on (`size: 4` folds the folded line again). See `packages/engine` `fold`.
  */
 export const groupingRuleSchema = z
   .discriminatedUnion('kind', [
@@ -82,6 +84,17 @@ export const groupingRuleSchema = z
       })
       .meta({ title: 'RotatePairsGrouping' }),
     z.object({ kind: z.literal('all') }).meta({ title: 'AllGrouping' }),
+    z
+      .object({
+        kind: z.literal('fold'),
+        /** The position artifact of the step before this one whose values order the line. */
+        from: artifactIdSchema,
+        /** Which of that artifact's axes orders the line (absent: its first axis). */
+        axis: artifactIdSchema.optional(),
+        /** 2 folds the line once (pairs and trios); 4 folds the folded line again (foursomes). */
+        size: z.union([z.literal(2), z.literal(4)]).default(2),
+      })
+      .meta({ title: 'FoldGrouping' }),
   ])
   .refine((rule) => rule.kind !== 'groupsOf' || rule.min <= rule.max, {
     message: 'min must not exceed max',
@@ -102,6 +115,9 @@ export const groupingRuleSchema = z
  *   notes the same step collects, at most `votes.maxPerEntry` on any one.
  * - `commitment` — "my next step": one line per person saying what they will do, optionally
  *   `commitment.basedOn` the id of the artifact it was started from.
+ * - `position` — where each person stands on each of the step's `axes` (a fraction, 0–1, of the
+ *   axis). Each person places themself with `setPosition`; the values drive `fold` and the
+ *   `axis-board` surface.
  */
 export const artifactKindSchema = z
   .discriminatedUnion('kind', [
@@ -140,6 +156,13 @@ export const artifactKindSchema = z
         maxLength: z.number().int().min(20).max(2000).default(280),
       })
       .meta({ title: 'CommitmentArtifact' }),
+    z
+      .strictObject({
+        kind: z.literal('position'),
+        /** The axes each person places themself on, in the order they are shown (one to four). */
+        axes: z.array(artifactIdSchema).min(1).max(4),
+      })
+      .meta({ title: 'PositionArtifact' }),
   ])
   .refine(
     (artifact) =>
@@ -148,6 +171,13 @@ export const artifactKindSchema = z
       artifact.maxPerEntry <= artifact.allocation,
     {
       message: 'maxPerEntry must not exceed allocation',
+    },
+  )
+  .refine(
+    (artifact) =>
+      artifact.kind !== 'position' || new Set(artifact.axes).size === artifact.axes.length,
+    {
+      message: 'axes must be unique',
     },
   )
   .meta({
@@ -182,6 +212,8 @@ export const stepArtifactSchema = z
      * `agents-excluded` — the room key is still the trust boundary.
      */
     held: z.boolean().default(false),
+    /** `facilitator`: only a facilitator may write it (cards, moves, tear-offs and positions). */
+    writer: z.enum(['facilitator']).optional(),
     /** Label shown in the UI, e.g. "My notes". */
     label: z.string().min(1).max(64),
   })
@@ -211,9 +243,23 @@ export const BOARD_TEMPLATES = {
     'rigidity-trap',
     'scarcity-trap',
   ],
+  'agreement-certainty': ['simple', 'complicated', 'complex', 'chaotic'],
+  'scenario-matrix': ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'robust'],
 } as const satisfies Record<string, readonly string[]>;
-export const boardTemplateSchema = z.enum(['ecocycle']).meta({ id: 'BoardTemplate' });
+/** The axes an `axis-board` surface draws, one per position axis its artifact declares. */
+export const AXIS_TEMPLATES = {
+  spectrum: ['stance'],
+  star: ['separateness', 'tuning', 'action', 'reason'],
+} as const satisfies Record<string, readonly string[]>;
+export const boardTemplateSchema = z
+  .enum(['ecocycle', 'agreement-certainty', 'scenario-matrix', 'spectrum', 'star'])
+  .meta({ id: 'BoardTemplate' });
 export type BoardTemplateId = z.infer<typeof boardTemplateSchema>;
+
+const isBoardTemplate = (template: BoardTemplateId): template is keyof typeof BOARD_TEMPLATES =>
+  Object.keys(BOARD_TEMPLATES).includes(template);
+const isAxisTemplate = (template: BoardTemplateId): template is keyof typeof AXIS_TEMPLATES =>
+  Object.keys(AXIS_TEMPLATES).includes(template);
 
 /**
  * The purpose-built visual surface a step renders (Phase 7). `component` is the name of a view
@@ -231,6 +277,7 @@ export const surfaceSchema = z
       'w3-ladder',
       'fifteen-card',
       'template-board',
+      'axis-board',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
@@ -241,41 +288,50 @@ export const surfaceSchema = z
       .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
       .max(8)
       .optional(),
+    /**
+     * `template-board` with `scenario-matrix`: the votes artifact of an earlier step whose top
+     * two cards name the two axes of the matrix.
+     */
+    axesFrom: artifactIdSchema.optional(),
   })
   .superRefine((surface, ctx) => {
-    if (surface.component === 'template-board' && surface.template === undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'a template-board surface needs a template',
-        path: ['template'],
-      });
-    }
-    if (surface.component !== 'template-board' && surface.template !== undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'only a template-board surface takes a template',
-        path: ['template'],
-      });
-    }
-    if (surface.highlight !== undefined) {
-      if (surface.component !== 'template-board') {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'only a template-board surface takes highlight',
-          path: ['highlight'],
-        });
-      } else if (surface.template !== undefined) {
-        const zones: readonly string[] = BOARD_TEMPLATES[surface.template];
-        for (const zone of surface.highlight) {
-          if (!zones.includes(zone)) {
-            ctx.addIssue({
-              code: 'custom',
-              message: `${zone} is not a zone of ${surface.template}`,
-              path: ['highlight'],
-            });
-          }
-        }
+    const issue = (message: string, path: 'template' | 'highlight' | 'axesFrom') =>
+      ctx.addIssue({ code: 'custom', message, path: [path] });
+    if (surface.component === 'axis-board') {
+      if (surface.template === undefined || !isAxisTemplate(surface.template)) {
+        issue('an axis-board surface needs a spectrum or star template', 'template');
       }
+      if (surface.highlight !== undefined)
+        issue('only a template-board surface takes highlight', 'highlight');
+      if (surface.axesFrom !== undefined)
+        issue('only a scenario-matrix surface takes axesFrom', 'axesFrom');
+      return;
+    }
+    if (surface.component !== 'template-board') {
+      if (surface.template !== undefined)
+        issue('only a template-board or axis-board surface takes a template', 'template');
+      if (surface.highlight !== undefined)
+        issue('only a template-board surface takes highlight', 'highlight');
+      if (surface.axesFrom !== undefined)
+        issue('only a scenario-matrix surface takes axesFrom', 'axesFrom');
+      return;
+    }
+    if (surface.template === undefined || !isBoardTemplate(surface.template)) {
+      issue(
+        'a template-board surface needs an ecocycle, agreement-certainty or scenario-matrix template',
+        'template',
+      );
+      return;
+    }
+    const zones: readonly string[] = BOARD_TEMPLATES[surface.template];
+    for (const zone of surface.highlight ?? []) {
+      if (!zones.includes(zone)) issue(`${zone} is not a zone of ${surface.template}`, 'highlight');
+    }
+    if (surface.template === 'scenario-matrix' && surface.axesFrom === undefined) {
+      issue('a scenario-matrix surface needs axesFrom', 'axesFrom');
+    }
+    if (surface.template !== 'scenario-matrix' && surface.axesFrom !== undefined) {
+      issue('only a scenario-matrix surface takes axesFrom', 'axesFrom');
     }
   })
   .meta({ id: 'StepSurface', description: 'The purpose-built visual surface a step renders.' });
@@ -359,6 +415,7 @@ export const structureDefinitionSchema = z
     steps: z.array(structureStepSchema).min(1).max(20),
   })
   .superRefine((structure, ctx) => {
+    const issue = (message: string) => ctx.addIssue({ code: 'custom', message, path: ['steps'] });
     const seen = new Set<string>();
     for (const step of structure.steps) {
       if (seen.has(step.id)) {
@@ -386,10 +443,65 @@ export const structureDefinitionSchema = z
           });
         }
         artifacts.add(artifact.id);
+        if (artifact.kind.kind === 'position' && artifact.scope !== 'participant') {
+          issue(`position artifact ${artifact.id} in step ${step.id} must be participant-scoped`);
+        }
       }
     }
+    structure.steps.forEach((step, index) => {
+      const previous = structure.steps[index - 1];
+      if (step.grouping.kind === 'fold') {
+        const { from, axis } = step.grouping;
+        const source = previous?.artifacts.find((artifact) => artifact.id === from);
+        const axes = source ? positionAxes(source.kind) : undefined;
+        if (previous === undefined) {
+          issue(`step ${step.id} folds, so it cannot be the first step`);
+        } else if (axes === undefined) {
+          issue(
+            `step ${step.id} folds ${from}, which is not a position artifact of step ${previous.id}`,
+          );
+        } else if (axis !== undefined && !axes.includes(axis)) {
+          issue(`${axis} is not an axis of ${from}`);
+        }
+      }
+      const { surface } = step;
+      if (surface?.axesFrom !== undefined) {
+        const votes = structure.steps
+          .slice(0, index)
+          .flatMap((earlier) => earlier.artifacts)
+          .find((artifact) => artifact.id === surface.axesFrom);
+        if (votes?.kind.kind !== 'votes') {
+          issue(`axesFrom ${surface.axesFrom} must name a votes artifact of an earlier step`);
+        }
+      }
+      if (surface?.component === 'axis-board' && surface.template !== undefined) {
+        const expected = isAxisTemplate(surface.template)
+          ? AXIS_TEMPLATES[surface.template]
+          : undefined;
+        const named = surface.artifacts ?? step.artifacts.map((artifact) => artifact.id);
+        const matches = step.artifacts.some((artifact) => {
+          const axes = named.includes(artifact.id) ? positionAxes(artifact.kind) : undefined;
+          return axes !== undefined && expected !== undefined && sameAxes(axes, expected);
+        });
+        if (!matches) {
+          issue(
+            `axis-board in step ${step.id} needs a position artifact with the axes of ${surface.template}`,
+          );
+        }
+      }
+    });
   })
   .meta({ id: 'StructureDefinition' });
+
+/** The axes a position artifact declares (undefined for every other kind). */
+function positionAxes(kind: ArtifactKind): readonly string[] | undefined {
+  return kind.kind === 'position' ? kind.axes : undefined;
+}
+
+/** Whether two axis lists name the same axes, in any order. */
+function sameAxes(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && right.every((axis) => left.includes(axis));
+}
 
 export type GroupingRule = z.infer<typeof groupingRuleSchema>;
 export type ArtifactKind = z.infer<typeof artifactKindSchema>;

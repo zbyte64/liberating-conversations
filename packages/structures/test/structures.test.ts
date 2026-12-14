@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ONE_TWO_FOUR_ALL_ID,
+  AGREEMENT_AND_CERTAINTY_ID,
+  CRITICAL_UNCERTAINTIES_ID,
   ECOCYCLE_PLANNING_ID,
+  FOLDING_SPECTROGRAM_ID,
+  GENERATIVE_RELATIONSHIPS_STAR_ID,
   ONE_TWO_FOUR_ALL_URL,
   STRUCTURES,
   ecocyclePlanning,
@@ -16,8 +20,8 @@ import {
 
 describe('1-2-4-All as data', () => {
   it('is the shipped definition, found by its id', () => {
-    // Phase 3 ships four v1 structures and the follow-up; 1-2-4-All is still in the library.
-    expect(STRUCTURES).toHaveLength(6);
+    // The library ships ten structures; 1-2-4-All is still among them.
+    expect(STRUCTURES).toHaveLength(10);
     const parsed = structureDefinitionSchema.parse(oneTwoFourAll);
     expect(findStructure(ONE_TWO_FOUR_ALL_ID)).toEqual(parsed);
     // The shipped definition is the raw data with every default filled in, nothing else.
@@ -299,5 +303,142 @@ describe('the Ecocycle board as data', () => {
     const input = copy();
     actionsOf(input).kind = { kind: 'list', attachTo: 'activities' } as never;
     expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe('the template family as data', () => {
+  type Input = StructureInput;
+  type Art = NonNullable<Input['steps'][number]['artifacts']>[number];
+  const copyOf = (id: string): Input => structuredClone(findStructure(id) as Input);
+  const at = (input: Input, index: number) => {
+    const found = input.steps[index];
+    if (!found) throw new Error(`no step ${index}`);
+    return found;
+  };
+  const artOf = (input: Input, index: number, id: string): Art => {
+    const found = at(input, index).artifacts?.find((artifact) => artifact.id === id);
+    if (!found) throw new Error(`no artifact ${id}`);
+    return found;
+  };
+  const valid = (input: Input) => structureDefinitionSchema.safeParse(input).success;
+
+  it('accepts every shipped template-family structure', () => {
+    for (const id of [
+      AGREEMENT_AND_CERTAINTY_ID,
+      CRITICAL_UNCERTAINTIES_ID,
+      FOLDING_SPECTROGRAM_ID,
+      GENERATIVE_RELATIONSHIPS_STAR_ID,
+    ]) {
+      expect(valid(copyOf(id))).toBe(true);
+    }
+  });
+
+  it('refuses a position artifact with a non-participant scope and accepts a participant one', () => {
+    const input = copyOf(FOLDING_SPECTROGRAM_ID);
+    artOf(input, 0, 'stance').scope = 'group';
+    expect(valid(input)).toBe(false);
+    expect(valid(copyOf(FOLDING_SPECTROGRAM_ID))).toBe(true);
+  });
+
+  it('refuses duplicate axes and accepts distinct ones', () => {
+    const input = copyOf(FOLDING_SPECTROGRAM_ID);
+    artOf(input, 0, 'stance').kind = { kind: 'position', axes: ['stance', 'stance'] };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('refuses a fold on the first step and accepts it on a later one', () => {
+    const input = copyOf(FOLDING_SPECTROGRAM_ID);
+    at(input, 0).grouping = { kind: 'fold', from: 'stance', size: 2 };
+    expect(valid(input)).toBe(false);
+    expect(valid(copyOf(FOLDING_SPECTROGRAM_ID))).toBe(true);
+  });
+
+  it('refuses a fold whose from is not a position artifact of the step before', () => {
+    const input = copyOf(FOLDING_SPECTROGRAM_ID);
+    at(input, 1).grouping = { kind: 'fold', from: 'statement', size: 2 };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('refuses a fold axis that the position artifact does not declare', () => {
+    const input = copyOf(FOLDING_SPECTROGRAM_ID);
+    at(input, 1).grouping = { kind: 'fold', from: 'stance', axis: 'ghost', size: 2 };
+    expect(valid(input)).toBe(false);
+    const named = copyOf(FOLDING_SPECTROGRAM_ID);
+    at(named, 1).grouping = { kind: 'fold', from: 'stance', axis: 'stance', size: 2 };
+    expect(valid(named)).toBe(true);
+  });
+
+  it('refuses an axis-board with no template or with a board template', () => {
+    const none = copyOf(FOLDING_SPECTROGRAM_ID);
+    delete at(none, 0).surface?.template;
+    expect(valid(none)).toBe(false);
+    const board = copyOf(FOLDING_SPECTROGRAM_ID);
+    at(board, 0).surface = { component: 'axis-board', template: 'ecocycle' };
+    expect(valid(board)).toBe(false);
+  });
+
+  it('refuses highlight on an axis-board', () => {
+    const input = copyOf(FOLDING_SPECTROGRAM_ID);
+    at(input, 0).surface = { component: 'axis-board', template: 'spectrum', highlight: ['x'] };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('refuses a template-board that names an axis template', () => {
+    const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
+    at(input, 3).surface = {
+      component: 'template-board',
+      template: 'spectrum',
+      axesFrom: 'axis-dots',
+    };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('refuses axesFrom on a template other than scenario-matrix', () => {
+    const input = copyOf(AGREEMENT_AND_CERTAINTY_ID);
+    at(input, 0).surface = {
+      component: 'template-board',
+      template: 'agreement-certainty',
+      axesFrom: 'x',
+    };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('refuses a scenario-matrix with no axesFrom and accepts one with it', () => {
+    const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
+    delete at(input, 3).surface?.axesFrom;
+    expect(valid(input)).toBe(false);
+    expect(valid(copyOf(CRITICAL_UNCERTAINTIES_ID))).toBe(true);
+  });
+
+  it('refuses axesFrom that names a non-votes artifact', () => {
+    const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
+    at(input, 3).surface = {
+      component: 'template-board',
+      template: 'scenario-matrix',
+      axesFrom: 'scenario',
+    };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('refuses axesFrom that names a votes artifact of a later step', () => {
+    const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
+    at(input, 4).artifacts?.push({
+      id: 'late-votes',
+      kind: { kind: 'votes', allocation: 1 },
+      scope: 'participant',
+      carry: 'none',
+    } as Art);
+    at(input, 3).surface = {
+      component: 'template-board',
+      template: 'scenario-matrix',
+      axesFrom: 'late-votes',
+    };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('refuses an axis-board whose step has no position artifact with the template’s axes', () => {
+    const input = copyOf(FOLDING_SPECTROGRAM_ID);
+    artOf(input, 0, 'stance').kind = { kind: 'position', axes: ['tone'] };
+    expect(valid(input)).toBe(false);
   });
 });

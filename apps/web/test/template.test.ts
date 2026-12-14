@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import { BOARD_TEMPLATES } from '@libcon/structures';
+import { AXIS_TEMPLATES, BOARD_TEMPLATES } from '@libcon/structures';
 
 import {
+  AGREEMENT_CERTAINTY,
+  AXES,
+  axisDirection,
+  axisPoint,
+  axisValue,
   CARD_CENTRE,
   cardZones,
   ECOCYCLE,
   occupiedZones,
+  SCENARIO_MATRIX,
+  SPECTRUM,
+  STAR,
   STRADDLE,
   TEMPLATES,
+  zoneBox,
   zonesAt,
 } from '#lib/surfaces/template';
 
@@ -20,6 +29,84 @@ describe('fixed templates', () => {
       expect(TEMPLATES[id]?.zones.map((zone) => zone.id).sort()).toEqual([...zones].sort());
     }
     expect(Object.keys(TEMPLATES).sort()).toEqual(Object.keys(BOARD_TEMPLATES).sort());
+  });
+
+  it('draws exactly the axes every position artifact may name', () => {
+    // A definition's position axes are validated against AXIS_TEMPLATES; an axis without
+    // geometry would leave a person with nowhere to stand.
+    for (const [id, axes] of Object.entries(AXIS_TEMPLATES)) {
+      expect(AXES[id]?.axes.map((axis) => axis.id).sort()).toEqual([...axes].sort());
+    }
+    expect(Object.keys(AXES).sort()).toEqual(Object.keys(AXIS_TEMPLATES).sort());
+  });
+});
+
+describe('the Agreement & Certainty bands', () => {
+  it('nests simple, complicated, complex and chaotic out from close agreement and certainty', () => {
+    expect(zonesAt(AGREEMENT_CERTAINTY, { x: 0.1, y: 0.9 })).toEqual(['simple']);
+    expect(zonesAt(AGREEMENT_CERTAINTY, { x: 0.42, y: 0.9 })).toEqual(['complicated']);
+    // Far from agreement, close to certainty: the band follows the larger distance.
+    expect(zonesAt(AGREEMENT_CERTAINTY, { x: 0.05, y: 0.33 })).toEqual(['complex']);
+    expect(zonesAt(AGREEMENT_CERTAINTY, { x: 0.9, y: 0.1 })).toEqual(['chaotic']);
+  });
+
+  it('counts a challenge on a band edge in both kinds', () => {
+    expect(zonesAt(AGREEMENT_CERTAINTY, { x: 0.3 + STRADDLE / 2, y: 0.9 }).sort()).toEqual([
+      'complicated',
+      'simple',
+    ]);
+  });
+
+  it('lets an inner band win the drop where the band boxes overlap', () => {
+    const byId = new Map(AGREEMENT_CERTAINTY.zones.map((zone) => [zone.id, zone]));
+    const layers = ['simple', 'complicated', 'complex', 'chaotic'].map(
+      (id) => byId.get(id)?.layer ?? 0,
+    );
+    expect(layers).toEqual([...layers].sort((a, b) => b - a));
+    // Every band's drop box reaches the board's bottom-left corner.
+    for (const zone of AGREEMENT_CERTAINTY.zones) {
+      const box = zoneBox(zone.shape);
+      expect(box.left).toBe(0);
+      expect(box.top + box.height).toBeCloseTo(100);
+    }
+  });
+});
+
+describe('the scenario matrix', () => {
+  it('puts each quadrant in its own future and the meeting point in robust', () => {
+    expect(zonesAt(SCENARIO_MATRIX, { x: 0.2, y: 0.2 })).toEqual(['top-left']);
+    expect(zonesAt(SCENARIO_MATRIX, { x: 0.8, y: 0.8 })).toEqual(['bottom-right']);
+    expect(zonesAt(SCENARIO_MATRIX, { x: 0.5, y: 0.5 })).toContain('robust');
+    expect(zonesAt(SCENARIO_MATRIX, { x: 0.55, y: 0.45 }).sort()).toEqual(['robust', 'top-right']);
+    expect(zonesAt(SCENARIO_MATRIX, { x: 0.8, y: 0.2 })).not.toContain('robust');
+  });
+});
+
+describe('axes', () => {
+  it('maps a value to its point on the board and back', () => {
+    const [stance] = SPECTRUM.axes;
+    if (!stance) throw new Error('the spectrum has an axis');
+    expect(axisDirection(stance)).toBe('horizontal');
+    expect(axisPoint(stance, 0)).toEqual(stance.from);
+    expect(axisPoint(stance, 1)).toEqual(stance.to);
+    expect(axisValue(stance, axisPoint(stance, 0.3))).toBeCloseTo(0.3);
+    // A point off the line counts where it projects; beyond an end, the end.
+    expect(axisValue(stance, { x: 0.5, y: 0.1 })).toBeCloseTo(0.5);
+    expect(axisValue(stance, { x: 0, y: 0.62 })).toBe(0);
+    expect(axisValue(stance, { x: 1, y: 0.62 })).toBe(1);
+  });
+
+  it('runs every STAR axis out from the centre, along a drag-lockable direction', () => {
+    for (const axis of STAR.axes) {
+      expect(axis.from).toEqual({ x: 0.5, y: 0.5 });
+      expect(axisValue(axis, axisPoint(axis, 0.75))).toBeCloseTo(0.75);
+    }
+    expect(STAR.axes.map(axisDirection)).toEqual([
+      'vertical',
+      'horizontal',
+      'vertical',
+      'horizontal',
+    ]);
   });
 });
 

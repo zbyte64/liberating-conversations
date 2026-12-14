@@ -50,6 +50,7 @@
     readonly onMoveNote: (artifactId: string, noteId: string, x: number, y: number) => void;
     /** Tear one of this person's own note cards off the board. */
     readonly onDeleteNote: (artifactId: string, noteId: string) => void;
+    readonly onSetPosition: (artifactId: string, axis: string, value: number) => void;
     /** This browser's own peer id, so the host controls skip its own entry. */
     readonly ownPeerId: string;
     readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
@@ -76,6 +77,7 @@
     onEditNote,
     onMoveNote,
     onDeleteNote,
+    onSetPosition,
     ownPeerId,
     onGrant,
     onRevoke,
@@ -240,6 +242,7 @@
         {onEditNote}
         {onMoveNote}
         {onDeleteNote}
+        {onSetPosition}
         {onVote}
         {onFlagEntry}
       />

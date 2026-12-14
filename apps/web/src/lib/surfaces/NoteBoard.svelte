@@ -56,6 +56,14 @@
     readonly onAdd?: (text: string) => void;
     readonly onEdit?: (card: BoardCard, text: string) => void;
     readonly onMove?: (card: BoardCard, x: number, y: number) => void;
+    /**
+     * Where a move may land: every drop, nudge and tray exit passes through it before it is
+     * shown or sent (a Critical Uncertainties group keeps its cards in its own quadrant).
+     */
+    readonly clampPlace?: (
+      card: BoardCard,
+      place: { x: number; y: number },
+    ) => { x: number; y: number };
     readonly onDelete?: (card: BoardCard) => void;
     /** Dot voting: how many dots a card holds, and whether this person dotted it. */
     readonly dotCount?: (card: BoardCard) => number;
@@ -86,6 +94,7 @@
     onAdd,
     onEdit,
     onMove,
+    clampPlace,
     onDelete,
     dotCount,
     myDot,
@@ -150,7 +159,8 @@
     }
   });
 
-  function moveTo(card: BoardCard, place: { x: number; y: number }): void {
+  function moveTo(card: BoardCard, wanted: { x: number; y: number }): void {
+    const place = clampPlace ? clampPlace(card, wanted) : wanted;
     if (card.pos?.x === place.x && card.pos?.y === place.y) return;
     localPos.set(card.noteId, place);
     onMove?.(card, place.x, place.y);

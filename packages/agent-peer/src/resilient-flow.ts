@@ -771,6 +771,11 @@ export class ResilientFlow {
     this.command({ type: 'vote', side: 'yes', ...options });
   }
 
+  /** This person's place on one axis of a position artifact (`setPosition`), 0–1. */
+  setPosition(artifactId: string, axis: string, value: number): void {
+    this.command({ type: 'setPosition', artifactId, axis, value });
+  }
+
   // ------------------------------------------------------------------ inbound
 
   /** Handle one inbound flow body from `from` (the page's `onApp`). */

@@ -56,7 +56,8 @@ Versions and download figures were checked against the npm registry on 2026-12-0
 | Narrow form (360px) drag-to-reorder | dnd-kit card droppables (`card:<noteId>`, narrow form only) | The drop rewrites `pos.y` between neighbours (§4.5) |
 | Fixed templates (Ecocycle, 2×2, P2P, Panarchy, STAR, W3 nested view) | rough.js drawing + dnd-kit zones (`TemplateBoard`) | Geometry is data (`surfaces/template.ts`); a card's zones are derived from its `pos`; `zone:<id>` droppables (§4.6) |
 | Trap highlight, first steps on a trapped card (Ecocycle) | CSS on the zone + Svelte; auto-animate on the step list | A step's `surface.highlight` names the zones that light while occupied; first steps are notes with `attachedTo` |
-| Spectrum line, STAR axes | dnd-kit with an axis-locking modifier | A position is a value on the axis (catalog §1.3) |
+| A&C bands, scenario matrix, robust spot | rough.js + dnd-kit zones (`TemplateBoard`) | Nested L-bands carry a drop `layer` so the inner band wins; a CU group's moves pass a quadrant clamp (`clampPlace`) |
+| Spectrum line, STAR axes (`AxisBoard`) | rough.js + pointer events projected onto the axis; a keyboard slider per dot | A position is a value on the axis (catalog §1.3). No dnd-kit here: a dot has no drop target and never leaves its axis, so projecting the pointer (`axisValue`) is the whole drag |
 | Seats, spotlight, stations, talking token | Svelte layout + Motion `animate` (`shuffle()`) | A new partner's tile slides in beside mine; tilt is CSS `rotate` |
 | Partner trail, question queue, title mosaic | auto-animate (`autoList`) | Not note cards, so no shared layout ids; skips entries off-screen |
 | W3 rungs | Motion `animateLayout` | Rungs carry `data-layout="position"` + a rung id; entries keep the note's id |
@@ -270,6 +271,41 @@ Built with Ecocycle Planning (§5 step 3):
   reserved first-step colour, are offered only on cards in a highlighted zone, and go with
   their card when it is torn off.
 
+Built with the rest of the template family (§5 step 3):
+
+- **Shared drawing.** `TemplateArt` draws any template's strokes (curves, lines, ellipses)
+  and its written `texts`; both the card board and the axis board use it. A text may name a
+  `slot` the surface fills at run time.
+- **Agreement & Certainty** (`agreement-certainty`). Certainty runs left to right and
+  agreement bottom to top. Simple, complicated, complex and chaotic are nested L-shaped
+  `band` zones out from the corner where both are close; a card's band follows the larger of
+  its two distances, and a card on a band edge counts in both. The drop boxes of nested bands
+  overlap, so each band has a `layer` and the inner one wins. An approach hangs on its
+  challenge as an attached note (the catalog's mismatch flag); with no `highlight`, every card
+  offers one. The attached note's button and label come from its artifact's label.
+- **Critical Uncertainties** (`scenario-matrix`). The axes are the two most-dotted cards of
+  the votes artifact `surface.axesFrom` names (`axisTitles`, filling the `x-title` and
+  `y-title` slots); `priorRungs` keeps that step's votes and cards for it. While the room is
+  split into groups, each human group owns a quadrant in group order and every move of its
+  cards passes through NoteBoard's `clampPlace`, so the optimistic place and the stored place
+  agree. The engine never learns quadrants. Strategies that serve several futures are
+  dragged to the `robust` spot where the quadrants meet (a user decision in place of separate
+  lanes); hedges stay in their quadrant. A step with two card artifacts (scenario and
+  strategies) offers a choice of which one a new card goes to.
+- **Axis boards** (`axis-board`, `AxisBoard`). A `position` artifact holds a person's value
+  (0–1) on each axis of `AXIS_TEMPLATES[template]`; `setPosition` writes one axis. Each of my
+  dots is a `role="slider"` (arrows 5%, `Shift` 20%, `Home`/`End`) and a pointer drag that is
+  projected onto its own axis. Others' dots glide to their new values; under reduced motion
+  they flash instead.
+- **Folding Spectrogram** (`spectrum`). The facilitator writes the statement (an artifact
+  with `writer: 'facilitator'`, enforced by the engine). Named dots stack where they crowd.
+  On a step whose grouping is `fold` (`FlowView.groupingKind`), the people I face are joined
+  to my dot and named once. The engine's `fold` grouping sorts people by the previous step's
+  positions and pairs the two ends, then the next two in.
+- **STAR** (`star`). Four axes out from the centre; 0 at the centre, 1 at the rim. Other
+  people's dots are unnamed; my shape and the mean shape of the shown dots are drawn over the
+  compass. The pattern and action notes are plain boards beside it.
+
 ### 4.7 Svelte Flow: Social Network Webbing only
 
 The one surface that needs edges. Lock the viewport (no pan/zoom, `fitView`, bounded
@@ -308,10 +344,10 @@ The order follows catalog §6 and ROADMAP Phases 7–8.
    e2e/structure-surfaces.spec.ts -g "step 2"` (motion on, plus the release under reduced
    motion). The size it added is recorded in `docs/PROGRESS.md`.
 3. **Template family (Phase 8):** rough.js templates and dnd-kit zones for Ecocycle Planning
-   first, then Agreement & Certainty and Critical Uncertainties; axis modifier for Folding
-   Spectrogram and STAR. Ecocycle Planning and the shared template machinery are done (§4.6),
-   proven by `pnpm test:e2e e2e/structure-surfaces.spec.ts -g "Ecocycle"`. Agreement &
-   Certainty, Critical Uncertainties, Folding Spectrogram and STAR are still to come.
+   first, then Agreement & Certainty and Critical Uncertainties; axis boards for Folding
+   Spectrogram and STAR. Done (§4.6), proven by `pnpm test:e2e e2e/structure-surfaces.spec.ts
+   -g "Ecocycle|Agreement & Certainty|Critical Uncertainties|Folding Spectrogram|STAR"`.
+   The axis boards use projected pointer events rather than dnd-kit's axis modifier (§3).
 4. **Canvas family (backlog):** Svelte Flow for Social Network Webbing, perfect-freehand for
    Drawing Together.
 

@@ -1,0 +1,112 @@
+import type { FlowView } from '@libcon/agent-peer';
+
+import { clamp01 } from './board';
+import { CARD_CENTRE, SCENARIO_MATRIX, type Place } from './template';
+
+/** The four futures of the scenario matrix, by the zone ids `SCENARIO_MATRIX` names. */
+export type Quadrant = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+/** The order groups take quadrants in (catalog: "quadrants are assigned in group order"). */
+const ORDER: readonly Quadrant[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+
+interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+function quadrantRect(quadrant: Quadrant): Rect {
+  const zone = SCENARIO_MATRIX.zones.find((candidate) => candidate.id === quadrant);
+  if (zone?.shape.kind !== 'rect') throw new Error(`no rectangle for quadrant ${quadrant}`);
+  return zone.shape;
+}
+
+/**
+ * Which quadrant each person writes in. Every human group takes the next quadrant in
+ * `groups` order, wrapping after four; agent members do not hold a quadrant of their own.
+ */
+export function quadrantsOf(
+  groups: readonly { readonly members: readonly string[] }[],
+  isAgent: (peer: string) => boolean,
+): Map<string, Quadrant> {
+  const held = new Map<string, Quadrant>();
+  let index = 0;
+  for (const group of groups) {
+    const humans = group.members.filter((peer) => !isAgent(peer));
+    if (humans.length === 0) continue;
+    const quadrant = ORDER[index % ORDER.length];
+    index += 1;
+    if (quadrant === undefined) continue;
+    for (const peer of humans) held.set(peer, quadrant);
+  }
+  return held;
+}
+
+const within = (value: number, low: number, high: number): number =>
+  Math.min(Math.max(value, low), high);
+
+/**
+ * A card's place (its top-left) moved so its centre stays inside `quadrant`, and inside the
+ * board. A card dragged across the centre lines lands at the nearest edge of its own future.
+ */
+export function clampToQuadrant(pos: Place, quadrant: Quadrant): Place {
+  const rect = quadrantRect(quadrant);
+  return {
+    x: clamp01(within(pos.x, rect.x - CARD_CENTRE.x, rect.x + rect.w - CARD_CENTRE.x)),
+    y: clamp01(within(pos.y, rect.y - CARD_CENTRE.y, rect.y + rect.h - CARD_CENTRE.y)),
+  };
+}
+
+interface Dot {
+  readonly side?: unknown;
+  readonly note?: unknown;
+}
+
+/** A votes rung's dots, the way the engine reads them (`votesOf`): a JSON array of dots. */
+function dotsIn(text: string): Dot[] {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return Array.isArray(parsed) ? (parsed as Dot[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The two axis titles of a scenario matrix: the two uncertainties with the most "yes" dots,
+ * the most-dotted as the first axis and the next as the second. Ties keep the order the cards
+ * were first dotted in. `dotsArtifactId` names the votes artifact the surface's `axesFrom`
+ * points at. A card's title is its latest text across the prior rungs, since a card carried
+ * forward keeps the text of the step it was last written in.
+ */
+export function axisTitles(
+  priorRungs: FlowView['priorRungs'],
+  dotsArtifactId: string,
+): Record<string, string> {
+  const dotted = priorRungs.findLast((rung) => rung.artifactId === dotsArtifactId);
+  if (dotted === undefined) return {};
+  const counts = new Map<string, number>();
+  for (const entry of dotted.entries) {
+    for (const dot of dotsIn(entry.text)) {
+      if (dot.side !== 'yes' || typeof dot.note !== 'string') continue;
+      counts.set(dot.note, (counts.get(dot.note) ?? 0) + 1);
+    }
+  }
+  const textOf = new Map<string, string>();
+  for (const rung of priorRungs) {
+    for (const entry of rung.entries) {
+      if (entry.noteId !== undefined) textOf.set(entry.noteId, entry.text);
+    }
+  }
+  const ranked = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([note]) => textOf.get(note))
+    .filter((text): text is string => text !== undefined);
+  const titles: Record<string, string> = {};
+  const first = ranked[0];
+  const second = ranked[1];
+  if (first !== undefined) titles['x-title'] = first;
+  if (second !== undefined) titles['y-title'] = second;
+  return titles;
+}

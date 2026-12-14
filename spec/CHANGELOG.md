@@ -5,10 +5,30 @@ message types, major versions break. The current version is in [`VERSION`](VERSI
 
 ## 0.3.0-draft — Phase 7 (structure visuals)
 
-Additive. A 0.2 peer keeps interoperating: every new field is optional, the two new commands
+Additive. A 0.2 peer keeps interoperating: every new field is optional, the new commands
 ride the existing `flow-command` body and their events the existing `flow-event` body, and a
-client that knows neither simply draws its generic panels.
+client that knows none of them simply draws its generic panels.
 
+- **Facilitator-written artifacts.** An artifact may declare `writer: 'facilitator'`. Only a
+  member holding `facilitate` may post, edit, move or delete on it, and the engine refuses
+  anyone else with `missing-capability`.
+- **Position artifacts.** A step may declare an artifact of kind `position` with `axes` (one to
+  four unique ids, in declaration order). A person places themselves on an axis with
+  `setPosition` (`contribute`), a value between 0 and 1 rounded to three decimals; the artifact
+  stores one JSON object of the sender's axes, and a later write replaces that axis only. The
+  view carries `position` and `axes` on the artifact.
+- **Fold grouping.** A grouping may be `fold`, with `from` (the position artifact whose
+  axis orders the line), an optional `axis`, and `size` 2 or 4. The line is ordered by place
+  (missing values count as 0.5), then folded in half.
+- **Axis boards.** A surface may use `component: 'axis-board'` with a `template` from
+  `AXIS_TEMPLATES` (`spectrum`, `star`); a step drawn on one must read a position artifact
+  whose axes are that template's axes.
+- **Scenario-matrix axes.** A `template-board` drawing `scenario-matrix` names `axesFrom`, the
+  id of a votes artifact of an earlier step: the two most-dotted cards there label the axes.
+  The view carries `axesFrom`.
+- **More templates.** `BOARD_TEMPLATES` gains `agreement-certainty` and `scenario-matrix`.
+  The shipped structures gain `agreement-and-certainty`, `critical-uncertainties`,
+  `folding-spectrogram` and `generative-relationships-star`.
 - **Notes that hang on another note.** A `notes` artifact may declare `attachTo`, the id of a
   different notes artifact in the same step. `postNote` takes an optional `attachedTo`, the
   id of a live card on that artifact, and the new artifact records it as `attachedTo`. A

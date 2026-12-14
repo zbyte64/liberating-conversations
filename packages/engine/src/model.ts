@@ -62,11 +62,15 @@ export interface ArtifactPlan {
   readonly held?: boolean;
   /** A notes artifact whose cards each hang on a card of this artifact (the step's `attachTo`). */
   readonly attachTo?: string;
+  /** `facilitator`: only a peer with `facilitate` may write it (the step's `writer`). */
+  readonly writer?: 'facilitator';
+  /** `position`: the axes a person places themself on, in declaration order. */
+  readonly axes?: readonly string[];
 }
 
 /** A grouping rule, as the engine needs it: the kind and the numbers that shape it. */
 export interface GroupingPlan {
-  /** `solo`, `pairs`, `groupsOf`, `merge`, `rotatePairs`, `exact`, `callout` or `all`. */
+  /** `solo`, `pairs`, `groupsOf`, `merge`, `rotatePairs`, `exact`, `callout`, `fold` or `all`. */
   readonly kind: string;
   /** `groupsOf`: the smallest group. */
   readonly min?: number;
@@ -76,6 +80,10 @@ export interface GroupingPlan {
   readonly size?: number;
   /** `callout`: how many people make the call. */
   readonly count?: number;
+  /** `fold`: the position artifact of the step being left whose values order the line. */
+  readonly from?: string;
+  /** `fold`: which of that artifact's axes orders the line (absent: its first axis). */
+  readonly axis?: string;
 }
 
 /** Which timer actions a step allows (a definition declares it; the engine obeys it). */
@@ -115,6 +123,8 @@ export interface StepPlan {
     readonly artifacts?: readonly string[];
     readonly template?: string;
     readonly highlight?: readonly string[];
+    /** `template-board` (scenario matrix): the votes artifact whose top two cards label the axes. */
+    readonly axesFrom?: string;
   };
   readonly artifacts: readonly ArtifactPlan[];
 }
@@ -491,6 +501,16 @@ export type Command =
       readonly noteId: string;
       readonly x: number;
       readonly y: number;
+    }
+  /**
+   * Place oneself on one axis of a `position` artifact: `value` is a fraction of the axis, 0–1.
+   * The owner's other axes are kept.
+   */
+  | {
+      readonly type: 'setPosition';
+      readonly artifactId: string;
+      readonly axis: string;
+      readonly value: number;
     }
   /** Tear one note card off the board (`notes`). The event carries the card, so undo re-posts it. */
   | { readonly type: 'deleteNote'; readonly artifactId: string; readonly noteId: string }

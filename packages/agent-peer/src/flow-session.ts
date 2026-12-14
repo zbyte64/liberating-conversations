@@ -192,6 +192,12 @@ export interface ArtifactView {
   readonly attachTo?: string;
   /** The card (noteId) of `attachTo` this value hangs on; absent when it hangs on nothing. */
   readonly attachedTo?: string;
+  /** Only the facilitator may write this artifact (the declaration's `writer`). */
+  readonly writer?: 'facilitator';
+  /** A position artifact's axes, in declaration order. */
+  readonly axes?: readonly string[];
+  /** This person's place on each axis, 0–1; absent until they have placed themself. */
+  readonly position?: Readonly<Record<string, number>>;
 }
 
 /** A dot count on one entry in a voting step; `forNote` names one card of a notes target. */
@@ -242,6 +248,11 @@ export interface FlowView {
   /** The round of the step (1-based) and how many the step runs. */
   readonly round: number;
   readonly rounds: number;
+  /**
+   * How the running step groups people (`pairs`, `fold`, `all`, …), as declared: a surface
+   * reads it instead of guessing from group sizes (a fold step joins the people who faced).
+   */
+  readonly groupingKind?: string;
   readonly roster: readonly RosterView[];
   readonly groups: readonly GroupView[];
   readonly myGroup: GroupView | null;
@@ -322,6 +333,8 @@ export interface FlowView {
     readonly template?: string;
     /** The template's zones to light for this step (e.g. the trap zones). */
     readonly highlight?: readonly string[];
+    /** The earlier votes artifact a scenario matrix labels its axes from. */
+    readonly axesFrom?: string;
   };
   /**
    * The current step's artifacts whose values wait for a release (Phase 7), by id. Declaration
@@ -637,6 +650,11 @@ export class FlowSession {
     this.command({ type: 'vote', side: 'yes', ...options });
   }
 
+  /** This person's place on one axis of a position artifact (`setPosition`), 0–1. */
+  setPosition(artifactId: string, axis: string, value: number): void {
+    this.command({ type: 'setPosition', artifactId, axis, value });
+  }
+
   advance(): void {
     this.command({ type: 'advanceStep' });
   }
@@ -851,6 +869,11 @@ export class FlowSession {
           ...(artifact.jar !== undefined ? { jar: artifact.jar } : {}),
           ...(artifact.attachTo !== undefined ? { attachTo: artifact.attachTo } : {}),
           ...(value?.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
+          ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
+          ...(artifact.axes !== undefined ? { axes: [...artifact.axes] } : {}),
+          ...(artifact.kind === 'position' && value !== undefined
+            ? { position: positionOfText(value.text) }
+            : {}),
         });
       }
     }
@@ -936,12 +959,28 @@ export class FlowSession {
       .filter((partner, index, all) => all.indexOf(partner) === index)
       .map((partner) => ({ partner, partnerName: nameOf(partner) }));
     const priorRungs: Array<FlowView['priorRungs'][number]> = [];
-    for (const prior of structure?.steps.slice(0, state.current?.stepIndex ?? 0) ?? []) {
+    const earlier = structure?.steps.slice(0, state.current?.stepIndex ?? 0) ?? [];
+    // A scenario matrix's axes are the cards an earlier step dotted most: keep that step's
+    // votes, and every rung of the artifacts it declares, since a carried card's text sits in
+    // the record at the step it was last written in.
+    const axesFrom = step?.surface?.axesFrom;
+    const axesIds = new Set(
+      earlier
+        .find((prior) => prior.artifacts.some((artifact) => artifact.id === axesFrom))
+        ?.artifacts.map((artifact) => artifact.id) ?? [],
+    );
+    for (const prior of earlier) {
       for (const artifact of prior.artifacts) {
         if (artifact.kind === 'none') continue;
         // A surface names the artifact ids it stacks; a step that declares none shows every
         // artifact the earlier steps wrote.
-        if (step?.surface?.artifacts && !step.surface.artifacts.includes(artifact.id)) continue;
+        if (
+          step?.surface?.artifacts &&
+          !step.surface.artifacts.includes(artifact.id) &&
+          !axesIds.has(artifact.id)
+        ) {
+          continue;
+        }
         const values = state.outputs.filter(
           (value) =>
             value.stepId === prior.id && value.artifactId === artifact.id && visible(value),
@@ -979,6 +1018,7 @@ export class FlowSession {
       structureCount: state.string.steps.length,
       round: state.timer?.round ?? 1,
       rounds: state.timer?.rounds ?? step?.rounds ?? 1,
+      ...(step ? { groupingKind: step.grouping.kind } : {}),
       roster: state.roster.map((member) => ({
         peer: member.peer,
         name: member.name,
@@ -1032,6 +1072,7 @@ export class FlowSession {
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
               ...(step.surface.template !== undefined ? { template: step.surface.template } : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
+              ...(step.surface.axesFrom !== undefined ? { axesFrom: step.surface.axesFrom } : {}),
             },
           }
         : {}),
@@ -1132,6 +1173,21 @@ function listOf(value: { readonly text: string } | undefined): string[] {
     // Not JSON: the text is its own single entry.
   }
   return value.text === '' ? [] : [value.text];
+}
+
+/** A position value's per-axis numbers, from its JSON text; empty when the text is not one. */
+function positionOfText(text: string): Record<string, number> {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, number] => typeof entry[1] === 'number',
+      ),
+    );
+  } catch {
+    return {};
+  }
 }
 
 /** How many dots each entry of a voting step has drawn. */

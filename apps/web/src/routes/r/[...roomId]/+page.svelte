@@ -995,6 +995,7 @@
             onEditNote={(artifactId, noteId, text) => flow?.editNote(artifactId, noteId, text)}
             onMoveNote={(artifactId, noteId, x, y) => flow?.moveNote(artifactId, noteId, x, y)}
             onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
+            onSetPosition={(artifactId, axis, value) => flow?.setPosition(artifactId, axis, value)}
           />
         </div>
       {/if}

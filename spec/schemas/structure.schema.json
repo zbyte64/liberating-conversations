@@ -312,8 +312,46 @@
             "kind"
           ],
           "title": "AllGrouping"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "fold"
+            },
+            "from": {
+              "$ref": "#/$defs/ArtifactId"
+            },
+            "axis": {
+              "$ref": "#/$defs/ArtifactId"
+            },
+            "size": {
+              "default": 2,
+              "anyOf": [
+                {
+                  "type": "number",
+                  "const": 2
+                },
+                {
+                  "type": "number",
+                  "const": 4
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "from"
+          ],
+          "title": "FoldGrouping"
         }
       ]
+    },
+    "ArtifactId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "Stable id of an artifact within one structure."
     },
     "StepArtifact": {
       "type": "object",
@@ -336,6 +374,12 @@
           "default": false,
           "type": "boolean"
         },
+        "writer": {
+          "type": "string",
+          "enum": [
+            "facilitator"
+          ]
+        },
         "label": {
           "type": "string",
           "minLength": 1,
@@ -347,11 +391,6 @@
         "kind",
         "label"
       ]
-    },
-    "ArtifactId": {
-      "type": "string",
-      "pattern": "^[a-z][a-z0-9-]{0,31}$",
-      "description": "Stable id of an artifact within one structure."
     },
     "ArtifactKind": {
       "oneOf": [
@@ -457,6 +496,29 @@
           ],
           "additionalProperties": false,
           "title": "CommitmentArtifact"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "position"
+            },
+            "axes": {
+              "minItems": 1,
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ArtifactId"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "axes"
+          ],
+          "additionalProperties": false,
+          "title": "PositionArtifact"
         }
       ],
       "description": "What a step collects from participants."
@@ -503,7 +565,8 @@
             "partner-card",
             "w3-ladder",
             "fifteen-card",
-            "template-board"
+            "template-board",
+            "axis-board"
           ]
         },
         "artifacts": {
@@ -523,6 +586,9 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,31}$"
           }
+        },
+        "axesFrom": {
+          "$ref": "#/$defs/ArtifactId"
         }
       },
       "required": [
@@ -533,7 +599,11 @@
     "BoardTemplate": {
       "type": "string",
       "enum": [
-        "ecocycle"
+        "ecocycle",
+        "agreement-certainty",
+        "scenario-matrix",
+        "spectrum",
+        "star"
       ]
     }
   }

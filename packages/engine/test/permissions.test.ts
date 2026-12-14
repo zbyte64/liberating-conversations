@@ -20,7 +20,14 @@ import {
   type Command,
   type SessionMember,
 } from '../src/index.js';
-import { FIXTURE, HELD_FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
+import {
+  FIXTURE,
+  HELD_FIXTURE,
+  ONE_TWO_FOUR_ALL,
+  POSITION_FIXTURE,
+  startOf,
+  startTwoOf,
+} from './fixtures.js';
 
 /** Every command type with a request that is valid in the seeded session for a capable peer. */
 const SAMPLE: Record<Command['type'], Command> = {
@@ -48,6 +55,8 @@ const SAMPLE: Record<Command['type'], Command> = {
   // Phase 3 artifacts: a dot for somebody else's note, and a note of one's own.
   vote: { type: 'vote', artifactId: 'dots', forOwner: 'mate', forId: 'notes', side: 'yes' },
   postNote: { type: 'postNote', artifactId: 'notes', text: 'a note' },
+  // The seeded session runs `positionFixture`, whose `stance` position artifact is declared.
+  setPosition: { type: 'setPosition', artifactId: 'stance', axis: 'stance', value: 0.5 },
   // The note-card gestures act on the sender's own card; the seed gives `waiting` one below.
   editNote: { type: 'editNote', artifactId: 'notes', noteId: 'n1', text: 'edited' },
   moveNote: { type: 'moveNote', artifactId: 'notes', noteId: 'n1', x: 0.5, y: 0.5 },
@@ -179,7 +188,12 @@ describe('permission matrix: every command needs its capability', () => {
         started: design ? false : true,
         running: type === 'pauseTimer',
         // The two Phase 7 commands act on a held artifact and a list: run that structure.
-        plan: type === 'release' || type === 'flagEntry' ? HELD_FIXTURE : undefined,
+        plan:
+          type === 'release' || type === 'flagEntry'
+            ? HELD_FIXTURE
+            : type === 'setPosition'
+              ? POSITION_FIXTURE
+              : undefined,
       });
       if (type === 'nextStructure') {
         // The command only makes sense with an open summary screen: finish the first entry.

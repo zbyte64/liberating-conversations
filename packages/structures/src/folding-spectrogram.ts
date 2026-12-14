@@ -1,0 +1,113 @@
+/**
+ * The Folding Spectrogram structure, as data (VISUAL_LIBRARIES §5, the template-family rung).
+ *
+ * **Text and license.** The text below restates the pattern for this app in our own words. The
+ * source text on liberatingstructures.com is CC BY-SA 4.0, the same license as this repository,
+ * so reuse with attribution is allowed (see `NOTICE` and `docs/CONTENT_GUIDELINE.md`).
+ *
+ * The shape: the facilitator writes a statement, and everyone places themselves on a line
+ * between its two ends, so the room sees its own spread at a glance. Then the line folds in
+ * half: the person at one end meets the person at the other, the next two in meet, and so on,
+ * so every pair holds different views. Three statements, each placed and then folded.
+ */
+import { structureDefinitionSchema } from './schema.js';
+import type { StepInput, StructureInput } from './schema.js';
+
+/** Canonical Liberating Structures page for Folding Spectrogram. */
+export const FOLDING_SPECTROGRAM_URL = 'https://www.liberatingstructures.com/folding-spectrogram';
+
+/** The structure id used in sessions, strings and exports. */
+export const FOLDING_SPECTROGRAM_ID = 'folding-spectrogram';
+
+const PLACE_MS = 240_000;
+const FOLD_MS = 240_000;
+
+/**
+ * One statement: a place step (the facilitator writes it, everybody stands somewhere) and a
+ * fold step (the line folds, opposite ends talk). The statement is carried into its fold so it
+ * stays up while the pairs talk, and starts empty at the next place step. Each person's stance
+ * carries on, so they start the next statement where they last stood.
+ */
+function statementSteps(index: number, placePrompt: string): StepInput[] {
+  const statement = (carry: 'none' | 'own') => ({
+    id: 'statement',
+    kind: { kind: 'notes' as const },
+    scope: 'participant' as const,
+    writer: 'facilitator' as const,
+    carry,
+    label: 'Statement',
+  });
+  const stance = {
+    id: 'stance',
+    kind: { kind: 'position' as const, axes: ['stance'] },
+    scope: 'participant' as const,
+    carry: 'own' as const,
+    label: 'Where I stand',
+  };
+  const surface = {
+    component: 'axis-board' as const,
+    template: 'spectrum' as const,
+    artifacts: ['statement', 'stance'],
+  };
+  return [
+    {
+      id: `place-${index}`,
+      title: `Statement ${index} — Take your place`,
+      prompt: placePrompt,
+      facilitatorNote:
+        'Write the statement, read it out once, and do not explain it. When everyone has a place, invite two or three people to say why they stand where they do.',
+      grouping: { kind: 'all' },
+      durationMs: PLACE_MS,
+      artifacts: [statement('none'), stance],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface,
+    },
+    {
+      id: `fold-${index}`,
+      title: `Statement ${index} — Across the fold`,
+      prompt:
+        'The line has folded: you now face someone from the other side of it. Each of you says why you stand where you do, and listens without arguing back.',
+      facilitatorNote:
+        'With a large room, fold again into fours. Keep each person to about a minute before the pair swaps.',
+      grouping: { kind: 'fold', from: 'stance', size: 2 },
+      durationMs: FOLD_MS,
+      artifacts: [statement('own'), stance],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface,
+    },
+  ];
+}
+
+/** Folding Spectrogram: three statements, each placed and then folded. */
+export const foldingSpectrogram: StructureInput = {
+  id: FOLDING_SPECTROGRAM_ID,
+  title: 'Folding Spectrogram',
+  summary:
+    'Place yourself on a line between the two ends of a statement and see the whole room’s spread at once. Then fold the line so each person talks with someone who stands far from them. Three statements, each placed and folded.',
+  attribution: {
+    authors: 'Liberating Structures community',
+    url: FOLDING_SPECTROGRAM_URL,
+    note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
+  },
+  invitation: 'Where do we stand, and what do the people furthest from us see?',
+  totalDurationMs: 3 * (PLACE_MS + FOLD_MS),
+  steps: [
+    ...statementSteps(
+      1,
+      'Read the statement, then drag your dot to where you stand between strongly disagree and strongly agree. Look around the line before you settle.',
+    ),
+    ...statementSteps(
+      2,
+      'A new statement. Drag your dot to where you stand on this one; it starts where you stood last time.',
+    ),
+    ...statementSteps(
+      3,
+      'A last statement. Take your place, then look at how the room spreads compared with the first two.',
+    ),
+  ],
+};
+
+/** The definition, validated once at load (a schema mismatch throws here, not in a session). */
+export const foldingSpectrogramDefinition = structureDefinitionSchema.parse(foldingSpectrogram);
