@@ -16,8 +16,6 @@ import { traceOnFailure, watch } from './support/trace.js';
 
 traceOnFailure();
 
-const ORIGIN = process.env['PLAYWRIGHT_BASE_URL'] ?? 'http://localhost:4173';
-
 /** Create a room from the home page and return the host page and its invite link. */
 async function newRoom(
   browser: Browser,
@@ -268,12 +266,13 @@ test.describe('Phase 6 agents', () => {
     }
   });
 
-  test('6.1b: the bridge hosts the room and drives the string', async ({ browser }) => {
+  test('6.1b: the bridge hosts the room and drives the string', async ({ browser, baseURL }) => {
     test.setTimeout(240_000);
     let host: (ScriptedAgent & { invite: string }) | null = null;
     const guests: Array<{ page: Page; context: BrowserContext }> = [];
     try {
-      host = await hostAgent(ORIGIN, { name: 'Claude' });
+      // The suite's own server: `baseURL` follows E2E_PORT and PLAYWRIGHT_BASE_URL.
+      host = await hostAgent(baseURL ?? 'http://localhost:4173', { name: 'Claude' });
       for (const name of ['Ada', 'Bo']) guests.push(await knocker(browser, host.invite, name));
       await expect
         .poll(
