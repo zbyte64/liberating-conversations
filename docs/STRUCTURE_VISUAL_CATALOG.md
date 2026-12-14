@@ -333,7 +333,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** grouping exists. Missing: attributed artifacts ("notes about X, written
   by Y"), a conditions/assets tag list, retell ordering.
 
-### Creative Destruction (TRIZ) [backlog]
+### Creative Destruction (TRIZ) [Phase 8]
 
 <https://www.liberatingstructures.com/creative-destruction>
 
@@ -351,6 +351,13 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** `list` + `commitment` exist; grouping exists. Missing: per-item state
   transitions (list item → flagged → stopped-with-commitment), i.e. artifacts whose entries
   carry status, not just text.
+
+- **Built (Phase 8):** `packages/structures/src/creative-destruction.ts` on the
+  `reckoning-board` surface (`apps/web/src/lib/surfaces/ReckoningBoard.svelte`). The worst
+  result is pinned on every later step. Solo ways are private until the group combines them.
+  Marking a way "we do" moves it to the middle column for the whole group; destruction marks
+  ways "stop" and names a first step for each. Share shows the room's stopped ways with their
+  first steps. At 360px the columns stack in reading order.
 
 ### 15% Solutions [v1]
 

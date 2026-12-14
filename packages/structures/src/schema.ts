@@ -379,6 +379,7 @@ export const surfaceSchema = z
       'network-map',
       'drawing-board',
       'spec-sieve',
+      'reckoning-board',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),

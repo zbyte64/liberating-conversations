@@ -1,0 +1,440 @@
+<script lang="ts">
+  // The reckoning board (Creative Destruction; catalog §Creative Destruction, contract §2). The
+  // worst result is pinned at the top; the ways to fail are sticky notes in up to three columns
+  // (guarantees failure · we do this · stop doing), moved by corner icons. A stopped way takes
+  // first steps: small pinned slips in their author's colour. The columns and their rules live
+  // in `reckoning.ts`; a mark moves its card with a glide (`motion.ts`), or a flash under reduced
+  // motion.
+  import { tick } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
+  import { glideMoved, layoutRects } from './motion';
+  import PurposeBanner from './PurposeBanner.svelte';
+  import { asCard, asPlacedCard, type SurfaceProps } from './props';
+  import { shownTo } from './sieve';
+  import {
+    columnOf,
+    columnsDrawn,
+    FIRST_STEPS_ID,
+    firstStepsByWay,
+    STOP,
+    WAYS_ID,
+    WE_DO,
+    WORST_ID,
+    writable,
+    type Column,
+  } from './reckoning';
+
+  let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote, onMarkNote }: SurfaceProps =
+    $props();
+
+  const TITLES: Record<Column, string> = {
+    left: 'Guarantees failure',
+    middle: 'We do this',
+    right: 'Stop doing',
+  };
+  const COLUMN_ORDER: readonly Column[] = ['left', 'middle', 'right'];
+
+  const everyone = $derived(view.visibility === 'all');
+  const members = $derived(view.myGroup?.members ?? []);
+  const declared = $derived(new Set(view.surface?.artifacts ?? []));
+
+  const wayValues = $derived(view.artifacts.filter((a) => a.artifactId === WAYS_ID));
+  const wayStatuses = $derived(wayValues.find((a) => a.statuses !== undefined)?.statuses);
+  const declaredStatuses = $derived(wayStatuses ?? []);
+  const marker = $derived(wayValues.find((a) => a.marker !== undefined)?.marker ?? 'author');
+  const ways = $derived(
+    wayValues.flatMap((value) => {
+      const card = asCard(value);
+      return card !== null && shownTo(card.owner, ownPeerId, members, everyone) ? [card] : [];
+    }),
+  );
+  const steps = $derived(
+    view.artifacts.flatMap((value) => {
+      if (value.artifactId !== FIRST_STEPS_ID) return [];
+      const card = asPlacedCard(value);
+      return card !== null && shownTo(card.owner, ownPeerId, members, everyone) ? [card] : [];
+    }),
+  );
+
+  const writableWays = $derived(writable(wayStatuses, view.groupingKind));
+  const writableSteps = $derived(writable(undefined, view.groupingKind));
+  const composerShown = $derived(declared.has(WAYS_ID) && writableWays);
+
+  const drawn = $derived(columnsDrawn(declaredStatuses, ways));
+  const visibleColumns = $derived(COLUMN_ORDER.filter((column) => drawn[column]));
+  const byColumn = $derived.by(() => {
+    const out: Record<Column, BoardCard[]> = { left: [], middle: [], right: [] };
+    for (const card of ways) out[columnOf(card.status, drawn)].push(card);
+    return out;
+  });
+  const stopped = $derived(ways.filter((card) => card.status === STOP));
+  const stepsOf = $derived(firstStepsByWay(stopped, steps));
+
+  let draft = $state('');
+  let editingWay = $state<string | null>(null);
+  let wayEdit = $state('');
+  let addingStep = $state<string | null>(null);
+  let stepDraft = $state('');
+  let editingStep = $state<string | null>(null);
+  let stepEdit = $state('');
+  let root = $state<HTMLElement | null>(null);
+  // A mark is focused once the room's echo lands; this is the card and toggle waiting for it.
+  let focusWanted = $state<{ noteId: string; status: string | null; toggle: string } | null>(null);
+
+  const focusNow: Attachment<HTMLElement> = (node) => {
+    node.focus();
+  };
+
+  // The mark a person may set on a card: the group's (`marker: 'group'`) or the author's own.
+  function canMark(card: BoardCard): boolean {
+    return marker === 'group' || card.owner === ownPeerId;
+  }
+  function weDoShown(card: BoardCard): boolean {
+    return declaredStatuses.includes(WE_DO) && canMark(card);
+  }
+  function stopShown(card: BoardCard): boolean {
+    return declaredStatuses.includes(STOP) && canMark(card);
+  }
+  function ownWay(card: BoardCard): boolean {
+    return writableWays && card.owner === ownPeerId;
+  }
+  function ownStep(step: BoardCard): boolean {
+    return writableSteps && step.owner === ownPeerId;
+  }
+  function stepAddable(card: BoardCard): boolean {
+    return declared.has(FIRST_STEPS_ID) && writableSteps && card.status === STOP;
+  }
+
+  function addShown(card: BoardCard): boolean {
+    return stepAddable(card) && addingStep !== card.noteId;
+  }
+
+  function addWay(event: SubmitEvent): void {
+    event.preventDefault();
+    const text = draft.trim();
+    if (text === '') return;
+    onSaveNote(WAYS_ID, text);
+    draft = '';
+  }
+
+  function saveWayEdit(event: SubmitEvent, card: BoardCard): void {
+    event.preventDefault();
+    const text = wayEdit.trim();
+    if (text !== '') onEditNote(WAYS_ID, card.noteId, text);
+    editingWay = null;
+  }
+
+  /** A mark sets the status, or clears it when the card already carries it. */
+  function mark(card: BoardCard, status: string, toggle: string): void {
+    const next = card.status === status ? null : status;
+    focusWanted = { noteId: card.noteId, status: next, toggle };
+    onMarkNote(WAYS_ID, card.noteId, next);
+  }
+
+  function openStep(card: BoardCard): void {
+    addingStep = card.noteId;
+    stepDraft = '';
+  }
+
+  function saveStep(card: BoardCard): void {
+    const text = stepDraft.trim();
+    if (text !== '') onSaveNote(FIRST_STEPS_ID, text, card.noteId);
+    addingStep = null;
+    stepDraft = '';
+    void focusIn(card.noteId, 'first-step-add');
+  }
+
+  /** Enter saves a first step, Shift+Enter starts a new line, Escape cancels. */
+  function stepKey(event: KeyboardEvent, card: BoardCard): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      saveStep(card);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      addingStep = null;
+      stepDraft = '';
+      void focusIn(card.noteId, 'first-step-add');
+    }
+  }
+
+  function saveStepEdit(event: SubmitEvent, step: BoardCard): void {
+    event.preventDefault();
+    const text = stepEdit.trim();
+    if (text !== '') onEditNote(FIRST_STEPS_ID, step.noteId, text, step.attachedTo);
+    editingStep = null;
+  }
+
+  /** Focus a card's control once it has rendered (after the echo, not before). */
+  async function focusIn(noteId: string, testid: string): Promise<void> {
+    await tick();
+    root
+      ?.querySelector<HTMLElement>(`[data-testid="${testid}"][data-note="${CSS.escape(noteId)}"]`)
+      ?.focus();
+  }
+
+  $effect(() => {
+    const card = ways.find((c) => c.noteId === focusWanted?.noteId);
+    const wanted = focusWanted;
+    if (wanted === null || card === undefined || (card.status ?? null) !== wanted.status) return;
+    focusWanted = null;
+    void focusIn(wanted.noteId, wanted.toggle);
+  });
+
+  // A mark moves a card to another column inside one step: the cards that moved glide from where
+  // they were. A step change is the page's to carry, so the snapshot is skipped on a new step.
+  const placement = $derived(
+    ways.map((card) => `${card.noteId}:${columnOf(card.status, drawn)}`).join('|'),
+  );
+  let seenStep: string | null = null;
+  let snapshot: Map<string, DOMRect> | null = null;
+  $effect.pre(() => {
+    void placement;
+    void view.stepId;
+    if (root === null) return;
+    if (view.stepId !== seenStep) {
+      seenStep = view.stepId;
+      snapshot = null;
+      return;
+    }
+    snapshot = layoutRects(root);
+  });
+  $effect(() => {
+    void placement;
+    if (root === null || snapshot === null) return;
+    glideMoved(root, snapshot);
+    snapshot = null;
+  });
+</script>
+
+<section class="spec-sieve reckoning-board" data-testid="reckoning-board" bind:this={root}>
+  <PurposeBanner
+    {view}
+    artifactId={WORST_ID}
+    prefix="worst"
+    label="Worst result:"
+    prompt="Worst result: what would guarantee failure?"
+    waiting="Waiting for the facilitator to name the worst result."
+    saveLabel="Set worst result"
+    onSave={(text) => onSaveNote(WORST_ID, text)}
+  />
+
+  {#if declared.has(WAYS_ID)}
+    {#if composerShown}
+      <form class="spec-composer" data-testid="way-composer" onsubmit={addWay}>
+        <label for="way-input">My ways to fail</label>
+        <textarea
+          id="way-input"
+          data-testid="way-input"
+          rows="2"
+          maxlength="2000"
+          bind:value={draft}></textarea>
+        <button type="submit" data-testid="way-save" disabled={draft.trim() === ''}>Add</button>
+      </form>
+    {/if}
+
+    <div
+      class="reckoning-columns"
+      data-testid="reckoning-columns"
+      style:--columns={visibleColumns.length}
+    >
+      {#each visibleColumns as column (column)}
+        <section
+          class="reckoning-column"
+          data-testid="reckoning-column"
+          data-column={column}
+          aria-labelledby="reckoning-{column}"
+        >
+          <h3 id="reckoning-{column}" class="column-head">
+            {TITLES[column]}
+            <span class="column-count">{byColumn[column].length}</span>
+          </h3>
+          <ul class="spec-list" data-testid={column === 'right' ? 'stop-list' : undefined}>
+            {#each byColumn[column] as card (card.noteId)}
+              <li
+                class="reckoning-card"
+                data-testid="reckoning-card"
+                data-note={card.noteId}
+                data-column={column}
+                data-status={card.status ?? 'unmarked'}
+                data-layout-id={card.noteId}
+              >
+                <div
+                  class="spec-card reckoning-note"
+                  style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
+                  style:--tilt="{tiltOf(card.noteId)}deg"
+                >
+                  {#if ownWay(card) && editingWay !== card.noteId}
+                    <button
+                      type="button"
+                      class="spec-tear"
+                      data-testid="tear-way"
+                      aria-label="Tear off: {card.text}"
+                      onclick={() => onDeleteNote(WAYS_ID, card.noteId)}
+                    >
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  {/if}
+
+                  {#if editingWay === card.noteId}
+                    <form class="spec-edit" onsubmit={(event) => saveWayEdit(event, card)}>
+                      <textarea
+                        data-testid="edit-way-input"
+                        rows="2"
+                        maxlength="2000"
+                        bind:value={wayEdit}
+                        {@attach focusNow}></textarea>
+                      <button type="submit" data-testid="edit-way-save">Save</button>
+                    </form>
+                  {:else if ownWay(card)}
+                    <button
+                      type="button"
+                      class="spec-text spec-text-own"
+                      data-testid="way-text"
+                      aria-label="Edit: {card.text}"
+                      onclick={() => {
+                        editingWay = card.noteId;
+                        wayEdit = card.text;
+                      }}
+                    >
+                      {card.text}
+                    </button>
+                  {:else}
+                    <p class="spec-text">{card.text}</p>
+                  {/if}
+
+                  {#if weDoShown(card) || stopShown(card) || addShown(card)}
+                    <div class="spec-corner">
+                      {#if addShown(card)}
+                        <button
+                          type="button"
+                          data-testid="first-step-add"
+                          data-note={card.noteId}
+                          aria-label="Add a first step: {card.text}"
+                          onclick={() => openStep(card)}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M12 5v14M5 12h14" />
+                          </svg>
+                        </button>
+                      {/if}
+                      {#if weDoShown(card)}
+                        <button
+                          type="button"
+                          data-testid="we-do-toggle"
+                          data-note={card.noteId}
+                          aria-label="We do this: {card.text}"
+                          aria-pressed={card.status === WE_DO}
+                          onclick={() => mark(card, WE_DO, 'we-do-toggle')}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M5 12h13M13 6l6 6-6 6" />
+                          </svg>
+                        </button>
+                      {/if}
+                      {#if stopShown(card)}
+                        <button
+                          type="button"
+                          data-testid="stop-toggle"
+                          data-note={card.noteId}
+                          aria-label="Stop: {card.text}"
+                          aria-pressed={card.status === STOP}
+                          onclick={() => mark(card, STOP, 'stop-toggle')}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="12" cy="12" r="8.5" /><path d="M8 12h8" />
+                          </svg>
+                        </button>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+
+                {#if card.status === STOP}
+                  <ul class="reckoning-slips">
+                    {#each stepsOf.get(card.noteId) ?? [] as step (step.noteId)}
+                      <li
+                        class="reckoning-slip"
+                        data-testid="first-step-slip"
+                        data-note={step.noteId}
+                        style:background={NOTE_COLORS[colorIndexOf(step.owner)]}
+                        style:--tilt="{tiltOf(step.noteId)}deg"
+                      >
+                        {#if editingStep === step.noteId}
+                          <form class="spec-edit" onsubmit={(event) => saveStepEdit(event, step)}>
+                            <textarea
+                              data-testid="first-step-edit-input"
+                              rows="2"
+                              maxlength="240"
+                              bind:value={stepEdit}
+                              {@attach focusNow}></textarea>
+                            <button type="submit" data-testid="first-step-edit-save">Save</button>
+                          </form>
+                        {:else if ownStep(step)}
+                          <button
+                            type="button"
+                            class="spec-text spec-text-own"
+                            data-testid="first-step-edit"
+                            aria-label="Edit first step: {step.text}"
+                            onclick={() => {
+                              editingStep = step.noteId;
+                              stepEdit = step.text;
+                            }}
+                          >
+                            {step.text}
+                          </button>
+                        {:else}
+                          <p class="spec-text">{step.text}</p>
+                        {/if}
+                        {#if ownStep(step) && editingStep !== step.noteId}
+                          <button
+                            type="button"
+                            class="spec-tear"
+                            data-testid="first-step-tear"
+                            aria-label="Tear off first step: {step.text}"
+                            onclick={() => onDeleteNote(FIRST_STEPS_ID, step.noteId)}
+                          >
+                            <span aria-hidden="true">×</span>
+                          </button>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                  {#if addingStep === card.noteId}
+                    <form
+                      class="spec-edit reckoning-step-form"
+                      data-testid="first-step-form"
+                      onsubmit={(event) => {
+                        event.preventDefault();
+                        saveStep(card);
+                      }}
+                    >
+                      <textarea
+                        data-testid="first-step-field"
+                        rows="2"
+                        maxlength="240"
+                        aria-label="First step for: {card.text}"
+                        bind:value={stepDraft}
+                        {@attach focusNow}
+                        onkeydown={(event) => stepKey(event, card)}></textarea>
+                      <button
+                        type="submit"
+                        class="reckoning-save"
+                        data-testid="first-step-save"
+                        aria-label="Save first step"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 12.5l4.5 4.5L19 7" />
+                        </svg>
+                      </button>
+                    </form>
+                  {/if}
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/each}
+    </div>
+  {/if}
+</section>

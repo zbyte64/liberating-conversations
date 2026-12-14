@@ -320,6 +320,14 @@ Built with the rest of the template family (§5 step 3):
   import the templates use, and the stroke is drawn at once under reduced motion. Cards pop in
   and tear off with the same Svelte transitions as the boards.
 
+- **Reckoning board** (`reckoning-board`, Creative Destruction). Three columns of sticky notes:
+  list and combine show the left column, the reckoning step adds "we do this" in the middle,
+  and destruction and share add "stop doing" on the right. Columns come from each card's status
+  and the step's declared statuses (`reckoning.ts`), not from a new schema field. A mark on the
+  same step is a `none` transition, so the card moves with a component-level FLIP through
+  `glideMoved`; a step change is the page's carry. Under reduced motion the mark is instant with
+  a highlight.
+
 ### 4.7 Svelte Flow: Social Network Webbing only
 
 The one surface that needs edges. `NetworkMap.svelte` imports Svelte Flow and its CSS on

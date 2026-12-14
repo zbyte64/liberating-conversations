@@ -98,6 +98,10 @@ client that knows none of them simply draws its generic panels.
 - **Spec sieve.** The surface `component` enum gains `spec-sieve`, the strike-and-keep list for
   Min Specs. No other field changes, and the library gains the structure `min-specs`.
 
+- **Reckoning board.** The surface `component` enum gains `reckoning-board`, the three-column
+  board for Creative Destruction. No other field changes, and the library gains the structure
+  `creative-destruction`.
+
 ## 0.2.0-draft — Phase 6 (agents)
 
 Additive. A 0.1 peer keeps interoperating: the new fields are optional, the new commands and

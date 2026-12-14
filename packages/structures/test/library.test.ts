@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DRAWING_TOGETHER_ID,
   MIN_SPECS_ID,
+  CREATIVE_DESTRUCTION_ID,
   SOCIAL_NETWORK_WEBBING_ID,
   AGREEMENT_AND_CERTAINTY_ID,
   CRITICAL_UNCERTAINTIES_ID,
@@ -59,6 +60,7 @@ describe('the shipped library', () => {
       NEXT_STEP_ID,
       SPIRAL_JOURNAL_ID,
       MIN_SPECS_ID,
+      CREATIVE_DESTRUCTION_ID,
     ]);
     for (const structure of STRUCTURES) {
       expect(structureDefinitionSchema.safeParse(structure).success, structure.id).toBe(true);

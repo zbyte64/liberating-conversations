@@ -74,7 +74,8 @@ export function transition(scope: Element | null, update: () => void, kind: Moti
   flushLayoutSnapshots(); // snapshot + update + commit now, not on the next microtask
 }
 
-function layoutRects(scope: Element): Map<string, DOMRect> {
+/** Where each `[data-layout-id]` card sits now, for `glideMoved` to measure a move against. */
+export function layoutRects(scope: Element): Map<string, DOMRect> {
   const rects = new Map<string, DOMRect>();
   for (const element of scope.querySelectorAll<HTMLElement>('[data-layout-id]')) {
     const id = element.dataset['layoutId'];
@@ -101,6 +102,27 @@ function flash(elements: Iterable<HTMLElement>): void {
   for (const element of elements) {
     element.dataset['flash'] = '';
     setTimeout(() => delete element.dataset['flash'], FLASH_MS);
+  }
+}
+
+/**
+ * A move inside one step (a mark that puts a card in another column): the cards that moved
+ * glide from where they were, on the regroup grammar. Under reduced motion they flash instead.
+ * A step change is `transition()`'s, not this one's.
+ */
+export function glideMoved(scope: Element, before: Map<string, DOMRect>): void {
+  if (reducedMotion()) {
+    flashChanged(scope, before);
+    return;
+  }
+  for (const element of scope.querySelectorAll<HTMLElement>('[data-layout-id]')) {
+    const was = before.get(element.dataset['layoutId'] ?? '');
+    if (was === undefined) continue;
+    const now = element.getBoundingClientRect();
+    const dx = was.left - now.left;
+    const dy = was.top - now.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    animate(element, { x: [dx, 0], y: [dy, 0] }, GRAMMAR.regroup);
   }
 }
 

@@ -1676,7 +1676,7 @@ pre {
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.18),
     0 6px 14px rgb(0 0 0 / 0.12);
-  transform: rotate(var(--tilt, 0deg));
+  rotate: var(--tilt, 0deg);
   overflow-wrap: anywhere;
 }
 .spec-text {
@@ -1745,6 +1745,92 @@ pre {
   background: rgb(0 0 0 / 0.14);
 }
 .spec-corner svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The reckoning board (Creative Destruction): three columns of corner-iconed notes; a stopped way
+   takes first-step slips in their author's colour. Columns stack in reading order below 40rem. */
+.reckoning-columns {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 40rem) {
+  .reckoning-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.reckoning-column {
+  min-width: 0;
+}
+.column-head {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.column-count {
+  margin-left: 0.3rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+/* A note sits over the first-step slips tucked under its bottom edge. */
+.reckoning-note {
+  z-index: 1;
+}
+/* Slips hang from a stopped note's bottom edge, a few pixels under it, in their author's colour. */
+.reckoning-slips {
+  list-style: none;
+  margin: -0.3rem 0.6rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.reckoning-slip {
+  position: relative;
+  padding: 0.2rem 0.4rem 0.2rem 1.3rem;
+  border-radius: 2px;
+  font-size: 0.8rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  rotate: var(--tilt, 0deg);
+  overflow-wrap: anywhere;
+}
+.reckoning-slip .spec-tear {
+  left: 0;
+  top: 0;
+  width: 1.2rem;
+  height: 1.2rem;
+  font-size: 0.85rem;
+}
+.reckoning-save {
+  width: 2rem;
+  height: 2rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+}
+.reckoning-step-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  margin: 0.3rem 0.6rem 0;
+}
+.reckoning-save {
+  width: 2.25rem;
+  height: 2.25rem;
+  opacity: 1;
+  background: rgb(0 0 0 / 0.14);
+}
+.reckoning-save svg {
   width: 1.2rem;
   height: 1.2rem;
   margin: auto;

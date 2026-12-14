@@ -10,6 +10,7 @@
   import { fly, scale } from 'svelte/transition';
   import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
   import HandMark from './HandMark.svelte';
+  import PurposeBanner from './PurposeBanner.svelte';
   import { popIn, tearOut } from './motion';
   import { asCard, type SurfaceProps } from './props';
   import {
@@ -30,10 +31,6 @@
   const members = $derived(view.myGroup?.members ?? []);
   const declared = $derived(new Set(view.surface?.artifacts ?? []));
   const commitmentStep = $derived(declared.has(FIRST_STEP_ID));
-  const purposeDeclared = $derived(declared.has(PURPOSE_ID));
-  const purpose = $derived(
-    view.artifacts.find((a) => a.artifactId === PURPOSE_ID && a.text !== ''),
-  );
   const names = $derived(new Map(view.roster.map((member) => [member.peer, member.name])));
   const wide = new MediaQuery('(min-width: 40rem)');
 
@@ -71,7 +68,6 @@
   );
 
   let draft = $state('');
-  let purposeDraft = $state('');
   let firstStepDraft = $state('');
   let striking = $state<string | null>(null);
   let reasonText = $state('');
@@ -95,14 +91,6 @@
     if (text === '') return;
     onSaveNote(SPECS_ID, text);
     draft = '';
-  }
-
-  function savePurpose(event: SubmitEvent): void {
-    event.preventDefault();
-    const text = purposeDraft.trim();
-    if (text === '') return;
-    onSaveNote(PURPOSE_ID, text);
-    purposeDraft = '';
   }
 
   function saveFirstStep(event: SubmitEvent): void {
@@ -199,29 +187,16 @@
 </script>
 
 <section class="spec-sieve" data-testid="spec-sieve" bind:this={root}>
-  {#if purpose !== undefined}
-    <p class="purpose-banner" data-testid="purpose-banner">
-      <span class="purpose-label">Purpose:</span>
-      {purpose.text}
-    </p>
-  {:else if purposeDeclared && view.canFacilitate}
-    <form class="purpose-form" data-testid="purpose-form" onsubmit={savePurpose}>
-      <label for="purpose-input">Purpose: what must this group achieve?</label>
-      <textarea
-        id="purpose-input"
-        data-testid="purpose-input"
-        rows="2"
-        maxlength="2000"
-        bind:value={purposeDraft}></textarea>
-      <button type="submit" data-testid="purpose-save" disabled={purposeDraft.trim() === ''}>
-        Set purpose
-      </button>
-    </form>
-  {:else if purposeDeclared}
-    <p class="purpose-waiting" data-testid="purpose-waiting">
-      Waiting for the facilitator to state the purpose.
-    </p>
-  {/if}
+  <PurposeBanner
+    {view}
+    artifactId={PURPOSE_ID}
+    prefix="purpose"
+    label="Purpose:"
+    prompt="Purpose: what must this group achieve?"
+    waiting="Waiting for the facilitator to state the purpose."
+    saveLabel="Set purpose"
+    onSave={(text) => onSaveNote(PURPOSE_ID, text)}
+  />
 
   {#if declared.has(SPECS_ID)}
     <p class="spec-counter" data-testid="spec-counter" aria-live="polite">

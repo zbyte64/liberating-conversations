@@ -650,7 +650,8 @@
             "axis-board",
             "network-map",
             "drawing-board",
-            "spec-sieve"
+            "spec-sieve",
+            "reckoning-board"
           ]
         },
         "artifacts": {
