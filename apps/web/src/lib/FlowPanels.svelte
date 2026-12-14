@@ -41,7 +41,9 @@
       noteFor?: string;
     }) => void;
     /** Reveal a held artifact's values to the room (a facilitator's action). */
-    readonly onRelease: (artifactId: string) => void;
+    readonly onRelease: (artifactId: string, stepId?: string) => void;
+    /** Score one routed card in a rating round (`rate`). */
+    readonly onRate: (artifactId: string, noteId: string, score: number) => void;
     /** Flag one entry of this person's own list. */
     readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
     /** Edit one of this person's own note cards in place. */
@@ -93,6 +95,7 @@
     onSaveNote,
     onVote,
     onRelease,
+    onRate,
     onFlagEntry,
     onEditNote,
     onMoveNote,
@@ -275,6 +278,8 @@
         {onUndoMark}
         {onVote}
         {onFlagEntry}
+        {onRate}
+        {onRelease}
       />
     {:else}
       <ArtifactPanels

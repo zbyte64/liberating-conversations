@@ -12,6 +12,7 @@
 import type { Component } from 'svelte';
 
 import AxisBoard from './AxisBoard.svelte';
+import CardMill from './CardMill.svelte';
 import Chatterfall from './Chatterfall.svelte';
 import DrawingBoard from './DrawingBoard.svelte';
 import FifteenCard from './FifteenCard.svelte';
@@ -47,6 +48,7 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent>> = {
   'troika-seats': TroikaSeats,
   'spotlight-stage': SpotlightStage,
   'station-map': StationMap,
+  'card-mill': CardMill,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */

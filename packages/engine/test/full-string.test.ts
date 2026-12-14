@@ -29,7 +29,11 @@ import {
   snapshotOf,
   votesOf,
   createSession,
+  ratingOf,
+  routedTo,
+  routingOrder,
   type Artifact,
+  type RoutedCard,
   type LsStringPlan,
   type SequencedEvent,
   type SessionMember,
@@ -498,6 +502,177 @@ function fullOrder(): string[] {
 function groupLeaders(groups: readonly (readonly string[])[]): string[] {
   return groups.map((group) => group[0]).filter((peer): peer is string => peer !== undefined);
 }
+
+/** 25/10 Crowdsourcing: rating routed cards in a session, blind to the author and once per card. */
+describe('rating routed cards in a session', () => {
+  const roundStep = (round: number): StructurePlan['steps'][number] => ({
+    id: `r${round}`,
+    title: `Round ${round}`,
+    prompt: 'Rate the card in your hand.',
+    grouping: { kind: 'all' },
+    durationMs: 60_000,
+    rounds: 1,
+    artifacts: [
+      { id: 'ideas', kind: 'notes', scope: 'participant', carry: 'own' },
+      { id: 'scores', kind: 'rating', scope: 'participant', carry: 'none', held: true },
+    ],
+    routing: { of: 'ideas', round },
+  });
+  const MILL: StructurePlan = {
+    id: 'mill-demo',
+    title: 'Mill demo',
+    summary: 'Write one idea, then rate blind.',
+    invitation: 'Which idea should we take forward?',
+    attribution: { authors: 'Tests', url: 'https://example.test/mill' },
+    steps: [
+      {
+        id: 'ideas',
+        title: 'Ideas',
+        prompt: 'Write one idea each.',
+        grouping: { kind: 'solo' },
+        durationMs: 60_000,
+        rounds: 1,
+        artifacts: [{ id: 'ideas', kind: 'notes', scope: 'participant', carry: 'own' }],
+      },
+      ...[1, 2, 3, 4].map(roundStep),
+    ],
+  };
+  const MILL_STRING: LsStringPlan = {
+    id: 'mill-string',
+    title: 'Mill string',
+    summary: 'One structure, one question.',
+    invitation: 'Which idea should we take forward?',
+    steps: [{ structureId: 'mill-demo', run: 'full', carryOver: [] }],
+    structures: [MILL],
+  };
+
+  function writeIdeas(room: Room): void {
+    for (const peer of room.peers)
+      act(room, peer, { type: 'postNote', artifactId: 'ideas', text: `idea ${peer}` });
+  }
+
+  function cardsIn(room: Room, stepId: string): RoutedCard[] {
+    return room.host.state.artifacts.flatMap((artifact) =>
+      artifact.stepId === stepId && artifact.artifactId === 'ideas' && artifact.noteId !== undefined
+        ? [{ noteId: artifact.noteId, owner: artifact.owner }]
+        : [],
+    );
+  }
+
+  function refusalOf(room: Room, from: string, command: Parameters<SessionHost['run']>[1]): string {
+    const result = room.host.run(from, command);
+    if (result.accepted) throw new Error(`${command.type} was accepted`);
+    return result.reason;
+  }
+
+  it('takes a score only for the card routed to the rater, and holds it', () => {
+    const room = started(3, MILL_STRING);
+    writeIdeas(room);
+    act(room, 'person-0', { type: 'advanceStep' });
+    const cards = cardsIn(room, 'r1');
+    const routed = routedTo(routingOrder(cards), 1, 'person-1');
+    const own = cards.find((card) => card.owner === 'person-1');
+    expect(routed).not.toBeNull();
+    expect(
+      refusalOf(room, 'person-1', {
+        type: 'rate',
+        artifactId: 'scores',
+        noteId: own?.noteId ?? '',
+        score: 4,
+      }),
+    ).toBe('invalid');
+    act(room, 'person-1', {
+      type: 'rate',
+      artifactId: 'scores',
+      noteId: routed?.noteId ?? '',
+      score: 4,
+    });
+    const mine = room.host.state.artifacts.find(
+      (artifact) => artifact.artifactId === 'scores' && artifact.owner === 'person-1',
+    );
+    expect(mine?.held).toBe(true);
+    expect(mine && ratingOf(mine)).toEqual({ noteId: routed?.noteId, score: 4 });
+  });
+
+  it('refuses a rating in a step that collects none, and a score outside 1 to 5', () => {
+    const room = started(3, MILL_STRING);
+    writeIdeas(room);
+    expect(
+      refusalOf(room, 'person-1', { type: 'rate', artifactId: 'scores', noteId: 'x', score: 3 }),
+    ).toBe('unknown-artifact');
+    act(room, 'person-0', { type: 'advanceStep' });
+    const routed = routedTo(routingOrder(cardsIn(room, 'r1')), 1, 'person-1');
+    for (const score of [0, 6, 2.5]) {
+      expect(
+        refusalOf(room, 'person-1', {
+          type: 'rate',
+          artifactId: 'scores',
+          noteId: routed?.noteId ?? '',
+          score,
+        }),
+      ).toBe('invalid');
+    }
+  });
+
+  it('replaces a rater’s earlier score for the same card in the same round', () => {
+    const room = started(3, MILL_STRING);
+    writeIdeas(room);
+    act(room, 'person-0', { type: 'advanceStep' });
+    const routed = routedTo(routingOrder(cardsIn(room, 'r1')), 1, 'person-1');
+    act(room, 'person-1', {
+      type: 'rate',
+      artifactId: 'scores',
+      noteId: routed?.noteId ?? '',
+      score: 4,
+    });
+    act(room, 'person-1', {
+      type: 'rate',
+      artifactId: 'scores',
+      noteId: routed?.noteId ?? '',
+      score: 2,
+    });
+    const scores = room.host.state.artifacts.filter(
+      (artifact) => artifact.artifactId === 'scores' && artifact.owner === 'person-1',
+    );
+    expect(scores).toHaveLength(1);
+    expect(ratingOf(scores[0] as Artifact).score).toBe(2);
+  });
+
+  it('refuses everyone in a round that deals nothing, and a card already scored in an earlier round', () => {
+    const room = started(3, MILL_STRING);
+    writeIdeas(room);
+    act(room, 'person-0', { type: 'advanceStep' });
+    const first = routedTo(routingOrder(cardsIn(room, 'r1')), 1, 'person-1');
+    act(room, 'person-1', {
+      type: 'rate',
+      artifactId: 'scores',
+      noteId: first?.noteId ?? '',
+      score: 4,
+    });
+    act(room, 'person-0', { type: 'advanceStep' });
+    act(room, 'person-0', { type: 'advanceStep' });
+    // Three authors: round 3 deals nothing, so the card in hand is nobody’s to rate.
+    expect(
+      refusalOf(room, 'person-1', {
+        type: 'rate',
+        artifactId: 'scores',
+        noteId: first?.noteId ?? '',
+        score: 5,
+      }),
+    ).toBe('invalid');
+    act(room, 'person-0', { type: 'advanceStep' });
+    // Round 4 hands person-1 the card they rated in round 1 again: the same card, refused.
+    expect(routedTo(routingOrder(cardsIn(room, 'r4')), 4, 'person-1')?.noteId).toBe(first?.noteId);
+    expect(
+      refusalOf(room, 'person-1', {
+        type: 'rate',
+        artifactId: 'scores',
+        noteId: first?.noteId ?? '',
+        score: 5,
+      }),
+    ).toBe('invalid');
+  });
+});
 
 /** A note about a votes step: the dots a voter may place come from the step. */
 describe('dot voting in a session', () => {

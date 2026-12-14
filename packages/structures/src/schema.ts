@@ -147,6 +147,9 @@ export const LINK_RELATIONS = ['knows', 'influences', 'advises'] as const;
  *   link is one card of its own, joined by `link` and removed by `deleteNote`.
  * - `drawing` — a person's freehand drawing on the step's page; marks are added with `draw`, and
  *   a later step reads it through `drawingsFrom`.
+ * - `rating` — 25/10 Crowdsourcing's score: one value per person per step, a score from 1 to 5 on
+ *   the card of `of` (a notes artifact of the same step) that the step's `routing` hands them.
+ *   Ratings are held until a facilitator releases them, and a routing step must declare one.
  */
 export const artifactKindSchema = z
   .discriminatedUnion('kind', [
@@ -209,6 +212,15 @@ export const artifactKindSchema = z
       })
       .meta({ title: 'LinksArtifact' }),
     z.strictObject({ kind: z.literal('drawing') }).meta({ title: 'DrawingArtifact' }),
+    z
+      .strictObject({
+        kind: z.literal('rating'),
+        /** The notes artifact of this step whose cards are rated (the cards `routing` deals out). */
+        of: artifactIdSchema,
+        /** Scores run from 1 (low) to 5 (high); declared so a client can say so. */
+        scale: z.literal(5).default(5),
+      })
+      .meta({ title: 'RatingArtifact' }),
   ])
   .refine(
     (artifact) =>
@@ -327,6 +339,13 @@ export const stepArtifactSchema = z
         });
       }
     }
+    if (artifact.kind.kind === 'rating' && artifact.held !== true) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `rating artifact ${artifact.id} must be held until it is released`,
+        path: ['held'],
+      });
+    }
   })
   .meta({ id: 'StepArtifact' });
 
@@ -404,6 +423,7 @@ export const surfaceSchema = z
       'troika-seats',
       'spotlight-stage',
       'station-map',
+      'card-mill',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
@@ -546,6 +566,17 @@ export const structureStepSchema = z
         pick: z.enum(['rotate', 'chosen']).default('rotate'),
       })
       .optional(),
+    /**
+     * 25/10 Crowdsourcing's blind routing: each round every card of `of` is handed to one author
+     * to rate (the engine deals the cards; see `packages/engine` `routeRound`). `round` is this
+     * step's place in the five rounds.
+     */
+    routing: z
+      .object({
+        of: artifactIdSchema,
+        round: z.number().int().min(1).max(5),
+      })
+      .optional(),
   })
   .superRefine((step, ctx) => {
     if (step.roles !== undefined && step.grouping.kind === 'solo') {
@@ -568,6 +599,43 @@ export const structureStepSchema = z
           code: 'custom',
           message: 'a grouping without the spotlight needs a chosen client on this step',
           path: ['grouping', 'without'],
+        });
+      }
+    }
+    const { routing } = step;
+    const ratings = step.artifacts.filter((artifact) => artifact.kind.kind === 'rating');
+    if (routing !== undefined) {
+      const routed = step.artifacts.find((artifact) => artifact.id === routing.of);
+      if (routed?.kind.kind !== 'notes') {
+        ctx.addIssue({
+          code: 'custom',
+          message: `routing ${routing.of} must name a notes artifact of step ${step.id}`,
+          path: ['routing', 'of'],
+        });
+      }
+      if (ratings.length === 0) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `step ${step.id} routes cards, so it needs a rating artifact`,
+          path: ['artifacts'],
+        });
+      }
+    } else if (ratings.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `step ${step.id} rates cards, so it needs routing`,
+        path: ['artifacts'],
+      });
+    }
+    for (const artifact of step.artifacts) {
+      const kind = artifact.kind;
+      if (kind.kind !== 'rating') continue;
+      const rated = step.artifacts.find((other) => other.id === kind.of);
+      if (rated?.kind.kind !== 'notes') {
+        ctx.addIssue({
+          code: 'custom',
+          message: `rating ${artifact.id} rates ${kind.of}, which is not a notes artifact of step ${step.id}`,
+          path: ['artifacts'],
         });
       }
     }

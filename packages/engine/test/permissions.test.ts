@@ -29,6 +29,7 @@ import {
   STATUS_FIXTURE,
   ONE_TWO_FOUR_ALL,
   POSITION_FIXTURE,
+  ROUTED_FIXTURE,
   startOf,
   startTwoOf,
 } from './fixtures.js';
@@ -95,6 +96,7 @@ const SAMPLE: Record<Command['type'], Command> = {
   // Phase 7: revealing a held artifact the seed's step declares as held, and flagging one
   // entry of a list the sender wrote itself (`waiting` posts it in the seed).
   release: { type: 'release', artifactId: 'line' },
+  rate: { type: 'rate', artifactId: 'scores', noteId: 'note-1', score: 3 },
   flagEntry: { type: 'flagEntry', artifactId: 'ideas', entry: 'one idea', tags: ['control'] },
   proposeString: { type: 'proposeString', string: startOf('engine-fixture').string },
   // The ids are replaced with the seeded proposal's own id in the matrix below.
@@ -192,6 +194,62 @@ function bystander(host: SessionHost): void {
   host.run('alice', { type: 'admit', peer: 'plain', capabilities: [] });
 }
 
+/** A routed rating step with two authors: each rater's routed card is the other author's. */
+function routedHost(): SessionHost {
+  const host = new SessionHost({
+    sessionId: 'routed',
+    stateHost: 'alice',
+    clock: fixedClock(5_000),
+    rateLimit: { burst: 1000, perSecond: 1000 },
+  });
+  host.addMember({
+    peer: 'alice',
+    name: 'Alice',
+    capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+    agent: false,
+    joinedAt: 0,
+  });
+  host.knock({ peer: 'mate', name: 'Mate' });
+  host.knock({ peer: 'waiting', name: 'Waiting' });
+  host.run('alice', { type: 'admit', peer: 'mate', capabilities: ['facilitate', 'contribute'] });
+  host.run('alice', { type: 'admit', peer: 'waiting', capabilities: ['observe', 'contribute'] });
+  host.run('alice', startOf(ROUTED_FIXTURE));
+  host.run('mate', { type: 'postNote', artifactId: 'ideas', text: 'mate idea' });
+  host.run('waiting', { type: 'postNote', artifactId: 'ideas', text: 'waiting idea' });
+  return host;
+}
+
+function cardOf(host: SessionHost, owner: string): string {
+  return (
+    host.state.artifacts.find((value) => value.owner === owner && value.artifactId === 'ideas')
+      ?.noteId ?? ''
+  );
+}
+
+describe('rate: a card is scored only by the rater it is routed to', () => {
+  it('accepts the card routed to the rater', () => {
+    const host = routedHost();
+    const result = host.run('waiting', {
+      type: 'rate',
+      artifactId: 'scores',
+      noteId: cardOf(host, 'mate'),
+      score: 4,
+    });
+    expect(result.accepted).toBe(true);
+  });
+
+  it('refuses the rater their own card', () => {
+    const host = routedHost();
+    const result = host.run('waiting', {
+      type: 'rate',
+      artifactId: 'scores',
+      noteId: cardOf(host, 'waiting'),
+      score: 4,
+    });
+    expect(result.accepted).toBe(false);
+  });
+});
+
 describe('permission matrix: every command needs its capability', () => {
   it('assigns a capability decision to every command type', () => {
     expect([...COMMAND_TYPES].sort()).toEqual(Object.keys(COMMAND_CAPABILITY).sort());
@@ -209,84 +267,92 @@ describe('permission matrix: every command needs its capability', () => {
       if (!result.accepted) expect(result.reason).toBe('missing-capability');
     });
 
-    it(`${type}: permitted once the sender holds every capability the command needs`, () => {
-      // The commands that shape the string only make sense before it starts.
-      const design =
-        type === 'start' ||
-        type === 'proposeString' ||
-        type === 'acceptProposal' ||
-        type === 'rejectProposal';
-      const host = seeded({
-        started: design ? false : true,
-        running: type === 'pauseTimer',
-        // The two Phase 7 commands act on a held artifact and a list: run that structure.
-        plan:
-          type === 'spotlight'
-            ? CHOSEN_FIXTURE
-            : type === 'release' || type === 'flagEntry'
-              ? HELD_FIXTURE
-              : type === 'setPosition'
-                ? POSITION_FIXTURE
-                : type === 'link' || type === 'draw' || type === 'undoMark'
-                  ? CANVAS_FIXTURE
-                  : type === 'markNote'
-                    ? STATUS_FIXTURE
-                    : undefined,
+    // `rate` is accepted only for a card routed to the rater; its accepted path is in the
+    // routed block below, where the seed gives it such a card.
+    if (type !== 'rate')
+      it(`${type}: permitted once the sender holds every capability the command needs`, () => {
+        // The commands that shape the string only make sense before it starts.
+        const design =
+          type === 'start' ||
+          type === 'proposeString' ||
+          type === 'acceptProposal' ||
+          type === 'rejectProposal';
+        const host = seeded({
+          started: design ? false : true,
+          running: type === 'pauseTimer',
+          // The two Phase 7 commands act on a held artifact and a list: run that structure.
+          plan:
+            type === 'spotlight'
+              ? CHOSEN_FIXTURE
+              : type === 'release' || type === 'flagEntry'
+                ? HELD_FIXTURE
+                : type === 'setPosition'
+                  ? POSITION_FIXTURE
+                  : type === 'link' || type === 'draw' || type === 'undoMark'
+                    ? CANVAS_FIXTURE
+                    : type === 'markNote'
+                      ? STATUS_FIXTURE
+                      : undefined,
+        });
+        if (type === 'nextStructure') {
+          // The command only makes sense with an open summary screen: finish the first entry.
+          host.run('alice', { type: 'finishStructure' });
+        }
+        if (type === 'skipTimer') {
+          // The fixture's solo step is deliberately not skippable; move to its pair step, which
+          // is, so the matrix tests the permission rather than the step's timer policy.
+          host.run('alice', { type: 'advanceStep' });
+          host.run('alice', { type: 'startTimer' });
+          host.run('alice', { type: 'pauseTimer' });
+        }
+        // `grant`/`revoke` need `host:grant` to send *and* the capability being handed out;
+        // the others need exactly the one capability the command asks for.
+        const handed = 'capabilities' in SAMPLE[type] ? (SAMPLE[type].capabilities ?? []) : [];
+        const needed = [
+          ...new Set(capability === 'host:grant' ? [capability, ...handed] : [capability]),
+        ];
+        host.run('alice', { type: 'grant', peer: 'waiting', capabilities: needed });
+        // A proposal's id is born from the seed's seq; the sample only knows its shape. The
+        // note gestures name the sender's own card, whose id the seed just produced.
+        const ownNoteId =
+          host.state.artifacts.find(
+            (value) => value.owner === 'waiting' && value.noteId !== undefined,
+          )?.noteId ?? 'n1';
+        let sample: Command = SAMPLE[type];
+        if (type === 'acceptProposal' || type === 'rejectProposal') {
+          sample = { type, proposalId: host.state.proposals[0]?.id ?? 'prop-1' };
+        } else if (type === 'editNote') {
+          sample = { type: 'editNote', artifactId: 'notes', noteId: ownNoteId, text: 'edited' };
+        } else if (type === 'moveNote') {
+          sample = { type: 'moveNote', artifactId: 'notes', noteId: ownNoteId, x: 0.5, y: 0.5 };
+        } else if (type === 'link') {
+          const people = host.state.artifacts
+            .filter((value) => value.artifactId === 'people' && value.noteId !== undefined)
+            .map((value) => value.noteId ?? '');
+          sample = {
+            type: 'link',
+            artifactId: 'links',
+            from: people[0] ?? 'n1',
+            to: people[1] ?? 'n2',
+            relation: 'knows',
+          };
+        } else if (type === 'deleteNote') {
+          sample = { type: 'deleteNote', artifactId: 'notes', noteId: ownNoteId };
+        } else if (type === 'markNote') {
+          sample = {
+            type: 'markNote',
+            artifactId: 'circles',
+            noteId: ownNoteId,
+            status: 'circled',
+          };
+        }
+        // Wise Crowds: a facilitator names the spotlight, so the matrix sends it as `mate`.
+        const result = host.run(type === 'spotlight' ? 'mate' : 'waiting', sample);
+        expect(
+          result.accepted,
+          `${type} with ${needed.join('+')}: ${'reason' in result ? result.reason : 'accepted'}`,
+        ).toBe(true);
       });
-      if (type === 'nextStructure') {
-        // The command only makes sense with an open summary screen: finish the first entry.
-        host.run('alice', { type: 'finishStructure' });
-      }
-      if (type === 'skipTimer') {
-        // The fixture's solo step is deliberately not skippable; move to its pair step, which
-        // is, so the matrix tests the permission rather than the step's timer policy.
-        host.run('alice', { type: 'advanceStep' });
-        host.run('alice', { type: 'startTimer' });
-        host.run('alice', { type: 'pauseTimer' });
-      }
-      // `grant`/`revoke` need `host:grant` to send *and* the capability being handed out;
-      // the others need exactly the one capability the command asks for.
-      const handed = 'capabilities' in SAMPLE[type] ? (SAMPLE[type].capabilities ?? []) : [];
-      const needed = [
-        ...new Set(capability === 'host:grant' ? [capability, ...handed] : [capability]),
-      ];
-      host.run('alice', { type: 'grant', peer: 'waiting', capabilities: needed });
-      // A proposal's id is born from the seed's seq; the sample only knows its shape. The
-      // note gestures name the sender's own card, whose id the seed just produced.
-      const ownNoteId =
-        host.state.artifacts.find(
-          (value) => value.owner === 'waiting' && value.noteId !== undefined,
-        )?.noteId ?? 'n1';
-      let sample: Command = SAMPLE[type];
-      if (type === 'acceptProposal' || type === 'rejectProposal') {
-        sample = { type, proposalId: host.state.proposals[0]?.id ?? 'prop-1' };
-      } else if (type === 'editNote') {
-        sample = { type: 'editNote', artifactId: 'notes', noteId: ownNoteId, text: 'edited' };
-      } else if (type === 'moveNote') {
-        sample = { type: 'moveNote', artifactId: 'notes', noteId: ownNoteId, x: 0.5, y: 0.5 };
-      } else if (type === 'link') {
-        const people = host.state.artifacts
-          .filter((value) => value.artifactId === 'people' && value.noteId !== undefined)
-          .map((value) => value.noteId ?? '');
-        sample = {
-          type: 'link',
-          artifactId: 'links',
-          from: people[0] ?? 'n1',
-          to: people[1] ?? 'n2',
-          relation: 'knows',
-        };
-      } else if (type === 'deleteNote') {
-        sample = { type: 'deleteNote', artifactId: 'notes', noteId: ownNoteId };
-      } else if (type === 'markNote') {
-        sample = { type: 'markNote', artifactId: 'circles', noteId: ownNoteId, status: 'circled' };
-      }
-      // Wise Crowds: a facilitator names the spotlight, so the matrix sends it as `mate`.
-      const result = host.run(type === 'spotlight' ? 'mate' : 'waiting', sample);
-      expect(
-        result.accepted,
-        `${type} with ${needed.join('+')}: ${'reason' in result ? result.reason : 'accepted'}`,
-      ).toBe(true);
-    });
   }
 });
 

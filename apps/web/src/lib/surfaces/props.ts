@@ -58,6 +58,10 @@ export interface SurfaceProps {
     noteFor?: string;
   }) => void;
   readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
+  /** Score one routed card in a rating round, 1–5 (`rate`). */
+  readonly onRate: (artifactId: string, noteId: string, score: number) => void;
+  /** Reveal a held artifact's values, by the step that holds it (the countdown's release). */
+  readonly onRelease: (artifactId: string, stepId?: string) => void;
 }
 
 /** An artifact value of the current step as a board card (notes values only). */

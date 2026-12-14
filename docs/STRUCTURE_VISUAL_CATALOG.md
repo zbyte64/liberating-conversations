@@ -471,7 +471,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 
 - **Built (Phase 8):** `shift-and-share` runs 16 steps: the `stations` step (presenters write a station card), then seven rounds of `present` (6 min) and `feedback` (4 min) on the `stations` grouping, then the plenary (the ideas wall). The audience is dealt across the stations once and moves one station on each round, so every group visits every station. The station map (`station-map`) shows the station cards with the feedback slips hanging on them, a rail of stations with audience counts, and a marker for the viewer's current station; feedback notes stay on the presenter's card as the audience moves on. Not built: the online breakout-room variation.
 
-### 25/10 Crowdsourcing [backlog]
+### 25/10 Crowdsourcing [Phase 8]
 
 <https://www.liberatingstructures.com/25-10-crowdsourcing>
 
@@ -492,6 +492,8 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** `votes` is dot allocation, not 1–5 rating; missing: rating artifact kind,
   anonymous card routing (swap without author identity), per-card score aggregation and
   ranked reveal. The engine's RNG injection makes the routing deterministic-testable.
+- **Built (Phase 8):** `packages/structures/src/twenty-five-ten.ts` on the `card-mill` surface. The challenge is a facilitator-written, group-carried artifact pinned above the cards in every step. Ideas are written alone. Five one-minute rounds deal each card blind to one rater per round: `packages/engine/src/routing.ts` orders the cards by one per author and offsets each rater by the round, so with six or more people nobody is handed the same card twice, and nobody is handed their own. Scores stay held until the countdown releases them; the countdown counts from 25 down and reveals the ten top totals. Keys 1–5 score the routed card. Not built: the physical swap and the spoken countdown.
+
 
 ### Wise Crowds [Phase 8]
 

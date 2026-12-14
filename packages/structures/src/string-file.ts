@@ -58,6 +58,8 @@ export interface StructureStepSummary {
   readonly visibility?: 'all' | 'group' | 'agents-excluded';
   /** The client rotation this step runs (Troika Consulting); absent for an ordinary step. */
   readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
+  /** The blind routing this step runs (25/10 Crowdsourcing); absent for an ordinary step. */
+  readonly routing?: { readonly of: string; readonly round: number };
   /**
    * The purpose-built visual surface this step renders (Phase 7). Recorded only when the
    * definition declares one, so an older plan and a generic step stay byte-identical.
@@ -163,6 +165,8 @@ export interface ResolvableStructure {
     readonly visibility?: 'all' | 'group' | 'agents-excluded';
     /** The client rotation this step runs (Troika Consulting). */
     readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
+    /** The blind routing this step runs (25/10 Crowdsourcing). */
+    readonly routing?: { readonly of: string; readonly round: number };
     /** The purpose-built surface this step renders; absent means generic panels. */
     readonly surface?: {
       readonly component: string;
@@ -239,6 +243,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       rounds: step.rounds ?? 1,
       // Written only when declared: the client rotation a step runs (Troika Consulting).
       ...(step.roles ? { roles: { round: step.roles.round, pick: step.roles.pick } } : {}),
+      ...(step.routing ? { routing: { of: step.routing.of, round: step.routing.round } } : {}),
       timer: {
         pausable: step.timer?.pausable ?? true,
         extendable: step.timer?.extendable ?? true,
@@ -379,6 +384,14 @@ function readPlans(
         const raw = grouping[key];
         return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
       };
+      const routingRecord = value['routing'];
+      const routing =
+        typeof routingRecord === 'object' && routingRecord !== null
+          ? {
+              of: String((routingRecord as Record<string, unknown>)['of'] ?? ''),
+              round: Number((routingRecord as Record<string, unknown>)['round'] ?? 1),
+            }
+          : undefined;
       const visibility: 'all' | 'group' | 'agents-excluded' =
         value['visibility'] === 'all'
           ? 'all'
@@ -452,6 +465,7 @@ function readPlans(
         // means when it omits the field.
         timer: readTimer(value['timer']),
         visibility,
+        ...(routing !== undefined ? { routing } : {}),
         ...(surface !== undefined ? { surface } : {}),
         artifacts: artifacts.map((artifact) => {
           const item = artifact as Record<string, unknown>;

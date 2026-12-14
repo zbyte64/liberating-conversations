@@ -443,7 +443,8 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       // export still names every note the room wrote and an undo can re-post the same card.
       return next;
     }
-    case 'voted': {
+    case 'voted':
+    case 'rated': {
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
       next.outputs = upsertArtifact(next.outputs, event.artifact);
       return next;

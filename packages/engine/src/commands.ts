@@ -60,6 +60,7 @@ import type {
   SummaryState,
   TimerState,
 } from './model.js';
+import { ratingOf, routedTo, routingOrder } from './routing.js';
 
 /** The capability each command requires. `null` means any admitted participant may send it. */
 export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | null>> = {
@@ -89,6 +90,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   acceptProposal: 'design',
   rejectProposal: 'design',
   vote: 'contribute',
+  rate: 'contribute',
   postNote: 'contribute',
   setPosition: 'contribute',
   link: 'contribute',
@@ -161,6 +163,8 @@ export function validateCommand(
       return skipTimer(state);
     case 'vote':
       return vote(state, from, command, context);
+    case 'rate':
+      return rate(state, from, command, context);
     case 'postNote':
       return postNote(state, from, command, context);
     case 'setPosition':
@@ -1874,6 +1878,64 @@ function vote(
       },
     ],
   };
+}
+
+/**
+ * A card-mill score. The rater may score only the card the step's routing hands them
+ * this round (never their own, never a card they already scored in an earlier round), from 1
+ * to 5. The rating is one value they own in this step, so a second `rate` replaces the first.
+ */
+function rate(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'rate' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  const routing = step.routing;
+  if (!declared || declared.kind !== 'rating' || routing === undefined) {
+    return reject('unknown-artifact', `this step collects no ratings under ${command.artifactId}`);
+  }
+  if (!Number.isInteger(command.score) || command.score < 1 || command.score > 5) {
+    return reject('invalid', 'a rating is a whole number from 1 to 5');
+  }
+  const rater = memberOf(state, from) as SessionMember;
+  if (rater.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const cards = state.artifacts.flatMap((artifact) =>
+    artifact.stepId === step.id &&
+    artifact.artifactId === routing.of &&
+    artifact.noteId !== undefined &&
+    artifact.deleted !== true
+      ? [{ noteId: artifact.noteId, owner: artifact.owner }]
+      : [],
+  );
+  const assigned = routedTo(routingOrder(cards), routing.round, rater.peer);
+  if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
+  if (assigned.noteId !== command.noteId) {
+    return reject('invalid', 'that card is not routed to you in this round');
+  }
+  const scoredBefore = state.outputs.some(
+    (artifact) =>
+      artifact.artifactId === declared.id &&
+      artifact.owner === rater.peer &&
+      artifact.stepId !== step.id &&
+      ratingOf(artifact).noteId === command.noteId,
+  );
+  if (scoredBefore) return reject('invalid', 'you already scored this card in an earlier round');
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner: rater.peer,
+    scope: declared.scope,
+    text: JSON.stringify({ noteId: command.noteId, score: command.score }),
+    updatedAt: context.now,
+    ...(declared.held === true ? { held: true } : {}),
+  };
+  return { ok: true, events: [{ type: 'rated', artifact }] };
 }
 
 // ------------------------------------------------------------------ organize / design

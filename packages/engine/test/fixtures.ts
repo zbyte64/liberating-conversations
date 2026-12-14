@@ -167,6 +167,41 @@ export const POSITION_FIXTURE = 'position-fixture';
 
 export const FACILITATOR_FIXTURE = 'facilitator-fixture';
 
+export const ROUTED_FIXTURE = 'routed-fixture';
+
+/** One routed rating step: each participant's idea is scored by a peer, never its author. */
+export const routedFixture: StructurePlan = oneStep({
+  id: ROUTED_FIXTURE,
+  steps: [
+    {
+      id: 'rate',
+      title: 'Rate',
+      prompt: 'Rate the card routed to you.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'ideas',
+          kind: { kind: 'notes' },
+          label: 'Idea',
+          scope: 'participant',
+          carry: 'none',
+        },
+        {
+          id: 'scores',
+          kind: { kind: 'rating', of: 'ideas', scale: 5 },
+          label: 'Score',
+          scope: 'participant',
+          carry: 'none',
+          held: true,
+        },
+      ],
+      visibility: 'all',
+      routing: { of: 'ideas', round: 1 },
+    },
+  ],
+});
+
 /** One step with a notes artifact only the facilitator may write (a `writer` declaration). */
 export const facilitatorFixture: StructurePlan = oneStep({
   id: FACILITATOR_FIXTURE,
@@ -660,6 +695,7 @@ export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   canvasFixture,
   statusFixture,
   groupStatusFixture,
+  routedFixture,
   ...STRUCTURES,
 ]);
 

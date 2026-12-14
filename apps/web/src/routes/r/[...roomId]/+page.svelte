@@ -987,7 +987,8 @@
             onSkipTimer={() => flow?.skipTimer()}
             onSaveNote={(artifact, text, attachedTo) => flow?.saveNote(artifact, text, attachedTo)}
             onVote={(options) => flow?.vote(options)}
-            onRelease={(artifactId) => flow?.release(artifactId)}
+            onRelease={(artifactId, stepId) => flow?.release(artifactId, stepId)}
+            onRate={(artifactId, noteId, score) => flow?.rate({ artifactId, noteId, score })}
             onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
             onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
             onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}

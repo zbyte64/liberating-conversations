@@ -166,6 +166,8 @@ its own card (`artifactPosted`, text one JSON object of `from`, `to`, `relation`
 (`kind: 'drawing'`) takes `draw` (`artifactId` and a `mark` string) and `undoMark` (`artifactId`). A peer
 that knows none of this sees the artifacts as ordinary values.
 
+**25/10 vocabulary (0.3).** A `rating` artifact (`kind: 'rating'`, `scale: 5`) is held and holds one value per rater per step: the value is one JSON object, `{noteId, score}`. `rate` (`contribute`) takes `artifactId` (the rating artifact), `noteId` and `score` (1 to 5), and emits `rated`. A step's `routing` (`of`, the notes artifact to deal from, and `round`) gives each rater one card per round, never their own and never one they already scored. `release` takes an optional `stepId`. A peer that knows none of this sees the held values as ordinary held text.
+
 **Note-status vocabulary (0.3).** A notes artifact may declare `statuses` and `marker`. `markNote`
 (`contribute`) sets or clears a note's `status` (a declared id, or `null`), with the event
 `noteMarked`, and the note carries `status`, `statusBy` and `reason`. A step artifact's

@@ -395,7 +395,7 @@ Grow the shared visual components and the schema primitives the catalog ranks hi
 
 ## 5. After v1.0 (backlog, unordered)
 
-- More structures: the remaining catalog entries after Phases 7–8 ship the visual vocabulary — 25/10 Crowdsourcing (rating + blind card routing), Conversation Café (turn token), Grief Walking (private-by-default visibility), and Strategy Knotworking (string-level persistent board, multi-session resume). See `docs/STRUCTURE_VISUAL_CATALOG.md` §5–§6.
+- More structures: the remaining catalog entries after Phases 7–8 ship the visual vocabulary — Conversation Café (turn token), Grief Walking (private-by-default visibility), and Strategy Knotworking (string-level persistent board, multi-session resume). See `docs/STRUCTURE_VISUAL_CATALOG.md` §5–§6.
 - Avatars and colors for participants, stored locally only.
 - Groups larger than 30: relay trees or multiple sub-hosts per breakout group.
 - CRDT-backed shared content (e.g. Yjs) for richer co-editing, with flow control still host-authoritative.

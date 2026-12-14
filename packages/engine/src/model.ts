@@ -48,7 +48,7 @@ export interface StepPosition {
 /** What one artifact declares, as the engine needs it (never the whole definition). */
 export interface ArtifactPlan {
   readonly id: string;
-  /** `notes`, `list`, `votes`, `commitment` or `none`. */
+  /** `notes`, `list`, `votes`, `commitment`, `rating` or `none`. */
   readonly kind: string;
   /** `participant` or `group`: who a value belongs to. */
   readonly scope: 'participant' | 'group';
@@ -160,6 +160,11 @@ export interface StepPlan {
    * round. Absent: the step has no client.
    */
   readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
+  /**
+   * Blind routing (the card mill): the notes artifact `of` whose cards this step hands out
+   * to rate, and `round` (1 to 5), which sets the offset (see `routing.ts`). Absent: no routing.
+   */
+  readonly routing?: { readonly of: string; readonly round: number };
   readonly artifacts: readonly ArtifactPlan[];
 }
 
@@ -510,6 +515,16 @@ export type Command =
   | { readonly type: 'extendTimer'; readonly byMs: number }
   | { readonly type: 'skipTimer' }
   /**
+   * Card-mill scoring: score the card routed to you this round, from 1 to 5. A rating is one
+   * value per rater per step; a second `rate` in the same step replaces the first.
+   */
+  | {
+      readonly type: 'rate';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly score: number;
+    }
+  /**
    * A dot: round `side` votes for the artifact `forId` (owned by `forOwner`). The same command
    * takes the dot back. `allocation` is the step's declared dot count. `noteFor` names one
    * note card of a `notes` target: a board holds many cards per owner, so a dot lands on a
@@ -748,6 +763,8 @@ export type Event =
       readonly forOwner: string;
       readonly side: 'yes' | 'no';
     }
+  /** A rating was written, or the same rater replaced it within the step. */
+  | { readonly type: 'rated'; readonly artifact: Artifact }
   /** A step's artifact values were gathered into labelled clusters (`organize`). */
   | {
       readonly type: 'artifactsClustered';

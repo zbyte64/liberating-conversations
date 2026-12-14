@@ -129,6 +129,8 @@ client that knows none of them simply draws its generic panels.
 
 - **Stations grouping and station map.** A grouping may be `stations`, with `from` (the notes artifact whose live cards are the stations) and `round` (1 to 7; the grouping plan reports it). The audience is dealt across the stations once, and each round moves every group one station on, so every group visits every station. A presenter is the first member of their station's group. A notes artifact may `attachTo` a station card: such a value stays visible to the card's author after the audience has moved on. The surface `component` enum gains `station-map`, and the library gains `shift-and-share`.
 
+- **25/10 Crowdsourcing.** A `rating` artifact kind (`scale: 5`, held) holds each rater's score for a step as one JSON value, `{noteId, score}`. Ratings are made with `rate` (`contribute`), refused for a card the rater authored, for a card already scored by that rater in an earlier round, and for an unknown or invalid score; each emits `rated`. A step may declare `routing: { of, round }`, which deals each card blind to one rater per round. `release` gains an optional `stepId` and refuses an artifact that is not held. The `card-mill` surface is added to the surface components.
+
 ## 0.2.0-draft — Phase 6 (agents)
 
 Additive. A 0.1 peer keeps interoperating: the new fields are optional, the new commands and

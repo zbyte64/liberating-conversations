@@ -18,6 +18,7 @@ import { impromptuNetworkingDefinition } from './impromptu-networking.js';
 import { nextStepDefinition } from './next-step.js';
 import { oneTwoFourAllDefinition } from './one-two-four-all.js';
 import { socialNetworkWebbingDefinition } from './social-network-webbing.js';
+import { twentyFiveTenDefinition } from './twenty-five-ten.js';
 import { minSpecsDefinition } from './min-specs.js';
 import { creativeDestructionDefinition } from './creative-destruction.js';
 import { shiftAndShareDefinition } from './shift-and-share.js';
@@ -40,6 +41,7 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
   generativeRelationshipsStarDefinition,
   drawingTogetherDefinition,
   socialNetworkWebbingDefinition,
+  twentyFiveTenDefinition,
   nextStepDefinition,
   spiralJournalDefinition,
   troikaConsultingDefinition,

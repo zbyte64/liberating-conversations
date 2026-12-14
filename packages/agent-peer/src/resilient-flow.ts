@@ -800,6 +800,15 @@ export class ResilientFlow {
     this.command({ type: 'vote', side: 'yes', ...options });
   }
 
+  /** One score for a routed card (`rate`), 1 to 5. A later score in the same round replaces it. */
+  rate(options: {
+    readonly artifactId: string;
+    readonly noteId: string;
+    readonly score: number;
+  }): void {
+    this.command({ type: 'rate', ...options });
+  }
+
   /** This person's place on one axis of a position artifact (`setPosition`), 0–1. */
   setPosition(artifactId: string, axis: string, value: number): void {
     this.command({ type: 'setPosition', artifactId, axis, value });

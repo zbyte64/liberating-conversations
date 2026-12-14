@@ -95,6 +95,12 @@ export {
   socialNetworkWebbing,
   socialNetworkWebbingDefinition,
 } from './social-network-webbing.js';
+export {
+  TWENTY_FIVE_TEN_ID,
+  TWENTY_FIVE_TEN_URL,
+  twentyFiveTen,
+  twentyFiveTenDefinition,
+} from './twenty-five-ten.js';
 export { NEXT_STEP_ID, NEXT_STEP_INVITATION, nextStep } from './next-step.js';
 export { SPIRAL_JOURNAL_ID, SPIRAL_JOURNAL_URL, spiralJournal } from './spiral-journal.js';
 export {

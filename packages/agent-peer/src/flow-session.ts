@@ -20,9 +20,13 @@ import {
   clientOfGroup,
   remainingForClient,
   roleInGroup,
+  ratingOf,
   rolesOf,
+  routedTo,
+  routingOrder,
   spotlightOfStep,
   votesOf,
+  type RoutedCard,
   type StepRole,
   type Artifact,
   type Command,
@@ -40,6 +44,16 @@ import {
 } from '@libcon/structures';
 
 import { activityOf, type ActivityEntry } from './activity.js';
+import { rankCards, type RatedCard, type RatingView } from './ratings.js';
+
+/** The rating artifacts a step declares (25/10 Crowdsourcing): a facilitator releases them. */
+function ratedIdsOf(step: {
+  readonly artifacts: readonly { readonly id: string; readonly kind: string }[];
+}): string[] {
+  return step.artifacts
+    .filter((artifact) => artifact.kind === 'rating')
+    .map((artifact) => artifact.id);
+}
 
 /** The topic flow bodies travel on. */
 export const FLOW_TOPIC = 'flow';
@@ -314,6 +328,8 @@ export interface FlowView {
     readonly title: string;
     /** The template zone this step's new cards land in (`template-board` with an active zone). */
     readonly activeZone?: string;
+    /** The rating artifacts this step declares (25/10 Crowdsourcing): a facilitator releases them. */
+    readonly rated?: readonly string[];
   }[];
   readonly harvest: readonly HarvestEntry[];
   /** What the current step collects, as this person sees it. */
@@ -326,6 +342,19 @@ export interface FlowView {
     readonly forId: string;
     readonly forNote?: string;
   }[];
+  /**
+   * 25/10 Crowdsourcing. The card the routing hands me this round (never one I wrote), and the
+   * score I gave it; `routing` names the round and how many rating rounds the structure runs.
+   */
+  readonly myCard?: { readonly noteId: string; readonly text: string } | null;
+  readonly myScore?: number | null;
+  readonly routing?: { readonly round: number; readonly rounds: number } | null;
+  /** The cards with released scores, ranked: totals, counts and ties (the countdown). */
+  readonly ratings?: readonly RatingView[];
+  /** The current step is the countdown: a routing-free step that follows a rated step. */
+  readonly countdown?: boolean;
+  /** Held rating artifacts of earlier steps, which the countdown releases (facilitator only). */
+  readonly releasable?: readonly { readonly stepId: string; readonly artifactId: string }[];
   /** Timer actions the current step allows. */
   readonly timerPolicy: TimerPolicyView;
   /** The summary screen, when one is showing. */
@@ -705,6 +734,15 @@ export class FlowSession {
     this.command({ type: 'vote', side: 'yes', ...options });
   }
 
+  /** One score for a routed card (`rate`), 1 to 5. A later score in the same round replaces it. */
+  rate(options: {
+    readonly artifactId: string;
+    readonly noteId: string;
+    readonly score: number;
+  }): void {
+    this.command({ type: 'rate', ...options });
+  }
+
   /** This person's place on one axis of a position artifact (`setPosition`), 0–1. */
   setPosition(artifactId: string, axis: string, value: number): void {
     this.command({ type: 'setPosition', artifactId, axis, value });
@@ -958,8 +996,102 @@ export class FlowSession {
       ...(value.reason !== undefined ? { reason: value.reason } : {}),
     });
     const myNotesBoard = [...myCards.values()].map(cardView);
+    // 25/10 Crowdsourcing: a rating is a score for one card, not a harvest entry. The routing
+    // hands each card to a stranger in a rating round; the countdown totals the released scores.
+    const ratingsOf = new Map(
+      (structure?.steps ?? []).map((candidate) => [candidate.id, new Set(ratedIdsOf(candidate))]),
+    );
+    const ratingIds =
+      step === undefined ? new Set<string>() : (ratingsOf.get(step.id) ?? new Set());
+    const routing = step?.routing;
+    const routedCards: RoutedCard[] = [];
+    const cardText = new Map<string, string>();
+    for (const value of state.artifacts) {
+      if (
+        routing === undefined ||
+        value.stepId !== step?.id ||
+        value.artifactId !== routing.of ||
+        value.noteId === undefined ||
+        value.deleted === true
+      ) {
+        continue;
+      }
+      routedCards.push({ noteId: value.noteId, owner: value.owner });
+      cardText.set(value.noteId, value.text);
+    }
+    const dealt =
+      routing === undefined
+        ? null
+        : routedTo(routingOrder(routedCards), routing.round, this.#ownPeerId);
+    const myCard =
+      dealt === null ? null : { noteId: dealt.noteId, text: cardText.get(dealt.noteId) ?? '' };
+    const myRating = state.artifacts.find(
+      (value) =>
+        value.stepId === step?.id &&
+        value.owner === this.#ownPeerId &&
+        ratingIds.has(value.artifactId),
+    );
+    const myScore = dealt === null || myRating === undefined ? null : ratingOf(myRating).score;
+    const routingView =
+      routing === undefined || structure === undefined
+        ? null
+        : {
+            round: routing.round,
+            rounds: structure.steps.filter((candidate) => candidate.routing?.of === routing.of)
+              .length,
+          };
+    const noteIds = new Set(
+      step?.artifacts
+        .filter((artifact) => artifact.kind === 'notes')
+        .map((artifact) => artifact.id),
+    );
+    const cards: RatedCard[] = state.artifacts.flatMap((value) =>
+      noteIds.has(value.artifactId) && value.noteId !== undefined && value.deleted !== true
+        ? [
+            {
+              noteId: value.noteId,
+              text: value.text,
+              ownerName: nameOfOwner(value.owner),
+              mine: value.owner === this.#ownPeerId,
+            },
+          ]
+        : [],
+    );
+    const released = state.outputs.flatMap((value) =>
+      ratingsOf.get(value.stepId)?.has(value.artifactId) === true &&
+      value.held !== true &&
+      value.deleted !== true
+        ? [ratingOf(value)]
+        : [],
+    );
+    const ratings = rankCards(cards, released);
+    const stepPos = (structure?.steps ?? []).findIndex((candidate) => candidate.id === step?.id);
+    const countdown =
+      routing === undefined &&
+      stepPos > 0 &&
+      (structure?.steps ?? [])
+        .slice(0, stepPos)
+        .some((candidate) => ratedIdsOf(candidate).length > 0);
+    const releasable = (structure?.steps ?? []).flatMap((candidate) =>
+      ratedIdsOf(candidate).flatMap((artifactId) =>
+        state.outputs.some(
+          (value) =>
+            value.stepId === candidate.id &&
+            value.artifactId === artifactId &&
+            value.held === true &&
+            value.deleted !== true,
+        )
+          ? [{ stepId: candidate.id, artifactId }]
+          : [],
+      ),
+    );
     const harvest = state.artifacts
-      .filter((artifact) => artifact.scope === 'participant' && visible(artifact))
+      .filter(
+        (artifact) =>
+          artifact.scope === 'participant' &&
+          !ratingIds.has(artifact.artifactId) &&
+          visible(artifact),
+      )
       .map((artifact) => ({ name: nameOfOwner(artifact.owner), text: artifact.text }));
 
     const remainingMs = remainingForClient(state.timer, this.#hostOffset(), this.#now());
@@ -1197,9 +1329,16 @@ export class FlowSession {
         })),
       myNotes: ownNotes.join('\n\n'),
       myNotesBoard,
+      myCard,
+      myScore,
+      routing: routingView,
+      ratings,
+      countdown,
+      releasable,
       structureSteps: (structure?.steps ?? []).map((candidate) => ({
         id: candidate.id,
         title: candidate.title,
+        ...(ratedIdsOf(candidate).length > 0 ? { rated: ratedIdsOf(candidate) } : {}),
         ...(candidate.surface?.activeZone !== undefined
           ? { activeZone: candidate.surface.activeZone }
           : {}),

@@ -159,6 +159,14 @@ export {
   unique,
 } from './state.js';
 export {
+  ratingOf,
+  routedTo,
+  routeRound,
+  routingOrder,
+  type Rating,
+  type RoutedCard,
+} from './routing.js';
+export {
   formatRemaining,
   isFinished,
   isRunning,
