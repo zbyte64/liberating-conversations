@@ -14,6 +14,8 @@ export const SURFACE_COMPONENTS = [
   'fifteen-card',
   'template-board',
   'axis-board',
+  'network-map',
+  'drawing-board',
 ] as const;
 
 /** A component name a definition may declare. */

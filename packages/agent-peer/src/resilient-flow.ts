@@ -720,8 +720,14 @@ export class ResilientFlow {
   }
 
   /** Edit one of this person's own cards in place; its identity and place stay. */
-  editNote(artifactId: string, noteId: string, text: string): void {
-    this.command({ type: 'editNote', artifactId, noteId, text });
+  editNote(artifactId: string, noteId: string, text: string, attachedTo?: string): void {
+    this.command({
+      type: 'editNote',
+      artifactId,
+      noteId,
+      text,
+      ...(attachedTo !== undefined ? { attachedTo } : {}),
+    });
   }
 
   /** Move one of this person's own cards on its board (fractions of the board, 0–1). */
@@ -774,6 +780,21 @@ export class ResilientFlow {
   /** This person's place on one axis of a position artifact (`setPosition`), 0–1. */
   setPosition(artifactId: string, axis: string, value: number): void {
     this.command({ type: 'setPosition', artifactId, axis, value });
+  }
+
+  /** Join two cards of a links artifact with one of its relations (`link`). */
+  link(artifactId: string, from: string, to: string, relation: string): void {
+    this.command({ type: 'link', artifactId, from, to, relation });
+  }
+
+  /** Add one stroke or stamp (a drawing mark, contract §2.4) to this person's drawing. */
+  draw(artifactId: string, mark: string): void {
+    this.command({ type: 'draw', artifactId, mark });
+  }
+
+  /** Remove this person's last mark from their drawing (`undoMark`). */
+  undoMark(artifactId: string): void {
+    this.command({ type: 'undoMark', artifactId });
   }
 
   // ------------------------------------------------------------------ inbound

@@ -1,0 +1,393 @@
+<script lang="ts">
+  // The drawing page of Drawing Together (canvas-family contract §6.3). One fixed 4:3 page
+  // that a step asks of in one of four modes (`modeOf`): a draft to make (with earlier drafts
+  // shown small beside it), a read of a partner's draft from a rotating step, a gallery of
+  // everyone's drafts with a themes board under it, or a practice page that keeps nothing.
+  //
+  // A pen draws on the page: perfect-freehand outlines the stroke as it is drawn, and the
+  // finished stroke is simplified to the codec's point budget and sent as one mark. A stamp
+  // is one of five symbols, placed by dragging it from the palette onto the page, or by
+  // arming it with a press and tapping the page. Keyboard: the page takes focus, arrows move
+  // a cursor, digits 1–5 stamp a symbol at it, and Ctrl+Z undoes. The ink meter shows what the
+  // drawing holds of its allowance; a mark that would overfill the page is refused locally.
+
+  import { DragDropProvider } from '@dnd-kit/svelte';
+  import {
+    Feedback,
+    PointerActivationConstraints,
+    PointerSensor,
+    type DragEndEvent,
+  } from '@dnd-kit/dom';
+  import {
+    decodeMarks,
+    encodeMark,
+    fitPoints,
+    inkAllowance,
+    SYMBOLS,
+    type DrawingSymbol,
+    type Mark,
+    type Point,
+    type Stamp,
+  } from '@libcon/engine';
+
+  import {
+    drawRefusal,
+    INK,
+    INK_NAMES,
+    latestDrafts,
+    modeOf,
+    nudge,
+    PEN_WIDTH,
+    PRACTICE_ALLOWANCE,
+    pageOf,
+    SIZES,
+    STAMP_SIDE,
+    type Size,
+  } from './drawing';
+  import DrawingArt from './DrawingArt.svelte';
+  import DropZone from './DropZone.svelte';
+  import NoteBoard from './NoteBoard.svelte';
+  import SymbolChip from './SymbolChip.svelte';
+  import { asCard, type SurfaceProps } from './props';
+
+  let {
+    view,
+    ownPeerId,
+    onSaveNote,
+    onEditNote,
+    onMoveNote,
+    onDeleteNote,
+    onDraw,
+    onUndoMark,
+  }: SurfaceProps = $props();
+
+  // A pen and a finger press in the page; a mouse needs 4px of travel, a finger a 250ms press,
+  // so a tap still arms a symbol. Chips are buttons, so the drag may start on them.
+  const SENSORS = [
+    PointerSensor.configure({
+      activationConstraints: (event) =>
+        event.pointerType === 'touch'
+          ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+          : [new PointerActivationConstraints.Distance({ value: 4 })],
+      preventActivation: () => false,
+    }),
+  ];
+
+  const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+
+  const drawingArtifact = $derived(view.artifacts.find((artifact) => artifact.kind === 'drawing'));
+  const drawingId = $derived(drawingArtifact?.artifactId);
+  const drawingsFrom = $derived(view.surface?.drawingsFrom ?? []);
+  const mode = $derived(
+    modeOf({
+      ownDrawing: drawingArtifact !== undefined,
+      drawingsFrom,
+      rotating: view.groupingKind === 'rotatePairs',
+    }),
+  );
+  const canDraw = $derived(mode === 'draft' || mode === 'practice');
+
+  // A practice page keeps its marks here and forgets them at the next step; a draft's marks
+  // are the drawing artifact's text, so they survive a reload and come back from the echo.
+  let localMarks = $state<Mark[]>([]);
+  $effect(() => {
+    void view.stepId;
+    localMarks = [];
+    refused = false;
+  });
+
+  const ownMarks = $derived(decodeMarks(drawingArtifact?.text ?? '') ?? []);
+  const marks = $derived(mode === 'practice' ? localMarks : ownMarks);
+  const inkText = $derived(
+    mode === 'practice'
+      ? marks.map((mark) => encodeMark(mark)).join(';')
+      : (drawingArtifact?.text ?? ''),
+  );
+  // The engine divides the ink by every drawing the structure declares; the view carries only
+  // the drawings this page is built from, so a first draft is allowed a little more than the
+  // engine accepts. The engine's refusal stands (VISUAL_LIBRARIES notes this view gap).
+  const allowance = $derived(
+    mode === 'practice'
+      ? PRACTICE_ALLOWANCE
+      : inkAllowance(view.roster.filter((member) => !member.agent).length, drawingsFrom.length + 1),
+  );
+  const fill = $derived(Math.min(100, (inkText.length / Math.max(1, allowance)) * 100));
+
+  let refused = $state(false);
+  let colour = $state(0);
+  let size = $state<Size>(2);
+  let armed = $state<DrawingSymbol | null>(null);
+  let stroke = $state<{
+    kind: 'stroke';
+    colour: number;
+    size: Size;
+    pressure: boolean;
+    points: Point[];
+  } | null>(null);
+  let cursor = $state<Point>({ x: 500, y: 375 });
+  let focused = $state(false);
+  let pageEl = $state<SVGSVGElement | null>(null);
+
+  const priorDrafts = $derived(latestDrafts(view.priorRungs, drawingsFrom));
+  const priorMine = $derived(priorDrafts.get(ownPeerId));
+  const partner = $derived(view.myGroup?.members.find((member) => member !== ownPeerId));
+  const partnerDraft = $derived(partner === undefined ? undefined : priorDrafts.get(partner));
+  const notesId = $derived(view.surface?.artifacts?.[0]);
+  const themeCards = $derived(view.artifacts.flatMap((artifact) => asCard(artifact) ?? []));
+
+  function stampMark(point: Point, symbol: DrawingSymbol): Stamp {
+    return { kind: 'stamp', colour, symbol, x: point.x, y: point.y, size: STAMP_SIDE[size] };
+  }
+
+  function add(mark: Mark) {
+    if (drawRefusal(marks, mark, inkText, allowance) !== null) {
+      refused = true;
+      return;
+    }
+    refused = false;
+    if (mode === 'practice') localMarks.push(mark);
+    else if (drawingId !== undefined) onDraw(drawingId, encodeMark(mark));
+  }
+
+  function undo() {
+    refused = false;
+    if (mode === 'practice') localMarks.pop();
+    else if (drawingId !== undefined) onUndoMark(drawingId);
+  }
+
+  function pointAt(event: PointerEvent): Point | null {
+    if (pageEl === null) return null;
+    const point = pageOf({ x: event.clientX, y: event.clientY }, pageEl.getBoundingClientRect());
+    if (point === null) return null;
+    return event.pointerType === 'pen' ? { ...point, pressure: event.pressure } : point;
+  }
+
+  function pressPage(event: PointerEvent) {
+    if (!canDraw || event.button !== 0) return;
+    const point = pointAt(event);
+    if (point === null) return;
+    pageEl?.setPointerCapture(event.pointerId);
+    if (armed !== null) {
+      add(stampMark(point, armed));
+      armed = null;
+      return;
+    }
+    stroke = {
+      kind: 'stroke',
+      colour,
+      size,
+      pressure: event.pointerType === 'pen',
+      points: [point],
+    };
+  }
+
+  function moveOnPage(event: PointerEvent) {
+    if (stroke === null) return;
+    const point = pointAt(event);
+    if (point !== null) stroke.points.push(point);
+  }
+
+  function endStroke() {
+    if (stroke === null) return;
+    const done = stroke;
+    stroke = null;
+    add({ ...done, points: fitPoints(done.points) });
+  }
+
+  function dropped(event: DragEndEvent) {
+    const symbol = SYMBOLS.find((name) => `symbol:${name}` === String(event.operation.source?.id));
+    if (event.canceled || String(event.operation.target?.id) !== 'page') return;
+    if (symbol === undefined || pageEl === null) return;
+    const point = pageOf(event.operation.position.current, pageEl.getBoundingClientRect());
+    if (point !== null) add(stampMark(point, symbol));
+  }
+
+  function keyOnPage(event: KeyboardEvent) {
+    const step = ARROWS[event.key];
+    if (step !== undefined) {
+      event.preventDefault();
+      cursor = nudge(cursor, step[0], step[1]);
+      return;
+    }
+    const symbol = SYMBOLS[Number(event.key) - 1];
+    if (canDraw && symbol !== undefined) {
+      event.preventDefault();
+      add(stampMark(cursor, symbol));
+    }
+  }
+
+  function undoKey(event: KeyboardEvent) {
+    if (!canDraw || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+      return;
+    event.preventDefault();
+    undo();
+  }
+</script>
+
+<svelte:window onkeydown={undoKey} />
+
+<DragDropProvider
+  sensors={SENSORS}
+  plugins={(defaults) => [
+    ...defaults.filter((plugin) => plugin !== Feedback),
+    Feedback.configure({ dropAnimation: null }),
+  ]}
+  onDragEnd={dropped}
+>
+  <section class="surface drawing-surface" data-testid="drawing-board">
+    {#if mode === 'practice'}
+      <p class="practice-label" data-testid="practice-label">Practice — not kept</p>
+    {/if}
+
+    {#if canDraw}
+      <div class="drawing-tools" role="toolbar" aria-label="Drawing tools">
+        <div class="swatches" role="group" aria-label="Ink colour">
+          {#each INK as ink, index (ink)}
+            <button
+              type="button"
+              class="swatch"
+              data-testid="colour-{INK_NAMES[index]}"
+              aria-label={INK_NAMES[index]}
+              aria-pressed={colour === index}
+              style:background={ink}
+              onclick={() => (colour = index)}
+            ></button>
+          {/each}
+        </div>
+        <div class="sizes" role="group" aria-label="Size">
+          {#each SIZES as step (step)}
+            <button
+              type="button"
+              class="size"
+              data-testid="size-{step}"
+              aria-label="Size {step}"
+              aria-pressed={size === step}
+              onclick={() => (size = step)}
+            >
+              <span
+                class="size-dot"
+                style:width="{PEN_WIDTH[step] / 2}px"
+                style:height="{PEN_WIDTH[step] / 2}px"
+              ></span>
+            </button>
+          {/each}
+        </div>
+        <div class="symbols" role="group" aria-label="Symbols">
+          {#each SYMBOLS as symbol (symbol)}
+            <SymbolChip
+              {symbol}
+              {colour}
+              pressed={armed === symbol}
+              onpick={() => (armed = armed === symbol ? null : symbol)}
+            />
+          {/each}
+        </div>
+        <button
+          type="button"
+          class="undo-mark"
+          data-testid="undo-mark"
+          disabled={marks.length === 0}
+          onclick={undo}
+        >
+          Undo
+        </button>
+      </div>
+
+      <DropZone id="page" class="drawing-page" data-testid="drawing-page">
+        <DrawingArt
+          bind:element={pageEl}
+          {marks}
+          live={stroke}
+          label="Drawing page"
+          data-testid="drawing-art"
+          role="application"
+          tabindex={0}
+          onpointerdown={pressPage}
+          onpointermove={moveOnPage}
+          onpointerup={endStroke}
+          onpointercancel={endStroke}
+          onkeydown={keyOnPage}
+          onfocus={() => (focused = true)}
+          onblur={() => (focused = false)}
+        >
+          {#if focused}
+            <circle class="page-cursor" cx={cursor.x} cy={cursor.y} r="14" aria-hidden="true" />
+          {/if}
+        </DrawingArt>
+      </DropZone>
+
+      <div
+        class="ink-meter"
+        data-testid="ink-meter"
+        role="meter"
+        aria-label="Ink used"
+        aria-valuemin={0}
+        aria-valuemax={allowance}
+        aria-valuenow={inkText.length}
+      >
+        <span style:width="{fill}%"></span>
+      </div>
+      {#if refused}
+        <p class="page-full" data-testid="page-full" role="status">
+          Page full — undo to keep drawing
+        </p>
+      {/if}
+    {/if}
+
+    {#if mode === 'draft' && priorMine !== undefined}
+      <figure class="prior-draft" data-testid="prior-draft">
+        <DrawingArt marks={decodeMarks(priorMine.text) ?? []} label="Your first drawing" />
+        <figcaption>Your first drawing</figcaption>
+      </figure>
+    {/if}
+
+    {#if mode === 'read'}
+      {#if partnerDraft !== undefined && partner !== undefined}
+        <figure class="partner-draft" data-testid="partner-draft">
+          <DrawingArt
+            marks={decodeMarks(partnerDraft.text) ?? []}
+            label="{partnerDraft.ownerName}'s drawing"
+          />
+          <figcaption>{partnerDraft.ownerName}</figcaption>
+        </figure>
+      {/if}
+      {#if priorMine !== undefined}
+        <figure class="my-draft-small" data-testid="my-draft-small">
+          <DrawingArt marks={decodeMarks(priorMine.text) ?? []} label="Your drawing" />
+          <figcaption>Yours</figcaption>
+        </figure>
+      {/if}
+    {/if}
+
+    {#if mode === 'gallery'}
+      <ul class="gallery-grid" data-testid="gallery-grid">
+        {#each [...priorDrafts] as [owner, draft] (owner)}
+          <li class="gallery-draft" data-testid="gallery-draft" data-owner={owner}>
+            <DrawingArt marks={decodeMarks(draft.text) ?? []} label="{draft.ownerName}'s drawing" />
+            <span>{draft.ownerName}</span>
+          </li>
+        {/each}
+      </ul>
+      {#if notesId !== undefined}
+        <NoteBoard
+          cards={themeCards}
+          {ownPeerId}
+          stepId={view.stepId}
+          testId="themes-board"
+          emptyText="Write the first theme you noticed."
+          composerPlaceholder="Name a theme…"
+          onAdd={(text) => onSaveNote(notesId, text)}
+          onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+          onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+          onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+        />
+      {/if}
+    {/if}
+  </section>
+</DragDropProvider>

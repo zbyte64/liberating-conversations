@@ -33,6 +33,7 @@ import {
   pairingsOfCircle,
   pairs,
 } from './grouping.js';
+import { capacityRefusal, decodeMark, decodeMarks, inkAllowance, type Mark } from './drawing.js';
 import { memberOf, unique } from './state.js';
 import type {
   Artifact,
@@ -86,6 +87,9 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   vote: 'contribute',
   postNote: 'contribute',
   setPosition: 'contribute',
+  link: 'contribute',
+  draw: 'contribute',
+  undoMark: 'contribute',
 };
 
 /** Every command type, for exhaustiveness checks and the permission matrix. */
@@ -155,6 +159,12 @@ export function validateCommand(
       return postNote(state, from, command, context);
     case 'setPosition':
       return setPosition(state, from, command, context);
+    case 'link':
+      return link(state, from, command, context);
+    case 'draw':
+      return draw(state, from, command, context);
+    case 'undoMark':
+      return undoMark(state, from, command, context);
     case 'editNote':
       return editNote(state, from, command, context);
     case 'moveNote':
@@ -904,8 +914,8 @@ function timerOf(step: StepPlan, round: number): TimerState {
  * The artifacts a step starts with. Three sources, all structure-agnostic:
  *
  * 1. **the step's own earlier value** — an artifact id the step declares that already exists
- *    starts from what was written. For `notes` that is **every card** the session holds under
- *    the id (a board that follows its authors across steps); for other kinds it is the latest
+ *    starts from what was written. For `notes` and `links` that is **every card** the session
+ *    holds under the id (a board that follows its authors across steps); for other kinds it is the latest
  *    value per owner, so a list started in one step continues in another without losing work;
  * 2. **the previous step's carried value** — the same id with `carry: own`/`group`;
  * 3. **the string's carry-overs** — an entry moves `fromArtifact` of the previous entry into
@@ -950,8 +960,8 @@ export function carryArtifacts(
   };
   for (const declared of step.artifacts) {
     if (declared.kind === 'votes' || declared.carry === 'none') continue;
-    if (declared.kind === 'notes') {
-      // 1 — a notes board is every card of the running structure written under the id, in
+    if (declared.kind === 'notes' || declared.kind === 'links') {
+      // 1 — a notes board (or a links map) is every card of the running structure written under the id, in
       // the order the session produced them. The current step's values shadow older copies
       // of the same card (an edit made after the last carry), so a round never loses what
       // was just written. Another structure's cards stay in that structure's record.
@@ -1058,6 +1068,12 @@ function postNote(
   if (declared.kind === 'votes') {
     return reject('invalid', 'votes are cast with the vote command');
   }
+  if (declared.kind === 'links' || declared.kind === 'drawing') {
+    return reject(
+      'invalid',
+      `${declared.id} is written with ${declared.kind === 'links' ? 'link' : 'draw'}`,
+    );
+  }
   const sender = memberOf(state, from) as SessionMember;
   // `agents-excluded` is the room's own boundary: an agent admitted to the room does not see
   // (and does not write into) a step that keeps its content away from agents.
@@ -1145,17 +1161,18 @@ function ownCard(
   from: string,
   artifactId: string,
   noteId: string,
+  kinds: readonly ArtifactPlan['kind'][],
 ):
   | { readonly ok: true; readonly artifact: Artifact }
   | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string } {
   const step = currentStep(state);
   if (!step) return { ok: false, reason: 'no-session', detail: 'the session has not started' };
   const declared = step.artifacts.find((artifact) => artifact.id === artifactId);
-  if (!declared || declared.kind !== 'notes') {
+  if (!declared || !kinds.includes(declared.kind)) {
     return {
       ok: false,
       reason: 'unknown-artifact',
-      detail: `this step collects no notes under ${artifactId}`,
+      detail: `this step collects no ${kinds.join(' or ')} under ${artifactId}`,
     };
   }
   const sender = memberOf(state, from) as SessionMember;
@@ -1243,14 +1260,37 @@ function editNote(
   command: Extract<Command, { type: 'editNote' }>,
   context: CommandContext,
 ): CommandResult {
-  const found = ownCard(state, from, command.artifactId, command.noteId);
+  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes']);
   if (!found.ok) return found;
   const text = command.text.trim();
   if (text === '') return reject('empty-note', 'a note needs some text');
   if (text.length > 2000) return reject('invalid', 'a note is at most 2000 characters');
+  const step = currentStep(state) as StepPlan;
+  if (command.attachedTo !== undefined) {
+    const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+    if (declared?.attachTo === undefined) {
+      return reject(
+        'invalid',
+        `the artifact ${command.artifactId} does not hang on another artifact`,
+      );
+    }
+    if (!liveCard(state, step.id, declared.attachTo, command.attachedTo)) {
+      return reject('unknown-note', `no live card ${command.attachedTo} on ${declared.attachTo}`);
+    }
+  }
   return {
     ok: true,
-    events: [{ type: 'noteEdited', artifact: { ...found.artifact, text, updatedAt: context.now } }],
+    events: [
+      {
+        type: 'noteEdited',
+        artifact: {
+          ...found.artifact,
+          text,
+          ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
+          updatedAt: context.now,
+        },
+      },
+    ],
   };
 }
 
@@ -1261,7 +1301,7 @@ function moveNote(
   command: Extract<Command, { type: 'moveNote' }>,
   context: CommandContext,
 ): CommandResult {
-  const found = ownCard(state, from, command.artifactId, command.noteId);
+  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes']);
   if (!found.ok) return found;
   if (
     !Number.isFinite(command.x) ||
@@ -1298,7 +1338,7 @@ function deleteNote(
   from: string,
   command: Extract<Command, { type: 'deleteNote' }>,
 ): CommandResult {
-  const found = ownCard(state, from, command.artifactId, command.noteId);
+  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes', 'links']);
   if (!found.ok) return found;
   const step = currentStep(state);
   const live = step
@@ -1311,6 +1351,193 @@ function deleteNote(
       )
     : undefined;
   return { ok: true, events: [{ type: 'noteDeleted', artifact: live ?? found.artifact }] };
+}
+
+/** Whether a live (not torn off) card with this noteId sits on the artifact in the step. */
+function liveCard(
+  state: SessionState,
+  stepId: string,
+  artifactId: string,
+  noteId: string,
+): boolean {
+  return state.artifacts.some(
+    (value) =>
+      value.stepId === stepId &&
+      value.artifactId === artifactId &&
+      value.noteId === noteId &&
+      value.deleted !== true,
+  );
+}
+
+/** One join between two cards of the `between` notes artifact. Its text names the ends and the relation. */
+interface LinkValue {
+  readonly from: string;
+  readonly to: string;
+  readonly relation: string;
+}
+
+/** The unordered identity of a link: the same two cards with the same relation are one link. */
+function linkKey(value: LinkValue): string {
+  return [[value.from, value.to].sort().join('\u0000'), value.relation].join('\u0000');
+}
+
+/**
+ * Join two live cards with a relation (contract §1.2). The link is a card of its own: its noteId is
+ * the host's next seq, so `deleteNote` can unlink it like any card.
+ */
+function link(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'link' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'links') {
+    return reject('unknown-artifact', `this step collects no links under ${command.artifactId}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(declared, sender);
+  if (refused) return refused;
+  if (declared.relations?.includes(command.relation) !== true) {
+    return reject('invalid', `${command.relation} is not a relation of ${declared.id}`);
+  }
+  if (command.from === command.to) return reject('invalid', 'a link joins two different cards');
+  const between = declared.between ?? '';
+  for (const noteId of [command.from, command.to]) {
+    if (!liveCard(state, step.id, between, noteId)) {
+      return reject('unknown-note', `no live card ${noteId} on ${between}`);
+    }
+  }
+  const value: LinkValue = { from: command.from, to: command.to, relation: command.relation };
+  const key = linkKey(value);
+  const duplicate = state.artifacts.some(
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.deleted !== true &&
+      linkKey(JSON.parse(artifact.text) as LinkValue) === key,
+  );
+  if (duplicate) return reject('invalid', 'these two cards are already linked that way');
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner: from,
+    scope: declared.scope,
+    text: JSON.stringify(value),
+    noteId: `n${state.seq + 1}`,
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
+}
+
+/** Number of distinct drawing artifacts the current structure declares (the ink share's divisor). */
+function drawingCount(state: SessionState): number {
+  const structure = currentStructure(state);
+  const ids = new Set(
+    (structure?.steps ?? []).flatMap((step) =>
+      step.artifacts
+        .filter((artifact) => artifact.kind === 'drawing')
+        .map((artifact) => artifact.id),
+    ),
+  );
+  return ids.size;
+}
+
+/** The drawing the sender writes on, after the shared checks (kind, visibility, writer). */
+function drawingWrite(
+  state: SessionState,
+  from: string,
+  artifactId: string,
+):
+  | { readonly ok: true; readonly step: StepPlan; readonly current: Artifact | undefined }
+  | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string } {
+  const step = currentStep(state);
+  if (!step) return { ok: false, reason: 'no-session', detail: 'the session has not started' };
+  const declared = step.artifacts.find((artifact) => artifact.id === artifactId);
+  if (!declared || declared.kind !== 'drawing') {
+    return {
+      ok: false,
+      reason: 'unknown-artifact',
+      detail: `this step collects no drawing under ${artifactId}`,
+    };
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return {
+      ok: false,
+      reason: 'agents-excluded',
+      detail: 'this step keeps its content away from agents',
+    };
+  }
+  const refused = writerRefusal(declared, sender);
+  if (refused) return refused;
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id && artifact.artifactId === artifactId && artifact.owner === from,
+  );
+  return { ok: true, step, current };
+}
+
+/**
+ * Add one stroke or stamp to the sender's drawing (contract §1.4, §2.4). The drawing's text is its
+ * marks joined with `;`; a mark that would overfill the page or the ink is refused.
+ */
+function draw(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'draw' }>,
+  context: CommandContext,
+): CommandResult {
+  const write = drawingWrite(state, from, command.artifactId);
+  if (!write.ok) return write;
+  const mark: Mark | null = decodeMark(command.mark);
+  if (mark === null) return reject('invalid', 'not a drawing mark');
+  const text = write.current?.text ?? '';
+  const held = decodeMarks(text) ?? [];
+  if (capacityRefusal(held, mark) !== null) return reject('invalid', 'the page is full');
+  const value = text === '' ? command.mark : `${text};${command.mark}`;
+  const humans = state.roster.filter((member) => !member.agent).length;
+  if (value.length > inkAllowance(humans, drawingCount(state))) {
+    return reject('invalid', 'out of ink');
+  }
+  const artifact: Artifact = {
+    stepId: write.step.id,
+    artifactId: command.artifactId,
+    owner: from,
+    scope: 'participant',
+    text: value,
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
+}
+
+/** Remove the sender's last mark from their drawing; an empty drawing has an empty value. */
+function undoMark(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'undoMark' }>,
+  context: CommandContext,
+): CommandResult {
+  const write = drawingWrite(state, from, command.artifactId);
+  if (!write.ok) return write;
+  const text = write.current?.text ?? '';
+  if (text === '') return reject('invalid', 'there is no mark to undo');
+  const marks = text.split(';');
+  marks.pop();
+  const artifact: Artifact = {
+    stepId: write.step.id,
+    artifactId: command.artifactId,
+    owner: from,
+    scope: 'participant',
+    text: marks.join(';'),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
 }
 
 /**

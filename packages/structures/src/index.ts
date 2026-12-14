@@ -83,6 +83,18 @@ export {
   GENERATIVE_RELATIONSHIPS_STAR_URL,
   generativeRelationshipsStar,
 } from './generative-relationships-star.js';
+export {
+  DRAWING_TOGETHER_ID,
+  DRAWING_TOGETHER_URL,
+  drawingTogether,
+  drawingTogetherDefinition,
+} from './drawing-together.js';
+export {
+  SOCIAL_NETWORK_WEBBING_ID,
+  SOCIAL_NETWORK_WEBBING_URL,
+  socialNetworkWebbing,
+  socialNetworkWebbingDefinition,
+} from './social-network-webbing.js';
 export { NEXT_STEP_ID, NEXT_STEP_INVITATION, nextStep } from './next-step.js';
 export { STRUCTURES, findStructure } from './library.js';
 export {

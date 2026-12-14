@@ -6,7 +6,9 @@ import {
   CRITICAL_UNCERTAINTIES_ID,
   ECOCYCLE_PLANNING_ID,
   FOLDING_SPECTROGRAM_ID,
+  DRAWING_TOGETHER_ID,
   GENERATIVE_RELATIONSHIPS_STAR_ID,
+  SOCIAL_NETWORK_WEBBING_ID,
   ONE_TWO_FOUR_ALL_URL,
   STRUCTURES,
   ecocyclePlanning,
@@ -20,8 +22,8 @@ import {
 
 describe('1-2-4-All as data', () => {
   it('is the shipped definition, found by its id', () => {
-    // The library ships ten structures; 1-2-4-All is still among them.
-    expect(STRUCTURES).toHaveLength(10);
+    // The library ships twelve structures; 1-2-4-All is still among them.
+    expect(STRUCTURES).toHaveLength(12);
     const parsed = structureDefinitionSchema.parse(oneTwoFourAll);
     expect(findStructure(ONE_TWO_FOUR_ALL_ID)).toEqual(parsed);
     // The shipped definition is the raw data with every default filled in, nothing else.
@@ -439,6 +441,88 @@ describe('the template family as data', () => {
   it('refuses an axis-board whose step has no position artifact with the template’s axes', () => {
     const input = copyOf(FOLDING_SPECTROGRAM_ID);
     artOf(input, 0, 'stance').kind = { kind: 'position', axes: ['tone'] };
+    expect(valid(input)).toBe(false);
+  });
+});
+
+describe('the canvas family as data', () => {
+  type Input = StructureInput;
+  type Art = NonNullable<Input['steps'][number]['artifacts']>[number];
+  const copyOf = (id: string): Input => structuredClone(findStructure(id) as Input);
+  const stepOf = (input: Input, id: string) => {
+    const found = input.steps.find((step) => step.id === id);
+    if (!found) throw new Error(`no step ${id}`);
+    return found;
+  };
+  const artOf = (input: Input, stepId: string, id: string): Art => {
+    const found = stepOf(input, stepId).artifacts?.find((artifact) => artifact.id === id);
+    if (!found) throw new Error(`no artifact ${id}`);
+    return found;
+  };
+  const valid = (input: Input): boolean => structureDefinitionSchema.safeParse(input).success;
+
+  it('accepts the shipped Social Network Webbing and Drawing Together', () => {
+    expect(valid(copyOf(SOCIAL_NETWORK_WEBBING_ID))).toBe(true);
+    expect(valid(copyOf(DRAWING_TOGETHER_ID))).toBe(true);
+  });
+
+  it('rejects a links artifact whose between names no notes artifact of the step', () => {
+    const input = copyOf(SOCIAL_NETWORK_WEBBING_ID);
+    artOf(input, 'connect', 'links').kind = {
+      kind: 'links',
+      between: 'ghost',
+      relations: ['knows'],
+    };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('rejects a notes artifact that attaches to a list', () => {
+    const input = copyOf(SOCIAL_NETWORK_WEBBING_ID);
+    artOf(input, 'connect', 'people').kind = { kind: 'notes', attachTo: 'missing' };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('rejects a drawing that is not participant-scoped, or carries across steps', () => {
+    const group = copyOf(DRAWING_TOGETHER_ID);
+    artOf(group, 'draft-1', 'draft-1').scope = 'group';
+    expect(valid(group)).toBe(false);
+    const carried = copyOf(DRAWING_TOGETHER_ID);
+    artOf(carried, 'draft-1', 'draft-1').carry = 'own';
+    expect(valid(carried)).toBe(false);
+  });
+
+  it('rejects drawingsFrom that names a drawing from this step or a later one', () => {
+    const later = copyOf(DRAWING_TOGETHER_ID);
+    stepOf(later, 'draft-1').surface = {
+      component: 'drawing-board',
+      drawingsFrom: ['draft-2'],
+    } as never;
+    expect(valid(later)).toBe(false);
+  });
+
+  it('rejects drawingsFrom on a network map, and weaveFrom on a drawing board', () => {
+    const map = copyOf(SOCIAL_NETWORK_WEBBING_ID);
+    stepOf(map, 'core').surface = {
+      component: 'network-map',
+      artifacts: ['roles', 'people'],
+      drawingsFrom: ['draft-1'],
+    } as never;
+    expect(valid(map)).toBe(false);
+    const board = copyOf(DRAWING_TOGETHER_ID);
+    stepOf(board, 'shapes').surface = {
+      component: 'drawing-board',
+      weaveFrom: 'shapes',
+    } as never;
+    expect(valid(board)).toBe(false);
+  });
+
+  it('rejects weaveFrom that names a later step', () => {
+    const input = copyOf(SOCIAL_NETWORK_WEBBING_ID);
+    stepOf(input, 'core').surface = {
+      component: 'network-map',
+      artifacts: ['roles', 'people'],
+      weaveFrom: 'room',
+    } as never;
     expect(valid(input)).toBe(false);
   });
 });

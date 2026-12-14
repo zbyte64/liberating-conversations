@@ -154,6 +154,12 @@ panels. `spec/CHANGELOG.md` has the field list.
 'facilitator'` artifact refuses other members with `missing-capability`. A peer that knows
 none of this sees the artifacts as ordinary values.
 
+**Canvas-family vocabulary.** A links artifact (`kind: 'links'`) is joined with `link` (`contribute`):
+`artifactId`, `from`, `to` (live cards of its `between` artifact) and `relation`. Each link is stored as
+its own card (`artifactPosted`, text one JSON object of `from`, `to`, `relation`). A drawing artifact
+(`kind: 'drawing'`) takes `draw` (`artifactId` and a `mark` string) and `undoMark` (`artifactId`). A peer
+that knows none of this sees the artifacts as ordinary values.
+
 **Rate limits.** The relay keeps a per-socket token bucket: a burst of 300 frames, refilled at
 60 per second. The state host keeps one token bucket per peer (30 commands at once, refilling
 at 5 per second) and answers `flow-refusal` with reason `rate-limited` when it is empty; a

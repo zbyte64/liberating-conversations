@@ -22,7 +22,9 @@
     "@libcon/protocol": "workspace:*",
     "@libcon/structures": "workspace:*",
     "@libcon/transport": "workspace:*",
+    "@xyflow/svelte": "^2.1.0",
     "motion": "^15.0.2",
+    "perfect-freehand": "^1.2.3",
     "roughjs": "^4.6.6"
   },
   "devDependencies": {

@@ -10,6 +10,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DRAWING_TOGETHER_ID,
+  SOCIAL_NETWORK_WEBBING_ID,
   AGREEMENT_AND_CERTAINTY_ID,
   CRITICAL_UNCERTAINTIES_ID,
   ECOCYCLE_PLANNING_ID,
@@ -47,8 +49,13 @@ const V1 = [
 ];
 
 describe('the shipped library', () => {
-  it('ships the v1 structures, Ecocycle, the template-family four and the follow-up, each validating at load', () => {
-    expect(STRUCTURES.map((structure) => structure.id)).toEqual([...V1, NEXT_STEP_ID]);
+  it('ships the v1 structures, Ecocycle, the template-family four, the canvas pair and the follow-up, each validating at load', () => {
+    expect(STRUCTURES.map((structure) => structure.id)).toEqual([
+      ...V1,
+      DRAWING_TOGETHER_ID,
+      SOCIAL_NETWORK_WEBBING_ID,
+      NEXT_STEP_ID,
+    ]);
     for (const structure of STRUCTURES) {
       expect(structureDefinitionSchema.safeParse(structure).success, structure.id).toBe(true);
       expect(structure.steps.length, structure.id).toBeGreaterThan(0);

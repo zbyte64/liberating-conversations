@@ -45,12 +45,20 @@
     /** Flag one entry of this person's own list. */
     readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
     /** Edit one of this person's own note cards in place. */
-    readonly onEditNote: (artifactId: string, noteId: string, text: string) => void;
+    readonly onEditNote: (
+      artifactId: string,
+      noteId: string,
+      text: string,
+      attachedTo?: string,
+    ) => void;
     /** Move one of this person's own note cards on its board. */
     readonly onMoveNote: (artifactId: string, noteId: string, x: number, y: number) => void;
     /** Tear one of this person's own note cards off the board. */
     readonly onDeleteNote: (artifactId: string, noteId: string) => void;
     readonly onSetPosition: (artifactId: string, axis: string, value: number) => void;
+    readonly onLink: (artifactId: string, from: string, to: string, relation: string) => void;
+    readonly onDraw: (artifactId: string, mark: string) => void;
+    readonly onUndoMark: (artifactId: string) => void;
     /** This browser's own peer id, so the host controls skip its own entry. */
     readonly ownPeerId: string;
     readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
@@ -78,6 +86,9 @@
     onMoveNote,
     onDeleteNote,
     onSetPosition,
+    onLink,
+    onDraw,
+    onUndoMark,
     ownPeerId,
     onGrant,
     onRevoke,
@@ -243,6 +254,9 @@
         {onMoveNote}
         {onDeleteNote}
         {onSetPosition}
+        {onLink}
+        {onDraw}
+        {onUndoMark}
         {onVote}
         {onFlagEntry}
       />

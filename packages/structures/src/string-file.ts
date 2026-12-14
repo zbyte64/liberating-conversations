@@ -62,6 +62,8 @@ export interface StructureStepSummary {
     readonly template?: string;
     readonly highlight?: readonly string[];
     readonly axesFrom?: string;
+    readonly drawingsFrom?: readonly string[];
+    readonly weaveFrom?: string;
   };
   /** What the step collects: id, kind, who owns a value, and how it carries. */
   readonly artifacts: ReadonlyArray<{
@@ -79,6 +81,9 @@ export interface StructureStepSummary {
     readonly writer?: 'facilitator';
     /** A position artifact's axes, in declaration order. */
     readonly axes?: readonly string[];
+    /** A links artifact: the notes artifact its cards join, and the relations a link may name. */
+    readonly between?: string;
+    readonly relations?: readonly string[];
   }>;
 }
 
@@ -145,6 +150,8 @@ export interface ResolvableStructure {
       readonly template?: string;
       readonly highlight?: readonly string[];
       readonly axesFrom?: string;
+      readonly drawingsFrom?: readonly string[];
+      readonly weaveFrom?: string;
     };
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
@@ -153,6 +160,8 @@ export interface ResolvableStructure {
         readonly allocation?: number;
         readonly attachTo?: string;
         readonly axes?: readonly string[];
+        readonly between?: string;
+        readonly relations?: readonly string[];
       };
       readonly scope: 'participant' | 'group';
       readonly carry: 'none' | 'own' | 'group';
@@ -219,6 +228,10 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
               ...(step.surface.template ? { template: step.surface.template } : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
               ...(step.surface.axesFrom ? { axesFrom: step.surface.axesFrom } : {}),
+              ...(step.surface.drawingsFrom
+                ? { drawingsFrom: [...step.surface.drawingsFrom] }
+                : {}),
+              ...(step.surface.weaveFrom ? { weaveFrom: step.surface.weaveFrom } : {}),
             },
           }
         : {}),
@@ -235,6 +248,10 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
           ? { attachTo: artifact.kind.attachTo }
           : {}),
         ...(artifact.kind.axes !== undefined ? { axes: [...artifact.kind.axes] } : {}),
+        ...(artifact.kind.between !== undefined ? { between: artifact.kind.between } : {}),
+        ...(artifact.kind.relations !== undefined
+          ? { relations: [...artifact.kind.relations] }
+          : {}),
       })),
     })),
   };
@@ -348,6 +365,16 @@ function readPlans(
               ...(typeof surfaceRecord?.['axesFrom'] === 'string'
                 ? { axesFrom: surfaceRecord['axesFrom'] }
                 : {}),
+              ...(Array.isArray(surfaceRecord?.['drawingsFrom'])
+                ? {
+                    drawingsFrom: (surfaceRecord['drawingsFrom'] as unknown[]).filter(
+                      (entry): entry is string => typeof entry === 'string',
+                    ),
+                  }
+                : {}),
+              ...(typeof surfaceRecord?.['weaveFrom'] === 'string'
+                ? { weaveFrom: surfaceRecord['weaveFrom'] }
+                : {}),
               ...(Array.isArray(surfaceRecord?.['highlight'])
                 ? {
                     highlight: (surfaceRecord['highlight'] as unknown[]).filter(
@@ -392,6 +419,14 @@ function readPlans(
             ...(typeof item['jar'] === 'number' ? { jar: item['jar'] } : {}),
             ...(typeof item['attachTo'] === 'string' && item['attachTo'] !== ''
               ? { attachTo: item['attachTo'] }
+              : {}),
+            ...(typeof item['between'] === 'string' ? { between: item['between'] } : {}),
+            ...(Array.isArray(item['relations'])
+              ? {
+                  relations: (item['relations'] as unknown[]).filter(
+                    (a): a is string => typeof a === 'string',
+                  ),
+                }
               : {}),
             ...(item['writer'] === 'facilitator' ? { writer: 'facilitator' as const } : {}),
             ...(Array.isArray(item['axes'])

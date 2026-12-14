@@ -21,8 +21,9 @@ Versions and download figures were checked against the npm registry on 2026-12-0
 2. **DOM first.** Cards, seats, chips and zones are Svelte-rendered DOM: real buttons, focus,
    ARIA and `data-testid`s, so the clutter audit, the keyboard-only run and the 360px run keep
    working. Canvas-style rendering is limited to freehand strokes.
-3. **Licence-clean.** MIT or Apache-2.0 only: no licence keys, no mandatory watermark, no
-   telemetry. Anything else breaks "free to host" and self-hosting (ROADMAP §1–§2) or the
+3. **Licence-clean.** Permissive licences only, transitive dependencies included (MIT,
+   Apache-2.0, ISC, BSD-2/3-Clause, 0BSD; ADR 32 as amended): no licence keys, no mandatory
+   watermark, no telemetry. Anything else breaks "free to host" and self-hosting (ROADMAP §1–§2) or the
    no-inline-attribution rule (catalog §1.4).
 4. **Framework-free core.** Each library has a vanilla core with a thin Svelte binding (or none),
    so a later framework change does not mean redoing the board.
@@ -39,8 +40,8 @@ Versions and download figures were checked against the npm registry on 2026-12-0
 | [`@dnd-kit/svelte`](https://dndkit.com/svelte/quickstart) (+ `@dnd-kit/dom`) | 0.5.x, **pin exactly** (pre-1.0) | MIT | Drag, drop targets, collision, pointer/touch/keyboard sensors, screen-reader announcements | Every board |
 | [`@formkit/auto-animate`](https://auto-animate.formkit.com/) | 0.11.x | MIT | Zero-config animation for small lists that are not note cards | Chips, queues, trails |
 | [`roughjs`](https://roughjs.com/) | 4.6.x | MIT | Hand-drawn rendering of fixed templates (loops, quadrants, petals, rings, bands) | Template surfaces (dynamic import in `TemplateBoard`) |
-| [`@xyflow/svelte`](https://svelteflow.dev/) | 2.0.x | MIT | Node/edge graph editing | Social Network Webbing only |
-| [`perfect-freehand`](https://github.com/steveruizok/perfect-freehand) | 1.2.x | MIT | Pressure-sensitive stroke outlines | Drawing Together, Spiral Journal |
+| [`@xyflow/svelte`](https://svelteflow.dev/) | 2.1.x | MIT (its d3 dependencies are ISC and BSD-3-Clause) | Node/edge graph editing | Social Network Webbing only (dynamic import in `NetworkMap`) |
+| [`perfect-freehand`](https://github.com/steveruizok/perfect-freehand) | 1.2.x | MIT | Pressure-sensitive stroke outlines | Drawing Together, Spiral Journal (dynamic import in `DrawingBoard`) |
 
 ## 3. Catalog element → library
 
@@ -61,8 +62,8 @@ Versions and download figures were checked against the npm registry on 2026-12-0
 | Seats, spotlight, stations, talking token | Svelte layout + Motion `animate` (`shuffle()`) | A new partner's tile slides in beside mine; tilt is CSS `rotate` |
 | Partner trail, question queue, title mosaic | auto-animate (`autoList`) | Not note cards, so no shared layout ids; skips entries off-screen |
 | W3 rungs | Motion `animateLayout` | Rungs carry `data-layout="position"` + a rung id; entries keep the note's id |
-| Network map (Social Network Webbing) | Svelte Flow | Rings drawn with rough.js behind the nodes |
-| Drawing canvas (Drawing Together, Spiral Journal) | perfect-freehand on a fixed SVG page | Five-symbol palette as rough.js stamps |
+| Network map (Social Network Webbing) | Svelte Flow (`NetworkMap`), locked viewport | Rings drawn with rough.js behind the nodes; a node's ring is derived from its `pos`; links are a `links` artifact; closing triangles are a pure function (`surfaces/network.ts`) |
+| Drawing canvas (Drawing Together, Spiral Journal) | perfect-freehand on a fixed SVG page (`DrawingBoard`) | Five-symbol palette as rough.js stamps dragged on with dnd-kit; strokes and stamps are one compact `drawing` value per person (§4.8) |
 
 ## 4. Integration design
 
@@ -308,21 +309,52 @@ Built with the rest of the template family (§5 step 3):
 
 ### 4.7 Svelte Flow: Social Network Webbing only
 
-The one surface that needs edges. Lock the viewport (no pan/zoom, `fitView`, bounded
-`nodeExtent`); draw the Core / Immediate / Periphery rings with rough.js behind the nodes;
-nodes are person cards rendered as Svelte components. Gate changes through
-`onnodeschange` and `onbeforedelete` so only permitted moves reach the engine; `onconnect`
-becomes the graph artifact's add-edge command. Closing-triangle detection is a pure function
-over the graph artifact, unit-tested. Svelte Flow renders an attribution badge by default; it
-must be hidden (`proOptions`) to meet catalog §1.4. Dynamically imported.
+The one surface that needs edges. `NetworkMap.svelte` imports Svelte Flow and its CSS on
+mount, so neither enters the shared bundle. Its transitive d3 dependencies are ISC and
+BSD-3-Clause, which is why ADR 32's licence rule names the permissive family.
+
+- **Model.** People are cards of a `notes` artifact hung (`attachTo`) on a card of the role
+  legend, so a person's colour is their role's place in the legend; re-roling is `editNote`
+  with a new `attachedTo`. Links are a `links` artifact (`between: 'people'`, relations
+  `knows`, `influences`, `advises`): each link is a card of its own (`link`), unlinked with
+  `deleteNote` and carried per card like notes. Commitments are notes hung on a link.
+- **Map.** The viewport is locked (no pan or zoom, `fitView`, `nodeExtent` the 1000×1000
+  map) and the attribution badge is hidden with `proOptions`, as catalog §1.4 requires. The
+  Core / Immediate / Periphery rings are rough.js behind the nodes; a node's ring is derived
+  from its place (`ringOf`), never stored. Only my own nodes drag; a drop is one `moveNote`.
+  Dragging from one node's handle to another (`onconnect`) opens a three-relation picker,
+  then `link`. `influences` and `advises` carry an arrow; links born at or after the step
+  `surface.weaveFrom` names are dashed as new.
+- **Triangles.** `closingTriangles` (`surfaces/network.ts`, unit-tested) finds two people
+  with a shared neighbour and no link; from the weave step they are highlighted with an
+  "introduce A and B" hint, and a new link takes a commitment.
+- **Keyboard and 360px.** Every action also lives in a person list beside the map: "Link
+  to…" (person, then relation), tear-off with undo, re-role. At 360px the nodes become dots
+  and the list carries the work. The room step adds a switcher to read the other groups'
+  maps read-only.
 
 ### 4.8 perfect-freehand: bounded drawing pages
 
-A fixed-size SVG page per participant; pointer events collect `[x, y, pressure]`;
-`getStroke(points, options)` returns an outline polygon rendered as one SVG path. Each stroke
-is one entry in a single-author drawing artifact (no CRDT, per catalog Drawing Together). The
-five symbols are rough.js stamps placed with dnd-kit. The gallery view renders the same
-artifact read-only. Dynamically imported.
+`DrawingBoard.svelte` imports perfect-freehand on mount. The page is a fixed 4:3 SVG in page
+units (1000×750); pointer events collect `[x, y, pressure]`, and `getStroke` turns each stroke
+into one outline path.
+
+- **Storage.** The whole session state travels as one snapshot frame, the relay caps a frame
+  at 256 KiB, and every value sits in both `artifacts` and `outputs`. So a drawing is one
+  compact string per person (`packages/engine/src/drawing.ts`): marks joined by `;`, strokes
+  simplified (Ramer–Douglas–Peucker, at most 64 points) and delta-encoded as base64 VLQ, stamps
+  as symbol, centre and size. A page holds at most 60 strokes and 24 stamps, and an ink
+  allowance shares 72,000 characters across the room's drawings (3,000 per page up to about
+  twelve people). The engine refuses a mark past either limit; the page shows the ink left and
+  "Page full — undo to keep drawing". `draw` appends a mark, `undoMark` takes the last back.
+- **Never carried.** A `drawing` artifact is `carry: 'none'`. Later steps read the drafts
+  through `surface.drawingsFrom`, so a drawing exists once in the state: draft 1 beside the
+  fresh draft-2 page, a partner's latest draft in the reading rounds, everyone's in the
+  gallery.
+- **Palette.** Six colours, four stroke sizes, and the five symbols as rough.js stamps
+  dragged onto the page with dnd-kit. Keyboard: arrow keys move a cursor on the focused page,
+  1–5 stamp a symbol there, Ctrl+Z undoes. No text tool. A step with no drawing artifact and
+  no `drawingsFrom` is a practice page whose marks stay in the browser.
 
 ## 5. Delivery plan
 
@@ -348,8 +380,10 @@ The order follows catalog §6 and ROADMAP Phases 7–8.
    Spectrogram and STAR. Done (§4.6), proven by `pnpm test:e2e e2e/structure-surfaces.spec.ts
    -g "Ecocycle|Agreement & Certainty|Critical Uncertainties|Folding Spectrogram|STAR"`.
    The axis boards use projected pointer events rather than dnd-kit's axis modifier (§3).
-4. **Canvas family (backlog):** Svelte Flow for Social Network Webbing, perfect-freehand for
-   Drawing Together.
+4. **Canvas family:** Svelte Flow for Social Network Webbing, perfect-freehand for Drawing
+   Together. Done (§4.7, §4.8), proven by `pnpm test:e2e e2e/network-map.spec.ts
+   e2e/drawing-together.spec.ts`. ADR 32's licence rule was widened to the permissive family
+   for Svelte Flow's d3 dependencies.
 
 ## 6. Risks and fallbacks
 

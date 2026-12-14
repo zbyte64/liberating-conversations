@@ -104,6 +104,9 @@ export const groupingRuleSchema = z
   })
   .meta({ id: 'GroupingRule' });
 
+/** The relations a `links` artifact may name between two cards (contract §1.2). */
+export const LINK_RELATIONS = ['knows', 'influences', 'advises'] as const;
+
 /**
  * What a step collects (ROADMAP Phase 3, "Artifact types"). Every kind except `none` is
  * declared as an object `{ kind }` with the kind's own options, so the rules of one kind
@@ -118,6 +121,10 @@ export const groupingRuleSchema = z
  * - `position` — where each person stands on each of the step's `axes` (a fraction, 0–1, of the
  *   axis). Each person places themself with `setPosition`; the values drive `fold` and the
  *   `axis-board` surface.
+ * - `links` — relations between two cards of the `between` notes artifact of the same step; each
+ *   link is one card of its own, joined by `link` and removed by `deleteNote`.
+ * - `drawing` — a person's freehand drawing on the step's page; marks are added with `draw`, and
+ *   a later step reads it through `drawingsFrom`.
  */
 export const artifactKindSchema = z
   .discriminatedUnion('kind', [
@@ -163,6 +170,19 @@ export const artifactKindSchema = z
         axes: z.array(artifactIdSchema).min(1).max(4),
       })
       .meta({ title: 'PositionArtifact' }),
+    z
+      .strictObject({
+        kind: z.literal('links'),
+        /** The notes artifact of this step whose cards a link joins (exactly two ends are chosen from it). */
+        between: artifactIdSchema,
+        /** The relation names a person may give a link (one to three, unique). */
+        relations: z.array(z.enum(LINK_RELATIONS)).min(1).max(3),
+      })
+      .refine((link) => new Set(link.relations).size === link.relations.length, {
+        message: 'relations must be unique',
+      })
+      .meta({ title: 'LinksArtifact' }),
+    z.strictObject({ kind: z.literal('drawing') }).meta({ title: 'DrawingArtifact' }),
   ])
   .refine(
     (artifact) =>
@@ -278,6 +298,8 @@ export const surfaceSchema = z
       'fifteen-card',
       'template-board',
       'axis-board',
+      'network-map',
+      'drawing-board',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
@@ -293,10 +315,19 @@ export const surfaceSchema = z
      * two cards name the two axes of the matrix.
      */
     axesFrom: artifactIdSchema.optional(),
+    /** `drawing-board`: the drawing artifacts of earlier steps the board shows (one to four). */
+    drawingsFrom: z.array(artifactIdSchema).min(1).max(4).optional(),
+    /** `network-map`: the step whose links this map weaves (the step's id; defaults to this step). */
+    weaveFrom: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,31}$/)
+      .optional(),
   })
   .superRefine((surface, ctx) => {
-    const issue = (message: string, path: 'template' | 'highlight' | 'axesFrom') =>
-      ctx.addIssue({ code: 'custom', message, path: [path] });
+    const issue = (
+      message: string,
+      path: 'template' | 'highlight' | 'axesFrom' | 'drawingsFrom' | 'weaveFrom',
+    ) => ctx.addIssue({ code: 'custom', message, path: [path] });
     if (surface.component === 'axis-board') {
       if (surface.template === undefined || !isAxisTemplate(surface.template)) {
         issue('an axis-board surface needs a spectrum or star template', 'template');
@@ -305,8 +336,29 @@ export const surfaceSchema = z
         issue('only a template-board surface takes highlight', 'highlight');
       if (surface.axesFrom !== undefined)
         issue('only a scenario-matrix surface takes axesFrom', 'axesFrom');
+      if (surface.drawingsFrom !== undefined)
+        issue('only a drawing-board surface takes drawingsFrom', 'drawingsFrom');
+      if (surface.weaveFrom !== undefined)
+        issue('only a network-map surface takes weaveFrom', 'weaveFrom');
       return;
     }
+    if (surface.component === 'drawing-board' || surface.component === 'network-map') {
+      if (surface.template !== undefined)
+        issue('only a template-board or axis-board surface takes a template', 'template');
+      if (surface.highlight !== undefined)
+        issue('only a template-board surface takes highlight', 'highlight');
+      if (surface.axesFrom !== undefined)
+        issue('only a scenario-matrix surface takes axesFrom', 'axesFrom');
+      if (surface.component === 'drawing-board' && surface.weaveFrom !== undefined)
+        issue('only a network-map surface takes weaveFrom', 'weaveFrom');
+      if (surface.component === 'network-map' && surface.drawingsFrom !== undefined)
+        issue('only a drawing-board surface takes drawingsFrom', 'drawingsFrom');
+      return;
+    }
+    if (surface.drawingsFrom !== undefined)
+      issue('only a drawing-board surface takes drawingsFrom', 'drawingsFrom');
+    if (surface.weaveFrom !== undefined)
+      issue('only a network-map surface takes weaveFrom', 'weaveFrom');
     if (surface.component !== 'template-board') {
       if (surface.template !== undefined)
         issue('only a template-board or axis-board surface takes a template', 'template');
@@ -427,13 +479,35 @@ export const structureDefinitionSchema = z
         if (artifact.kind.kind === 'notes' && artifact.kind.attachTo !== undefined) {
           const attachTo = artifact.kind.attachTo;
           const target = step.artifacts.find((other) => other.id === attachTo);
-          if (attachTo === artifact.id || target?.kind.kind !== 'notes') {
+          if (
+            attachTo === artifact.id ||
+            (target?.kind.kind !== 'notes' && target?.kind.kind !== 'links')
+          ) {
             ctx.addIssue({
               code: 'custom',
-              message: `artifact ${artifact.id} attaches to ${attachTo}, which is not another notes artifact of step ${step.id}`,
+              message: `artifact ${artifact.id} attaches to ${attachTo}, which is not another notes or links artifact of step ${step.id}`,
               path: ['steps'],
             });
           }
+        }
+        if (artifact.kind.kind === 'links') {
+          const between = artifact.kind.between;
+          const target = step.artifacts.find((other) => other.id === between);
+          if (between === artifact.id || target?.kind.kind !== 'notes') {
+            ctx.addIssue({
+              code: 'custom',
+              message: `links artifact ${artifact.id} joins ${between}, which is not a notes artifact of step ${step.id}`,
+              path: ['steps'],
+            });
+          }
+        }
+        if (
+          artifact.kind.kind === 'drawing' &&
+          (artifact.scope !== 'participant' || artifact.carry !== 'none')
+        ) {
+          issue(
+            `drawing artifact ${artifact.id} in step ${step.id} must be participant-scoped and not carried`,
+          );
         }
         if (artifacts.has(artifact.id)) {
           ctx.addIssue({
@@ -472,6 +546,29 @@ export const structureDefinitionSchema = z
           .find((artifact) => artifact.id === surface.axesFrom);
         if (votes?.kind.kind !== 'votes') {
           issue(`axesFrom ${surface.axesFrom} must name a votes artifact of an earlier step`);
+        }
+      }
+      if (surface?.drawingsFrom !== undefined) {
+        const drawings = surface.drawingsFrom.map((id) =>
+          structure.steps
+            .slice(0, index)
+            .flatMap((earlier) => earlier.artifacts)
+            .find((artifact) => artifact.id === id),
+        );
+        if (drawings.some((artifact) => artifact?.kind.kind !== 'drawing')) {
+          issue(`drawingsFrom in step ${step.id} must name drawing artifacts of earlier steps`);
+        }
+      }
+      if (
+        surface?.component === 'drawing-board' &&
+        step.artifacts.filter((a) => a.kind.kind === 'drawing').length > 1
+      ) {
+        issue(`drawing-board in step ${step.id} takes at most one drawing artifact`);
+      }
+      if (surface?.weaveFrom !== undefined) {
+        const weave = structure.steps.findIndex((other) => other.id === surface.weaveFrom);
+        if (weave < 0 || weave > index) {
+          issue(`weaveFrom ${surface.weaveFrom} must name this step or an earlier one`);
         }
       }
       if (surface?.component === 'axis-board' && surface.template !== undefined) {

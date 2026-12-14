@@ -14,6 +14,7 @@ import {
   COMMAND_CAPABILITY,
   COMMAND_TYPES,
   DEFAULT_MEMBER_CAPABILITIES,
+  encodeMark,
   fixedClock,
   HOST_CAPABILITIES,
   SessionHost,
@@ -21,6 +22,7 @@ import {
   type SessionMember,
 } from '../src/index.js';
 import {
+  CANVAS_FIXTURE,
   FIXTURE,
   HELD_FIXTURE,
   ONE_TWO_FOUR_ALL,
@@ -28,6 +30,18 @@ import {
   startOf,
   startTwoOf,
 } from './fixtures.js';
+
+/** One stroke on the canvas fixture's `sketch` drawing. */
+const STROKE = encodeMark({
+  kind: 'stroke',
+  colour: 0,
+  size: 2,
+  pressure: false,
+  points: [
+    { x: 1, y: 1 },
+    { x: 20, y: 20 },
+  ],
+});
 
 /** Every command type with a request that is valid in the seeded session for a capable peer. */
 const SAMPLE: Record<Command['type'], Command> = {
@@ -55,6 +69,10 @@ const SAMPLE: Record<Command['type'], Command> = {
   // Phase 3 artifacts: a dot for somebody else's note, and a note of one's own.
   vote: { type: 'vote', artifactId: 'dots', forOwner: 'mate', forId: 'notes', side: 'yes' },
   postNote: { type: 'postNote', artifactId: 'notes', text: 'a note' },
+  // Phase 8 (canvas family): a link between two cards, and a mark on one's own drawing.
+  link: { type: 'link', artifactId: 'links', from: 'n1', to: 'n2', relation: 'knows' },
+  draw: { type: 'draw', artifactId: 'sketch', mark: STROKE },
+  undoMark: { type: 'undoMark', artifactId: 'sketch' },
   // The seeded session runs `positionFixture`, whose `stance` position artifact is declared.
   setPosition: { type: 'setPosition', artifactId: 'stance', axis: 'stance', value: 0.5 },
   // The note-card gestures act on the sender's own card; the seed gives `waiting` one below.
@@ -137,6 +155,11 @@ function seeded(
       // line to release and a list entry to flag.
       host.run('waiting', { type: 'postNote', artifactId: 'line', text: 'held idea' });
       host.run('waiting', { type: 'postNote', artifactId: 'ideas', list: ['one idea'] });
+    } else if (options.plan === CANVAS_FIXTURE) {
+      // Two people cards for a link to join, and one mark for undoMark to take back.
+      host.run('mate', { type: 'postNote', artifactId: 'people', text: 'Ben' });
+      host.run('waiting', { type: 'postNote', artifactId: 'people', text: 'Ada' });
+      host.run('waiting', { type: 'draw', artifactId: 'sketch', mark: STROKE });
     } else {
       // A note for somebody else's dots to land on.
       host.run('mate', { type: 'postNote', artifactId: 'notes', text: 'mate idea' });
@@ -193,7 +216,9 @@ describe('permission matrix: every command needs its capability', () => {
             ? HELD_FIXTURE
             : type === 'setPosition'
               ? POSITION_FIXTURE
-              : undefined,
+              : type === 'link' || type === 'draw' || type === 'undoMark'
+                ? CANVAS_FIXTURE
+                : undefined,
       });
       if (type === 'nextStructure') {
         // The command only makes sense with an open summary screen: finish the first entry.
@@ -226,6 +251,17 @@ describe('permission matrix: every command needs its capability', () => {
         sample = { type: 'editNote', artifactId: 'notes', noteId: ownNoteId, text: 'edited' };
       } else if (type === 'moveNote') {
         sample = { type: 'moveNote', artifactId: 'notes', noteId: ownNoteId, x: 0.5, y: 0.5 };
+      } else if (type === 'link') {
+        const people = host.state.artifacts
+          .filter((value) => value.artifactId === 'people' && value.noteId !== undefined)
+          .map((value) => value.noteId ?? '');
+        sample = {
+          type: 'link',
+          artifactId: 'links',
+          from: people[0] ?? 'n1',
+          to: people[1] ?? 'n2',
+          relation: 'knows',
+        };
       } else if (type === 'deleteNote') {
         sample = { type: 'deleteNote', artifactId: 'notes', noteId: ownNoteId };
       }

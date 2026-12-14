@@ -1,13 +1,19 @@
 import {
   expect,
   test,
-  type Browser,
-  type BrowserContext,
   type BrowserContextOptions,
   type Locator,
   type Page,
 } from '@playwright/test';
-import { consoleClick } from './helpers';
+import {
+  advanceTo,
+  centreOf,
+  consoleClick,
+  newRoom,
+  writeNote,
+  type Joiner,
+  type Room,
+} from './helpers';
 
 /**
  * The structure-specific visual surfaces, end to end (ROADMAP Phase 7).
@@ -30,85 +36,6 @@ import { consoleClick } from './helpers';
  * `apps/web/test/flow-view.test.ts`, `apps/web/test/fifteen.test.ts`). What is proven here is
  * what a person actually operates: the pages, their testids, and the width they fit in.
  */
-
-/** A guest page that has opened the room and knocked. */
-interface Joiner {
-  readonly page: Page;
-  readonly context: BrowserContext;
-  readonly logs: readonly string[];
-}
-
-async function knocker(
-  browser: Browser,
-  invite: string,
-  name: string,
-  options: BrowserContextOptions = {},
-): Promise<Joiner> {
-  const context = await browser.newContext(options);
-  const page = await context.newPage();
-  const logs: string[] = [];
-  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
-  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
-  await page.goto(invite);
-  await page.getByTestId('display-name').fill(name);
-  await page.getByTestId('join-button').click();
-  await page.getByTestId('start-button').click();
-  await expect(page.getByTestId('lobby-wait')).toBeVisible();
-  return { page, context, logs };
-}
-
-/** A room whose host has built a one-structure string and admitted the named guests. */
-interface Room {
-  readonly page: Page;
-  readonly guests: readonly Joiner[];
-  readonly close: () => Promise<void>;
-}
-
-async function newRoom(
-  browser: Browser,
-  structureId: string,
-  names: readonly string[],
-  guestOptions: BrowserContextOptions = {},
-): Promise<Room> {
-  // The builder's draft is what the room starts on, so one structure is built there first.
-  const hostContext = await browser.newContext();
-  const page = await hostContext.newPage();
-  await page.goto('/build');
-  await page.getByTestId('builder-fresh').click();
-  await page.getByTestId('builder-palette').selectOption(structureId);
-  await expect(
-    page.locator(`[data-testid="builder-entry"][data-structure="${structureId}"]`),
-  ).toHaveCount(1);
-
-  await page.goto('/');
-  await page.getByTestId('home-name').fill('Hosty');
-  await page.getByTestId('create-room').click();
-  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
-  const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
-  const guests: Joiner[] = [];
-  for (const name of names) guests.push(await knocker(browser, invite, name, guestOptions));
-  if (names.length > 0) await expect(page.getByTestId('knock')).toHaveCount(names.length);
-  for (const name of names) {
-    await page
-      .getByTestId('lobby-list')
-      .getByRole('listitem')
-      .filter({ hasText: name })
-      .getByTestId('admit')
-      .click();
-  }
-  for (const [index, guest] of guests.entries()) {
-    await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
-  }
-  await expect(page.getByTestId('flow-not-started')).toBeVisible();
-  return {
-    page,
-    guests,
-    close: async () => {
-      for (const guest of guests) await guest.context.close();
-      await hostContext.close();
-    },
-  };
-}
 
 /** The page's horizontal extent, for the 360px assertion. */
 async function scrollWidth(page: Page): Promise<number> {
@@ -510,23 +437,6 @@ test.describe('structure surfaces in the browser', () => {
     }
   });
 });
-
-/** The centre of a laid-out element, in page pixels. */
-async function centreOf(locator: Locator): Promise<{ x: number; y: number }> {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error('the element must be laid out');
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
-async function writeNote(page: Page, text: string): Promise<void> {
-  await page.getByTestId('note-input').fill(text);
-  await page.getByTestId('note-input').press('Enter');
-}
-
-async function advanceTo(room: Room, title: string): Promise<void> {
-  await consoleClick(room.page, 'advance-step');
-  await expect(room.page.getByTestId('step-title')).toHaveText(title);
-}
 
 /** The left edge of a card relative to its board, for "it landed on the right half". */
 async function offsetIn(card: Locator, board: Locator): Promise<number> {

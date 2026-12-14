@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { FlowTransport, LsStringPlan } from '@libcon/engine';
+import { encodeMark, type FlowTransport, type LsStringPlan } from '@libcon/engine';
 import { parseLsString } from '@libcon/structures';
 
 import { FlowSession, planForString } from '@libcon/agent-peer';
@@ -612,5 +612,51 @@ describe('flow view: the Ecocycle board (template, zones and attached notes)', (
       .artifacts.find((artifact) => artifact.artifactId === 'actions');
     expect(action?.attachTo).toBe('activities');
     expect(action?.attachedTo).toBe(activity?.noteId);
+  });
+});
+
+describe('flow view: the canvas family', () => {
+  it('shows a drawing from an earlier step as a prior rung of the reading step', () => {
+    const { host } = room();
+    host.startString(planForString(stringOf('drawing-together')));
+    until(host, () => host.view().stepId === 'draft-1');
+    const mark = encodeMark({
+      kind: 'stroke',
+      colour: 1,
+      size: 2,
+      pressure: false,
+      points: [
+        { x: 1, y: 1 },
+        { x: 50, y: 60 },
+      ],
+    });
+    host.draw('draft-1', mark);
+    until(host, () => host.view().stepId === 'read');
+    const view = host.view();
+    const rung = view.priorRungs.find((prior) => prior.artifactId === 'draft-1');
+    expect(rung?.entries.map((entry) => entry.text)).toEqual([mark]);
+    expect(view.priorRungs.some((prior) => prior.artifactId === 'shapes')).toBe(false);
+  });
+
+  it('gives a link card its two ends and its relation, and the link artifact its rules', () => {
+    const { host } = room();
+    host.startString(planForString(stringOf('social-network-webbing')));
+    until(host, () => host.view().stepId === 'connect');
+    // People hang on a role card of this step (attachTo roles), so the role comes first.
+    host.saveNote('roles', 'Funder');
+    const role = host.view().artifacts.find((artifact) => artifact.artifactId === 'roles')?.noteId;
+    if (role === undefined) throw new Error('a role card expected');
+    host.saveNote('people', 'Ada', role);
+    host.saveNote('people', 'Ben', role);
+    const people = host.view().artifacts.filter((artifact) => artifact.artifactId === 'people');
+    const [ada, ben] = people.map((artifact) => artifact.noteId);
+    if (ada === undefined || ben === undefined) throw new Error('two people cards expected');
+    host.link('links', ada, ben, 'knows');
+    const view = host.view();
+    const link = view.artifacts.find((artifact) => artifact.artifactId === 'links');
+    expect(link?.ends).toEqual([ada, ben]);
+    expect(link?.relation).toBe('knows');
+    expect(link?.between).toBe('people');
+    expect(link?.relations).toEqual(['knows', 'influences', 'advises']);
   });
 });

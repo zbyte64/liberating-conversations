@@ -992,10 +992,14 @@
             onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
             onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
             onKick={(peer) => flow?.kick(peer)}
-            onEditNote={(artifactId, noteId, text) => flow?.editNote(artifactId, noteId, text)}
+            onEditNote={(artifactId, noteId, text, attachedTo) =>
+              flow?.editNote(artifactId, noteId, text, attachedTo)}
             onMoveNote={(artifactId, noteId, x, y) => flow?.moveNote(artifactId, noteId, x, y)}
             onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
             onSetPosition={(artifactId, axis, value) => flow?.setPosition(artifactId, axis, value)}
+            onLink={(artifactId, from, to, relation) => flow?.link(artifactId, from, to, relation)}
+            onDraw={(artifactId, mark) => flow?.draw(artifactId, mark)}
+            onUndoMark={(artifactId) => flow?.undoMark(artifactId)}
           />
         </div>
       {/if}

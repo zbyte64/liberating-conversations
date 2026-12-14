@@ -16,7 +16,31 @@
  * - `timers.ts` — end-timestamp timers rendered through a clock offset.
  * - `grouping.ts` — the grouping algorithms (pairs, merge, groupsOf, rotations, exact, callout).
  * - `room.ts` — the flow session over an injected transport (host side and peer side).
+ * - `drawing.ts` — the drawing mark codec, page capacity and the ink allowance (contract §2.4).
  */
+export {
+  DRAWING_COLOURS,
+  INK_BUDGET,
+  MAX_INK,
+  MAX_MARK_CHARS,
+  MAX_POINTS,
+  MAX_STAMPS,
+  MAX_STROKES,
+  PAGE,
+  SYMBOLS,
+  capacityRefusal,
+  decodeMark,
+  decodeMarks,
+  encodeMark,
+  fitPoints,
+  inkAllowance,
+  simplify,
+  type DrawingSymbol,
+  type Mark,
+  type Point,
+  type Stamp,
+  type Stroke,
+} from './drawing.js';
 export {
   AGENT_CAPABILITIES,
   CAPABILITIES,

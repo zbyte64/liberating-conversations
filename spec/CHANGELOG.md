@@ -17,6 +17,14 @@ client that knows none of them simply draws its generic panels.
   `setPosition` (`contribute`), a value between 0 and 1 rounded to three decimals; the artifact
   stores one JSON object of the sender's axes, and a later write replaces that axis only. The
   view carries `position` and `axes` on the artifact.
+- **Canvas family.** A step may declare a `links` artifact (`between`, a notes artifact of the same
+  step, and one to three `relations` from `knows`, `influences`, `advises`). `link` (`contribute`) joins
+  two live cards of that artifact under one relation; the pair and relation must be unique, and a link is
+  its own card, so `deleteNote` unlinks it. A `drawing` artifact (participant scope, carried by no step)
+  takes `draw` (one mark, with a per-page stroke and stamp limit and a per-sender ink allowance) and
+  `undoMark`. A notes artifact may `attachTo` a links artifact. Surfaces gain `network-map` and
+  `drawing-board`, with `drawingsFrom` (earlier drawings to show) and `weaveFrom` (earlier steps whose
+  links to weave).
 - **Fold grouping.** A grouping may be `fold`, with `from` (the position artifact whose
   axis orders the line), an optional `axis`, and `size` 2 or 4. The line is ordered by place
   (missing values count as 0.5), then folded in half.

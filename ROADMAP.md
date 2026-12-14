@@ -33,7 +33,7 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 | Frontend | SvelteKit + `adapter-cloudflare`, Svelte 5 runes | Pages and the signaling Worker ship as one deployment |
 | v1 structures | 1-2-4-All, Impromptu Networking, What So What Now What, 15% Solutions | Together these exercise pairs, rotation, small groups, and multi-phase debriefs |
 | Structure visuals | Structure-specific *boards*: tactile sticky-note workspaces, not a generic canvas and not panels with a ladder diagram; the surface a step renders is declared in its definition | The catalog's note spec, clutter budget and motion grammar (§1–§2) bind every surface; adding a structure stays a definition file plus optional view components; Phases 7–8 are reviewed against the bar, not just against wiring |
-| Visual libraries | Compose MIT, framework-free libraries behind the surfaces (Motion for the motion grammar, dnd-kit for drag and drop, rough.js for templates; Svelte Flow and perfect-freehand for the canvas family); no whiteboard SDK | The engine stays the store of record; no licence keys or watermarks, so self-hosting stays free; `docs/VISUAL_LIBRARIES.md` is the integration guide |
+| Visual libraries | Compose permissively licensed (MIT family), framework-free libraries behind the surfaces (Motion for the motion grammar, dnd-kit for drag and drop, rough.js for templates; Svelte Flow and perfect-freehand for the canvas family); no whiteboard SDK | The engine stays the store of record; no licence keys or watermarks, so self-hosting stays free; `docs/VISUAL_LIBRARIES.md` is the integration guide |
 | Integrations (v1) | `.ics` / invite text generation, compact "companion mode" layout | No native Zoom/Meet/Teams apps in v1 |
 | Licensing | Code under **CC BY-SA 4.0** (the MCP bridge in `packages/mcp-bridge` stays GPLv3); `spec/` under **MIT**; Liberating Structures text reusable with attribution and links to liberatingstructures.com | LS publishes its site text under CC BY-SA 4.0 — the same license — so we may reuse and adapt it with attribution, and ShareAlike keeps adaptations open. The MIT spec still lets third parties copy the schemas into clients under any license |
 | Distribution | Public instance at `libcon.zbyte64.com`; self-hosting fully supported | The origin comes from one deploy-time variable; invite links carry the origin, so clients and the bridge work against any instance |
@@ -338,7 +338,7 @@ Grow the shared visual components and the schema primitives the catalog ranks hi
 - **Spectrum axis + the fold**: position on a labeled axis; Folding Spectrogram pairs people across the midpoint from their positions (a grouping rule that reads artifact values).
 - **Per-entry status on lists**: struck/kept (Min Specs), flagged/stopped-with-commitment (Creative Destruction), circled (Spiral Journal).
 - **Self-selected grouping and stations**: participants choose a session/principle and may move mid-round — Options Place and Shift & Share; the grouping-model extension is paid once.
-- Canvas-family artifacts (Drawing Together's bounded drawing page, Social Network Webbing's node/edge map) stay in the §5 backlog until the primitives above are proven.
+- Canvas-family artifacts (Drawing Together's bounded drawing page, Social Network Webbing's node/edge map) were built ahead of the remaining primitives, as step 4 of the visual-libraries delivery plan (`docs/VISUAL_LIBRARIES.md` §5): `drawing` and `links` artifact kinds, on perfect-freehand and Svelte Flow.
 
 **Exit:**
 - Troika Consulting and Wise Crowds run end to end with role rotation and the turned-back state: a turned-away client receives no consultation content until turn-back (engine-tested and shown in Playwright).
@@ -395,7 +395,7 @@ Grow the shared visual components and the schema primitives the catalog ranks hi
 
 ## 5. After v1.0 (backlog, unordered)
 
-- More structures: the remaining catalog entries after Phases 7–8 ship the visual vocabulary — 25/10 Crowdsourcing (rating + blind card routing), Drawing Together and Social Network Webbing (canvas-family artifacts), Conversation Café (turn token), Grief Walking (private-by-default visibility), and Strategy Knotworking (string-level persistent board, multi-session resume). See `docs/STRUCTURE_VISUAL_CATALOG.md` §5–§6.
+- More structures: the remaining catalog entries after Phases 7–8 ship the visual vocabulary — 25/10 Crowdsourcing (rating + blind card routing), Conversation Café (turn token), Grief Walking (private-by-default visibility), and Strategy Knotworking (string-level persistent board, multi-session resume). See `docs/STRUCTURE_VISUAL_CATALOG.md` §5–§6.
 - Avatars and colors for participants, stored locally only.
 - Groups larger than 30: relay trees or multiple sub-hosts per breakout group.
 - CRDT-backed shared content (e.g. Yjs) for richer co-editing, with flow control still host-authoritative.

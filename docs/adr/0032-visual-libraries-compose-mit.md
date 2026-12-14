@@ -35,8 +35,14 @@ engine stays the store of record; no library keeps a synced document.
 
 - Surfaces keep their props contracts; the engine and protocol are untouched by the swap.
   The hand-rolled drag code in `NoteBoard.svelte` and `surfaces/animation.ts` are replaced.
-- Every dependency must be MIT or Apache-2.0, with no licence key, watermark or telemetry.
+- Every dependency, transitive ones included, must carry a permissive licence (MIT,
+  Apache-2.0, ISC, BSD-2/3-Clause or 0BSD), with no licence key, watermark or telemetry.
   GSAP (free but proprietary) is only a fallback and would need its own ADR.
+- **Amended for the canvas family (integration guide §5 step 4).** The rule first read "MIT
+  or Apache-2.0". Svelte Flow is MIT, but `@xyflow/system` depends on nine d3 packages: eight
+  ISC and `d3-ease` BSD-3-Clause. Both licences are permissive and impose nothing MIT does
+  not, so the rule now names the permissive family instead of two licences. Copyleft and
+  source-available licences stay excluded.
 - dnd-kit's Svelte binding is pre-1.0: pinned exactly and confined to the board and zone
   components.
 - The combination of Motion layout animation and dnd-kit drag on one card is unproven; the

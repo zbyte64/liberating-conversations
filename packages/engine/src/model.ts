@@ -66,6 +66,9 @@ export interface ArtifactPlan {
   readonly writer?: 'facilitator';
   /** `position`: the axes a person places themself on, in declaration order. */
   readonly axes?: readonly string[];
+  /** `links`: the notes artifact whose cards a link joins, and the relations a link may name. */
+  readonly between?: string;
+  readonly relations?: readonly string[];
 }
 
 /** A grouping rule, as the engine needs it: the kind and the numbers that shape it. */
@@ -125,6 +128,10 @@ export interface StepPlan {
     readonly highlight?: readonly string[];
     /** `template-board` (scenario matrix): the votes artifact whose top two cards label the axes. */
     readonly axesFrom?: string;
+    /** `drawing-board`: the drawing artifacts of earlier steps the board shows. */
+    readonly drawingsFrom?: readonly string[];
+    /** `network-map`: the step whose links the map weaves. */
+    readonly weaveFrom?: string;
   };
   readonly artifacts: readonly ArtifactPlan[];
 }
@@ -493,7 +500,21 @@ export type Command =
       readonly artifactId: string;
       readonly noteId: string;
       readonly text: string;
+      /** Re-hang the card on another live card of the step's `attachTo` artifact. */
+      readonly attachedTo?: string;
     }
+  /** Join two cards of a `links` artifact with a relation (one link per unordered pair and relation). */
+  | {
+      readonly type: 'link';
+      readonly artifactId: string;
+      readonly from: string;
+      readonly to: string;
+      readonly relation: string;
+    }
+  /** Add one mark to the sender's drawing (`drawing`): an encoded stroke or stamp (see `drawing.ts`). */
+  | { readonly type: 'draw'; readonly artifactId: string; readonly mark: string }
+  /** Take back the sender's last mark on a `drawing`. */
+  | { readonly type: 'undoMark'; readonly artifactId: string }
   /** Move one note card on its board (`notes`): fractions of the board, 0–1. */
   | {
       readonly type: 'moveNote';

@@ -626,7 +626,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   (shared with 9 Whys), a "no capture" step mode (artifacts `none` exists — the UI must
   honor it by hiding input, which it should already).
 
-### Drawing Together [backlog]
+### Drawing Together [Phase 8]
 
 <https://www.liberatingstructures.com/drawing-together>
 
@@ -650,6 +650,9 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   component, read-only sharing of a personal artifact, gallery view. Largest single UI
   investment in the catalog; ROADMAP §5 already lists CRDT co-editing as the eventual
   backing, but single-author canvases need no CRDT.
+- **Built (Phase 8):** `packages/structures/src/drawing-together.ts` on the `drawing-board`
+  surface: a `drawing` artifact per draft, never carried; the reading rounds and the gallery
+  show the drafts through `drawingsFrom` (VISUAL_LIBRARIES.md §4.8).
 
 ### Design Storyboards
 
@@ -689,7 +692,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** missing: spotlight (shared primitive), question-card artifact with a
   host sift/promote workflow (a moderation queue — also useful for UX Fishbowl Q&A).
 
-### Social Network Webbing
+### Social Network Webbing [Phase 8]
 
 <https://www.liberatingstructures.com/social-network-webbing>
 
@@ -710,6 +713,9 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** missing: graph artifact (nodes + edges + zones + legend), node placement,
   triangle detection, edge-attached commitments. Second canvas-family investment after
   Drawing Together, but structured (nodes/edges), not freeform.
+- **Built (Phase 8):** `packages/structures/src/social-network-webbing.ts` on the
+  `network-map` surface: people are notes hung on a role card, links a `links` artifact with
+  three relations, commitments notes hung on a link (VISUAL_LIBRARIES.md §4.7).
 
 ### What I Need From You (WINFY)
 

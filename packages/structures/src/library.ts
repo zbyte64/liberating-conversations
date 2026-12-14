@@ -9,6 +9,7 @@
  */
 import { agreementAndCertaintyDefinition } from './agreement-and-certainty.js';
 import { criticalUncertaintiesDefinition } from './critical-uncertainties.js';
+import { drawingTogetherDefinition } from './drawing-together.js';
 import { ecocyclePlanningDefinition } from './ecocycle-planning.js';
 import { foldingSpectrogramDefinition } from './folding-spectrogram.js';
 import { generativeRelationshipsStarDefinition } from './generative-relationships-star.js';
@@ -16,6 +17,7 @@ import { fifteenPercentSolutionsDefinition } from './fifteen-percent-solutions.j
 import { impromptuNetworkingDefinition } from './impromptu-networking.js';
 import { nextStepDefinition } from './next-step.js';
 import { oneTwoFourAllDefinition } from './one-two-four-all.js';
+import { socialNetworkWebbingDefinition } from './social-network-webbing.js';
 import { whatSoWhatNowWhatDefinition } from './what-so-what-now-what.js';
 import type { StructureDefinition } from './schema.js';
 
@@ -30,6 +32,8 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
   criticalUncertaintiesDefinition,
   foldingSpectrogramDefinition,
   generativeRelationshipsStarDefinition,
+  drawingTogetherDefinition,
+  socialNetworkWebbingDefinition,
   nextStepDefinition,
 ]);
 

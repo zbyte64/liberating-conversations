@@ -20,14 +20,25 @@ export interface SurfaceProps {
    * on a card of the artifact the declaration's `attachTo` names.
    */
   readonly onSaveNote: (artifactId: string, text: string, attachedTo?: string) => void;
-  /** Edit one of this person's own cards in place. */
-  readonly onEditNote: (artifactId: string, noteId: string, text: string) => void;
+  /** Edit one of this person's own cards in place; `attachedTo` re-hangs it on an `attachTo` card. */
+  readonly onEditNote: (
+    artifactId: string,
+    noteId: string,
+    text: string,
+    attachedTo?: string,
+  ) => void;
   /** Move one of this person's own cards (fractions of the board, 0–1). */
   readonly onMoveNote: (artifactId: string, noteId: string, x: number, y: number) => void;
   /** Tear one of this person's own cards off the board. */
   readonly onDeleteNote: (artifactId: string, noteId: string) => void;
   /** Set this person's place on one axis of a position artifact, 0–1 (`axis-board`). */
   readonly onSetPosition: (artifactId: string, axis: string, value: number) => void;
+  /** Join two cards of a links artifact with a relation (`link`). */
+  readonly onLink: (artifactId: string, from: string, to: string, relation: string) => void;
+  /** Add one drawing mark to this person's drawing (`draw`). */
+  readonly onDraw: (artifactId: string, mark: string) => void;
+  /** Take back this person's last drawing mark (`undoMark`). */
+  readonly onUndoMark: (artifactId: string) => void;
   readonly onVote: (options: {
     artifactId: string;
     forOwner: string;

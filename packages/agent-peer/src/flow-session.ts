@@ -198,6 +198,14 @@ export interface ArtifactView {
   readonly axes?: readonly string[];
   /** This person's place on each axis, 0–1; absent until they have placed themself. */
   readonly position?: Readonly<Record<string, number>>;
+  /** A links artifact's notes artifact (the declaration's `between`). */
+  readonly between?: string;
+  /** A links artifact's relations, in declaration order. */
+  readonly relations?: readonly string[];
+  /** A link card's two ends (noteIds of `between`); absent on other kinds. */
+  readonly ends?: readonly [string, string];
+  /** A link card's relation; absent on other kinds. */
+  readonly relation?: string;
 }
 
 /** A dot count on one entry in a voting step; `forNote` names one card of a notes target. */
@@ -335,6 +343,10 @@ export interface FlowView {
     readonly highlight?: readonly string[];
     /** The earlier votes artifact a scenario matrix labels its axes from. */
     readonly axesFrom?: string;
+    /** The earlier drawing artifacts a drawing board shows, by id. */
+    readonly drawingsFrom?: readonly string[];
+    /** The step ids whose drawings this step weaves together (`drawing-board` only). */
+    readonly weaveFrom?: string;
   };
   /**
    * The current step's artifacts whose values wait for a release (Phase 7), by id. Declaration
@@ -655,6 +667,21 @@ export class FlowSession {
     this.command({ type: 'setPosition', artifactId, axis, value });
   }
 
+  /** Join two cards of a links artifact with one of its relations (`link`). */
+  link(artifactId: string, from: string, to: string, relation: string): void {
+    this.command({ type: 'link', artifactId, from, to, relation });
+  }
+
+  /** Add one stroke or stamp (a drawing mark, contract §2.4) to this person's drawing. */
+  draw(artifactId: string, mark: string): void {
+    this.command({ type: 'draw', artifactId, mark });
+  }
+
+  /** Remove this person's last mark from their drawing (`undoMark`). */
+  undoMark(artifactId: string): void {
+    this.command({ type: 'undoMark', artifactId });
+  }
+
   advance(): void {
     this.command({ type: 'advanceStep' });
   }
@@ -690,8 +717,14 @@ export class FlowSession {
   }
 
   /** Edit one of this person's own cards in place; its identity and place stay. */
-  editNote(artifactId: string, noteId: string, text: string): void {
-    this.command({ type: 'editNote', artifactId, noteId, text });
+  editNote(artifactId: string, noteId: string, text: string, attachedTo?: string): void {
+    this.command({
+      type: 'editNote',
+      artifactId,
+      noteId,
+      text,
+      ...(attachedTo !== undefined ? { attachedTo } : {}),
+    });
   }
 
   /** Move one of this person's own cards on its board (fractions of the board, 0–1). */
@@ -871,6 +904,9 @@ export class FlowSession {
           ...(value?.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
           ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
           ...(artifact.axes !== undefined ? { axes: [...artifact.axes] } : {}),
+          ...(artifact.between !== undefined ? { between: artifact.between } : {}),
+          ...(artifact.relations !== undefined ? { relations: [...artifact.relations] } : {}),
+          ...(artifact.kind === 'links' && value !== undefined ? linkView(value.text) : {}),
           ...(artifact.kind === 'position' && value !== undefined
             ? { position: positionOfText(value.text) }
             : {}),
@@ -974,7 +1010,9 @@ export class FlowSession {
         if (artifact.kind === 'none') continue;
         // A surface names the artifact ids it stacks; a step that declares none shows every
         // artifact the earlier steps wrote.
-        if (
+        if (step?.surface?.drawingsFrom !== undefined) {
+          if (!step.surface.drawingsFrom.includes(artifact.id)) continue;
+        } else if (
           step?.surface?.artifacts &&
           !step.surface.artifacts.includes(artifact.id) &&
           !axesIds.has(artifact.id)
@@ -1073,6 +1111,12 @@ export class FlowSession {
               ...(step.surface.template !== undefined ? { template: step.surface.template } : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
               ...(step.surface.axesFrom !== undefined ? { axesFrom: step.surface.axesFrom } : {}),
+              ...(step.surface.drawingsFrom !== undefined
+                ? { drawingsFrom: [...step.surface.drawingsFrom] }
+                : {}),
+              ...(step.surface.weaveFrom !== undefined
+                ? { weaveFrom: step.surface.weaveFrom }
+                : {}),
             },
           }
         : {}),
@@ -1173,6 +1217,12 @@ function listOf(value: { readonly text: string } | undefined): string[] {
     // Not JSON: the text is its own single entry.
   }
   return value.text === '' ? [] : [value.text];
+}
+
+/** A link card's ends and relation, read from the text the `link` command wrote. */
+function linkView(text: string): { ends: [string, string]; relation: string } {
+  const value = JSON.parse(text) as { from: string; to: string; relation: string };
+  return { ends: [value.from, value.to], relation: value.relation };
 }
 
 /** A position value's per-axis numbers, from its JSON text; empty when the text is not one. */

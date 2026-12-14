@@ -519,6 +519,52 @@
           ],
           "additionalProperties": false,
           "title": "PositionArtifact"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "links"
+            },
+            "between": {
+              "$ref": "#/$defs/ArtifactId"
+            },
+            "relations": {
+              "minItems": 1,
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "knows",
+                  "influences",
+                  "advises"
+                ]
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "between",
+            "relations"
+          ],
+          "additionalProperties": false,
+          "title": "LinksArtifact"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "drawing"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "title": "DrawingArtifact"
         }
       ],
       "description": "What a step collects from participants."
@@ -566,7 +612,9 @@
             "w3-ladder",
             "fifteen-card",
             "template-board",
-            "axis-board"
+            "axis-board",
+            "network-map",
+            "drawing-board"
           ]
         },
         "artifacts": {
@@ -589,6 +637,18 @@
         },
         "axesFrom": {
           "$ref": "#/$defs/ArtifactId"
+        },
+        "drawingsFrom": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactId"
+          }
+        },
+        "weaveFrom": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         }
       },
       "required": [

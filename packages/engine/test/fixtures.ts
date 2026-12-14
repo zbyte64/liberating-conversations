@@ -445,6 +445,66 @@ export const attachFixture: StructurePlan = oneStep({
   ],
 });
 
+/**
+ * A two-step structure for the canvas family: step one declares people, links between them and
+ * a drawing; step two declares people only, so a link there names an artifact not in the step.
+ */
+export const CANVAS_FIXTURE = 'canvas-fixture';
+
+export const canvasFixture: StructurePlan = oneStep({
+  id: CANVAS_FIXTURE,
+  steps: [
+    {
+      id: 'solo',
+      title: 'Solo',
+      prompt: 'Write people, link them, draw.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'people',
+          kind: { kind: 'notes' },
+          label: 'People',
+          scope: 'participant',
+          carry: 'own',
+        },
+        {
+          id: 'links',
+          kind: { kind: 'links', between: 'people', relations: ['knows', 'advises'] },
+          label: 'Links',
+          scope: 'participant',
+          carry: 'own',
+        },
+        {
+          id: 'sketch',
+          kind: { kind: 'drawing' },
+          label: 'Sketch',
+          scope: 'participant',
+          carry: 'none',
+        },
+      ],
+      visibility: 'all',
+    },
+    {
+      id: 'next',
+      title: 'Next',
+      prompt: 'Write people only.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'people',
+          kind: { kind: 'notes' },
+          label: 'People',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 /** Every step the engine can run in a test: the shipped plans plus the fixture. */
 export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   engineFixture,
@@ -455,6 +515,7 @@ export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   positionHeldFixture,
   heldCarryFixture,
   attachFixture,
+  canvasFixture,
   ...STRUCTURES,
 ]);
 
