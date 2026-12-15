@@ -380,9 +380,11 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   not a chart.
 - **Built (run-through fixes):** the stamp reads **"No permission needed"** and the flip
   **"Bring to my group"**, explained in one line by the composer, because "within my control"
-  and "share" read as toggles that did nothing. Cards are a notes board (edit, tear off); the
-  consultation step shows the group's brought cards beside mine, and the closing step writes
-  "My next step" as one card beside the room's.
+  and "share" read as toggles that did nothing. Cards are a notes board (edit, tear off),
+  private while written alone. "Bring to my group" is the card's `shared` status and the group
+  step carries only shared cards (`carryStatus`), so a card kept back never reaches the group
+  or the room. The consultation step shows the group's brought cards beside mine, and the
+  closing step writes "My next step" as one card beside the room's.
 
 ### Troika Consulting [Phase 8]
 

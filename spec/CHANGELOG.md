@@ -20,7 +20,17 @@ Additive, no version bump. A 0.2 or 0.3 peer keeps interoperating.
   sender's own live card; any other `entry` is refused with `unknown-note`.
 - **View.** Dot counts carry `voters`; prior rungs carry `dots` on each entry.
 - **Structures.** What-So-What-Now-What boards are notes; 15% Solutions' solo board is notes and
-  its `share` step declares `my-next-step`.
+  its `share` step declares `my-next-step`. 15% cards are private while written alone (`group`
+  visibility on the solo step); "bring to my group" is the card's `shared` status and the group
+  step carries only shared cards (`carryStatus`).
+- **View: a card a carry filter left behind stays its author's.** When a step's `carryStatus`
+  leaves a card behind (an uncircled journal entry, a 15% card not brought to the group), no
+  later step shows that card to anyone but its author and the facilitators, as the
+  `carryStatus` declaration already promised. A prior notes rung counts a card carried
+  into its step as that step's copy: the step's carry filter and visibility decide who reads it,
+  and the entry carries the card's `status`. A note card's flags follow the card to any copy
+  the reader may see. As before, this is a view contract: the room key stays the trust
+  boundary (ADR 0028).
 
 ## 0.3.0-draft — Phase 7 (structure visuals)
 

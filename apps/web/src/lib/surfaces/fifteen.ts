@@ -5,16 +5,17 @@ import type { BoardCard } from '#lib/surfaces/board';
  * The 15% Solutions card rules, as pure functions so the rule that decides what the room reads
  * is unit-tested rather than buried in a template.
  *
- * A card is flagged by its author with two independent marks: "no permission needed"
- * (`control`) and "bring to my group" (`share`). The engine stores the flags as entry tags,
- * keyed by (step, artifact, owner, card id); the engine never interprets the strings.
+ * A card carries two independent marks from its author: "no permission needed" (the `control`
+ * flag, an entry tag keyed by card id) and "bring to my group" (the `shared` status). The status
+ * is what the definition's `carryStatus` acts on: only shared cards travel into the group step,
+ * so a card its author kept back never reaches anyone else.
  */
 
 /** The flag an author sets when the card needs no permission, money or anybody else's time. */
 export const CONTROL_FLAG = 'control';
 
-/** The flag an author sets to bring the card to the group (and, from there, to the room). */
-export const SHARE_FLAG = 'share';
+/** The status an author sets to bring the card to the group (and, from there, to the room). */
+export const SHARED_STATUS = 'shared';
 
 /**
  * The flags on one card. A flag record is replaced by a later command for the same key, and
@@ -39,14 +40,11 @@ export function flagsOf(
 /**
  * The cards of earlier rungs that their authors brought to the group or the room, one per card
  * and in the order the rungs were written. A card that was carried forward appears on several
- * rungs; the newest copy's text is the one shown, and the rung it was first written on is its
+ * rungs; the newest copy's text and status are the ones that count (a card taken back in the
+ * group step is not on the room's wall), and the rung it was first written on is its
  * provenance.
  */
-export function sharedCards(
-  rungs: FlowView['priorRungs'],
-  entryTags: FlowView['entryTags'],
-  artifactId: string,
-): BoardCard[] {
+export function sharedCards(rungs: FlowView['priorRungs'], artifactId: string): BoardCard[] {
   const latest = new Map<string, BoardCard>();
   for (const rung of rungs) {
     if (rung.artifactId !== artifactId) continue;
@@ -62,10 +60,9 @@ export function sharedCards(
         stepId: rung.stepId,
         bornStepId: born,
         held: false,
+        ...(entry.status !== undefined ? { status: entry.status } : {}),
       });
     }
   }
-  return [...latest.values()].filter((card) =>
-    flagsOf(entryTags, artifactId, card.owner, card.noteId).includes(SHARE_FLAG),
-  );
+  return [...latest.values()].filter((card) => card.status === SHARED_STATUS);
 }

@@ -34,6 +34,7 @@ import {
   type LsStringPlan,
   type SequencedEvent,
   type SessionState,
+  type StepPlan,
 } from '@libcon/engine';
 import {
   findStructure,
@@ -450,6 +451,8 @@ export interface FlowView {
       readonly noteId?: string;
       /** The dots the rung's own step put on this card, when that step voted (absent: none). */
       readonly dots?: number;
+      /** The card's status as of the rung (circled, shared), when it carries one. */
+      readonly status?: string;
     }[];
   }[];
   /**
@@ -865,17 +868,19 @@ export class FlowSession {
     // (the room key is the trust boundary, see ADR 0028): this is where an agent's reading
     // of the room is bounded, together with the snapshot it is served and the MCP resources.
     const meAgent = me?.agent === true;
+    /** The step that declares `artifactId` under `stepId`, in any structure of the string. */
+    const declaringStep = (stepId: string, artifactId: string): StepPlan | undefined => {
+      for (const structure of state.string.structures) {
+        const declared = structure.steps.find((candidate) => candidate.id === stepId);
+        if (declared?.artifacts.some((candidate) => candidate.id === artifactId)) return declared;
+      }
+      return undefined;
+    };
     const visibilityOf = (
       stepId: string,
       artifactId: string,
-    ): 'all' | 'group' | 'agents-excluded' => {
-      for (const structure of state.string.structures) {
-        const declared = structure.steps.find((candidate) => candidate.id === stepId);
-        const artifact = declared?.artifacts.find((candidate) => candidate.id === artifactId);
-        if (artifact) return declared?.visibility ?? 'group';
-      }
-      return 'group';
-    };
+    ): 'all' | 'group' | 'agents-excluded' =>
+      declaringStep(stepId, artifactId)?.visibility ?? 'group';
     // Two boundaries, both view contracts (the room key is the trust boundary, ADR 0028):
     // a held value is its author's until a facilitator releases it, and an agent reads only
     // what the step shares with agents (plus its own values).
@@ -909,11 +914,20 @@ export class FlowSession {
       step?.artifacts.find((artifact) => artifact.id === value.artifactId)?.writer !==
         'facilitator' &&
       visibilityOf(value.stepId, value.artifactId) === 'group';
+    // A card a carry filter left behind (`carryStatus`: the uncircled journal entry, the 15% card
+    // not brought to the group) stays its author's: the step that filtered it never received
+    // it, so no later step may show it to anyone else (facilitators oversee, as everywhere).
+    const keptBack = (value: Artifact): boolean =>
+      !canOversee &&
+      value.noteId !== undefined &&
+      value.owner !== this.#ownPeerId &&
+      leftBehind().has(`${value.artifactId}\u0000${value.owner}\u0000${value.noteId}`);
     // A value hidden from the client (`hiddenFrom`) is not shown to the client of the running
     // step: the consultants' pad is shut until they turn back (catalog §2.4).
     const visible = (value: Artifact): boolean =>
       (value.held !== true || value.owner === this.#ownPeerId) &&
       !outsideMyGroup(value) &&
+      !keptBack(value) &&
       !(
         step !== undefined &&
         value.stepId === step.id &&
@@ -928,6 +942,35 @@ export class FlowSession {
       ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
       : undefined;
     const step = state.current ? structure?.steps[state.current.stepIndex] : undefined;
+    // The cards a carry filter of the running structure (up to the running step) left behind:
+    // the card's newest copy before the filtering step does not carry a status it lets through.
+    let leftBehindCards: Set<string> | undefined;
+    const leftBehind = (): Set<string> => {
+      if (leftBehindCards !== undefined) return leftBehindCards;
+      leftBehindCards = new Set();
+      const steps = structure?.steps.slice(0, (state.current?.stepIndex ?? -1) + 1) ?? [];
+      const order = new Map(steps.map((candidate, index) => [candidate.id, index]));
+      for (const [index, filtering] of steps.entries()) {
+        for (const declared of filtering.artifacts) {
+          if (declared.carryStatus === undefined) continue;
+          const newest = new Map<string, Artifact>();
+          for (const value of state.outputs) {
+            const at = order.get(value.stepId);
+            if (value.artifactId !== declared.id || value.noteId === undefined) continue;
+            if (at === undefined || at >= index) continue;
+            const key = `${value.artifactId}\u0000${value.owner}\u0000${value.noteId}`;
+            const held = newest.get(key);
+            if (held === undefined || (order.get(held.stepId) ?? 0) <= at) newest.set(key, value);
+          }
+          for (const [key, value] of newest) {
+            if (value.status === undefined || !declared.carryStatus.includes(value.status)) {
+              leftBehindCards.add(key);
+            }
+          }
+        }
+      }
+      return leftBehindCards;
+    };
     const spotlight =
       step === undefined
         ? undefined
@@ -1226,17 +1269,25 @@ export class FlowSession {
     // see takes its flags with it, so a held line's tags cannot leak before its release. The
     // flags span the structure's steps, so the values to match them against come from
     // `outputs` (every value the session produced), not from the current step's `artifacts`.
-    const visibleValues = new Set(
-      [...state.outputs, ...state.artifacts]
-        .filter(visible)
-        .map((value) => `${value.stepId}\u0000${value.artifactId}\u0000${value.owner}`),
-    );
+    // A note card's flags follow the card, not the step they were set in: a card written alone
+    // and carried into the group shows its flags wherever a copy of it is visible.
+    const visibleValues = new Set<string>();
+    for (const value of [...state.outputs, ...state.artifacts]) {
+      if (!visible(value)) continue;
+      visibleValues.add(`${value.stepId}\u0000${value.artifactId}\u0000${value.owner}`);
+      if (value.noteId !== undefined) {
+        visibleValues.add(`card\u0000${value.artifactId}\u0000${value.owner}\u0000${value.noteId}`);
+      }
+    }
     const structureSteps = new Set(structure?.steps.map((candidate) => candidate.id) ?? []);
     const entryTags = state.entryTags
       .filter(
         (entry) =>
           structureSteps.has(entry.stepId) &&
-          visibleValues.has(`${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}`),
+          (visibleValues.has(`${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}`) ||
+            visibleValues.has(
+              `card\u0000${entry.artifactId}\u0000${entry.owner}\u0000${entry.entry}`,
+            )),
       )
       .map((entry) => ({
         stepId: entry.stepId,
@@ -1281,19 +1332,34 @@ export class FlowSession {
         if (artifact.kind === 'notes' && artifact.carry !== 'none') {
           // A carried board is every card the structure wrote under the id up to this rung (the
           // engine carries them; the record only holds a copy where a card was written or
-          // edited), each at its newest copy as of the rung.
+          // edited), each at its newest copy as of the rung. A copy from an earlier step stands
+          // for the one the rung's step carried: it passes that step's carry filter, and the
+          // rung's own visibility decides who reads it.
           const cards = new Map<string, Artifact>();
           for (const value of state.outputs) {
             const at = stepOrder.get(value.stepId);
             if (value.artifactId !== artifact.id || value.noteId === undefined) continue;
-            if (at === undefined || at > priorIndex || !visible(value)) continue;
+            if (at === undefined || at > priorIndex) continue;
             const key = `${value.owner}\u0000${value.noteId}`;
             const held = cards.get(key);
             if (held === undefined || (stepOrder.get(held.stepId) ?? 0) <= at) {
               cards.set(key, value);
             }
           }
-          values = [...cards.values()].filter((value) => value.deleted !== true);
+          values = [...cards.values()].flatMap((value) => {
+            if (value.deleted === true) return [];
+            if (value.stepId === prior.id) return visible(value) ? [value] : [];
+            const status = value.status;
+            if (
+              artifact.carryStatus !== undefined &&
+              (status === undefined || !artifact.carryStatus.includes(status))
+            ) {
+              return [];
+            }
+            if (status !== undefined && artifact.dropStatus?.includes(status) === true) return [];
+            const carried = { ...value, stepId: prior.id };
+            return visible(carried) ? [carried] : [];
+          });
         } else {
           values = state.outputs.filter(
             (value) =>
@@ -1329,6 +1395,7 @@ export class FlowSession {
                 text,
                 ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
                 ...(dots !== undefined ? { dots } : {}),
+                ...(value.status !== undefined ? { status: value.status } : {}),
               };
             }),
         );

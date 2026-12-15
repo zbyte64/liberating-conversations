@@ -28,10 +28,13 @@ export const FIFTEEN_PERCENT_SOLUTIONS_ID = 'fifteen-percent-solutions';
  * Steps: solo — name the part you control and the first move — then small groups where each
  * person presents their move and hears what others noticed, then the whole room to share what
  * people committed to. The moves are sticky cards (`solo-notes`, a notes board the author
- * edits and tears off); each card carries two of its author's flags: "no permission needed"
- * (`control`, the 15% test) and "bring to my group" (`share`, which is what the group and the
- * room see). The commitment is written on its own (`my-next-step`) and the artifact declares
- * that it is based on `solo-notes`, so the UI can show an idea beside its promise.
+ * edits and tears off), private to their author while they are written alone (`group`
+ * visibility on a solo step). Each card carries two of its author's marks: "no permission
+ * needed" (the `control` flag, the 15% test) and "bring to my group" (the `shared` status).
+ * Only shared cards travel into the group step (`carryStatus`), so a card its author kept back
+ * never reaches the group or the room. The commitment is written on its own (`my-next-step`)
+ * and the artifact declares that it is based on `solo-notes`, so the UI can show an idea beside
+ * its promise.
  */
 export const fifteenPercentSolutions: StructureInput = {
   id: FIFTEEN_PERCENT_SOLUTIONS_ID,
@@ -63,14 +66,15 @@ export const fifteenPercentSolutions: StructureInput = {
       artifacts: [
         {
           id: 'solo-notes',
-          // Cards, each with its author's flags: "no permission needed", "bring to my group".
-          kind: { kind: 'notes' },
+          // Cards with two marks: the `control` flag and the `shared` status ("bring to my group").
+          kind: { kind: 'notes', statuses: ['shared'], marker: 'author' },
           scope: 'participant',
           carry: 'own',
           label: 'My 15%',
         },
       ],
-      visibility: 'agents-excluded',
+      // Each person writes alone, so `group` keeps the cards to their author.
+      visibility: 'group',
       views: ['participant', 'facilitator'],
       surface: { component: 'fifteen-card', artifacts: ['solo-notes'] },
     },
@@ -87,9 +91,11 @@ export const fifteenPercentSolutions: StructureInput = {
       artifacts: [
         {
           id: 'solo-notes',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', statuses: ['shared'], marker: 'author' },
           scope: 'participant',
           carry: 'own',
+          // Only the cards their authors brought; the rest stay private.
+          carryStatus: ['shared'],
           label: 'My 15%',
         },
       ],

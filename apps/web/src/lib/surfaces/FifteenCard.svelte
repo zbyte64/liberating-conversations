@@ -14,14 +14,22 @@
 
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { colorIndexOf, NOTE_COLORS, type BoardCard } from '#lib/surfaces/board';
-  import { CONTROL_FLAG, flagsOf, SHARE_FLAG, sharedCards } from '#lib/surfaces/fifteen';
+  import { CONTROL_FLAG, flagsOf, SHARED_STATUS, sharedCards } from '#lib/surfaces/fifteen';
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asPlacedCard } from '#lib/surfaces/props';
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote, onFlagEntry }: Props =
-    $props();
+  let {
+    view,
+    ownPeerId,
+    onSaveNote,
+    onEditNote,
+    onMoveNote,
+    onDeleteNote,
+    onFlagEntry,
+    onMarkNote,
+  }: Props = $props();
 
   /** The step's card artifact (solo, consultation) and the commitment the share step writes. */
   const NOTES = 'solo-notes';
@@ -32,27 +40,24 @@
   /** More than one person in my group: the consultation moment, not the solo one. */
   const together = $derived((view.myGroup?.members.length ?? 0) > 1);
 
-  /** My cards, across every rung they were written on (the board that follows me). */
-  const myCards = $derived(view.myNotesBoard.filter((card) => card.artifactId === NOTES));
-
-  /** In consultation, the cards my group brought (mine excluded; they are on my board). */
-  const broughtByGroup = $derived(
-    together && !sharing
-      ? view.artifacts.flatMap((value) => {
-          if (value.artifactId !== NOTES || value.owner === ownPeerId) return [];
+  /**
+   * The board: my cards of this step (in the group step, only those I brought: the rest stayed
+   * behind with me), and in the group step the cards my group brought.
+   */
+  const boardCards = $derived<BoardCard[]>(
+    sharing
+      ? []
+      : view.artifacts.flatMap((value) => {
+          if (value.artifactId !== NOTES) return [];
           const card = asPlacedCard(value);
           if (card === null) return [];
-          return flagsOf(view.entryTags, NOTES, card.owner, card.noteId).includes(SHARE_FLAG)
-            ? [card]
-            : [];
-        })
-      : [],
+          if (value.owner === ownPeerId) return [card];
+          return together && card.status === SHARED_STATUS ? [card] : [];
+        }),
   );
 
-  const boardCards = $derived<BoardCard[]>([...myCards, ...broughtByGroup]);
-
   /** The room's wall in the share step: every card its author brought, newest text. */
-  const brought = $derived(sharing ? sharedCards(view.priorRungs, view.entryTags, NOTES) : []);
+  const brought = $derived(sharing ? sharedCards(view.priorRungs, NOTES) : []);
 
   const myNext = $derived(
     view.artifacts.find((value) => value.artifactId === NEXT && value.owner === ownPeerId),
@@ -70,7 +75,7 @@
 
   const guide = $derived(
     together
-      ? 'Your cards, and the ones your group brought. Ask what would make each one easier.'
+      ? 'The cards you and your group brought; the ones you kept back stayed with you. Ask what would make each one easier.'
       : 'Write what is in your reach. "No permission needed" marks a card you can start without asking anyone; "Bring to my group" sends it to your group for help.',
   );
 
@@ -234,16 +239,20 @@
           <button
             type="button"
             class="btn btn-xs"
-            class:btn-primary={tags.includes(SHARE_FLAG)}
+            class:btn-primary={card.status === SHARED_STATUS}
             data-testid="flag-share"
-            aria-pressed={tags.includes(SHARE_FLAG)}
+            aria-pressed={card.status === SHARED_STATUS}
             onclick={(event) => {
               event.stopPropagation();
-              toggle(card, SHARE_FLAG);
+              onMarkNote(
+                card.artifactId,
+                card.noteId,
+                card.status === SHARED_STATUS ? null : SHARED_STATUS,
+              );
             }}
           >
             <Users size={14} aria-hidden="true" />
-            {tags.includes(SHARE_FLAG) ? 'Brought to my group' : 'Bring to my group'}
+            {card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group'}
           </button>
         {:else if tags.includes(CONTROL_FLAG)}
           <span class="fifteen-mark" data-testid="flag-control-mark">

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { FlowSession, planForStructure } from '../src/flow-session.js';
+import { FlowSession, planForStructure, type FlowView } from '../src/flow-session.js';
 
 /** One session per peer; the host is the state host, the rest are participants. */
 function hub(peers: readonly string[]): Map<string, FlowSession> {
@@ -113,5 +113,46 @@ describe('dot counts and prior rungs in the agent-peer view', () => {
         .view()
         .myNotesBoard.map((card) => card.text),
     ).toContain('mine');
+  });
+});
+
+describe('what a person wrote alone stays theirs (15% Solutions)', () => {
+  it('shows another person only the cards their author brought, with their marks', () => {
+    const sessions = roomOf(3);
+    const host = session(sessions, 'host');
+    const ada = session(sessions, 'p1');
+    const bo = session(sessions, 'p2');
+    host.start('fifteen-percent-solutions');
+    ada.saveNote('solo-notes', 'kept back');
+    ada.saveNote('solo-notes', 'brought');
+    const brought = ada.view().myNotesBoard.find((card) => card.text === 'brought')?.noteId;
+    if (brought === undefined) throw new Error('the card was posted');
+    ada.markNote('solo-notes', brought, 'shared');
+    ada.flagEntry('solo-notes', brought, ['control']);
+
+    const texts = (view: FlowView): string[] => [
+      ...view.artifacts.map((value) => value.text),
+      ...view.priorRungs.flatMap((rung) => rung.entries.map((entry) => entry.text)),
+    ];
+    // Alone: nobody else reads Ada's cards.
+    expect(texts(bo.view())).not.toContain('brought');
+
+    // The group step: only the brought card came along, with its "no permission needed" flag.
+    host.advance();
+    expect(bo.view().stepId).toBe('consultation');
+    expect(texts(bo.view())).toContain('brought');
+    expect(texts(bo.view())).not.toContain('kept back');
+    expect(bo.view().entryTags).toContainEqual(
+      expect.objectContaining({ owner: 'p1', entry: brought, tags: ['control'] }),
+    );
+
+    // The room: the group's rung holds the brought card as shared; the solo rung stays Ada's.
+    host.advance();
+    const room = bo.view();
+    expect(texts(room)).not.toContain('kept back');
+    expect(room.priorRungs.find((rung) => rung.stepId === 'consultation')?.entries).toContainEqual(
+      expect.objectContaining({ owner: 'p1', text: 'brought', status: 'shared' }),
+    );
+    expect(texts(ada.view())).toContain('kept back');
   });
 });
