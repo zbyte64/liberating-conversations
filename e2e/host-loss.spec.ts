@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { consoleClick } from './helpers';
+import { consoleClick, expandConsole, openSheet } from './helpers';
 
 import { captureTraces, traceOnFailure, watch } from './support/trace';
 
@@ -79,6 +79,7 @@ async function openAsHost(browser: Browser): Promise<Logged & { invite: string }
 
 /** The host admits the named guest by name (they may all be waiting at once). */
 async function admit(hostPage: Page, name: string): Promise<void> {
+  if (await hostPage.getByTestId('rail-lobby').count()) await openSheet(hostPage, 'lobby');
   await hostPage
     .getByTestId('lobby-list')
     .getByRole('listitem')
@@ -222,9 +223,10 @@ test.describe('refresh rejoin', () => {
       // buttons, no knock click — and the room's own host lets the returning person back in.
       await ada.page.reload();
       await expect(
-        ada.page.getByTestId('display-name'),
+        ada.page.getByTestId('knock-name'),
         `rejoin console: ${ada.logs.join(' | ')}`,
-      ).toHaveValue('Ada');
+      ).toHaveText('Ada');
+      await openSheet(host.page, 'lobby');
       await expect(host.page.getByTestId('knock')).toHaveCount(1, { timeout: 15_000 });
       await admit(host.page, 'Ada');
       await expect(
@@ -244,6 +246,7 @@ test.describe('refresh rejoin', () => {
         ada.page.locator('[data-testid="note-card"]').filter({ hasText: 'Ada’s solo note' }),
       ).toHaveCount(1, { timeout: RESUME_BUDGET_MS * 4 });
       // The rest of the room still lists Ada once, in the same pair.
+      await expandConsole(host.page);
       await expect(host.page.getByTestId('groups')).toContainText('Ada', {
         timeout: RESUME_BUDGET_MS * 4,
       });

@@ -65,11 +65,15 @@
   }
 </script>
 
-<section class="surface" data-testid="chatterfall" aria-labelledby="chatterfall-heading">
+<section
+  class="surface chatterfall"
+  data-testid="chatterfall"
+  aria-labelledby="chatterfall-heading"
+>
   <h3 id="chatterfall-heading" class="sr-only">Chatterfall</h3>
 
   {#if wallId}
-    <p class="muted chatterfall-hint" data-testid="chatterfall-hint">
+    <p class="text-sm text-base-content/70" data-testid="chatterfall-hint">
       {#if mine.some((card) => card.held)}
         <span data-testid="chatterfall-held">
           Your ideas are sealed until the facilitator releases the wall.
@@ -80,45 +84,47 @@
         Write your ideas: they stay yours until the release.
       {/if}
     </p>
-    <NoteBoard
-      cards={mine}
-      {ownPeerId}
-      stepId={view.stepId}
-      {rungLabel}
-      testId="chatterfall-mine"
-      composerPlaceholder="Hold an idea… Enter to seal it"
-      emptyText="Your held ideas appear here."
-      onAdd={(text) => onSaveNote(wallId, text)}
-      onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-      onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-      onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-    />
+    <div class="split-board">
+      <NoteBoard
+        cards={mine}
+        {ownPeerId}
+        stepId={view.stepId}
+        {rungLabel}
+        testId="chatterfall-mine"
+        composerPlaceholder="Hold an idea… Enter to seal it"
+        emptyText="Your held ideas appear here."
+        onAdd={(text) => onSaveNote(wallId, text)}
+        onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+        onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+        onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+      />
+    </div>
   {/if}
 
   <div class="wall" data-testid="chatterfall-wall" bind:this={wallEl}>
     {#each wall as card (card.noteId)}
       <article
-        class="sticky wall-sticky"
+        class="sticky-note wall-note"
         data-testid="chatterfall-entry"
         data-note={card.noteId}
         style:--tilt="{tiltOf(card.noteId)}deg"
         style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
       >
-        <p class="sticky-text" data-testid="chatterfall-text">{card.text}</p>
-        <footer class="sticky-foot">
-          <span class="sticky-author">{card.ownerName}</span>
+        <p class="note-text" data-testid="chatterfall-text">{card.text}</p>
+        <footer class="note-foot">
+          <span class="note-author">{card.ownerName}</span>
         </footer>
       </article>
     {/each}
     {#if wall.length === 0}
-      <p class="muted" data-testid="chatterfall-empty">
+      <p class="wall-empty" data-testid="chatterfall-empty">
         The wall is empty: everybody's idea lands here when the facilitator releases it.
       </p>
     {/if}
   </div>
 
   {#each view.clusters as grouping (grouping.artifactId)}
-    <section class="card" data-testid="clusters" aria-label="Clusters of {grouping.artifactId}">
+    <section class="text-sm" data-testid="clusters" aria-label="Clusters of {grouping.artifactId}">
       {#each grouping.clusters as cluster (cluster.label)}
         <p>
           <strong data-testid="cluster-label">{cluster.label}</strong>

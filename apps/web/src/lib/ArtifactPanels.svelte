@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Plus } from '@lucide/svelte';
   import type { ArtifactView, DotCount } from '@libcon/agent-peer';
 
   // What the current step collects (ROADMAP Phase 3, bullet 2), rendered by kind:
@@ -47,6 +48,13 @@
     void label;
   }
 
+  /** Enter posts, Shift+Enter makes a new line: the same composer gesture as every board. */
+  function submitOnEnter(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+  }
+
   /** The entries a voting step offers: every list or note value of the step. */
   function votables(): readonly ArtifactView[] {
     return artifacts.filter(
@@ -60,74 +68,110 @@
   {@const votesArtifact = artifacts.find((candidate) => candidate.kind === 'votes')}
   {#if artifact.kind !== 'votes'}
     <section
-      class="card artifact"
+      class="artifact flex min-w-0 flex-col gap-4"
       aria-labelledby={`artifact-${index}-heading`}
       data-testid="artifact"
       data-artifact={artifact.artifactId}
       data-kind={artifact.kind}
     >
-      <h3 id={`artifact-${index}-heading`} data-testid="artifact-label">
+      <h3
+        id={`artifact-${index}-heading`}
+        class="label-caps opacity-80"
+        data-testid="artifact-label"
+      >
         {artifact.label}
         {#if artifact.scope === 'group' && artifact.ownerName}
-          <span class="muted" data-testid="artifact-owner">— {artifact.ownerName}</span>
+          <span class="opacity-70" data-testid="artifact-owner">— {artifact.ownerName}</span>
         {/if}
       </h3>
 
       {#if artifact.kind === 'notes' || artifact.kind === 'commitment'}
         {#if artifact.text}
-          <p data-testid="artifact-value">{artifact.text}</p>
+          <p
+            class="rounded-[0.9rem] bg-base-200 px-5 py-4 text-xl leading-snug font-semibold text-pretty shadow-[var(--shadow-paper)]"
+            data-testid="artifact-value"
+          >
+            {artifact.text}
+          </p>
         {:else}
-          <p class="muted" data-testid="artifact-empty">Nothing yet.</p>
+          <p class="sr-only" data-testid="artifact-empty">Nothing yet.</p>
         {/if}
         <form
           onsubmit={(event) => save(event, artifact.artifactId, artifact.label)}
-          class="composer"
+          class="flex items-end gap-2"
         >
-          <label>
-            <span class="muted">
+          <label class="min-w-0 flex-1">
+            <span class="sr-only">
               {artifact.kind === 'commitment' ? 'My next step' : 'My note'} ({artifact.label})
             </span>
             <textarea
+              class="textarea max-h-40 min-h-12 w-full [field-sizing:content] text-base"
               data-testid="artifact-input"
               data-artifact={artifact.artifactId}
+              placeholder={artifact.text
+                ? 'Rewrite it… Enter to save'
+                : `${artifact.kind === 'commitment' ? 'My next step' : 'Write it'}… Enter to save`}
               bind:value={drafts[artifact.artifactId]}
+              onkeydown={(event) => submitOnEnter(event)}
               maxlength="2000"
-              rows="2"></textarea>
+              rows="1"></textarea>
           </label>
-          <button type="submit" data-testid="artifact-save">Save</button>
+          <button
+            type="submit"
+            class="btn btn-primary btn-circle"
+            aria-label="Save"
+            data-testid="artifact-save"
+          >
+            <Plus size={20} aria-hidden="true" />
+          </button>
         </form>
       {:else if artifact.kind === 'list'}
         {#if artifact.entries.length > 0}
-          <ol data-testid="artifact-entries">
+          <ol class="flex flex-col gap-2" data-testid="artifact-entries">
             {#each artifact.entries as entry, position (position)}
-              <li data-testid="artifact-entry">{entry}</li>
+              <li
+                class="rounded-[0.9rem] bg-base-200 px-4 py-3 text-lg leading-snug font-semibold shadow-[var(--shadow-paper)]"
+                data-testid="artifact-entry"
+              >
+                {entry}
+              </li>
             {/each}
           </ol>
         {:else}
-          <p class="muted" data-testid="artifact-empty">The list is empty.</p>
+          <p class="sr-only" data-testid="artifact-empty">The list is empty.</p>
         {/if}
         <form
           onsubmit={(event) => save(event, artifact.artifactId, artifact.label)}
-          class="composer"
+          class="flex items-end gap-2"
         >
-          <label>
-            <span class="muted">Add to the list</span>
+          <label class="min-w-0 flex-1">
+            <span class="sr-only">Add to the list</span>
             <input
+              class="input w-full text-base"
               type="text"
+              placeholder="Add to the list… Enter to add"
               data-testid="artifact-input"
               data-artifact={artifact.artifactId}
               bind:value={drafts[artifact.artifactId]}
               maxlength="280"
             />
           </label>
-          <button type="submit" data-testid="artifact-save">Add</button>
+          <button
+            type="submit"
+            class="btn btn-primary btn-circle"
+            aria-label="Add"
+            data-testid="artifact-save"
+          >
+            <Plus size={20} aria-hidden="true" />
+          </button>
         </form>
       {/if}
 
       {#if votesArtifact && artifact.kind === 'list'}
-        <p class="muted">
+        <p>
           <button
             type="button"
+            class="btn btn-sm"
             data-testid="artifact-vote"
             data-artifact={artifact.artifactId}
             onclick={() =>
@@ -147,11 +191,11 @@
 
 {#each clusters as grouping (grouping.artifactId)}
   <section
-    class="card"
+    class="flex flex-col gap-3 rounded-box bg-base-200 p-4"
     aria-labelledby={`clusters-${grouping.artifactId}-heading`}
     data-testid="clusters"
   >
-    <h3 id={`clusters-${grouping.artifactId}-heading`}>
+    <h3 id={`clusters-${grouping.artifactId}-heading`} class="text-base font-semibold">
       Clusters of {grouping.artifactId}
     </h3>
     {#each grouping.clusters as cluster (cluster.label)}
@@ -166,14 +210,18 @@
 {/each}
 
 {#if artifacts.some((artifact) => artifact.kind === 'votes')}
-  <section class="card" aria-labelledby="dots-heading" data-testid="dots-panel">
-    <h3 id="dots-heading">Dots so far</h3>
+  <section
+    class="flex flex-col gap-3 rounded-box bg-base-200 p-4"
+    aria-labelledby="dots-heading"
+    data-testid="dots-panel"
+  >
+    <h3 id="dots-heading" class="text-base font-semibold">Dots so far</h3>
     {#if votables().length === 0}
-      <p class="muted" data-testid="dots-empty">Nothing to vote for yet.</p>
+      <p class="opacity-70" data-testid="dots-empty">Nothing to vote for yet.</p>
     {:else}
-      <ul data-testid="dots">
+      <ul class="flex flex-col gap-1" data-testid="dots">
         {#each votables() as candidate (candidate.owner + ':' + candidate.artifactId)}
-          <li data-testid="dot-entry">
+          <li class="flex items-baseline justify-between gap-3" data-testid="dot-entry">
             <span>{candidate.ownerName}: {candidate.text || candidate.entries.join(', ')}</span>
             <strong data-testid="dot-count">{dotsOn(candidate.owner, candidate.artifactId)}</strong>
           </li>

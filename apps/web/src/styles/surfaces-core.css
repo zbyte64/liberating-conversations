@@ -1,0 +1,672 @@
+/*
+ * Surfaces: the sticky-note board and the shared pieces every structure composes, in the
+ * Full-Bleed Step world. Colours come from the daisyUI theme and the ink palette in app.css;
+ * motion (glides, lift, cascade, reduced motion) lives in lib/surfaces/motion.ts.
+ */
+
+.surface {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--color-base-content);
+}
+
+/* The room's surfaces wrapper: the scope Motion measures, invisible to layout. */
+.surface-root {
+  display: contents;
+}
+
+/* Shadows are theme tokens: motion.ts lifts and sets cards to these, so light and dark agree. */
+:root {
+  --shadow-paper: 0 1px 2px rgb(20 22 31 / 0.14), 0 6px 14px -6px rgb(20 22 31 / 0.25);
+  --shadow-lifted: 0 2px 4px rgb(20 22 31 / 0.18), 0 16px 30px -10px rgb(20 22 31 / 0.4);
+}
+
+[data-theme='libcon-night'] {
+  --shadow-paper: 0 1px 2px rgb(0 0 0 / 0.5), 0 6px 14px -6px rgb(0 0 0 / 0.6);
+  --shadow-lifted: 0 2px 4px rgb(0 0 0 / 0.55), 0 16px 30px -10px rgb(0 0 0 / 0.75);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --shadow-paper: 0 1px 2px rgb(0 0 0 / 0.5), 0 6px 14px -6px rgb(0 0 0 / 0.6);
+    --shadow-lifted: 0 2px 4px rgb(0 0 0 / 0.55), 0 16px 30px -10px rgb(0 0 0 / 0.75);
+  }
+}
+
+/* ---- Board frame: the board fills its cell; the tray and composer hold the edges. ---- */
+
+.board-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.board-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.board-wrap > .note-board {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* A diagram scrolls sideways (and down) when the screen is narrower than the template: templates
+ * scroll, they never reflow (catalog §1.5). */
+.diagram-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  align-content: center;
+}
+
+.note-board {
+  position: relative;
+  display: grid;
+  /* Cards grow with the board: a wide screen gets fewer, larger cards per row, never a
+   * scatter of small ones in an empty field. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(12rem, 22cqi, 19rem)), 1fr));
+  gap: clamp(0.75rem, 1.6cqi, 1.25rem);
+  align-content: start;
+  min-height: 0;
+  padding: clamp(0.5rem, 1.4cqi, 1rem);
+  border-radius: 1.25rem;
+  overflow: auto;
+  container-type: inline-size;
+  /* The board is the field itself: no panel, no canvas grid around the cards. */
+  background: none;
+}
+
+/* A fixed template: the board keeps the template's shape, so a place means the same zone on
+ * every screen. Cards are a fixed share of its width (template.ts `CARD_CENTRE` assumes 15%). */
+.note-board.diagram {
+  /* The largest board of the template's aspect that fits the cell; never narrower than 40rem,
+   * which the diagram-scroll wrapper scrolls. */
+  display: block;
+  width: max(40rem, min(100cqw, calc(100cqh * (var(--board-aspect, 8 / 5)))));
+  aspect-ratio: var(--board-aspect, 8 / 5);
+  margin: auto;
+  padding: 0;
+  flex: none;
+  overflow: visible;
+}
+
+.board-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+/* Cards that have no place yet wait above the board until they are dragged onto it. */
+.board-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.6rem;
+  min-height: 3rem;
+  /* A shelf, not a box: the cards rest on one hairline above the board. */
+  padding: 0.25rem 0 0.75rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+}
+
+.board-tray .tray-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+.board-tray .sticky-note {
+  width: 11rem;
+}
+
+/* The tear-off target: overlays the board's bottom edge, and exists only during a drag. */
+.tear-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed color-mix(in oklab, var(--color-base-content) 35%, transparent);
+  border-radius: 0.75rem;
+  background: color-mix(in oklab, var(--color-base-100) 85%, transparent);
+  color: var(--color-base-content);
+  z-index: 8;
+}
+
+.tear-strip.over {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+/* The reduced-motion stand-in for a glide: what moved is briefly outlined. */
+[data-flash] {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Undo sits in the flow above the composer: visible only while there is something to undo. */
+.undo-toast {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 0.75rem;
+  padding: 0.3rem 0.3rem 0.3rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-base-300);
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+  font-size: 0.875rem;
+}
+
+.board-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+/* One line until the text needs more (field-sizing grows it, up to a few lines). */
+.board-composer .textarea {
+  flex: 1 1 auto;
+  min-height: 3rem;
+  height: auto;
+  max-height: 8rem;
+  field-sizing: content;
+  padding-block: 0.7rem;
+  font-size: 1rem;
+  line-height: 1.4;
+  resize: none;
+}
+
+/* ---- Sticky notes: one card in every board, wall and lane. ---- */
+
+.sticky-note {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: auto;
+  max-width: none;
+  min-height: clamp(6.5rem, 11cqi, 9rem);
+  padding: 0.85rem 0.95rem 0.6rem;
+  border-radius: 0.9rem;
+  box-shadow: var(--shadow-paper);
+  color: var(--color-ink-text);
+  /* The tilt lives in `rotate`: Motion owns `transform` (glides), dnd-kit owns `translate`
+   * (the lifted card), so none of the three overwrites another. */
+  rotate: var(--tilt, 0deg);
+  transition: box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  cursor: grab;
+  touch-action: none;
+  overflow-wrap: anywhere;
+}
+
+/* A card with no shared place is a normal grid item: cards never overlap in the flow, whatever
+ * their text length (touch has no hover to rescue a covered control). A placed card is
+ * absolutely placed by its fractions of the board. */
+.sticky-note.placed {
+  position: absolute;
+  width: clamp(11rem, 20cqi, 18rem);
+  max-width: 44%;
+}
+
+/* Another person's new card: an amber ring until it is touched or ~4s pass (NoteBoard). */
+.sticky-note.arrived {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 40rem) {
+  .note-board:not(.diagram) .sticky-note.placed {
+    position: relative;
+    left: auto;
+    top: auto;
+    width: auto;
+    max-width: none;
+  }
+}
+
+.sticky-note.dragging {
+  cursor: grabbing;
+  z-index: 5;
+}
+
+.sticky-note.held {
+  border: 1.5px dashed color-mix(in oklab, var(--color-ink-text) 40%, transparent);
+}
+
+.sticky-note:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+.note-text {
+  margin: 0;
+  padding-right: 1.25rem;
+  font-size: clamp(1rem, 1.5cqi, 1.1875rem);
+  font-weight: 550;
+  line-height: 1.3;
+  white-space: pre-wrap;
+}
+
+.note-edit-field {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px dashed currentColor;
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.3rem;
+  resize: vertical;
+}
+
+.note-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: auto;
+  font-size: 0.75rem;
+}
+
+.note-author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.note-tag {
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--color-ink-text);
+  color: var(--color-ink-1);
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.note-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: auto;
+  padding: 0.15rem 0.35rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-ink-text);
+  background: transparent;
+  color: var(--color-ink-text);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.note-dot .dot-mark {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 999px;
+  border: 2px dashed var(--color-ink-text);
+}
+
+.note-dot.on {
+  background: var(--color-ink-text);
+  color: var(--color-ink-1);
+}
+
+.note-dot.on .dot-mark {
+  background: var(--color-ink-1);
+  border-color: var(--color-ink-1);
+}
+
+.note-dot:disabled {
+  opacity: 0.4;
+}
+
+/* Tearing off is always reachable (touch has no hover): a quiet control in the corner. */
+.note-tear {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink-text);
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.note-tear:hover,
+.note-tear:focus-visible {
+  opacity: 1;
+  background: color-mix(in oklab, var(--color-ink-text) 12%, transparent);
+}
+
+/* A fixed template's card: a fixed share of the diagram's width, so the place math holds. */
+.note-board.diagram .sticky-note.placed {
+  /* Border-box, so the card is exactly the 15% `template.ts` CARD_CENTRE reckons with. */
+  box-sizing: border-box;
+  width: 15%;
+  max-width: none;
+  padding: 0.35rem 0.45rem 0.25rem;
+  font-size: clamp(0.7rem, 1.6cqi, 0.85rem);
+}
+
+/* ---- Static walls: the harvest of released cards and the other owners' wall lists. ---- */
+
+.wall {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+  align-content: start;
+  padding: 0.25rem;
+}
+
+.wall-note {
+  cursor: default;
+}
+
+.wall-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+/* A board sharing the surface with a wall: the board takes the larger share. */
+.split-board {
+  flex: 2 1 0;
+  min-height: 12rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.split-board > .board-frame {
+  flex: 1 1 0;
+}
+
+/* ---- Filling ladders: one rung per step, the room climbs downwards. ---- */
+
+.ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-height: 0;
+}
+
+.ladder-stack {
+  flex: 1 1 0;
+  overflow-y: auto;
+}
+
+.rung {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+  padding: 0.75rem;
+  border-radius: 1rem;
+  border: 1px solid var(--color-base-300);
+  background: var(--color-base-200);
+}
+
+.rung[data-active='true'] {
+  flex: 1 1 0;
+  min-height: 14rem;
+  border-color: var(--color-primary);
+  background: var(--color-base-100);
+}
+
+.rung[data-active='true'] > .board-frame {
+  flex: 1 1 0;
+  min-height: 12rem;
+}
+
+.rung[data-active='false'] {
+  opacity: 0.8;
+}
+
+.rung-title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.rung-entries {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rung-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.rung-note {
+  width: 12rem;
+}
+
+.rung-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.rung-form label {
+  flex: 1 1 auto;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.rung-form .textarea {
+  width: 100%;
+}
+
+/* 1-2-4-All: the rungs as a slim strip above one board. */
+.ladder-slim {
+  flex-direction: row;
+  gap: 0.5rem;
+}
+
+.ladder-slim .rung {
+  flex: 1 1 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+}
+
+.ladder-slim .rung[data-active='true'] {
+  flex: 1.5 1 0;
+  min-height: 0;
+}
+
+.rung-number {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dot-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+/* ---- Connections: the partner card and its trail. ---- */
+
+/* Two colour tiles facing each other, the timer ring between them: the partner is the screen. */
+.pair-stage {
+  flex: 1 1 0;
+  min-height: 10rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.75rem, 3cqi, 2rem);
+}
+
+.seat {
+  flex: 0 1 18rem;
+  min-width: min(100%, 9rem);
+  min-height: clamp(7rem, 34cqh, 16rem);
+  display: grid;
+  place-items: center;
+  padding: 1.2rem;
+  border-radius: 1.4rem;
+  box-shadow: var(--shadow-paper);
+  color: var(--color-ink-text);
+  font-size: clamp(1.25rem, 3.6cqi, 2.4rem);
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.timer-ring {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: clamp(5.5rem, 12cqi, 8rem);
+  aspect-ratio: 1;
+  border-radius: 999px;
+  border: 6px solid var(--color-primary);
+  font-size: clamp(1.4rem, 3cqi, 2rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A board under a surface's own strip or pair stage takes the rest of the cell. */
+.surface > .board-frame {
+  flex: 1 1 0;
+  min-height: 8rem;
+}
+
+.partner-none,
+.partner-round {
+  margin: 0;
+  text-align: center;
+  font-size: 0.875rem;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+.trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trail-chip {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  color: var(--color-ink-text);
+  font-size: 0.8rem;
+}
+
+.partner-card .banner {
+  margin: 0;
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.9rem;
+  background: var(--color-base-200);
+  font-weight: 500;
+  text-align: center;
+}
+
+/* ---- The 15% board: my own cards, flipped to share, and the room's harvest. ---- */
+
+.fifteen-board {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0.75rem;
+}
+
+.fifteen-note {
+  width: 12rem;
+}
+
+.fifteen-note.shared {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.fifteen-gestures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+/* ---- Purpose and worst-result banners: the one card the facilitator writes. ---- */
+
+.purpose-banner {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 1rem;
+  background: var(--color-ink-3);
+  color: var(--color-ink-text);
+  box-shadow: var(--shadow-paper);
+  font-size: clamp(1rem, 2.2cqi, 1.3rem);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.purpose-label {
+  margin-right: 0.4rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.purpose-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.purpose-form label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.purpose-waiting {
+  margin: 0;
+  font-size: 0.875rem;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}

@@ -114,14 +114,14 @@
   {#each drawn as path, index (index)}
     <path
       d={path.d}
-      fill={path.fill}
-      stroke={path.stroke}
+      style:fill={path.fill}
+      style:stroke={path.stroke}
       stroke-width={path.width}
       vector-effect="non-scaling-stroke"
     />
   {/each}
   {#if livePath !== null}
-    <path d={livePath.d} fill={livePath.fill} />
+    <path d={livePath.d} style:fill={livePath.fill} />
   {/if}
   {@render children?.()}
 </svg>

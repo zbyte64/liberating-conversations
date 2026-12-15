@@ -9,6 +9,7 @@
   // through the page's `transition()` on the step change; reduced motion swaps it for a highlight.
 
   import { fly, scale } from 'svelte/transition';
+  import { X } from '@lucide/svelte';
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asPlacedCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
@@ -22,10 +23,13 @@
     stationIdOf,
     stationTiles,
   } from '#lib/surfaces/stations';
+  import { getUndoContext } from '#lib/ui/undo.svelte';
 
   type Props = SurfaceProps;
 
   let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote }: Props = $props();
+
+  const undo = getUndoContext();
 
   const STATIONS = 'stations';
   const FEEDBACK = 'feedback';
@@ -112,7 +116,14 @@
 
   function saveEdit(card: BoardCard): void {
     const text = editDraft.trim();
-    if (text !== '' && text !== card.text) onEditNote(STATIONS, card.noteId, text);
+    if (text !== '' && text !== card.text) {
+      const previous = card.text;
+      onEditNote(STATIONS, card.noteId, text);
+      undo?.push({
+        label: 'Undo: edit station',
+        undo: () => onEditNote(STATIONS, card.noteId, previous),
+      });
+    }
     editingId = null;
   }
 
@@ -144,12 +155,12 @@
         {#if slip.owner === ownPeerId}
           <button
             type="button"
-            class="station-slip-tear"
+            class="btn btn-ghost btn-circle btn-xs station-slip-tear"
             data-testid="feedback-tear"
             aria-label="Tear off this feedback"
             onclick={() => onDeleteNote(FEEDBACK, slip.noteId)}
           >
-            ×
+            <X size={14} strokeWidth={1.5} />
           </button>
         {/if}
       </li>
@@ -173,7 +184,7 @@
         style:background={colourOf(myStation.owner)}
         style:--tilt="{tiltOf(myStation.noteId)}deg"
       >
-        <p class="station-presenter">{myStation.ownerName}</p>
+        <p class="label-caps station-presenter">{myStation.ownerName}</p>
         <p class="station-topic">{myStation.text}</p>
       </article>
       {@render slips(myStation.noteId)}
@@ -189,7 +200,7 @@
           style:background={colourOf(tile.presenter)}
         >
           <span class="station-tile-name">{tile.presenterName}</span>
-          <span class="station-tile-count" data-testid="station-count">
+          <span class="station-tile-count tabular" data-testid="station-count">
             {tile.audienceNames.length} listening
           </span>
         </li>
@@ -229,24 +240,30 @@
           <label class="sr-only" for="station-feedback-input">Feedback for this station</label>
           <textarea
             id="station-feedback-input"
+            class="textarea"
             data-testid="feedback-input"
             rows="2"
             maxlength="500"
             placeholder="Feedback for the presenter"
             bind:value={feedbackDraft}></textarea>
-          <button type="submit" data-testid="feedback-save" disabled={feedbackDraft.trim() === ''}>
+          <button
+            type="submit"
+            class="btn btn-primary"
+            data-testid="feedback-save"
+            disabled={feedbackDraft.trim() === ''}
+          >
             Leave feedback
           </button>
         </form>
       {:else}
         <button
           type="button"
-          class="station-add"
+          class="btn btn-ghost btn-sm station-add"
           data-testid="feedback-add"
           aria-expanded="false"
           onclick={() => (feedbackOpen = true)}
         >
-          + feedback
+          Add feedback
         </button>
       {/if}
     {/if}
@@ -262,11 +279,11 @@
           style:--tilt="{tiltOf(card.noteId)}deg"
           in:scale={popIn()}
         >
-          <p class="station-presenter">{card.ownerName}</p>
+          <p class="label-caps station-presenter">{card.ownerName}</p>
           <p class="station-topic">{card.text}</p>
           {#if list.length > 0}
             <details class="station-fold" data-testid="station-fold">
-              <summary data-testid="plenary-feedback-count">
+              <summary class="station-fold-summary" data-testid="plenary-feedback-count">
                 {list.length} feedback
               </summary>
               {@render slips(card.noteId)}
@@ -277,17 +294,23 @@
     </ol>
 
     <section class="station-wall" data-testid="inspired-wall" aria-label="Ideas that inspired">
-      <h4 class="station-wall-title">Ideas that inspired</h4>
+      <h4 class="label-caps">Ideas that inspired</h4>
       <form class="station-compose" onsubmit={(event) => submit(event, saveInspired)}>
         <label class="sr-only" for="station-inspired-input">An idea that inspired you</label>
         <textarea
           id="station-inspired-input"
+          class="textarea"
           data-testid="inspired-input"
           rows="2"
           maxlength="500"
           placeholder="An idea that inspired you"
           bind:value={inspiredDraft}></textarea>
-        <button type="submit" data-testid="inspired-save" disabled={inspiredDraft.trim() === ''}>
+        <button
+          type="submit"
+          class="btn btn-primary"
+          data-testid="inspired-save"
+          disabled={inspiredDraft.trim() === ''}
+        >
           Share
         </button>
       </form>
@@ -322,12 +345,18 @@
         </label>
         <textarea
           id="station-draft"
+          class="textarea"
           data-testid="station-input"
           rows="2"
           maxlength="280"
           placeholder="Your topic, and one line on what you will show"
           bind:value={stationDraft}></textarea>
-        <button type="submit" data-testid="station-save" disabled={stationDraft.trim() === ''}>
+        <button
+          type="submit"
+          class="btn btn-primary"
+          data-testid="station-save"
+          disabled={stationDraft.trim() === ''}
+        >
           Set up my station
         </button>
       </form>
@@ -344,7 +373,7 @@
           in:scale={popIn()}
           out:fly={tearOut()}
         >
-          <p class="station-presenter">{card.ownerName}</p>
+          <p class="label-caps station-presenter">{card.ownerName}</p>
           {#if editingId === card.noteId}
             <textarea
               class="station-edit"
@@ -369,12 +398,12 @@
           {#if card.owner === ownPeerId}
             <button
               type="button"
-              class="station-slip-tear"
+              class="btn btn-ghost btn-circle btn-xs station-slip-tear"
               data-testid="station-tear"
               aria-label="Tear off your station card"
               onclick={() => onDeleteNote(STATIONS, card.noteId)}
             >
-              ×
+              <X size={14} strokeWidth={1.5} />
             </button>
           {/if}
         </li>
@@ -385,212 +414,199 @@
 
 <style>
   .station-map {
-    display: grid;
-    gap: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(0.6rem, 2cqh, 1.25rem);
+    height: 100%;
+    width: 100%;
     min-width: 0;
+    min-height: 0;
+    color: var(--color-base-content);
   }
   .station-line {
     margin: 0;
-    color: var(--muted);
+    text-align: center;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  }
+  /* The presenter's own station: the big paper of this round, filling the free height. */
+  .station-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    padding: clamp(1rem, 3cqw, 2rem);
+    border-radius: 1rem;
+    color: var(--color-ink-text);
+    rotate: var(--tilt, 0deg);
+    box-shadow: var(--shadow-paper);
+  }
+  .station-card-big {
+    flex: 1 1 auto;
+    min-height: 8rem;
+  }
+  .station-card-big .station-topic {
+    font-size: clamp(1.4rem, 4.2cqw, 2.8rem);
+    font-family: var(--font-display);
+    line-height: 1.05;
+  }
+  .station-presenter {
+    margin: 0;
+    opacity: 0.7;
+  }
+  .station-topic {
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-size: clamp(1rem, 2.4cqw, 1.4rem);
+    font-weight: 600;
+    color: inherit;
+    text-align: left;
+  }
+  .station-topic-own {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
   }
   .station-rail {
     position: relative;
     display: flex;
     gap: 0.5rem;
-    margin: 0 0 1.4rem;
+    margin: 0 0 1.6rem;
     padding: 0;
     list-style: none;
   }
   .station-tile {
     display: grid;
-    gap: 0.1rem;
+    gap: 0.15rem;
     flex: 1 1 0;
     min-width: 0;
-    padding: 0.35rem 0.4rem;
-    border-radius: 2px;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
-    font-size: 0.75rem;
+    padding: 0.45rem 0.55rem;
+    border-radius: 0.6rem;
+    color: var(--color-ink-text);
+    font-size: 0.78rem;
+    box-shadow: var(--shadow-paper);
   }
+  /* The tile the viewer is seated at: the ink outline, the marker's amber below it. */
   .station-tile[data-mine] {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--color-base-content);
     outline-offset: 2px;
   }
   .station-tile-name {
     overflow: hidden;
+    font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .station-tile-count {
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
   }
+  /* "You are here" is now: the amber marker under the tile. */
   .station-marker {
     position: absolute;
-    top: calc(100% + 0.3rem);
-    width: 0.8rem;
-    height: 0.8rem;
-    margin-left: -0.4rem;
-    border-radius: 50%;
-    background: var(--accent);
+    top: 100%;
+    margin-top: 0.3rem;
+    translate: -50% 0;
     list-style: none;
   }
   .station-marker-label {
-    position: absolute;
-    top: calc(100% + 0.8rem);
-    left: 50%;
-    translate: -50% 0;
-    font-size: 0.7rem;
+    display: inline-block;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: var(--color-accent);
+    color: var(--color-accent-content);
+    font-size: 0.72rem;
+    font-weight: 700;
     white-space: nowrap;
-    color: var(--muted);
   }
-  .station-card {
-    max-width: 36rem;
-    padding: 1.2rem 1.4rem;
-    border-radius: 2px;
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 0.18),
-      0 6px 14px rgb(0 0 0 / 0.12);
-    rotate: var(--tilt, 0deg);
-    overflow-wrap: anywhere;
+  .station-compose {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.5rem;
+    align-items: end;
   }
-  .station-card-big .station-topic {
-    font-size: 1.35rem;
+  .station-compose .btn {
+    align-self: stretch;
   }
-  .station-presenter {
-    margin: 0;
-    font-size: 0.75rem;
-    color: var(--muted);
-  }
-  .station-topic {
-    margin: 0.2rem 0 0;
-    font-size: 1rem;
-    overflow-wrap: anywhere;
-  }
-  .station-topic-own {
-    display: block;
-    width: 100%;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    font: inherit;
-    text-align: start;
-    cursor: text;
+  .station-add {
+    justify-self: start;
   }
   .station-slips {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.6rem;
+    gap: 0.5rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .station-slip {
     position: relative;
-    max-width: 14rem;
-    padding: 0.3rem 0.5rem 0.3rem 1.3rem;
-    border-radius: 2px;
-    font-size: 0.8rem;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+    display: flex;
+    align-items: flex-start;
+    gap: 0.25rem;
+    max-width: 16rem;
+    padding: 0.5rem 0.6rem;
+    border-radius: 0.6rem;
+    color: var(--color-ink-text);
     rotate: var(--tilt, 0deg);
-    overflow-wrap: anywhere;
+    box-shadow: var(--shadow-paper);
   }
   .station-slip-text {
     margin: 0;
+    overflow-wrap: anywhere;
+    font-size: 0.9rem;
   }
   .station-slip-tear {
-    position: absolute;
-    left: 0.1rem;
-    top: 0.1rem;
-    width: 1.2rem;
-    height: 1.2rem;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    font-size: 0.85rem;
-    line-height: 1;
-    cursor: pointer;
-  }
-  .station-add {
-    justify-self: end;
-    min-height: 2.2rem;
-  }
-  .station-compose {
-    display: grid;
-    gap: 0.4rem;
-    max-width: 36rem;
-  }
-  .station-compose textarea,
-  .station-edit {
-    width: 100%;
-    min-width: 0;
-    resize: vertical;
+    color: inherit;
+    opacity: 0.7;
   }
   .station-stack {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-    gap: 1rem;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .station-plenary-card {
-    position: relative;
     display: grid;
     align-content: start;
     gap: 0.4rem;
     min-width: 0;
     padding: 0.9rem 1rem;
-    border-radius: 2px;
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 0.18),
-      0 6px 14px rgb(0 0 0 / 0.12);
+    border-radius: 0.9rem;
+    color: var(--color-ink-text);
     rotate: var(--tilt, 0deg);
-    overflow-wrap: anywhere;
+    box-shadow: var(--shadow-paper);
   }
-  .station-fold summary {
+  .station-fold {
+    margin-top: 0.25rem;
+  }
+  .station-fold-summary {
     cursor: pointer;
-    font-size: 0.8rem;
-    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 600;
   }
   .station-wall {
     display: grid;
-    gap: 0.6rem;
-  }
-  .station-wall-title {
-    margin: 0;
-    font-size: 1rem;
+    gap: 0.5rem;
+    margin-top: auto;
   }
   .station-wall-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.6rem;
+    gap: 0.5rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  @media (max-width: 40rem) {
-    .station-rail {
-      flex-direction: column;
-      gap: 0.3rem;
-      padding-left: 6rem;
-    }
-    .station-marker {
-      top: calc(var(--row, 0) * 2.9rem + 1.3rem);
-      left: 0 !important;
-      margin-top: -0.4rem;
-      margin-left: 0;
-    }
-    .station-marker-label {
-      top: calc(var(--row, 0) * 2.9rem + 1.3rem);
-      left: 1.1rem;
-      translate: 0 -50%;
-    }
-    .station-tile {
-      flex: none;
-      min-height: 2.6rem;
-    }
-    .station-stack {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  .station-edit {
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    resize: vertical;
   }
 </style>

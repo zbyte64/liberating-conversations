@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { ArrowRight, ChevronDown, ChevronUp, Download, Plus, X } from '@lucide/svelte';
 
   import {
     DURATION_MAX,
@@ -125,24 +126,29 @@
   const templates = templateDrafts();
 </script>
 
-<section class="card builder" aria-labelledby="builder-heading" data-testid="builder">
-  <h2 id="builder-heading">LS string builder</h2>
-
-  <fieldset class="fields">
-    <legend>String</legend>
-    <label>
-      <span class="muted">Title</span>
+<section
+  class="flex min-h-full flex-col gap-8 pb-6"
+  aria-labelledby="builder-heading"
+  data-testid="builder"
+>
+  <header class="flex flex-col gap-3">
+    <h2 id="builder-heading" class="sr-only">Build the string</h2>
+    <label class="flex flex-col gap-1">
+      <span class="sr-only">Title</span>
       <input
         type="text"
+        class="font-display w-full rounded-field border border-transparent bg-transparent px-2 py-1 text-[clamp(2rem,4vw,3.5rem)] transition-colors outline-none hover:border-base-300 focus-visible:border-base-content"
         data-testid="builder-title"
         value={draft.title}
+        placeholder="Name this session"
         oninput={(event) => update(setStringField(draft, 'title', event.currentTarget.value))}
         maxlength="80"
       />
     </label>
-    <label>
-      <span class="muted">Invitation (what the room works on)</span>
+    <label class="flex flex-col gap-1 px-2">
+      <span class="text-sm font-semibold">Invitation (what the room works on)</span>
       <textarea
+        class="textarea textarea-lg w-full max-w-[60rem] bg-base-200"
         data-testid="builder-invitation"
         rows="2"
         maxlength="600"
@@ -150,263 +156,336 @@
         oninput={(event) => update(setStringField(draft, 'invitation', event.currentTarget.value))}
       ></textarea>
     </label>
-  </fieldset>
+  </header>
 
-  <section aria-labelledby="templates-heading">
-    <h3 id="templates-heading">Start from a template</h3>
-    <div class="choices" data-testid="builder-templates">
+  <section aria-labelledby="templates-heading" class="flex flex-col gap-3 px-2">
+    <h3 id="templates-heading" class="label-caps opacity-75">Start from a template</h3>
+    <div
+      class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3"
+      data-testid="builder-templates"
+    >
       {#each templates as template (template.id)}
         <button
           type="button"
+          class="flex min-h-20 flex-col items-start justify-center gap-1 rounded-box border border-base-content/25 px-4 py-3 text-left transition-colors hover:border-base-content focus-visible:border-base-content"
           data-testid="builder-template"
           data-template={template.id}
           onclick={() => update(draftFromTemplate(template.id) ?? draft)}
         >
-          {template.title}
+          <span class="text-base leading-snug font-semibold">{template.title}</span>
         </button>
       {/each}
     </div>
   </section>
 
-  <section aria-labelledby="palette-heading">
-    <h3 id="palette-heading">Add a structure</h3>
-    <label>
-      <span class="muted">Structure</span>
-      <select data-testid="builder-palette" onchange={onPick}>
-        <option value="">Choose…</option>
-        {#each palette() as entry (entry.id)}
-          <option value={entry.id}>{entry.title}</option>
-        {/each}
-      </select>
-    </label>
-  </section>
+  <section aria-labelledby="string-heading" class="flex flex-col gap-3 px-2">
+    <h3 id="string-heading" class="label-caps opacity-75">The string, in order</h3>
+    <ol
+      class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3"
+      data-testid="builder-entries"
+    >
+      {#each draft.entries as entry, index (entry.key)}
+        {@const structure = structureOf(entry.structureId)}
+        <li
+          class="flex flex-col gap-4 rounded-box bg-base-200 p-4 shadow-[var(--shadow-paper)]"
+          data-testid="builder-entry"
+          data-structure={entry.structureId}
+        >
+          <div class="flex items-start gap-3">
+            <span class="font-display text-4xl opacity-40" aria-hidden="true">{index + 1}</span>
+            <h4 class="font-display min-w-0 flex-1 pt-1 text-2xl" data-testid="builder-entry-title">
+              <span class="sr-only">{index + 1}.</span>
+              {structure?.title ?? entry.structureId}
+            </h4>
+            <div class="join">
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm btn-square join-item"
+                data-testid="builder-move-up"
+                aria-label="Move earlier"
+                title="Move earlier"
+                disabled={index === 0}
+                onclick={() => update(move(draft, index, index - 1))}
+              >
+                <ChevronUp size={18} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm btn-square join-item"
+                data-testid="builder-move-down"
+                aria-label="Move later"
+                title="Move later"
+                disabled={index === draft.entries.length - 1}
+                onclick={() => update(move(draft, index, index + 1))}
+              >
+                <ChevronDown size={18} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          {#if issueFor(index)}
+            <p class="text-sm text-error" role="alert" data-testid="builder-entry-issue">
+              {issueFor(index)}
+            </p>
+          {/if}
 
-  <ol class="entries" data-testid="builder-entries">
-    {#each draft.entries as entry, index (entry.key)}
-      {@const structure = structureOf(entry.structureId)}
-      <li data-testid="builder-entry" data-structure={entry.structureId}>
-        <h4 data-testid="builder-entry-title">
-          {index + 1}. {structure?.title ?? entry.structureId}
-        </h4>
-        {#if issueFor(index)}
-          <p class="muted" role="alert" data-testid="builder-entry-issue">{issueFor(index)}</p>
-        {/if}
-        <div class="choices">
+          <label class="flex flex-col gap-1.5">
+            <span class="flex items-baseline justify-between gap-2 text-sm">
+              <span class="font-semibold">Duration</span>
+              <span class="tabular opacity-80" data-testid="builder-duration-label">
+                {entry.durationMs === FULL_DURATION
+                  ? 'as written'
+                  : `${Math.round(entry.durationMs / 10)}% of the written time`}
+              </span>
+            </span>
+            <input
+              type="range"
+              class="range range-xs w-full"
+              data-testid="builder-duration"
+              data-entry={index}
+              min={DURATION_MIN}
+              max={DURATION_MAX}
+              step="100"
+              value={entry.durationMs}
+              oninput={(event) =>
+                update(setDuration(draft, index, Number(event.currentTarget.value)))}
+            />
+          </label>
+
+          <label class="flex flex-col gap-1.5">
+            <span class="text-sm font-semibold">Invitation</span>
+            <textarea
+              class="textarea w-full bg-base-100"
+              data-testid="builder-entry-invitation"
+              data-entry={index}
+              rows="2"
+              maxlength="600"
+              value={entry.invitation ?? ''}
+              placeholder={structure?.invitation ?? ''}
+              oninput={(event) => update(setInvitation(draft, index, event.currentTarget.value))}
+            ></textarea>
+          </label>
+
+          {#if index > 0}
+            <fieldset class="flex flex-col gap-2">
+              <legend class="mb-1.5 text-sm font-semibold">Carried in from the one before</legend>
+              {#if entry.carryOver.length === 0}
+                <p class="text-sm opacity-75" data-testid="builder-carry-empty">
+                  Nothing travels into this structure yet.
+                </p>
+              {/if}
+              {#each entry.carryOver as carry, position (carry.fromArtifact + ':' + carry.toArtifact)}
+                <div
+                  class="flex flex-wrap items-center gap-1.5 rounded-field bg-base-100 p-2"
+                  data-testid="builder-carry"
+                >
+                  <select
+                    class="select select-sm w-auto min-w-0"
+                    aria-label="From"
+                    data-testid="builder-carry-from"
+                    data-position={position}
+                    value={carry.fromArtifact}
+                    onchange={(event) =>
+                      update(
+                        setCarryOver(
+                          draft,
+                          index,
+                          { ...carry, fromArtifact: event.currentTarget.value },
+                          true,
+                        ),
+                      )}
+                  >
+                    {#each artifactsOf(draft.entries[index - 1]?.structureId ?? '') as artifact (artifact.id)}
+                      <option value={artifact.id}>{artifact.id}</option>
+                    {/each}
+                  </select>
+                  <ArrowRight size={16} strokeWidth={1.75} aria-label="into" />
+                  <select
+                    class="select select-sm w-auto min-w-0"
+                    aria-label="Into"
+                    data-testid="builder-carry-to"
+                    data-position={position}
+                    value={carry.toArtifact}
+                    onchange={(event) =>
+                      update(
+                        setCarryOver(
+                          draft,
+                          index,
+                          { ...carry, toArtifact: event.currentTarget.value },
+                          true,
+                        ),
+                      )}
+                  >
+                    {#each artifactsOf(entry.structureId) as artifact (artifact.id)}
+                      <option value={artifact.id}>{artifact.id}</option>
+                    {/each}
+                  </select>
+                  <span class="text-sm opacity-75">as</span>
+                  <select
+                    class="select select-sm w-auto min-w-0"
+                    aria-label="Whose"
+                    data-testid="builder-carry-scope"
+                    data-position={position}
+                    value={carry.scope}
+                    onchange={(event) =>
+                      update(
+                        setCarryOver(
+                          draft,
+                          index,
+                          { ...carry, scope: event.currentTarget.value as 'own' | 'group' },
+                          true,
+                        ),
+                      )}
+                  >
+                    <option value="own">each person's own</option>
+                    <option value="group">the group's</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm btn-square ml-auto"
+                    aria-label="Remove this mapping"
+                    title="Remove this mapping"
+                    data-testid="builder-carry-remove"
+                    data-position={position}
+                    onclick={() => update(setCarryOver(draft, index, carry, false))}
+                  >
+                    <X size={16} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </div>
+              {/each}
+              {#if artifactsOf(draft.entries[index - 1]?.structureId ?? '').length > 0}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm self-start"
+                  data-testid="builder-carry-add"
+                  onclick={() =>
+                    update(
+                      setCarryOver(
+                        draft,
+                        index,
+                        {
+                          fromArtifact:
+                            artifactsOf(draft.entries[index - 1]?.structureId ?? '')[0]?.id ?? '',
+                          toArtifact: artifactsOf(entry.structureId)[0]?.id ?? '',
+                          scope: 'own',
+                        },
+                        true,
+                      ),
+                    )}
+                >
+                  <Plus size={16} strokeWidth={1.75} aria-hidden="true" /> Add a mapping
+                </button>
+              {/if}
+            </fieldset>
+          {/if}
+
           <button
             type="button"
-            data-testid="builder-move-up"
-            disabled={index === 0}
-            onclick={() => update(move(draft, index, index - 1))}
-          >
-            Up
-          </button>
-          <button
-            type="button"
-            data-testid="builder-move-down"
-            disabled={index === draft.entries.length - 1}
-            onclick={() => update(move(draft, index, index + 1))}
-          >
-            Down
-          </button>
-          <button
-            type="button"
+            class="btn btn-outline btn-error btn-sm mt-auto self-start"
             data-testid="builder-remove"
             onclick={() => update(remove(draft, index))}
           >
-            Remove
+            Remove from the string
           </button>
-        </div>
+        </li>
+      {/each}
 
-        <label>
-          <span class="muted">Duration</span>
-          <input
-            type="range"
-            data-testid="builder-duration"
-            data-entry={index}
-            min={DURATION_MIN}
-            max={DURATION_MAX}
-            step="100"
-            value={entry.durationMs}
-            oninput={(event) =>
-              update(setDuration(draft, index, Number(event.currentTarget.value)))}
-          />
-          <span data-testid="builder-duration-label">
-            {entry.durationMs === FULL_DURATION
-              ? 'as written'
-              : `${Math.round(entry.durationMs / 10)}% of the written time`}
-          </span>
-        </label>
-
-        <label>
-          <span class="muted">Invitation</span>
-          <textarea
-            data-testid="builder-entry-invitation"
-            data-entry={index}
-            rows="2"
-            maxlength="600"
-            value={entry.invitation ?? ''}
-            placeholder={structure?.invitation ?? ''}
-            oninput={(event) => update(setInvitation(draft, index, event.currentTarget.value))}
-          ></textarea>
-        </label>
-
-        {#if index > 0}
-          <fieldset class="carry">
-            <legend>Carry over from the structure before</legend>
-            {#if entry.carryOver.length === 0}
-              <p class="muted" data-testid="builder-carry-empty">
-                Nothing travels into this structure yet.
-              </p>
-            {/if}
-            {#each entry.carryOver as carry, position (carry.fromArtifact + ':' + carry.toArtifact)}
-              <p data-testid="builder-carry">
-                <select
-                  data-testid="builder-carry-from"
-                  data-position={position}
-                  value={carry.fromArtifact}
-                  onchange={(event) =>
-                    update(
-                      setCarryOver(
-                        draft,
-                        index,
-                        { ...carry, fromArtifact: event.currentTarget.value },
-                        true,
-                      ),
-                    )}
-                >
-                  {#each artifactsOf(draft.entries[index - 1]?.structureId ?? '') as artifact (artifact.id)}
-                    <option value={artifact.id}>{artifact.id}</option>
-                  {/each}
-                </select>
-                →
-                <select
-                  data-testid="builder-carry-to"
-                  data-position={position}
-                  value={carry.toArtifact}
-                  onchange={(event) =>
-                    update(
-                      setCarryOver(
-                        draft,
-                        index,
-                        { ...carry, toArtifact: event.currentTarget.value },
-                        true,
-                      ),
-                    )}
-                >
-                  {#each artifactsOf(entry.structureId) as artifact (artifact.id)}
-                    <option value={artifact.id}>{artifact.id}</option>
-                  {/each}
-                </select>
-                <span class="muted">as</span>
-                <select
-                  data-testid="builder-carry-scope"
-                  data-position={position}
-                  value={carry.scope}
-                  onchange={(event) =>
-                    update(
-                      setCarryOver(
-                        draft,
-                        index,
-                        { ...carry, scope: event.currentTarget.value as 'own' | 'group' },
-                        true,
-                      ),
-                    )}
-                >
-                  <option value="own">each person's own</option>
-                  <option value="group">the group's</option>
-                </select>
-                <button
-                  type="button"
-                  data-testid="builder-carry-remove"
-                  data-position={position}
-                  onclick={() => update(setCarryOver(draft, index, carry, false))}
-                >
-                  Remove
-                </button>
-              </p>
+      <li
+        class="flex min-h-40 flex-col justify-center gap-2 rounded-box border-2 border-dashed border-base-content/25 p-4"
+      >
+        <label class="flex flex-col gap-2">
+          <span class="font-display text-2xl">Add a structure</span>
+          <select class="select w-full" data-testid="builder-palette" onchange={onPick}>
+            <option value="">Choose…</option>
+            {#each palette() as entry (entry.id)}
+              <option value={entry.id}>{entry.title}</option>
             {/each}
-            {#if artifactsOf(draft.entries[index - 1]?.structureId ?? '').length > 0}
-              <button
-                type="button"
-                data-testid="builder-carry-add"
-                onclick={() =>
-                  update(
-                    setCarryOver(
-                      draft,
-                      index,
-                      {
-                        fromArtifact:
-                          artifactsOf(draft.entries[index - 1]?.structureId ?? '')[0]?.id ?? '',
-                        toArtifact: artifactsOf(entry.structureId)[0]?.id ?? '',
-                        scope: 'own',
-                      },
-                      true,
-                    ),
-                  )}
-              >
-                Add a mapping
-              </button>
-            {/if}
-          </fieldset>
+          </select>
+        </label>
+        {#if draft.entries.length === 0}
+          <p class="text-sm opacity-75" data-testid="builder-empty">Add at least one structure.</p>
         {/if}
       </li>
-    {/each}
-  </ol>
+    </ol>
 
-  {#if draft.entries.length === 0}
-    <p class="muted" data-testid="builder-empty">Add at least one structure.</p>
-  {/if}
+    {#if !result.ok && issues.some((issue) => issue.index === -1)}
+      <ul class="list-disc pl-5 text-sm text-error" role="alert" data-testid="builder-issues">
+        {#each issues.filter((issue) => issue.index === -1) as issue, position (position)}
+          <li>{issue.message}</li>
+        {/each}
+      </ul>
+    {/if}
+    {#if !result.ok}
+      <p class="text-sm opacity-75" data-testid="builder-not-ready">
+        The string is not ready yet: {issues.map((issue) => issue.message).join('; ')}
+      </p>
+    {/if}
+  </section>
 
-  {#if !result.ok && issues.some((issue) => issue.index === -1)}
-    <ul class="issues" role="alert" data-testid="builder-issues">
-      {#each issues.filter((issue) => issue.index === -1) as issue, position (position)}
-        <li>{issue.message}</li>
-      {/each}
-    </ul>
-  {/if}
+  <section
+    aria-labelledby="file-heading"
+    class="mx-2 grid gap-6 border-t border-base-300 pt-6 md:grid-cols-2"
+  >
+    <h3 id="file-heading" class="sr-only">Keep or share the string</h3>
+    <div class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="btn btn-sm btn-outline"
+          data-testid="builder-export"
+          disabled={!result.ok}
+          onclick={download}
+        >
+          <Download size={16} strokeWidth={1.75} aria-hidden="true" /> Export JSON
+        </button>
+        <span class="flex-1"></span>
+        <button
+          type="button"
+          class="btn btn-sm btn-ghost"
+          data-testid="builder-fresh"
+          onclick={startFresh}
+        >
+          Start a new string
+        </button>
+      </div>
+      <p class="text-sm opacity-75" role="status" data-testid="builder-status">{status}</p>
+      {#if result.ok}
+        <details class="text-sm">
+          <summary class="cursor-pointer font-semibold">Export text (what the file holds)</summary>
+          <pre
+            class="mt-2 max-h-64 overflow-auto rounded-field bg-base-200 p-3 text-xs"
+            data-testid="builder-export-text">{exported() ?? ''}</pre>
+        </details>
+      {/if}
+    </div>
 
-  <div class="choices">
-    <button type="button" data-testid="builder-export" disabled={!result.ok} onclick={download}>
-      Export JSON
-    </button>
-    <button type="button" data-testid="builder-fresh" onclick={startFresh}>
-      Start a new string
-    </button>
-    <span class="muted" data-testid="builder-status">{status}</span>
-  </div>
-
-  {#if result.ok}
-    <details>
-      <summary>Export text (what the file holds)</summary>
-      <pre data-testid="builder-export-text">{exported() ?? ''}</pre>
-    </details>
-  {:else}
-    <p class="muted" data-testid="builder-not-ready">
-      The string is not ready yet: {issues.map((issue) => issue.message).join('; ')}
-    </p>
-  {/if}
-
-  <form onsubmit={onImport} class="composer">
-    <label>
-      <span class="muted">Import JSON</span>
-      <textarea
-        data-testid="builder-import-input"
-        rows="4"
-        bind:value={importText}
-        placeholder="Paste an exported string file"></textarea>
-    </label>
-    <label>
-      <span class="muted">Or choose a file</span>
-      <input
-        type="file"
-        accept="application/json,.json"
-        data-testid="builder-import-file"
-        onchange={async (event) => {
-          const file = event.currentTarget.files?.[0];
-          if (file) importText = await file.text();
-        }}
-      />
-    </label>
-    <button type="submit" data-testid="builder-import">Import</button>
-  </form>
+    <form onsubmit={onImport} class="flex flex-col gap-3">
+      <label class="flex flex-col gap-1">
+        <span class="text-sm font-semibold">Import JSON</span>
+        <textarea
+          class="textarea w-full bg-base-200"
+          data-testid="builder-import-input"
+          rows="3"
+          bind:value={importText}
+          placeholder="Paste an exported string file"></textarea>
+      </label>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="min-w-0 flex-1">
+          <span class="sr-only">Or choose a file</span>
+          <input
+            type="file"
+            class="file-input file-input-sm w-full"
+            accept="application/json,.json"
+            data-testid="builder-import-file"
+            onchange={async (event) => {
+              const file = event.currentTarget.files?.[0];
+              if (file) importText = await file.text();
+            }}
+          />
+        </label>
+        <button type="submit" class="btn btn-sm btn-outline" data-testid="builder-import">
+          Import
+        </button>
+      </div>
+    </form>
+  </section>
 </section>

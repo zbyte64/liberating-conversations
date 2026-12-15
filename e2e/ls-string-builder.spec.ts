@@ -1,11 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { openHostRoom } from './helpers';
+
 /**
  * The builder round trip (Phase 3 exit criterion: "A builder-made string round-trips through
  * JSON export/import").
  *
- * One browser does the whole loop in the real UI: open `/build`, start from a template, add a
- * structure, reorder the entries, change a duration and an invitation, map a carry-over,
+ * One browser does the whole loop in the real UI: the host creates a room, then on its board
+ * before Start it starts from a template, adds a structure, reorders the entries, changes a
+ * duration and an invitation, maps a carry-over,
  * export the JSON, wipe the builder, import the exported text — and the draft comes back
  * identical. The store's own unit tests (`apps/web/test/builder.test.ts`) prove deep equality
  * per field; this test proves the wiring: that the export button produces a document the
@@ -29,7 +32,7 @@ async function entryIds(page: Page): Promise<string[]> {
 test.describe('LS string builder', () => {
   test('build → export → import comes back identical', async ({ page }) => {
     test.setTimeout(120_000);
-    await page.goto('/build');
+    await openHostRoom(page);
     await expect(page.getByTestId('builder')).toBeVisible();
 
     // 1 — Start from the kickoff template: three structures, ready to run.
@@ -139,19 +142,23 @@ test.describe('LS string builder', () => {
 
   test('keeps the draft in this browser across a reload', async ({ page }) => {
     test.setTimeout(120_000);
-    await page.goto('/build');
+    await openHostRoom(page);
     await page.getByTestId('builder-template').filter({ hasText: 'Retrospective' }).click();
     await expect(page.getByTestId('builder-entry')).toHaveCount(2);
     await page.getByTestId('builder-title').fill('Saved across reloads');
 
     await page.reload();
+    // A refreshed host confirms with one click that it re-opens its room (the role is
+    // pre-selected); the builder's draft is this browser's, so it is still there.
+    await expect(page.getByTestId('host-button')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('start-button').click();
     await expect(page.getByTestId('builder-entry')).toHaveCount(2);
     await expect(page.getByTestId('builder-title')).toHaveValue('Saved across reloads');
     expect(await entryIds(page)).toEqual(['what-so-what-now-what', 'fifteen-percent-solutions']);
   });
 
   test('refuses a document that is not a string file', async ({ page }) => {
-    await page.goto('/build');
+    await openHostRoom(page);
     await page.getByTestId('builder-import-input').fill('{"hello":"world"}');
     await page.getByTestId('builder-import').click();
     await expect(page.getByTestId('builder-status')).toContainText(/Import failed/);

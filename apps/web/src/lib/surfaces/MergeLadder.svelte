@@ -89,20 +89,12 @@
 </script>
 
 <section class="surface" data-testid="merge-ladder" aria-labelledby="merge-ladder-heading">
-  <h3 id="merge-ladder-heading" class="sr-only">The merge ladder</h3>
-  <ol class="ladder ladder-slim" aria-label="Progress through 1, 2, 4, All">
-    {#each states as state, index (index)}
-      <li
-        class="rung"
-        data-testid="merge-rung"
-        data-state={state}
-        data-active={state === 'current'}
-        aria-current={state === 'current' ? 'step' : undefined}
-      >
-        <span class="rung-number">{['1', '2', '4', 'All'][index] ?? index + 1}</span>
-      </li>
-    {/each}
-  </ol>
+  <!-- The rungs are the room's progress line; the board is the whole surface. -->
+  <h3 id="merge-ladder-heading" class="sr-only">
+    The merge ladder: {states
+      .map((state, index) => `${['1', '2', '4', 'All'][index] ?? index + 1} ${state}`)
+      .join(', ')}
+  </h3>
 
   {#if notesId}
     <NoteBoard
@@ -124,7 +116,7 @@
   {/if}
 
   {#if votesId}
-    <p class="muted dot-hint" data-testid="dot-hint">
+    <p class="dot-hint" data-testid="dot-hint">
       {dotsLeft > 0
         ? `Our pick: put your ${dotsLeft === 1 ? 'last dot' : `${dotsLeft} dots`} on the ideas you would bring to the room.`
         : 'Your dots are placed — tap a dotted card to take one back.'}

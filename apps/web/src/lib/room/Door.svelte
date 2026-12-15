@@ -1,0 +1,83 @@
+<script lang="ts">
+  import { DoorOpen } from '@lucide/svelte';
+  import type { RoomState } from '#lib/room-session';
+
+  /**
+   * The door: people knocking to get in. The host admits or refuses each one. Shown on the
+   * host's pre-start stage and, once the session runs, in the Lobby sheet. Never both at once.
+   */
+  interface Props {
+    readonly knocks: RoomState['knocks'];
+    readonly engineKnock: (
+      peerId: string,
+    ) => { readonly agent: boolean; readonly requested: readonly string[] } | undefined;
+    readonly onAdmit: (peerId: string) => void;
+    readonly onDeny: (peerId: string) => void;
+  }
+
+  let { knocks, engineKnock, onAdmit, onDeny }: Props = $props();
+</script>
+
+<section class="flex flex-col gap-3" aria-labelledby="lobby-heading">
+  <!-- The door's glyph counts the knocks: the same mark the rail shows once the session runs. -->
+  <div class="flex items-center gap-3">
+    <span
+      class="relative grid size-11 shrink-0 place-items-center rounded-full border border-base-content/25"
+      aria-hidden="true"
+    >
+      <DoorOpen size={20} />
+      {#if knocks.length > 0}
+        <span
+          class="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[0.6875rem] leading-none font-bold text-accent-content tabular"
+        >
+          {knocks.length}
+        </span>
+      {/if}
+    </span>
+    <h2 id="lobby-heading" class="label-caps opacity-75">
+      Waiting in the lobby<span class="sr-only">: {knocks.length}</span>
+    </h2>
+  </div>
+  {#if knocks.length === 0}
+    <p class="text-sm opacity-75" data-testid="lobby-empty">Nobody is knocking right now.</p>
+  {:else}
+    <ul data-testid="lobby-list" class="flex flex-col divide-y divide-base-300">
+      {#each knocks as knock (knock.peerId)}
+        {@const detail = engineKnock(knock.peerId)}
+        <li data-peer={knock.peerId} class="flex flex-wrap items-center gap-x-2 gap-y-2 py-3">
+          <span
+            class="size-2.5 shrink-0 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
+            aria-hidden="true"
+          ></span>
+          <span class="font-semibold" data-testid="knock">{knock.name}</span>
+          <span class="text-sm opacity-75">({knock.kind})</span>
+          {#if detail?.agent}
+            <span class="badge badge-outline badge-sm" data-testid="knock-agent-badge">agent</span>
+          {/if}
+          <span class="w-full text-xs opacity-75" data-testid="knock-scope">
+            ({(detail?.requested ?? []).join(', ')})
+          </span>
+          <span class="flex w-full gap-2">
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              data-testid="admit"
+              onclick={() => onAdmit(knock.peerId)}
+            >
+              Admit
+            </button>
+            <span class="flex-1"></span>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline"
+              data-testid="deny"
+              onclick={() => onDeny(knock.peerId)}
+            >
+              Deny
+            </button>
+          </span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</section>

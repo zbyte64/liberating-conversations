@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { fly } from 'svelte/transition';
+  import { quintOut } from 'svelte/easing';
 
   import { buildInviteUrl, toRoomWebSocketUrl } from '#lib/urls';
   import {
@@ -13,7 +15,7 @@
     type FlowView,
     type ResilientFlow,
   } from '@libcon/agent-peer';
-  import type { LsString } from '@libcon/structures';
+  import { findStructure, type LsString } from '@libcon/structures';
   import { formatRemaining, type SessionState } from '@libcon/engine';
   import {
     consumeRoomCreated,
@@ -25,15 +27,38 @@
   import { resolveRoomKey, roomSessionFor, stripKeyFromAddress } from '#lib/room-client';
   import { RoomSession, type KnockEntry, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
-  import { transition } from '#lib/surfaces/motion';
+  import { reducedMotion, transition } from '#lib/surfaces/motion';
   import { kindOf } from '#lib/surfaces/motion-kind';
   import SessionExport from '#lib/SessionExport.svelte';
   import { indexedDbHistoryStore, type HistoryStore } from '#lib/history.js';
   import { liveRemaining } from '#lib/live-timer.js';
   import { exportSessionJson, type SessionFile } from '#lib/session-export.js';
+  import LsBuilder from '#lib/LsBuilder.svelte';
   import { build, loadLocally } from '#lib/builder';
-  import { diffStrings } from '#lib/proposal-diff';
   import ActivityLog from '#lib/ActivityLog.svelte';
+  import Stage from '#lib/ui/Stage.svelte';
+  import Rail, { type RailItem } from '#lib/ui/Rail.svelte';
+  import Sheet from '#lib/ui/Sheet.svelte';
+  import ThemeToggle from '#lib/ui/ThemeToggle.svelte';
+  import { UndoStack, setUndoContext } from '#lib/ui/undo.svelte';
+  import Chat from '#lib/room/Chat.svelte';
+  import Console from '#lib/room/Console.svelte';
+  import ConsolePanel from '#lib/room/ConsolePanel.svelte';
+  import ProgressLine from '#lib/room/ProgressLine.svelte';
+  import Door from '#lib/room/Door.svelte';
+  import Proposals from '#lib/room/Proposals.svelte';
+  import Roster from '#lib/room/Roster.svelte';
+  import StepAnchor from '#lib/room/StepAnchor.svelte';
+  import {
+    BookOpen,
+    Check,
+    ChevronRight,
+    Clock,
+    Copy,
+    DoorOpen,
+    MessageSquare,
+    Undo2,
+  } from '@lucide/svelte';
   import {
     attachFlow,
     bannerFor,
@@ -102,13 +127,25 @@
   const origin = $derived(browserOrigin ?? data.publicOrigin);
   const signalingUrl = $derived(toRoomWebSocketUrl(origin, data.roomId));
   let draft = $state('');
-  /** During a surface step the room's chrome lives in drawers (catalog §1.4). The drawer
-   * stands open off a surface step (messages are ordinary chrome there) and closes when a
-   * surface step begins, so the participant's screen is the board. */
-  const surfaceActive = $derived(
-    flowView?.started === true && flowView.surface !== undefined && !flowView.summary,
-  );
-  let roomDrawer = $derived(!surfaceActive);
+  /** The sheets over the board. Each is closed until its rail item opens it. */
+  let chatOpen = $state(false);
+  let lobbyOpen = $state(false);
+  let historyOpen = $state(false);
+  let instructionsOpen = $state(false);
+  /** The facilitator's console is collapsed by default to the timer and "Next step". */
+  let consoleOpen = $state(false);
+  /** The LS builder reads localStorage, which a prerender-free page can only touch on mount. */
+  let builderReady = $state(false);
+  /** One undo stack for the room; a step's actions are undone only within that step. */
+  const undo = new UndoStack();
+  setUndoContext(undo);
+  let undoStep = '';
+  $effect(() => {
+    const step = flowView?.stepId ?? '';
+    if (step === undoStep) return;
+    undoStep = step;
+    undo.clear();
+  });
   let session: RoomSession | null = null;
   let flow = $state.raw<ResilientFlow | null>(null);
   let flowView = $state<FlowView | null>(null);
@@ -422,6 +459,7 @@
   onMount(() => {
     exposeDiagnostics();
     trace('page', 'mount');
+    builderReady = true;
     // Every URL this page shows or connects to comes from the address the user typed, not from
     // the server's configured PUBLIC_ORIGIN (which may name a different host, e.g. in Docker).
     const here = window.location.origin;
@@ -709,242 +747,445 @@
     draft = '';
     await session?.send(text);
   }
+
+  const admitted = $derived(view?.phase === 'admitted');
+  const started = $derived(flowView?.started === true);
+  /** A running step's anchor, or the pre-start one. A finished structure has none. */
+  /** A step is running: the board is the surface, the anchor holds the step's words. */
+  const running = $derived(admitted && started);
+  /** Admitted, before the first structure starts (a summary or the end is not "before"). */
+  const preStart = $derived(
+    admitted &&
+      flowView !== null &&
+      !flowView.started &&
+      flowView.summary === null &&
+      !flowView.stopped,
+  );
+  const showAnchor = $derived(running || preStart);
+  const showConsole = $derived(running && flowView?.canFacilitate === true);
+  /** The running structure's definition: its summary, attribution and facilitator notes. */
+  const structure = $derived(flowView ? findStructure(flowView.structureId) : undefined);
+  const facilitatorNote = $derived(
+    structure?.steps.find((step) => step.id === flowView?.stepId)?.facilitatorNote,
+  );
+
+  let inviteCopied = $state(false);
+  async function copyInvite(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      inviteCopied = true;
+      setTimeout(() => (inviteCopied = false), 2000);
+    } catch {
+      // Clipboard refused (permissions): the link stays selectable on screen.
+    }
+  }
+
+  /** Chat messages that arrived while the chat sheet was closed: the rail's amber count. */
+  let seenMessages = $state(0);
+  $effect(() => {
+    if (chatOpen) seenMessages = view?.messages.length ?? 0;
+  });
+  const unreadMessages = $derived(Math.max(0, (view?.messages.length ?? 0) - seenMessages));
+  /** The export lives in the board between structures and in History otherwise. */
+  const exportAvailable = $derived(
+    flow !== null &&
+      sessionState !== null &&
+      flowView !== null &&
+      flowView.structureCount > 0 &&
+      (flowView.stopped || flowView.canFacilitate),
+  );
+  const exportInBoard = $derived(flowView !== null && (!!flowView.summary || flowView.stopped));
+
+  /** Ctrl/Cmd+Z undoes the last action this person took in the room, unless they are typing. */
+  function onUndoKey(event: KeyboardEvent): void {
+    if (event.key.toLowerCase() !== 'z' || event.shiftKey || !(event.ctrlKey || event.metaKey))
+      return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable || target.closest('input, textarea, select'))
+    ) {
+      return;
+    }
+    if (undo.undo()) event.preventDefault();
+  }
+
+  function decideProposal(decision: 'acceptProposal' | 'rejectProposal', proposalId: string): void {
+    flow?.command(
+      decision === 'acceptProposal'
+        ? { type: 'acceptProposal', proposalId }
+        : { type: 'rejectProposal', proposalId },
+    );
+  }
+
+  const railItems = $derived<RailItem[]>([
+    {
+      id: 'instructions',
+      label: 'Instructions',
+      icon: BookOpen,
+      active: instructionsOpen,
+      controls: 'sheet-instructions',
+      testid: 'rail-instructions',
+      onclick: () => (instructionsOpen = true),
+    },
+    {
+      id: 'chat',
+      label: 'Chat',
+      icon: MessageSquare,
+      active: chatOpen,
+      disabled: !admitted,
+      hint: admitted ? undefined : 'Chat opens once you are in the room',
+      controls: 'sheet-chat',
+      badge: chatOpen ? 0 : unreadMessages,
+      testid: 'rail-chat',
+      onclick: () => (chatOpen = true),
+    },
+    {
+      id: 'undo',
+      label: 'Undo',
+      icon: Undo2,
+      disabled: undo.top === undefined,
+      hint: undo.top?.label ?? 'Nothing to undo',
+      testid: 'rail-undo',
+      onclick: () => undo.undo(),
+    },
+    {
+      id: 'history',
+      label: 'History',
+      icon: Clock,
+      active: historyOpen,
+      controls: 'sheet-history',
+      testid: 'rail-history',
+      onclick: () => (historyOpen = true),
+    },
+    ...(view?.isHost === true && started
+      ? [
+          {
+            id: 'lobby',
+            label: 'Lobby',
+            icon: DoorOpen,
+            badge: view.knocks.length,
+            active: lobbyOpen,
+            controls: 'sheet-lobby',
+            testid: 'rail-lobby',
+            onclick: () => (lobbyOpen = true),
+          },
+        ]
+      : []),
+  ]);
+
+  /** The engine's knock detail for a waiting peer: whether it is an agent and what it asks for. */
+  function engineKnockOf(peerId: string) {
+    return flow?.state.lobby.find((entry) => entry.peer === peerId);
+  }
 </script>
 
 <svelte:head>
   <title>Room {data.roomId} — Liberating Conversations</title>
 </svelte:head>
 
-<h1>Room</h1>
+<svelte:window onkeydown={onUndoKey} />
 
-<p class="muted">
-  Room <code data-testid="room-id">{data.roomId}</code> on
-  <code data-testid="room-origin">{origin}</code>. The room key stays in this browser and is never
-  sent to a server.
-</p>
-
-{#if view}
-  {#if view.phase === 'error'}
-    <p role="alert" data-testid="room-error">{view.errorMessage}</p>
-    <p><a href="/">Back to the start</a></p>
-  {:else}
-    {#if inviteUrl}
-      <p class="muted">
-        Invite link: <code data-testid="invite-url">{inviteUrl}</code>
-      </p>
-    {/if}
-    <label class="field">
-      <span>Your name (kept only on this device)</span>
-      <input
-        type="text"
-        name="display-name"
-        data-testid="display-name"
-        maxlength="64"
-        bind:value={name}
-        autocomplete="nickname"
-      />
-    </label>
-
-    {#if view.phase === 'name'}
-      <div class="choices">
-        <button
-          type="button"
-          data-testid="host-button"
-          onclick={() => choose(true)}
-          class:on={isHost}
-        >
-          I am hosting this room
-        </button>
-        <button
-          type="button"
-          data-testid="join-button"
-          onclick={() => choose(false)}
-          class:on={!isHost}
-        >
-          I am joining
-        </button>
-      </div>
-      <form onsubmit={start}>
-        <button type="submit" data-testid="start-button">
-          {isHost ? 'Open the room' : 'Knock to join'}
-        </button>
-      </form>
-    {:else if view.phase === 'lobby'}
-      <p class="wait" data-testid="lobby-wait" role="status">Waiting for the host to let you in…</p>
-    {:else if view.phase === 'denied'}
-      <p role="alert" data-testid="denied">The host did not let you in.</p>
-    {:else if view.phase === 'admitted'}
-      <p class="muted">
-        You are in as <strong data-testid="own-name">{view.name}</strong>
-        {#if view.ownPeerId}(<code data-testid="own-peer-id">{view.ownPeerId}</code>){/if}
-        {#if !surfaceActive}
-          . Relay sockets in the room:
-          <span data-testid="relay-info">{view.relaySockets}</span>{#if view.isHost}
-            , {view.knocks.length} waiting to be let in{/if}
-        {/if}.
-      </p>
-
+{#snippet identity()}
+  <!-- Who this browser is in the room: the name is the visible part (before the session); the
+       peer id and the room's roles are there for screen readers and the room's own checks. -->
+  {#if view?.phase === 'admitted'}
+    You are in as <strong data-testid="own-name">{view.name}</strong>
+    {#if hostIsAgent}
+      <span class="badge badge-outline badge-sm ml-1" data-testid="state-host-agent-badge">
+        session run by an agent
+      </span>
+    {/if}<span class="sr-only">
+      {#if view.ownPeerId}(<code data-testid="own-peer-id">{view.ownPeerId}</code>){/if}.
       {#if roles}
-        <p class="muted">
-          You are here as <strong data-testid="own-role">
-            {roles.stateHost ? selfTitle('state-host') : selfTitle('participant')}
-          </strong>. The session runs on
-          <strong data-testid="state-host-name">{roles.hostName || 'nobody yet'}</strong>
-          {#if hostIsAgent}<span class="badge" data-testid="state-host-agent-badge">
-              agent
-            </span>{/if}
-          ({roles.stateHost ? 'this browser' : 'another browser'}); this room was opened by
-          <strong data-testid="room-host-name">
-            {roles.roomHost ? 'this browser' : 'another browser'}
-          </strong>.
+        You are here as
+        <strong data-testid="own-role">
+          {roles.stateHost ? selfTitle('state-host') : selfTitle('participant')}
+        </strong>. The session runs on
+        <strong data-testid="state-host-name">{roles.hostName || 'nobody yet'}</strong>
+        ({roles.stateHost ? 'this browser' : 'another browser'}); this room was opened by
+        <strong data-testid="room-host-name">
+          {roles.roomHost ? 'this browser' : 'another browser'}
+        </strong>.
+      {/if}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet topNode()}
+  {#if running && flowView}
+    <ProgressLine view={flowView} timeLeft={liveTimeLeft} timeTestId="my-time-left" />
+    <p class="sr-only">
+      Room <code data-testid="room-id">{data.roomId}</code> on
+      <code data-testid="room-origin">{origin}</code>. {@render identity()}
+    </p>
+  {:else}
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <a href="/" class="font-display text-xl md:text-2xl">Liberating Conversations</a>
+      <p class="flex min-w-0 items-baseline gap-2 text-sm">
+        <span class="label-caps opacity-75">Room</span>
+        <code class="truncate opacity-75" data-testid="room-id">{data.roomId}</code>
+        <span class="sr-only">on <code data-testid="room-origin">{origin}</code></span>
+      </p>
+    </div>
+    {#if admitted}
+      <p class="mt-1 text-sm">{@render identity()}</p>
+    {/if}
+  {/if}
+
+  {#if announcement}
+    <p
+      role="status"
+      class="mt-2 inline-flex items-center gap-2 rounded-full bg-base-200 py-1 pr-3 pl-2 text-sm"
+      data-testid="announcement"
+    >
+      <span class="size-2 rounded-full bg-accent" aria-hidden="true"></span>
+      {announcement.text}
+    </p>
+  {/if}
+
+  {#if degradation?.degraded}
+    <div
+      role="alert"
+      class="alert alert-warning alert-soft mt-2 text-sm"
+      data-testid="degraded-banner"
+    >
+      <span>
+        The session host cannot be reached. The last step you saw was
+        <strong data-testid="degraded-step">
+          {degradation.lastStep || 'not started yet'}
+        </strong>{#if degradation.lastRemaining}
+          with <strong data-testid="degraded-timer">{degradation.lastRemaining}</strong> on its timer{/if}.
+        Trying to reconnect
+        <span class="opacity-75" data-testid="degraded-silent">
+          ({Math.round(degradation.silentForMs / 1000)} s)
+        </span>.
+      </span>
+    </div>
+  {/if}
+
+  {#if view?.connectionNote}
+    <p class="mt-1 text-sm opacity-75" data-testid="connection-note">{view.connectionNote}</p>
+  {/if}
+  {#if !view?.isHost && restoreOn && restored !== null}
+    <p class="mt-1 text-sm opacity-75" data-testid="restored-session">
+      This device still has the session you last saw: {restored.state &&
+      typeof restored.state === 'object' &&
+      'stepTitle' in restored.state
+        ? String((restored.state as { stepTitle?: string }).stepTitle ?? '')
+        : ''}
+    </p>
+  {/if}
+  {#if rejoinClaimed}
+    <p class="mt-1 text-sm opacity-75" data-testid="rejoin-note">
+      Welcome back: this tab rejoined as the person it was, with their group and notes.
+    </p>
+  {/if}
+{/snippet}
+
+{#snippet consolePill()}
+  {#if flowView && showConsole}
+    <Console
+      view={flowView}
+      timeLeft={liveTimeLeft}
+      expanded={consoleOpen}
+      onToggle={() => (consoleOpen = !consoleOpen)}
+      onAdvance={() => flow?.advance()}
+      onStartTimer={() => flow?.startTimer()}
+      onPauseTimer={() => flow?.pauseTimer()}
+      onResumeTimer={() => flow?.resumeTimer()}
+    />
+  {/if}
+{/snippet}
+
+{#snippet anchorNode()}
+  {#if running && flowView}
+    {#key `${flowView.structureIndex}:${flowView.stepId}:${flowView.round}`}
+      <div in:fly={{ y: 24, duration: reducedMotion() ? 0 : 360, easing: quintOut }}>
+        <StepAnchor
+          view={flowView}
+          ownPeerId={flow?.ownPeerId ?? ''}
+          onMore={() => (instructionsOpen = true)}
+          controls={showConsole ? consolePill : undefined}
+        />
+      </div>
+    {/key}
+  {:else if preStart && flowView && view}
+    <div class="flex flex-col gap-6 px-4 pt-4 pb-5 md:px-7 md:pt-6 md:pb-7">
+      <div class="flex flex-col gap-2">
+        <h1 class="font-display text-[2.25rem] md:text-[clamp(2.5rem,3.6vw,3.5rem)]">
+          {view.isHost ? 'Set up the room' : 'You are in'}
+        </h1>
+        <p class="text-base leading-snug opacity-80" data-testid="flow-not-started">
+          The session has not started yet.
         </p>
+      </div>
+
+      {#if flowView.canFacilitate}
+        <button
+          type="button"
+          class="btn btn-primary btn-lg w-full"
+          data-testid="start-session"
+          onclick={startSession}
+        >
+          Start the session
+          <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
+        </button>
       {/if}
 
-      {#if announcement}
-        <p role="status" data-testid="announcement" class="muted">{announcement.text}</p>
-      {/if}
-
-      {#if flowView?.proposals.length}
-        {#if !flowView.started}
-          <section class="card" aria-labelledby="proposal-heading" data-testid="proposal-panel">
-            <h2 id="proposal-heading">Proposed strings</h2>
-            {#each flowView.proposals as proposal (proposal.id)}
-              {@const diff = diffStrings(draftString(), proposal.string)}
-              <article data-testid="proposal" data-proposal={proposal.id}>
-                <h3 data-testid="proposal-title">{proposal.title}</h3>
-                <p class="muted">
-                  proposed by <span data-testid="proposal-author">{proposal.byName}</span>
-                  {#if proposal.agent}
-                    <span class="badge" data-testid="proposal-agent-badge">agent</span>
-                  {/if}
-                </p>
-                <ul data-testid="proposal-diff">
-                  {#each diff.lines as line, index (index)}
-                    <li data-kind={line.kind}>{line.text}</li>
-                  {/each}
-                </ul>
-                <div class="choices">
-                  <button
-                    type="button"
-                    data-testid="accept-proposal"
-                    disabled={!flowView.capabilities.includes('design')}
-                    onclick={() =>
-                      flow?.command({ type: 'acceptProposal', proposalId: proposal.id })}
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="reject-proposal"
-                    disabled={!flowView.capabilities.includes('design')}
-                    onclick={() =>
-                      flow?.command({ type: 'rejectProposal', proposalId: proposal.id })}
-                  >
-                    Reject
-                  </button>
-                </div>
-              </article>
-            {/each}
-          </section>
-        {/if}
-      {/if}
-
-      {#if flowView?.activity.length}
-        {#if surfaceActive}
-          <details class="room-drawer">
-            <summary>Room activity</summary>
-            <ActivityLog entries={flowView.activity} />
-          </details>
-        {:else}
-          <ActivityLog entries={flowView.activity} />
-        {/if}
-      {/if}
-
-      {#if view.isHost}
-        <section class="card" aria-labelledby="lobby-heading">
-          <h2 id="lobby-heading">Waiting in the lobby</h2>
-          {#if view.knocks.length === 0}
-            <p class="muted" data-testid="lobby-empty">Nobody is knocking right now.</p>
-          {:else}
-            <ul data-testid="lobby-list">
-              {#each view.knocks as knock (knock.peerId)}
-                {@const engineKnock = flow?.state.lobby.find(
-                  (entry) => entry.peer === knock.peerId,
-                )}
-                <li data-peer={knock.peerId}>
-                  <span data-testid="knock">{knock.name}</span>
-                  ({knock.kind})
-                  {#if engineKnock?.agent}
-                    <span class="badge" data-testid="knock-agent-badge">agent</span>
-                  {/if}
-                  <span class="muted" data-testid="knock-scope">
-                    ({(engineKnock?.requested ?? []).join(', ')})
-                  </span>
-                  <button type="button" onclick={() => admit(knock.peerId)} data-testid="admit">
-                    Admit
-                  </button>
-                  <button type="button" onclick={() => deny(knock.peerId)} data-testid="deny">
-                    Deny
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
+      {#if inviteUrl && view.isHost}
+        <section class="flex flex-col gap-2" aria-labelledby="invite-heading">
+          <h2 id="invite-heading" class="label-caps opacity-75">Invite</h2>
+          <code
+            class="block truncate rounded-field bg-base-200 px-3 py-2 text-xs md:max-h-20 md:overflow-y-auto md:break-all md:whitespace-normal"
+            data-testid="invite-url"
+          >
+            {inviteUrl}
+          </code>
+          <button type="button" class="btn btn-outline btn-sm self-start" onclick={copyInvite}>
+            {#if inviteCopied}
+              <Check size={16} strokeWidth={1.75} aria-hidden="true" /> Copied
+            {:else}
+              <Copy size={16} strokeWidth={1.5} aria-hidden="true" /> Copy the invite link
+            {/if}
+          </button>
+          <p class="text-xs leading-relaxed opacity-75">
+            The key is in the link, after the #. It never reaches a server.
+          </p>
         </section>
       {/if}
 
-      {#if view.isHost && (!surfaceActive || roomDrawer)}
-        <section aria-labelledby="roster-heading">
-          <h2 id="roster-heading">Roster</h2>
-          {#if view.roster.length === 0}
-            <p class="muted" data-testid="roster-empty">This browser is the only one here.</p>
-          {/if}
-          <ul data-testid="roster">
-            {#each view.roster as entry (entry.peerId)}
-              {@const flowMember = flowView?.roster.find((member) => member.peer === entry.peerId)}
-              <li>
-                <span data-testid="roster-name">{entry.name}</span>
-                {#if flowMember?.agent}
-                  <span class="badge" data-testid="roster-agent-badge">agent</span>
-                {/if}
-                <code>{entry.peerId}</code>
+      {#if view.isHost}
+        <Door knocks={view.knocks} engineKnock={engineKnockOf} onAdmit={admit} onDeny={deny} />
+        <Roster
+          roster={flowView.roster}
+          canHost={flowView.canHost}
+          ownPeerId={flow?.ownPeerId ?? ''}
+          onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
+          onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
+          onKick={(peer) => flow?.kick(peer)}
+        />
+      {:else}
+        <section class="flex flex-col gap-2" aria-labelledby="here-heading">
+          <h2 id="here-heading" class="label-caps opacity-75">Here so far</h2>
+          <ul class="flex flex-wrap gap-1.5">
+            {#each flowView.roster as member (member.peer)}
+              <li class="rounded-full bg-base-200 px-3 py-1 text-sm font-semibold">
+                {member.name}
               </li>
             {/each}
           </ul>
         </section>
       {/if}
+    </div>
+  {/if}
+{/snippet}
 
-      {#if degradation?.degraded}
-        <p role="alert" data-testid="degraded-banner">
-          The session host cannot be reached. The last step you saw was
-          <strong data-testid="degraded-step">
-            {degradation.lastStep || 'not started yet'}
-          </strong>{#if degradation.lastRemaining}
-            with <strong data-testid="degraded-timer">{degradation.lastRemaining}</strong> on its timer{/if}.
-          Trying to reconnect
-          <span class="muted" data-testid="degraded-silent">
-            ({Math.round(degradation.silentForMs / 1000)} s)
-          </span>.
-        </p>
+{#snippet railNode()}
+  <Rail items={railItems} />
+{/snippet}
+
+{#snippet overlayNode()}
+  <Sheet bind:open={chatOpen} id="sheet-chat" title="Chat" testid="sheet-chat">
+    <Chat
+      messages={view?.messages ?? []}
+      ownName={view?.name ?? ''}
+      bind:draft
+      enabled={admitted}
+      onSend={send}
+    />
+  </Sheet>
+
+  <Sheet bind:open={lobbyOpen} id="sheet-lobby" title="Lobby" testid="sheet-lobby">
+    {#if view}
+      <Door knocks={view.knocks} engineKnock={engineKnockOf} onAdmit={admit} onDeny={deny} />
+    {/if}
+  </Sheet>
+
+  {#if showConsole && flowView}
+    <Sheet
+      bind:open={consoleOpen}
+      id="facilitator-panel"
+      title="Controls"
+      testid="facilitator-panel"
+      wide
+    >
+      <ConsolePanel
+        view={flowView}
+        ownPeerId={flow?.ownPeerId ?? ''}
+        onFinishStructure={() => flow?.finishStructure()}
+        onExtendTimer={() => flow?.extendTimer(60_000)}
+        onSkipTimer={() => flow?.skipTimer()}
+        onRelease={(artifactId) => flow?.release(artifactId)}
+        onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
+        onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
+        onKick={(peer) => flow?.kick(peer)}
+      />
+    </Sheet>
+  {/if}
+
+  <Sheet bind:open={historyOpen} id="sheet-history" title="History" testid="sheet-history">
+    <div class="flex flex-col gap-7 text-sm">
+      {#if flowView && (flowView.started || flowView.summary || flowView.stopped)}
+        <section class="flex flex-col gap-2" aria-labelledby="history-steps-heading">
+          <h3 id="history-steps-heading" class="label-caps opacity-75">This session</h3>
+          <ol class="flex flex-col gap-1.5">
+            {#each flowView.structureSteps as step, index (step.id)}
+              {@const done = flowView.summary !== null || index < flowView.stepIndex}
+              {@const now = flowView.started && index === flowView.stepIndex}
+              <li class="flex items-center gap-2" class:opacity-60={!done && !now}>
+                <span
+                  class="size-2.5 shrink-0 rounded-full border border-base-content"
+                  class:bg-base-content={done}
+                  class:bg-accent={now}
+                  class:border-accent={now}
+                  aria-hidden="true"
+                ></span>
+                <span class:font-semibold={now}>{step.title}</span>
+                {#if now}<span class="sr-only">(now)</span>{/if}
+              </li>
+            {/each}
+          </ol>
+          <p class="text-xs opacity-75">
+            {flowView.structureTitle}, structure {flowView.structureIndex + 1} of
+            {flowView.structureCount}.
+          </p>
+        </section>
       {/if}
 
-      {#if !surfaceActive || flowView?.canHost}
-        <label class="field">
+      {#if flowView && flowView.activity.length > 0}
+        <ActivityLog entries={flowView.activity} />
+      {/if}
+
+      {#if flow && sessionState && flowView && exportAvailable && !exportInBoard}
+        <SessionExport
+          {flow}
+          {sessionState}
+          roomId={data.roomId}
+          historyOn={restoreOn}
+          savingAllowed={!flowView.localSavingDisabled}
+          status={exportStatus}
+          onSaveHistory={saveHistory}
+        />
+      {/if}
+
+      <section class="flex flex-col gap-3" aria-labelledby="history-device-heading">
+        <h3 id="history-device-heading" class="label-caps opacity-75">On this device</h3>
+        <label class="flex items-start gap-3">
           <input
             type="checkbox"
+            class="checkbox checkbox-sm mt-0.5"
             data-testid="restore-toggle"
             checked={restoreOn}
             onchange={toggleRestore}
           />
-          <span>
-            Keep a copy of this session on this device (restore offer and local history)
-          </span>
+          <span>Keep a copy of this session on this device (restore offer and local history)</span>
         </label>
-
         {#if flowView?.canHost}
-          <label class="field">
+          <label class="flex items-start gap-3">
             <input
               type="checkbox"
+              class="checkbox checkbox-sm mt-0.5"
               data-testid="saving-consent"
               checked={!flowView.localSavingDisabled}
               onchange={toggleSavingConsent}
@@ -952,47 +1193,194 @@
             <span>Allow everyone to keep a local copy of this session</span>
           </label>
         {/if}
-      {/if}
+        <a class="link font-semibold" href="/history">Open the full history</a>
+      </section>
 
-      {#if !view.isHost && restoreOn && restored !== null}
-        <p class="muted" data-testid="restored-session">
-          This device still has the session you last saw: {restored.state &&
-          typeof restored.state === 'object' &&
-          'stepTitle' in restored.state
-            ? String((restored.state as { stepTitle?: string }).stepTitle ?? '')
-            : ''}
+      <section class="flex flex-col gap-1.5 text-xs opacity-75" aria-label="Connection">
+        {#if view?.relaySockets}
+          <p data-testid="relay-info">Relay sockets in the room: {view.relaySockets}</p>
+        {/if}
+        <p>Signaling: <code data-testid="signaling-url">{signalingUrl}</code></p>
+        <p>The room key stays in this browser and is never sent to a server.</p>
+      </section>
+    </div>
+  </Sheet>
+
+  <Sheet
+    bind:open={instructionsOpen}
+    id="sheet-instructions"
+    title="Instructions"
+    testid="sheet-instructions"
+  >
+    {#snippet actions()}
+      <ThemeToggle />
+    {/snippet}
+    <div class="flex flex-col gap-6 leading-relaxed">
+      {#if running && flowView}
+        <section class="flex flex-col gap-2">
+          <h3 class="font-display text-3xl">{flowView.stepTitle}</h3>
+          <p class="text-base">{flowView.prompt}</p>
+          {#if flowView.canFacilitate && facilitatorNote}
+            <p class="rounded-box bg-base-100 p-3 text-sm">
+              <span class="font-semibold">For the facilitator:</span>
+              {facilitatorNote}
+            </p>
+          {/if}
+        </section>
+      {:else if view?.isHost}
+        <p>
+          Build the string on the board, let people in from the lobby, then start the session.
+          Everyone sees one step at a time; you move the room on with Next step.
+        </p>
+      {:else}
+        <p>
+          The host builds the string and starts the session. The steps appear here when it starts.
         </p>
       {/if}
 
-      {#if rejoinClaimed}
-        <p class="muted" data-testid="rejoin-note">
-          Welcome back: this tab rejoined as the person it was, with their group and notes.
-        </p>
+      {#if structure}
+        <section class="flex flex-col gap-2 text-sm">
+          <p class="label-caps opacity-75">{structure.title}</p>
+          <p>{structure.summary}</p>
+          {#if structure.attribution}
+            <p class="opacity-75">
+              By {structure.attribution.authors}.
+              <a class="link font-semibold" href={structure.attribution.url}>Read the original</a>
+            </p>
+          {/if}
+        </section>
       {/if}
 
-      {#if flowView}
-        <div class="surface-root" bind:this={surfaceRoot}>
+      <p class="text-xs leading-relaxed opacity-75">
+        Free to host on Cloudflare's free tier. Code under CC BY-SA 4.0, spec under MIT. Liberating
+        Structures text is CC BY-SA 4.0 too, so it is reused here with attribution; see
+        <a class="link" href="https://www.liberatingstructures.com/">liberatingstructures.com</a>
+        for the source.
+      </p>
+    </div>
+  </Sheet>
+{/snippet}
+
+<Stage
+  label="Room"
+  top={topNode}
+  anchor={showAnchor ? anchorNode : undefined}
+  rail={railNode}
+  overlay={overlayNode}
+>
+  {#if view}
+    {#if view.phase === 'error'}
+      <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
+        <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">This room cannot open</h1>
+        <p role="alert" class="max-w-[52ch] text-lg" data-testid="room-error">
+          {view.errorMessage}
+        </p>
+        <a class="btn btn-outline self-start" href="/">Back to the start</a>
+      </div>
+    {:else if view.phase === 'name'}
+      <form
+        class="flex min-h-full flex-col justify-end gap-6 px-4 pb-8 md:px-8 md:pb-14"
+        onsubmit={start}
+      >
+        <h1 class="font-display text-[clamp(2.75rem,8vw,6.5rem)]">
+          {isHost ? 'Open the room' : 'Join the room'}
+        </h1>
+        <div class="flex w-full max-w-md flex-col gap-5">
+          <label class="flex flex-col gap-1.5">
+            <span class="text-sm font-semibold">Your name (kept only on this device)</span>
+            <input
+              type="text"
+              class="input input-lg w-full"
+              name="display-name"
+              data-testid="display-name"
+              maxlength="64"
+              bind:value={name}
+              autocomplete="nickname"
+            />
+          </label>
+          <div class="join w-full" role="group" aria-label="Your part in this room">
+            <button
+              type="button"
+              class="btn join-item flex-1"
+              class:btn-active={!isHost}
+              aria-pressed={!isHost}
+              data-testid="join-button"
+              onclick={() => choose(false)}
+            >
+              I am joining
+            </button>
+            <button
+              type="button"
+              class="btn join-item flex-1"
+              class:btn-active={isHost}
+              aria-pressed={isHost}
+              data-testid="host-button"
+              onclick={() => choose(true)}
+            >
+              I am hosting this room
+            </button>
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg" data-testid="start-button">
+            {isHost ? 'Open the room' : 'Knock to join'}
+          </button>
+          <p class="text-sm leading-relaxed opacity-75">
+            The room key stays in this browser and is never sent to a server.
+          </p>
+        </div>
+      </form>
+    {:else if view.phase === 'lobby'}
+      <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
+        <span class="loading loading-dots loading-lg" aria-hidden="true"></span>
+        <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">At the door</h1>
+        <p class="text-lg" role="status" data-testid="lobby-wait">
+          Waiting for the host to let you in…
+        </p>
+        <p class="opacity-75">Knocking as <strong data-testid="knock-name">{view.name}</strong></p>
+      </div>
+    {:else if view.phase === 'denied'}
+      <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
+        <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">Not this time</h1>
+        <p role="alert" class="text-lg" data-testid="denied">The host did not let you in.</p>
+        <a class="btn btn-outline self-start" href="/">Back to the start</a>
+      </div>
+    {:else if view.phase === 'admitted'}
+      {#if preStart}
+        <div class="flex min-h-full flex-col gap-6 p-3 md:p-5">
+          {#if flowView && flowView.proposals.length > 0}
+            <Proposals
+              proposals={flowView.proposals}
+              current={draftString()}
+              canDecide={flowView.capabilities.includes('design')}
+              onDecide={decideProposal}
+            />
+          {/if}
+          {#if view.isHost && builderReady}
+            <LsBuilder storage={localStorage} />
+          {:else if !view.isHost}
+            <div class="flex flex-1 flex-col justify-end gap-3 px-1 pb-4 md:px-3 md:pb-8">
+              <span class="loading loading-dots loading-lg" aria-hidden="true"></span>
+              <p class="font-display text-[clamp(2.25rem,6vw,4.5rem)]">
+                The host is getting the session ready
+              </p>
+              <p class="max-w-[50ch] text-lg opacity-80">
+                The first step appears here when it starts. Keep your video call open beside this
+                window.
+              </p>
+            </div>
+          {/if}
+        </div>
+      {:else if flowView}
+        <div class="surface-root flex h-full min-h-0 flex-col" bind:this={surfaceRoot}>
           <FlowPanels
             view={flowView}
             timeLeft={liveTimeLeft}
             ownPeerId={flow?.ownPeerId ?? ''}
-            onStart={startSession}
-            onAdvance={() => flow?.advance()}
-            onFinishStructure={() => flow?.finishStructure()}
             onNextStructure={() => flow?.nextStructure()}
-            onStartTimer={() => flow?.startTimer()}
-            onPauseTimer={() => flow?.pauseTimer()}
-            onResumeTimer={() => flow?.resumeTimer()}
-            onExtendTimer={() => flow?.extendTimer(60_000)}
-            onSkipTimer={() => flow?.skipTimer()}
             onSaveNote={(artifact, text, attachedTo) => flow?.saveNote(artifact, text, attachedTo)}
             onVote={(options) => flow?.vote(options)}
             onRelease={(artifactId, stepId) => flow?.release(artifactId, stepId)}
             onRate={(artifactId, noteId, score) => flow?.rate({ artifactId, noteId, score })}
             onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
-            onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
-            onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
-            onKick={(peer) => flow?.kick(peer)}
             onEditNote={(artifactId, noteId, text, attachedTo) =>
               flow?.editNote(artifactId, noteId, text, attachedTo)}
             onMoveNote={(artifactId, noteId, x, y) => flow?.moveNote(artifactId, noteId, x, y)}
@@ -1005,67 +1393,21 @@
             onDraw={(artifactId, mark) => flow?.draw(artifactId, mark)}
             onUndoMark={(artifactId) => flow?.undoMark(artifactId)}
           />
+          {#if flow && sessionState && flowView && exportAvailable && exportInBoard}
+            <div class="px-4 pb-8 md:px-8">
+              <SessionExport
+                {flow}
+                {sessionState}
+                roomId={data.roomId}
+                historyOn={restoreOn}
+                savingAllowed={!flowView.localSavingDisabled}
+                status={exportStatus}
+                onSaveHistory={saveHistory}
+              />
+            </div>
+          {/if}
         </div>
       {/if}
-
-      {#if flow && sessionState && flowView && flowView.structureCount > 0 && (flowView.stopped || flowView.canFacilitate)}
-        <SessionExport
-          {flow}
-          {sessionState}
-          roomId={data.roomId}
-          historyOn={restoreOn}
-          savingAllowed={!flowView.localSavingDisabled}
-          status={exportStatus}
-          onSaveHistory={saveHistory}
-        />
-      {/if}
-
-      {#if !surfaceActive || roomDrawer}
-        <details class="room-drawer" bind:open={roomDrawer}>
-          <summary>Room</summary>
-          <section aria-labelledby="messages-heading">
-            <h2 id="messages-heading">Messages</h2>
-            <ul data-testid="messages">
-              {#each view.messages as message, index (index)}
-                <li>
-                  <strong>{message.name}</strong>:
-                  <span data-testid="message-text">{message.text}</span>
-                  <span class="muted">({message.path})</span>
-                </li>
-              {/each}
-            </ul>
-            <form onsubmit={send} class="composer">
-              <label>
-                <span class="muted">Say something (encrypted end to end)</span>
-                <input
-                  type="text"
-                  bind:value={draft}
-                  maxlength="4000"
-                  data-testid="message-input"
-                />
-              </label>
-              <button type="submit" data-testid="send-button">Send</button>
-            </form>
-          </section>
-        </details>
-      {:else}
-        <details
-          class="room-drawer"
-          ontoggle={(event) => {
-            roomDrawer = event.currentTarget.open;
-          }}
-        >
-          <summary>Room</summary>
-        </details>
-      {/if}
-    {/if}
-
-    {#if view.connectionNote}
-      <p class="muted" data-testid="connection-note">{view.connectionNote}</p>
     {/if}
   {/if}
-{/if}
-
-<p class="muted">
-  Signaling: <code data-testid="signaling-url">{signalingUrl}</code>
-</p>
+</Stage>

@@ -1,1930 +1,247 @@
-:root {
-  color-scheme: light dark;
-  --fg: #1c1c1e;
-  --bg: #fdfdfc;
-  --muted: #5b5b62;
-  --accent: #2f6f4f;
-  --surface: #f2f2ee;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
-  line-height: 1.5;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --fg: #ececec;
-    --bg: #141414;
-    --muted: #a5a5ad;
-    --accent: #7fd1a4;
-    --surface: #1f1f22;
-  }
-}
-
-body {
-  margin: 0;
-  color: var(--fg);
-  background: var(--bg);
-}
-
-main {
-  max-width: 52rem;
-  margin: 0 auto;
-  padding: 1.5rem;
-}
-
-a {
-  color: var(--accent);
-}
-
-/* Room ids, invite links and keys are long unbroken tokens: let them break rather than widen
- * the page on a phone. */
-code {
-  overflow-wrap: anywhere;
-}
-
-.site-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  justify-content: space-between;
-  align-items: baseline;
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid var(--surface);
-}
-
-.site-header nav {
-  display: flex;
-  gap: 1rem;
-}
-
-.brand {
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.site-footer {
-  max-width: 52rem;
-  margin: 0 auto;
-  padding: 1.5rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.card {
-  background: var(--surface);
-  border-radius: 0.75rem;
-  padding: 1rem 1.25rem;
-}
-
-button {
-  font: inherit;
-  padding: 0.5rem 1rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--accent);
-  background: transparent;
-  color: var(--accent);
-  cursor: pointer;
-}
-.muted {
-  color: var(--muted);
-}
-
-/* A summary or export panel holds long lines: wrap them instead of widening the page, so a
- * phone-width view has nothing to scroll sideways through. */
-pre {
-  max-width: 100%;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  overflow-x: auto;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin: 0.75rem 0;
-}
-
-.field input,
-.composer input {
-  font: inherit;
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--muted);
-  background: var(--bg);
-  color: var(--fg);
-}
-
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0.5rem 0;
-}
-
-.choices button.on {
-  background: var(--accent);
-  color: var(--bg);
-}
-
-.wait {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.wait::before {
-  content: '';
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: 50%;
-  border: 2px solid var(--accent);
-  border-top-color: transparent;
-  animation: spin 1s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wait::before {
-    animation: none;
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.lobby,
-.roster,
-.messages {
-  list-style: none;
-  padding: 0;
-}
-
-.composer {
-  display: flex;
-  gap: 0.5rem;
-  align-items: flex-end;
-}
-
-.composer label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  flex: 1;
-  /* A control's intrinsic width must not push the row past the viewport. */
-  min-width: 0;
-}
-
-.composer textarea {
-  font: inherit;
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--muted);
-  background: var(--bg);
-  color: var(--fg);
-}
-
-/* ---------------------------------------------------------- structure surfaces
+/*
+ * Liberating Conversations — the Full-Bleed Step world.
  *
- * The purpose-built surfaces of Phase 7 (merge ladder, Chatterfall, partner card, W3 ladder,
- * 15% card). Every rule here is one idea: the rail of a ladder, a note card, the wall, the
- * trail. Layout is single-column first and widens with `auto-fill`, so 360px gets the same
- * surfaces as a desktop with no separate layout to keep in step; the one media query at the
- * end only tightens what is already fluid.
+ * Tailwind v4 + daisyUI 5. Two themes share one grammar: `libcon-day` (default, the daylight
+ * scene beside a video call) and `libcon-night` (when the system prefers dark). The choice can
+ * be pinned per device (`lib/ui/theme.ts`), which sets `data-theme` on <html> before paint.
+ *
+ * Colour jobs (never decoration):
+ * - base-100: the field every step fills edge to edge; base-200: a lifted sheet or input;
+ *   base-300: hairlines and hover.
+ * - primary: the solid action (inverts with the theme: ink by day, white by night).
+ * - accent: amber, reserved for "now" — the running time and anything not yet seen. By day
+ *   it is only ever a fill or a ring, never text on the field (contrast).
+ * - --ink-1…--ink-6: participant note colours, the same in both themes, dark text on top.
  */
 
-.surface {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  margin: 1rem 0;
-}
-
-.cards,
-.wall {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-  gap: 0.5rem;
-}
-
-.note-card {
-  background: var(--bg);
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  overflow-wrap: anywhere;
-}
-
-.note-card p {
-  margin: 0.25rem 0;
-}
-
-/* --- a rail: one mark per rung, the current one filled in */
-
-.ladder {
-  display: flex;
-  gap: 0.5rem;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.ladder .rung {
-  flex: 1;
-  min-width: 0;
-  padding: 0.5rem;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  text-align: center;
-  color: var(--muted);
-}
-
-.ladder .rung[data-state='done'] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.ladder .rung[data-state='current'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg);
-  font-weight: 700;
-}
-
-.ladder .rung-number,
-.ladder .rung-title {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.ladder .rung-title {
-  font-weight: 400;
-  font-size: 0.875rem;
-}
-
-/* A filling ladder stacks: the rung the room is on takes input, the filled ones are history. */
-.ladder-stack {
-  flex-direction: column;
-}
-
-.ladder-stack .rung {
-  flex: none;
-  text-align: left;
-}
-
-.ladder-stack .rung[data-active='false'] {
-  opacity: 0.7;
-}
-
-.ladder-stack .rung[data-active='true'] {
-  background: var(--bg);
-  border-color: var(--accent);
-  border-width: 2px;
-  color: var(--fg);
-}
-
-.rung-entries {
-  margin: 0.25rem 0;
-  padding-left: 1.25rem;
-}
-
-/* --- the partner card: who I am with now, and who I have met */
-
-.partners,
-.trail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.partner-card .banner {
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
-  border: 1px dashed var(--accent);
-  color: var(--accent);
-  animation: banner-in 300ms ease-out;
-}
-
-@keyframes banner-in {
-  from {
-    opacity: 0;
-    transform: translateY(-0.25rem);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .partner-card .banner {
-    animation: none;
-  }
-}
-
-/* --- the 15% card: my lines, with a flag each */
-
-.fifteen-card .entries {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.fifteen-card .flag {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: 100%;
-}
-
-@media (max-width: 40rem) {
-  .cards,
-  .wall {
-    grid-template-columns: 1fr;
-  }
-
-  .ladder:not(.ladder-stack) {
-    flex-direction: column;
-  }
-}
-
-/* ---------------------------------------------------------- the sticky-note board
- *
- * Catalog §2.1–§2.3: paper cards on a table. A card is absolutely placed by fractions of the
- * board (shared state), tilted a deterministic ±2°, colored by its author. Drag follows the
- * pointer live; a tear-off leaves an undo toast; the composer sits at the board's edge and
- * Enter posts. At 360px the board becomes a vertical flow — same cards, same gestures.
- */
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.prompt-card {
-  font-size: 1.15rem;
-  line-height: 1.45;
-  background: var(--surface);
-  border-left: 4px solid var(--accent);
-  border-radius: 0.5rem;
-  padding: 0.75rem 1rem;
-  margin: 0;
-}
-
-.surface-meta {
-  margin: 0;
-  font-size: 0.875rem;
-}
-
-.note-board {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-  gap: 0.9rem;
-  align-content: start;
-  min-height: 16rem;
-  padding: 0.9rem;
-  border-radius: 0.75rem;
-  background:
-    radial-gradient(
-        circle at 1px 1px,
-        color-mix(in srgb, var(--muted) 22%, transparent) 1px,
-        transparent 0
-      )
-      0 0 / 22px 22px,
-    var(--surface);
-  overflow: hidden;
-}
-
-.board-empty {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  padding: 1rem;
-  text-align: center;
-}
-
-/* A card with no shared place yet is a normal grid item: cards never overlap in the flow,
- * whatever their text length (touch has no hover to rescue a covered control). A card that
- * has been placed — dragged, nudged, or restored from shared state — is absolutely placed by
- * its fractions of the board instead. */
-.sticky {
-  position: relative;
-  width: auto;
-  max-width: none;
-  padding: 0.6rem 0.7rem 0.4rem;
-  border-radius: 2px;
-  color: #26221a;
-  box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.18),
-    0 6px 14px rgb(0 0 0 / 0.12);
-  /* The tilt lives in `rotate`: Motion owns `transform` (glides), dnd-kit owns `translate`
-   * (the lifted card), so none of the three overwrites another. */
-  rotate: var(--tilt, 0deg);
-  transition: box-shadow 150ms ease-out;
-  cursor: grab;
-  touch-action: none;
-  overflow-wrap: anywhere;
-}
-
-.sticky.placed {
-  position: absolute;
-  width: 11rem;
-  max-width: 42%;
-  transition: box-shadow 150ms ease-out;
-}
-
-/* The lift shadow comes from motion.ts `paper(true)`. */
-.sticky.dragging {
-  cursor: grabbing;
-  z-index: 7;
-}
-
-/* The card under the pointer (or the keyboard focus) comes to the front: a neighbour's card
- * never sits on top of the control you are aiming at. */
-.sticky:hover,
-.sticky:focus-within {
-  z-index: 6;
-}
-
-.sticky:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.sticky.held {
-  outline: 2px dashed color-mix(in srgb, #26221a 45%, transparent);
-  outline-offset: -4px;
-}
-
-.sticky-text {
-  margin: 0 0 0.35rem;
-  font-size: 0.95rem;
-  line-height: 1.35;
-  white-space: pre-wrap;
-}
-
-.sticky-edit {
-  width: 100%;
-  font: inherit;
-  font-size: 0.95rem;
-  border: none;
-  background: rgb(255 255 255 / 0.55);
-  color: inherit;
-  border-radius: 2px;
-  resize: vertical;
-}
-
-.sticky-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.72rem;
-  color: color-mix(in srgb, #26221a 62%, transparent);
-}
-
-.sticky-author {
-  font-weight: 600;
-}
-
-.sticky-born {
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  padding: 0 0.35rem;
-}
-
-.sticky-seal {
-  border-radius: 999px;
-  padding: 0 0.35rem;
-  background: color-mix(in srgb, #26221a 14%, transparent);
-}
-
-.sticky-tear {
-  margin-left: auto;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font-size: 0.9rem;
-  line-height: 1;
-  padding: 0.1rem 0.3rem;
-  border-radius: 999px;
-  cursor: pointer;
-  opacity: 0;
-}
-
-.sticky:hover .sticky-tear,
-.sticky:focus-within .sticky-tear {
-  opacity: 0.75;
-}
-
-.sticky-tear:hover {
-  opacity: 1;
-  background: rgb(0 0 0 / 0.08);
-}
-
-.board-composer {
-  display: flex;
-  margin-top: 0.5rem;
-}
-
-.board-composer textarea {
-  flex: 1;
-  font: inherit;
-  padding: 0.55rem 0.8rem;
-  border-radius: 999px;
-  border: 1px dashed var(--muted);
-  background: var(--bg);
-  color: var(--fg);
-  resize: none;
-}
-
-.board-composer textarea:focus {
-  border-style: solid;
-  border-color: var(--accent);
-  outline: none;
-}
-
-.board-post {
-  flex: 0 0 auto;
-  width: 2.4rem;
-  height: 2.4rem;
-  margin-left: 0.4rem;
-  border-radius: 50%;
-  border: 1px dashed var(--muted);
-  background: var(--bg);
-  color: var(--accent);
-  font-size: 1.2rem;
-  line-height: 1;
-  padding: 0;
-}
-
-.undo-toast {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  margin: 0.5rem 0 0;
-  padding: 0.4rem 0.8rem;
-  border-radius: 0.5rem;
-  background: var(--surface);
-  border: 1px solid var(--muted);
-}
-
-/* The wall and other read-only card grids: same paper, laid out in flow. The perspective
- * gives the release cascade and the share flip their depth (surfaces/motion.ts). */
-.wall {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-  gap: 0.75rem;
-  perspective: 60rem;
-}
-
-.wall-sticky,
-.rung-sticky,
-.fifteen-sticky {
-  position: static;
-  width: auto;
-  max-width: none;
-  cursor: default;
-}
-
-.fifteen-board {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-  gap: 0.75rem;
-  perspective: 60rem;
-}
-
-.fifteen-gestures {
-  gap: 0.4rem;
-}
-
-.stamp,
-.flip {
-  font-size: 0.72rem;
-  padding: 0.15rem 0.5rem;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, #26221a 40%, transparent);
-  background: transparent;
-  color: #26221a;
-}
-
-.stamp.on {
-  background: #2e7d4f;
-  border-color: #2e7d4f;
-  color: #fff;
-}
-
-.flip.on {
-  background: #26221a;
-  border-color: #26221a;
-  color: #fff9b1;
-}
-
-.fifteen-sticky.shared {
-  box-shadow:
-    0 0 0 2px #26221a,
-    0 6px 14px rgb(0 0 0 / 0.12);
-}
-
-/* The slim ladder: a progress mark, not a panel. */
-.ladder-slim {
-  gap: 0.35rem;
-}
-
-.ladder-slim .rung {
-  flex: 0 0 auto;
-  min-width: 2.2rem;
-  padding: 0.15rem 0.6rem;
-  border-radius: 999px;
-  font-size: 0.8rem;
-}
-
-/* The dot: a voter's mark on a card. Always visible (a count is public), filled when it is
- * yours; the same tap takes it back. */
-.sticky-dot {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  border: 1px solid color-mix(in srgb, #26221a 35%, transparent);
-  background: transparent;
-  color: color-mix(in srgb, #26221a 55%, transparent);
-  font-size: 0.72rem;
-  line-height: 1;
-  padding: 0.15rem 0.45rem;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.sticky-dot.on {
-  background: #26221a;
-  border-color: #26221a;
-  color: #fff9b1;
-}
-
-.sticky-dot:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.dot-hint {
-  margin: 0;
-  font-size: 0.875rem;
-}
-
-/* W3: the rung cards sit in a flow grid inside their lane. */
-.rung-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-  gap: 0.5rem;
-  margin-top: 0.4rem;
-}
-
-/* The partner stage: two seats facing, the round timer between. */
-.pair-stage {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 1.25rem;
-  padding: 1rem 0;
-}
-
-.seat {
-  display: grid;
-  place-items: center;
-  width: 7rem;
-  height: 7rem;
-  border-radius: 1rem;
-  color: #26221a;
-  font-weight: 700;
-  box-shadow: 0 6px 14px rgb(0 0 0 / 0.14);
-  /* The tilt is `rotate`, so Motion's shuffle can own `transform`. */
-  rotate: -1.5deg;
-}
-
-.seat.them {
-  rotate: 1.5deg;
-}
-
-.timer-ring {
-  display: grid;
-  place-items: center;
-  width: 4.5rem;
-  height: 4.5rem;
-  border-radius: 50%;
-  border: 3px solid var(--accent);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-
-.trail-chip {
-  border-radius: 999px;
-  padding: 0.2rem 0.7rem;
-  color: #26221a;
-  font-size: 0.85rem;
-  box-shadow: 0 2px 5px rgb(0 0 0 / 0.12);
-}
-
-.partner-round {
-  text-align: center;
-  margin: 0;
-}
-
-/* Drawers: the room's chrome during a surface step (catalog §1.4). */
-.room-drawer,
-.groups-drawer {
-  margin: 0.5rem 0;
-}
-
-.room-drawer > summary,
-.groups-drawer > summary,
-.facilitator > summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.facilitator {
-  border: 1px solid var(--surface);
-  border-radius: 0.75rem;
-  padding: 0.5rem 0.9rem;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sticky {
-    transition: none;
-  }
-}
-
-/* Narrow form (catalog §1.5): the board becomes a vertical flow of cards in placement
- * order — free placement becomes ordering, and no note is ever hidden. */
-@media (max-width: 40rem) {
-  .note-board:not(.diagram) {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    padding: 0.7rem;
-    min-height: 8rem;
-  }
-
-  .note-board:not(.diagram) .sticky {
-    position: static;
-    width: auto;
-    max-width: none;
-  }
-
-  .board-empty {
-    position: static;
-  }
-
-  .wall,
-  .fifteen-board,
-  .rung-cards {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* The room's surfaces wrapper: the scope Motion measures, invisible to layout. */
-.surface-root {
-  display: contents;
-}
-
-/* The tear-off target: overlays the board's bottom edge, and exists only during a drag. */
-.tear-strip {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3rem;
-  display: grid;
-  place-items: center;
-  border: 2px dashed var(--muted);
-  border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--surface) 85%, transparent);
-  color: var(--muted);
-  z-index: 8;
-}
-
-.tear-strip.over {
-  border-color: #b3261e;
-  color: #b3261e;
-}
-
-/* The reduced-motion stand-in for a glide: what moved is briefly outlined. */
-[data-flash] {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* A plain board's wrapper is invisible to layout; a diagram's scrolls sideways when the
- * screen is narrower than the diagram (catalog §1.5: templates scroll, they never reflow). */
-.board-wrap {
-  display: contents;
-}
-
-.diagram-scroll {
-  overflow-x: auto;
-  padding-bottom: 0.25rem;
-}
-
-/* A fixed template: the board keeps the template's shape, so a place means the same zone on
- * every screen. Cards are a fixed share of its width (template.ts `CARD_CENTRE` assumes 15%). */
-.note-board.diagram {
-  display: block;
-  aspect-ratio: var(--board-aspect, 8 / 5);
-  min-width: 40rem;
-  min-height: 0;
-  padding: 0;
-  container-type: inline-size;
-}
-
-.note-board.diagram .sticky.placed {
-  /* Border-box, so the card is exactly the 15% `template.ts` CARD_CENTRE reckons with. */
-  box-sizing: border-box;
-  width: 15%;
-  max-width: none;
-  padding: 0.35rem 0.45rem 0.25rem;
-  font-size: clamp(0.7rem, 1.6cqi, 0.85rem);
-}
-
-/* Cards that have no place yet wait above the diagram until they are dragged onto it. */
-.board-tray {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0.6rem;
-  min-height: 3rem;
-  margin-bottom: 0.6rem;
-  padding: 0.6rem;
-  border: 2px dashed color-mix(in srgb, var(--muted) 40%, transparent);
-  border-radius: 0.75rem;
-}
-
-.board-tray .tray-hint {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-.board-tray .sticky {
-  width: 11rem;
-}
-
-/* The drawing: rough.js strokes in the muted ink, the zones' names in the margin of each. */
-.template-art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: var(--muted);
-  pointer-events: none;
-}
-
-.template-label {
-  fill: var(--muted);
-  stroke: none;
-  font-size: 26px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.template-label.spot {
-  font-size: 20px;
-  font-weight: 500;
-}
-
-.template-label.large {
-  font-size: 32px;
-}
-
-/* Zones are drop targets laid over the drawing: invisible until a card hovers one, or until a
- * zone the step watches (Ecocycle's traps) holds a card. */
-.template-zone {
-  position: absolute;
-  border-radius: 0.5rem;
-  transition: background-color 200ms ease-out;
-}
-
-.template-zone.round {
-  border-radius: 50%;
-}
-
-.template-zone.over {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-.template-zone.watched {
-  outline: 2px dashed color-mix(in srgb, #b3261e 45%, transparent);
-  outline-offset: -2px;
-}
-
-.template-zone.lit {
-  background: color-mix(in srgb, #b3261e 18%, transparent);
-  outline-color: #b3261e;
-}
-
-/* The prompt's quadrant is marked; the others are dimmed but stay readable. */
-.template-zone.active {
-  outline: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: -2px;
-}
-
-.template-zone.away {
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
-}
-
-.template-hint,
-.template-caption {
-  margin: 0.25rem 0;
-  text-align: center;
-  font-size: 0.875rem;
-}
-
-/* The spiral draws itself outward once; reduced motion never adds the class. */
-.template-art path.draw-on {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: draw-on 1.1s ease-out forwards;
-}
-
-@keyframes draw-on {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.status-toggle {
-  font: inherit;
-  font-size: 0.75rem;
-  padding: 0.05rem 0.45rem;
-  border: 1px solid var(--muted);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.status-toggle[aria-pressed='true'] {
-  border-color: #b3261e;
-  color: #b3261e;
-  font-weight: 600;
-}
-
-/* The Spiral Journal's circle step: the whole card is the toggle, and its ring the only mark. */
-.card-circle {
-  position: absolute;
-  inset: 0;
-  padding: 0;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  cursor: pointer;
-}
-
-.card-circle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.sticky:has(.circle-mark) {
-  position: relative;
-}
-
-/* A circled card's hand-drawn ring, drawn over the card and never taking events. */
-.circle-mark {
-  position: absolute;
-  left: -10%;
-  top: -14%;
-  width: 120%;
-  height: 128%;
-  overflow: visible;
-  fill: none;
-  stroke: #b3261e;
-  stroke-linecap: round;
-  pointer-events: none;
-}
-
-.circle-mark path {
-  vector-effect: non-scaling-stroke;
-}
-
-.circle-mark path.draw {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: draw-on 0.4s ease-out forwards;
-}
-
-.journal-pages {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: 1rem;
-}
-
-.journal-page {
-  min-width: 0;
-}
-
-.journal-page-title {
-  margin: 0 0 0.35rem;
-  font-size: 0.95rem;
-}
-
-.journal-page-art,
-.template-frame.page {
-  position: relative;
-  width: 100%;
-  aspect-ratio: var(--board-aspect);
-}
-
-.template-frame.page {
-  max-width: 40rem;
-  margin-inline: auto;
-}
-
-.journal-card {
-  position: absolute;
-  max-width: 40%;
-  margin: 0;
-  padding: 0.35rem 0.5rem;
-  border-radius: 2px;
-  box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.18),
-    0 6px 14px rgb(0 0 0 / 0.12);
-  color: #1b1b1b;
-  font-size: 0.8rem;
-}
-
-.journal-card p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.journal-loose {
-  margin: 0.25rem 0 0;
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
-/* First steps (Ecocycle's action notes) ride on their card in the reserved colour: white
- * paper with a deep teal edge, a colour no author's cards wear. */
-.first-steps {
-  display: grid;
-  gap: 0.25rem;
-  margin: 0.3rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.first-step {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem;
-  padding: 0.2rem 0.35rem;
-  border-left: 4px solid #0f766e;
-  border-radius: 2px;
-  background: #ffffff;
-  font-size: 0.85em;
-}
-
-.first-step-text {
-  flex: 1 1 auto;
-}
-
-.first-step-remove,
-.first-step-add {
-  border: none;
-  background: none;
-  color: #0f766e;
-  font: inherit;
-  font-size: 0.85em;
-  cursor: pointer;
-}
-
-.first-step-add {
-  margin-top: 0.25rem;
-  padding: 0.1rem 0.3rem;
-  border: 1px dashed #0f766e;
-  border-radius: 2px;
-}
-
-.first-step-input {
-  width: 100%;
-  margin-top: 0.25rem;
-  font: inherit;
-  font-size: 0.85em;
-}
-
-.template-add-to {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-  margin-bottom: 0.5rem;
-  font-size: 0.85rem;
-}
-
-.add-to-choice {
-  font: inherit;
-  padding: 0.15rem 0.6rem;
-  border: 1px solid var(--muted);
-  border-radius: 999px;
-  background: var(--surface);
-  color: inherit;
-  cursor: pointer;
-}
-
-.add-to-choice[aria-pressed='true'] {
-  border-color: #0f766e;
-  background: #0f766e;
-  color: #fff;
-}
-
-.card-kind {
-  display: inline-block;
-  margin-bottom: 0.2rem;
-  font-size: 0.7rem;
-  letter-spacing: 0.04em;
+@import 'tailwindcss';
+
+@plugin 'daisyui' {
+  themes: false;
+}
+
+@plugin 'daisyui/theme' {
+  name: 'libcon-day';
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+  --color-base-100: #eef0f5;
+  --color-base-200: #ffffff;
+  --color-base-300: #d6dae5;
+  --color-base-content: #12141c;
+  --color-primary: #12141c;
+  --color-primary-content: #ffffff;
+  --color-secondary: #2b2f45;
+  --color-secondary-content: #ffffff;
+  --color-accent: #ffc21a;
+  --color-accent-content: #241a00;
+  --color-neutral: #12141c;
+  --color-neutral-content: #f4f5fa;
+  --color-info: #1d5fd1;
+  --color-info-content: #ffffff;
+  --color-success: #127254;
+  --color-success-content: #ffffff;
+  --color-warning: #9a5b00;
+  --color-warning-content: #ffffff;
+  --color-error: #b4232a;
+  --color-error-content: #ffffff;
+  --radius-selector: 2rem;
+  --radius-field: 0.625rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin 'daisyui/theme' {
+  name: 'libcon-night';
+  default: false;
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: #14161f;
+  --color-base-200: #1c1f2b;
+  --color-base-300: #2b2f45;
+  --color-base-content: #f4f5fa;
+  --color-primary: #f4f5fa;
+  --color-primary-content: #14161f;
+  --color-secondary: #2b2f45;
+  --color-secondary-content: #f4f5fa;
+  --color-accent: #ffcf3f;
+  --color-accent-content: #1a1400;
+  --color-neutral: #0b0c10;
+  --color-neutral-content: #f4f5fa;
+  --color-info: #7cc4ff;
+  --color-info-content: #06233d;
+  --color-success: #7ce0c3;
+  --color-success-content: #05301f;
+  --color-warning: #ffb347;
+  --color-warning-content: #2e1800;
+  --color-error: #ff8a8a;
+  --color-error-content: #3a0a0a;
+  --radius-selector: 2rem;
+  --radius-field: 0.625rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  src: url('/fonts/archivo-latin-ext.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  src: url('/fonts/archivo-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@theme {
+  --font-sans: 'Archivo', ui-sans-serif, system-ui, sans-serif;
+  /* Participant note inks: bright, distinct from the amber "now", dark text on all of them. */
+  --color-ink-1: #7ce0c3;
+  --color-ink-2: #ff9e7a;
+  --color-ink-3: #9db8ff;
+  --color-ink-4: #d1b0ff;
+  --color-ink-5: #ff9ec7;
+  --color-ink-6: #c8e66b;
+  --color-ink-text: #14161f;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  /* The rail and the dock: one size for every glyph button. */
+  --spacing-rail: 5.25rem;
+  --spacing-dock: 4rem;
+}
+
+/* The condensed display voice: structure names, the time, the product name. */
+@utility font-display {
+  font-stretch: 62%;
+  font-weight: 800;
   text-transform: uppercase;
-  color: var(--muted);
+  letter-spacing: 0.005em;
+  line-height: 0.92;
 }
 
-.template-members {
-  font-size: 18px;
-  font-style: italic;
-  fill: var(--muted);
-}
-
-.template-zone.mine {
-  background: color-mix(in srgb, #0f766e 10%, transparent);
-}
-
-/* The axis board (AxisBoard.svelte): dots on a template's axes, drawn over TemplateArt. */
-.axis-frame {
-  position: relative;
-  width: 100%;
-  min-width: 36rem;
-  aspect-ratio: var(--board-aspect);
-}
-.axis-dot {
-  position: absolute;
-  width: 1.4rem;
-  height: 1.4rem;
-  border: 2px solid var(--fg);
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  box-sizing: border-box;
-}
-.axis-dot.mine {
-  z-index: 6;
-  cursor: grab;
-  touch-action: none;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-}
-.axis-dot.mine.dragging {
-  cursor: grabbing;
-  box-shadow:
-    0 4px 8px rgb(0 0 0 / 0.22),
-    0 16px 32px rgb(0 0 0 / 0.2);
-}
-.axis-dot.mine.unset {
-  background: transparent !important;
-  border-style: dashed;
-  opacity: 0.7;
-}
-.axis-dot.mine:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
-}
-.axis-dot.other {
-  width: 1rem;
-  height: 1rem;
-  z-index: 4;
-  opacity: 0.8;
-  border-color: var(--surface);
-}
-.axis-dot-name {
-  position: absolute;
-  top: 130%;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 0.7rem;
-  white-space: nowrap;
-  color: var(--fg);
-}
-.axis-shape {
-  fill: none;
-  stroke-linejoin: round;
-}
-.axis-shape.mine {
-  stroke: var(--accent);
-  stroke-width: 5;
-}
-.axis-shape.other {
-  stroke: var(--muted);
-  stroke-width: 2;
-  opacity: 0.5;
-}
-.axis-shape.mean {
-  stroke: var(--fg);
-  stroke-width: 4;
-  stroke-dasharray: 14 10;
-}
-.fold-line {
-  stroke: var(--accent);
-  stroke-width: 4;
-  stroke-dasharray: 10 8;
-}
-.axis-statement {
-  display: grid;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-}
-.axis-statement-form,
-.axis-statement-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.axis-statement-form textarea {
-  flex: 1 1 16rem;
-  min-width: 0;
-}
-.axis-statement-text {
-  margin: 0;
-  font-size: 1.1rem;
+/* Tracked small capitals for labels (never above a heading as a kicker). */
+@utility label-caps {
+  font-size: 0.75rem;
+  line-height: 1rem;
   font-weight: 600;
-}
-.axis-notes {
-  margin-top: 1rem;
-}
-.axis-notes-title {
-  margin: 0 0 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
 }
 
-/* ---------------------------------------------------- the network map (Social Network Webbing) */
-.network-map {
-  display: grid;
-  gap: 0.75rem;
-  min-width: 0;
+/* Times and counts never jitter. */
+@utility tabular {
+  font-variant-numeric: tabular-nums;
 }
-.nm-groups,
-.nm-legend,
-.nm-composer,
-.nm-people,
-.nm-links,
-.nm-commitments,
-.nm-closing-list,
-.nm-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+
+/* The soft scrim that carries anchored text over the field. */
+@utility scrim-low {
+  background-image: linear-gradient(
+    to top,
+    color-mix(in oklab, var(--color-base-100) 92%, transparent) 0%,
+    color-mix(in oklab, var(--color-base-100) 60%, transparent) 55%,
+    transparent 100%
+  );
 }
-.nm-people,
-.nm-links,
-.nm-closing-list {
-  flex-direction: column;
-  align-items: stretch;
-}
-.nm-person,
-.nm-link-row,
-.nm-closing-list > li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  padding: 0.4rem 0.6rem;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  min-width: 0;
-}
-.nm-row-name {
-  flex: 1 1 8rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.nm-legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.15rem 0.5rem;
-  border-radius: 0.5rem;
-  background: var(--swatch);
-  font-size: 0.85rem;
-}
-.nm-flow {
-  position: relative;
-  width: 100%;
-  max-width: 40rem;
-  aspect-ratio: 1;
-  justify-self: center;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  overflow: hidden;
-}
-.nm-rings {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.nm-ring-label {
-  position: absolute;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  font-size: 0.8rem;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.nm-label-core {
-  top: 50%;
-}
-.nm-label-immediate {
-  top: 32%;
-}
-.nm-label-periphery {
-  top: 8%;
-}
-.nm-node {
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.35rem;
-  border-radius: 0.5rem;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
-  text-align: center;
-  overflow: hidden;
-}
-.nm-node.nm-own {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.nm-node.nm-dot {
-  border-radius: 50%;
-}
-.nm-name {
-  font-size: 0.95rem;
-  overflow-wrap: anywhere;
-}
-.nm-flow .svelte-flow__handle {
-  opacity: 0;
-}
-.nm-link .svelte-flow__edge-path {
-  stroke: var(--text);
-  stroke-width: 2;
-}
-.nm-link.nm-new .svelte-flow__edge-path {
-  stroke-dasharray: 8 6;
-}
-.nm-closing .svelte-flow__edge-path {
-  stroke: var(--muted);
-  stroke-width: 2;
-  stroke-dasharray: 3 5;
-  opacity: 0.7;
-}
-.nm-picker {
-  padding: 0.5rem;
-  border: 1px dashed var(--accent);
-  border-radius: 0.5rem;
-}
-.nm-picker p {
-  margin: 0;
-  width: 100%;
-}
-.nm-commitments {
-  flex-basis: 100%;
-  padding-left: 1rem;
-  list-style: disc;
-}
-@media (max-width: 40rem) {
-  .nm-flow {
-    max-width: none;
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
   }
-  .nm-label-periphery,
-  .nm-label-immediate,
-  .nm-label-core {
-    display: none;
+
+  body {
+    min-height: 100dvh;
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    font-family: var(--font-sans);
+    font-stretch: 100%;
+    line-height: 1.5;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-accent) 70%, transparent);
+    color: var(--color-accent-content);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-base-content);
+    outline-offset: 2px;
+  }
+
+  input,
+  textarea {
+    caret-color: var(--color-base-content);
+  }
+
+  a {
+    text-underline-offset: 0.2em;
+  }
+
+  * {
+    scrollbar-color: color-mix(in oklab, var(--color-base-content) 30%, transparent) transparent;
+    scrollbar-width: thin;
+  }
+
+  /* Under reduced motion no CSS transition or animation runs anywhere (daisyUI's controls
+   * included). Scripted motion goes through lib/surfaces/motion.ts, which reads the same
+   * preference and swaps each movement for an instant change with a brief highlight. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+
+  /* Room ids, invite links and keys are long unbroken tokens: let them break rather than
+   * widen the page on a phone. */
+  code {
+    overflow-wrap: anywhere;
+  }
+
+  pre {
+    max-width: 100%;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 }
 
-/* Drawing page (Drawing Together) */
-.drawing-surface {
-  align-items: stretch;
-}
-.drawing-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-.swatches,
-.sizes,
-.symbols {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
-}
-.swatch {
-  width: 1.75rem;
-  height: 1.75rem;
-  border: 2px solid var(--surface);
-  border-radius: 999px;
-  box-shadow: 0 0 0 1px var(--muted);
-  cursor: pointer;
-}
-.swatch[aria-pressed='true'] {
-  box-shadow: 0 0 0 3px var(--accent);
-}
-.size {
-  display: grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  background: var(--surface);
-  cursor: pointer;
-}
-.size[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-}
-.size-dot {
-  display: block;
-  border-radius: 999px;
-  background: var(--text);
-}
-.symbol-chip {
-  width: 3.5rem;
-  height: 3.5rem;
-  padding: 0;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  background: var(--surface);
-  cursor: grab;
-  touch-action: none;
-}
-.symbol-chip[aria-pressed='true'] {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent);
-}
-.symbol-chip.dragging {
-  cursor: grabbing;
-}
-.undo-mark {
-  min-height: 2.25rem;
-  padding: 0 0.75rem;
-}
-.drawing-page {
-  width: min(100%, 720px);
-  aspect-ratio: 4 / 3;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  background: #fffdf7;
-  overflow: hidden;
-}
-.drawing-art {
-  display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
-  overflow: hidden;
-}
-.drawing-art:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
-}
-.page-cursor {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2;
-  stroke-dasharray: 4 4;
-  vector-effect: non-scaling-stroke;
-  pointer-events: none;
-}
-.ink-meter {
-  width: min(100%, 720px);
-  height: 0.375rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--muted) 25%, transparent);
-  overflow: hidden;
-}
-.ink-meter > span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-.page-full,
-.practice-label {
-  margin: 0;
-  color: var(--muted);
-}
-.page-full {
-  color: #b3261e;
-}
-.prior-draft,
-.partner-draft,
-.my-draft-small {
-  margin: 0;
-}
-.prior-draft {
-  width: min(100%, 14rem);
-}
-.partner-draft {
-  width: min(100%, 720px);
-}
-.my-draft-small {
-  width: min(100%, 14rem);
-}
-.prior-draft figcaption,
-.partner-draft figcaption,
-.my-draft-small figcaption {
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-.gallery-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-  gap: 0.75rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.gallery-draft {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
-  color: var(--muted);
-  font-size: 0.875rem;
+/* daisyUI's controls live in a sub-layer of `utilities`; rules directly in `utilities` win. */
+@layer utilities {
+  /* A field's focus ring sits on its own border: one line, not a border and a ring. */
+  .input:focus,
+  .input:focus-within,
+  .textarea:focus,
+  .select:focus {
+    outline-offset: -1px;
+  }
 }
 
-/* The spec sieve (Min Specs): a purpose banner, the live specs, a struck pile, a counter. */
-.spec-sieve {
-  display: grid;
-  gap: 0.75rem;
-  min-width: 0;
-}
-.spec-sieve textarea,
-.spec-sieve input {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  font: inherit;
-}
-.spec-sieve button {
-  min-height: 2.25rem;
-  padding: 0.25rem 0.6rem;
-}
-.purpose-banner {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
-  background: var(--surface);
-  font-size: 1.05rem;
-  overflow-wrap: anywhere;
-}
-.purpose-label {
-  font-weight: 600;
-  margin-right: 0.25rem;
-}
-.purpose-waiting {
-  margin: 0;
-  color: var(--muted);
-}
-.purpose-form,
-.spec-composer,
-.first-step-form,
-.spec-edit {
-  display: grid;
-  gap: 0.4rem;
-}
-.spec-counter {
-  margin: 0;
-  font-size: 1.6rem;
-  font-weight: 600;
-}
-.counter-roll {
-  display: inline-block;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .counter-roll {
-    animation: counter-roll 0.4s ease-out;
-  }
-}
-@keyframes counter-roll {
-  from {
-    transform: translateY(0.6em);
-    opacity: 0;
-  }
-  to {
-    transform: none;
-    opacity: 1;
-  }
-}
-.spec-list,
-.struck-list,
-.first-step-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.spec-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
-  gap: 0.9rem;
-}
-.spec-card {
-  position: relative;
-  min-width: 0;
-  min-height: 7.5rem;
-  padding: 1.6rem 0.75rem 2.6rem;
-  border-radius: 2px;
-  box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.18),
-    0 6px 14px rgb(0 0 0 / 0.12);
-  rotate: var(--tilt, 0deg);
-  overflow-wrap: anywhere;
-}
-.spec-text {
-  margin: 0;
-}
-.spec-text-own {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: text;
-}
-.spec-text-own:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.spec-mark {
-  position: absolute;
-  right: -0.4rem;
-  top: -0.6rem;
-  width: 1.8rem;
-  height: 1.8rem;
-  pointer-events: none;
-}
-.spec-tear {
-  position: absolute;
-  left: 0.2rem;
-  top: 0.2rem;
-  width: 2rem;
-  height: 2rem;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  opacity: 0.55;
-  font-size: 1.15rem;
-  line-height: 1;
-}
-.spec-tear:hover,
-.spec-tear:focus-visible {
-  opacity: 1;
-}
-.spec-corner {
-  position: absolute;
-  right: 0.25rem;
-  bottom: 0.25rem;
-  display: flex;
-  gap: 0.2rem;
-}
-.spec-corner button {
-  width: 2.25rem;
-  height: 2.25rem;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: inherit;
-}
-.spec-corner button[aria-pressed='true'] {
-  background: rgb(0 0 0 / 0.14);
-}
-.spec-corner svg {
-  width: 1.2rem;
-  height: 1.2rem;
-  margin: auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* The reckoning board (Creative Destruction): three columns of corner-iconed notes; a stopped way
-   takes first-step slips in their author's colour. Columns stack in reading order below 40rem. */
-.reckoning-columns {
-  display: grid;
-  grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
-  gap: 1rem;
-  align-items: start;
-}
-@media (max-width: 40rem) {
-  .reckoning-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.reckoning-column {
-  min-width: 0;
-}
-.column-head {
-  margin: 0 0 0.4rem;
-  font-size: 1rem;
-  font-weight: 600;
-}
-.column-count {
-  margin-left: 0.3rem;
-  color: var(--muted);
-  font-weight: 400;
-}
-/* A note sits over the first-step slips tucked under its bottom edge. */
-.reckoning-note {
-  z-index: 1;
-}
-/* Slips hang from a stopped note's bottom edge, a few pixels under it, in their author's colour. */
-.reckoning-slips {
-  list-style: none;
-  margin: -0.3rem 0.6rem 0;
-  padding: 0;
-  display: grid;
-  gap: 0.25rem;
-}
-.reckoning-slip {
-  position: relative;
-  padding: 0.2rem 0.4rem 0.2rem 1.3rem;
-  border-radius: 2px;
-  font-size: 0.8rem;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
-  rotate: var(--tilt, 0deg);
-  overflow-wrap: anywhere;
-}
-.reckoning-slip .spec-tear {
-  left: 0;
-  top: 0;
-  width: 1.2rem;
-  height: 1.2rem;
-  font-size: 0.85rem;
-}
-.reckoning-save {
-  width: 2rem;
-  height: 2rem;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: inherit;
-  opacity: 0.6;
-}
-.reckoning-step-form {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  margin: 0.3rem 0.6rem 0;
-}
-.reckoning-save {
-  width: 2.25rem;
-  height: 2.25rem;
-  opacity: 1;
-  background: rgb(0 0 0 / 0.14);
-}
-.reckoning-save svg {
-  width: 1.2rem;
-  height: 1.2rem;
-  margin: auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.reason {
-  display: grid;
-  gap: 0.2rem;
-  margin-top: 0.4rem;
-  font-size: 0.9rem;
-}
-.struck-pile {
-  min-width: 0;
-}
-.struck-pile summary {
-  min-height: 2.25rem;
-  cursor: pointer;
-  font-weight: 600;
-}
-.struck-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
-  gap: 0.6rem;
-  margin-top: 0.5rem;
-}
-.struck-card {
-  min-width: 0;
-  padding: 0.4rem 0.6rem;
-  border: 1px dashed var(--muted);
-  border-radius: 2px;
-  background: var(--surface);
-  font-size: 0.85rem;
-  opacity: 0.6;
-  transform: rotate(var(--tilt, 0deg));
-  overflow-wrap: anywhere;
-}
-.struck-line {
-  position: relative;
-  display: inline-block;
-  max-width: 100%;
-}
-.struck-text {
-  color: var(--muted);
-}
-.struck-reason {
-  margin: 0.2rem 0 0;
-  font-size: 0.85rem;
-  font-style: italic;
-}
-.struck-by {
-  margin: 0.2rem 0;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-.first-steps-block {
-  display: grid;
-  gap: 0.75rem;
-}
-.first-step {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-.first-step-by {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
-/* Hand-drawn marks (HandMark.svelte): a tick on a kept spec, a strike through a struck one. */
-.hand-mark {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: none;
-  stroke-linecap: round;
-  pointer-events: none;
-}
-.hand-mark-tick {
-  stroke: var(--accent);
-}
-.hand-mark-strike {
-  stroke: #b3261e;
-}
-.hand-mark path {
-  vector-effect: non-scaling-stroke;
-}
-.hand-mark path.draw {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: draw-on 0.4s ease-out forwards;
-}
+@import './styles/surfaces-core.css' layer(components);
+@import './styles/surfaces-template.css' layer(components);
+@import './styles/surfaces-network.css' layer(components);
+@import './styles/surfaces-drawing.css' layer(components);
+@import './styles/surfaces-sieve.css' layer(components);

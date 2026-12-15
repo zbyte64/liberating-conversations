@@ -24,7 +24,7 @@ import type { Attachment } from 'svelte/attachments';
 
 import { CASCADE_LAND_S, cascadeStep, type MotionKind } from './motion-kind';
 
-const EASE: AnimationOptions['ease'] = [0.22, 1, 0.36, 1];
+const EASE: AnimationOptions['ease'] = [0.16, 1, 0.3, 1];
 const GLIDE: AnimationOptions = { duration: 0.5, ease: EASE }; // catalog §2.3: 400–600 ms
 export const GRAMMAR: Record<Exclude<MotionKind, 'none'>, AnimationOptions> = {
   carry: GLIDE,
@@ -37,8 +37,9 @@ const SHUFFLE_S = 0.6; // finding a partner
 const LIST_MS = 250; // a chip joining a small list
 const FLASH_MS = 600; // the reduced-motion highlight
 
-export const PAPER_SHADOW = '0 1px 2px rgb(0 0 0 / 0.18), 0 6px 14px rgb(0 0 0 / 0.12)';
-export const LIFTED_SHADOW = '0 4px 8px rgb(0 0 0 / 0.22), 0 16px 32px rgb(0 0 0 / 0.2)';
+// Theme tokens (surfaces-core.css): the paper shadow follows light and dark.
+const PAPER_SHADOW = 'var(--shadow-paper)';
+const LIFTED_SHADOW = 'var(--shadow-lifted)';
 
 let reduceQuery: MediaQueryList | undefined;
 /** The one place prefers-reduced-motion is read (VISUAL_LIBRARIES.md §1 rule 6). */
@@ -209,7 +210,7 @@ export const autoList: Attachment<HTMLElement> = (node) => {
   if (reducedMotion()) return;
   const controller = autoAnimate(node, {
     duration: LIST_MS,
-    easing: 'ease-out',
+    easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
     disrespectUserMotionPreference: true,
   });
   return () => controller.destroy?.();
@@ -220,11 +221,10 @@ export const popIn = () => ({ duration: reducedMotion() ? 0 : POP_MS, start: 0.8
 /** Svelte transition params for a note torn off; instant under reduced motion. */
 export const tearOut = () => ({ duration: reducedMotion() ? 0 : TEAR_MS, x: 48, opacity: 0 });
 
-/** Shadow and radius as motion values, so a scaling card's paper is not squashed (guide §4.2). */
+/** Shadow as a motion value, so a scaling card's paper is not squashed (guide §4.2). */
 export function paper(lifted: boolean): Attachment<HTMLElement> {
   return (node) =>
     styleEffect(node, {
       boxShadow: motionValue(lifted ? LIFTED_SHADOW : PAPER_SHADOW),
-      borderRadius: motionValue('2px'),
     });
 }

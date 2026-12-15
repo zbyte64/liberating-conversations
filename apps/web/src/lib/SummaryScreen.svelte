@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { SummaryView } from '@libcon/agent-peer';
+  import { ChevronRight } from '@lucide/svelte';
 
   // The screen shown between two structures of an LS string (ROADMAP Phase 3, bullet 5).
   //
@@ -8,6 +9,9 @@
   // the string's carry-overs applied. The last structure's summary is the string's closing
   // screen, so there is no "next structure" button then. The prompt comes from the structure's
   // own summary screen (its `summaryScreen` text, `{structure}` and `{next}` filled in).
+  //
+  // It owns the whole stage like a step does: the structure that just ended set large, the
+  // question for the room, and what came out as the same cards the board used.
 
   interface Props {
     readonly summary: SummaryView;
@@ -18,39 +22,80 @@
   let { summary, canFacilitate, onNext }: Props = $props();
 </script>
 
-<section class="card summary" aria-labelledby="summary-heading" data-testid="summary-screen">
-  <h2 id="summary-heading" data-testid="summary-title">{summary.title}</h2>
-  <p class="muted" data-testid="summary-structure">{summary.structureTitle}</p>
-  <p data-testid="summary-prompt">{summary.prompt}</p>
+<section
+  class="flex min-h-full flex-col gap-6 px-4 pt-6 pb-8 md:gap-8 md:px-8 md:pt-10"
+  aria-labelledby="summary-heading"
+  data-testid="summary-screen"
+>
+  <header class="flex flex-col gap-3">
+    <h1
+      id="summary-heading"
+      class="font-display text-[clamp(2.5rem,6vw,5.5rem)] text-balance"
+      data-testid="summary-title"
+    >
+      {summary.title}
+    </h1>
+    <p class="text-lg font-semibold opacity-80" data-testid="summary-structure">
+      {summary.structureTitle}
+    </p>
+    <p
+      class="max-w-[46ch] text-lg leading-snug text-pretty md:text-2xl md:leading-snug"
+      data-testid="summary-prompt"
+    >
+      {summary.prompt}
+    </p>
+  </header>
 
   {#if summary.artifacts.length > 0}
-    <section aria-labelledby="summary-artifacts-heading">
-      <h3 id="summary-artifacts-heading">What came out</h3>
-      <ul data-testid="summary-artifacts">
+    <section aria-labelledby="summary-artifacts-heading" class="flex flex-col gap-3">
+      <h2 id="summary-artifacts-heading" class="label-caps opacity-75">What came out</h2>
+      <ul
+        class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3"
+        data-testid="summary-artifacts"
+      >
         {#each summary.artifacts as artifact, index (index)}
-          <li data-testid="summary-artifact">
-            <strong data-testid="summary-artifact-owner">{artifact.ownerName}</strong>
-            <span class="muted">({artifact.label})</span>:
-            <span data-testid="summary-artifact-text">{artifact.text}</span>
+          <li
+            class="flex flex-col gap-2 rounded-[0.9rem] bg-base-200 p-4 shadow-[var(--shadow-paper)]"
+            data-testid="summary-artifact"
+          >
+            <span class="text-base leading-snug font-semibold" data-testid="summary-artifact-text">
+              {artifact.text}
+            </span>
+            <span class="mt-auto flex items-baseline gap-2 text-xs">
+              <strong class="font-semibold" data-testid="summary-artifact-owner">
+                {artifact.ownerName}
+              </strong>
+              <span class="opacity-75">{artifact.label}</span>
+            </span>
           </li>
         {/each}
       </ul>
     </section>
   {:else}
-    <p class="muted" data-testid="summary-artifacts-empty">This structure collected nothing.</p>
+    <p class="opacity-75" data-testid="summary-artifacts-empty">
+      This structure collected nothing.
+    </p>
   {/if}
 
-  {#if canFacilitate}
-    {#if summary.last}
-      <p class="muted" data-testid="summary-last">
-        That was the last structure of the string. The session is over.
-      </p>
+  <footer class="mt-auto pt-2">
+    {#if canFacilitate}
+      {#if summary.last}
+        <p class="text-lg" data-testid="summary-last">
+          That was the last structure of the string. The session is over.
+        </p>
+      {:else}
+        <button
+          type="button"
+          class="btn btn-primary btn-lg"
+          data-testid="next-structure"
+          onclick={onNext}
+        >
+          Go on to the next structure
+          <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      {/if}
     {:else}
-      <button type="button" data-testid="next-structure" onclick={onNext}>
-        Go on to the next structure
-      </button>
+      <p class="opacity-75" data-testid="summary-waiting">Waiting for the facilitator to go on.</p>
     {/if}
-  {:else}
-    <p class="muted" data-testid="summary-waiting">Waiting for the facilitator to go on.</p>
-  {/if}
+  </footer>
 </section>

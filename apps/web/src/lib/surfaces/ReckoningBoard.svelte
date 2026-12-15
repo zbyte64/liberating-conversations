@@ -2,16 +2,17 @@
   // The reckoning board (Creative Destruction; catalog §Creative Destruction, contract §2). The
   // worst result is pinned at the top; the ways to fail are sticky notes in up to three columns
   // (guarantees failure · we do this · stop doing), moved by corner icons. A stopped way takes
-  // first steps: small pinned slips in their author's colour. The columns and their rules live
+  // first steps: small pinned slips in their author's ink. The columns and their rules live
   // in `reckoning.ts`; a mark moves its card with a glide (`motion.ts`), or a flash under reduced
   // motion.
   import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
+  import { tiltOf, type BoardCard } from './board';
   import { glideMoved, layoutRects } from './motion';
   import PurposeBanner from './PurposeBanner.svelte';
   import { asCard, asPlacedCard, type SurfaceProps } from './props';
   import { shownTo } from './sieve';
+  import { briefly, inkOf } from './template';
   import {
     columnOf,
     columnsDrawn,
@@ -24,6 +25,7 @@
     writable,
     type Column,
   } from './reckoning';
+  import { getUndoContext } from '../ui/undo.svelte';
 
   let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote, onMarkNote }: SurfaceProps =
     $props();
@@ -38,6 +40,7 @@
   const everyone = $derived(view.visibility === 'all');
   const members = $derived(view.myGroup?.members ?? []);
   const declared = $derived(new Set(view.surface?.artifacts ?? []));
+  const stack = getUndoContext();
 
   const wayValues = $derived(view.artifacts.filter((a) => a.artifactId === WAYS_ID));
   const wayStatuses = $derived(wayValues.find((a) => a.statuses !== undefined)?.statuses);
@@ -121,15 +124,27 @@
   function saveWayEdit(event: SubmitEvent, card: BoardCard): void {
     event.preventDefault();
     const text = wayEdit.trim();
-    if (text !== '') onEditNote(WAYS_ID, card.noteId, text);
+    if (text !== '' && text !== card.text) {
+      const before = card.text;
+      onEditNote(WAYS_ID, card.noteId, text);
+      stack?.push({
+        label: `Undo: edit "${briefly(before)}"`,
+        undo: () => onEditNote(WAYS_ID, card.noteId, before),
+      });
+    }
     editingWay = null;
   }
 
   /** A mark sets the status, or clears it when the card already carries it. */
   function mark(card: BoardCard, status: string, toggle: string): void {
+    const before = card.status ?? null;
     const next = card.status === status ? null : status;
     focusWanted = { noteId: card.noteId, status: next, toggle };
     onMarkNote(WAYS_ID, card.noteId, next);
+    stack?.push({
+      label: `Undo: ${status === WE_DO ? 'we do' : 'stop'} on "${briefly(card.text)}"`,
+      undo: () => onMarkNote(WAYS_ID, card.noteId, before),
+    });
   }
 
   function openStep(card: BoardCard): void {
@@ -161,7 +176,14 @@
   function saveStepEdit(event: SubmitEvent, step: BoardCard): void {
     event.preventDefault();
     const text = stepEdit.trim();
-    if (text !== '') onEditNote(FIRST_STEPS_ID, step.noteId, text, step.attachedTo);
+    if (text !== '' && text !== step.text) {
+      const before = step.text;
+      onEditNote(FIRST_STEPS_ID, step.noteId, text, step.attachedTo);
+      stack?.push({
+        label: `Undo: edit "${briefly(before)}"`,
+        undo: () => onEditNote(FIRST_STEPS_ID, step.noteId, before, step.attachedTo),
+      });
+    }
     editingStep = null;
   }
 
@@ -222,14 +244,24 @@
   {#if declared.has(WAYS_ID)}
     {#if composerShown}
       <form class="spec-composer" data-testid="way-composer" onsubmit={addWay}>
-        <label for="way-input">My ways to fail</label>
-        <textarea
-          id="way-input"
-          data-testid="way-input"
-          rows="2"
-          maxlength="2000"
-          bind:value={draft}></textarea>
-        <button type="submit" data-testid="way-save" disabled={draft.trim() === ''}>Add</button>
+        <label class="text-sm text-base-content/70" for="way-input">My ways to fail</label>
+        <div class="spec-composer-row">
+          <textarea
+            id="way-input"
+            class="textarea w-full"
+            data-testid="way-input"
+            rows="2"
+            maxlength="2000"
+            bind:value={draft}></textarea>
+          <button
+            type="submit"
+            class="btn btn-primary btn-sm"
+            data-testid="way-save"
+            disabled={draft.trim() === ''}
+          >
+            Add
+          </button>
+        </div>
       </form>
     {/if}
 
@@ -261,30 +293,39 @@
               >
                 <div
                   class="spec-card reckoning-note"
-                  style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
+                  style:background={inkOf(card.owner)}
                   style:--tilt="{tiltOf(card.noteId)}deg"
                 >
                   {#if ownWay(card) && editingWay !== card.noteId}
                     <button
                       type="button"
-                      class="spec-tear"
+                      class="spec-tear btn btn-xs btn-circle btn-outline"
                       data-testid="tear-way"
                       aria-label="Tear off: {card.text}"
                       onclick={() => onDeleteNote(WAYS_ID, card.noteId)}
                     >
-                      <span aria-hidden="true">×</span>
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M6 6l12 12M18 6L6 18" />
+                      </svg>
                     </button>
                   {/if}
 
                   {#if editingWay === card.noteId}
                     <form class="spec-edit" onsubmit={(event) => saveWayEdit(event, card)}>
                       <textarea
+                        class="textarea w-full"
                         data-testid="edit-way-input"
                         rows="2"
                         maxlength="2000"
                         bind:value={wayEdit}
                         {@attach focusNow}></textarea>
-                      <button type="submit" data-testid="edit-way-save">Save</button>
+                      <button
+                        type="submit"
+                        class="btn btn-primary btn-sm"
+                        data-testid="edit-way-save"
+                      >
+                        Save
+                      </button>
                     </form>
                   {:else if ownWay(card)}
                     <button
@@ -308,6 +349,7 @@
                       {#if addShown(card)}
                         <button
                           type="button"
+                          class="btn btn-sm btn-square btn-ghost"
                           data-testid="first-step-add"
                           data-note={card.noteId}
                           aria-label="Add a first step: {card.text}"
@@ -321,6 +363,8 @@
                       {#if weDoShown(card)}
                         <button
                           type="button"
+                          class="btn btn-sm btn-square btn-ghost"
+                          class:btn-active={card.status === WE_DO}
                           data-testid="we-do-toggle"
                           data-note={card.noteId}
                           aria-label="We do this: {card.text}"
@@ -335,6 +379,8 @@
                       {#if stopShown(card)}
                         <button
                           type="button"
+                          class="btn btn-sm btn-square btn-ghost"
+                          class:btn-active={card.status === STOP}
                           data-testid="stop-toggle"
                           data-note={card.noteId}
                           aria-label="Stop: {card.text}"
@@ -357,18 +403,25 @@
                         class="reckoning-slip"
                         data-testid="first-step-slip"
                         data-note={step.noteId}
-                        style:background={NOTE_COLORS[colorIndexOf(step.owner)]}
+                        style:background={inkOf(step.owner)}
                         style:--tilt="{tiltOf(step.noteId)}deg"
                       >
                         {#if editingStep === step.noteId}
                           <form class="spec-edit" onsubmit={(event) => saveStepEdit(event, step)}>
                             <textarea
+                              class="textarea w-full"
                               data-testid="first-step-edit-input"
                               rows="2"
                               maxlength="240"
                               bind:value={stepEdit}
                               {@attach focusNow}></textarea>
-                            <button type="submit" data-testid="first-step-edit-save">Save</button>
+                            <button
+                              type="submit"
+                              class="btn btn-primary btn-sm"
+                              data-testid="first-step-edit-save"
+                            >
+                              Save
+                            </button>
                           </form>
                         {:else if ownStep(step)}
                           <button
@@ -389,12 +442,14 @@
                         {#if ownStep(step) && editingStep !== step.noteId}
                           <button
                             type="button"
-                            class="spec-tear"
+                            class="spec-tear btn btn-xs btn-circle btn-outline"
                             data-testid="first-step-tear"
                             aria-label="Tear off first step: {step.text}"
                             onclick={() => onDeleteNote(FIRST_STEPS_ID, step.noteId)}
                           >
-                            <span aria-hidden="true">×</span>
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M6 6l12 12M18 6L6 18" />
+                            </svg>
                           </button>
                         {/if}
                       </li>
@@ -410,6 +465,7 @@
                       }}
                     >
                       <textarea
+                        class="textarea w-full"
                         data-testid="first-step-field"
                         rows="2"
                         maxlength="240"
@@ -419,7 +475,7 @@
                         onkeydown={(event) => stepKey(event, card)}></textarea>
                       <button
                         type="submit"
-                        class="reckoning-save"
+                        class="btn btn-primary btn-sm btn-square"
                         data-testid="first-step-save"
                         aria-label="Save first step"
                       >

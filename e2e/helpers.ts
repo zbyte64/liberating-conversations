@@ -8,17 +8,48 @@ import {
 } from '@playwright/test';
 
 /**
- * The facilitator console is a drawer during a surface step (the clutter budget, catalog
- * §1.4): collapsed to its summary so a participant's screen stays the board. A test that
- * drives the room opens it first — the same gesture a facilitator makes.
+ * The facilitator console is a pill over the board, collapsed to the timer and Next (catalog
+ * §1.4): a test that needs a control in the expanded panel opens it first, the same gesture a
+ * facilitator makes. Controls already on the pill are clicked directly.
  */
 export async function consoleClick(page: Page, testId: string): Promise<void> {
-  const console = page.getByTestId('facilitator-console');
-  if ((await console.count()) > 0) {
-    const open = await console.evaluate((node) => (node as HTMLDetailsElement).open);
-    if (!open) await console.locator('summary').click();
-  }
-  await page.getByTestId(testId).click();
+  const target = page.getByTestId(testId);
+  const toggle = page.getByTestId('console-toggle');
+  if ((await toggle.count()) > 0 && !(await target.isVisible())) await toggle.click();
+  await target.click();
+}
+
+export type SheetName = 'chat' | 'lobby' | 'history' | 'instructions';
+
+/** Opens a room sheet from the rail, the same gesture a person makes; returns the sheet. */
+export async function openSheet(page: Page, name: SheetName): Promise<Locator> {
+  const sheet = page.getByTestId(`sheet-${name}`);
+  if (!(await sheet.isVisible())) await page.getByTestId(`rail-${name}`).click();
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+/**
+ * Expands the facilitator console. Once a session starts the roster and the groups live in
+ * its expanded panel, so a test that reads them expands it first.
+ */
+export async function expandConsole(page: Page): Promise<void> {
+  const toggle = page.getByTestId('console-toggle');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}
+
+/** Closes the open sheet with Escape, which returns focus to the rail. */
+export async function closeSheet(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+}
+
+/** A host's room, created from the home page, with the LS builder on its board before Start. */
+export async function openHostRoom(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.getByTestId('home-name').fill('Hosty');
+  await page.getByTestId('create-room').click();
+  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
+  await expect(page.getByTestId('builder')).toBeVisible();
 }
 
 /** A guest page that has opened the room and knocked. */
@@ -60,20 +91,16 @@ export async function newRoom(
   names: readonly string[],
   guestOptions: BrowserContextOptions = {},
 ): Promise<Room> {
-  // The builder's draft is what the room starts on, so one structure is built there first.
   const hostContext = await browser.newContext();
   const page = await hostContext.newPage();
-  await page.goto('/build');
-  await page.getByTestId('builder-fresh').click();
+  await openHostRoom(page);
+
+  // The host builds the string on the room's board, before Start.
   await page.getByTestId('builder-palette').selectOption(structureId);
   await expect(
     page.locator(`[data-testid="builder-entry"][data-structure="${structureId}"]`),
   ).toHaveCount(1);
 
-  await page.goto('/');
-  await page.getByTestId('home-name').fill('Hosty');
-  await page.getByTestId('create-room').click();
-  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
   const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
   const guests: Joiner[] = [];
   for (const name of names) guests.push(await knocker(browser, invite, name, guestOptions));

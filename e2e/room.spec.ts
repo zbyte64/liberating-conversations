@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openSheet } from './helpers';
 
 /**
  * The Phase 1 lobby, end to end, in two independent browser contexts connected to the
@@ -64,6 +65,7 @@ test.describe('rooms, lobby and messaging', () => {
       await expect(hostPage.getByTestId('lobby-empty')).toBeVisible();
 
       // --- The participant leaves the wait screen.
+      await openSheet(guestPage, 'chat');
       await expect(guestPage.getByTestId('message-input')).toBeVisible();
       await expect(guestPage.getByTestId('own-name')).toHaveText('Guesty');
 
@@ -75,6 +77,7 @@ test.describe('rooms, lobby and messaging', () => {
       await expect(guestPage.getByTestId('message-text').first()).toHaveText(
         'hello from the guest',
       );
+      await openSheet(hostPage, 'chat');
       await expect(hostPage.getByTestId('message-text').first()).toHaveText('hello from the guest');
 
       await hostPage.getByTestId('message-input').fill('hello back from the host');
@@ -88,6 +91,7 @@ test.describe('rooms, lobby and messaging', () => {
       // The app and the relay share this origin, and the room path is the one opened.
       expect(new URL(hostPage.url()).pathname).toBe(roomPath);
       const roomId = roomPath.split('/r/')[1] as string;
+      await openSheet(hostPage, 'history');
       const signaling = await hostPage.getByTestId('signaling-url').textContent();
       expect(signaling).toBe(`${origin.replace(/^http/, 'ws')}/room/${roomId}`);
     } finally {

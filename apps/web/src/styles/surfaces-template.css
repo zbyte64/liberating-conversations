@@ -1,0 +1,359 @@
+/* Fixed-template and axis boards (TemplateBoard, TemplateArt, AxisBoard). The drawing is rough.js
+ * in base-content ink at reduced opacity, so both themes share one rule. Amber marks "now" only:
+ * the quadrant the prompt is about. Everything else is ink on the field. */
+
+.template-surface {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* The cell a diagram fits. Its height bounds it, so the diagram keeps its aspect and centres. */
+.template-frame {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  container-type: size;
+}
+
+/* A diagram never goes under 40rem: at 360px it scrolls sideways inside its frame rather than
+ * reflowing (the geometry is fixed; see e2e template-cards width). */
+.template-frame .note-board.diagram {
+  width: max(40rem, min(100cqw, calc(100cqh * var(--board-aspect))));
+  margin-inline: auto;
+}
+
+/* A page drawing (the Spiral Journal's spiral) fits its frame with the same aspect rule. */
+.template-page {
+  position: relative;
+  width: min(100cqw, calc(100cqh * var(--board-aspect)));
+  margin-inline: auto;
+  aspect-ratio: var(--board-aspect);
+}
+
+.template-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: color-mix(in oklab, var(--color-base-content) 62%, transparent);
+  pointer-events: none;
+  /* Zone names near the edge stay whole rather than clipped at the drawing's box. */
+  overflow: visible;
+}
+
+.template-art path.draw-on {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw-on 900ms var(--ease-out-expo) forwards;
+}
+
+@keyframes draw-on {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.template-label {
+  fill: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+  stroke: none;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.template-label.spot {
+  font-size: 20px;
+  font-weight: 500;
+}
+.template-label.large {
+  font-size: 32px;
+}
+
+/* Zones are drop targets over the drawing. Watched: a dashed ring. Lit (watched and occupied): a
+ * solid ring on a base-content wash. Active (the prompt's quadrant): the only amber. Away: dimmed. */
+.template-zone {
+  position: absolute;
+  border-radius: 0.5rem;
+  transition:
+    background-color 200ms var(--ease-out-expo),
+    outline-color 200ms var(--ease-out-expo);
+}
+.template-zone.round {
+  border-radius: 50%;
+}
+.template-zone.over {
+  background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+.template-zone.watched {
+  outline: 2px dashed color-mix(in oklab, var(--color-base-content) 55%, transparent);
+  outline-offset: -2px;
+}
+.template-zone.lit {
+  background: color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  outline: 2px solid var(--color-base-content);
+  outline-offset: -2px;
+}
+.template-zone.active {
+  background: color-mix(in oklab, var(--color-accent) 16%, transparent);
+  outline: 2px dashed color-mix(in oklab, var(--color-accent) 75%, transparent);
+  outline-offset: -2px;
+}
+.template-zone.away {
+  background: color-mix(in oklab, var(--color-base-100) 45%, transparent);
+}
+.template-zone.mine {
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+
+/* The circle: a hand-drawn ring in base-content ink. It never takes pointer events. */
+.circle-mark {
+  position: absolute;
+  inset: -0.35rem;
+  width: calc(100% + 0.7rem);
+  height: calc(100% + 0.7rem);
+  fill: none;
+  stroke: var(--color-base-content);
+  stroke-width: 2.5;
+  pointer-events: none;
+}
+.circle-mark path.draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw-on 500ms var(--ease-out-expo) forwards;
+}
+[data-testid='note-card']:has(.circle-mark) {
+  box-shadow: 0 0 0 2px var(--color-base-content);
+}
+
+.template-caption {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  text-align: center;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+/* The Spiral Journal: circled cards on pages, one page per quarter. */
+.journal-pages {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  width: 100%;
+  padding: 1rem 1.5rem;
+}
+.journal-page {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.journal-page-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-base-content);
+}
+.journal-page-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: var(--board-aspect, 1);
+}
+.journal-card {
+  position: absolute;
+  max-width: 14rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.375rem;
+  color: var(--color-ink-text);
+  box-shadow: 0 2px 6px color-mix(in oklab, var(--color-base-content) 18%, transparent);
+  transform: rotate(var(--tilt, 0deg));
+}
+.journal-card p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.journal-loose {
+  margin: 0;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+.card-circle {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.card-circle[aria-pressed='true'] .circle-mark {
+  stroke: var(--color-base-content);
+}
+
+.card-kind {
+  display: inline-block;
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+.template-members {
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+/* First steps: an action attached to a card. Outlined, not coloured, so it reads apart from a
+ * participant's ink. */
+.first-steps {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.first-step {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 0.25rem 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 28%, transparent);
+  border-radius: 0.375rem;
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+  font-size: 0.85rem;
+}
+.first-step-text {
+  overflow-wrap: anywhere;
+}
+.first-step-by {
+  grid-column: 1;
+  font-size: 0.7rem;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+/* The add-to group: one join of buttons, the chosen one filled (daisyUI btn-active). */
+.template-add-to {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem 0;
+}
+
+/* The axis board (AxisBoard.svelte): dots on a template's axes, drawn over TemplateArt. The field
+ * is the cell the frame fits, as the template frame is. */
+.axis-field {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  container-type: size;
+}
+.axis-frame {
+  position: relative;
+  width: max(36rem, min(100cqw, calc(100cqh * var(--board-aspect))));
+  margin-inline: auto;
+  aspect-ratio: var(--board-aspect);
+}
+.axis-dot {
+  position: absolute;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 2px solid var(--color-base-100);
+  border-radius: 50%;
+  background: var(--dot-ink);
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+}
+.axis-dot.mine {
+  z-index: 6;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 0 0 2px var(--color-base-content);
+}
+.axis-dot.mine.dragging {
+  cursor: grabbing;
+  box-shadow:
+    0 0 0 2px var(--color-base-content),
+    0 8px 18px color-mix(in oklab, var(--color-base-content) 30%, transparent);
+}
+.axis-dot.mine.unset {
+  background: transparent !important;
+  border-style: dashed;
+  border-color: var(--color-base-content);
+  opacity: 0.7;
+}
+.axis-dot.mine:focus-visible {
+  outline: 3px solid var(--color-base-content);
+  outline-offset: 3px;
+}
+.axis-dot.other {
+  width: 1rem;
+  height: 1rem;
+  z-index: 4;
+  opacity: 0.85;
+}
+.axis-dot-name {
+  position: absolute;
+  top: 130%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.7rem;
+  white-space: nowrap;
+  color: var(--color-base-content);
+}
+.axis-shape {
+  fill: none;
+  stroke-linejoin: round;
+}
+.axis-shape.mine {
+  stroke: var(--color-base-content);
+  stroke-width: 5;
+}
+.axis-shape.other {
+  stroke: var(--color-base-content);
+  stroke-width: 2;
+  opacity: 0.35;
+}
+.axis-shape.mean {
+  stroke: var(--color-base-content);
+  stroke-width: 4;
+  stroke-dasharray: 14 10;
+}
+.fold-line {
+  stroke: var(--color-base-content);
+  stroke-width: 4;
+  stroke-dasharray: 10 8;
+}
+.axis-statement {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.axis-statement-form,
+.axis-statement-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.axis-statement-form textarea {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.axis-statement-text {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.axis-notes {
+  margin-top: 1rem;
+}
+.axis-notes-title {
+  margin: 0 0 0.5rem;
+}

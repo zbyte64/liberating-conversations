@@ -9,7 +9,7 @@
  * scripts in `packages/mcp-bridge/README.md`; these prove the same paths locally.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { consoleClick } from './helpers';
+import { consoleClick, openSheet } from './helpers';
 
 import { joinAgent, hostAgent, type ScriptedAgent } from './support/agent.js';
 import { traceOnFailure, watch } from './support/trace.js';
@@ -69,8 +69,9 @@ async function knocker(
   return { page, context };
 }
 
-/** Admit `name` from the room page's lobby list. */
+/** Admit `name` from the room page's lobby list (a sheet once the session has started). */
 async function admitFromLobby(page: Page, name: string): Promise<void> {
+  if (await page.getByTestId('rail-lobby').count()) await openSheet(page, 'lobby');
   await page
     .getByTestId('lobby-list')
     .getByRole('listitem')
@@ -158,6 +159,7 @@ test.describe('Phase 6 agents', () => {
         timeout: 30_000,
       });
       // The room logged the act as the agent's.
+      await openSheet(room.page, 'history');
       await expect(
         room.page.getByTestId('activity-entry').filter({ hasText: 'Claude admitted Guesty' }),
       ).toBeVisible({ timeout: 30_000 });
@@ -364,8 +366,8 @@ test.describe('Phase 6 agents', () => {
       await expect(room.page.getByTestId('flow-structure')).toHaveText('1-2-4-All', {
         timeout: 30_000,
       });
-      // During a surface step the activity log lives in its drawer (the clutter budget).
-      await room.page.locator('.room-drawer summary').filter({ hasText: 'Room activity' }).click();
+      // The activity log lives in the History sheet, off the board during a surface step.
+      await openSheet(room.page, 'history');
       await expect(
         room.page.getByTestId('activity-entry').filter({ hasText: 'accepted the proposal' }),
       ).toBeVisible({ timeout: 30_000 });

@@ -20,21 +20,21 @@ export interface BoardCard {
   readonly reason?: string;
 }
 
-/**
- * The author palette (catalog §2.1): a warm set of post-it colors, assigned by a stable hash
- * of the owner id so "Ada's yellow" is the same yellow at every rung and on every peer's
- * screen. Pure, so the assignment is unit-tested rather than eyeballed.
- */
+/** The participant ink palette (app.css `--color-ink-1…6`), the same in both themes. */
 export const NOTE_COLORS = [
-  '#fff9b1', // post-it yellow
-  '#ffd9e8', // pink
-  '#c9f2d0', // green
-  '#cfe4ff', // blue
-  '#ffe3c2', // orange
-  '#e6d9ff', // lilac
+  'var(--color-ink-1)',
+  'var(--color-ink-2)',
+  'var(--color-ink-3)',
+  'var(--color-ink-4)',
+  'var(--color-ink-5)',
+  'var(--color-ink-6)',
 ] as const;
 
-/** The color index an owner's cards wear. */
+/**
+ * The author palette (catalog §2.1): a stable hash of the owner id picks one ink, so "Ada's
+ * ink" is the same at every rung and on every peer's screen. Pure, so the assignment is
+ * unit-tested rather than eyeballed.
+ */
 export function colorIndexOf(owner: string): number {
   let hash = 0;
   for (let index = 0; index < owner.length; index += 1) {

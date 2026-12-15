@@ -6,7 +6,7 @@ import {
   type BrowserContext,
   type Page,
 } from '@playwright/test';
-import { consoleClick } from './helpers';
+import { closeSheet, consoleClick, openSheet } from './helpers';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -167,7 +167,10 @@ test.describe('outputs and local history in the browser', () => {
       // Admission grants the everyday scopes, not `facilitate` (ADR 0030), so mid-string the panel
       // is the host's: who holds that scope is what the roster controls change, and the closing
       // summary opens it to everybody.
+      // Mid-string the export lives in the History sheet, for those who may use it.
+      await openSheet(host.page, 'history');
       await expect(host.page.getByTestId('session-export')).toBeVisible();
+      await closeSheet(host.page);
       await expect(guest.page.getByTestId('session-export')).toHaveCount(0);
 
       // --- Walk to the all-hands harvest, where the guest writes.
@@ -204,7 +207,9 @@ test.describe('outputs and local history in the browser', () => {
       expect(download.suggestedFilename()).toMatch(/\.session\.json$/);
 
       // --- A post-session session on this device: the opt-in, the save, and the history page.
+      await openSheet(host.page, 'history');
       await host.page.getByTestId('restore-toggle').check();
+      await closeSheet(host.page);
       await host.page.getByTestId('save-history').click();
       await expect(host.page.getByTestId('export-status')).toHaveText(
         'Saved to history on this device.',
@@ -249,7 +254,9 @@ test.describe('outputs and local history in the browser', () => {
       await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
       await expect(page.getByTestId('own-name')).toHaveText('Hosty');
 
+      await openSheet(page, 'history');
       await page.getByTestId('restore-toggle').check();
+      await closeSheet(page);
       await page.getByTestId('start-session').click();
       await expect(page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(page, 'restart-note-42');
@@ -262,7 +269,8 @@ test.describe('outputs and local history in the browser', () => {
         'Saved to history on this device.',
       );
 
-      await page.getByRole('link', { name: 'History' }).click();
+      await openSheet(page, 'history');
+      await page.getByRole('link', { name: 'Open the full history' }).click();
       await expect(page.getByTestId('history-entry')).toHaveCount(1);
       await page.getByTestId('history-review').click();
       await expect(page.getByTestId('history-review-text')).toContainText('restart-note-42');
@@ -317,15 +325,19 @@ test.describe('outputs and local history in the browser', () => {
       await admit(host.page, 'Ada');
       await expect(guest.page.getByTestId('own-name')).toHaveText('Ada');
       // The guest opts in locally: the host's choice is what then disables it.
+      await openSheet(guest.page, 'history');
       await guest.page.getByTestId('restore-toggle').check();
+      await closeSheet(guest.page);
 
       await host.page.getByTestId('start-session').click();
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(host.page, 'a note the guest must not keep');
 
       // --- The host asks everyone not to keep a local copy.
+      await openSheet(host.page, 'history');
       await host.page.getByTestId('saving-consent').uncheck();
       await expect(host.page.getByTestId('saving-disabled-note')).toBeVisible();
+      await closeSheet(host.page);
       await expect(guest.page.getByTestId('saving-consent')).toHaveCount(0);
 
       // --- Close the string while saving is disabled: the guest sees why, and cannot save.
@@ -344,7 +356,9 @@ test.describe('outputs and local history in the browser', () => {
       await historyPage.close();
 
       // --- The host changes their mind: the note disappears and the same guest can save.
+      await openSheet(host.page, 'history');
       await host.page.getByTestId('saving-consent').check();
+      await closeSheet(host.page);
       await expect(guest.page.getByTestId('saving-disabled-note')).toHaveCount(0);
       await expect(guest.page.getByTestId('save-history')).toBeEnabled();
       await guest.page.getByTestId('save-history').click();

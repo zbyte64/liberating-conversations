@@ -15,8 +15,7 @@
 
   type Props = SurfaceProps;
 
-  let { view, timeLeft, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: Props =
-    $props();
+  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: Props = $props();
 
   /** The people this person is with in this round. */
   const partners = $derived(
@@ -86,9 +85,11 @@
     <div class="seat me" style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]} bind:this={mySeat}>
       <span data-testid="partner-me">{ownName}</span>
     </div>
-    <div class="timer-ring" data-testid="partner-timer" aria-label="{timeLeft} left">
-      <span>{timeLeft}</span>
-    </div>
+    <!-- The time is the room's top line; between the two seats only the conversation. -->
+    <span
+      class="h-0.5 w-[clamp(1.5rem,6cqi,4rem)] rounded-full bg-base-content/40"
+      aria-hidden="true"
+    ></span>
     {#if partners.length > 0}
       {#each partners as partner (partner.peer)}
         <div
@@ -101,11 +102,11 @@
         </div>
       {/each}
     {:else}
-      <p class="muted" data-testid="partner-none">You are on your own for now.</p>
+      <p class="partner-none" data-testid="partner-none">You are on your own for now.</p>
     {/if}
   </div>
 
-  <p class="muted partner-round" data-testid="partner-round">
+  <p class="sr-only" data-testid="partner-round">
     Round <span data-testid="partner-round-number">{view.round}</span> of
     <span data-testid="partner-round-count">{view.rounds}</span>
   </p>

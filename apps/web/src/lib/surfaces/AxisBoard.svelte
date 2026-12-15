@@ -11,10 +11,11 @@
   import type { ArtifactView } from '@libcon/agent-peer';
 
   import { asPlacedCard, type SurfaceProps } from './props';
-  import { clamp01, colorIndexOf, dropPlace, NOTE_COLORS, type BoardCard } from './board';
+  import { clamp01, dropPlace, type BoardCard } from './board';
   import { directionOf, lanesOf, meanOf, roundPosition } from './axis';
   import { rungMark } from './ladder';
   import { reducedMotion, settle as settleMotion } from './motion';
+  import { getUndoContext } from '../ui/undo.svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import NoteBoard from './NoteBoard.svelte';
   import TemplateArt from './TemplateArt.svelte';
@@ -23,6 +24,7 @@
     axisDirection,
     axisPoint,
     axisValue,
+    inkOf,
     type AxisTemplate,
     type TemplateAxis,
   } from './template';
@@ -44,6 +46,7 @@
   /** The spacing of fanned-out dots, in rem, perpendicular to their axis. */
   const LANE_REM = 1.1;
   const reduced = $derived(typeof window !== 'undefined' && reducedMotion());
+  const undo = getUndoContext();
 
   /**
    * Whose placements this board shows: everybody's on a step the room shares, otherwise mine and
@@ -97,11 +100,22 @@
     pending = { ...pending, [axis.id]: roundPosition(clamp01(value)) };
   }
 
-  /** Send my value on one axis; a value the room already holds is not sent again. */
+  /**
+   * Send my value on one axis; a value the room already holds is not sent again. A move undoes
+   * to my previous value; my first placement has none, so it is not undone.
+   */
   function commit(axis: TemplateAxis): void {
     const value = pending[axis.id];
-    if (positionId === undefined || value === undefined || value === valueOf(mine, axis)) return;
+    const before = valueOf(mine, axis);
+    if (positionId === undefined || value === undefined || value === before) return;
     onSetPosition(positionId, axis.id, value);
+    if (before !== undefined) {
+      const id = positionId;
+      undo?.push({
+        label: `Undo: move "${axis.label}"`,
+        undo: () => onSetPosition(id, axis.id, before),
+      });
+    }
   }
 
   let frame = $state<HTMLDivElement | null>(null);
@@ -285,7 +299,7 @@
 </script>
 
 <section
-  class="surface axis-surface"
+  class="template-surface"
   data-testid="axis-board"
   data-template={template?.id}
   aria-labelledby="axis-board-heading"
@@ -306,15 +320,28 @@
             <label class="sr-only" for="axis-statement-input">The statement</label>
             <textarea
               id="axis-statement-input"
+              class="textarea w-full"
               data-testid="axis-statement-input"
               rows="2"
               maxlength="2000"
               placeholder="Write the statement the line is drawn on…"
               bind:value={draft}></textarea>
             <div class="axis-statement-actions">
-              <button type="submit" data-testid="axis-statement-save">Save statement</button>
+              <button
+                type="submit"
+                class="btn btn-primary btn-sm"
+                data-testid="axis-statement-save"
+              >
+                Save statement
+              </button>
               {#if ownStatement !== undefined}
-                <button type="button" onclick={() => (editing = false)}>Cancel</button>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  onclick={() => (editing = false)}
+                >
+                  Cancel
+                </button>
               {/if}
             </div>
           </form>
@@ -323,111 +350,112 @@
             <blockquote class="axis-statement-text">{card.text}</blockquote>
           {/each}
           {#if view.canFacilitate}
-            <button type="button" class="axis-statement-edit" onclick={startEdit}>
+            <button type="button" class="btn btn-ghost btn-sm" onclick={startEdit}>
               Edit statement
             </button>
           {/if}
         {:else}
-          <p class="muted">Waiting for the statement.</p>
+          <p class="text-base-content/70">Waiting for the statement.</p>
         {/if}
       </div>
     {/if}
 
-    <div class="diagram-scroll">
-      <div
-        class="axis-frame"
-        style:--board-aspect={template.aspect}
-        bind:this={frame}
-        data-testid="axis-frame"
-      >
-        <TemplateArt drawing={template}>
-          {#each shapes as shape (shape.key)}
-            <polygon class="axis-shape {shape.kind}" points={shape.points} />
-          {/each}
-          {#each partners as partner (partner.owner)}
+    <div class="axis-field">
+      <div class="diagram-scroll">
+        <div
+          class="axis-frame"
+          style:--board-aspect={template.aspect}
+          bind:this={frame}
+          data-testid="axis-frame"
+        >
+          <TemplateArt drawing={template}>
+            {#each shapes as shape (shape.key)}
+              <polygon class="axis-shape {shape.kind}" points={shape.points} />
+            {/each}
+            {#each partners as partner (partner.owner)}
+              {#each template.axes as axis (axis.id)}
+                {@const own = myValue(axis)}
+                {@const theirs = valueOf(partner, axis)}
+                {#if own !== undefined && theirs !== undefined}
+                  {@const from = axisPoint(axis, own)}
+                  {@const to = axisPoint(axis, theirs)}
+                  <line
+                    class="fold-line"
+                    x1={from.x * 1000}
+                    y1={from.y * height}
+                    x2={to.x * 1000}
+                    y2={to.y * height}
+                  />
+                {/if}
+              {/each}
+            {/each}
+          </TemplateArt>
+
+          {#each others as person, index (person.owner)}
             {#each template.axes as axis (axis.id)}
-              {@const own = myValue(axis)}
-              {@const theirs = valueOf(partner, axis)}
-              {#if own !== undefined && theirs !== undefined}
-                {@const from = axisPoint(axis, own)}
-                {@const to = axisPoint(axis, theirs)}
-                <line
-                  class="fold-line"
-                  x1={from.x * 1000}
-                  y1={from.y * height}
-                  x2={to.x * 1000}
-                  y2={to.y * height}
-                />
+              {@const value = valueOf(person, axis)}
+              {#if value !== undefined}
+                <div
+                  class="axis-dot other"
+                  data-testid="axis-dot"
+                  data-owner={person.owner}
+                  data-axis={axis.id}
+                  role="img"
+                  aria-label="{view.visibility === 'all'
+                    ? person.ownerName
+                    : 'Someone'}: {axis.label}, {percent(value)}"
+                  style="{dotStyle(
+                    axis,
+                    value,
+                    lanes.get(axis.id)?.[index] ?? 0,
+                  )}; --dot-ink: {inkOf(person.owner)}"
+                  style:transition={reduced ? 'none' : undefined}
+                  {@attach settleMotion(value)}
+                >
+                  {#if view.visibility === 'all'}
+                    <span class="axis-dot-name">{person.ownerName}</span>
+                  {/if}
+                </div>
               {/if}
             {/each}
           {/each}
-        </TemplateArt>
 
-        {#each others as person, index (person.owner)}
           {#each template.axes as axis (axis.id)}
-            {@const value = valueOf(person, axis)}
-            {#if value !== undefined}
-              <div
-                class="axis-dot other"
-                data-testid="axis-dot"
-                data-owner={person.owner}
-                data-axis={axis.id}
-                role="img"
-                aria-label="{view.visibility === 'all'
-                  ? person.ownerName
-                  : 'Someone'}: {axis.label}, {percent(value)}"
-                style="{dotStyle(
-                  axis,
-                  value,
-                  lanes.get(axis.id)?.[index] ?? 0,
-                )}; background: {NOTE_COLORS[colorIndexOf(person.owner)]}"
-                style:transition={reduced ? 'none' : undefined}
-                {@attach settleMotion(value)}
-              >
-                {#if view.visibility === 'all'}
-                  <span class="axis-dot-name">{person.ownerName}</span>
-                {/if}
-              </div>
-            {/if}
+            {@const value = myValue(axis)}
+            {@const point = axisPoint(axis, value ?? 0.5)}
+            <div
+              class="axis-dot mine"
+              class:unset={value === undefined}
+              class:dragging={drag?.axis.id === axis.id}
+              role="slider"
+              tabindex="0"
+              data-testid="axis-dot-mine"
+              data-axis={axis.id}
+              aria-label={axis.label}
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow={value === undefined ? undefined : Math.round(value * 100)}
+              aria-valuetext={value === undefined ? 'Not placed yet' : percent(value)}
+              style="left: {point.x * 100}%; top: {point.y * 100}%; --dot-ink: {inkOf(ownPeerId)}"
+              onpointerdown={(event) => grab(event, axis)}
+              onpointermove={moveDot}
+              onpointerup={letGo}
+              onpointercancel={abandon}
+              onkeydown={(event) => keyOn(event, axis)}
+            ></div>
           {/each}
-        {/each}
-
-        {#each template.axes as axis (axis.id)}
-          {@const value = myValue(axis)}
-          {@const point = axisPoint(axis, value ?? 0.5)}
-          <div
-            class="axis-dot mine"
-            class:unset={value === undefined}
-            class:dragging={drag?.axis.id === axis.id}
-            role="slider"
-            tabindex="0"
-            data-testid="axis-dot-mine"
-            data-axis={axis.id}
-            aria-label={axis.label}
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow={value === undefined ? undefined : Math.round(value * 100)}
-            aria-valuetext={value === undefined ? 'Not placed yet' : percent(value)}
-            style="left: {point.x * 100}%; top: {point.y * 100}%; background: {NOTE_COLORS[
-              colorIndexOf(ownPeerId)
-            ]}"
-            onpointerdown={(event) => grab(event, axis)}
-            onpointermove={moveDot}
-            onpointerup={letGo}
-            onpointercancel={abandon}
-            onkeydown={(event) => keyOn(event, axis)}
-          ></div>
-        {/each}
+        </div>
       </div>
     </div>
-
     {#if partners.length > 0 && template.axes.some((axis) => myValue(axis) !== undefined)}
-      <p class="axis-fold muted" data-testid="axis-fold">
+      <p class="axis-fold text-base-content/70" data-testid="axis-fold">
         Folded with {partners.map((person) => person.ownerName).join(', ')}
       </p>
     {/if}
     {#if template.axes.some((axis) => myValue(axis) === undefined)}
-      <p class="axis-hint muted">Drag your dot to where you stand, or use the arrow keys.</p>
+      <p class="axis-hint text-base-content/70">
+        Drag your dot to where you stand, or use the arrow keys.
+      </p>
     {/if}
 
     {#each noteBoards as board (board.id)}
@@ -449,6 +477,8 @@
       </section>
     {/each}
   {:else}
-    <p class="muted" data-testid="axis-missing">This build cannot draw this step's diagram.</p>
+    <p class="p-4 text-base-content/70" data-testid="axis-missing">
+      This build cannot draw this step's diagram.
+    </p>
   {/if}
 </section>

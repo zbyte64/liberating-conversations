@@ -45,11 +45,17 @@
       <label for="{prefix}-input">{prompt}</label>
       <textarea
         id="{prefix}-input"
+        class="textarea"
         data-testid="{prefix}-input"
         rows="2"
         maxlength="2000"
         bind:value={draft}></textarea>
-      <button type="submit" data-testid="{prefix}-save" disabled={draft.trim() === ''}>
+      <button
+        type="submit"
+        class="btn btn-primary"
+        data-testid="{prefix}-save"
+        disabled={draft.trim() === ''}
+      >
         {saveLabel}
       </button>
     </form>

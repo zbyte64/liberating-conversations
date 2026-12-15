@@ -14,12 +14,12 @@
 
 {#if entries.length > 0}
   <section data-testid="activity-log" aria-labelledby="activity-heading">
-    <h2 id="activity-heading">What happened</h2>
-    <ul>
+    <h2 id="activity-heading" class="text-sm font-semibold">What happened</h2>
+    <ul class="flex flex-col gap-2 text-sm">
       {#each entries as entry (entry.seq)}
         <li data-testid="activity-entry" data-kind={entry.kind} data-agent={entry.agent}>
           {#if entry.agent}
-            <span class="badge" data-testid="activity-agent-badge">agent</span>
+            <span class="badge badge-sm" data-testid="activity-agent-badge">agent</span>
           {/if}
           {entry.text}
         </li>

@@ -9,6 +9,8 @@ coverage/
 playwright-report/
 test-results/
 .cache/
+.omp/
+.impeccable/
 *.tsbuildinfo
 # Markdown is prose: keep line breaks as authored (no reflowing of docs or tables).
 *.md

@@ -28,13 +28,12 @@
 
   function turn(facingAway: boolean): Attachment<HTMLElement> {
     return (node) => {
-      const still = reducedMotion();
-      animate(
-        node,
-        { rotateY: facingAway ? 180 : 0 },
-        { duration: still ? 0 : 0.6, ease: [0.22, 1, 0.36, 1] },
-      );
-      if (!still) return;
+      const angle = facingAway ? 180 : 0;
+      if (!reducedMotion()) {
+        animate(node, { rotateY: angle }, { duration: 0.6, ease: [0.22, 1, 0.36, 1] });
+        return;
+      }
+      node.style.transform = `rotateY(${angle}deg)`;
       node.dataset['flash'] = '';
       setTimeout(() => delete node.dataset['flash'], 600);
     };
@@ -62,17 +61,23 @@
   .chair {
     position: absolute;
     translate: -50% -50%;
-    min-width: 5rem;
-    padding: 0.3rem 0.5rem;
-    border: 1px solid var(--muted);
-    border-radius: 0.5rem;
-    background: var(--surface);
+    min-width: 5.5rem;
+    padding: 0.35rem 0.6rem;
+    border: 1.5px solid var(--color-base-content);
+    border-radius: 0.6rem;
+    background: var(--color-base-200);
+    color: var(--color-base-content);
     text-align: center;
-    font-size: 0.9rem;
+    font-family: var(--font-sans);
+    font-size: clamp(0.8rem, 2.2cqw, 1rem);
+    font-weight: 600;
     white-space: nowrap;
   }
+  /* The client is the one "now" at the table: the amber ring, an inverted face. */
   .chair.client {
-    border: 2px solid var(--accent);
+    background: var(--color-base-content);
+    color: var(--color-base-100);
+    box-shadow: 0 0 0 3px var(--color-accent);
   }
   /* A chair flips like a card; its rear face is the turned back. */
   .chair .turn {
@@ -85,17 +90,19 @@
   }
   .chair .side.rear {
     transform: rotateY(180deg);
-    color: var(--muted);
+    color: inherit;
   }
   .chair .mark {
     display: block;
-    color: var(--muted);
-    font-size: 0.75rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    opacity: 0.7;
   }
   .chair.mini {
     min-width: 0;
-    padding: 0.1rem 0.3rem;
-    font-size: 0.6rem;
+    padding: 0.15rem 0.4rem;
+    border-width: 1px;
+    font-size: 0.62rem;
   }
   .chair.mini .mark {
     display: none;

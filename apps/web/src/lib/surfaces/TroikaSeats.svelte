@@ -59,7 +59,7 @@
 </script>
 
 {#snippet table(list: readonly Seat[], mini: boolean)}
-  <div class="table" class:mini data-testid={mini ? 'troika-group' : 'troika-table'}>
+  <div class="troika-ring" class:mini data-testid={mini ? 'troika-group' : 'troika-table'}>
     {#each list as seat (seat.peer)}
       <Chair
         label={seat.label}
@@ -73,7 +73,7 @@
     {/each}
     {#if !mini && challenge !== undefined && challenge.text !== ''}
       <div
-        class="challenge"
+        class="troika-challenge"
         data-testid="troika-challenge"
         style:background={NOTE_COLORS[colorIndexOf(challenge.owner)]}
         style:--tilt="{tiltOf(challenge.owner)}deg"
@@ -93,7 +93,7 @@
   emptyText: string,
 )}
   <!-- The pad wraps the board and its composer, so the composer belongs to the pad. -->
-  <section class="pad" data-testid={testId}>
+  <section class="troika-pad" data-testid={testId}>
     <NoteBoard
       {cards}
       {ownPeerId}
@@ -111,7 +111,12 @@
 
 <div class="troika" data-testid="troika-seats">
   {#if phase !== null}
-    <ol class="phases" aria-label="Round phase" data-testid="troika-phase" data-phase={phase}>
+    <ol
+      class="troika-phases"
+      aria-label="Round phase"
+      data-testid="troika-phase"
+      data-phase={phase}
+    >
       {#each PHASES as name (name)}
         <li aria-current={name === phase ? 'step' : undefined} class:current={name === phase}>
           {PHASE_LABEL[name]}
@@ -121,24 +126,24 @@
   {/if}
 
   {#if facilitating && (view.myGroup === null || view.groups.length > 1)}
-    <div class="grid" data-testid="troika-grid">
+    <div class="troika-groups" data-testid="troika-grid">
       {#each groups as group, index (group.id)}
-        <section class="group" data-testid="troika-group-card">
-          <h3>Group {index + 1}</h3>
+        <section class="troika-cell" data-testid="troika-group-card">
+          <h3 class="label-caps">Group {index + 1}</h3>
           {@render table(group.seats, true)}
         </section>
       {/each}
     </div>
   {/if}
   {#if view.role === 'waiting'}
-    <p class="calm" data-testid="troika-waiting">Your group has finished its rounds.</p>
+    <p class="troika-line" data-testid="troika-waiting">Your group has finished its rounds.</p>
   {:else if view.role === undefined || phase === null}
     <!-- Not in a trio this round: nothing to seat. -->
   {:else}
     {@render table(seats, false)}
 
     {#if view.role === 'client' && phase === 'consult'}
-      <p class="calm" data-testid="troika-listening">
+      <p class="troika-line" data-testid="troika-listening">
         Listening — turn your camera off and mute. The consultants are talking about your challenge.
       </p>
       {@render pad(
@@ -149,7 +154,7 @@
         'Your takeaways stay private.',
       )}
     {:else if view.role === 'client' && phase === 'takeaways'}
-      <p class="line">Turn back. Keep what matters.</p>
+      <p class="troika-line">Turn back. Keep what matters.</p>
       {@render pad('ideas', ideas, 'troika-ideas', true, 'No ideas were written.')}
       {@render pad(
         'takeaways',
@@ -159,7 +164,7 @@
         'Your takeaways stay private.',
       )}
     {:else if view.role === 'client'}
-      <p class="line">
+      <p class="troika-line">
         {phase === 'questions'
           ? 'Answer what you can. Your consultants are asking to understand.'
           : 'Present your challenge. Your consultants are listening.'}
@@ -173,10 +178,10 @@
         'No ideas yet. Write one for the client.',
       )}
     {:else if phase === 'takeaways'}
-      <p class="line">Your client is sharing what they found most valuable.</p>
+      <p class="troika-line">Your client is sharing what they found most valuable.</p>
       {@render pad('ideas', ideas, 'troika-ideas', true, 'No ideas were written.')}
     {:else}
-      <p class="line">
+      <p class="troika-line">
         {phase === 'questions'
           ? 'Ask to understand. No advice yet.'
           : 'Listen. Questions come next.'}
@@ -187,41 +192,51 @@
 
 <style>
   .troika {
-    display: grid;
-    gap: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    height: 100%;
+    width: 100%;
     min-width: 0;
+    min-height: 0;
+    color: var(--color-base-content);
   }
-  .phases {
+  .troika-phases {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 0.5rem 1.25rem;
+    gap: 0.4rem 1.25rem;
     margin: 0;
     padding: 0;
     list-style: none;
-    color: var(--muted);
-    font-size: 0.9rem;
+    color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+    font-size: 0.85rem;
   }
-  .phases li {
+  .troika-phases li {
     padding-bottom: 0.2rem;
     border-bottom: 2px solid transparent;
   }
-  .phases li.current {
-    color: inherit;
-    border-bottom-color: var(--accent);
+  /* Amber marks "now": the phase the room is in. */
+  .troika-phases li.current {
+    color: var(--color-base-content);
+    font-weight: 700;
+    border-bottom-color: var(--color-accent);
   }
-  .table {
+  /* The ring fills the height the pads leave; a mini ring is one group's table in the grid. */
+  .troika-ring {
     position: relative;
-    width: min(100%, 20rem);
+    width: min(100%, 26rem, 58cqh);
     aspect-ratio: 1;
     margin: 0 auto;
+    flex-shrink: 0;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--surface) 92%, var(--muted));
+    border: 1.5px solid color-mix(in oklab, var(--color-base-content) 35%, transparent);
+    background: var(--color-base-200);
   }
-  .table.mini {
+  .troika-ring.mini {
     width: 9rem;
   }
-  .challenge {
+  .troika-challenge {
     position: absolute;
     left: 50%;
     top: 50%;
@@ -229,33 +244,39 @@
     rotate: var(--tilt, 0deg);
     width: 9rem;
     padding: 0.6rem 0.7rem;
-    border-radius: 2px;
-    color: #1d1b20;
+    border-radius: 0.6rem;
+    color: var(--color-ink-text);
     font-size: 0.95rem;
     overflow-wrap: anywhere;
+    box-shadow: var(--shadow-paper);
   }
-  .grid {
+  .troika-groups {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     gap: 1rem;
   }
-  .group {
+  .troika-cell {
     display: grid;
     justify-items: center;
     gap: 0.4rem;
     min-width: 0;
   }
-  .group h3 {
+  .troika-cell h3 {
     margin: 0;
-    font-size: 0.9rem;
   }
-  .calm,
-  .line {
+  .troika-pad {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 10rem;
+    min-width: 0;
+  }
+  .troika-line {
     margin: 0;
     max-width: 40ch;
     margin-inline: auto;
     text-align: center;
-    color: var(--muted);
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
 </style>

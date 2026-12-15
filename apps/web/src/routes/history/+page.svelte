@@ -10,14 +10,14 @@
     type SessionFile,
   } from '#lib/session-export';
   import type { SessionState } from '@libcon/engine';
+  import PageShell from '#lib/ui/PageShell.svelte';
 
   // The local session history (ROADMAP Phase 5). This page reads only this browser: sessions
   // saved because the person opted in, plus imported export files. "Delete everything" clears
   // the saved sessions, the refresh-restore cache and the per-room opt-in switches, and it
   // asks once before doing it.
   //
-  // Like `/build`, the site is prerendered, so IndexedDB and localStorage are touched after
-  // mount only.
+  // The site is prerendered, so IndexedDB and localStorage are touched after mount only.
 
   let mounted = $state(false);
   let entries = $state<readonly HistoryEntry[]>([]);
@@ -34,6 +34,10 @@
   const sessionStore = indexedDbSessionStore();
 
   const filtered = $derived(entries.filter((entry) => matchesQuery(entry, query)));
+
+  /** Destructive actions stay plain red text until focused or hovered, then take an outline. */
+  const destructive =
+    'text-error border border-transparent hover:border-error focus-visible:border-error';
 
   async function refresh(): Promise<void> {
     entries = await historyStore.list();
@@ -126,112 +130,152 @@
   <title>Local history — Liberating Conversations</title>
 </svelte:head>
 
-<section class="card">
-  <h1>Local history</h1>
-  <p class="muted">
-    Sessions saved on this device, because you turned on “Keep a copy” in a room. Nothing here ever
-    leaves the browser: search it, review it, export it again, or delete it. Deleting is local and
-    complete.
-  </p>
-</section>
+<PageShell>
+  <div class="flex flex-col gap-10">
+    <section class="flex flex-col gap-4">
+      <h1 class="font-display text-5xl md:text-6xl">Local history</h1>
+      <p class="text-[1.0625rem] leading-7 text-base-content/75">
+        Sessions saved on this device, because you turned on “Keep a copy” in a room. Nothing here
+        ever leaves the browser: search it, review it, export it again, or delete it. Deleting is
+        local and complete.
+      </p>
+    </section>
 
-{#if mounted}
-  <label class="field">
-    <span>Search titles, rooms and what people wrote</span>
-    <input type="search" data-testid="history-search" bind:value={query} />
-  </label>
+    {#if mounted}
+      <label class="flex flex-col gap-2">
+        <span class="font-semibold">Search titles, rooms and what people wrote</span>
+        <input
+          type="search"
+          class="input input-lg w-full"
+          data-testid="history-search"
+          bind:value={query}
+        />
+      </label>
 
-  <p class="muted" data-testid="history-status" role="status">{status}</p>
+      <p class="text-sm text-base-content/75" data-testid="history-status" role="status">
+        {status}
+      </p>
 
-  {#if filtered.length === 0}
-    <p class="muted" data-testid="history-empty">
-      {entries.length === 0
-        ? 'No sessions are saved on this device yet. Turn on “Keep a copy” in a room, and a finished string is kept here.'
-        : 'No saved session matches that search.'}
-    </p>
-  {:else}
-    <ul class="history" data-testid="history-list">
-      {#each filtered as entry (entry.roomId)}
-        <li class="card" data-testid="history-entry" data-room={entry.roomId}>
-          <h2 data-testid="history-title">{entry.title}</h2>
-          <p class="muted">
-            <code>{entry.roomId}</code> ·
-            <span data-testid="history-saved-at">{new Date(entry.savedAt).toISOString()}</span> ·
-            {entry.participantCount} participants
-          </p>
-          <div class="choices">
-            <button
-              type="button"
-              data-testid="history-review"
-              onclick={() => toggleReview(entry.roomId)}
+      {#if filtered.length === 0}
+        <p class="text-base-content/75" data-testid="history-empty">
+          {entries.length === 0
+            ? 'No sessions are saved on this device yet. Turn on “Keep a copy” in a room, and a finished string is kept here.'
+            : 'No saved session matches that search.'}
+        </p>
+      {:else}
+        <ul class="list" data-testid="history-list">
+          {#each filtered as entry (entry.roomId)}
+            <li
+              class="flex flex-col gap-3 border-b border-base-300 py-6 last:border-b-0"
+              data-testid="history-entry"
+              data-room={entry.roomId}
             >
-              {expanded.includes(entry.roomId) ? 'Hide review' : 'Review'}
-            </button>
-            <button
-              type="button"
-              data-testid="history-export-md"
-              onclick={() =>
-                download(reviewText(entry), `${entry.roomId}.session.md`, 'text/markdown')}
-            >
-              Download Markdown
-            </button>
-            <button
-              type="button"
-              data-testid="history-export-json"
-              onclick={() =>
-                download(
-                  JSON.stringify(entry.file, null, 2),
-                  `${entry.roomId}.session.json`,
-                  'application/json',
-                )}
-            >
-              Download JSON
-            </button>
-            <button type="button" data-testid="history-delete" onclick={() => forget(entry.roomId)}>
-              Delete
-            </button>
-          </div>
-          {#if expanded.includes(entry.roomId)}
-            <pre data-testid="history-review-text">{reviewText(entry)}</pre>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {/if}
+              <div class="flex flex-col gap-1">
+                <h2 class="font-display text-3xl" data-testid="history-title">{entry.title}</h2>
+                <p class="text-sm text-base-content/75">
+                  <code>{entry.roomId}</code> ·
+                  <span data-testid="history-saved-at">
+                    {new Date(entry.savedAt).toISOString()}
+                  </span>
+                  · {entry.participantCount} participants
+                </p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline"
+                  data-testid="history-review"
+                  onclick={() => toggleReview(entry.roomId)}
+                >
+                  {expanded.includes(entry.roomId) ? 'Hide review' : 'Review'}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  data-testid="history-export-md"
+                  onclick={() =>
+                    download(reviewText(entry), `${entry.roomId}.session.md`, 'text/markdown')}
+                >
+                  Download Markdown
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  data-testid="history-export-json"
+                  onclick={() =>
+                    download(
+                      JSON.stringify(entry.file, null, 2),
+                      `${entry.roomId}.session.json`,
+                      'application/json',
+                    )}
+                >
+                  Download JSON
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm {destructive}"
+                  data-testid="history-delete"
+                  onclick={() => forget(entry.roomId)}
+                >
+                  Delete
+                </button>
+              </div>
+              {#if expanded.includes(entry.roomId)}
+                <pre
+                  class="max-h-[60dvh] overflow-auto rounded-box bg-base-200 p-4 text-sm"
+                  data-testid="history-review-text">{reviewText(entry)}</pre>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
 
-  <div class="choices">
-    <label class="field">
-      <span>Import a session export to review it</span>
-      <input
-        type="file"
-        data-testid="history-import-file"
-        accept="application/json"
-        onchange={importFile}
-      />
-    </label>
-  </div>
-  <p class="muted" data-testid="history-import-status" role="status">{importStatus}</p>
-  {#if imported}
-    <pre data-testid="history-import-text">{importedMarkdown()}</pre>
-  {/if}
+      <label class="flex flex-col gap-2">
+        <span class="font-semibold">Import a session export to review it</span>
+        <input
+          type="file"
+          class="file-input w-full max-w-md"
+          data-testid="history-import-file"
+          accept="application/json"
+          onchange={importFile}
+        />
+      </label>
+      <p class="text-sm text-base-content/75" data-testid="history-import-status" role="status">
+        {importStatus}
+      </p>
+      {#if imported}
+        <pre
+          class="max-h-[60dvh] overflow-auto rounded-box bg-base-200 p-4 text-sm"
+          data-testid="history-import-text">{importedMarkdown()}</pre>
+      {/if}
 
-  <div class="choices">
-    {#if confirmingClear}
-      <button type="button" data-testid="history-delete-all-confirm" onclick={clearEverything}>
-        Confirm: delete everything
-      </button>
+      <section class="flex flex-col items-start gap-3 border-t border-base-300 pt-8">
+        {#if confirmingClear}
+          <button
+            type="button"
+            class="btn btn-ghost {destructive}"
+            data-testid="history-delete-all-confirm"
+            onclick={clearEverything}
+          >
+            Confirm: delete everything
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="btn btn-ghost {destructive}"
+            data-testid="history-delete-all"
+            onclick={() => {
+              confirmingClear = true;
+            }}
+          >
+            Delete everything on this device
+          </button>
+        {/if}
+      </section>
     {:else}
-      <button
-        type="button"
-        data-testid="history-delete-all"
-        onclick={() => {
-          confirmingClear = true;
-        }}
-      >
-        Delete everything on this device
-      </button>
+      <p class="text-base-content/75" data-testid="history-loading">
+        Reading this device's history…
+      </p>
     {/if}
   </div>
-{:else}
-  <p class="muted" data-testid="history-loading">Reading this device's history…</p>
-{/if}
+</PageShell>

@@ -1,0 +1,243 @@
+/* ---------------------------------------------------- the network map (Social Network Webbing) */
+/* The map is the field: it takes the free height, and the lists and composers sit below it. */
+.network-map {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.5rem, 1.5cqh, 0.9rem);
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--color-base-content);
+}
+
+.nm-map {
+  position: relative;
+  flex: none;
+  height: min(36rem, 52cqh);
+  min-width: 0;
+}
+
+.nm-flow {
+  position: absolute;
+  inset: 0;
+  --xy-background-color: transparent;
+  --xy-edge-stroke: var(--color-base-content);
+  --xy-edge-label-color: var(--color-base-content);
+  --xy-edge-label-background-color: var(--color-base-100);
+}
+
+/* The map is fitted to its box, so a 6px dot would shrink to about a pixel and the drag would
+   miss it: the handle's hit area is a larger invisible square around the dot. */
+.nm-flow .svelte-flow__handle {
+  width: 2.5rem;
+  height: 2.5rem;
+  min-width: 0;
+  min-height: 0;
+  opacity: 0;
+}
+
+.nm-groups {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 5;
+}
+
+.nm-undo {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.25rem 0.35rem 0.25rem 0.75rem;
+  border-radius: 999px;
+  background: var(--color-base-100);
+  box-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.5);
+  font-size: 0.85rem;
+}
+
+.nm-legend {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  left: 0.5rem;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+
+.nm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.5rem;
+  background: var(--swatch);
+  color: var(--color-ink-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.nm-rings {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  color: var(--color-base-content);
+  pointer-events: none;
+}
+
+.nm-ring-label {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  white-space: nowrap;
+}
+
+.nm-label-core {
+  top: 50%;
+}
+
+.nm-label-immediate {
+  top: 32%;
+}
+
+.nm-label-periphery {
+  top: 8%;
+}
+
+.nm-node {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0.35rem;
+  border-radius: 0.8rem;
+  color: var(--color-ink-text);
+  box-shadow: 0 6px 14px -10px rgb(0 0 0 / 0.5);
+  text-align: center;
+  overflow: hidden;
+}
+
+/* Mine: the ink outline in the base colour, not amber (amber is only "now"). */
+.nm-node.nm-own {
+  outline: 2px solid var(--color-base-content);
+  outline-offset: 2px;
+}
+
+.nm-node.nm-dot {
+  border-radius: 50%;
+}
+
+.nm-name {
+  font-size: 0.95rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nm-link .svelte-flow__edge-path {
+  stroke: var(--color-base-content);
+  stroke-width: 2;
+}
+
+.nm-link.nm-new .svelte-flow__edge-path {
+  stroke-dasharray: 8 6;
+}
+
+/* The open triangles: ghost lines the viewer can close with an introduction. */
+.nm-closing .svelte-flow__edge-path {
+  stroke: var(--color-base-content);
+  stroke-width: 2;
+  stroke-dasharray: 3 6;
+  stroke-opacity: 0.35;
+}
+
+/* ---------------------------------------------------- the ledger beneath the map */
+.nm-ledger {
+  display: grid;
+  flex: 1 1 0;
+  gap: 0.5rem;
+  min-height: 6rem;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.nm-list,
+.nm-commitments {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  min-width: 0;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+}
+
+.nm-row-name {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nm-link-row .nm-commitments {
+  flex-basis: 100%;
+  padding-left: 1rem;
+  list-style: disc;
+}
+
+.nm-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.5rem 0;
+}
+
+.nm-picker p {
+  margin: 0;
+  width: 100%;
+}
+
+.nm-composer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0;
+  min-width: 0;
+}
+
+.nm-composer .input {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+@media (max-width: 40rem) {
+  .nm-label-periphery,
+  .nm-label-immediate,
+  .nm-label-core {
+    display: none;
+  }
+}

@@ -1,14 +1,14 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { consoleClick } from './helpers';
+import { consoleClick, openHostRoom } from './helpers';
 
 /**
  * A string of all four structures, end to end, in several browsers (Phase 3 exit criterion:
  * "All four structures run back-to-back in one session ... with several browser contexts ...
  * through every step and summary screen").
  *
- * The room host's browser builds the string on `/build` first — a duration of 10% so every
- * step's timer is short — and then creates a room; the room page picks up the string this
- * browser built and starts the session on it. Three guests knock and are admitted. Everybody
+ * The room host creates the room, then builds the string on the room's board before Start — a
+ * duration of 10% so every step's timer is short — and starts the session on it. Three guests
+ * knock and are admitted. Everybody
  * then walks the whole string:
  *
  *   Impromptu Networking → summary → 1-2-4-All → summary → What So What Now What → summary →
@@ -94,9 +94,10 @@ test.describe('a string of all four structures in several browsers', () => {
     test.setTimeout(300_000);
     const origin = baseURL ?? 'http://localhost:4173';
 
-    // --- 1. The host builds the string: the kickoff template plus a where-we-are structure,
-    // at 10% of the written durations so the room can walk it quickly.
-    await hostPage.goto('/build');
+    // --- 1. The host creates the room and builds the string on its board: the kickoff template
+    // plus a where-we-are structure, at 10% of the written durations so the room can walk it
+    // quickly.
+    await openHostRoom(hostPage);
     await hostPage.getByTestId('builder-template').filter({ hasText: 'Kickoff' }).click();
     await expect(hostPage.getByTestId('builder-entry')).toHaveCount(3);
     await hostPage.getByTestId('builder-palette').selectOption('what-so-what-now-what');
@@ -128,11 +129,7 @@ test.describe('a string of all four structures in several browsers', () => {
     // Fail early, and legibly, if the string the room will run is not valid.
     await expect(hostPage.getByTestId('builder-not-ready')).toBeHidden();
 
-    // --- 2. The host creates the room; the same browser keeps the string in localStorage.
-    await hostPage.goto('/');
-    await hostPage.getByTestId('home-name').fill('Hosty');
-    await hostPage.getByTestId('create-room').click();
-    await expect(hostPage.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
+    // --- 2. The room's invite link, from the board the host built the string on.
     const invite = (await hostPage.getByTestId('invite-url').textContent()) ?? '';
     expect(invite).toMatch(/^https?:\/\/.+\/r\/r[A-Za-z0-9_-]{22}#k=[A-Za-z0-9_-]{43}$/);
     expect(new URL(origin).pathname).toBeTruthy();

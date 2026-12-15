@@ -3,15 +3,15 @@
   // top; the specs are sticky notes the group keeps or strikes; a struck spec goes to a pile with
   // who struck it and why, and can be restored; a counter reads max specs against min specs.
   // The rules (what a step shows, who sees what, how the counter reads) are in `sieve.ts`.
-  // Specs carry the board's note look and its tilt; the marks are drawn by hand (HandMark).
+  // Specs carry the participant's ink and the board's tilt; the marks are drawn by hand (HandMark).
   import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { MediaQuery } from 'svelte/reactivity';
   import { fly, scale } from 'svelte/transition';
-  import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
+  import { tiltOf, type BoardCard } from './board';
   import HandMark from './HandMark.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
-  import { popIn, tearOut } from './motion';
+  import { popIn, reducedMotion, tearOut } from './motion';
   import { asCard, type SurfaceProps } from './props';
   import {
     counterText,
@@ -23,9 +23,15 @@
     splitStruck,
     type SieveMode,
   } from './sieve';
+  import { briefly, inkOf } from './template';
+  import { getUndoContext } from '../ui/undo.svelte';
 
   let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote, onMarkNote }: SurfaceProps =
     $props();
+
+  // A torn spec leaves at once under reduced motion: a zero-length `fly` still starts an animation
+  // on the element, which the document counts as running.
+  const tearOff = (node: Element) => (reducedMotion() ? { duration: 0 } : fly(node, tearOut()));
 
   const everyone = $derived(view.visibility === 'all');
   const members = $derived(view.myGroup?.members ?? []);
@@ -33,6 +39,7 @@
   const commitmentStep = $derived(declared.has(FIRST_STEP_ID));
   const names = $derived(new Map(view.roster.map((member) => [member.peer, member.name])));
   const wide = new MediaQuery('(min-width: 40rem)');
+  const stack = getUndoContext();
 
   const specValues = $derived(view.artifacts.filter((a) => a.artifactId === SPECS_ID));
   const statuses = $derived(specValues.find((a) => a.statuses !== undefined)?.statuses);
@@ -110,13 +117,25 @@
   function saveEdit(event: SubmitEvent, card: BoardCard): void {
     event.preventDefault();
     const text = editText.trim();
-    if (text !== '') onEditNote(SPECS_ID, card.noteId, text);
+    if (text !== '' && text !== card.text) {
+      const before = card.text;
+      onEditNote(SPECS_ID, card.noteId, text);
+      stack?.push({
+        label: `Undo: edit "${briefly(before)}"`,
+        undo: () => onEditNote(SPECS_ID, card.noteId, before),
+      });
+    }
     editing = null;
   }
 
   function keepToggle(card: BoardCard): void {
     if (keep === undefined) return;
+    const before = card.status ?? null;
     onMarkNote(SPECS_ID, card.noteId, card.status === keep ? null : keep);
+    stack?.push({
+      label: `Undo: keep on "${briefly(card.text)}"`,
+      undo: () => onMarkNote(SPECS_ID, card.noteId, before),
+    });
   }
 
   /** The first press opens the reason; a second press on the same card strikes it. */
@@ -144,13 +163,25 @@
     const after = nextLive(card.noteId);
     striking = null;
     reasonText = '';
-    if (strike !== undefined) onMarkNote(SPECS_ID, card.noteId, strike, reasonOf(raw));
+    if (strike !== undefined) {
+      const before = card.status ?? null;
+      onMarkNote(SPECS_ID, card.noteId, strike, reasonOf(raw));
+      stack?.push({
+        label: `Undo: strike on "${briefly(card.text)}"`,
+        undo: () => onMarkNote(SPECS_ID, card.noteId, before),
+      });
+    }
     void focusNote(after, pileSummary);
   }
 
   function restore(card: BoardCard): void {
     focusWanted = card.noteId;
+    const before = card.status ?? null;
     onMarkNote(SPECS_ID, card.noteId, null);
+    stack?.push({
+      label: `Undo: restore on "${briefly(card.text)}"`,
+      undo: () => onMarkNote(SPECS_ID, card.noteId, before, card.reason),
+    });
   }
 
   // A restored card is not live until the room's echo lands; focus it then, not before.
@@ -186,7 +217,7 @@
   }
 </script>
 
-<section class="spec-sieve" data-testid="spec-sieve" bind:this={root}>
+<section class="spec-sieve" class:still={reducedMotion()} data-testid="spec-sieve" bind:this={root}>
   <PurposeBanner
     {view}
     artifactId={PURPOSE_ID}
@@ -199,21 +230,29 @@
   />
 
   {#if declared.has(SPECS_ID)}
-    <p class="spec-counter" data-testid="spec-counter" aria-live="polite">
-      {#key counter}<span class="counter-roll">{counter}</span>{/key}
-    </p>
+    <p class="spec-counter" data-testid="spec-counter" aria-live="polite">{counter}</p>
   {/if}
 
   {#if composerShown}
     <form class="spec-composer" data-testid="spec-composer" onsubmit={addSpec}>
-      <label for="spec-input">Add a spec</label>
-      <textarea
-        id="spec-input"
-        data-testid="spec-input"
-        rows="2"
-        maxlength="2000"
-        bind:value={draft}></textarea>
-      <button type="submit" data-testid="spec-save" disabled={draft.trim() === ''}>Add</button>
+      <label class="text-sm text-base-content/70" for="spec-input">Add a spec</label>
+      <div class="spec-composer-row">
+        <textarea
+          id="spec-input"
+          class="textarea w-full"
+          data-testid="spec-input"
+          rows="2"
+          maxlength="2000"
+          bind:value={draft}></textarea>
+        <button
+          type="submit"
+          class="btn btn-primary btn-sm"
+          data-testid="spec-save"
+          disabled={draft.trim() === ''}
+        >
+          Add
+        </button>
+      </div>
     </form>
   {/if}
 
@@ -225,10 +264,10 @@
           data-testid="spec-card"
           data-status={card.status ?? 'untested'}
           data-note={card.noteId}
-          style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
+          style:background={inkOf(card.owner)}
           style:--tilt="{tiltOf(card.noteId)}deg"
           in:scale={popIn()}
-          out:fly={tearOut()}
+          out:tearOff
         >
           {#if card.status === keep}
             <span class="spec-mark"><HandMark kind="tick" noteId={card.noteId} /></span>
@@ -236,12 +275,15 @@
           {#if editing === card.noteId}
             <form class="spec-edit" onsubmit={(event) => saveEdit(event, card)}>
               <textarea
+                class="textarea w-full"
                 data-testid="edit-spec-input"
                 rows="2"
                 maxlength="2000"
                 bind:value={editText}
                 {@attach focusNow}></textarea>
-              <button type="submit" data-testid="edit-spec-save">Save</button>
+              <button type="submit" class="btn btn-primary btn-sm" data-testid="edit-spec-save">
+                Save
+              </button>
             </form>
           {:else if ownEditable(card)}
             <button
@@ -259,18 +301,20 @@
           {#if ownEditable(card) && editing !== card.noteId}
             <button
               type="button"
-              class="spec-tear"
+              class="spec-tear btn btn-xs btn-circle btn-outline"
               data-testid="tear-spec"
               aria-label="Tear off: {card.text}"
               onclick={() => onDeleteNote(SPECS_ID, card.noteId)}
             >
-              <span aria-hidden="true">×</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
           {/if}
           {#if canSieve}
             <div class="spec-corner">
               <button
                 type="button"
+                class="btn btn-sm btn-square btn-ghost"
+                class:btn-active={card.status === keep}
                 data-testid="keep-toggle"
                 aria-label="Keep: {card.text}"
                 aria-pressed={card.status === keep}
@@ -280,6 +324,7 @@
               </button>
               <button
                 type="button"
+                class="btn btn-sm btn-square btn-outline"
                 data-testid="strike-toggle"
                 aria-label="Strike: {card.text}"
                 onclick={() => openStrike(card)}
@@ -289,9 +334,10 @@
             </div>
           {/if}
           {#if striking === card.noteId}
-            <label class="reason">
+            <label class="strike-reason">
               <span>Why? (optional)</span>
               <input
+                class="input input-sm w-full"
                 data-testid="reason-input"
                 maxlength="140"
                 bind:value={reasonText}
@@ -316,7 +362,7 @@
             data-note={card.noteId}
             style:--tilt="{tiltOf(card.noteId) / 2}deg"
             in:scale={popIn()}
-            out:fly={tearOut()}
+            out:tearOff
           >
             <span class="struck-line">
               <span class="spec-text struck-text">{card.text}</span>
@@ -331,6 +377,7 @@
             {#if canSieve}
               <button
                 type="button"
+                class="btn btn-sm btn-outline"
                 data-testid="restore-button"
                 aria-label="Restore: {card.text}"
                 onclick={() => restore(card)}
@@ -345,28 +392,36 @@
   {/if}
 
   {#if commitmentStep}
-    <div class="first-steps-block" data-testid="first-steps">
+    <div class="commit-block" data-testid="first-steps">
       {#if firstSteps.length > 0}
-        <ul class="first-step-list">
+        <ul class="commit-list">
           {#each firstSteps as step, index (index)}
-            <li class="first-step" data-testid="first-step-entry">
-              <span class="first-step-text">{step.text}</span>
-              <span class="first-step-by">{step.ownerName}</span>
+            <li class="commit-step" data-testid="first-step-entry">
+              <span class="commit-text">{step.text}</span>
+              <span class="commit-by">{step.ownerName}</span>
             </li>
           {/each}
         </ul>
       {/if}
-      <form class="first-step-form" onsubmit={saveFirstStep}>
-        <label for="first-step-input">My first step</label>
-        <textarea
-          id="first-step-input"
-          data-testid="first-step-input"
-          rows="2"
-          maxlength="240"
-          bind:value={firstStepDraft}></textarea>
-        <button type="submit" data-testid="first-step-save" disabled={firstStepDraft.trim() === ''}>
-          Save my first step
-        </button>
+      <form class="commit-form" onsubmit={saveFirstStep}>
+        <label class="text-sm text-base-content/70" for="first-step-input">My first step</label>
+        <div class="spec-composer-row">
+          <textarea
+            id="first-step-input"
+            class="textarea w-full"
+            data-testid="first-step-input"
+            rows="2"
+            maxlength="240"
+            bind:value={firstStepDraft}></textarea>
+          <button
+            type="submit"
+            class="btn btn-primary btn-sm"
+            data-testid="first-step-save"
+            disabled={firstStepDraft.trim() === ''}
+          >
+            Save my first step
+          </button>
+        </div>
       </form>
     </div>
   {/if}

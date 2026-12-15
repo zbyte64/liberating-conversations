@@ -1,0 +1,108 @@
+<script lang="ts">
+  import type { FlowView } from '@libcon/agent-peer';
+  import { CAPABILITIES } from '@libcon/engine';
+
+  import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
+
+  /**
+   * Who is in the room, with the host's scope controls. Shown before the session starts (the
+   * host admits and sets scopes while people join) and inside the facilitator console once it
+   * runs. One list, so a name appears once on the screen. "roster-name" names the others:
+   * this browser is in the list too, marked as you.
+   */
+  interface Props {
+    readonly roster: FlowView['roster'];
+    readonly canHost: boolean;
+    readonly ownPeerId: string;
+    readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
+    readonly onRevoke: (peer: string, capabilities: readonly string[]) => void;
+    readonly onKick: (peer: string) => void;
+  }
+
+  let { roster, canHost, ownPeerId, onGrant, onRevoke, onKick }: Props = $props();
+
+  const others = $derived(roster.filter((member) => member.peer !== ownPeerId));
+  const inkOf = (peer: string): string => NOTE_COLORS[colorIndexOf(peer)] ?? NOTE_COLORS[0];
+</script>
+
+<section class="flex flex-col gap-3" aria-labelledby="roster-heading" data-testid="flow-roster">
+  <h2 id="roster-heading" class="label-caps opacity-75">Roster</h2>
+  {#if others.length === 0}
+    <p class="text-sm opacity-75" data-testid="roster-empty">This browser is the only one here.</p>
+  {/if}
+  <ul data-testid="roster" class="flex flex-col divide-y divide-base-300">
+    {#each roster as member (member.peer)}
+      {@const self = member.peer === ownPeerId}
+      <li data-testid="flow-roster-entry" class="flex flex-col gap-1 py-2.5">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span
+            class="size-3 shrink-0 rounded-full"
+            style:background-color={inkOf(member.peer)}
+            aria-hidden="true"
+          ></span>
+          <span data-testid="flow-roster-name" class="font-semibold">
+            {#if self}
+              {member.name}
+            {:else}
+              <span data-testid="roster-name">{member.name}</span>
+            {/if}
+          </span>
+          {#if self}<span class="text-sm opacity-75">(you)</span>{/if}
+          {#if member.agent}
+            <span class="badge badge-outline badge-sm" data-testid="roster-agent-badge">
+              <span data-testid="agent-badge">agent</span>
+            </span>
+          {/if}
+          <span class="text-sm opacity-75">{member.roles.join(', ')}</span>
+        </div>
+        <p class="text-xs opacity-75" data-testid="member-capabilities">
+          {member.capabilities.join(', ')}
+        </p>
+        {#if canHost && !self}
+          <details class="w-full" data-testid="member-controls">
+            <summary class="cursor-pointer text-sm font-semibold underline underline-offset-4">
+              Scopes
+            </summary>
+            <div class="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+              {#each CAPABILITIES as capability (capability)}
+                <label class="flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    class="checkbox checkbox-sm"
+                    data-testid="cap-toggle"
+                    data-cap={capability}
+                    checked={member.capabilities.includes(capability)}
+                    onchange={(event) =>
+                      event.currentTarget.checked
+                        ? onGrant(member.peer, [capability])
+                        : onRevoke(member.peer, [capability])}
+                  />
+                  {capability}
+                </label>
+              {/each}
+            </div>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                class="btn btn-sm btn-outline"
+                data-testid="revoke-all"
+                onclick={() => onRevoke(member.peer, member.capabilities)}
+              >
+                Revoke all
+              </button>
+              <span class="flex-1"></span>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline btn-error"
+                data-testid="kick-member"
+                onclick={() => onKick(member.peer)}
+              >
+                Remove from the room
+              </button>
+            </div>
+          </details>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+</section>

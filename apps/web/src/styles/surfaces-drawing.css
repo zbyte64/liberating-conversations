@@ -1,0 +1,143 @@
+/* Drawing page (Drawing Together). The board fills its stage; the page fits the stage at 4:3
+   through the stage's container units, so it never scrolls and never crops. */
+.drawing-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+@media (width >= 40rem) {
+  .drawing-surface {
+    padding: 1.5rem;
+  }
+}
+
+.drawing-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.tool-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+.swatch {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.swatch[aria-pressed='true'] {
+  outline: 2px solid var(--color-base-content);
+  outline-offset: 2px;
+}
+.size-dot {
+  display: block;
+  border-radius: 999px;
+  background: currentColor;
+}
+.symbol-chip {
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 1px solid color-mix(in oklch, var(--color-base-content) 25%, transparent);
+  border-radius: 0.5rem;
+  background: var(--color-base-100);
+  cursor: grab;
+  touch-action: none;
+}
+.symbol-chip[aria-pressed='true'] {
+  outline: 2px solid var(--color-base-content);
+  outline-offset: 2px;
+}
+.symbol-chip.dragging {
+  cursor: grabbing;
+}
+
+.drawing-stage {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.drawing-page {
+  width: min(100cqw, calc(100cqh * 4 / 3));
+  aspect-ratio: 4 / 3;
+  border-radius: 0.5rem;
+  background: var(--color-base-100);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--color-base-content) 20%, transparent);
+  overflow: hidden;
+}
+.drawing-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  overflow: hidden;
+}
+.drawing-art:focus-visible {
+  outline: 3px solid var(--color-base-content);
+  outline-offset: 3px;
+}
+.page-cursor {
+  fill: none;
+  stroke: var(--color-base-content);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.ink-meter {
+  flex: none;
+  width: 100%;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--color-base-content) 15%, transparent);
+  overflow: hidden;
+}
+.ink-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--color-base-content);
+}
+
+.drawing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1rem;
+}
+.prior-draft,
+.my-draft-small {
+  width: min(100%, 14rem);
+  margin: 0;
+}
+.partner-draft {
+  width: min(100%, 40rem);
+  margin: 0;
+}
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+.gallery-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}

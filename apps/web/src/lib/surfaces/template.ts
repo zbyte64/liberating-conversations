@@ -11,6 +11,15 @@
  * renders `zones` as invisible drop targets that light up when occupied.
  */
 
+import { colorIndexOf } from './board';
+
+/** A participant's ink: one of the six ink tokens, picked by their owner id (not the note pastels). */
+export const inkOf = (owner: string): string => `var(--color-ink-${(colorIndexOf(owner) % 6) + 1})`;
+
+/** A card's text cut for an undo label: the first 31 characters and an ellipsis. */
+export const briefly = (text: string): string =>
+  text.length > 32 ? `${text.slice(0, 31)}…` : text;
+
 export type Place = { readonly x: number; readonly y: number };
 
 /** A zone's outline, in fractions of the board. */
@@ -114,8 +123,9 @@ export interface BoardTemplate extends Drawing {
 
 /**
  * The centre of a card relative to its place (its top-left), in board fractions. A card on a
- * diagram is 15% of the board wide (`.note-board.diagram .sticky` in app.css) and about as tall
- * as two lines of text, so its centre is this far in from its corner at any board size.
+ * diagram is 15% of the board wide (`.note-board.diagram .sticky-note.placed` in
+ * surfaces-core.css) and about as tall as two lines of text, so its centre is this far in from
+ * its corner at any board size.
  */
 export const CARD_CENTRE: Place = { x: 0.075, y: 0.07 };
 

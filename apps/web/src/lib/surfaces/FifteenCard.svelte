@@ -10,6 +10,8 @@
   // the harvest (the step after they were flipped) my own fly in from my card while the
   // room's cascade in.
 
+  import { Check } from '@lucide/svelte';
+
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { flagsOf, permittedEntries } from '#lib/surfaces/fifteen';
@@ -94,30 +96,31 @@
       {#each mine.entries as entry (entry)}
         {@const tags = tagsFor(entry)}
         <article
-          class="sticky fifteen-sticky"
+          class="sticky-note fifteen-note"
           class:shared={tags.includes('share')}
           data-testid="fifteen-entry"
           data-entry={entry}
           style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]}
           {@attach face(tags.includes('share') ? 'public' : 'private')}
         >
-          <p class="sticky-text" data-testid="fifteen-entry-text">{entry}</p>
+          <p class="note-text" data-testid="fifteen-entry-text">{entry}</p>
           {#if flaggable}
-            <footer class="sticky-foot fifteen-gestures">
+            <footer class="note-foot fifteen-gestures">
               <button
                 type="button"
-                class="stamp"
-                class:on={tags.includes('control')}
+                class="btn btn-xs"
+                class:btn-primary={tags.includes('control')}
                 data-testid="flag-control"
                 aria-pressed={tags.includes('control')}
                 onclick={() => toggle(entry, 'control', !tags.includes('control'))}
               >
-                ✓ within my control
+                <Check size={14} aria-hidden="true" />
+                within my control
               </button>
               <button
                 type="button"
-                class="flip"
-                class:on={tags.includes('share')}
+                class="btn btn-xs"
+                class:btn-primary={tags.includes('share')}
                 data-testid="flag-share"
                 aria-pressed={tags.includes('share')}
                 onclick={() => toggle(entry, 'share', !tags.includes('share'))}
@@ -134,6 +137,7 @@
   {#if mine && flaggable}
     <form class="board-composer" onsubmit={save}>
       <textarea
+        class="textarea"
         data-testid="note-input"
         bind:value={draft}
         placeholder="What can you do on your own? Enter to add"
@@ -151,20 +155,20 @@
   <div class="wall fifteen-wall" data-testid="fifteen-harvest" bind:this={harvestEl}>
     {#each shared as entry, index (entry.owner + ':' + index)}
       <article
-        class="sticky wall-sticky"
+        class="sticky-note wall-note"
         data-testid="fifteen-shared"
         data-owner={entry.owner}
         data-entry={entry.text}
         style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
       >
-        <p class="sticky-text" data-testid="fifteen-shared-text">{entry.text}</p>
-        <footer class="sticky-foot">
-          <span class="sticky-author">{entry.ownerName}</span>
+        <p class="note-text" data-testid="fifteen-shared-text">{entry.text}</p>
+        <footer class="note-foot">
+          <span class="note-author">{entry.ownerName}</span>
         </footer>
       </article>
     {/each}
     {#if shared.length === 0}
-      <p class="muted" data-testid="fifteen-harvest-empty">Nobody has shared a line yet.</p>
+      <p class="wall-empty" data-testid="fifteen-harvest-empty">Nobody has shared a line yet.</p>
     {/if}
   </div>
 </section>

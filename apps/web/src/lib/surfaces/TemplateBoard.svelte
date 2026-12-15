@@ -26,7 +26,8 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import { asPlacedCard, type SurfaceProps } from './props';
-  import { colorIndexOf, NOTE_COLORS, type BoardCard } from './board';
+  import type { BoardCard } from './board';
+  import { getUndoContext } from '../ui/undo.svelte';
   import CircleMark from './CircleMark.svelte';
   import DropZone from './DropZone.svelte';
   import { rungMark } from './ladder';
@@ -35,8 +36,10 @@
   import { axisTitles, clampToQuadrant, quadrantsOf } from './scenario';
   import TemplateArt from './TemplateArt.svelte';
   import {
+    briefly,
     cardZones,
     clampToZone,
+    inkOf,
     clearOfTitles,
     freeSpot,
     occupiedZones,
@@ -59,6 +62,7 @@
   const highlight = $derived(new Set(view.surface?.highlight ?? []));
   /** The Spiral Journal: a journal of circled cards, not a diagram people fill (catalog §2.2). */
   const journal = $derived(template?.id === 'spiral-journal');
+  const undo = getUndoContext();
 
   /**
    * Whose cards this board overlays: everybody's on a step the room shares, otherwise mine and
@@ -245,7 +249,7 @@
 </script>
 
 <section
-  class="surface template-surface"
+  class="template-surface"
   data-testid="template-board"
   data-template={template?.id}
   aria-labelledby="template-board-heading"
@@ -294,7 +298,7 @@
                     data-testid="journal-card"
                     style:left="{at.x * 100}%"
                     style:top="{at.y * 100}%"
-                    style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
+                    style:background={inkOf(card.owner)}
                   >
                     <p>{card.text}</p>
                     {#if card.status !== undefined}
@@ -314,23 +318,23 @@
       {@const cardsId = addTo.id}
       {#if cardArtifacts.length > 1}
         <div class="template-add-to" role="group" aria-label="Write new cards to">
-          <span class="muted">Write to</span>
-          {#each cardArtifacts as artifact (artifact.id)}
-            <button
-              type="button"
-              class="add-to-choice"
-              data-testid="add-to"
-              data-artifact={artifact.id}
-              aria-pressed={artifact.id === cardsId}
-              onclick={() => (chosenArtifact = artifact.id)}
-            >
-              {artifact.label}
-            </button>
-          {/each}
+          <span class="label-caps">Write to</span>
+          <div class="join">
+            {#each cardArtifacts as artifact (artifact.id)}
+              <button
+                type="button"
+                class="btn btn-sm join-item"
+                class:btn-active={artifact.id === cardsId}
+                data-testid="add-to"
+                data-artifact={artifact.id}
+                aria-pressed={artifact.id === cardsId}
+                onclick={() => (chosenArtifact = artifact.id)}
+              >
+                {artifact.label}
+              </button>
+            {/each}
+          </div>
         </div>
-      {/if}
-      {#if declaredStatus.size > 0}
-        <p class="template-hint muted">Circle one or two that stand out in each quarter.</p>
       {/if}
       <div class="template-frame" style:--board-aspect={current.aspect}>
         <NoteBoard
@@ -343,9 +347,24 @@
           trayHint="Drag each card to where it sits on the diagram."
           composerPlaceholder="Write to {addTo.label}…"
           onAdd={(text) => onSaveNote(cardsId, text)}
-          onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+          onEdit={(card, text) => {
+            undo?.push({
+              label: `Undo: edit "${briefly(card.text)}"`,
+              undo: () => onEditNote(card.artifactId, card.noteId, card.text),
+            });
+            onEditNote(card.artifactId, card.noteId, text);
+          }}
           clampPlace={(_card, place) => placedAt(place.x, place.y)}
-          onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+          onMove={(card, x, y) => {
+            const from = card.pos;
+            if (from) {
+              undo?.push({
+                label: `Undo: move "${briefly(card.text)}"`,
+                undo: () => onMoveNote(card.artifactId, card.noteId, from.x, from.y),
+              });
+            }
+            onMoveNote(card.artifactId, card.noteId, x, y);
+          }}
           onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
         >
           {#snippet backdrop()}
@@ -383,7 +402,8 @@
             {#if status !== undefined && card.owner === ownPeerId}
               <button
                 type="button"
-                class={journal ? 'card-circle' : 'status-toggle'}
+                class={journal ? 'card-circle' : 'btn btn-xs btn-outline'}
+                class:btn-active={!journal && card.status === status}
                 data-testid="status-toggle"
                 data-status={status}
                 aria-label={journal ? `Circle: ${card.text}` : undefined}
@@ -391,6 +411,10 @@
                 onkeydown={(event) => event.stopPropagation()}
                 onclick={(event) => {
                   event.stopPropagation();
+                  undo?.push({
+                    label: `Undo: ${journal ? 'circle' : status} on "${briefly(card.text)}"`,
+                    undo: () => onMarkNote(card.artifactId, card.noteId, card.status ?? null),
+                  });
                   onMarkNote(card.artifactId, card.noteId, card.status === status ? null : status);
                 }}
               >
@@ -405,11 +429,11 @@
                 {#each steps as step (step.noteId)}
                   <li class="first-step" data-testid="first-step" data-note={step.noteId}>
                     <span class="first-step-text">{step.text}</span>
-                    <span class="sticky-author">{step.ownerName}</span>
+                    <span class="first-step-by">{step.ownerName}</span>
                     {#if step.owner === ownPeerId}
                       <button
                         type="button"
-                        class="first-step-remove"
+                        class="btn btn-ghost btn-xs btn-circle"
                         data-testid="first-step-remove"
                         aria-label="Remove this {attach.label.toLowerCase()}"
                         onkeydown={(event) => event.stopPropagation()}
@@ -418,7 +442,17 @@
                           onDeleteNote(step.artifactId, step.noteId);
                         }}
                       >
-                        ×
+                        <svg
+                          viewBox="0 0 24 24"
+                          class="size-3"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M6 6l12 12M18 6 6 18" />
+                        </svg>
                       </button>
                     {/if}
                   </li>
@@ -427,7 +461,7 @@
               {#if canAttach(card)}
                 {#if attachingTo === card.noteId}
                   <input
-                    class="first-step-input"
+                    class="input input-sm mt-1 w-full"
                     data-testid="first-step-input"
                     placeholder="{attach.label}… Enter adds it"
                     maxlength="2000"
@@ -442,7 +476,7 @@
                 {:else}
                   <button
                     type="button"
-                    class="first-step-add"
+                    class="btn btn-xs btn-outline mt-1"
                     data-testid="first-step-add"
                     onkeydown={(event) => event.stopPropagation()}
                     onclick={(event) => {
@@ -451,7 +485,18 @@
                       stepDraft = '';
                     }}
                   >
-                    + {attach.label}
+                    <svg
+                      viewBox="0 0 24 24"
+                      class="size-3"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    {attach.label}
                   </button>
                 {/if}
               {/if}
@@ -460,16 +505,20 @@
         </NoteBoard>
       </div>
     {:else}
-      <div class="template-frame page" style:--board-aspect={current.aspect}>
-        <TemplateArt drawing={current} drawOn={!reducedMotion()}>
-          {@render zoneLabels()}
-        </TemplateArt>
+      <div class="template-frame" style:--board-aspect={current.aspect}>
+        <div class="template-page">
+          <TemplateArt drawing={current} drawOn={!reducedMotion()}>
+            {@render zoneLabels()}
+          </TemplateArt>
+        </div>
       </div>
-      <p class="template-caption muted" data-testid="template-caption">
+      <p class="template-caption" data-testid="template-caption">
         All spirals are perfect, whether neat or wobbly.
       </p>
     {/if}
   {:else}
-    <p class="muted" data-testid="template-missing">This build cannot draw this step's diagram.</p>
+    <p class="p-4 text-base-content/70" data-testid="template-missing">
+      This build cannot draw this step's diagram.
+    </p>
   {/if}
 </section>

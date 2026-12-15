@@ -15,9 +15,21 @@ import {
 } from '@libcon/engine';
 import type { StrokeOptions } from 'perfect-freehand';
 
+// Strokes take the room's ink tokens mixed toward the theme's text colour, so each one holds
+// contrast on the paper in either theme and needs no redraw when the theme changes.
+const tint = (token: string): string =>
+  `color-mix(in oklch, var(--color-${token}) 70%, var(--color-base-content))`;
+
 /** The six inks, in the codec's colour order (`DRAWING_COLOURS`). */
-export const INK = ['#1d1b1a', '#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed'] as const;
-export const INK_NAMES = ['black', 'blue', 'red', 'green', 'amber', 'violet'] as const;
+export const INK = [
+  'var(--color-base-content)',
+  tint('ink-3'),
+  tint('ink-2'),
+  tint('ink-1'),
+  tint('ink-6'),
+  tint('ink-4'),
+] as const;
+export const INK_NAMES = ['black', 'blue', 'coral', 'mint', 'lime', 'violet'] as const;
 
 /** The four sizes (the codec's 1–4). A pen's width and a stamp's side both come from one. */
 export const SIZES = [1, 2, 3, 4] as const;

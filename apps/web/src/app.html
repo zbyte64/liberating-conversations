@@ -5,6 +5,16 @@
     <link rel="icon" href="%sveltekit.assets%/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <script>
+      // A theme pinned on this device (lib/ui/theme.ts) applies before first paint; without a
+      // pin, daisyUI follows the system (libcon-day, or libcon-night when it prefers dark).
+      try {
+        var pinned = localStorage.getItem('libcon.theme');
+        if (pinned === 'libcon-day' || pinned === 'libcon-night') {
+          document.documentElement.setAttribute('data-theme', pinned);
+        }
+      } catch (_) {}
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

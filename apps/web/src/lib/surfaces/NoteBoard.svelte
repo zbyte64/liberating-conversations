@@ -4,7 +4,8 @@
   // Paper cards on a table: drag to rearrange (the place is shared state), tap to edit in
   // place, tear off with an undo, an always-ready composer where Enter posts. Every gesture
   // has a keyboard path: Tab to a card, arrows nudge, Enter edits, Delete tears off, Ctrl+Z
-  // undoes. At 360px the board is a vertical flow with the same gestures.
+  // undoes (the room's undo stack, via `getUndoContext`). At 360px the board is a vertical flow
+  // with the same gestures.
   //
   // The component owns no session state: cards come in as data, gestures go out as callbacks.
   // Pointer gestures run on dnd-kit (VISUAL_LIBRARIES.md §4.3): a mouse lifts a card after 4px
@@ -32,8 +33,11 @@
     type DragStartEvent,
   } from '@dnd-kit/dom';
   import { DragDropProvider } from '@dnd-kit/svelte';
-  import { tick, type Snippet } from 'svelte';
-  import { MediaQuery, SvelteMap } from 'svelte/reactivity';
+  import { Plus, X } from '@lucide/svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
+  import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
+
+  import { getUndoContext, type UndoEntry } from '#lib/ui/undo.svelte';
 
   import {
     clamp01,
@@ -110,6 +114,8 @@
     emptyText = 'Nothing here yet.',
   }: Props = $props();
 
+  const undoStack = getUndoContext();
+
   let boardEl = $state<HTMLDivElement | null>(null);
   let draft = $state('');
   let composerEl = $state<HTMLTextAreaElement | null>(null);
@@ -131,6 +137,8 @@
   /** Torn cards, held locally for the undo window before the delete commits. */
   let torn = $state<BoardCard[]>([]);
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The room's undo entry for the open tear, so the stack drops it when the window closes. */
+  let tearEntry: UndoEntry | undefined;
 
   const shown = $derived(cards.filter((card) => !torn.some((t) => t.noteId === card.noteId)));
   /** Each card's index in `shown`: its flow slot when it has no place yet. */
@@ -159,18 +167,65 @@
     }
   });
 
+  // Cards already on the board: it only decides which cards are new. The first run takes the
+  // board as it is, so cards already there are not arrivals.
+  const seen = new SvelteSet<string>();
+  let seeded = false;
+  /** A post on its way: the first card of mine with this text is the one it made. */
+  let pending: { text: string; arrived: (card: BoardCard) => void } | undefined;
+  /** Notes others posted and nobody has touched yet: amber, until a touch or ~4s. */
+  const arrived = new SvelteSet<string>();
+  const ARRIVED_MS = 4_000;
+
+  $effect(() => {
+    const fresh = cards.filter((card) => !seen.has(card.noteId));
+    for (const card of fresh) seen.add(card.noteId);
+    if (!seeded) {
+      seeded = true;
+      return;
+    }
+    for (const card of fresh) {
+      if (card.owner !== ownPeerId) {
+        arrived.add(card.noteId);
+        setTimeout(() => arrived.delete(card.noteId), ARRIVED_MS);
+      } else if (pending?.text === card.text) {
+        const { arrived: onArrived } = pending;
+        pending = undefined;
+        onArrived(card);
+      }
+    }
+  });
+
+  /** Run `onArrived` with the card my next post of this text makes. */
+  function awaitCard(text: string, onArrived: (card: BoardCard) => void): void {
+    pending = { text, arrived: onArrived };
+  }
+
+  function pushUndo(label: string, revert: () => void): void {
+    undoStack?.push({ label, undo: revert });
+  }
+
+  function shortText(text: string): string {
+    return text.length > 32 ? `${text.slice(0, 31)}…` : text;
+  }
+
   function moveTo(card: BoardCard, wanted: { x: number; y: number }): void {
     const place = clampPlace ? clampPlace(card, wanted) : wanted;
     if (card.pos?.x === place.x && card.pos?.y === place.y) return;
+    const before = placeOf(card, indexOf.get(card.noteId) ?? 0);
     localPos.set(card.noteId, place);
     onMove?.(card, place.x, place.y);
+    pushUndo(`Undo: move "${shortText(card.text)}"`, () => {
+      localPos.set(card.noteId, before);
+      onMove?.(card, before.x, before.y);
+    });
   }
 
+  /** Close the undo window: the held cards are deleted. Their stack entry stays (undo re-posts). */
   function commitTorn(): void {
-    for (const card of torn) {
-      onDelete?.(card);
-    }
+    const gone = torn;
     torn = [];
+    for (const card of gone) onDelete?.(card);
   }
 
   function tearOff(card: BoardCard): void {
@@ -179,26 +234,54 @@
     // A previous tear's window closed when this one opened: commit it, then hold this card.
     commitTorn();
     torn = [card];
+    const at = isPlaced(card) ? placeOf(card, indexOf.get(card.noteId) ?? 0) : undefined;
+    // Inside the window undo keeps the card; after it, undo posts the note again where it was.
+    tearEntry = {
+      get label() {
+        return torn.some((t) => t.noteId === card.noteId)
+          ? `Undo: delete "${shortText(card.text)}"`
+          : `Undo: restore "${shortText(card.text)}"`;
+      },
+      undo: () => restore(card, at),
+    };
+    undoStack?.push(tearEntry);
     undoTimer = setTimeout(() => {
       commitTorn();
       undoTimer = undefined;
     }, 5_000);
   }
 
+  /** Undo a tear: in the window the card never left; after it, post the note again at its place. */
+  function restore(card: BoardCard, at: { x: number; y: number } | undefined): void {
+    if (torn.some((t) => t.noteId === card.noteId)) {
+      if (undoTimer !== undefined) clearTimeout(undoTimer);
+      undoTimer = undefined;
+      torn = [];
+      return;
+    }
+    if (!onAdd) return;
+    awaitCard(card.text, (fresh) => {
+      if (at === undefined) return;
+      localPos.set(fresh.noteId, at);
+      onMove?.(fresh, at.x, at.y);
+    });
+    onAdd(card.text);
+  }
+
   // A step change ends the undo window: the tear commits against the step the card was torn
   // from, so the next rung's carry never resurrects it (and undo cannot re-post it there).
   // Ordinary updates (a new card, an edit) leave the window open.
-  let previousStepId = stepId;
+  let previousStepId = untrack(() => stepId);
   $effect(() => {
     if (stepId !== previousStepId) {
       previousStepId = stepId;
       localPos.clear();
       dragging = null;
-      if (torn.length > 0) {
-        if (undoTimer !== undefined) clearTimeout(undoTimer);
-        undoTimer = undefined;
-        commitTorn();
-      }
+      if (undoTimer !== undefined) clearTimeout(undoTimer);
+      undoTimer = undefined;
+      commitTorn();
+      if (tearEntry !== undefined) undoStack?.remove(tearEntry);
+      tearEntry = undefined;
     }
   });
 
@@ -208,7 +291,7 @@
   $effect(() => {
     if (editingId !== null && focusedEdit !== editingId) {
       focusedEdit = editingId;
-      const input = boardEl?.querySelector<HTMLTextAreaElement>('.sticky-edit');
+      const input = boardEl?.querySelector<HTMLTextAreaElement>('.note-edit-field');
       input?.focus();
       input?.setSelectionRange(input.value.length, input.value.length);
     } else if (editingId === null) {
@@ -216,23 +299,12 @@
     }
   });
 
-  // Ctrl+Z undoes a tear from anywhere on the page — the toast is the affordance, and the
-  // shortcut must not depend on which element happens to hold focus.
-  $effect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && torn.length > 0) {
-        event.preventDefault();
-        undo();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
-
-  function undo(): void {
-    if (undoTimer !== undefined) clearTimeout(undoTimer);
-    undoTimer = undefined;
-    torn = [];
+  /** The toast's Undo: the same revert the room's stack runs for this tear. */
+  function undoTear(): void {
+    const entry = tearEntry;
+    if (entry === undefined) return;
+    undoStack?.remove(entry);
+    entry.undo();
   }
 
   /** A commit just closed an edit: the click events of that same gesture must not reopen it. */
@@ -255,13 +327,25 @@
     // The click that follows the commit's blur is the same gesture, not a new edit.
     suppressEditUntil = performance.now() + 400;
     const live = cards.find((candidate) => candidate.noteId === noteId);
-    if (text !== '' && live && text !== live.text) onEdit?.(live, text);
+    if (text !== '' && live && text !== live.text) {
+      const before = live.text;
+      onEdit?.(live, text);
+      pushUndo(`Undo: edit "${shortText(before)}"`, () => onEdit?.(live, before));
+    }
   }
 
   function post(event?: SubmitEvent): void {
     event?.preventDefault();
     const text = draft.trim();
     if (text === '' || !onAdd) return;
+    awaitCard(text, (card) => {
+      if (onDelete === undefined) return;
+      pushUndo(`Undo: post "${shortText(text)}"`, () => {
+        // Gone already (a torn copy was committed): nothing left to delete.
+        const live = cards.find((candidate) => candidate.noteId === card.noteId);
+        if (live) onDelete?.(live);
+      });
+    });
     onAdd(text);
     draft = '';
   }
@@ -339,7 +423,7 @@
     if (place) moveTo(card, place);
   }
 
-  /** The keyboard path: arrows nudge, Enter edits, Delete tears off (undo is page-wide). */
+  /** The keyboard path: arrows nudge, Enter edits, Delete tears off (Ctrl+Z is the room's). */
   function cardKey(event: KeyboardEvent, card: BoardCard, index: number): void {
     if (editingId === card.noteId) return;
     const mine = card.owner === ownPeerId && !readOnly;
@@ -392,6 +476,16 @@
       post();
     }
   }
+
+  function dot(card: BoardCard, dotted: boolean): void {
+    onDot?.(card);
+    pushUndo(
+      dotted
+        ? `Undo: take dot off "${shortText(card.text)}"`
+        : `Undo: dot on "${shortText(card.text)}"`,
+      () => onDot?.(card),
+    );
+  }
 </script>
 
 <DragDropProvider
@@ -416,41 +510,79 @@
   onDragStart={dragStart}
   onDragEnd={dragEnd}
 >
-  {#if diagram && (tray.length > 0 || shown.length === 0)}
-    <div class="board-tray" data-testid="board-tray">
-      <p class="muted tray-hint">{shown.length === 0 ? emptyText : trayHint}</p>
-      {#each tray as card (card.noteId)}
-        {@render sticky(card)}
-      {/each}
+  <div class="board-frame h-full w-full">
+    {#if diagram && (tray.length > 0 || shown.length === 0)}
+      <div class="board-tray" data-testid="board-tray">
+        <p class="tray-hint">{shown.length === 0 ? emptyText : trayHint}</p>
+        {#each tray as card (card.noteId)}
+          {@render sticky(card)}
+        {/each}
+      </div>
+    {/if}
+    <div class={diagram ? 'diagram-scroll' : 'board-wrap'}>
+      <DropZone
+        id="board:{testId}"
+        class={diagram ? 'note-board diagram' : 'note-board'}
+        data-testid={testId}
+        data-layout=""
+        bind:element={boardEl}
+      >
+        {@render backdrop?.()}
+        {#each onBoard as card (card.noteId)}
+          {@render sticky(card)}
+        {/each}
+        {#if shown.length === 0 && !diagram}
+          <p class="board-empty" data-testid="board-empty">{emptyText}</p>
+        {/if}
+        {#if dragging !== null}
+          <DropZone
+            id="tear"
+            priority={4}
+            class="tear-strip"
+            data-testid="tear-strip"
+            aria-hidden="true"
+          >
+            Drop here to tear it off
+          </DropZone>
+        {/if}
+      </DropZone>
     </div>
-  {/if}
-  <div class={diagram ? 'diagram-scroll' : 'board-wrap'}>
-    <DropZone
-      id="board:{testId}"
-      class={diagram ? 'note-board diagram' : 'note-board'}
-      data-testid={testId}
-      data-layout=""
-      bind:element={boardEl}
-    >
-      {@render backdrop?.()}
-      {#each onBoard as card (card.noteId)}
-        {@render sticky(card)}
-      {/each}
-      {#if shown.length === 0 && !diagram}
-        <p class="muted board-empty" data-testid="board-empty">{emptyText}</p>
-      {/if}
-      {#if dragging !== null}
-        <DropZone
-          id="tear"
-          priority={4}
-          class="tear-strip"
-          data-testid="tear-strip"
-          aria-hidden="true"
+
+    {#if torn.length > 0}
+      <p class="undo-toast" role="status" data-testid="note-undo">
+        Torn off.
+        <button
+          type="button"
+          class="btn btn-xs btn-primary"
+          data-testid="note-undo-button"
+          onclick={undoTear}
         >
-          Drop here to tear it off
-        </DropZone>
-      {/if}
-    </DropZone>
+          Undo
+        </button>
+      </p>
+    {/if}
+
+    {#if onAdd && !readOnly}
+      <form class="board-composer" onsubmit={post}>
+        <textarea
+          class="textarea max-h-32 min-h-12 [field-sizing:content] text-base"
+          data-testid="note-input"
+          bind:this={composerEl}
+          bind:value={draft}
+          onkeydown={composerKey}
+          placeholder={composerPlaceholder}
+          maxlength="2000"
+          rows="1"></textarea>
+        <button
+          type="submit"
+          class="btn btn-primary btn-circle"
+          data-testid="save-note"
+          aria-label="Post note"
+        >
+          <Plus size={20} aria-hidden="true" />
+        </button>
+      </form>
+    {/if}
   </div>
 </DragDropProvider>
 
@@ -465,6 +597,8 @@
     movable={mine && onMove !== undefined}
     reorderable={mine && onMove !== undefined && flowing}
     staying={() => shown.some((candidate) => candidate.noteId === card.noteId)}
+    arrived={arrived.has(card.noteId)}
+    onintent={() => arrived.delete(card.noteId)}
     onkeydown={(event) => cardKey(event, card, index)}
     onclick={(event) => {
       if (event.defaultPrevented || event.detail === 0) return; // keyboard is cardKey's job
@@ -473,7 +607,7 @@
   >
     {#if editingId === card.noteId}
       <textarea
-        class="sticky-edit"
+        class="note-edit-field"
         data-testid="note-edit"
         value={editDraft}
         oninput={(event) => {
@@ -484,33 +618,29 @@
         maxlength="2000"
         rows="3"></textarea>
     {:else}
-      <p class="sticky-text" data-testid="note-text">
+      <p class="note-text" data-testid="note-text">
         {card.text}
       </p>
     {/if}
     {#if cardAttachments}
       {@render cardAttachments(card)}
     {/if}
-    <footer class="sticky-foot">
-      <span class="sticky-author">{card.ownerName}</span>
+    <footer class="note-foot">
+      <span class="note-author">{card.ownerName}</span>
       {#if rungLabel && card.bornStepId !== card.stepId}
-        <span
-          class="sticky-born"
-          data-testid="note-born"
-          title="Born in {rungLabel(card.bornStepId)}"
-        >
+        <span class="note-tag" data-testid="note-born" title="Born in {rungLabel(card.bornStepId)}">
           {rungLabel(card.bornStepId)}
         </span>
       {/if}
       {#if card.held}
-        <span class="sticky-seal" data-testid="note-held">held</span>
+        <span class="note-tag" data-testid="note-held">held</span>
       {/if}
       {#if onDot}
         {@const count = dotCount?.(card) ?? 0}
         {@const dotted = myDot?.(card) ?? false}
         <button
           type="button"
-          class="sticky-dot"
+          class="note-dot"
           class:on={dotted}
           data-testid="note-dot"
           aria-pressed={dotted}
@@ -518,10 +648,11 @@
           disabled={!dotted && (dotsLeft ?? 0) <= 0}
           onclick={(event) => {
             event.stopPropagation();
-            onDot(card);
+            dot(card, dotted);
           }}
         >
-          ●{#if count > 0}<span data-testid="note-dot-count">{count}</span>{/if}
+          <span class="dot-mark" aria-hidden="true"></span>
+          {#if count > 0}<span data-testid="note-dot-count">{count}</span>{/if}
         </button>
       {/if}
       {#if cardExtras}
@@ -530,7 +661,7 @@
       {#if mine}
         <button
           type="button"
-          class="sticky-tear"
+          class="note-tear"
           data-testid="note-tear"
           aria-label="Tear off this note"
           onclick={(event) => {
@@ -538,32 +669,9 @@
             tearOff(card);
           }}
         >
-          ×
+          <X size={16} aria-hidden="true" />
         </button>
       {/if}
     </footer>
   </StickyCard>
 {/snippet}
-
-{#if torn.length > 0}
-  <p class="undo-toast" role="status" data-testid="note-undo">
-    Torn off.
-    <button type="button" data-testid="note-undo-button" onclick={undo}>Undo</button>
-  </p>
-{/if}
-
-{#if onAdd && !readOnly}
-  <form class="board-composer" onsubmit={post}>
-    <textarea
-      data-testid="note-input"
-      bind:this={composerEl}
-      bind:value={draft}
-      onkeydown={composerKey}
-      placeholder={composerPlaceholder}
-      maxlength="2000"
-      rows="1"></textarea>
-    <button type="submit" class="board-post" data-testid="save-note" aria-label="Post note">
-      +
-    </button>
-  </form>
-{/if}

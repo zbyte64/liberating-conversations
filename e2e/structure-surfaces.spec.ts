@@ -382,7 +382,10 @@ test.describe('structure surfaces in the browser', () => {
       // The host's console is a drawer: collapsed to its summary, not a wall of buttons.
       const console = room.page.getByTestId('facilitator-console');
       await expect(console).toBeVisible();
-      expect(await console.evaluate((node) => (node as HTMLDetailsElement).open)).toBe(false);
+      await expect(room.page.getByTestId('console-toggle')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
       // What the participant does see: the prompt, the board, the composer, the timer.
       await expect(ada.page.getByTestId('step-prompt')).toBeVisible();
       await expect(ada.page.getByTestId('ladder-board')).toBeVisible();

@@ -94,17 +94,31 @@
   }
 </script>
 
-<section class="card" aria-labelledby="session-export-heading" data-testid="session-export">
-  <h2 id="session-export-heading">Export this session</h2>
+<section
+  class="flex flex-col gap-4 rounded-box border border-base-300 bg-base-200 p-4 md:p-6"
+  aria-labelledby="session-export-heading"
+  data-testid="session-export"
+>
+  <h2 id="session-export-heading" class="text-lg font-semibold">Export this session</h2>
 
-  <div class="choices">
-    <button type="button" data-testid="export-markdown" onclick={downloadMarkdown}>
-      Download Markdown
-    </button>
-    <button type="button" data-testid="export-json" onclick={downloadJson}> Download JSON </button>
-    <button type="button" data-testid="copy-summary" onclick={copySummary}>Copy summary</button>
+  <div class="flex flex-wrap items-center gap-2">
     <button
       type="button"
+      class="btn btn-sm"
+      data-testid="export-markdown"
+      onclick={downloadMarkdown}
+    >
+      Download Markdown
+    </button>
+    <button type="button" class="btn btn-sm" data-testid="export-json" onclick={downloadJson}>
+      Download JSON
+    </button>
+    <button type="button" class="btn btn-sm" data-testid="copy-summary" onclick={copySummary}>
+      Copy summary
+    </button>
+    <button
+      type="button"
+      class="btn btn-sm"
       data-testid="save-history"
       disabled={!historyOn || !savingAllowed}
       onclick={saveToHistory}
@@ -113,26 +127,30 @@
     </button>
   </div>
 
-  <p class="muted" data-testid="export-status" role="status">{copied || status}</p>
+  <p class="text-sm opacity-70" data-testid="export-status" role="status">{copied || status}</p>
 
   {#if copyFailed}
-    <pre data-testid="summary-text">{summary}</pre>
+    <pre
+      class="overflow-x-auto rounded-box bg-base-300 p-3 text-xs"
+      data-testid="summary-text">{summary}</pre>
   {/if}
 
   {#if !savingAllowed}
-    <p class="muted" data-testid="saving-disabled-note">
+    <p class="text-sm opacity-70" data-testid="saving-disabled-note">
       The host has asked everyone not to keep a local copy of this session. The app honors that
       everywhere it saves. This is a social contract, not a technical block — anyone can still copy
       what they see.
     </p>
   {:else if !historyOn}
-    <p class="muted" data-testid="history-hint">
+    <p class="text-sm opacity-70" data-testid="history-hint">
       Turn on “Keep a copy” above to save this session to this device's history.
     </p>
   {/if}
 
   <details ontoggle={rememberExportTime}>
     <summary>Export text</summary>
-    <pre data-testid="export-text">{markdown}</pre>
+    <pre
+      class="mt-2 overflow-x-auto rounded-box bg-base-300 p-3 text-xs"
+      data-testid="export-text">{markdown}</pre>
   </details>
 </section>

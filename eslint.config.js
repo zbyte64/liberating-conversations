@@ -19,6 +19,9 @@ export default tseslint.config(
       '**/playwright-report/**',
       '**/test-results/**',
       '**/.cache/**',
+      // Agent tooling and design-review artefacts, not product code.
+      '.omp/**',
+      '**/.impeccable/**',
     ],
   },
   eslint.configs.recommended,
@@ -39,7 +42,7 @@ export default tseslint.config(
   },
   ...svelte.configs.recommended,
   {
-    files: ['**/*.svelte'],
+    files: ['**/*.svelte', '**/*.svelte.ts'],
     languageOptions: {
       parserOptions: { parser: tseslint.parser },
     },

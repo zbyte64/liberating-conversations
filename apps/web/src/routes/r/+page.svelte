@@ -11,4 +11,4 @@
   });
 </script>
 
-<p class="muted">This invite link is incomplete. Returning to the start…</p>
+<p class="opacity-70">This invite link is incomplete. Returning to the start…</p>

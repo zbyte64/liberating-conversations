@@ -2,15 +2,17 @@
   // Wise Crowds' stage (Phase 8): one surface for the whole structure, drawn by the step it is on.
   // Reflect is one challenge card with a "ready" toggle; select is the volunteers' cards and three
   // client slots; each round is a stage (the client's chair, the consultant arc, the challenge
-  // sticky) whose pads follow the step: consultants' advice, the client's takeaways, observers'
+  // note) whose pads follow the step: consultants' advice, the client's takeaways, observers'
   // private observations, then the satellites' shared board.
   import { fly } from 'svelte/transition';
+  import { Check, X } from '@lucide/svelte';
   import Chair from './Chair.svelte';
   import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
   import NoteBoard from './NoteBoard.svelte';
   import { paper, reducedMotion } from './motion';
   import { asCard, type SurfaceProps } from './props';
   import { arcSeats, clientQueue, roundCount, stageOf } from './spotlight';
+  import { getUndoContext } from '#lib/ui/undo.svelte';
 
   let {
     view,
@@ -22,6 +24,8 @@
     onMarkNote,
     onSpotlight,
   }: SurfaceProps = $props();
+
+  const undo = getUndoContext();
 
   const stage = $derived(stageOf(view.stepId));
   const rounds = $derived(roundCount(view.structureSteps.map((step) => step.id)));
@@ -68,15 +72,50 @@
     event.preventDefault();
     const text = (draft ?? own?.text ?? '').trim();
     if (text === '') return;
-    if (own?.noteId !== undefined) onEditNote('challenge', own.noteId, text);
-    else onSaveNote('challenge', text);
+    if (own?.noteId !== undefined) {
+      const previous = own.text;
+      const noteId = own.noteId;
+      onEditNote('challenge', noteId, text);
+      if (previous !== text) {
+        undo?.push({
+          label: 'Undo: edit challenge',
+          undo: () => onEditNote('challenge', noteId, previous),
+        });
+      }
+    } else {
+      onSaveNote('challenge', text);
+    }
     draft = null;
+  }
+
+  function toggleReady(checked: boolean): void {
+    if (own?.noteId === undefined) return;
+    const noteId = own.noteId;
+    const before = own.status === 'ready' ? 'ready' : null;
+    onMarkNote('challenge', noteId, checked ? 'ready' : null);
+    undo?.push({
+      label: 'Undo: ready',
+      undo: () => onMarkNote('challenge', noteId, before),
+    });
   }
 
   function tapSlot(round: number): void {
     if (picked === null) return;
+    const before = view.spotlights.find((entry) => entry.round === round)?.client ?? null;
     onSpotlight(round, { client: picked });
+    undo?.push({
+      label: `Undo: slot ${round} pick`,
+      undo: () => onSpotlight(round, { client: before }),
+    });
     picked = null;
+  }
+
+  function clearSlot(round: number, previous: string): void {
+    onSpotlight(round, { client: null });
+    undo?.push({
+      label: `Undo: slot ${round} client`,
+      undo: () => onSpotlight(round, { client: previous }),
+    });
   }
 
   // The last list this client sent, until the room echoes it back: a second tap builds on the
@@ -94,12 +133,20 @@
   });
 
   function invite(peer: string): void {
-    const next = chosen.includes(peer)
-      ? chosen.filter((candidate) => candidate !== peer)
-      : [...chosen, peer];
+    const before = chosen;
+    const next = before.includes(peer)
+      ? before.filter((candidate) => candidate !== peer)
+      : [...before, peer];
     if (next.length === 0 || next.length > 3) return;
     sent = next;
-    onSpotlight(stage.round, { consultants: next });
+    const round = stage.round;
+    onSpotlight(round, { consultants: next });
+    if (before.length > 0) {
+      undo?.push({
+        label: `Undo: consultant ${nameOf(peer)}`,
+        undo: () => onSpotlight(round, { consultants: [...before] }),
+      });
+    }
   }
 
   function inviteDisabled(peer: string): boolean {
@@ -116,7 +163,7 @@
   emptyText: string,
 )}
   <!-- The pad wraps the board and its composer, so the composer belongs to the pad. -->
-  <section class="pad" data-testid={testId}>
+  <section class="spot-pad" data-testid={testId}>
     <NoteBoard
       {cards}
       {ownPeerId}
@@ -133,7 +180,7 @@
 {/snippet}
 
 {#snippet table()}
-  <div class="stage" data-testid="spotlight-table">
+  <div class="spot-table" data-testid="spotlight-table">
     {#if client !== undefined}
       <Chair
         label={nameOf(client)}
@@ -156,7 +203,7 @@
         />
       {:else}
         <span
-          class="chair empty"
+          class="spot-empty-chair"
           data-testid="spotlight-empty-chair"
           style:left="{seat.x * 100}%"
           style:top="{seat.y * 100}%"
@@ -165,7 +212,7 @@
     {/each}
     {#if clientChallenge !== undefined}
       <div
-        class="sticky"
+        class="spot-challenge"
         data-testid="spotlight-challenge"
         style:background={NOTE_COLORS[colorIndexOf(clientChallenge.owner)]}
         style:--tilt="{tiltOf(clientChallenge.owner)}deg"
@@ -177,40 +224,50 @@
   </div>
 {/snippet}
 
-<div class="spotlight" data-testid="spotlight-stage" data-stage={stage.kind}>
+<div class="spot" data-testid="spotlight-stage" data-stage={stage.kind}>
   {#if stage.kind === 'reflect'}
-    <section class="pad" data-testid="spotlight-reflect">
-      <form class="challenge-form" onsubmit={saveChallenge}>
-        <label>
-          <span class="muted">My challenge</span>
+    <section class="spot-reflect" data-testid="spotlight-reflect">
+      <form class="spot-form" onsubmit={saveChallenge}>
+        <label class="spot-field">
+          <span class="sr-only">My challenge</span>
           <textarea
+            class="textarea"
             data-testid="spotlight-challenge-input"
+            placeholder="My challenge, in a sentence or two… Enter to save"
             value={draft ?? own?.text ?? ''}
             oninput={(event) => (draft = event.currentTarget.value)}
+            onkeydown={(event) => {
+              if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }}
             maxlength="2000"
-            rows="3"></textarea>
+            rows="1"></textarea>
         </label>
-        <button type="submit" data-testid="spotlight-challenge-save">Save</button>
+        <button
+          type="submit"
+          class="btn btn-primary btn-circle"
+          aria-label="Save my challenge"
+          data-testid="spotlight-challenge-save"
+        >
+          <Check size={20} aria-hidden="true" />
+        </button>
       </form>
       {#if own?.noteId !== undefined}
-        <label class="ready">
+        <label class="spot-ready">
           <input
             type="checkbox"
+            class="checkbox"
             data-testid="spotlight-ready"
             checked={own.status === 'ready'}
-            onchange={(event) =>
-              onMarkNote(
-                'challenge',
-                own?.noteId ?? '',
-                event.currentTarget.checked ? 'ready' : null,
-              )}
+            onchange={(event) => toggleReady(event.currentTarget.checked)}
           />
           Ready to be a client
         </label>
       {/if}
     </section>
   {:else if stage.kind === 'select'}
-    <p class="calm" data-testid="spotlight-select-line">
+    <p class="spot-line" data-testid="spotlight-select-line">
       {#if facilitating}
         {picked === null
           ? 'Tap a challenge, then a client slot.'
@@ -219,44 +276,45 @@
         <span data-testid="spotlight-waiting">The facilitator is choosing who goes first.</span>
       {/if}
     </p>
-    <ol class="slots" data-testid="spotlight-slots">
+    <ol class="spot-slots" data-testid="spotlight-slots">
       {#each queue as item (item.round)}
-        <li>
+        <li class="spot-slot-wrap">
           <button
             type="button"
-            class="slot"
+            class="spot-slot"
             data-testid="spotlight-slot"
             data-round={item.round}
             data-filled={item.name !== null}
             disabled={!facilitating || picked === null}
             onclick={() => tapSlot(item.round)}
           >
-            <span class="number">{item.round}</span>
-            <span>{item.name ?? 'Empty'}</span>
+            <span class="spot-slot-number tabular">{item.round}</span>
+            <span class="spot-slot-name">{item.name ?? 'Empty'}</span>
           </button>
           {#if facilitating && item.name !== null}
+            {@const previous = view.spotlights.find((entry) => entry.round === item.round)?.client}
             <button
               type="button"
-              class="clear"
+              class="btn btn-ghost btn-circle btn-sm"
               data-testid="spotlight-slot-clear"
               aria-label="Clear client {item.round}"
-              onclick={() => onSpotlight(item.round, { client: null })}
+              onclick={() => previous !== undefined && clearSlot(item.round, previous)}
             >
-              ✕
+              <X size={16} strokeWidth={1.5} />
             </button>
           {/if}
         </li>
       {/each}
     </ol>
     {#if volunteers.length === 0}
-      <p class="calm" data-testid="spotlight-none">No volunteers yet.</p>
+      <p class="spot-line" data-testid="spotlight-none">No volunteers yet.</p>
     {:else}
-      <ul class="volunteers" data-testid="spotlight-cards">
+      <ul class="spot-cards" data-testid="spotlight-cards">
         {#each volunteers as card (card.noteId)}
           <li>
             <button
               type="button"
-              class="sticky card-pick"
+              class="spot-note"
               data-testid="spotlight-card"
               data-owner={card.owner}
               aria-pressed={picked === card.owner}
@@ -274,15 +332,15 @@
     {/if}
   {:else if stage.kind === 'pick'}
     {#if amClient}
-      <p class="calm" data-testid="spotlight-pick-status">
+      <p class="spot-line" data-testid="spotlight-pick-status">
         Choose up to three consultants. At least one.
       </p>
-      <ul class="invites" data-testid="spotlight-invites">
+      <ul class="spot-invites" data-testid="spotlight-invites">
         {#each invitable as peer (peer)}
           <li>
             <button
               type="button"
-              class="invite"
+              class="btn btn-sm btn-outline rounded-full aria-pressed:bg-base-content aria-pressed:text-base-100"
               data-testid="spotlight-invite"
               data-peer={peer}
               aria-pressed={consultants.includes(peer)}
@@ -295,7 +353,7 @@
         {/each}
       </ul>
     {:else}
-      <p class="calm" data-testid="spotlight-pick-status">
+      <p class="spot-line" data-testid="spotlight-pick-status">
         {client === undefined
           ? 'The facilitator has not chosen a client for this round.'
           : `${nameOf(client)} is choosing consultants.`}
@@ -305,7 +363,7 @@
   {:else if stage.kind === 'share' || stage.kind === 'consult' || stage.kind === 'takeaways'}
     {@render table()}
     {#if stage.kind === 'share'}
-      <p class="calm" data-testid="spotlight-share-line">
+      <p class="spot-line" data-testid="spotlight-share-line">
         {#if amClient}
           Describe your challenge. Your consultants will ask questions.
         {:else if view.role === 'consultant'}
@@ -316,7 +374,7 @@
       </p>
     {:else if stage.kind === 'consult'}
       {#if amClient}
-        <p class="calm" data-testid="spotlight-listening">
+        <p class="spot-line" data-testid="spotlight-listening">
           Turn around — camera off. Your consultants are talking about your challenge.
         </p>
         {@render pad(
@@ -335,7 +393,7 @@
           'Offer your best advice, building on the others.',
         )}
       {:else}
-        <p class="calm">Only you see these until the satellites.</p>
+        <p class="spot-line">Only you see these until the satellites.</p>
         {@render pad(
           'observations',
           myObservations,
@@ -347,11 +405,11 @@
     {:else}
       {#if amClient}
         <section
-          class="pad"
+          class="spot-pad"
           data-testid="spotlight-advice-released"
           in:fly={{ y: 24, duration: reducedMotion() ? 0 : 400 }}
         >
-          <p class="calm">Keep what matters. Your consultants' advice is yours now.</p>
+          <p class="spot-line">Keep what matters. Your consultants' advice is yours now.</p>
           <NoteBoard
             cards={advice}
             {ownPeerId}
@@ -369,7 +427,7 @@
           'Write what you take away.',
         )}
       {:else}
-        <p class="calm" data-testid="spotlight-takeaways-line">
+        <p class="spot-line" data-testid="spotlight-takeaways-line">
           {client === undefined
             ? 'The takeaways are being written.'
             : `${nameOf(client)} is sharing their takeaways.`}
@@ -377,10 +435,14 @@
       {/if}
     {/if}
     {#if observers.length > 0}
-      <div class="observers" data-testid="spotlight-observers">
-        <span class="muted">Observers</span>
+      <div class="spot-observers" data-testid="spotlight-observers">
+        <span class="label-caps">Observers</span>
         {#each observers as peer (peer)}
-          <span class="observer" data-testid="spotlight-observer" data-name={nameOf(peer)}>
+          <span
+            class="badge badge-outline"
+            data-testid="spotlight-observer"
+            data-name={nameOf(peer)}
+          >
             {nameOf(peer)}
           </span>
         {/each}
@@ -388,7 +450,7 @@
     {/if}
   {:else if stage.kind === 'satellites'}
     {#if view.role === 'observer' && view.myGroup !== null}
-      <p class="calm">Share what you noticed in your small group.</p>
+      <p class="spot-line">Share what you noticed in your small group.</p>
       {@render pad(
         'observations',
         observations,
@@ -397,7 +459,7 @@
         'Your group’s observations appear here.',
       )}
     {:else}
-      <p class="calm" data-testid="spotlight-satellites-line">
+      <p class="spot-line" data-testid="spotlight-satellites-line">
         The observers are sharing in small groups.
       </p>
     {/if}
@@ -405,124 +467,171 @@
 </div>
 
 <style>
-  .spotlight {
-    display: grid;
-    gap: 0.9rem;
+  .spot {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(0.6rem, 2cqh, 1rem);
+    height: 100%;
+    width: 100%;
     min-width: 0;
+    min-height: 0;
+    color: var(--color-base-content);
   }
-  .calm {
+  .spot-line {
     margin: 0;
     text-align: center;
-    color: var(--muted);
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
-  .muted {
-    color: var(--muted);
-  }
-  .pad {
-    display: grid;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-  .challenge-form {
-    display: grid;
-    gap: 0.4rem;
-  }
-  .challenge-form textarea {
-    width: 100%;
-  }
-  .ready {
+  /* Reflect is one sentence: the composer sits in the middle of the board, nothing else. */
+  .spot-reflect {
     display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .stage {
-    position: relative;
-    width: min(100%, 26rem);
-    aspect-ratio: 4 / 3;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.9rem;
+    flex: 1;
+    width: min(100%, 42rem);
     margin-inline: auto;
   }
-  .chair.empty {
+  .spot-form {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+  }
+  .spot-field {
+    flex: 1;
+    min-width: 0;
+  }
+  .spot-field .textarea {
+    width: 100%;
+    min-height: 3rem;
+    max-height: 10rem;
+    field-sizing: content;
+    font-size: 1.125rem;
+    resize: none;
+  }
+  .spot-ready {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    align-self: flex-start;
+  }
+  .spot-slots {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .spot-slot-wrap {
+    display: inline-flex;
+    align-items: center;
+  }
+  .spot-slot {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.4rem 0.9rem;
+    border: 1.5px solid var(--color-base-content);
+    border-radius: 0.75rem;
+    background: var(--color-base-200);
+    color: var(--color-base-content);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .spot-slot:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .spot-slot[data-filled='true'] {
+    background: var(--color-base-content);
+    color: var(--color-base-100);
+  }
+  .spot-slot-number {
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+  }
+  .spot-cards {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* A volunteer's challenge as a paper note: the ink colour, the ink-text, a slight tilt. */
+  .spot-note {
+    max-width: 16rem;
+    padding: 0.75rem 0.9rem;
+    border: 0;
+    border-radius: 0.8rem;
+    color: var(--color-ink-text);
+    font-size: 0.98rem;
+    text-align: left;
+    overflow-wrap: anywhere;
+    rotate: var(--tilt, 0deg);
+    box-shadow: var(--shadow-paper);
+    cursor: pointer;
+  }
+  .spot-note[aria-pressed='true'] {
+    outline: 3px solid var(--color-base-content);
+    outline-offset: 2px;
+  }
+  .spot-note:disabled {
+    cursor: default;
+  }
+  .spot-invites {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .spot-table {
+    position: relative;
+    flex: 1 1 14rem;
+    width: 100%;
+    min-height: 14rem;
+  }
+  .spot-empty-chair {
     position: absolute;
     translate: -50% -50%;
     width: 4.5rem;
-    height: 1.8rem;
-    border: 1px dashed var(--muted);
-    border-radius: 0.5rem;
+    height: 2.2rem;
+    border: 1.5px dashed color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    border-radius: 0.6rem;
   }
-  .sticky {
+  .spot-challenge {
     position: absolute;
     left: 50%;
-    top: 50%;
+    top: 46%;
     translate: -50% -50%;
     rotate: var(--tilt, 0deg);
-    width: min(60%, 14rem);
-    padding: 0.6rem 0.7rem;
-    border-radius: 2px;
-    color: #1d1b20;
-    font-size: 0.95rem;
+    width: min(16rem, 60%);
+    padding: 0.75rem 0.9rem;
+    border-radius: 0.8rem;
+    color: var(--color-ink-text);
+    font-size: clamp(0.95rem, 2.4cqw, 1.2rem);
     overflow-wrap: anywhere;
+    box-shadow: var(--shadow-paper);
   }
-  .slots,
-  .volunteers,
-  .invites,
-  .observers {
+  .spot-pad {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 12rem;
+    min-width: 0;
+  }
+  .spot-observers {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
-    justify-content: center;
-    padding: 0;
-    margin: 0;
-    list-style: none;
-  }
-  .slots li {
-    display: flex;
     align-items: center;
-    gap: 0.2rem;
-  }
-  .slot,
-  .invite,
-  .clear {
-    min-height: 2.4rem;
-    padding: 0.3rem 0.7rem;
-    border: 1px solid var(--muted);
-    border-radius: 0.5rem;
-    background: var(--surface);
-    color: inherit;
-  }
-  .slot[data-filled='true'] {
-    border-color: var(--accent);
-  }
-  .slot .number {
-    font-weight: 700;
-    margin-right: 0.3rem;
-  }
-  .invite[aria-pressed='true'] {
-    border-color: var(--accent);
-    background: var(--accent-soft, var(--surface));
-  }
-  .card-pick {
-    border: none;
-    cursor: pointer;
-    color: #1d1b20;
-    max-width: 12rem;
-    overflow-wrap: anywhere;
-    text-align: left;
-  }
-  .card-pick[aria-pressed='true'] {
-    outline: 3px solid var(--accent);
-    outline-offset: 2px;
-  }
-  /* The note canvas places .sticky absolutely; in this list the cards sit in flow. */
-  .volunteers .card-pick {
-    position: static;
-    translate: none;
-    width: min(100%, 12rem);
-  }
-  .observer {
-    padding: 0.1rem 0.6rem;
-    border: 1px dotted var(--muted);
-    border-radius: 999px;
-    opacity: 0.6;
-    font-size: 0.85rem;
+    justify-content: center;
+    gap: 0.4rem;
   }
 </style>

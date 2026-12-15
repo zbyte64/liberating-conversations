@@ -35,6 +35,10 @@
      * from a diagram's tray onto the diagram), so it leaves without the tear-off animation.
      */
     readonly staying?: () => boolean;
+    /** Another person's card that has not been touched yet: it wears the amber ring. */
+    readonly arrived?: boolean;
+    /** The card was touched (pointer or focus): it stops being new. */
+    readonly onintent?: () => void;
     readonly onkeydown: (event: KeyboardEvent) => void;
     readonly onclick: (event: MouseEvent) => void;
     readonly children: Snippet;
@@ -48,6 +52,8 @@
     movable,
     reorderable,
     staying,
+    arrived = false,
+    onintent,
     onkeydown,
     onclick,
     children,
@@ -70,11 +76,14 @@
   });
 </script>
 
-<article
-  class="sticky"
+<div
+  class="sticky-note"
   class:placed
   class:held={card.held}
   class:dragging={draggable.isDragging}
+  class:arrived
+  onpointerdown={onintent}
+  onfocusin={onintent}
   data-testid="note-card"
   data-note={card.noteId}
   data-owner={card.owner}
@@ -96,4 +105,4 @@
   {@attach paper(draggable.isDragging)}
 >
   {@render children()}
-</article>
+</div>

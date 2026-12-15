@@ -88,15 +88,19 @@
               {/each}
             </ol>
           {:else}
-            <p class="muted" data-testid="w3-empty">Nothing yet.</p>
+            <p class="text-base-content/70" data-testid="w3-empty">Nothing yet.</p>
           {/if}
-          <form class="composer" onsubmit={save}>
+          <form class="rung-form" onsubmit={save}>
             <label>
-              <span class="muted">Add to “{current.label}”</span>
-              <textarea data-testid="note-input" bind:value={draft} maxlength="2000" rows="2"
-              ></textarea>
+              <span class="sr-only">Add to “{current.label}”</span>
+              <textarea
+                class="textarea"
+                data-testid="note-input"
+                bind:value={draft}
+                maxlength="2000"
+                rows="2"></textarea>
             </label>
-            <button type="submit" data-testid="save-note">Save</button>
+            <button type="submit" class="btn btn-primary" data-testid="save-note">Save</button>
           </form>
         {/if}
       </li>
@@ -115,15 +119,15 @@
         <div class="rung-cards">
           {#each rung.entries as entry, position (entry.noteId ?? position)}
             <article
-              class="sticky rung-sticky"
+              class="sticky-note rung-note"
               data-testid="w3-entry"
               data-layout-id={entry.noteId}
               style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
               {@attach paper(false)}
             >
-              <p class="sticky-text">{entry.text}</p>
-              <footer class="sticky-foot">
-                <span class="sticky-author">{entry.ownerName}</span>
+              <p class="note-text">{entry.text}</p>
+              <footer class="note-foot">
+                <span class="note-author">{entry.ownerName}</span>
               </footer>
             </article>
           {/each}

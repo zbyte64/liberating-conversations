@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { consoleClick } from './helpers';
+import { consoleClick, expandConsole } from './helpers';
 
 /**
  * 1-2-4-All end to end (Phase 2 exit criterion 2.1, the browser half).
@@ -102,7 +102,8 @@ test.describe('1-2-4-All in the browser', () => {
       // Step 2 — pairs. The facilitator console shows the grouping.
       await consoleClick(hostPage, 'advance-step');
       await expect(hostPage.getByTestId('step-title')).toHaveText('2 — Pair up');
-      // Four people make two pairs.
+      // Four people make two pairs; the groups are read from the console's expanded panel.
+      await expandConsole(hostPage);
       await expect(hostPage.getByTestId('group')).toHaveCount(2);
 
       // Step 3 — foursomes: two pairs merge into one group of four (no pair split).

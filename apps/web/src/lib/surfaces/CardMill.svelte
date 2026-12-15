@@ -10,9 +10,12 @@
 
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { paper, popIn, reducedMotion, tearOut } from '#lib/surfaces/motion';
+  import { getUndoContext } from '#lib/ui/undo.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
 
   let { view, onSaveNote, onRate, onRelease }: SurfaceProps = $props();
+
+  const undo = getUndoContext();
 
   /** Keys 1–5 rate the routed card, unless the facilitator is typing an idea. */
   function onKey(event: KeyboardEvent): void {
@@ -72,7 +75,17 @@
   });
 
   function rate(score: number): void {
-    if (view.myCard && ratingId !== undefined) onRate(ratingId, view.myCard.noteId, score);
+    const card = view.myCard;
+    if (!card || ratingId === undefined) return;
+    const previous = view.myScore;
+    onRate(ratingId, card.noteId, score);
+    // A first score has no inverse (the engine keeps no unrate); a re-score restores the last one.
+    if (typeof previous === 'number' && previous !== score) {
+      undo?.push({
+        label: `Undo: score ${previous}`,
+        undo: () => onRate(ratingId, card.noteId, previous),
+      });
+    }
   }
 
   function countDown(): void {
@@ -88,6 +101,7 @@
     event.preventDefault();
     const text = draft.trim();
     if (text === '') return;
+    // The new card's id arrives by echo, so the add carries no undo (report: no inverse known).
     onSaveNote(IDEAS, text);
     draft = '';
   }
@@ -110,7 +124,7 @@
     {#if view.myCard}
       {#key view.myCard.noteId}
         <article
-          class="mill-paper"
+          class="mill-note"
           data-testid="mill-card"
           in:scale={popIn()}
           out:fly={tearOut()}
@@ -133,164 +147,200 @@
         {/each}
       </div>
       {#if typeof view.myScore === 'number'}
-        <p class="muted" data-testid="mill-rated">Rated {view.myScore} — pass it on</p>
+        <p class="mill-line" data-testid="mill-rated">Rated {view.myScore} — pass it on</p>
       {/if}
     {:else}
-      <p class="muted" data-testid="mill-watch">
+      <p class="mill-line" data-testid="mill-watch">
         Watch the cards move — you'll rate the next round.
       </p>
     {/if}
   {:else if view.countdown}
     {#if view.canFacilitate && (view.releasable?.length ?? 0) > 0}
-      <button type="button" class="mill-go" data-testid="mill-count-down" onclick={countDown}>
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-testid="mill-count-down"
+        onclick={countDown}
+      >
         Count down
       </button>
     {/if}
     {#if counting}
       <p class="mill-number" data-testid="mill-number">{count}</p>
       {#if view.canFacilitate}
-        <button type="button" data-testid="mill-skip" onclick={skip}>Skip</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-testid="mill-skip" onclick={skip}>
+          Skip
+        </button>
       {/if}
     {/if}
     {#if shown.length > 0}
       <ol class="mill-results" data-testid="mill-results">
         {#each shown as card (card.noteId)}
-          <li class="mill-paper mill-result" data-testid="mill-result" data-rank={card.rank}>
+          <li class="mill-note mill-result" data-testid="mill-result" data-rank={card.rank}>
             <p class="mill-result-text">
               {card.text}
-              {#if card.mine}<span class="muted mill-yours" data-testid="mill-yours">
-                  yours
-                </span>{/if}
+              {#if card.mine}<span class="mill-yours" data-testid="mill-yours">yours</span>{/if}
             </p>
             <p class="mill-tally">
-              <span class="mill-total" data-testid="mill-total">{card.total}</span>
-              <span class="muted">{card.count === 1 ? '1 score' : `${card.count} scores`}</span>
+              <span class="mill-total tabular" data-testid="mill-total">{card.total}</span>
+              <span class="mill-count">
+                {card.count === 1 ? '1 score' : `${card.count} scores`}
+              </span>
             </p>
           </li>
         {/each}
       </ol>
     {:else if top.length === 0}
-      <p class="muted" data-testid="mill-waiting">Waiting for the countdown.</p>
+      <p class="mill-line" data-testid="mill-waiting">Waiting for the countdown.</p>
     {/if}
   {:else if view.surface?.artifacts?.includes(IDEAS)}
-    <form class="mill-paper mill-idea" onsubmit={addIdea}>
+    <form class="mill-idea" onsubmit={addIdea}>
       <textarea
+        class="textarea textarea-lg"
         data-testid="mill-idea-input"
         aria-label="Your idea"
-        rows="4"
+        rows="3"
         placeholder="One idea, one card"
         bind:value={draft}></textarea>
-      <button type="submit" data-testid="mill-idea-add" disabled={draft.trim() === ''}>
+      <button
+        type="submit"
+        class="btn btn-primary"
+        data-testid="mill-idea-add"
+        disabled={draft.trim() === ''}
+      >
         Add idea
       </button>
     </form>
-    {#each view.myNotesBoard as card (card.noteId)}
-      <article class="mill-paper" data-testid="mill-idea" {@attach paper(false)}>
-        <p>{card.text}</p>
-      </article>
-    {/each}
+    <div class="mill-ideas">
+      {#each view.myNotesBoard as card (card.noteId)}
+        <article class="mill-note" data-testid="mill-idea" {@attach paper(false)}>
+          <p>{card.text}</p>
+        </article>
+      {/each}
+    </div>
   {/if}
 </section>
 
 <style>
   .mill {
-    display: grid;
-    justify-items: center;
-    gap: 1rem;
-    max-width: 36rem;
-    margin-inline: auto;
-  }
-  .mill-paper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(0.75rem, 2.5cqh, 1.5rem);
+    height: 100%;
     width: 100%;
-    box-sizing: border-box;
-    background: #fffdf7;
-    color: #2a2620;
-    padding: 1.5rem;
-    border-radius: 2px;
-    font-size: 1.25rem;
-    line-height: 1.4;
+    min-width: 0;
+    min-height: 0;
+    color: var(--color-base-content);
   }
-  .mill-paper p {
+  /* A participant's paper: an ink colour set by the page, the text in ink-text. */
+  .mill-note {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    justify-content: center;
+    width: 100%;
+    min-height: 0;
+    box-sizing: border-box;
+    padding: clamp(1rem, 3cqw, 2rem);
+    border-radius: 1rem;
+    background: var(--color-ink-1);
+    color: var(--color-ink-text);
+    font-size: clamp(1.2rem, 3.4cqw, 2.25rem);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    box-shadow: var(--shadow-paper);
+  }
+  .mill-note p {
     margin: 0;
+  }
+  .mill-line {
+    margin: 0;
+    max-width: 40ch;
+    text-align: center;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
   .mill-idea {
     display: grid;
-    gap: 0.75rem;
-    justify-items: start;
-  }
-  .mill-idea textarea {
+    gap: 0.6rem;
     width: 100%;
-    box-sizing: border-box;
-    font: inherit;
-    background: transparent;
-    border: 0;
-    resize: vertical;
-    color: inherit;
+    margin-top: auto;
+    justify-items: stretch;
+  }
+  .mill-idea .btn {
+    justify-self: end;
+  }
+  .mill-ideas {
+    display: grid;
+    gap: 0.6rem;
+    width: 100%;
   }
   .mill-scale {
     display: flex;
-    gap: 0.5rem;
+    gap: 0.6rem;
   }
+  /* Score buttons: at least 44px, the chosen score filled in base-content. */
   .mill-score {
-    min-width: 44px;
-    min-height: 44px;
-    font: inherit;
-    border: 1px solid var(--muted);
-    border-radius: 6px;
-    background: var(--surface);
-    color: inherit;
+    display: grid;
+    place-items: center;
+    min-width: 3rem;
+    min-height: 3rem;
+    border: 1.5px solid var(--color-base-content);
+    border-radius: 0.75rem;
+    background: var(--color-base-200);
+    color: var(--color-base-content);
+    font-family: var(--font-display);
+    font-size: 1.4rem;
+    font-variant-numeric: tabular-nums;
     cursor: pointer;
   }
   .mill-score[aria-pressed='true'] {
-    border: 2px solid var(--accent);
-    font-weight: 700;
-  }
-  .mill-go {
-    min-height: 44px;
-    font: inherit;
+    background: var(--color-base-content);
+    color: var(--color-base-100);
   }
   .mill-number {
-    font-size: 4rem;
-    font-weight: 700;
     margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(6rem, 34cqmin, 22rem);
+    font-variant-numeric: tabular-nums;
+    line-height: 0.9;
   }
   .mill-results {
-    list-style: none;
-    padding: 0;
-    margin: 0;
     display: grid;
-    gap: 0.75rem;
+    gap: 0.6rem;
     width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
   .mill-result {
-    display: flex;
+    flex-direction: row;
     align-items: center;
     gap: 1rem;
+    font-size: clamp(1rem, 2.4cqw, 1.5rem);
   }
   .mill-result-text {
     flex: 1;
-    margin: 0;
+    min-width: 0;
   }
   .mill-yours {
     display: block;
-    font-size: 0.8rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    opacity: 0.7;
   }
-  /* The total is the card's headline: what the countdown called out. */
   .mill-tally {
     display: grid;
     justify-items: center;
     margin: 0;
-    font-size: 0.75rem;
   }
   .mill-total {
-    font-size: 2rem;
-    font-weight: 700;
+    font-family: var(--font-display);
+    font-size: 2.25rem;
     line-height: 1;
   }
-  @media (max-width: 40rem) {
-    .mill-paper {
-      padding: 1rem;
-      font-size: 1.125rem;
-    }
+  .mill-count {
+    font-size: 0.75rem;
+    opacity: 0.7;
   }
 </style>

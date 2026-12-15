@@ -3,9 +3,7 @@ import { expect, test } from '@playwright/test';
 test.describe('app shell', () => {
   test('serves the landing page with the instance origin', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(
-      'Conversations with structure',
-    );
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Liberating Conversations');
     await expect(page.getByTestId('origin-value')).toHaveText(
       process.env['PLAYWRIGHT_EXPECTED_ORIGIN'] ?? new URL(page.url()).origin,
     );
