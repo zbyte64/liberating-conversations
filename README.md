@@ -57,6 +57,7 @@ Other scripts:
 | `pnpm test:e2e`        | Playwright; includes a test with two independent browser contexts              |
 | `pnpm check:origin`    | fails on a hard-coded production origin; proves one build serves two origins   |
 | `pnpm smoke:signaling` | starts the Worker in workerd and joins a room over WebSocket                   |
+| `pnpm usability`       | LLM tester agents use the app and log friction; see `usability/review.md`      |
 | `pnpm format`          | Prettier write                                                                 |
 
 `pnpm dev` runs `vite dev` (the app, including SSR through the Cloudflare adapter) and
@@ -118,6 +119,7 @@ packages/structures/   Declarative structure definitions and LS string templates
 packages/transport/    WebRTC peer connections with fallback to the DO relay (browser + Node)
 packages/mcp-bridge/   Node MCP bridge that joins as a peer and exposes room tools to agents
 spec/                  Public versioned spec (MIT): protocol, schemas, agent interface, conformance
+usability/             Agent usability review: tester brief, scenarios, browser harness, runner
 docs/                  Progress tracker, content guideline, ADRs
 scripts/               Build/serve wrappers, origin check, smoke tests
 e2e/                   Playwright tests

@@ -50,6 +50,7 @@ export default tseslint.config(
   {
     files: [
       'scripts/**/*.{js,mjs,ts}',
+      'usability/**/*.mjs',
       'e2e/**/*.ts',
       'spec/conformance/**/*.mjs',
       '*.config.ts',
