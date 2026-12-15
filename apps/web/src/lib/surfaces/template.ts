@@ -65,6 +65,11 @@ export interface TemplateZone {
   /** Where the zone's name is written, fractions of the board. */
   readonly labelAt: Place;
   /**
+   * How the name hangs from `labelAt`: centred (absent), or starting or ending there, for a name
+   * set against the board's side edge. A `\n` in the label breaks it into lines going down.
+   */
+  readonly labelAnchor?: 'start' | 'end';
+  /**
    * Which drop target wins where boxes overlap (higher wins). Absent: spots over regions.
    * Nested bands give the inner band the higher layer, so its box wins over the outer one's.
    */
@@ -316,17 +321,21 @@ export const ECOCYCLE: BoardTemplate = {
     },
     {
       id: 'rigidity-trap',
-      label: 'Rigidity trap',
+      label: 'Rigidity\ntrap',
       role: 'spot',
       shape: { kind: 'ellipse', cx: 0.915, cy: 0.5, rx: 0.075, ry: 0.2 },
-      labelAt: { x: 0.915, y: 0.27 },
+      // In the corner outside the loop: the line runs at x ≥ 0.86 here, the name ends at 0.99.
+      labelAt: { x: 0.99, y: 0.15 },
+      labelAnchor: 'end',
     },
     {
       id: 'scarcity-trap',
-      label: 'Scarcity trap',
+      label: 'Scarcity\ntrap',
       role: 'spot',
       shape: { kind: 'ellipse', cx: 0.085, cy: 0.5, rx: 0.075, ry: 0.2 },
-      labelAt: { x: 0.085, y: 0.27 },
+      // In the corner outside the loop: the line runs at x ≤ 0.14 here, the name starts at 0.01.
+      labelAt: { x: 0.01, y: 0.15 },
+      labelAnchor: 'start',
     },
   ],
 };

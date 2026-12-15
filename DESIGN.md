@@ -62,7 +62,7 @@ rounded:
 spacing:
   gutter: "1rem"
   gutter-wide: "1.5rem"
-  rail: "5.25rem"
+  rail: "6rem"
   dock: "4rem"
 components:
   button-primary:
@@ -162,7 +162,7 @@ the rail. On a phone (under 48rem) the anchor sits beneath the board and takes a
 height; the rail is a bottom dock of 4rem and its glyph buttons stretch across the width.
 
 From 48rem up the grid is three columns: an anchor column of clamp(17rem, 28vw, 27rem) at the left
-carrying the words, the board in the middle, and a rail of 5.25rem at the right edge with its
+carrying the words, the board in the middle, and a rail of 6rem at the right edge with its
 glyphs stacked vertically. A stage with no anchor gives its column back to the board; a stage with
 no rail gives back the rail.
 

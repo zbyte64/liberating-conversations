@@ -260,21 +260,26 @@
     {@const current = template}
     {#snippet zoneLabels()}
       {#each current.zones as zone (zone.id)}
+        {@const lines = (zoneTitles.get(zone.id) ?? zone.label).split('\n')}
+        {@const anchor = zone.labelAnchor ?? 'middle'}
         <text
           class="template-label"
           class:spot={zone.role === 'spot'}
           x={zone.labelAt.x * 1000}
           y={(zone.labelAt.y * 1000) / current.aspect}
-          text-anchor="middle"
+          text-anchor={anchor}
         >
-          {zoneTitles.get(zone.id) ?? zone.label}
+          {#each lines as line, index (index)}
+            <tspan x={zone.labelAt.x * 1000} dy={index === 0 ? 0 : '1.1em'}>{line}</tspan>
+          {/each}
         </text>
         {#if !journal && namesIn(zone.id) !== ''}
           <text
             class="template-members"
             x={zone.labelAt.x * 1000}
-            y={((zone.labelAt.y + (zone.labelAt.y < 0.5 ? 0.06 : -0.06)) * 1000) / current.aspect}
-            text-anchor="middle"
+            y={((zone.labelAt.y + (zone.labelAt.y < 0.5 ? 0.06 * lines.length : -0.06)) * 1000) /
+              current.aspect}
+            text-anchor={anchor}
           >
             {namesIn(zone.id)}
           </text>

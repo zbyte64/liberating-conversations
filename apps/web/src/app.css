@@ -128,7 +128,7 @@
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   /* The rail and the dock: one size for every glyph button. */
-  --spacing-rail: 5.25rem;
+  --spacing-rail: 6rem;
   --spacing-dock: 4rem;
 }
 
