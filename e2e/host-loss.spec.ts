@@ -332,14 +332,6 @@ test.describe('three kills in one string', () => {
       ).toHaveText('Bo', { timeout: RESUME_BUDGET_MS });
       const secondResume = Date.now() - killedAt;
       expect(secondResume, `resume took ${secondResume} ms`).toBeLessThan(RESUME_BUDGET_MS);
-      // Bo is the promoted host now; keep its trace before Bo dies too. The string is at its
-      // last step, so Bo commits a note (a command of its own) rather than an advance.
-      await postNote(bo.page, 'Bo’s note, posted as host');
-      await captureTraces();
-      await expect(cy.page.getByTestId('step-title')).toHaveText('All — Harvest together', {
-        timeout: RESUME_BUDGET_MS,
-      });
-
       // --- Kill 3: Bo. Cy is the only survivor left, so the promoted host has no deputy and
       // commits on append (a host alone needs no acknowledgement).
       killedAt = Date.now();

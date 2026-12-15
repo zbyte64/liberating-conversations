@@ -467,6 +467,24 @@ export class ResilientFlow {
     this.#promote();
   }
 
+  /**
+   * The history a promoted host carries: what the room was heard to say, plus what the replica
+   * applied from the host's stream. The host numbers an event and commits it to this deputy
+   * before it broadcasts it, so a host that dies between the two leaves events in the replica
+   * the room never heard; without them the promoted log would have a hole under the state it
+   * adopts. A snapshot that jumped past what either holds leaves no contiguous history, and
+   * then the log starts at the adopted seq: the snapshot is the history before it (ADR 0026).
+   */
+  #historyOf(replica: DeputyReplica): SequencedEvent[] {
+    const bySeq = new Map<number, SequencedEvent>();
+    for (const event of [...this.#log, ...replica.applied]) bySeq.set(event.seq, event);
+    const history = [...bySeq.values()].sort((first, second) => first.seq - second.seq);
+    const first = history[0];
+    if (first === undefined || history.at(-1)?.seq !== replica.state.seq) return [];
+    const contiguous = history.every((event, index) => event.seq === first.seq + index);
+    return contiguous ? history : [];
+  }
+
   /** This deputy becomes the state host, on its own socket, with the state it replicated. */
   #promote(): void {
     const replica = this.#replica;
@@ -479,11 +497,8 @@ export class ResilientFlow {
     const info = { peer: this.#ownPeer, term: this.#term, seq: replica.state.seq };
     this.promotions.push({ ...info, at: this.#now() });
     for (const listener of this.#promotionListeners) listener(info);
-    // The inner session becomes the host: same socket, the state it replicated. It did not
-    // reach that state by keeping every event (a deputy holds the state, not a log), so the
-    // promoted host's log resumes at the adopted seq — the whole history before it is inside
-    // the snapshot it holds (ADR 0026).
-    this.inner.promoteToHost(this.#ownPeer, replica.state, this.#term, this.#log);
+    // The inner session becomes the host: same socket, the state it replicated.
+    this.inner.promoteToHost(this.#ownPeer, replica.state, this.#term, this.#historyOf(replica));
     this.#host = this.inner.hostForShare;
     // The promoted browser runs its host commands through this layer too: the same commit
     // rule, the same election, one log.

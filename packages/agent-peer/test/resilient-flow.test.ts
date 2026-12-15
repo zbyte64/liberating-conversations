@@ -532,6 +532,39 @@ describe('promotion', () => {
   });
 });
 
+describe('successive migrations', () => {
+  it('a sole survivor promoted after an intermediate host issued no command commits its command', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      // The string reaches its last step on the first host, as the room does before a kill.
+      for (let turn = 0; turn < 4; turn += 1) {
+        b.host.advance();
+        settle(b.bus);
+      }
+      killHost(b);
+      p2.checkHostLoss();
+      settle(b.bus);
+      expect(p2.isHost).toBe(true);
+      expect(p2.deputy).toBe('p3');
+      // p2 is replaced without running a single command of its own.
+      b.present.delete('p2');
+      b.bus.kill('p2');
+      b.clock.advance(RESILIENCE_TIMING.hostSilenceMs + RESILIENCE_TIMING.presenceGraceMs + 1);
+      p3.checkHostLoss();
+      settle(b.bus);
+      expect(p3.isHost).toBe(true);
+      expect(p3.deputy).toBeNull();
+      p3.finishStructure();
+      settle(b.bus);
+      expect(hostState(p3).summary).toBeTruthy();
+    } finally {
+      b.close();
+    }
+  });
+});
+
 describe('the commit rule', () => {
   it('waits for the deputy’s acknowledgement, then broadcasts once', async () => {
     const b = await bench({ peers: ['p2'] });

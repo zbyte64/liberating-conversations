@@ -452,6 +452,8 @@ export class DeputyReplica {
   gaps = 0;
   /** Gaps already reported to the host, so one hole costs one request. */
   readonly #reported = new Set<number>();
+  /** The events applied from the host's stream, in order: the history a promotion carries. */
+  readonly #applied: SequencedEvent[] = [];
   readonly #listeners = new Set<(info: PromotionInfo) => void>();
 
   constructor(options: {
@@ -470,6 +472,11 @@ export class DeputyReplica {
 
   get expected(): number {
     return this.#replica.expected;
+  }
+
+  /** The events this deputy applied from the host's stream, in order. */
+  get applied(): readonly SequencedEvent[] {
+    return this.#applied;
   }
 
   get host(): string | null {
@@ -529,6 +536,7 @@ export class DeputyReplica {
           );
           for (const event of batch) {
             const outcome = this.#replica.apply(event);
+            if (outcome.kind === 'applied') this.#applied.push(event);
             if (outcome.kind === 'gap') {
               this.gaps += 1;
               this.#reportGap(from, outcome.expected);
