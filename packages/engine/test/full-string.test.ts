@@ -317,7 +317,7 @@ describe('all four structures run back to back in one session', () => {
     for (const group of small) expect(group.length).toBeGreaterThanOrEqual(3);
     for (const group of small) expect(group.length).toBeLessThanOrEqual(4);
     expect(partition(small)).toEqual(everyone(room));
-    // One person per group writes the group's list (owner is the group, not the writer).
+    // The what-list is a board of cards: each person writes their own card on it.
     for (const peer of room.peers)
       act(room, peer, {
         type: 'postNote',
@@ -325,16 +325,10 @@ describe('all four structures run back to back in one session', () => {
         text: `observation from ${peer}`,
       });
     const whatLists = currentArtifacts(room, 'what-list');
-    // One list per group, owned by the group: the owner of a group-scoped value is the group's
-    // id (`g2-1`, …), not one of its members' peer ids.
-    expect(whatLists).toHaveLength(small.length);
-    const groupIds = room.host.state.groups.map((group) => group.id);
-    for (const list of whatLists) {
-      expect(list.scope).toBe('group');
-      const group = room.host.state.groups.find((candidate) => candidate.id === list.owner);
-      expect(group, `list owner ${list.owner} is a group of this step`).toBeDefined();
-      expect(groupIds).toContain(list.owner);
-    }
+    expect(whatLists.map((card) => card.text).sort()).toEqual(
+      room.peers.map((peer) => `observation from ${peer}`).sort(),
+    );
+    expect(whatLists.map((card) => card.owner).sort()).toEqual(everyone(room));
 
     // What — with the room: the room's list is the same artifact, and it is complete.
     act(room, 'person-0', { type: 'advanceStep' });
@@ -350,7 +344,8 @@ describe('all four structures run back to back in one session', () => {
   });
 
   it('ends 15% Solutions with one commitment per person, carried from the previous structure', () => {
-    const room = started(4);
+    // Eight people: the consultation groups of three or four are kept, not seated whole.
+    const room = started(8);
     until(room, () => room.host.state.current?.structureId === 'fifteen-percent-solutions');
     // Solo: each person names what is in their own reach.
     everyoneWrites(room, 'solo-notes', (peer) => `my 15% ${peer}`);

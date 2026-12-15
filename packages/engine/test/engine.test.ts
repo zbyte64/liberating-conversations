@@ -245,6 +245,8 @@ describe('session host: steps and notes', () => {
 
   it('refuses to advance before the start and past the last step', () => {
     const { host } = newHost();
+    // Eight people: no small-group step is skipped, so the structure has all four steps.
+    for (const peer of ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']) join(host, peer);
     refuse(host, 'host', { type: 'advanceStep' }, 'no-session');
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
     accept(host, 'host', { type: 'advanceStep' });
@@ -297,6 +299,7 @@ describe('session host: steps and notes', () => {
   it('carries each person’s own notes from solo to pairs to the harvest', () => {
     const { host } = newHost();
     join(host, 'ada');
+    for (const peer of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) join(host, peer);
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
     accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: 'solo idea' });
     accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: "ada's solo idea" });
@@ -319,7 +322,8 @@ describe('session host: steps and notes', () => {
 
   it('keeps a group-scoped artifact with the group and only that group', () => {
     const { host } = newHost();
-    for (const peer of ['p1', 'p2']) {
+    // Four people: the pairs are two groups, so the pairs step is not skipped.
+    for (const peer of ['p1', 'p2', 'p3']) {
       join(host, peer);
     }
     accept(host, 'host', startOf(FIXTURE));
@@ -374,9 +378,8 @@ describe('session host: timers', () => {
 
   it('refuses to pause a paused timer or resume a running one', () => {
     const { host } = newHost();
+    // A step's timer starts running, so there is nothing to resume at once.
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
-    refuse(host, 'host', { type: 'pauseTimer' }, 'no-timer');
-    accept(host, 'host', { type: 'startTimer' });
     refuse(host, 'host', { type: 'resumeTimer' }, 'no-timer');
     accept(host, 'host', { type: 'pauseTimer' });
     refuse(host, 'host', { type: 'pauseTimer' }, 'no-timer');
@@ -423,6 +426,7 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
   it('detects a gap and asks for a snapshot instead of applying out of order', () => {
     const { host } = newHost();
     join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });
+    for (const peer of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) join(host, peer);
     const replica = new Replica(host.state);
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
     const first = accept(host, 'host', { type: 'advanceStep' });
@@ -476,6 +480,7 @@ describe('session outputs and settings', () => {
   it('keeps a note in the session outputs across steps and structures', () => {
     const { host } = newHost();
     join(host, 'ada');
+    for (const peer of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) join(host, peer);
     accept(host, 'host', startTwoOf(ONE_TWO_FOUR_ALL));
     accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: 'a first idea' });
     expect(host.state.outputs).toEqual([
@@ -485,7 +490,7 @@ describe('session outputs and settings', () => {
         owner: 'host',
         scope: 'participant',
         text: 'a first idea',
-        noteId: 'n5',
+        noteId: expect.any(String),
         updatedAt: 10_000,
       },
     ]);

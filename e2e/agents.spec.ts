@@ -228,7 +228,9 @@ test.describe('Phase 6 agents', () => {
 
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
-      for (let step = 0; step < 3; step += 1) await consoleClick(room.page, 'advance-step');
+      // Three humans (the host and two guests): the pairs and foursome steps are skipped, so one
+      // advance reaches the harvest.
+      await consoleClick(room.page, 'advance-step');
       await expect(room.page.getByTestId('step-title')).toHaveText(/All — Harvest together/);
 
       for (const [index, text] of ['fresh start', 'walk more'].entries()) {
@@ -275,15 +277,17 @@ test.describe('Phase 6 agents', () => {
     try {
       // The suite's own server: `baseURL` follows E2E_PORT and PLAYWRIGHT_BASE_URL.
       host = await hostAgent(baseURL ?? 'http://localhost:4173', { name: 'Claude' });
-      for (const name of ['Ada', 'Bo']) guests.push(await knocker(browser, host.invite, name));
+      // Four humans (the agent does not count), so the pairs step runs.
+      const names = ['Ada', 'Bo', 'Cy', 'Di'];
+      for (const name of names) guests.push(await knocker(browser, host.invite, name));
       await expect
         .poll(
           () => host?.peer.state.roster.filter((member) => member.agent === false).length ?? 0,
           { timeout: 60_000 },
         )
-        .toBe(2);
+        .toBe(names.length);
       for (const [index, guest] of guests.entries()) {
-        await expect(guest.page.getByTestId('own-name')).toHaveText(['Ada', 'Bo'][index] ?? '', {
+        await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] ?? '', {
           timeout: 60_000,
         });
         // The agent state host is badged, and named.

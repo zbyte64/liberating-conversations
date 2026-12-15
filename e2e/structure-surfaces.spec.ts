@@ -23,8 +23,9 @@ import {
  *
  * - **What, So What, Now What?** — the filling ladder: the earlier rung stays readable and
  *   inactive, only the running one takes input;
- * - **15% Solutions** — the card: a line is flagged "within my control" and "willing to
- *   share", and only the shared lines reach the room's harvest;
+ * - **15% Solutions** — the card: each of my cards is marked "no permission needed" and
+ *   "bring to my group"; the cards brought to the group reach the room's wall, and each
+ *   person writes one next step;
  * - **Impromptu Networking** — the partner card: the current partner by name, and the
  *   connection trail growing across rounds;
  * - **360px** — every surface on a phone-width viewport, with no horizontal overflow and a
@@ -40,6 +41,19 @@ import {
 /** The page's horizontal extent, for the 360px assertion. */
 async function scrollWidth(page: Page): Promise<number> {
   return page.evaluate(() => document.documentElement.scrollWidth);
+}
+
+/**
+ * Advances the room until the 15% share step, whether or not the group step runs for this roster.
+ */
+async function advanceToShare(room: Room): Promise<void> {
+  const share = 'Share what you committed to';
+  for (let guard = 0; guard < 4; guard += 1) {
+    const title = await room.page.getByTestId('step-title').textContent();
+    if (title === share) return;
+    await consoleClick(room.page, 'advance-step');
+    await expect(room.page.getByTestId('step-title')).not.toHaveText(title ?? '');
+  }
 }
 
 test.describe('structure surfaces in the browser', () => {
@@ -62,10 +76,10 @@ test.describe('structure surfaces in the browser', () => {
       await ada.page.getByTestId('note-input').press('Enter');
       await expect(ada.page.getByTestId('w3-board')).toContainText('the room went quiet');
 
-      // What — in small groups: the solo rung stays on screen, dimmed and inactive, while the
-      // group rung takes the input.
+      // What — with the room: the solo rung stays on screen, dimmed and inactive, while the
+      // room's rung takes the input. (Two people skip the group step.)
       await consoleClick(room.page, 'advance-step');
-      await expect(room.page.getByTestId('step-title')).toHaveText('What — in small groups');
+      await expect(room.page.getByTestId('step-title')).toHaveText('What — with the room');
       await expect(room.page.getByTestId('w3-rung')).toHaveCount(2);
       await expect(room.page.getByTestId('w3-rung').first()).toHaveAttribute('data-active', 'true');
       await expect(room.page.getByTestId('w3-rung').last()).toHaveAttribute('data-active', 'false');
@@ -76,7 +90,7 @@ test.describe('structure surfaces in the browser', () => {
     }
   });
 
-  test('15% Solutions shares only the lines their author marked as shareable', async ({
+  test('15% Solutions brings only the cards their author marked to the room', async ({
     browser,
   }) => {
     test.setTimeout(180_000);
@@ -88,33 +102,32 @@ test.describe('structure surfaces in the browser', () => {
       await expect(room.page.getByTestId('step-title')).toHaveText('What can you do on your own?');
       await expect(ada.page.getByTestId('fifteen-card')).toBeVisible();
 
-      // Two lines, one of which Ada is willing to share.
+      // Two cards. Ada brings one to her group, and marks the other "no permission needed" only.
       await ada.page.getByTestId('note-input').fill('ask once, in the standup');
       await ada.page.getByTestId('note-input').press('Enter');
       await ada.page.getByTestId('note-input').fill('rewrite the agenda myself');
       await ada.page.getByTestId('note-input').press('Enter');
-      await expect(ada.page.getByTestId('fifteen-entry')).toHaveCount(2);
+      const cards = ada.page.getByTestId('fifteen-board').getByTestId('note-card');
+      await expect(cards).toHaveCount(2);
 
-      const shared = ada.page
-        .getByTestId('fifteen-entry')
-        .filter({ hasText: 'ask once, in the standup' });
-      await shared.getByTestId('flag-control').click();
-      await shared.getByTestId('flag-share').click();
-      // The other line is within Ada's control but she keeps it to herself.
-      await ada.page
-        .getByTestId('fifteen-entry')
-        .filter({ hasText: 'rewrite the agenda myself' })
-        .getByTestId('flag-control')
-        .click();
+      // Two quick marks on one card build on each other (neither undoes the other), and a mark
+      // never opens the card's editor.
+      const brought = cards.filter({ hasText: 'ask once, in the standup' });
+      await brought.getByTestId('flag-control').click();
+      await brought.getByTestId('flag-share').click();
+      await expect(brought.getByTestId('flag-control')).toHaveAttribute('aria-pressed', 'true');
+      await expect(brought.getByTestId('flag-share')).toHaveAttribute('aria-pressed', 'true');
+      const kept = cards.filter({ hasText: 'rewrite the agenda myself' });
+      await kept.getByTestId('flag-control').click();
+      await expect(kept.getByTestId('flag-control')).toHaveAttribute('aria-pressed', 'true');
+      await expect(kept.getByTestId('flag-share')).toHaveAttribute('aria-pressed', 'false');
 
-      // The room's harvest, in the next step: the shared line and only it.
-      await consoleClick(room.page, 'advance-step');
-      await expect(room.page.getByTestId('step-title')).toHaveText('Ask your group for help');
-      await expect(room.page.getByTestId('fifteen-shared')).toHaveCount(1, { timeout: 10_000 });
-      await expect(room.page.getByTestId('fifteen-shared')).toContainText(
-        'ask once, in the standup',
-      );
-      await expect(room.page.getByTestId('fifteen-harvest')).not.toContainText(
+      // The share step: the brought card on the room's wall, and only it.
+      await advanceToShare(room);
+      const wall = ada.page.getByTestId('fifteen-harvest').getByTestId('note-card');
+      await expect(wall).toHaveCount(1, { timeout: 10_000 });
+      await expect(wall).toContainText('ask once, in the standup');
+      await expect(ada.page.getByTestId('fifteen-harvest')).not.toContainText(
         'rewrite the agenda myself',
       );
     } finally {
@@ -240,9 +253,10 @@ test.describe('structure surfaces in the browser', () => {
     browser,
   }) => {
     test.setTimeout(180_000);
-    const room = await newRoom(browser, '1-2-4-all', ['Bo', 'Ada']);
-    const bo = room.guests[0];
+    // Five guests make six humans: Ada and Bo pair, and the foursome step runs for the dots.
+    const room = await newRoom(browser, '1-2-4-all', ['Cy', 'Ada', 'Bo', 'Dee', 'Eve']);
     const ada = room.guests[1];
+    const bo = room.guests[2];
     if (!ada || !bo) throw new Error('the board test needs two guests');
     try {
       await room.page.getByTestId('start-session').click();
@@ -511,8 +525,8 @@ function motionOn(viewport: { width: number; height: number }): BrowserContextOp
   };
 }
 
-/** Ada writes two notes at "1 — Think alone" and the room walks to "4 — Join another pair". */
-async function walkToFoursomes(room: Room, ada: Joiner): Promise<string> {
+/** Ada writes two notes at "1 — Think alone"; returns the colour of the first card. */
+async function writeCarriedNotes(room: Room, ada: Joiner): Promise<string> {
   await room.page.getByTestId('start-session').click();
   await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
   await writeNote(ada.page, 'carried first');
@@ -523,8 +537,6 @@ async function walkToFoursomes(room: Room, ada: Joiner): Promise<string> {
     .filter({ hasText: 'carried first' });
   await expect(card).toHaveCount(1);
   const background = await card.evaluate((node) => (node as HTMLElement).style.background);
-  await advanceTo(room, '2 — Pair up');
-  await advanceTo(room, '4 — Join another pair');
   return background;
 }
 
@@ -564,7 +576,10 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
 
   test('a long press lifts a card on touch, a tap edits, a tap dots', async ({ browser }) => {
     test.setTimeout(180_000);
-    const room = await newRoom(browser, '1-2-4-all', ['Ada'], { hasTouch: true });
+    // Six humans: the foursome step runs, and Ada is in it for the dot tap.
+    const room = await newRoom(browser, '1-2-4-all', ['Ada', 'Bo', 'Cy', 'Dee', 'Eve'], {
+      hasTouch: true,
+    });
     const ada = room.guests[0];
     if (!ada) throw new Error('the touch test needs a guest');
     try {
@@ -617,7 +632,8 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
 
   test('the narrow board reorders by drag (360px)', async ({ browser }) => {
     test.setTimeout(180_000);
-    const room = await newRoom(browser, '1-2-4-all', ['Ada'], {
+    // Four humans: the pairs step runs, which is where the order is checked after a step change.
+    const room = await newRoom(browser, '1-2-4-all', ['Ada', 'Bo', 'Cy'], {
       viewport: { width: 360, height: 720 },
     });
     const ada = room.guests[0];
@@ -660,7 +676,7 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
       const ada = room.guests[0];
       if (!ada) throw new Error('the carry test needs a guest');
       try {
-        const background = await walkToFoursomes(room, ada);
+        const background = await writeCarriedNotes(room, ada);
         await watchMotion(ada.page);
         await advanceTo(room, 'All — Harvest together');
         await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
@@ -685,7 +701,7 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
     const ada = room.guests[0];
     if (!ada) throw new Error('the mid-glide test needs a guest');
     try {
-      await walkToFoursomes(room, ada);
+      await writeCarriedNotes(room, ada);
       await watchMotion(ada.page);
       await advanceTo(room, 'All — Harvest together');
       await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
@@ -725,7 +741,7 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
     const ada = room.guests[0];
     if (!ada) throw new Error('the reduced-motion test needs a guest');
     try {
-      await walkToFoursomes(room, ada);
+      await writeCarriedNotes(room, ada);
       await watchMotion(ada.page);
       await advanceTo(room, 'All — Harvest together');
       await expect.poll(() => motionFlag(ada.page, '__flashed')).toBe(true);
@@ -754,8 +770,6 @@ test.describe('motion on the v1 surfaces (VISUAL_LIBRARIES §5 step 2)', () => {
       try {
         await room.page.getByTestId('start-session').click();
         await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
-        await advanceTo(room, '2 — Pair up');
-        await advanceTo(room, '4 — Join another pair');
         await advanceTo(room, 'All — Harvest together');
         await writeNote(ada.page, 'an idea held for the wall');
         await expect(ada.page.getByTestId('chatterfall-held')).toBeVisible();
@@ -788,7 +802,7 @@ test.describe('motion on the v1 surfaces (VISUAL_LIBRARIES §5 step 2)', () => {
       await expect(ada.page.getByTestId('w3-board')).toContainText('the room went quiet');
 
       await watchMotion(ada.page, '[data-testid="w3-entry"]');
-      await advanceTo(room, 'What — in small groups');
+      await advanceTo(room, 'What — with the room');
       await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
       await expect(ada.page.getByTestId('w3-rung').last()).toContainText('the room went quiet');
     } finally {
@@ -796,30 +810,28 @@ test.describe('motion on the v1 surfaces (VISUAL_LIBRARIES §5 step 2)', () => {
     }
   });
 
-  test('a shared 15% card turns over, then flies to the harvest', async ({ browser }) => {
+  test('15% Solutions writes the next step on a card, and the card can be edited', async ({
+    browser,
+  }) => {
     test.setTimeout(180_000);
-    const room = await newRoom(browser, 'fifteen-percent-solutions', ['Ada'], motionOn(desktop));
+    const room = await newRoom(browser, 'fifteen-percent-solutions', ['Ada']);
     const ada = room.guests[0];
-    if (!ada) throw new Error('the flip test needs a guest');
+    if (!ada) throw new Error('the next-step test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
-      await expect(room.page.getByTestId('step-title')).toHaveText('What can you do on your own?');
-      await writeNote(ada.page, 'ask once, in the standup');
-      const card = ada.page.getByTestId('fifteen-entry').filter({ hasText: 'ask once' });
-      await expect(card).toHaveCount(1);
+      await advanceToShare(room);
+      await ada.page.getByTestId('next-step-input').fill('book the room for Thursday');
+      await ada.page.getByTestId('next-step-input').press('Enter');
+      await expect(ada.page.getByTestId('fifteen-next-step')).toContainText(
+        'book the room for Thursday',
+      );
 
-      // The flip answers the flag, not the click: it runs when the shared face arrives.
-      await watchMotion(ada.page, '[data-testid="fifteen-entry"]');
-      await card.getByTestId('flag-share').click();
-      await expect(card.getByTestId('flag-share')).toHaveAttribute('aria-pressed', 'true');
-      await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
-
-      await watchMotion(ada.page, '[data-testid="fifteen-shared"]');
-      await advanceTo(room, 'Ask your group for help');
-      await expect(ada.page.getByTestId('fifteen-shared')).toContainText('ask once', {
-        timeout: 10_000,
-      });
-      await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
+      await ada.page.getByTestId('next-step-edit').click();
+      await ada.page.getByTestId('next-step-input').fill('book the room for Friday');
+      await ada.page.getByTestId('next-step-input').press('Enter');
+      await expect(ada.page.getByTestId('fifteen-next-step')).toContainText(
+        'book the room for Friday',
+      );
     } finally {
       await room.close();
     }

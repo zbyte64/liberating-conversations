@@ -3,33 +3,22 @@
   import Roster from '#lib/room/Roster.svelte';
 
   /**
-   * The facilitator's console, expanded (inside a sheet over the board): the rest of the
-   * timer, releases, finishing the structure, who is here with their scopes, and the groups.
-   * Finishing the structure ends it early for everyone, so it stands apart from the timer.
+   * The facilitator's console, expanded (inside a sheet over the board): releases for this
+   * step, who is here with their scopes, the groups, and ending the structure early. The timer
+   * has its own controls on the time pill. Ending early stands apart from the step.
    */
   interface Props {
     readonly view: FlowView;
     readonly ownPeerId: string;
     readonly onFinishStructure: () => void;
-    readonly onExtendTimer: () => void;
-    readonly onSkipTimer: () => void;
     readonly onRelease: (artifactId: string) => void;
     readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
     readonly onRevoke: (peer: string, capabilities: readonly string[]) => void;
     readonly onKick: (peer: string) => void;
   }
 
-  let {
-    view,
-    ownPeerId,
-    onFinishStructure,
-    onExtendTimer,
-    onSkipTimer,
-    onRelease,
-    onGrant,
-    onRevoke,
-    onKick,
-  }: Props = $props();
+  let { view, ownPeerId, onFinishStructure, onRelease, onGrant, onRevoke, onKick }: Props =
+    $props();
 
   function labelOf(artifactId: string): string {
     return (
@@ -39,30 +28,10 @@
 </script>
 
 <div class="flex flex-col gap-8">
-  {#if view.timerPolicy.extendable || view.timerPolicy.skippable || view.heldArtifacts.length > 0}
+  {#if view.heldArtifacts.length > 0}
     <section class="flex flex-col gap-3" aria-labelledby="console-timer-heading">
       <h3 id="console-timer-heading" class="label-caps opacity-75">This step</h3>
       <div class="flex flex-wrap gap-2">
-        {#if view.timerPolicy.extendable}
-          <button
-            type="button"
-            class="btn btn-outline btn-sm"
-            data-testid="extend-timer"
-            onclick={onExtendTimer}
-          >
-            +1 minute
-          </button>
-        {/if}
-        {#if view.timerPolicy.skippable}
-          <button
-            type="button"
-            class="btn btn-outline btn-sm"
-            data-testid="skip-timer"
-            onclick={onSkipTimer}
-          >
-            Skip the timer
-          </button>
-        {/if}
         {#each view.heldArtifacts as artifactId (artifactId)}
           <button
             type="button"
@@ -93,7 +62,7 @@
     <button
       type="button"
       class="btn btn-outline btn-error btn-sm self-start"
-      data-testid="finish-structure"
+      data-testid="end-structure"
       onclick={onFinishStructure}
     >
       Finish this structure

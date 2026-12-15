@@ -174,8 +174,7 @@ test.describe('outputs and local history in the browser', () => {
       await expect(guest.page.getByTestId('session-export')).toHaveCount(0);
 
       // --- Walk to the all-hands harvest, where the guest writes.
-      await consoleClick(host.page, 'advance-step');
-      await consoleClick(host.page, 'advance-step');
+      // Two humans skip the pairs step: one advance reaches the harvest, the last step.
       await consoleClick(host.page, 'advance-step');
       await expect(host.page.getByTestId('step-title')).toHaveText('All — Harvest together');
       // The harvest step's wall is Chatterfall: the guest holds an idea of their own.
@@ -261,8 +260,6 @@ test.describe('outputs and local history in the browser', () => {
       await expect(page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(page, 'restart-note-42');
       await consoleClick(page, 'advance-step');
-      await consoleClick(page, 'advance-step');
-      await consoleClick(page, 'advance-step');
       await consoleClick(page, 'finish-structure');
       await expect(page.getByTestId('summary-last')).toBeVisible();
       await expect(page.getByTestId('export-status')).toHaveText(
@@ -341,8 +338,6 @@ test.describe('outputs and local history in the browser', () => {
       await expect(guest.page.getByTestId('saving-consent')).toHaveCount(0);
 
       // --- Close the string while saving is disabled: the guest sees why, and cannot save.
-      await consoleClick(host.page, 'advance-step');
-      await consoleClick(host.page, 'advance-step');
       await consoleClick(host.page, 'advance-step');
       await consoleClick(host.page, 'finish-structure');
       await expect(host.page.getByTestId('summary-last')).toBeVisible();

@@ -48,6 +48,7 @@
     type BoardCard,
   } from './board';
   import DropZone from './DropZone.svelte';
+  import { glideMoved, layoutRects } from './motion';
   import StickyCard from './StickyCard.svelte';
 
   interface Props {
@@ -84,6 +85,11 @@
     readonly backdrop?: Snippet;
     /** The tray's line while cards wait for a place on the diagram. */
     readonly trayHint?: string;
+    /**
+     * A ranked board shows its cards in the order given (most dotted first), not at their
+     * places: no moves, and a change of order glides the cards to their new slots.
+     */
+    readonly ranked?: boolean;
     /** Read-only boards (the wall, prior rungs) take no gestures. */
     readonly readOnly?: boolean;
     readonly testId?: string;
@@ -110,6 +116,7 @@
     backdrop,
     trayHint = 'Drag each card onto the board.',
     readOnly = false,
+    ranked = false,
     testId = 'note-board',
     emptyText = 'Nothing here yet.',
   }: Props = $props();
@@ -128,7 +135,7 @@
   const narrow = new MediaQuery('(max-width: 40rem)');
   /** A diagram keeps its geometry at every width, so only a plain board flows when narrow. */
   const diagram = $derived(backdrop !== undefined);
-  const flowing = $derived(narrow.current && !diagram);
+  const flowing = $derived((narrow.current || ranked) && !diagram);
   /** Optimistic places of just-moved cards, until the `moveNote` echo carries them. */
   const localPos = new SvelteMap<string, { x: number; y: number }>();
   /** The card being dragged, and where on it the pointer grabbed (px from its top-left). */
@@ -143,13 +150,13 @@
   const shown = $derived(cards.filter((card) => !torn.some((t) => t.noteId === card.noteId)));
   /** Each card's index in `shown`: its flow slot when it has no place yet. */
   const indexOf = $derived(new Map(shown.map((card, index) => [card.noteId, index])));
-  const ordered = $derived(flowing ? narrowOrder(shown, placeOf) : shown);
+  const ordered = $derived(flowing && !ranked ? narrowOrder(shown, placeOf) : shown);
   /** On a diagram, a card with no place yet waits in the tray; everything else is on the board. */
   const onBoard = $derived(diagram ? ordered.filter(isPlaced) : ordered);
   const tray = $derived(diagram ? ordered.filter((card) => !isPlaced(card)) : []);
 
   function isPlaced(card: BoardCard): boolean {
-    return card.pos !== undefined || localPos.has(card.noteId);
+    return !ranked && (card.pos !== undefined || localPos.has(card.noteId));
   }
 
   function placeOf(card: BoardCard, index: number): { x: number; y: number } {
@@ -165,6 +172,22 @@
         localPos.delete(card.noteId);
       }
     }
+  });
+
+  // A ranked board's order is its content: when it changes, each card glides from where it was
+  // (the regroup grammar). The places are read before the DOM updates; the glide runs after.
+  const rankOrder = $derived(ranked ? shown.map((card) => card.noteId).join('\u0000') : '');
+  let rankSeen = untrack(() => rankOrder);
+  let rankBefore: Map<string, DOMRect> | undefined;
+  $effect.pre(() => {
+    if (!ranked || rankOrder === rankSeen || !boardEl) return;
+    rankBefore = layoutRects(boardEl);
+  });
+  $effect(() => {
+    if (rankOrder === rankSeen) return;
+    rankSeen = rankOrder;
+    if (rankBefore && boardEl) glideMoved(boardEl, rankBefore);
+    rankBefore = undefined;
   });
 
   // Cards already on the board: it only decides which cards are new. The first run takes the
@@ -437,7 +460,7 @@
       tearOff(card);
       return;
     }
-    if (!mine || !onMove) return;
+    if (!mine || !onMove || ranked) return;
     // Shift takes bigger steps: across a diagram's zone in a few presses.
     const step = event.shiftKey ? 0.1 : 0.02;
     const pos = placeOf(card, index);
@@ -594,8 +617,9 @@
     place={placeOf(card, index)}
     placed={isPlaced(card)}
     {mine}
-    movable={mine && onMove !== undefined}
-    reorderable={mine && onMove !== undefined && flowing}
+    movable={mine && onMove !== undefined && !ranked}
+    reorderable={mine && onMove !== undefined && flowing && !ranked}
+    fixed={ranked}
     staying={() => shown.some((candidate) => candidate.noteId === card.noteId)}
     arrived={arrived.has(card.noteId)}
     onintent={() => arrived.delete(card.noteId)}

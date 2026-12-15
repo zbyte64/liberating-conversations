@@ -60,6 +60,8 @@ export interface StructureStepSummary {
   readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
   /** The blind routing this step runs (25/10 Crowdsourcing); absent for an ordinary step. */
   readonly routing?: { readonly of: string; readonly round: number };
+  /** A widening step the engine skips when the room is too small to split (written when true). */
+  readonly skipWhenWhole?: true;
   /**
    * The purpose-built visual surface this step renders (Phase 7). Recorded only when the
    * definition declares one, so an older plan and a generic step stay byte-identical.
@@ -167,6 +169,8 @@ export interface ResolvableStructure {
     readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
     /** The blind routing this step runs (25/10 Crowdsourcing). */
     readonly routing?: { readonly of: string; readonly round: number };
+    /** A widening step, skipped when the room is too small to split. */
+    readonly skipWhenWhole?: boolean;
     /** The purpose-built surface this step renders; absent means generic panels. */
     readonly surface?: {
       readonly component: string;
@@ -244,6 +248,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       // Written only when declared: the client rotation a step runs (Troika Consulting).
       ...(step.roles ? { roles: { round: step.roles.round, pick: step.roles.pick } } : {}),
       ...(step.routing ? { routing: { of: step.routing.of, round: step.routing.round } } : {}),
+      ...(step.skipWhenWhole === true ? { skipWhenWhole: true as const } : {}),
       timer: {
         pausable: step.timer?.pausable ?? true,
         extendable: step.timer?.extendable ?? true,
@@ -466,6 +471,7 @@ function readPlans(
         timer: readTimer(value['timer']),
         visibility,
         ...(routing !== undefined ? { routing } : {}),
+        ...(value['skipWhenWhole'] === true ? { skipWhenWhole: true as const } : {}),
         ...(surface !== undefined ? { surface } : {}),
         artifacts: artifacts.map((artifact) => {
           const item = artifact as Record<string, unknown>;

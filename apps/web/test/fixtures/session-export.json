@@ -4,8 +4,8 @@
   "roomId": "room_golden_0001",
   "exportedAt": 1700000900000,
   "snapshot": {
-    "seq": 28,
-    "at": 1700000840000,
+    "seq": 44,
+    "at": 1700001320000,
     "state": {
       "sessionId": "room_golden_0001",
       "string": {
@@ -79,6 +79,7 @@
                 },
                 "durationMs": 300000,
                 "rounds": 1,
+                "skipWhenWhole": true,
                 "timer": {
                   "pausable": true,
                   "extendable": true,
@@ -109,6 +110,7 @@
                 },
                 "durationMs": 300000,
                 "rounds": 1,
+                "skipWhenWhole": true,
                 "timer": {
                   "pausable": true,
                   "extendable": true,
@@ -218,7 +220,7 @@
                 "artifacts": [
                   {
                     "id": "solo-notes",
-                    "kind": "list",
+                    "kind": "notes",
                     "scope": "participant",
                     "carry": "own",
                     "label": "My 15%"
@@ -228,7 +230,7 @@
               {
                 "id": "consultation",
                 "title": "Ask your group for help",
-                "prompt": "One at a time: read your first move, then ask \"what would make this easier?\" Take what is useful and leave the rest. Add the commitment you land on to the shared view.",
+                "prompt": "One at a time: read the moves you brought to the group, then ask \"what would make this easier?\" Take what is useful and leave the rest; sharpen your own cards as you go.",
                 "grouping": {
                   "kind": "groupsOf",
                   "min": 3,
@@ -251,24 +253,17 @@
                 "artifacts": [
                   {
                     "id": "solo-notes",
-                    "kind": "list",
+                    "kind": "notes",
                     "scope": "participant",
                     "carry": "own",
                     "label": "My 15%"
-                  },
-                  {
-                    "id": "commitments",
-                    "kind": "list",
-                    "scope": "group",
-                    "carry": "none",
-                    "label": "What we committed to"
                   }
                 ]
               },
               {
                 "id": "share",
                 "title": "Share what you committed to",
-                "prompt": "Add your next step, in one line, to the shared view. Then look for two things: who is working on something similar, and what help they might need.",
+                "prompt": "Write your next step on your card, in one line. Then look around the room for two things: who is working on something similar, and what help they might need.",
                 "grouping": {
                   "kind": "all"
                 },
@@ -355,6 +350,54 @@
           ],
           "agent": false,
           "joinedAt": 3
+        },
+        {
+          "peer": "p4",
+          "name": "Dee",
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "design"
+          ],
+          "agent": false,
+          "joinedAt": 4
+        },
+        {
+          "peer": "p5",
+          "name": "Eve",
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "design"
+          ],
+          "agent": false,
+          "joinedAt": 5
+        },
+        {
+          "peer": "p6",
+          "name": "Fay",
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "design"
+          ],
+          "agent": false,
+          "joinedAt": 6
+        },
+        {
+          "peer": "p7",
+          "name": "Gus",
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "design"
+          ],
+          "agent": false,
+          "joinedAt": 7
         }
       ],
       "lobby": [],
@@ -368,7 +411,7 @@
           "owner": "p0",
           "scope": "participant",
           "text": "next-Hosty",
-          "updatedAt": 1700000720000
+          "updatedAt": 1700001080000
         },
         {
           "stepId": "share",
@@ -376,7 +419,7 @@
           "owner": "p1",
           "scope": "participant",
           "text": "next-Ada",
-          "updatedAt": 1700000750000
+          "updatedAt": 1700001110000
         },
         {
           "stepId": "share",
@@ -384,7 +427,7 @@
           "owner": "p2",
           "scope": "participant",
           "text": "next-Bo",
-          "updatedAt": 1700000780000
+          "updatedAt": 1700001140000
         },
         {
           "stepId": "share",
@@ -392,7 +435,39 @@
           "owner": "p3",
           "scope": "participant",
           "text": "next-Cy",
-          "updatedAt": 1700000810000
+          "updatedAt": 1700001170000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p4",
+          "scope": "participant",
+          "text": "next-Dee",
+          "updatedAt": 1700001200000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p5",
+          "scope": "participant",
+          "text": "next-Eve",
+          "updatedAt": 1700001230000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p6",
+          "scope": "participant",
+          "text": "next-Fay",
+          "updatedAt": 1700001260000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p7",
+          "scope": "participant",
+          "text": "next-Gus",
+          "updatedAt": 1700001290000
         }
       ],
       "outputs": [
@@ -402,8 +477,8 @@
           "owner": "p0",
           "scope": "participant",
           "text": "note-Hosty",
-          "noteId": "n9",
-          "updatedAt": 1700000270000
+          "noteId": "n17",
+          "updatedAt": 1700000510000
         },
         {
           "stepId": "solo",
@@ -411,8 +486,8 @@
           "owner": "p1",
           "scope": "participant",
           "text": "note-Ada",
-          "noteId": "n10",
-          "updatedAt": 1700000300000
+          "noteId": "n18",
+          "updatedAt": 1700000540000
         },
         {
           "stepId": "solo",
@@ -420,8 +495,8 @@
           "owner": "p2",
           "scope": "participant",
           "text": "note-Bo",
-          "noteId": "n11",
-          "updatedAt": 1700000330000
+          "noteId": "n19",
+          "updatedAt": 1700000570000
         },
         {
           "stepId": "solo",
@@ -429,16 +504,52 @@
           "owner": "p3",
           "scope": "participant",
           "text": "note-Cy",
-          "noteId": "n12",
-          "updatedAt": 1700000360000
+          "noteId": "n20",
+          "updatedAt": 1700000600000
+        },
+        {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p4",
+          "scope": "participant",
+          "text": "note-Dee",
+          "noteId": "n21",
+          "updatedAt": 1700000630000
+        },
+        {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p5",
+          "scope": "participant",
+          "text": "note-Eve",
+          "noteId": "n22",
+          "updatedAt": 1700000660000
+        },
+        {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p6",
+          "scope": "participant",
+          "text": "note-Fay",
+          "noteId": "n23",
+          "updatedAt": 1700000690000
+        },
+        {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p7",
+          "scope": "participant",
+          "text": "note-Gus",
+          "noteId": "n24",
+          "updatedAt": 1700000720000
         },
         {
           "stepId": "foursomes",
           "artifactId": "pick-dots",
           "owner": "p0",
           "scope": "participant",
-          "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n10\",\"side\":\"yes\"}]",
-          "updatedAt": 1700000450000
+          "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n18\",\"side\":\"yes\"}]",
+          "updatedAt": 1700000810000
         },
         {
           "stepId": "all",
@@ -446,24 +557,26 @@
           "owner": "g4-1",
           "scope": "group",
           "text": "harvest idea",
-          "noteId": "n17",
-          "updatedAt": 1700000510000
+          "noteId": "n29",
+          "updatedAt": 1700000870000
         },
         {
           "stepId": "solo",
           "artifactId": "solo-notes",
           "owner": "p2",
           "scope": "participant",
-          "text": "[\"note-Bo\",\"my fifteen\"]",
-          "updatedAt": 1700000600000
+          "text": "my fifteen",
+          "noteId": "n32",
+          "updatedAt": 1700000960000
         },
         {
           "stepId": "consultation",
-          "artifactId": "commitments",
-          "owner": "g2-1",
-          "scope": "group",
-          "text": "[\"commit to try\"]",
-          "updatedAt": 1700000660000
+          "artifactId": "solo-notes",
+          "owner": "p0",
+          "scope": "participant",
+          "text": "consulted-Hosty",
+          "noteId": "n34",
+          "updatedAt": 1700001020000
         },
         {
           "stepId": "share",
@@ -471,7 +584,7 @@
           "owner": "p0",
           "scope": "participant",
           "text": "next-Hosty",
-          "updatedAt": 1700000720000
+          "updatedAt": 1700001080000
         },
         {
           "stepId": "share",
@@ -479,7 +592,7 @@
           "owner": "p1",
           "scope": "participant",
           "text": "next-Ada",
-          "updatedAt": 1700000750000
+          "updatedAt": 1700001110000
         },
         {
           "stepId": "share",
@@ -487,7 +600,7 @@
           "owner": "p2",
           "scope": "participant",
           "text": "next-Bo",
-          "updatedAt": 1700000780000
+          "updatedAt": 1700001140000
         },
         {
           "stepId": "share",
@@ -495,7 +608,39 @@
           "owner": "p3",
           "scope": "participant",
           "text": "next-Cy",
-          "updatedAt": 1700000810000
+          "updatedAt": 1700001170000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p4",
+          "scope": "participant",
+          "text": "next-Dee",
+          "updatedAt": 1700001200000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p5",
+          "scope": "participant",
+          "text": "next-Eve",
+          "updatedAt": 1700001230000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p6",
+          "scope": "participant",
+          "text": "next-Fay",
+          "updatedAt": 1700001260000
+        },
+        {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p7",
+          "scope": "participant",
+          "text": "next-Gus",
+          "updatedAt": 1700001290000
         }
       ],
       "timer": null,
@@ -511,7 +656,7 @@
             "owner": "p0",
             "scope": "participant",
             "text": "next-Hosty",
-            "updatedAt": 1700000720000
+            "updatedAt": 1700001080000
           },
           {
             "stepId": "share",
@@ -519,7 +664,7 @@
             "owner": "p1",
             "scope": "participant",
             "text": "next-Ada",
-            "updatedAt": 1700000750000
+            "updatedAt": 1700001110000
           },
           {
             "stepId": "share",
@@ -527,7 +672,7 @@
             "owner": "p2",
             "scope": "participant",
             "text": "next-Bo",
-            "updatedAt": 1700000780000
+            "updatedAt": 1700001140000
           },
           {
             "stepId": "share",
@@ -535,7 +680,39 @@
             "owner": "p3",
             "scope": "participant",
             "text": "next-Cy",
-            "updatedAt": 1700000810000
+            "updatedAt": 1700001170000
+          },
+          {
+            "stepId": "share",
+            "artifactId": "my-next-step",
+            "owner": "p4",
+            "scope": "participant",
+            "text": "next-Dee",
+            "updatedAt": 1700001200000
+          },
+          {
+            "stepId": "share",
+            "artifactId": "my-next-step",
+            "owner": "p5",
+            "scope": "participant",
+            "text": "next-Eve",
+            "updatedAt": 1700001230000
+          },
+          {
+            "stepId": "share",
+            "artifactId": "my-next-step",
+            "owner": "p6",
+            "scope": "participant",
+            "text": "next-Fay",
+            "updatedAt": 1700001260000
+          },
+          {
+            "stepId": "share",
+            "artifactId": "my-next-step",
+            "owner": "p7",
+            "scope": "participant",
+            "text": "next-Gus",
+            "updatedAt": 1700001290000
           }
         ],
         "last": true
@@ -549,8 +726,8 @@
       "entryTags": [],
       "spotlights": [],
       "proposals": [],
-      "updatedAt": 1700000840000,
-      "seq": 28
+      "updatedAt": 1700001320000,
+      "seq": 44
     }
   },
   "events": [
@@ -687,6 +864,146 @@
     {
       "seq": 8,
       "at": 1700000240000,
+      "by": "p4",
+      "event": {
+        "type": "lobbyJoined",
+        "knock": {
+          "peer": "p4",
+          "name": "Dee",
+          "agent": false,
+          "requested": [],
+          "at": 1700000240000
+        }
+      }
+    },
+    {
+      "seq": 9,
+      "at": 1700000270000,
+      "by": "p0",
+      "event": {
+        "type": "memberJoined",
+        "member": {
+          "peer": "p4",
+          "name": "Dee",
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "design"
+          ],
+          "agent": false,
+          "joinedAt": 4
+        }
+      }
+    },
+    {
+      "seq": 10,
+      "at": 1700000300000,
+      "by": "p5",
+      "event": {
+        "type": "lobbyJoined",
+        "knock": {
+          "peer": "p5",
+          "name": "Eve",
+          "agent": false,
+          "requested": [],
+          "at": 1700000300000
+        }
+      }
+    },
+    {
+      "seq": 11,
+      "at": 1700000330000,
+      "by": "p0",
+      "event": {
+        "type": "memberJoined",
+        "member": {
+          "peer": "p5",
+          "name": "Eve",
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "design"
+          ],
+          "agent": false,
+          "joinedAt": 5
+        }
+      }
+    },
+    {
+      "seq": 12,
+      "at": 1700000360000,
+      "by": "p6",
+      "event": {
+        "type": "lobbyJoined",
+        "knock": {
+          "peer": "p6",
+          "name": "Fay",
+          "agent": false,
+          "requested": [],
+          "at": 1700000360000
+        }
+      }
+    },
+    {
+      "seq": 13,
+      "at": 1700000390000,
+      "by": "p0",
+      "event": {
+        "type": "memberJoined",
+        "member": {
+          "peer": "p6",
+          "name": "Fay",
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "design"
+          ],
+          "agent": false,
+          "joinedAt": 6
+        }
+      }
+    },
+    {
+      "seq": 14,
+      "at": 1700000420000,
+      "by": "p7",
+      "event": {
+        "type": "lobbyJoined",
+        "knock": {
+          "peer": "p7",
+          "name": "Gus",
+          "agent": false,
+          "requested": [],
+          "at": 1700000420000
+        }
+      }
+    },
+    {
+      "seq": 15,
+      "at": 1700000450000,
+      "by": "p0",
+      "event": {
+        "type": "memberJoined",
+        "member": {
+          "peer": "p7",
+          "name": "Gus",
+          "capabilities": [
+            "observe",
+            "contribute",
+            "organize",
+            "design"
+          ],
+          "agent": false,
+          "joinedAt": 7
+        }
+      }
+    },
+    {
+      "seq": 16,
+      "at": 1700000480000,
       "by": "p0",
       "event": {
         "type": "sessionStarted",
@@ -761,6 +1078,7 @@
                   },
                   "durationMs": 300000,
                   "rounds": 1,
+                  "skipWhenWhole": true,
                   "timer": {
                     "pausable": true,
                     "extendable": true,
@@ -791,6 +1109,7 @@
                   },
                   "durationMs": 300000,
                   "rounds": 1,
+                  "skipWhenWhole": true,
                   "timer": {
                     "pausable": true,
                     "extendable": true,
@@ -900,7 +1219,7 @@
                   "artifacts": [
                     {
                       "id": "solo-notes",
-                      "kind": "list",
+                      "kind": "notes",
                       "scope": "participant",
                       "carry": "own",
                       "label": "My 15%"
@@ -910,7 +1229,7 @@
                 {
                   "id": "consultation",
                   "title": "Ask your group for help",
-                  "prompt": "One at a time: read your first move, then ask \"what would make this easier?\" Take what is useful and leave the rest. Add the commitment you land on to the shared view.",
+                  "prompt": "One at a time: read the moves you brought to the group, then ask \"what would make this easier?\" Take what is useful and leave the rest; sharpen your own cards as you go.",
                   "grouping": {
                     "kind": "groupsOf",
                     "min": 3,
@@ -933,24 +1252,17 @@
                   "artifacts": [
                     {
                       "id": "solo-notes",
-                      "kind": "list",
+                      "kind": "notes",
                       "scope": "participant",
                       "carry": "own",
                       "label": "My 15%"
-                    },
-                    {
-                      "id": "commitments",
-                      "kind": "list",
-                      "scope": "group",
-                      "carry": "none",
-                      "label": "What we committed to"
                     }
                   ]
                 },
                 {
                   "id": "share",
                   "title": "Share what you committed to",
-                  "prompt": "Add your next step, in one line, to the shared view. Then look for two things: who is working on something similar, and what help they might need.",
+                  "prompt": "Write your next step on your card, in one line. Then look around the room for two things: who is working on something similar, and what help they might need.",
                   "grouping": {
                     "kind": "all"
                   },
@@ -1009,20 +1321,45 @@
             "members": [
               "p3"
             ]
+          },
+          {
+            "id": "g1-5",
+            "members": [
+              "p4"
+            ]
+          },
+          {
+            "id": "g1-6",
+            "members": [
+              "p5"
+            ]
+          },
+          {
+            "id": "g1-7",
+            "members": [
+              "p6"
+            ]
+          },
+          {
+            "id": "g1-8",
+            "members": [
+              "p7"
+            ]
           }
         ],
         "artifacts": [],
         "timer": {
           "round": 1,
           "rounds": 1,
-          "durationMs": 240000
+          "durationMs": 240000,
+          "endsAt": 1700000720000
         },
         "rotation": null
       }
     },
     {
-      "seq": 9,
-      "at": 1700000270000,
+      "seq": 17,
+      "at": 1700000510000,
       "by": "p0",
       "event": {
         "type": "artifactPosted",
@@ -1032,14 +1369,14 @@
           "owner": "p0",
           "scope": "participant",
           "text": "note-Hosty",
-          "noteId": "n9",
-          "updatedAt": 1700000270000
+          "noteId": "n17",
+          "updatedAt": 1700000510000
         }
       }
     },
     {
-      "seq": 10,
-      "at": 1700000300000,
+      "seq": 18,
+      "at": 1700000540000,
       "by": "p1",
       "event": {
         "type": "artifactPosted",
@@ -1049,14 +1386,14 @@
           "owner": "p1",
           "scope": "participant",
           "text": "note-Ada",
-          "noteId": "n10",
-          "updatedAt": 1700000300000
+          "noteId": "n18",
+          "updatedAt": 1700000540000
         }
       }
     },
     {
-      "seq": 11,
-      "at": 1700000330000,
+      "seq": 19,
+      "at": 1700000570000,
       "by": "p2",
       "event": {
         "type": "artifactPosted",
@@ -1066,14 +1403,14 @@
           "owner": "p2",
           "scope": "participant",
           "text": "note-Bo",
-          "noteId": "n11",
-          "updatedAt": 1700000330000
+          "noteId": "n19",
+          "updatedAt": 1700000570000
         }
       }
     },
     {
-      "seq": 12,
-      "at": 1700000360000,
+      "seq": 20,
+      "at": 1700000600000,
       "by": "p3",
       "event": {
         "type": "artifactPosted",
@@ -1083,14 +1420,82 @@
           "owner": "p3",
           "scope": "participant",
           "text": "note-Cy",
-          "noteId": "n12",
-          "updatedAt": 1700000360000
+          "noteId": "n20",
+          "updatedAt": 1700000600000
         }
       }
     },
     {
-      "seq": 13,
-      "at": 1700000390000,
+      "seq": 21,
+      "at": 1700000630000,
+      "by": "p4",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p4",
+          "scope": "participant",
+          "text": "note-Dee",
+          "noteId": "n21",
+          "updatedAt": 1700000630000
+        }
+      }
+    },
+    {
+      "seq": 22,
+      "at": 1700000660000,
+      "by": "p5",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p5",
+          "scope": "participant",
+          "text": "note-Eve",
+          "noteId": "n22",
+          "updatedAt": 1700000660000
+        }
+      }
+    },
+    {
+      "seq": 23,
+      "at": 1700000690000,
+      "by": "p6",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p6",
+          "scope": "participant",
+          "text": "note-Fay",
+          "noteId": "n23",
+          "updatedAt": 1700000690000
+        }
+      }
+    },
+    {
+      "seq": 24,
+      "at": 1700000720000,
+      "by": "p7",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "solo",
+          "artifactId": "notes",
+          "owner": "p7",
+          "scope": "participant",
+          "text": "note-Gus",
+          "noteId": "n24",
+          "updatedAt": 1700000720000
+        }
+      }
+    },
+    {
+      "seq": 25,
+      "at": 1700000750000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -1112,6 +1517,20 @@
               "p2",
               "p3"
             ]
+          },
+          {
+            "id": "g2-3",
+            "members": [
+              "p4",
+              "p5"
+            ]
+          },
+          {
+            "id": "g2-4",
+            "members": [
+              "p6",
+              "p7"
+            ]
           }
         ],
         "artifacts": [
@@ -1121,9 +1540,9 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
-            "noteId": "n9",
+            "noteId": "n17",
             "bornStepId": "solo",
-            "updatedAt": 1700000270000
+            "updatedAt": 1700000510000
           },
           {
             "stepId": "pairs",
@@ -1131,9 +1550,9 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
-            "noteId": "n10",
+            "noteId": "n18",
             "bornStepId": "solo",
-            "updatedAt": 1700000300000
+            "updatedAt": 1700000540000
           },
           {
             "stepId": "pairs",
@@ -1141,9 +1560,9 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
-            "noteId": "n11",
+            "noteId": "n19",
             "bornStepId": "solo",
-            "updatedAt": 1700000330000
+            "updatedAt": 1700000570000
           },
           {
             "stepId": "pairs",
@@ -1151,22 +1570,63 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
-            "noteId": "n12",
+            "noteId": "n20",
             "bornStepId": "solo",
-            "updatedAt": 1700000360000
+            "updatedAt": 1700000600000
+          },
+          {
+            "stepId": "pairs",
+            "artifactId": "notes",
+            "owner": "p4",
+            "scope": "participant",
+            "text": "note-Dee",
+            "noteId": "n21",
+            "bornStepId": "solo",
+            "updatedAt": 1700000630000
+          },
+          {
+            "stepId": "pairs",
+            "artifactId": "notes",
+            "owner": "p5",
+            "scope": "participant",
+            "text": "note-Eve",
+            "noteId": "n22",
+            "bornStepId": "solo",
+            "updatedAt": 1700000660000
+          },
+          {
+            "stepId": "pairs",
+            "artifactId": "notes",
+            "owner": "p6",
+            "scope": "participant",
+            "text": "note-Fay",
+            "noteId": "n23",
+            "bornStepId": "solo",
+            "updatedAt": 1700000690000
+          },
+          {
+            "stepId": "pairs",
+            "artifactId": "notes",
+            "owner": "p7",
+            "scope": "participant",
+            "text": "note-Gus",
+            "noteId": "n24",
+            "bornStepId": "solo",
+            "updatedAt": 1700000720000
           }
         ],
         "timer": {
           "round": 1,
           "rounds": 1,
-          "durationMs": 300000
+          "durationMs": 300000,
+          "endsAt": 1700001050000
         },
         "rotation": null
       }
     },
     {
-      "seq": 14,
-      "at": 1700000420000,
+      "seq": 26,
+      "at": 1700000780000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -1183,6 +1643,15 @@
               "p2",
               "p3"
             ]
+          },
+          {
+            "id": "g3-2",
+            "members": [
+              "p4",
+              "p5",
+              "p6",
+              "p7"
+            ]
           }
         ],
         "artifacts": [
@@ -1192,9 +1661,9 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
-            "noteId": "n9",
+            "noteId": "n17",
             "bornStepId": "solo",
-            "updatedAt": 1700000270000
+            "updatedAt": 1700000510000
           },
           {
             "stepId": "foursomes",
@@ -1202,9 +1671,9 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
-            "noteId": "n10",
+            "noteId": "n18",
             "bornStepId": "solo",
-            "updatedAt": 1700000300000
+            "updatedAt": 1700000540000
           },
           {
             "stepId": "foursomes",
@@ -1212,9 +1681,9 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
-            "noteId": "n11",
+            "noteId": "n19",
             "bornStepId": "solo",
-            "updatedAt": 1700000330000
+            "updatedAt": 1700000570000
           },
           {
             "stepId": "foursomes",
@@ -1222,22 +1691,63 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
-            "noteId": "n12",
+            "noteId": "n20",
             "bornStepId": "solo",
-            "updatedAt": 1700000360000
+            "updatedAt": 1700000600000
+          },
+          {
+            "stepId": "foursomes",
+            "artifactId": "notes",
+            "owner": "p4",
+            "scope": "participant",
+            "text": "note-Dee",
+            "noteId": "n21",
+            "bornStepId": "solo",
+            "updatedAt": 1700000630000
+          },
+          {
+            "stepId": "foursomes",
+            "artifactId": "notes",
+            "owner": "p5",
+            "scope": "participant",
+            "text": "note-Eve",
+            "noteId": "n22",
+            "bornStepId": "solo",
+            "updatedAt": 1700000660000
+          },
+          {
+            "stepId": "foursomes",
+            "artifactId": "notes",
+            "owner": "p6",
+            "scope": "participant",
+            "text": "note-Fay",
+            "noteId": "n23",
+            "bornStepId": "solo",
+            "updatedAt": 1700000690000
+          },
+          {
+            "stepId": "foursomes",
+            "artifactId": "notes",
+            "owner": "p7",
+            "scope": "participant",
+            "text": "note-Gus",
+            "noteId": "n24",
+            "bornStepId": "solo",
+            "updatedAt": 1700000720000
           }
         ],
         "timer": {
           "round": 1,
           "rounds": 1,
-          "durationMs": 300000
+          "durationMs": 300000,
+          "endsAt": 1700001080000
         },
         "rotation": null
       }
     },
     {
-      "seq": 15,
-      "at": 1700000450000,
+      "seq": 27,
+      "at": 1700000810000,
       "by": "p0",
       "event": {
         "type": "voted",
@@ -1246,8 +1756,8 @@
           "artifactId": "pick-dots",
           "owner": "p0",
           "scope": "participant",
-          "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n10\",\"side\":\"yes\"}]",
-          "updatedAt": 1700000450000
+          "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n18\",\"side\":\"yes\"}]",
+          "updatedAt": 1700000810000
         },
         "voter": "p0",
         "forId": "notes",
@@ -1256,8 +1766,8 @@
       }
     },
     {
-      "seq": 16,
-      "at": 1700000480000,
+      "seq": 28,
+      "at": 1700000840000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -1272,7 +1782,11 @@
               "p0",
               "p1",
               "p2",
-              "p3"
+              "p3",
+              "p4",
+              "p5",
+              "p6",
+              "p7"
             ]
           }
         ],
@@ -1283,9 +1797,9 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
-            "noteId": "n9",
+            "noteId": "n17",
             "bornStepId": "solo",
-            "updatedAt": 1700000270000
+            "updatedAt": 1700000510000
           },
           {
             "stepId": "all",
@@ -1293,9 +1807,9 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
-            "noteId": "n10",
+            "noteId": "n18",
             "bornStepId": "solo",
-            "updatedAt": 1700000300000
+            "updatedAt": 1700000540000
           },
           {
             "stepId": "all",
@@ -1303,9 +1817,9 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
-            "noteId": "n11",
+            "noteId": "n19",
             "bornStepId": "solo",
-            "updatedAt": 1700000330000
+            "updatedAt": 1700000570000
           },
           {
             "stepId": "all",
@@ -1313,22 +1827,63 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
-            "noteId": "n12",
+            "noteId": "n20",
             "bornStepId": "solo",
-            "updatedAt": 1700000360000
+            "updatedAt": 1700000600000
+          },
+          {
+            "stepId": "all",
+            "artifactId": "notes",
+            "owner": "p4",
+            "scope": "participant",
+            "text": "note-Dee",
+            "noteId": "n21",
+            "bornStepId": "solo",
+            "updatedAt": 1700000630000
+          },
+          {
+            "stepId": "all",
+            "artifactId": "notes",
+            "owner": "p5",
+            "scope": "participant",
+            "text": "note-Eve",
+            "noteId": "n22",
+            "bornStepId": "solo",
+            "updatedAt": 1700000660000
+          },
+          {
+            "stepId": "all",
+            "artifactId": "notes",
+            "owner": "p6",
+            "scope": "participant",
+            "text": "note-Fay",
+            "noteId": "n23",
+            "bornStepId": "solo",
+            "updatedAt": 1700000690000
+          },
+          {
+            "stepId": "all",
+            "artifactId": "notes",
+            "owner": "p7",
+            "scope": "participant",
+            "text": "note-Gus",
+            "noteId": "n24",
+            "bornStepId": "solo",
+            "updatedAt": 1700000720000
           }
         ],
         "timer": {
           "round": 1,
           "rounds": 1,
-          "durationMs": 300000
+          "durationMs": 300000,
+          "endsAt": 1700001140000
         },
         "rotation": null
       }
     },
     {
-      "seq": 17,
-      "at": 1700000510000,
+      "seq": 29,
+      "at": 1700000870000,
       "by": "p1",
       "event": {
         "type": "artifactPosted",
@@ -1338,14 +1893,14 @@
           "owner": "g4-1",
           "scope": "group",
           "text": "harvest idea",
-          "noteId": "n17",
-          "updatedAt": 1700000510000
+          "noteId": "n29",
+          "updatedAt": 1700000870000
         }
       }
     },
     {
-      "seq": 18,
-      "at": 1700000540000,
+      "seq": 30,
+      "at": 1700000900000,
       "by": "p0",
       "event": {
         "type": "summarized",
@@ -1361,9 +1916,9 @@
               "owner": "p0",
               "scope": "participant",
               "text": "note-Hosty",
-              "noteId": "n9",
+              "noteId": "n17",
               "bornStepId": "solo",
-              "updatedAt": 1700000270000
+              "updatedAt": 1700000510000
             },
             {
               "stepId": "all",
@@ -1371,9 +1926,9 @@
               "owner": "p1",
               "scope": "participant",
               "text": "note-Ada",
-              "noteId": "n10",
+              "noteId": "n18",
               "bornStepId": "solo",
-              "updatedAt": 1700000300000
+              "updatedAt": 1700000540000
             },
             {
               "stepId": "all",
@@ -1381,9 +1936,9 @@
               "owner": "p2",
               "scope": "participant",
               "text": "note-Bo",
-              "noteId": "n11",
+              "noteId": "n19",
               "bornStepId": "solo",
-              "updatedAt": 1700000330000
+              "updatedAt": 1700000570000
             },
             {
               "stepId": "all",
@@ -1391,9 +1946,49 @@
               "owner": "p3",
               "scope": "participant",
               "text": "note-Cy",
-              "noteId": "n12",
+              "noteId": "n20",
               "bornStepId": "solo",
-              "updatedAt": 1700000360000
+              "updatedAt": 1700000600000
+            },
+            {
+              "stepId": "all",
+              "artifactId": "notes",
+              "owner": "p4",
+              "scope": "participant",
+              "text": "note-Dee",
+              "noteId": "n21",
+              "bornStepId": "solo",
+              "updatedAt": 1700000630000
+            },
+            {
+              "stepId": "all",
+              "artifactId": "notes",
+              "owner": "p5",
+              "scope": "participant",
+              "text": "note-Eve",
+              "noteId": "n22",
+              "bornStepId": "solo",
+              "updatedAt": 1700000660000
+            },
+            {
+              "stepId": "all",
+              "artifactId": "notes",
+              "owner": "p6",
+              "scope": "participant",
+              "text": "note-Fay",
+              "noteId": "n23",
+              "bornStepId": "solo",
+              "updatedAt": 1700000690000
+            },
+            {
+              "stepId": "all",
+              "artifactId": "notes",
+              "owner": "p7",
+              "scope": "participant",
+              "text": "note-Gus",
+              "noteId": "n24",
+              "bornStepId": "solo",
+              "updatedAt": 1700000720000
             },
             {
               "stepId": "all",
@@ -1401,8 +1996,8 @@
               "owner": "g4-1",
               "scope": "group",
               "text": "harvest idea",
-              "noteId": "n17",
-              "updatedAt": 1700000510000
+              "noteId": "n29",
+              "updatedAt": 1700000870000
             }
           ],
           "last": false
@@ -1410,8 +2005,8 @@
       }
     },
     {
-      "seq": 19,
-      "at": 1700000570000,
+      "seq": 31,
+      "at": 1700000930000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -1443,6 +2038,30 @@
             "members": [
               "p3"
             ]
+          },
+          {
+            "id": "g1-5",
+            "members": [
+              "p4"
+            ]
+          },
+          {
+            "id": "g1-6",
+            "members": [
+              "p5"
+            ]
+          },
+          {
+            "id": "g1-7",
+            "members": [
+              "p6"
+            ]
+          },
+          {
+            "id": "g1-8",
+            "members": [
+              "p7"
+            ]
           }
         ],
         "artifacts": [
@@ -1452,9 +2071,9 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
-            "noteId": "n9",
+            "noteId": "n17",
             "bornStepId": "solo",
-            "updatedAt": 1700000270000
+            "updatedAt": 1700000510000
           },
           {
             "stepId": "solo",
@@ -1462,9 +2081,9 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
-            "noteId": "n10",
+            "noteId": "n18",
             "bornStepId": "solo",
-            "updatedAt": 1700000300000
+            "updatedAt": 1700000540000
           },
           {
             "stepId": "solo",
@@ -1472,9 +2091,9 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
-            "noteId": "n11",
+            "noteId": "n19",
             "bornStepId": "solo",
-            "updatedAt": 1700000330000
+            "updatedAt": 1700000570000
           },
           {
             "stepId": "solo",
@@ -1482,22 +2101,63 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
-            "noteId": "n12",
+            "noteId": "n20",
             "bornStepId": "solo",
-            "updatedAt": 1700000360000
+            "updatedAt": 1700000600000
+          },
+          {
+            "stepId": "solo",
+            "artifactId": "solo-notes",
+            "owner": "p4",
+            "scope": "participant",
+            "text": "note-Dee",
+            "noteId": "n21",
+            "bornStepId": "solo",
+            "updatedAt": 1700000630000
+          },
+          {
+            "stepId": "solo",
+            "artifactId": "solo-notes",
+            "owner": "p5",
+            "scope": "participant",
+            "text": "note-Eve",
+            "noteId": "n22",
+            "bornStepId": "solo",
+            "updatedAt": 1700000660000
+          },
+          {
+            "stepId": "solo",
+            "artifactId": "solo-notes",
+            "owner": "p6",
+            "scope": "participant",
+            "text": "note-Fay",
+            "noteId": "n23",
+            "bornStepId": "solo",
+            "updatedAt": 1700000690000
+          },
+          {
+            "stepId": "solo",
+            "artifactId": "solo-notes",
+            "owner": "p7",
+            "scope": "participant",
+            "text": "note-Gus",
+            "noteId": "n24",
+            "bornStepId": "solo",
+            "updatedAt": 1700000720000
           }
         ],
         "timer": {
           "round": 1,
           "rounds": 1,
-          "durationMs": 180000
+          "durationMs": 180000,
+          "endsAt": 1700001110000
         },
         "rotation": null
       }
     },
     {
-      "seq": 20,
-      "at": 1700000600000,
+      "seq": 32,
+      "at": 1700000960000,
       "by": "p2",
       "event": {
         "type": "artifactPosted",
@@ -1506,14 +2166,15 @@
           "artifactId": "solo-notes",
           "owner": "p2",
           "scope": "participant",
-          "text": "[\"note-Bo\",\"my fifteen\"]",
-          "updatedAt": 1700000600000
+          "text": "my fifteen",
+          "noteId": "n32",
+          "updatedAt": 1700000960000
         }
       }
     },
     {
-      "seq": 21,
-      "at": 1700000630000,
+      "seq": 33,
+      "at": 1700000990000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -1530,18 +2191,37 @@
               "p2",
               "p3"
             ]
+          },
+          {
+            "id": "g2-2",
+            "members": [
+              "p4",
+              "p5",
+              "p6",
+              "p7"
+            ]
           }
         ],
         "artifacts": [
           {
             "stepId": "consultation",
             "artifactId": "solo-notes",
+            "owner": "p2",
+            "scope": "participant",
+            "text": "my fifteen",
+            "noteId": "n32",
+            "bornStepId": "solo",
+            "updatedAt": 1700000960000
+          },
+          {
+            "stepId": "consultation",
+            "artifactId": "solo-notes",
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
-            "noteId": "n9",
+            "noteId": "n17",
             "bornStepId": "solo",
-            "updatedAt": 1700000270000
+            "updatedAt": 1700000510000
           },
           {
             "stepId": "consultation",
@@ -1549,18 +2229,19 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
-            "noteId": "n10",
+            "noteId": "n18",
             "bornStepId": "solo",
-            "updatedAt": 1700000300000
+            "updatedAt": 1700000540000
           },
           {
             "stepId": "consultation",
             "artifactId": "solo-notes",
             "owner": "p2",
             "scope": "participant",
-            "text": "[\"note-Bo\",\"my fifteen\"]",
+            "text": "note-Bo",
+            "noteId": "n19",
             "bornStepId": "solo",
-            "updatedAt": 1700000600000
+            "updatedAt": 1700000570000
           },
           {
             "stepId": "consultation",
@@ -1568,38 +2249,80 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
-            "noteId": "n12",
+            "noteId": "n20",
             "bornStepId": "solo",
-            "updatedAt": 1700000360000
+            "updatedAt": 1700000600000
+          },
+          {
+            "stepId": "consultation",
+            "artifactId": "solo-notes",
+            "owner": "p4",
+            "scope": "participant",
+            "text": "note-Dee",
+            "noteId": "n21",
+            "bornStepId": "solo",
+            "updatedAt": 1700000630000
+          },
+          {
+            "stepId": "consultation",
+            "artifactId": "solo-notes",
+            "owner": "p5",
+            "scope": "participant",
+            "text": "note-Eve",
+            "noteId": "n22",
+            "bornStepId": "solo",
+            "updatedAt": 1700000660000
+          },
+          {
+            "stepId": "consultation",
+            "artifactId": "solo-notes",
+            "owner": "p6",
+            "scope": "participant",
+            "text": "note-Fay",
+            "noteId": "n23",
+            "bornStepId": "solo",
+            "updatedAt": 1700000690000
+          },
+          {
+            "stepId": "consultation",
+            "artifactId": "solo-notes",
+            "owner": "p7",
+            "scope": "participant",
+            "text": "note-Gus",
+            "noteId": "n24",
+            "bornStepId": "solo",
+            "updatedAt": 1700000720000
           }
         ],
         "timer": {
           "round": 1,
           "rounds": 1,
-          "durationMs": 240000
+          "durationMs": 240000,
+          "endsAt": 1700001230000
         },
         "rotation": null
       }
     },
     {
-      "seq": 22,
-      "at": 1700000660000,
+      "seq": 34,
+      "at": 1700001020000,
       "by": "p0",
       "event": {
         "type": "artifactPosted",
         "artifact": {
           "stepId": "consultation",
-          "artifactId": "commitments",
-          "owner": "g2-1",
-          "scope": "group",
-          "text": "[\"commit to try\"]",
-          "updatedAt": 1700000660000
+          "artifactId": "solo-notes",
+          "owner": "p0",
+          "scope": "participant",
+          "text": "consulted-Hosty",
+          "noteId": "n34",
+          "updatedAt": 1700001020000
         }
       }
     },
     {
-      "seq": 23,
-      "at": 1700000690000,
+      "seq": 35,
+      "at": 1700001050000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -1614,7 +2337,11 @@
               "p0",
               "p1",
               "p2",
-              "p3"
+              "p3",
+              "p4",
+              "p5",
+              "p6",
+              "p7"
             ]
           }
         ],
@@ -1622,14 +2349,15 @@
         "timer": {
           "round": 1,
           "rounds": 1,
-          "durationMs": 120000
+          "durationMs": 120000,
+          "endsAt": 1700001170000
         },
         "rotation": null
       }
     },
     {
-      "seq": 24,
-      "at": 1700000720000,
+      "seq": 36,
+      "at": 1700001080000,
       "by": "p0",
       "event": {
         "type": "artifactPosted",
@@ -1639,13 +2367,13 @@
           "owner": "p0",
           "scope": "participant",
           "text": "next-Hosty",
-          "updatedAt": 1700000720000
+          "updatedAt": 1700001080000
         }
       }
     },
     {
-      "seq": 25,
-      "at": 1700000750000,
+      "seq": 37,
+      "at": 1700001110000,
       "by": "p1",
       "event": {
         "type": "artifactPosted",
@@ -1655,13 +2383,13 @@
           "owner": "p1",
           "scope": "participant",
           "text": "next-Ada",
-          "updatedAt": 1700000750000
+          "updatedAt": 1700001110000
         }
       }
     },
     {
-      "seq": 26,
-      "at": 1700000780000,
+      "seq": 38,
+      "at": 1700001140000,
       "by": "p2",
       "event": {
         "type": "artifactPosted",
@@ -1671,13 +2399,13 @@
           "owner": "p2",
           "scope": "participant",
           "text": "next-Bo",
-          "updatedAt": 1700000780000
+          "updatedAt": 1700001140000
         }
       }
     },
     {
-      "seq": 27,
-      "at": 1700000810000,
+      "seq": 39,
+      "at": 1700001170000,
       "by": "p3",
       "event": {
         "type": "artifactPosted",
@@ -1687,13 +2415,77 @@
           "owner": "p3",
           "scope": "participant",
           "text": "next-Cy",
-          "updatedAt": 1700000810000
+          "updatedAt": 1700001170000
         }
       }
     },
     {
-      "seq": 28,
-      "at": 1700000840000,
+      "seq": 40,
+      "at": 1700001200000,
+      "by": "p4",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p4",
+          "scope": "participant",
+          "text": "next-Dee",
+          "updatedAt": 1700001200000
+        }
+      }
+    },
+    {
+      "seq": 41,
+      "at": 1700001230000,
+      "by": "p5",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p5",
+          "scope": "participant",
+          "text": "next-Eve",
+          "updatedAt": 1700001230000
+        }
+      }
+    },
+    {
+      "seq": 42,
+      "at": 1700001260000,
+      "by": "p6",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p6",
+          "scope": "participant",
+          "text": "next-Fay",
+          "updatedAt": 1700001260000
+        }
+      }
+    },
+    {
+      "seq": 43,
+      "at": 1700001290000,
+      "by": "p7",
+      "event": {
+        "type": "artifactPosted",
+        "artifact": {
+          "stepId": "share",
+          "artifactId": "my-next-step",
+          "owner": "p7",
+          "scope": "participant",
+          "text": "next-Gus",
+          "updatedAt": 1700001290000
+        }
+      }
+    },
+    {
+      "seq": 44,
+      "at": 1700001320000,
       "by": "p0",
       "event": {
         "type": "summarized",
@@ -1709,7 +2501,7 @@
               "owner": "p0",
               "scope": "participant",
               "text": "next-Hosty",
-              "updatedAt": 1700000720000
+              "updatedAt": 1700001080000
             },
             {
               "stepId": "share",
@@ -1717,7 +2509,7 @@
               "owner": "p1",
               "scope": "participant",
               "text": "next-Ada",
-              "updatedAt": 1700000750000
+              "updatedAt": 1700001110000
             },
             {
               "stepId": "share",
@@ -1725,7 +2517,7 @@
               "owner": "p2",
               "scope": "participant",
               "text": "next-Bo",
-              "updatedAt": 1700000780000
+              "updatedAt": 1700001140000
             },
             {
               "stepId": "share",
@@ -1733,7 +2525,39 @@
               "owner": "p3",
               "scope": "participant",
               "text": "next-Cy",
-              "updatedAt": 1700000810000
+              "updatedAt": 1700001170000
+            },
+            {
+              "stepId": "share",
+              "artifactId": "my-next-step",
+              "owner": "p4",
+              "scope": "participant",
+              "text": "next-Dee",
+              "updatedAt": 1700001200000
+            },
+            {
+              "stepId": "share",
+              "artifactId": "my-next-step",
+              "owner": "p5",
+              "scope": "participant",
+              "text": "next-Eve",
+              "updatedAt": 1700001230000
+            },
+            {
+              "stepId": "share",
+              "artifactId": "my-next-step",
+              "owner": "p6",
+              "scope": "participant",
+              "text": "next-Fay",
+              "updatedAt": 1700001260000
+            },
+            {
+              "stepId": "share",
+              "artifactId": "my-next-step",
+              "owner": "p7",
+              "scope": "participant",
+              "text": "next-Gus",
+              "updatedAt": 1700001290000
             }
           ],
           "last": true

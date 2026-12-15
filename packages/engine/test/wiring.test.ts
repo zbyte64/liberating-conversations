@@ -182,7 +182,8 @@ describe('flow wiring: host and peers over a transport', () => {
     peers.get('p3')?.command({ type: 'postNote', artifactId: 'notes', text: 'from p3' });
     flush();
 
-    for (const stepIndex of [1, 2, 3]) {
+    // Four people: the foursomes step seats the whole room, so it is skipped (solo → pairs → all).
+    for (const stepIndex of [1, 3]) {
       p1.command({ type: 'advanceStep' });
       flush();
       for (const [name, peer] of peers) {
@@ -221,7 +222,8 @@ describe('flow wiring: host and peers over a transport', () => {
   });
 
   it('a dropped event makes a peer request a snapshot and recover', () => {
-    const { network, host, peers, flush } = room(2);
+    // Eight people: the pairs and foursomes are kept, so each advance broadcasts a real step.
+    const { network, host, peers, flush } = room(7);
     joinAll(host, peers, flush);
     host.admitPeer('p1', 'p1', { capabilities: ['facilitate'] });
     flush();
@@ -251,7 +253,7 @@ describe('flow wiring: host and peers over a transport', () => {
   });
 
   it('recovers when the peer is behind by several events', () => {
-    const { network, host, peers, flush } = room(2);
+    const { network, host, peers, flush } = room(7);
     joinAll(host, peers, flush);
     host.admitPeer('p1', 'p1', { capabilities: ['facilitate'] });
     flush();

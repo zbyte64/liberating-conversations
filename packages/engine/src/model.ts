@@ -165,6 +165,11 @@ export interface StepPlan {
    * to rate, and `round` (1 to 5), which sets the offset (see `routing.ts`). Absent: no routing.
    */
   readonly routing?: { readonly of: string; readonly round: number };
+  /**
+   * A widening step (the next step's conversation in smaller groups): skipped when its groups
+   * and the next step's would both seat the whole room. Absent: the step always runs.
+   */
+  readonly skipWhenWhole?: boolean;
   readonly artifacts: readonly ArtifactPlan[];
 }
 
@@ -512,6 +517,7 @@ export type Command =
   | { readonly type: 'startTimer' }
   | { readonly type: 'pauseTimer' }
   | { readonly type: 'resumeTimer' }
+  /** Add time to the timer, or take it away with a negative `byMs` (at most an hour either way). */
   | { readonly type: 'extendTimer'; readonly byMs: number }
   | { readonly type: 'skipTimer' }
   /**
@@ -644,8 +650,9 @@ export type Command =
    */
   | { readonly type: 'release'; readonly artifactId: string; readonly stepId?: string }
   /**
-   * Flag one entry of the sender's own list (Phase 7). There is no way to name someone else:
-   * a flag is a statement the author makes about their own line.
+   * Flag one entry of the sender's own list, named by its text, or one of the sender's own note
+   * cards, named by its `noteId` (Phase 7). There is no way to name someone else: a flag is a
+   * statement the author makes about their own line.
    */
   | {
       readonly type: 'flagEntry';
@@ -785,7 +792,10 @@ export type Event =
    * visible to the room. One event for the whole artifact, so a wall fills in one apply.
    */
   | { readonly type: 'released'; readonly stepId: string; readonly artifactId: string }
-  /** One entry of a list was flagged; an empty `tags` list clears the entry's flags. */
+  /**
+   * One entry of a list (by text) or one note card (by noteId) was flagged; an empty `tags` list
+   * clears the entry's flags.
+   */
   | {
       readonly type: 'entryTagged';
       readonly stepId: string;

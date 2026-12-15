@@ -4,7 +4,7 @@ A scripted session for export golden files.
 
 - Room: room_golden_0001
 - Exported: 2023-11-14T22:28:20.000Z
-- Participants: Hosty, Ada, Bo, Cy
+- Participants: Hosty, Ada, Bo, Cy, Dee, Eve, Fay, Gus
 - Local saving: allowed
 
 ## Agenda
@@ -33,6 +33,14 @@ Write down your own first answers to the question. Anything goes: a habit to dro
 - Bo: note-Bo
 
 - Cy: note-Cy
+
+- Dee: note-Dee
+
+- Eve: note-Eve
+
+- Fay: note-Fay
+
+- Gus: note-Gus
 
 ### 2 — Pair up
 
@@ -66,24 +74,21 @@ Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingst
 
 Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.
 
-#### solo-notes (list, participant)
+#### solo-notes (notes, participant)
 
-- Bo:
-  1. note-Bo
-  2. my fifteen
+- Bo: my fifteen
 
 ### Ask your group for help
 
-One at a time: read your first move, then ask "what would make this easier?" Take what is useful and leave the rest. Add the commitment you land on to the shared view.
+One at a time: read the moves you brought to the group, then ask "what would make this easier?" Take what is useful and leave the rest; sharpen your own cards as you go.
 
-#### commitments (list, group)
+#### solo-notes (notes, participant)
 
-- g2-1:
-  1. commit to try
+- Hosty: consulted-Hosty
 
 ### Share what you committed to
 
-Add your next step, in one line, to the shared view. Then look for two things: who is working on something similar, and what help they might need.
+Write your next step on your card, in one line. Then look around the room for two things: who is working on something similar, and what help they might need.
 
 #### my-next-step (commitment, participant)
 
@@ -95,9 +100,21 @@ Add your next step, in one line, to the shared view. Then look for two things: w
 
 - Cy: next-Cy
 
+- Dee: next-Dee
+
+- Eve: next-Eve
+
+- Fay: next-Fay
+
+- Gus: next-Gus
+
 ## Commitments
 
 - Hosty: next-Hosty
 - Ada: next-Ada
 - Bo: next-Bo
 - Cy: next-Cy
+- Dee: next-Dee
+- Eve: next-Eve
+- Fay: next-Fay
+- Gus: next-Gus

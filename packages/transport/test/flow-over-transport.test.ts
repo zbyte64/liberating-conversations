@@ -201,8 +201,10 @@ async function room(count: number): Promise<Room> {
 }
 
 describe('1-2-4-All over the real transport (hub and participants)', () => {
-  it('runs every step with three participants and carries a note to the harvest', async () => {
-    const room1 = await room(3);
+  it('runs every step with seven participants and carries a note to the harvest', async () => {
+    // Seven people, so pairs and foursomes really split the room: a room the foursome would
+    // seat whole skips that step (the engine's redundant-step rule).
+    const room1 = await room(7);
     try {
       // Wait until every participant's replica knows the roster (the admissions broadcast).
       await waitFor(
@@ -257,7 +259,8 @@ describe('1-2-4-All over the real transport (hub and participants)', () => {
   }, 60_000);
 
   it('a peer that misses a broadcast asks for a snapshot over the transport and recovers', async () => {
-    const wired = await room(2);
+    // Large enough that neither the pairs nor the foursomes seat the whole room (not skipped).
+    const wired = await room(7);
     try {
       await waitFor(
         () => [...wired.peers.values()].every((peer) => peer.state.roster.length >= 2),

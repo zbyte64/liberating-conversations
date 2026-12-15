@@ -171,17 +171,17 @@ describe('What, So What, Now What?: three sequential debrief phases with collect
         .filter((step) => step.id.startsWith(stepIdPrefix))
         .flatMap((step) => step.artifacts)
         .find((artifact) => artifact.id === artifactId);
-    expect(byPhase('what', 'what-list')).toMatchObject({ kind: { kind: 'list' }, carry: 'group' });
+    expect(byPhase('what', 'what-list')).toMatchObject({ kind: { kind: 'notes' }, carry: 'group' });
     expect(byPhase('so-what', 'so-what-list')).toMatchObject({
-      kind: { kind: 'list' },
+      kind: { kind: 'notes' },
       carry: 'group',
     });
-    // The Now What phase ends with a commitment, which is what a string can carry onward.
+    // The Now What phase ends on each person's own next-step board.
     const last = structure?.steps[8];
     expect(last?.artifacts).toContainEqual(
       expect.objectContaining({
         id: 'next-step',
-        kind: expect.objectContaining({ kind: 'commitment' }),
+        kind: expect.objectContaining({ kind: 'notes' }),
       }),
     );
   });
@@ -241,7 +241,12 @@ describe('each structure declares the surface it is drawn with (Phase 7)', () =>
     const steps = findStructure(WHAT_SO_WHAT_NOW_WHAT_ID)?.steps ?? [];
     expect(steps.every((step) => step.surface?.component === 'w3-ladder')).toBe(true);
     // The ladder a step draws names the artifacts of the passes before it, never its own only.
-    expect(steps[7]?.surface?.artifacts).toEqual(['so-what-list', 'meaning-notes', 'next-step']);
+    expect(steps[7]?.surface?.artifacts).toEqual([
+      'what-list',
+      'so-what-list',
+      'meaning-notes',
+      'next-step',
+    ]);
   });
 
   it('gives 15% Solutions a card on every step, over the solo list', () => {
@@ -254,10 +259,10 @@ describe('each structure declares the surface it is drawn with (Phase 7)', () =>
     expect(steps.every((step) => step.surface?.artifacts?.[0] === 'solo-notes')).toBe(true);
   });
 
-  it('collects the 15% solo lines as a list, so each one can carry its own flags', () => {
+  it('collects the 15% solo lines as notes, so each card can carry its own flags', () => {
     const solo = findStructure(FIFTEEN_PERCENT_SOLUTIONS_ID)?.steps[0];
     expect(solo?.artifacts.find((artifact) => artifact.id === 'solo-notes')?.kind).toMatchObject({
-      kind: 'list',
+      kind: 'notes',
     });
   });
 

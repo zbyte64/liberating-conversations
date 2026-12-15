@@ -18,17 +18,17 @@ badged, and it is excluded from steps the structure keeps away from agents.
 
 Nine names. A command names the scope it needs; a member may hold any subset.
 
-| Scope           | Gates                                                                                                                      |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `observe`       | Being in the room and reading what its view shows.                                                                         |
-| `contribute`    | `postNote` (a note, list entry or commitment), `vote` (a dot) and `flagEntry` (one of the sender's own list entries).      |
-| `organize`      | `cluster` and `tag`: reshaping how values are _read_, never rewriting them.                                                |
-| `facilitate`    | `start`, `advanceStep`, `finishStructure`, `nextStructure`, `release` (revealing held values) and the five timer commands. |
-| `design`        | `proposeString`, `acceptProposal`, `rejectProposal` (the string, before it runs).                                          |
-| `host:admit`    | `admit` and `deny` — the lobby.                                                                                            |
-| `host:grant`    | `grant` and `revoke` — other members' scopes.                                                                              |
-| `host:kick`     | `kick` — removal, which also bans the peer for the rest of the session.                                                    |
-| `host:settings` | `settings` — session-wide choices such as `disableLocalSaving`.                                                            |
+| Scope           | Gates                                                                                                                                                                                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `observe`       | Being in the room and reading what its view shows.                                                                                                                                                                                  |
+| `contribute`    | `postNote` (a note, list entry or commitment), `vote` (a dot) and `flagEntry` (one of the sender's own entries: a list entry, or on a notes artifact the `noteId` of one's own live card).                                          |
+| `organize`      | `cluster` and `tag`: reshaping how values are _read_, never rewriting them.                                                                                                                                                         |
+| `facilitate`    | `start`, `advanceStep`, `finishStructure`, `nextStructure`, `release` (revealing held values) and the five timer commands. A step's timer starts running when the step starts; `extendTimer` takes a negative `byMs` to shorten it. |
+| `design`        | `proposeString`, `acceptProposal`, `rejectProposal` (the string, before it runs).                                                                                                                                                   |
+| `host:admit`    | `admit` and `deny` — the lobby.                                                                                                                                                                                                     |
+| `host:grant`    | `grant` and `revoke` — other members' scopes.                                                                                                                                                                                       |
+| `host:kick`     | `kick` — removal, which also bans the peer for the rest of the session.                                                                                                                                                             |
+| `host:settings` | `settings` — session-wide choices such as `disableLocalSaving`.                                                                                                                                                                     |
 
 **Defaults at admission.** The host decides. A knock that asks for nothing is admitted with
 `observe, contribute` if it is an agent, and `observe, contribute, organize, design` if it is a
@@ -162,26 +162,26 @@ any of the bound fields makes decryption fail.
 
 ### Tools
 
-| Tool                | Input                                                                            | Scope            |
-| ------------------- | -------------------------------------------------------------------------------- | ---------------- |
-| `post_note`         | `{ artifactId, text?, list?, forOwner? }`                                        | `contribute`     |
-| `cluster_artifacts` | `{ artifactId, stepId?, clusters: [{ label, members: [{owner, artifactId}] }] }` | `organize`       |
-| `tag_artifact`      | `{ artifactId, owner, stepId?, tags: string[] }`                                 | `organize`       |
-| `release`           | `{ artifactId, stepId? }` — reveals every held value of that artifact            | `facilitate`     |
-| `flag_entry`        | `{ artifactId, entry, tags: string[] }` — flags one of this agent's own entries  | `contribute`     |
-| `summarize_step`    | `{ text, artifactId? }` — posts the summary as this agent's note                 | `contribute`     |
-| `advance_step`      | `{ action?: 'advance' \| 'finish' \| 'next' }` — auto by default                 | `facilitate`     |
-| `set_timer`         | `{ action: 'start' \| 'pause' \| 'resume' \| 'extend' \| 'skip', byMs? }`        | `facilitate`     |
-| `start_session`     | `{ string? , structureId? }`                                                     | `facilitate`     |
-| `propose_string`    | `{ string }` — an LS string document                                             | `design`         |
-| `accept_proposal`   | `{ proposalId }`                                                                 | `design`         |
-| `reject_proposal`   | `{ proposalId }`                                                                 | `design`         |
-| `ask_group`         | `{ text }` — a chat line, visible to everybody                                   | none (admission) |
-| `admit_peer`        | `{ peer, capabilities? }`                                                        | `host:admit`     |
-| `deny_peer`         | `{ peer }`                                                                       | `host:admit`     |
-| `grant`             | `{ peer, capabilities }`                                                         | `host:grant`     |
-| `revoke`            | `{ peer, capabilities }`                                                         | `host:grant`     |
-| `kick`              | `{ peer }`                                                                       | `host:kick`      |
+| Tool                | Input                                                                                                                                     | Scope            |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `post_note`         | `{ artifactId, text?, list?, forOwner? }`                                                                                                 | `contribute`     |
+| `cluster_artifacts` | `{ artifactId, stepId?, clusters: [{ label, members: [{owner, artifactId}] }] }`                                                          | `organize`       |
+| `tag_artifact`      | `{ artifactId, owner, stepId?, tags: string[] }`                                                                                          | `organize`       |
+| `release`           | `{ artifactId, stepId? }` — reveals every held value of that artifact                                                                     | `facilitate`     |
+| `flag_entry`        | `{ artifactId, entry, tags: string[] }` — flags one of this agent's own entries                                                           | `contribute`     |
+| `summarize_step`    | `{ text, artifactId? }` — posts the summary as this agent's note                                                                          | `contribute`     |
+| `advance_step`      | `{ action?: 'advance' \| 'finish' \| 'next' }` — auto by default                                                                          | `facilitate`     |
+| `set_timer`         | `{ action: 'start' \| 'pause' \| 'resume' \| 'extend' \| 'skip', byMs? }` (`byMs` may be negative, within an hour either way, never zero) | `facilitate`     |
+| `start_session`     | `{ string? , structureId? }`                                                                                                              | `facilitate`     |
+| `propose_string`    | `{ string }` — an LS string document                                                                                                      | `design`         |
+| `accept_proposal`   | `{ proposalId }`                                                                                                                          | `design`         |
+| `reject_proposal`   | `{ proposalId }`                                                                                                                          | `design`         |
+| `ask_group`         | `{ text }` — a chat line, visible to everybody                                                                                            | none (admission) |
+| `admit_peer`        | `{ peer, capabilities? }`                                                                                                                 | `host:admit`     |
+| `deny_peer`         | `{ peer }`                                                                                                                                | `host:admit`     |
+| `grant`             | `{ peer, capabilities }`                                                                                                                  | `host:grant`     |
+| `revoke`            | `{ peer, capabilities }`                                                                                                                  | `host:grant`     |
+| `kick`              | `{ peer }`                                                                                                                                | `host:kick`      |
 
 A refused command is a tool error (`isError: true`) whose text is
 `<command> refused: <reason>`; reasons are the engine's (`missing-capability`,

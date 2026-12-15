@@ -30,6 +30,8 @@
     readonly movable: boolean;
     /** Another card may be dropped on this one to reorder (narrow form only). */
     readonly reorderable: boolean;
+    /** A card that stays where it is (a ranked board): no grab cursor, and touch scrolls past it. */
+    readonly fixed?: boolean;
     /**
      * Read when the card leaves this spot: true while the card is still on the board (it moved
      * from a diagram's tray onto the diagram), so it leaves without the tear-off animation.
@@ -51,6 +53,7 @@
     mine,
     movable,
     reorderable,
+    fixed = false,
     staying,
     arrived = false,
     onintent,
@@ -79,6 +82,7 @@
 <div
   class="sticky-note"
   class:placed
+  class:in-rank={fixed}
   class:held={card.held}
   class:dragging={draggable.isDragging}
   class:arrived
@@ -106,3 +110,11 @@
 >
   {@render children()}
 </div>
+
+<style>
+  /* Not `.fixed`: that is Tailwind's position utility. */
+  .sticky-note.in-rank {
+    cursor: default;
+    touch-action: auto;
+  }
+</style>

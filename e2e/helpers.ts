@@ -19,6 +19,19 @@ export async function consoleClick(page: Page, testId: string): Promise<void> {
   await target.click();
 }
 
+/**
+ * Ends the running timer from the facilitator's time pill: the pill opens the timer popover,
+ * whose End timer button skips the step's timer. The popover is closed again afterwards.
+ */
+export async function endTimer(page: Page): Promise<void> {
+  await page.getByTestId('time-left').click();
+  const popover = page.locator('#timer-popover');
+  await expect(popover).toBeVisible();
+  const end = page.getByTestId('end-timer');
+  if ((await end.count()) > 0) await end.click();
+  if (await popover.isVisible()) await page.keyboard.press('Escape');
+}
+
 export type SheetName = 'chat' | 'lobby' | 'history' | 'instructions';
 
 /** Opens a room sheet from the rail, the same gesture a person makes; returns the sheet. */

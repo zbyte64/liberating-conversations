@@ -101,9 +101,9 @@ test.describe('host loss in the browser', () => {
     const host = await openAsHost(browser);
     const guests: Logged[] = [];
     try {
-      const names = ['Ada', 'Bo'];
+      const names = ['Ada', 'Bo', 'Cy'];
       for (const name of names) guests.push(await knocker(browser, host.invite, name));
-      await expect(host.page.getByTestId('knock')).toHaveCount(2);
+      await expect(host.page.getByTestId('knock')).toHaveCount(3);
       for (const name of names) await admit(host.page, name);
       for (const [index, guest] of guests.entries()) {
         await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
@@ -135,8 +135,8 @@ test.describe('host loss in the browser', () => {
       await expect(host.page.getByTestId('step-title')).toHaveText('2 — Pair up');
       await expect(deputy.page.getByTestId('step-title')).toHaveText('2 — Pair up');
 
-      // --- The host's browser goes away mid-step. (The survivors are the deputy and one other
-      // guest; a host's own page is gone with it, so the degradation banner is not what this
+      // --- The host's browser goes away mid-step. (The survivors are the deputy and the other
+      // guests; a host's own page is gone with it, so the degradation banner is not what this
       // test can see — that is a network partition, covered by the unit tests.)
       const killedAt = Date.now();
       await host.context.close();
@@ -163,7 +163,7 @@ test.describe('host loss in the browser', () => {
       await expect(
         deputy.page.getByTestId('step-title'),
         `deputy console: ${deputy.logs.join(' | ')}`,
-      ).toHaveText(/Join another pair|Foursome|4 —/, { timeout: RESUME_BUDGET_MS });
+      ).toHaveText(/All — Harvest together/, { timeout: RESUME_BUDGET_MS });
       const resumedIn = Date.now() - killedAt;
       expect(resumedIn, `resume took ${resumedIn} ms (budget ${RESUME_BUDGET_MS} ms)`).toBeLessThan(
         RESUME_BUDGET_MS,
@@ -172,7 +172,7 @@ test.describe('host loss in the browser', () => {
       await expect(
         survivor.page.getByTestId('step-title'),
         `survivor console: ${survivor.logs.join(' | ')}`,
-      ).toHaveText(/Join another pair|Foursome|4 —/, { timeout: RESUME_BUDGET_MS });
+      ).toHaveText(/All — Harvest together/, { timeout: RESUME_BUDGET_MS });
 
       // --- The note posted before the loss is still in the room.
       await expect(
@@ -197,9 +197,9 @@ test.describe('refresh rejoin', () => {
     const host = await openAsHost(browser);
     const guests: Logged[] = [];
     try {
-      const names = ['Ada', 'Bo'];
+      const names = ['Ada', 'Bo', 'Cy'];
       for (const name of names) guests.push(await knocker(browser, host.invite, name));
-      await expect(host.page.getByTestId('knock')).toHaveCount(2);
+      await expect(host.page.getByTestId('knock')).toHaveCount(3);
       for (const name of names) await admit(host.page, name);
       for (const [index, guest] of guests.entries()) {
         await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
@@ -314,7 +314,7 @@ test.describe('three kills in one string', () => {
       });
       await consoleClick(ada.page, 'advance-step');
       for (const page of [bo.page, cy.page]) {
-        await expect(page.getByTestId('step-title')).toHaveText('4 — Join another pair', {
+        await expect(page.getByTestId('step-title')).toHaveText('All — Harvest together', {
           timeout: RESUME_BUDGET_MS,
         });
       }
@@ -332,9 +332,10 @@ test.describe('three kills in one string', () => {
       ).toHaveText('Bo', { timeout: RESUME_BUDGET_MS });
       const secondResume = Date.now() - killedAt;
       expect(secondResume, `resume took ${secondResume} ms`).toBeLessThan(RESUME_BUDGET_MS);
-      // Bo is the promoted host now; keep its trace before Bo dies too.
+      // Bo is the promoted host now; keep its trace before Bo dies too. The string is at its
+      // last step, so Bo commits a note (a command of its own) rather than an advance.
+      await postNote(bo.page, 'Bo’s note, posted as host');
       await captureTraces();
-      await consoleClick(bo.page, 'advance-step');
       await expect(cy.page.getByTestId('step-title')).toHaveText('All — Harvest together', {
         timeout: RESUME_BUDGET_MS,
       });
@@ -355,9 +356,11 @@ test.describe('three kills in one string', () => {
       });
       await expect(cy.page.getByTestId('summary-last')).toBeVisible({ timeout: RESUME_BUDGET_MS });
       // Every step carried the note, and the closing summary still names it.
-      await expect(cy.page.getByTestId('summary-artifact-text')).toContainText(
-        'Ada’s note, carried through every kill',
-      );
+      await expect(
+        cy.page
+          .getByTestId('summary-artifact-text')
+          .filter({ hasText: 'Ada’s note, carried through every kill' }),
+      ).toBeVisible();
     } finally {
       await captureTraces();
       for (const guest of guests) await guest.context.close().catch(() => undefined);

@@ -76,17 +76,13 @@ describe('flow session: facilitator console', () => {
     expect(host.view().stepIndex).toBe(0);
     expect(host.view().stepCount).toBe(4);
     expect(host.view().groups).toHaveLength(2); // solo: one group per person
-    host.advance();
-    seen.push(host.view().stepTitle);
-    // Two people pair up.
-    expect(host.view().groups).toHaveLength(1);
-    host.advance();
+    // Two people: pairs and foursomes would each seat the whole room, so both are skipped.
     host.advance();
     seen.push(host.view().stepTitle);
     expect(host.view().stepIndex).toBe(3);
+    expect(host.view().groups).toHaveLength(1);
     expect(seen[0]).toContain('Think alone');
-    expect(seen[1]).toContain('Pair up');
-    expect(seen[2]).toContain('Harvest');
+    expect(seen[1]).toContain('Harvest');
   });
 
   it('drives the timer: start, pause, resume, extend and skip', () => {

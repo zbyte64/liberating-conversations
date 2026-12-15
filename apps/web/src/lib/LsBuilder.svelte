@@ -5,12 +5,12 @@
   import {
     DURATION_MAX,
     DURATION_MIN,
-    FULL_DURATION,
     add,
     artifactsOf,
     build,
     clearLocally,
     draftFromTemplate,
+    durationLabel,
     exportDraft,
     importDraft,
     loadLocally,
@@ -232,9 +232,7 @@
             <span class="flex items-baseline justify-between gap-2 text-sm">
               <span class="font-semibold">Duration</span>
               <span class="tabular opacity-80" data-testid="builder-duration-label">
-                {entry.durationMs === FULL_DURATION
-                  ? 'as written'
-                  : `${Math.round(entry.durationMs / 10)}% of the written time`}
+                {durationLabel(entry.structureId, entry.durationMs)}
               </span>
             </span>
             <input

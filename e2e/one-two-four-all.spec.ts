@@ -6,8 +6,9 @@ import { consoleClick, expandConsole } from './helpers';
  *
  * Four independent browser contexts open one room: the host (who is also the facilitator and
  * the state host) plus three participants, each on the **real** signaling Worker in workerd
- * (`playwright.config.ts` starts it). The session runs solo reflection → pairs → foursomes →
- * all-group harvest, and a note written in the solo step is shown in the shared All view.
+ * (`playwright.config.ts` starts it). The session runs solo reflection → pairs → all-group
+ * harvest: with four people the two pairs already seat the whole room, so the foursome step
+ * is skipped. A note written in the solo step is shown in the shared All view.
  *
  * The engine-level exhaustive run for every roster size 2–30 is in
  * `packages/engine/test/one-two-four-all.test.ts`; this test proves the same flow over the
@@ -39,7 +40,7 @@ async function knocker(browser: Browser, invite: string, name: string): Promise<
 }
 
 test.describe('1-2-4-All in the browser', () => {
-  test('four people run every step and a solo note reaches the All view', async ({
+  test('four people run solo and pairs, skip the foursome, and a solo note reaches the All view', async ({
     browser,
     baseURL,
   }) => {
@@ -106,14 +107,9 @@ test.describe('1-2-4-All in the browser', () => {
       await expandConsole(hostPage);
       await expect(hostPage.getByTestId('group')).toHaveCount(2);
 
-      // Step 3 — foursomes: two pairs merge into one group of four (no pair split).
-      await consoleClick(hostPage, 'advance-step');
-      await expect(hostPage.getByTestId('step-title')).toHaveText('4 — Join another pair');
-      await expect(hostPage.getByTestId('group')).toHaveCount(1);
-      await expect(hostPage.getByTestId('group')).toContainText('Hosty');
-
-      // Step 4 — the All step: the Chatterfall surface, where each person's idea is held
-      // until the facilitator releases the wall.
+      // Step 3 — the foursome is skipped: two pairs of four already seat the whole room, and the
+      // All step after it seats the room too, so the pairs go straight to the harvest. The
+      // Chatterfall surface holds each person's idea until the facilitator releases the wall.
       await consoleClick(hostPage, 'advance-step');
       await expect(hostPage.getByTestId('step-title')).toHaveText('All — Harvest together');
       await expect(hostPage.getByTestId('chatterfall')).toBeVisible();
@@ -148,31 +144,32 @@ test.describe('1-2-4-All in the browser', () => {
       await expect(ada.page.getByTestId('chatterfall-wall')).toContainText('Bo idea, held');
       await expect(ada.page.getByTestId('chatterfall-released')).toBeVisible();
 
-      // The timer: the facilitator starts the harvest clock, pauses it and resumes it. The
-      // countdown is rendered from the host's end timestamp, which every client formats with
-      // its own clock and its own offset estimate.
-      await expect(hostPage.getByTestId('start-timer')).toBeVisible();
-      await expect(hostPage.getByTestId('time-left')).toHaveText('5:00');
-      await consoleClick(hostPage, 'start-timer');
+      // The timer: it starts with the step, and the facilitator pauses and resumes it from the
+      // popover that opens on the time pill. The countdown is rendered from the host's end
+      // timestamp, which every client formats with its own clock and its own offset estimate.
+      await expect(hostPage.getByTestId('time-left')).toHaveText(/^[45]:\d\d$/);
+      await hostPage.getByTestId('time-left').click();
       await expect(hostPage.getByTestId('pause-timer')).toBeVisible({ timeout: 10_000 });
       // It counts down between events: the page ticks the host's end timestamp once a second.
-      await expect(hostPage.getByTestId('time-left')).not.toHaveText('5:00', { timeout: 10_000 });
+      await expect(hostPage.getByTestId('time-left')).not.toHaveText(/^5:00$/, { timeout: 10_000 });
       // A participant sees the same countdown without being able to touch it.
       const watcher = guests[0];
       if (!watcher) throw new Error('no participant to read the timer');
       await expect(watcher.page.getByTestId('my-time-left')).not.toHaveText('5:00', {
         timeout: 10_000,
       });
-      await consoleClick(hostPage, 'pause-timer');
+      await hostPage.getByTestId('pause-timer').click();
       // Paused: the remaining time is frozen and the control offers to resume.
       await expect(hostPage.getByTestId('resume-timer')).toBeVisible();
       await expect(hostPage.getByTestId('timer-paused')).toBeVisible();
       const paused = (await hostPage.getByTestId('time-left').textContent()) ?? '';
-      expect(paused).toMatch(/4:5[0-9]|5:00/);
+      expect(paused).toMatch(/^[0-5]?\d:[0-5]\d$/);
       await hostPage.waitForTimeout(1_200);
       await expect(hostPage.getByTestId('time-left')).toHaveText(paused);
-      await consoleClick(hostPage, 'resume-timer');
+      await hostPage.getByTestId('resume-timer').click();
       await expect(hostPage.getByTestId('pause-timer')).toBeVisible();
+      await hostPage.keyboard.press('Escape');
+      await expect(hostPage.getByTestId('pause-timer')).toHaveCount(0);
     } finally {
       for (const guest of guests) await guest.close();
       await hostContext.close();

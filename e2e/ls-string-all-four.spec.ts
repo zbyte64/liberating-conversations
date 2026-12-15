@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { consoleClick, openHostRoom } from './helpers';
+import { consoleClick, endTimer, openHostRoom } from './helpers';
 
 /**
  * A string of all four structures, end to end, in several browsers (Phase 3 exit criterion:
@@ -55,6 +55,8 @@ function walkScript(): string[] {
   const oneTwoFour = '1-2-4-All';
   const whatSoWhatNow = 'What, So What, Now What?';
   const fifteen = '15% Solutions';
+  // A four-person room skips the foursome and every W3 group step: each is the same people as the
+  // step after it, so the walk goes straight from pairs to the room, and from solo to the room.
   return [
     `${impromptu}|Think for a minute`,
     // Impromptu Networking's rotation runs three rounds; each round is its own step state.
@@ -66,18 +68,14 @@ function walkScript(): string[] {
 
     `${oneTwoFour}|1 — Think alone`,
     `${oneTwoFour}|2 — Pair up`,
-    `${oneTwoFour}|4 — Join another pair`,
     `${oneTwoFour}|All — Harvest together`,
     `${oneTwoFour}|summary`,
 
     `${whatSoWhatNow}|What — on your own`,
-    `${whatSoWhatNow}|What — in small groups`,
     `${whatSoWhatNow}|What — with the room`,
     `${whatSoWhatNow}|So What — on your own`,
-    `${whatSoWhatNow}|So What — in small groups`,
     `${whatSoWhatNow}|So What — with the room`,
     `${whatSoWhatNow}|Now What — on your own`,
-    `${whatSoWhatNow}|Now What — in small groups`,
     `${whatSoWhatNow}|Now What — with the room`,
     `${whatSoWhatNow}|summary`,
 
@@ -232,8 +230,8 @@ test.describe('a string of all four structures in several browsers', () => {
         // step's next entry.
         seenSpine.push(expected);
         position += 1;
-        const skip = hostPage.getByTestId('skip-timer');
-        if (await skip.isVisible()) await skip.click();
+        await endTimer(hostPage);
+
         // Try to advance; at the end of a structure the engine refuses (there is no next step)
         // and the facilitator finishes the structure instead, which puts its summary screen up.
         const nextScript = script[position];

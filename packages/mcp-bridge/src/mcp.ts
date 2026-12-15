@@ -381,10 +381,17 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     'set_timer',
     {
       title: 'Drive the timer',
-      description: 'Start, pause, resume, extend or skip the step timer (facilitate).',
+      description:
+        'Start, pause, resume, extend or skip the step timer (facilitate). Extend takes byMs, which may be negative to shorten the timer (at most one hour either way; default +60000).',
       inputSchema: {
         action: z.enum(['start', 'pause', 'resume', 'extend', 'skip']),
-        byMs: z.number().int().positive().optional(),
+        byMs: z
+          .number()
+          .int()
+          .min(-3_600_000)
+          .max(3_600_000)
+          .refine((ms) => ms !== 0, 'byMs must not be zero')
+          .optional(),
       },
     },
     async ({ action, byMs }) => {

@@ -183,7 +183,11 @@ describe('committed means acknowledged — except before there is a deputy', () 
     expect(deputy.state.seq).toBe(seqAtElection);
 
     // One command after the election: the snapshot plus the events after it carry everything.
-    const outcome = await host.runRemote('host', { type: 'advanceStep' });
+    const outcome = await host.runRemote('host', {
+      type: 'postNote',
+      artifactId: 'notes',
+      text: 'after the election',
+    });
     expect(outcome.accepted).toBe(true);
     await bus.settle(receive);
     expect(deputy.state.seq).toBe(host.state.seq);
@@ -250,10 +254,11 @@ describe('a host named by its own socket id', () => {
     expect(host.state.current?.stepIndex).toBe(0);
     host.receive({ from: 'p1', body: { type: 'flow-command', payload: { type: 'advanceStep' } } });
     // The commit rule answers the sender through a promise: the command is numbered, logged and
-    // applied before that promise settles, which is what the page awaits too.
+    // applied before that promise settles, which is what the page awaits too. A room of one
+    // seats the whole room in the pairs step, so the small-group steps are skipped: solo → all.
     await Promise.resolve();
     await Promise.resolve();
-    expect(host.state.current?.stepIndex).toBe(1);
+    expect(host.state.current?.stepIndex).toBe(3);
     expect(seqs(host.log)).toEqual(Array.from({ length: host.state.seq }, (_, index) => index + 1));
   });
 

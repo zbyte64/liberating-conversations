@@ -67,7 +67,7 @@ test.describe('LS string builder', () => {
     const second = page.getByTestId('builder-entry').nth(1);
     await second.getByTestId('builder-duration').fill('1500');
     await expect(second.getByTestId('builder-duration-label')).toHaveText(
-      /150% of the written time/,
+      /13 min 30 s \(written 9 min\)/,
     );
     await second.getByTestId('builder-entry-invitation').fill('Who do I not know yet?');
 

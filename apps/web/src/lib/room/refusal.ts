@@ -1,0 +1,34 @@
+import type { RejectionReason } from '@libcon/engine';
+
+/**
+ * What a refused command says on screen, one sentence per engine rejection code: the problem,
+ * then what to do about it. A code the engine adds later falls back to a generic sentence
+ * rather than showing the raw code.
+ */
+const SENTENCES: Record<RejectionReason, string> = {
+  'not-member': 'You are not part of this session, so this cannot be done from here.',
+  'missing-capability': 'Your role in this room does not allow that.',
+  'unknown-structure': 'That structure is not in this string.',
+  'no-session': 'The session has not started yet.',
+  invalid: 'That does not fit the current step. Check the step and try again.',
+  'no-timer': 'There is no timer running to change.',
+  'not-last-step': 'This is the last step of the structure. Finish the structure to move on.',
+  'unknown-peer': 'That person has already left the room.',
+  'cannot-target-host': 'The host cannot be changed this way.',
+  'cannot-grant-unheld': 'You can only give on what you hold yourself.',
+  'cannot-change-own-scope': 'You cannot change your own permissions.',
+  'unknown-artifact': 'That card is no longer in the room.',
+  'unknown-note': 'That note is no longer in the room.',
+  'empty-note': 'A note needs some text before it can be added.',
+  'no-core-group': 'This step needs a group to hold it, and none is formed yet.',
+  'agents-excluded': 'Agents do not take part in this step.',
+  'rate-limited': 'Too many changes at once. Wait a moment and try again.',
+  'unknown-proposal': 'That proposal is no longer open.',
+};
+
+const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';
+
+/** The sentence for a refusal code; an unknown code gets the generic sentence. */
+export function refusalSentence(reason: string): string {
+  return Object.hasOwn(SENTENCES, reason) ? SENTENCES[reason as RejectionReason] : GENERIC;
+}

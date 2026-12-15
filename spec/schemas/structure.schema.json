@@ -212,6 +212,9 @@
             "of",
             "round"
           ]
+        },
+        "skipWhenWhole": {
+          "type": "boolean"
         }
       },
       "required": [

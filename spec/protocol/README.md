@@ -143,7 +143,7 @@ badges it and subjects it to the exclusion rules.
 **Surface vocabulary (0.3).** A structure step may declare `surface` (component name plus the
 artifact ids it reads) and an artifact may declare `held`; both travel in the plan and the
 engine treats them as data. Two commands ride the same bodies: `release` (`facilitate`) and
-`flagEntry` (`contribute`), with the events `released` and `entryTagged` and the state list
+`flagEntry` (`contribute`; on a notes artifact, the `noteId` of one's own live card), with the events `released` and `entryTagged` and the state list
 `entryTags`. Holding is a view contract, not encryption: the room key remains the trust
 boundary (ADR 0028), and a 0.2 peer that knows neither command simply renders its generic
 panels. `spec/CHANGELOG.md` has the field list.

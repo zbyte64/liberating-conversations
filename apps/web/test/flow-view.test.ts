@@ -422,6 +422,10 @@ describe('flow view: position artifacts (template family)', () => {
 describe('flow view: the dots that name a scenario matrix’s axes (template family)', () => {
   it('keeps the dotted step whole for the scenarios step: its dots as JSON and its cards', () => {
     const { host } = room();
+    // Eight people: the pairs and the scenario groups of four to five are kept, not seated whole.
+    for (const peer of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) {
+      host.admitPeer(peer, peer, ['facilitate', 'contribute']);
+    }
     host.start('critical-uncertainties');
     host.saveNote('uncertainties', 'funding holds');
     host.advance(); // into the pairs step
@@ -477,14 +481,17 @@ describe('flow view: per-entry flags (Phase 7)', () => {
   it('keeps a flag set in an earlier step of the same structure', () => {
     const { host } = room();
     host.start('what-so-what-now-what');
-    host.advance(); // into the small-group step, whose list the group writes
-    const list = host.view().artifacts.find((artifact) => artifact.kind === 'list');
-    if (!list) throw new Error('the group step collects a list');
-    host.saveNote(list.artifactId, 'one observation');
-    host.flagEntry(list.artifactId, 'one observation', ['share']);
-    host.advance(); // the room step: the flag was set one step back
+    // Two people: the small-group step is skipped, so this is the whole-room step where the list is.
+    host.advance();
+    const stepWhere = host.view().stepId;
+    host.saveNote('what-list', 'one observation');
+    const card = host.view().artifacts.find((artifact) => artifact.artifactId === 'what-list');
+    const noteId = card?.noteId;
+    if (noteId === undefined) throw new Error('the what step collects a what-list card');
+    host.flagEntry('what-list', noteId, ['share']);
+    host.advance(); // the next step: the flag was set one step back
     expect(host.view().entryTags).toMatchObject([
-      { stepId: 'what-group', artifactId: list.artifactId, entry: 'one observation' },
+      { stepId: stepWhere, artifactId: 'what-list', entry: noteId },
     ]);
   });
 });

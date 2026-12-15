@@ -76,6 +76,8 @@ export const oneTwoFourAll: StructureInput = {
       facilitatorNote:
         'Keep the pairs short and time-boxed; a trio where the count is odd works fine.',
       grouping: { kind: 'pairs', across: 'adjacent' },
+      // A room too small to split into pairs and foursomes goes straight to the harvest.
+      skipWhenWhole: true,
       durationMs: 300_000,
       rounds: 1,
       artifacts: [
@@ -99,6 +101,7 @@ export const oneTwoFourAll: StructureInput = {
       facilitatorNote:
         'Pairs stay together inside the foursome. Ask for one idea per foursome rather than a list; the dots make the pick visible without anyone arguing for their own card.',
       grouping: { kind: 'merge', size: 4, max: 5 },
+      skipWhenWhole: true,
       durationMs: 300_000,
       rounds: 1,
       artifacts: [

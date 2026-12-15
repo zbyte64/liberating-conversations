@@ -1,20 +1,31 @@
 <script lang="ts">
   import type { FlowView } from '@libcon/agent-peer';
+  import TimerControl from '#lib/room/TimerControl.svelte';
+  import type { TimerActions } from '#lib/room/timer-control';
 
   /**
    * The top line of a running session: where the room is in the string and how much time the
    * step has left, in one line. One segment per structure; the current structure splits into
-   * its steps, and the current step's segment fills as its time runs. The time itself sits at
-   * the right, amber while it runs ("now"). It replaces any "step N of M" prose on screen.
+   * its steps, and the current step's segment fills as its time runs. Every segment carries its
+   * title as a tooltip and an accessible name. The facilitator also reads compact labels: the
+   * current structure's step titles, and the other structures' titles; a narrow screen keeps
+   * only the current and the next. The time sits at the right (`TimerControl`).
    */
   interface Props {
     readonly view: FlowView;
     readonly timeLeft: string;
+    /** The time left in milliseconds, as this browser shows it now. */
+    readonly liveMs: number;
+    readonly timeUp: boolean;
     /** The time's testid: the facilitator reads the shared timer, a participant their own. */
     readonly timeTestId: string;
+    /** Every structure's title, in string order. */
+    readonly structureTitles: readonly string[];
+    /** Present for the facilitator only. */
+    readonly actions?: TimerActions;
   }
 
-  let { view, timeLeft, timeTestId }: Props = $props();
+  let { view, timeLeft, liveMs, timeUp, timeTestId, structureTitles, actions }: Props = $props();
 
   // A step's full length is not in the view; the most remaining time seen for this step is.
   let longest = $state(0);
@@ -34,7 +45,12 @@
   );
   const structures = $derived(Array.from({ length: view.structureCount }, (_, index) => index));
   const steps = $derived(Array.from({ length: view.stepCount }, (_, index) => index));
-  const running = $derived(view.timerRunning && !view.timerPaused);
+
+  function stepFill(step: number): string {
+    if (step < view.stepIndex) return '100%';
+    if (step === view.stepIndex) return `${Math.round(elapsed * 1000) / 10}%`;
+    return '0%';
+  }
 </script>
 
 <div class="flex items-center gap-4">
@@ -45,49 +61,79 @@
     {view.structureTitle}
   </p>
 
-  <ol class="flex min-w-0 flex-1 items-center gap-1.5" aria-label="Where the room is in the string">
+  <ol class="flex min-w-0 flex-1 items-start gap-1.5" aria-label="Where the room is in the string">
     {#each structures as structure (structure)}
       {@const current = structure === view.structureIndex}
+      {@const done = structure < view.structureIndex}
+      {@const title = structureTitles[structure] ?? ''}
       <li
-        class="flex min-w-0 gap-0.5"
+        class="flex min-w-0 flex-col gap-1"
         style:flex-grow={current ? Math.max(2, view.stepCount) : 1}
         aria-current={current ? 'step' : undefined}
+        {title}
       >
-        {#if current}
-          {#each steps as step (step)}
-            <span
-              class="relative h-1.5 min-w-1 flex-1 overflow-hidden rounded-full bg-base-content/15"
-            >
+        <span class="flex gap-0.5">
+          {#if current}
+            {#each steps as step (step)}
+              {@const stepTitle = view.structureSteps[step]?.title ?? ''}
               <span
-                class="absolute inset-y-0 left-0 rounded-full bg-base-content transition-[width] duration-700 ease-linear"
-                style:width={step < view.stepIndex
-                  ? '100%'
-                  : step === view.stepIndex
-                    ? `${Math.round(elapsed * 1000) / 10}%`
-                    : '0%'}
-              ></span>
-            </span>
-          {/each}
-        {:else}
-          <span
-            class="h-1.5 min-w-1 flex-1 rounded-full {structure < view.structureIndex
-              ? 'bg-base-content'
-              : 'bg-base-content/15'}"
-          ></span>
+                class="relative h-1.5 min-w-1 flex-1 overflow-hidden rounded-full bg-base-content/15"
+                title={stepTitle}
+              >
+                <span
+                  class="absolute inset-y-0 left-0 rounded-full bg-base-content transition-[width] duration-700 ease-linear"
+                  style:width={stepFill(step)}
+                ></span>
+                <span class="sr-only">
+                  {stepTitle}{step < view.stepIndex
+                    ? ', done'
+                    : step === view.stepIndex
+                      ? ', now'
+                      : ''}
+                </span>
+              </span>
+            {/each}
+          {:else}
+            <span
+              class="h-1.5 min-w-1 flex-1 rounded-full {done
+                ? 'bg-base-content'
+                : 'bg-base-content/15'}"
+            ></span>
+          {/if}
+        </span>
+
+        <span class="sr-only">{title}{current ? ', current' : done ? ', done' : ''}</span>
+
+        {#if actions}
+          <span aria-hidden="true" class="flex min-w-0 gap-0.5 text-xs leading-tight">
+            {#if current}
+              {#each steps as step (step)}
+                {@const near = step === view.stepIndex || step === view.stepIndex + 1}
+                <span
+                  class="min-w-0 flex-1 truncate {near ? '' : 'hidden sm:block'} {step ===
+                  view.stepIndex
+                    ? 'font-semibold'
+                    : step < view.stepIndex
+                      ? 'opacity-60'
+                      : 'opacity-50'}"
+                >
+                  {view.structureSteps[step]?.title ?? ''}
+                </span>
+              {/each}
+            {:else}
+              <span
+                class="min-w-0 flex-1 truncate {structure === view.structureIndex + 1
+                  ? ''
+                  : 'hidden md:block'} {done ? 'opacity-60' : 'opacity-50'}"
+              >
+                {title}
+              </span>
+            {/if}
+          </span>
         {/if}
       </li>
     {/each}
   </ol>
 
-  <p
-    class="font-display tabular shrink-0 rounded-full px-3 py-1 text-2xl leading-none md:text-3xl"
-    class:bg-accent={running}
-    class:text-accent-content={running}
-    class:border={!running}
-    class:border-base-content={!running}
-  >
-    <span class="sr-only">Time left: </span>
-    <span data-testid={timeTestId}>{timeLeft}</span>
-    {#if view.timerPaused}<span class="sr-only">, paused</span>{/if}
-  </p>
+  <TimerControl {view} {timeLeft} {liveMs} {timeUp} {timeTestId} {actions} />
 </div>

@@ -1,33 +1,28 @@
 <script lang="ts">
   import type { FlowView } from '@libcon/agent-peer';
-  import { ChevronRight, Pause, Play, SlidersHorizontal } from '@lucide/svelte';
+  import { Check, ChevronRight, Play, SlidersHorizontal } from '@lucide/svelte';
 
   /**
-   * The facilitator's console, collapsed: the timer's one control and "Next step", under the
-   * step it drives. "Controls" opens the rest (extend, skip, releases, finishing the
-   * structure, the roster, the groups) as a sheet over the board (`ConsolePanel`).
+   * The facilitator's console, collapsed, under the step it drives: "Start" only when there is
+   * no timer (the timer starts itself with each step, and the time pill opens its controls),
+   * then "Next step", or "Finish" on the structure's last step. When the time is up, "Next
+   * step" is emphasised with a hint: nothing moves on by itself. "Controls" opens the rest
+   * (`ConsolePanel`).
    */
   interface Props {
     readonly view: FlowView;
-    readonly timeLeft: string;
+    readonly timeUp: boolean;
     readonly expanded: boolean;
     readonly onToggle: () => void;
     readonly onAdvance: () => void;
+    readonly onFinish: () => void;
     readonly onStartTimer: () => void;
-    readonly onPauseTimer: () => void;
-    readonly onResumeTimer: () => void;
   }
 
-  let {
-    view,
-    timeLeft,
-    expanded,
-    onToggle,
-    onAdvance,
-    onStartTimer,
-    onPauseTimer,
-    onResumeTimer,
-  }: Props = $props();
+  let { view, timeUp, expanded, onToggle, onAdvance, onFinish, onStartTimer }: Props = $props();
+
+  const noTimer = $derived(!view.timerRunning && !view.timerPaused);
+  const lastStep = $derived(view.stepIndex >= view.stepCount - 1 && view.round >= view.rounds);
 </script>
 
 <section
@@ -35,49 +30,50 @@
   aria-label="Facilitator controls"
   data-testid="facilitator-console"
 >
-  <span class="sr-only">Shared timer: <span data-testid="time-left">{timeLeft}</span></span>
-  {#if view.timerRunning}
-    {#if view.timerPolicy.pausable}
-      <button
-        type="button"
-        class="btn btn-outline btn-circle"
-        data-testid="pause-timer"
-        aria-label="Pause the timer"
-        title="Pause the timer"
-        onclick={onPauseTimer}
-      >
-        <Pause size={18} strokeWidth={1.75} aria-hidden="true" />
-      </button>
-    {/if}
-  {:else if view.timerPaused}
-    <span class="label-caps opacity-75" data-testid="timer-paused">paused</span>
-    <button
-      type="button"
-      class="btn btn-outline btn-circle"
-      data-testid="resume-timer"
-      aria-label="Resume the timer"
-      title="Resume the timer"
-      onclick={onResumeTimer}
-    >
-      <Play size={18} strokeWidth={1.75} aria-hidden="true" />
-    </button>
-  {:else}
+  {#if noTimer}
     <button
       type="button"
       class="btn btn-outline btn-circle"
       data-testid="start-timer"
-      aria-label="Start the timer"
-      title="Start the timer"
+      aria-label="Start"
+      title="Start"
       onclick={onStartTimer}
     >
       <Play size={18} strokeWidth={1.75} aria-hidden="true" />
     </button>
   {/if}
 
-  <button type="button" class="btn btn-primary" data-testid="advance-step" onclick={onAdvance}>
-    Next step
-    <ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" />
-  </button>
+  {#if timeUp}
+    <p class="text-sm" data-testid="time-up-hint">Time is up. Move on when the room is ready.</p>
+  {/if}
+
+  {#if lastStep}
+    <button
+      type="button"
+      class="btn btn-primary"
+      class:ring-2={timeUp}
+      class:ring-accent={timeUp}
+      class:ring-offset-2={timeUp}
+      data-testid="finish-structure"
+      onclick={onFinish}
+    >
+      Finish
+      <Check size={18} strokeWidth={1.75} aria-hidden="true" />
+    </button>
+  {:else}
+    <button
+      type="button"
+      class="btn btn-primary"
+      class:ring-2={timeUp}
+      class:ring-accent={timeUp}
+      class:ring-offset-2={timeUp}
+      data-testid="advance-step"
+      onclick={onAdvance}
+    >
+      Next step
+      <ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" />
+    </button>
+  {/if}
 
   <button
     type="button"

@@ -3,6 +3,7 @@
   import type { FlowView } from '@libcon/agent-peer';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import SummaryScreen from '#lib/SummaryScreen.svelte';
+  import { refusalSentence } from '#lib/room/refusal';
   import { surfaceFor } from '#lib/surfaces/index';
 
   // The board of a running session: what the step collects. The step's name, round, prompt and
@@ -206,7 +207,9 @@
     {/if}
 
     {#if view.refusal}
-      <p class="text-sm opacity-70" role="status" data-testid="flow-refusal">{view.refusal}</p>
+      <p class="text-sm opacity-70" role="status" data-testid="flow-refusal">
+        {refusalSentence(view.refusal)}
+      </p>
     {/if}
   </section>
 {/if}

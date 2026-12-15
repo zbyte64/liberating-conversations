@@ -1,75 +1,71 @@
 import type { FlowView } from '@libcon/agent-peer';
+import type { BoardCard } from '#lib/surfaces/board';
 
 /**
- * The permitted harvest of a 15% session (Phase 7).
+ * The 15% Solutions card rules, as pure functions so the rule that decides what the room reads
+ * is unit-tested rather than buried in a template.
  *
- * The structure's social contract is that people share what they are willing to share: the
- * author marks a line "I am willing to share this", and the room's harvest shows those lines
- * and nothing else. The engine only stores tag strings, so the filter lives here — one pure
- * function, so the rule that decides what the room reads is unit-tested rather than buried in
- * a template.
+ * A card is flagged by its author with two independent marks: "no permission needed"
+ * (`control`) and "bring to my group" (`share`). The engine stores the flags as entry tags,
+ * keyed by (step, artifact, owner, card id); the engine never interprets the strings.
  */
 
-/** One entry of the harvest: the line, who wrote it, and where it was written. */
-export interface PermittedEntry {
-  readonly stepId: string;
-  readonly owner: string;
-  readonly ownerName: string;
-  readonly text: string;
-}
+/** The flag an author sets when the card needs no permission, money or anybody else's time. */
+export const CONTROL_FLAG = 'control';
 
-/** The flag an author sets to say a line may be shown to the room. */
+/** The flag an author sets to bring the card to the group (and, from there, to the room). */
 export const SHARE_FLAG = 'share';
 
 /**
- * The entries of `artifactId` that their own author flagged with {@link SHARE_FLAG}.
- *
- * A flag is keyed by (step, artifact, owner, entry), and so is a rung's entry, so an entry is
- * shared exactly when its own row carries the flag — a name-mentioned line, a line a
- * facilitator flagged, or a flag on a different step never counts.
+ * The flags on one card. A flag record is replaced by a later command for the same key, and
+ * the view keeps records in the order they were last written, so the last record that names
+ * this card is its current answer, whichever step wrote it.
  */
-export function permittedEntries(
-  rungs: FlowView['priorRungs'],
-  entryTags: FlowView['entryTags'],
-  artifactId: string | undefined,
-): PermittedEntry[] {
-  if (artifactId === undefined) return [];
-  const shared = new Set(
-    entryTags
-      .filter((entry) => entry.tags.includes(SHARE_FLAG))
-      .map(
-        (entry) =>
-          `${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}\u0000${entry.entry}`,
-      ),
-  );
-  return rungs
-    .filter((rung) => rung.artifactId === artifactId)
-    .flatMap((rung) =>
-      rung.entries
-        .filter((entry) =>
-          shared.has(
-            `${rung.stepId}\u0000${rung.artifactId}\u0000${entry.owner}\u0000${entry.text}`,
-          ),
-        )
-        .map((entry) => ({
-          stepId: rung.stepId,
-          owner: entry.owner,
-          ownerName: entry.ownerName,
-          text: entry.text,
-        })),
-    );
-}
-
-/** The flags on one of this person's entries, from the structure's entry flags. */
 export function flagsOf(
   entryTags: FlowView['entryTags'],
-  artifactId: string | undefined,
+  artifactId: string,
   owner: string,
-  entry: string,
+  noteId: string,
 ): readonly string[] {
-  const row = entryTags.find(
-    (candidate) =>
-      candidate.artifactId === artifactId && candidate.owner === owner && candidate.entry === entry,
+  let tags: readonly string[] = [];
+  for (const record of entryTags) {
+    if (record.artifactId === artifactId && record.owner === owner && record.entry === noteId) {
+      tags = record.tags;
+    }
+  }
+  return tags;
+}
+
+/**
+ * The cards of earlier rungs that their authors brought to the group or the room, one per card
+ * and in the order the rungs were written. A card that was carried forward appears on several
+ * rungs; the newest copy's text is the one shown, and the rung it was first written on is its
+ * provenance.
+ */
+export function sharedCards(
+  rungs: FlowView['priorRungs'],
+  entryTags: FlowView['entryTags'],
+  artifactId: string,
+): BoardCard[] {
+  const latest = new Map<string, BoardCard>();
+  for (const rung of rungs) {
+    if (rung.artifactId !== artifactId) continue;
+    for (const entry of rung.entries) {
+      if (entry.noteId === undefined) continue;
+      const born = latest.get(entry.noteId)?.bornStepId ?? rung.stepId;
+      latest.set(entry.noteId, {
+        artifactId,
+        noteId: entry.noteId,
+        owner: entry.owner,
+        ownerName: entry.ownerName,
+        text: entry.text,
+        stepId: rung.stepId,
+        bornStepId: born,
+        held: false,
+      });
+    }
+  }
+  return [...latest.values()].filter((card) =>
+    flagsOf(entryTags, artifactId, card.owner, card.noteId).includes(SHARE_FLAG),
   );
-  return row?.tags ?? [];
 }

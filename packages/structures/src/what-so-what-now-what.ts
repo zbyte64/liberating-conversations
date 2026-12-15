@@ -10,7 +10,7 @@
  * The shape: a debrief in three passes. First the facts — what actually happened, with
  * nothing inferred. Then the meaning — so what does that mean for us, seen from more than
  * one perspective. Then the consequence — now what do we do about it. Each pass happens
- * alone, in small groups and with the whole room, and each pass leaves a collected list
+ * alone, in small groups and with the whole room, and each pass leaves a board of cards
  * behind, so the next pass starts from what the previous one said.
  */
 import { structureDefinitionSchema } from './schema.js';
@@ -26,22 +26,28 @@ export const WHAT_SO_WHAT_NOW_WHAT_ID = 'what-so-what-now-what';
 /**
  * What, So What, Now What?
  *
- * Three sequential debrief phases, each with a collected list:
+ * Three sequential debrief phases, each leaving a board of sticky cards:
  *
- * - **What** (solo → small groups → room): the observations, as plain facts.
- * - **So What** (solo → small groups → room): what the observations mean, built on the
- *   what-list (the list artifact carries `group`), not on memory.
- * - **Now What** (solo → small groups → room): the responses, each person first asked for
- *   their own next step, which is the commitment the string may carry onward.
+ * - **What** (solo → small groups → room): the observations, as plain facts. The shared board
+ *   ("What we saw") is built from the cards people wrote alone, and dots put it in order.
+ * - **So What** (solo → small groups → room): what the observations mean, written beside the
+ *   ranked "What we saw" board, not from memory; dots narrow the room's meanings.
+ * - **Now What** (solo → small groups → room): each person writes their next steps with both
+ *   boards in view, talks them through in the group, and the room claims who does what.
+ *
+ * Every board is a `notes` artifact: each card stays its author's (they edit or tear it off),
+ * travels by identity from rung to rung, and `votes` on the same step order it. A shared board
+ * is the authors' cards seen together, so nobody types a card twice.
  *
  * The small-group step is three or four people (`groupsOf 3..4`) rather than pairs, because
- * a debrief works better when an observation has more than one other view to survive.
+ * a debrief works better when an observation has more than one other view to survive. In a room
+ * that small, the engine skips the group step (`skipWhenWhole`): the room step is the same people.
  */
 export const whatSoWhatNowWhat: StructureInput = {
   id: WHAT_SO_WHAT_NOW_WHAT_ID,
   title: 'What, So What, Now What?',
   summary:
-    'Debrief in three passes: the facts (what), what they mean (so what), and what follows from that (now what). Each pass is worked alone, then in small groups, then with the whole room, and each pass leaves a list the next one builds on.',
+    'Debrief in three passes: the facts (what), what they mean (so what), and what follows from that (now what). Each pass is worked alone, then in small groups, then with the whole room, and each pass leaves a board the next one builds on.',
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: WHAT_SO_WHAT_NOW_WHAT_URL,
@@ -51,7 +57,7 @@ export const whatSoWhatNowWhat: StructureInput = {
   totalDurationMs: 3 * (90_000 + 180_000 + 120_000),
   summaryScreen: {
     title: 'Before the next structure',
-    prompt: 'Which of the What → So What → Now What lists should {next} start from?',
+    prompt: 'Which of the What → So What → Now What boards should {next} start from?',
   },
   steps: [
     {
@@ -81,19 +87,28 @@ export const whatSoWhatNowWhat: StructureInput = {
       id: 'what-group',
       title: 'What — in small groups',
       prompt:
-        'Read your observations to each other, then agree on one list for the group: the observations that matter most, in the order you would tell them.',
+        'Read your observations to each other and bring the ones that matter into "What we saw". Then put your dots on the ones you would tell first.',
       facilitatorNote:
-        'Ask for one list per group, not an anthology. Three to four people per group.',
+        'Ask for one board per group, not an anthology. The dots set the order the group reads it in.',
       grouping: { kind: 'groupsOf', min: 3, max: 4 },
+      // The room step repeats this conversation; a room too small to split skips this one.
+      skipWhenWhole: true,
       durationMs: 180_000,
       rounds: 1,
       artifacts: [
         {
           id: 'what-list',
-          kind: { kind: 'list' },
-          scope: 'group',
+          kind: { kind: 'notes' },
+          scope: 'participant',
           carry: 'group',
           label: 'What we saw',
+        },
+        {
+          id: 'what-dots',
+          kind: { kind: 'votes', allocation: 3 },
+          scope: 'participant',
+          carry: 'none',
+          label: 'Dots',
         },
       ],
       visibility: 'group',
@@ -104,7 +119,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       id: 'what-all',
       title: 'What — with the room',
       prompt:
-        'Each group reads its list. Add anything the room hears that is missing, so the shared list of facts is complete before we interpret it.',
+        'Each group reads its cards. Add anything the room hears that is missing, then dot the facts that matter most, so the shared board is complete and in order before we interpret it.',
       facilitatorNote: 'This is the inventory step: resist the urge to start explaining things.',
       grouping: { kind: 'all' },
       durationMs: 120_000,
@@ -112,12 +127,19 @@ export const whatSoWhatNowWhat: StructureInput = {
       artifacts: [
         {
           id: 'what-list',
-          kind: { kind: 'list' },
-          scope: 'group',
-          // The room step opens with the small groups' lists already on the wall ("each group
+          kind: { kind: 'notes' },
+          scope: 'participant',
+          // The room step opens with the small groups' cards already on the board ("each group
           // reads its list"), so this step carries them rather than starting empty.
           carry: 'group',
           label: 'What we saw',
+        },
+        {
+          id: 'what-dots',
+          kind: { kind: 'votes', allocation: 3 },
+          scope: 'participant',
+          carry: 'none',
+          label: 'Dots',
         },
       ],
       visibility: 'all',
@@ -150,18 +172,27 @@ export const whatSoWhatNowWhat: StructureInput = {
       id: 'so-what-group',
       title: 'So What — in small groups',
       prompt:
-        'Bring your meanings into the group and listen for the ones that clash or surprise. List the meanings you want the room to hear.',
+        'Bring your meanings into the group and listen for the ones that clash or surprise. Put the meanings you want the room to hear on "So what it means", and dot the ones that matter most.',
       facilitatorNote: 'Ask for the meaning that is hardest to say, not just the agreed one.',
       grouping: { kind: 'groupsOf', min: 3, max: 4 },
+      // The room step repeats this conversation; a room too small to split skips this one.
+      skipWhenWhole: true,
       durationMs: 180_000,
       rounds: 1,
       artifacts: [
         {
           id: 'so-what-list',
-          kind: { kind: 'list' },
-          scope: 'group',
+          kind: { kind: 'notes' },
+          scope: 'participant',
           carry: 'group',
           label: 'So what it means',
+        },
+        {
+          id: 'so-what-dots',
+          kind: { kind: 'votes', allocation: 3 },
+          scope: 'participant',
+          carry: 'none',
+          label: 'Dots',
         },
       ],
       visibility: 'group',
@@ -175,7 +206,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       id: 'so-what-all',
       title: 'So What — with the room',
       prompt:
-        'Each group offers its list. The room narrows it down: what are the one or two meanings we all need to take into the next pass?',
+        'Each group offers its meanings. The room narrows them down with dots: what are the one or two meanings we all need to take into the next pass?',
       facilitatorNote: 'A few minutes of dot voting here shortens the "now what" considerably.',
       grouping: { kind: 'all' },
       durationMs: 120_000,
@@ -183,10 +214,17 @@ export const whatSoWhatNowWhat: StructureInput = {
       artifacts: [
         {
           id: 'so-what-list',
-          kind: { kind: 'list' },
-          scope: 'group',
-          carry: 'none',
+          kind: { kind: 'notes' },
+          scope: 'participant',
+          carry: 'group',
           label: 'So what it means',
+        },
+        {
+          id: 'so-what-dots',
+          kind: { kind: 'votes', allocation: 3 },
+          scope: 'participant',
+          carry: 'none',
+          label: 'Dots',
         },
       ],
       visibility: 'all',
@@ -200,15 +238,15 @@ export const whatSoWhatNowWhat: StructureInput = {
       id: 'now-what-solo',
       title: 'Now What — on your own',
       prompt:
-        'Given what we now understand, what will you personally do? One line, small enough to start this week.',
-      facilitatorNote: 'Ask for a personal commitment, not a group plan.',
+        'Given what we saw and what it means, what will you personally do? One card per next step, each small enough to start this week.',
+      facilitatorNote: 'Ask for personal commitments, not a group plan.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 90_000,
       rounds: 1,
       artifacts: [
         {
           id: 'next-step',
-          kind: { kind: 'commitment', basedOn: 'meaning-notes', maxLength: 240 },
+          kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'own',
           label: 'My next step',
@@ -218,22 +256,24 @@ export const whatSoWhatNowWhat: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'w3-ladder',
-        artifacts: ['so-what-list', 'meaning-notes', 'next-step'],
+        artifacts: ['what-list', 'so-what-list', 'meaning-notes', 'next-step'],
       },
     },
     {
       id: 'now-what-group',
       title: 'Now What — in small groups',
       prompt:
-        'Say your next step out loud. Then help each other: what would make it easier, and who else could help?',
+        'Say your next steps out loud. Then help each other: what would make them easier, and who else could help? Sharpen your own cards as you go.',
       facilitatorNote: 'This is consultation, not vetting: the person keeps their own commitment.',
       grouping: { kind: 'groupsOf', min: 3, max: 4 },
+      // The room step repeats this conversation; a room too small to split skips this one.
+      skipWhenWhole: true,
       durationMs: 180_000,
       rounds: 1,
       artifacts: [
         {
           id: 'next-step',
-          kind: { kind: 'commitment', basedOn: 'meaning-notes', maxLength: 240 },
+          kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'own',
           label: 'My next step',
@@ -243,33 +283,41 @@ export const whatSoWhatNowWhat: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'w3-ladder',
-        artifacts: ['so-what-list', 'meaning-notes', 'next-step'],
+        artifacts: ['what-list', 'so-what-list', 'meaning-notes', 'next-step'],
       },
     },
     {
       id: 'now-what-all',
       title: 'Now What — with the room',
       prompt:
-        'The room hears the next steps — who is doing what, so help can be offered where it is needed.',
+        'The room hears the next steps. Claim the ones you will take on or help with, so everyone can see who is doing what and where help is still needed.',
       facilitatorNote:
-        'Read them aloud, or let people add theirs to the shared view. Nobody is asked to approve them.',
+        'Read the cards aloud. A card nobody has claimed is a question for the room, not a failure. Nobody is asked to approve them.',
       grouping: { kind: 'all' },
       durationMs: 120_000,
       rounds: 1,
       artifacts: [
         {
           id: 'next-step',
-          kind: { kind: 'commitment', basedOn: 'meaning-notes', maxLength: 240 },
+          kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'own',
-          label: 'My next step',
+          label: 'Next steps',
+        },
+        {
+          // A claim is a dot: one per person per card, taken back the same way.
+          id: 'claims',
+          kind: { kind: 'votes', allocation: 20, maxPerEntry: 1 },
+          scope: 'participant',
+          carry: 'none',
+          label: 'Claims',
         },
       ],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'w3-ladder',
-        artifacts: ['so-what-list', 'meaning-notes', 'next-step'],
+        artifacts: ['what-list', 'so-what-list', 'next-step'],
       },
     },
   ],

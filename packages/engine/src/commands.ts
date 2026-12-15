@@ -144,13 +144,13 @@ export function validateCommand(
     case 'settings':
       return settings(command);
     case 'start':
-      return start(state, command);
+      return start(state, command, context);
     case 'advanceStep':
-      return advanceStep(state);
+      return advanceStep(state, context);
     case 'finishStructure':
       return finishStructure(state);
     case 'nextStructure':
-      return nextStructure(state);
+      return nextStructure(state, context);
     case 'startTimer':
       return startTimer(state, context);
     case 'pauseTimer':
@@ -355,9 +355,64 @@ export function stringFor(structure: StructurePlan): LsStringPlan {
   };
 }
 
-/** The first step an entry runs: step 0, or the last step for a `next-step` entry. */
-export function firstStepIndex(entry: StringEntry, structure: StructurePlan): number {
-  return entry.run === 'next-step' ? structure.steps.length - 1 : 0;
+/**
+ * The first step an entry runs: step 0 (or the first step after it worth running for this
+ * roster, see {@link firstRunnableStep}), or the last step for a `next-step` entry.
+ */
+export function firstStepIndex(
+  entry: StringEntry,
+  structure: StructurePlan,
+  roster: readonly SessionMember[] = [],
+): number {
+  return entry.run === 'next-step'
+    ? structure.steps.length - 1
+    : firstRunnableStep(structure, 0, roster, []);
+}
+
+/** Whether `groups` seat every human present together, in one group (agents sit apart). */
+function wholeRoom(groups: readonly Group[], roster: readonly SessionMember[]): boolean {
+  const humans = roster.filter((member) => !member.agent).map((member) => member.peer);
+  if (humans.length === 0) return false;
+  // An `all` step seats the agents with the humans; only the humans decide "the whole room".
+  return groups.some((group) => humans.every((peer) => group.members.includes(peer)));
+}
+
+/**
+ * The first step from `index` on that is worth running for this roster. A widening step (the
+ * definition marks it `skipWhenWhole`: the next step's conversation in smaller groups) whose
+ * groups would seat the whole room together is skipped when the step after it seats the whole
+ * room too: the conversation would be the same people twice. A room of two never gets a
+ * "pairs" step and then an identical "all" step; it goes straight to the room step, which
+ * carries the same artifacts (notes boards span the structure). Steps with roles, routing or
+ * rounds are never skipped: their shape is the point.
+ */
+function firstRunnableStep(
+  structure: StructurePlan,
+  index: number,
+  roster: readonly SessionMember[],
+  previous: readonly Group[],
+): number {
+  let at = index;
+  let before = previous;
+  while (at + 1 < structure.steps.length) {
+    const step = structure.steps[at] as StepPlan;
+    if (
+      step.skipWhenWhole !== true ||
+      step.rounds !== 1 ||
+      step.roles !== undefined ||
+      step.routing !== undefined
+    ) {
+      break;
+    }
+    const groups = groupsForStep(step, roster, before, at);
+    if (!wholeRoom(groups, roster)) break;
+    const following = structure.steps[at + 1] as StepPlan;
+    if (following.roles !== undefined || following.grouping.kind === 'stations') break;
+    if (!wholeRoom(groupsForStep(following, roster, groups, at + 1), roster)) break;
+    before = groups;
+    at += 1;
+  }
+  return at;
 }
 
 function structureOfPlan(state: SessionState, id: string): StructurePlan | undefined {
@@ -373,7 +428,11 @@ function carriedStructure(state: SessionState, id: string): StructurePlan | unde
   return structureOfPlan(state, id);
 }
 
-function start(state: SessionState, command: Extract<Command, { type: 'start' }>): CommandResult {
+function start(
+  state: SessionState,
+  command: Extract<Command, { type: 'start' }>,
+  context: CommandContext,
+): CommandResult {
   if (state.current !== null || state.summary !== null || state.stringIndex !== null) {
     return reject('invalid', 'the session has already started');
   }
@@ -391,7 +450,7 @@ function start(state: SessionState, command: Extract<Command, { type: 'start' }>
   const entry = plan.steps[0] as StringEntry;
   const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
-  const stepIndex = firstStepIndex(entry, structure);
+  const stepIndex = firstStepIndex(entry, structure, state.roster);
   const step = structure.steps[stepIndex] as StepPlan;
   const rotation = rotationAtStart(step, state, 0, structure.id, stepIndex);
   return {
@@ -405,7 +464,7 @@ function start(state: SessionState, command: Extract<Command, { type: 'start' }>
         stepIndex,
         groups: groupsForStep(step, state.roster, [], stepIndex, rotation),
         artifacts: [],
-        timer: timerOf(step, 1),
+        timer: runningTimer(step, 1, context),
         rotation,
       },
     ],
@@ -436,7 +495,7 @@ function rotationAtStart(
   });
 }
 
-function advanceStep(state: SessionState): CommandResult {
+function advanceStep(state: SessionState, context: CommandContext): CommandResult {
   if (!state.current) return reject('no-session', 'the session has not started');
   if (state.summary) return reject('invalid', 'the structure is finished; leave the summary first');
   const index = state.stringIndex ?? 0;
@@ -487,16 +546,17 @@ function advanceStep(state: SessionState): CommandResult {
             state.outputs,
             stepIdsOf(structure),
           ),
-          timer: timerOf(step, round + 1),
+          timer: runningTimer(step, round + 1, context),
           rotation,
         },
       ],
     };
   }
-  const nextIndex = (state.current?.stepIndex ?? 0) + 1;
-  if (entry.run === 'next-step' || nextIndex >= structure.steps.length) {
+  const following = (state.current?.stepIndex ?? 0) + 1;
+  if (entry.run === 'next-step' || following >= structure.steps.length) {
     return reject('not-last-step', 'the structure is finished; use finishStructure');
   }
+  const nextIndex = firstRunnableStep(structure, following, state.roster, state.groups);
   const next = structure.steps[nextIndex] as StepPlan;
   const rotation = rotationAtStart(next, state, index, structure.id, nextIndex);
   return {
@@ -528,7 +588,7 @@ function advanceStep(state: SessionState): CommandResult {
           state.outputs,
           stepIdsOf(structure),
         ),
-        timer: timerOf(next, 1),
+        timer: runningTimer(next, 1, context),
         rotation,
       },
     ],
@@ -564,14 +624,14 @@ export function finishStructure(state: SessionState): CommandResult {
 }
 
 /** Carry on after a summary: the next entry starts, with the string's carry-overs applied. */
-export function nextStructure(state: SessionState): CommandResult {
+export function nextStructure(state: SessionState, context: CommandContext): CommandResult {
   if (!state.summary) return reject('invalid', 'there is no summary to leave');
   const index = state.summary.stringIndex + 1;
   const entry = state.string.steps[index];
   if (!entry) return reject('invalid', 'the string has no structure after this one');
   const structure = structureOfPlan(state, entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
-  const stepIndex = firstStepIndex(entry, structure);
+  const stepIndex = firstStepIndex(entry, structure, state.roster);
   const step = structure.steps[stepIndex] as StepPlan;
   const rotation = rotationAtStart(step, state, index, structure.id, stepIndex);
   return {
@@ -592,7 +652,7 @@ export function nextStructure(state: SessionState): CommandResult {
           state.outputs,
           stepIdsOf(structure),
         ),
-        timer: timerOf(step, 1),
+        timer: runningTimer(step, 1, context),
         rotation,
       },
     ],
@@ -989,6 +1049,11 @@ function turnSeats(order: readonly string[], turns: number): string[] {
 
 function timerOf(step: StepPlan, round: number): TimerState {
   return { round, rounds: step.rounds, durationMs: step.durationMs };
+}
+
+/** A step's timer as a round begins: already running, so nobody has to find a start button. */
+function runningTimer(step: StepPlan, round: number, context: CommandContext): TimerState {
+  return { ...timerOf(step, round), endsAt: context.now + step.durationMs };
 }
 
 // ------------------------------------------------------------------ artifacts
@@ -2180,8 +2245,10 @@ function spotlight(
 }
 
 /**
- * Flag one entry of the sender's own list (Phase 7). The tag strings are a convention between
- * the surface and the definition ("control", "share"); the engine only stores them.
+ * Flag one entry of the sender's own list, or one of the sender's own note cards (Phase 7). The
+ * tag strings are a convention between the surface and the definition ("control", "share"); the
+ * engine only stores them. A list entry is named by its text; a note card by its `noteId`, which
+ * survives edits and carry-over, so a flag stays on the card it was put on.
  *
  * The owner is always the sender: there is no `forOwner`, so no peer can put a flag on somebody
  * else's line. Naming an entry that the sender's value does not hold is refused, which is what
@@ -2198,23 +2265,40 @@ function flagEntry(
   if (!declared) {
     return reject('unknown-artifact', `this step collects no artifact ${command.artifactId}`);
   }
-  if (declared.kind !== 'list') {
-    return reject('invalid', `the artifact ${declared.id} is not a list`);
+  if (declared.kind !== 'list' && declared.kind !== 'notes') {
+    return reject('invalid', `the artifact ${declared.id} is not a list or a notes board`);
   }
   const sender = memberOf(state, from) as SessionMember;
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
-  const owner = ownerOf(state, from, declared.scope === 'group');
-  if (owner === undefined) {
-    return reject('no-core-group', `${from} is not in a group this step writes to`);
-  }
   const entry = command.entry.trim();
-  const value = state.artifacts.find(
-    (artifact) => artifact.artifactId === declared.id && artifact.owner === owner,
-  );
-  if (entry === '' || !value || !listOf(value).includes(entry)) {
-    return reject('unknown-artifact', `${command.entry} is not an entry of ${declared.id}`);
+  let owner: string | undefined;
+  if (declared.kind === 'notes') {
+    // A card is its author's, whatever the scope: only the author flags it.
+    owner = from;
+    const card = state.artifacts.some(
+      (value) =>
+        value.stepId === step.id &&
+        value.artifactId === declared.id &&
+        value.owner === from &&
+        value.noteId === entry &&
+        value.deleted !== true,
+    );
+    if (entry === '' || !card) {
+      return reject('unknown-note', `${command.entry} is not your card on ${declared.id}`);
+    }
+  } else {
+    owner = ownerOf(state, from, declared.scope === 'group');
+    if (owner === undefined) {
+      return reject('no-core-group', `${from} is not in a group this step writes to`);
+    }
+    const value = state.artifacts.find(
+      (artifact) => artifact.artifactId === declared.id && artifact.owner === owner,
+    );
+    if (entry === '' || !value || !listOf(value).includes(entry)) {
+      return reject('unknown-artifact', `${command.entry} is not an entry of ${declared.id}`);
+    }
   }
   if (command.tags.length > 8) return reject('invalid', 'an entry takes at most 8 flags');
   const tags: string[] = [];
@@ -2380,13 +2464,21 @@ function resumeTimer(state: SessionState, context: CommandContext): CommandResul
   };
 }
 
+/**
+ * Add time to the timer, or take it away (a negative `byMs`). A running timer that already ran
+ * out counts from now, so "+1 min" after the bell gives the room a real minute; taking away
+ * more than is left ends the round's clock at zero rather than below it.
+ */
 function extendTimer(
   state: SessionState,
   command: Extract<Command, { type: 'extendTimer' }>,
   context: CommandContext,
 ): CommandResult {
-  if (!Number.isFinite(command.byMs) || command.byMs <= 0 || command.byMs > 3_600_000) {
-    return reject('invalid', 'extend by a positive number of milliseconds, at most one hour');
+  if (!Number.isFinite(command.byMs) || command.byMs === 0 || Math.abs(command.byMs) > 3_600_000) {
+    return reject(
+      'invalid',
+      'change the timer by a non-zero number of milliseconds, at most one hour',
+    );
   }
   if (currentStep(state)?.timer?.extendable === false) {
     return reject('invalid', 'this step does not allow extending');
@@ -2394,7 +2486,7 @@ function extendTimer(
   const timer = state.timer;
   if (!timer) return reject('no-timer', 'there is no timer to extend');
   if (timer.endsAt !== undefined) {
-    const endsAt = Math.max(context.now, timer.endsAt + command.byMs);
+    const endsAt = Math.max(context.now, Math.max(context.now, timer.endsAt) + command.byMs);
     return {
       ok: true,
       events: [
@@ -2405,7 +2497,7 @@ function extendTimer(
       ],
     };
   }
-  const remainingMs = (timer.remainingMs ?? timer.durationMs) + command.byMs;
+  const remainingMs = Math.max(0, (timer.remainingMs ?? timer.durationMs) + command.byMs);
   return {
     ok: true,
     events: [

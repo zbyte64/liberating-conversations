@@ -86,6 +86,36 @@ export const FULL_DURATION = 1000;
 export const DURATION_MIN = 1000;
 export const DURATION_MAX = 3_600_000;
 
+/**
+ * How long a structure runs at a duration scale, the way the session plans it: each step's
+ * length is scaled and held to at least five seconds, then repeated for its rounds.
+ */
+export function structureTimeMs(structure: StructureDefinition, scale: number): number {
+  return structure.steps.reduce((total, step) => {
+    const length = Math.max(5_000, Math.round((step.durationMs * scale) / 1000));
+    return total + length * (step.rounds ?? 1);
+  }, 0);
+}
+
+/** A duration in words: "45 s", "15 min", "12 min 30 s". */
+export function formatDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (minutes === 0) return `${rest} s`;
+  if (rest === 0) return `${minutes} min`;
+  return `${minutes} min ${rest} s`;
+}
+
+/** The duration control's label: the time the structure runs now, beside what it was written at. */
+export function durationLabel(structureId: string, scale: number): string {
+  const structure = findStructure(structureId);
+  if (structure === undefined) return '';
+  const written = formatDuration(structureTimeMs(structure, FULL_DURATION));
+  if (scale === FULL_DURATION) return `${written} (as written)`;
+  return `${formatDuration(structureTimeMs(structure, scale))} (written ${written})`;
+}
+
 /** One structure in a draft: the identity the planner edits, not yet a validated entry. */
 export interface DraftEntry {
   /** Stable within the draft, so reordering keeps each entry's controls (and its id). */

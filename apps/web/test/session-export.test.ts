@@ -117,6 +117,11 @@ function script(): Scripted {
   admit('p1', 'Ada');
   admit('p2', 'Bo');
   admit('p3', 'Cy');
+  // Eight people: the foursomes step seats four whole, so it runs (not skipped) only with more.
+  admit('p4', 'Dee');
+  admit('p5', 'Eve');
+  admit('p6', 'Fay');
+  admit('p7', 'Gus');
 
   act('p0', { type: 'start', string: goldenString() });
   // Solo: one note each.
@@ -124,6 +129,10 @@ function script(): Scripted {
   act('p1', { type: 'postNote', artifactId: 'notes', text: 'note-Ada' });
   act('p2', { type: 'postNote', artifactId: 'notes', text: 'note-Bo' });
   act('p3', { type: 'postNote', artifactId: 'notes', text: 'note-Cy' });
+  act('p4', { type: 'postNote', artifactId: 'notes', text: 'note-Dee' });
+  act('p5', { type: 'postNote', artifactId: 'notes', text: 'note-Eve' });
+  act('p6', { type: 'postNote', artifactId: 'notes', text: 'note-Fay' });
+  act('p7', { type: 'postNote', artifactId: 'notes', text: 'note-Gus' });
   // Pairs: no writes.
   act('p0', { type: 'advanceStep' });
   // Foursomes: the pick is dot voting on the cards — two dots on Ada's solo note.
@@ -146,15 +155,19 @@ function script(): Scripted {
   act('p0', { type: 'nextStructure' });
   // 15% solo: Bo overwrites the carried note.
   act('p2', { type: 'postNote', artifactId: 'solo-notes', text: 'my fifteen' });
-  // Consultation: one group list.
+  // Consultation: one card on the carried solo notes.
   act('p0', { type: 'advanceStep' });
-  act('p0', { type: 'postNote', artifactId: 'commitments', list: ['commit to try'] });
+  act('p0', { type: 'postNote', artifactId: 'solo-notes', text: 'consulted-Hosty' });
   // Share: one commitment each, then the closing summary.
   act('p0', { type: 'advanceStep' });
   act('p0', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Hosty' });
   act('p1', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Ada' });
   act('p2', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Bo' });
   act('p3', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Cy' });
+  act('p4', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Dee' });
+  act('p5', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Eve' });
+  act('p6', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Fay' });
+  act('p7', { type: 'postNote', artifactId: 'my-next-step', text: 'next-Gus' });
   act('p0', { type: 'finishStructure' });
   return { host, log };
 }
@@ -229,12 +242,12 @@ describe('session export: the scripted golden session', () => {
       markdown.indexOf('### Ask your group for help'),
     );
     expect(fifteen).toContain('my fifteen');
-    // `solo-notes` is a list now (each line needs its own flags), so the carried note and the
-    // new one are both entries of it, in order, instead of the second replacing the first.
-    expect(fifteen).toContain('1. note-Bo');
+    // `solo-notes` is a notes board: each person has one live card, so the new note replaces
+    // the carried one on the same card.
+    expect(fifteen).not.toContain('note-Bo');
     // The clipboard summary is the short form of the same facts.
     const summary = sessionSummaryText(host.state);
-    expect(summary).toContain('Golden session — 4 participants');
+    expect(summary).toContain('Golden session — 8 participants');
     expect(summary).toContain('Commitments:');
     expect(summary).toContain('next-Ada');
   });

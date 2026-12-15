@@ -29,7 +29,9 @@ import {
   build,
   clearLocally,
   draftFromTemplate,
+  durationLabel,
   exportDraft,
+  formatDuration,
   importDraft,
   loadLocally,
   move,
@@ -49,6 +51,24 @@ import {
 
 const ONE_TWO_FOUR_ALL = '1-2-4-all';
 const IMPROMPTU = 'impromptu-networking';
+
+describe('builder: duration labels', () => {
+  it('formats a duration in minutes and seconds, dropping what is zero', () => {
+    expect(formatDuration(45_000)).toBe('45 s');
+    expect(formatDuration(900_000)).toBe('15 min');
+    expect(formatDuration(750_000)).toBe('12 min 30 s');
+  });
+
+  it('labels the written scale as written, and a scaled one by its actual time', () => {
+    expect(durationLabel(ONE_TWO_FOUR_ALL, FULL_DURATION)).toBe('19 min (as written)');
+    expect(durationLabel(ONE_TWO_FOUR_ALL, 2000)).toBe('38 min (written 19 min)');
+    expect(durationLabel(ONE_TWO_FOUR_ALL, 1500)).toBe('28 min 30 s (written 19 min)');
+  });
+
+  it('labels nothing for a structure the draft does not name', () => {
+    expect(durationLabel('no-such-structure', FULL_DURATION)).toBe('');
+  });
+});
 const FIFTEEN = 'fifteen-percent-solutions';
 const WHAT_SO_WHAT = 'what-so-what-now-what';
 

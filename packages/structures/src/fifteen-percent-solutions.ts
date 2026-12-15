@@ -27,8 +27,11 @@ export const FIFTEEN_PERCENT_SOLUTIONS_ID = 'fifteen-percent-solutions';
  *
  * Steps: solo — name the part you control and the first move — then small groups where each
  * person presents their move and hears what others noticed, then the whole room to share what
- * people committed to. The commitment is written on its own (`my-next-step`) and the artifact
- * declares that it is based on `solo-notes`, so the UI can show an idea beside its promise.
+ * people committed to. The moves are sticky cards (`solo-notes`, a notes board the author
+ * edits and tears off); each card carries two of its author's flags: "no permission needed"
+ * (`control`, the 15% test) and "bring to my group" (`share`, which is what the group and the
+ * room see). The commitment is written on its own (`my-next-step`) and the artifact declares
+ * that it is based on `solo-notes`, so the UI can show an idea beside its promise.
  */
 export const fifteenPercentSolutions: StructureInput = {
   id: FIFTEEN_PERCENT_SOLUTIONS_ID,
@@ -60,8 +63,8 @@ export const fifteenPercentSolutions: StructureInput = {
       artifacts: [
         {
           id: 'solo-notes',
-          // A list, so each line can carry its own flags: "within my control", "willing to share".
-          kind: { kind: 'list' },
+          // Cards, each with its author's flags: "no permission needed", "bring to my group".
+          kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'own',
           label: 'My 15%',
@@ -75,7 +78,7 @@ export const fifteenPercentSolutions: StructureInput = {
       id: 'consultation',
       title: 'Ask your group for help',
       prompt:
-        'One at a time: read your first move, then ask "what would make this easier?" Take what is useful and leave the rest. Add the commitment you land on to the shared view.',
+        'One at a time: read the moves you brought to the group, then ask "what would make this easier?" Take what is useful and leave the rest; sharpen your own cards as you go.',
       facilitatorNote:
         'Consultation, not critique: the person who acts keeps the decision. Keep the round moving.',
       grouping: { kind: 'groupsOf', min: 3, max: 4 },
@@ -84,18 +87,10 @@ export const fifteenPercentSolutions: StructureInput = {
       artifacts: [
         {
           id: 'solo-notes',
-          // A list, so each line can carry its own flags: "within my control", "willing to share".
-          kind: { kind: 'list' },
+          kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'own',
           label: 'My 15%',
-        },
-        {
-          id: 'commitments',
-          kind: { kind: 'list' },
-          scope: 'group',
-          carry: 'none',
-          label: 'What we committed to',
         },
       ],
       visibility: 'group',
@@ -106,7 +101,7 @@ export const fifteenPercentSolutions: StructureInput = {
       id: 'share',
       title: 'Share what you committed to',
       prompt:
-        'Add your next step, in one line, to the shared view. Then look for two things: who is working on something similar, and what help they might need.',
+        'Write your next step on your card, in one line. Then look around the room for two things: who is working on something similar, and what help they might need.',
       facilitatorNote:
         'The social contract is on display here: everyone says what they will attempt, and help gets offered.',
       grouping: { kind: 'all' },

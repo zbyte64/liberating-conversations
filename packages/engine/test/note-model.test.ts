@@ -18,6 +18,20 @@ import {
 import type { LsStringPlan, StructurePlan } from '../src/index.js';
 import { ATTACH_FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf, startWith } from './fixtures.js';
 
+/** Four more people, so the pairs and foursomes of a 1-2-4-All run are kept (eight in the room). */
+function admitMore(host: SessionHost): void {
+  for (const [peer, name] of [
+    ['dee', 'Dee'],
+    ['eve', 'Eve'],
+    ['fay', 'Fay'],
+    ['gus', 'Gus'],
+  ] as const) {
+    host.knock({ peer, name });
+    const admitted = host.run('host', { type: 'admit', peer });
+    if (!admitted.accepted) throw new Error(admitted.reason);
+  }
+}
+
 function newHost(): { host: SessionHost } {
   const host = new SessionHost({
     sessionId: 'notes',
@@ -162,6 +176,7 @@ describe('a notes artifact is a board of cards', () => {
 
   it('every card travels solo → pairs → foursomes → harvest, with identity and born-step', () => {
     const { host } = newHost();
+    admitMore(host);
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
     for (const text of ['one', 'two', 'three']) {
       host.run('ada', { type: 'postNote', artifactId: 'notes', text });
@@ -184,6 +199,7 @@ describe('a notes artifact is a board of cards', () => {
 
   it('an edit made after a carry is the copy the next rung carries', () => {
     const { host } = newHost();
+    admitMore(host);
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'draft' });
     host.run('host', { type: 'advanceStep' });
@@ -249,6 +265,7 @@ describe('a notes artifact is a board of cards', () => {
 
   it('dot voting lands on one card of a board, and the same command takes it back', () => {
     const { host } = newHost();
+    admitMore(host);
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'first card' });
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'second card' });

@@ -157,6 +157,12 @@ describe('a link between two cards', () => {
       rateLimit: { burst: 10_000, perSecond: 10_000 },
     });
     host.addMember(ALICE);
+    // Nine people: groups of four to eight split the room (a room the groups would seat whole is
+    // skipped, see firstRunnableStep), so the connect step runs.
+    for (const peer of ['Ben', 'Cy', 'Dee', 'Eve', 'Fay', 'Gus', 'Hal', 'Ivy']) {
+      host.knock({ peer, name: peer });
+      host.run('alice', { type: 'admit', peer });
+    }
     host.run('alice', startOf('social-network-webbing'));
     host.run('alice', { type: 'postNote', artifactId: 'roles', text: 'Funder' });
     const role = noteId(host, 'roles', 'Funder');

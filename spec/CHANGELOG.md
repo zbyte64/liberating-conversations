@@ -3,6 +3,25 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-15 — run-through fixes
+
+Additive, no version bump. A 0.2 or 0.3 peer keeps interoperating.
+
+- **Timers run from the start of a step.** `sessionStarted` and `stepStarted` start the step's
+  timer (`endsAt` is now plus `durationMs`); `extendTimer` accepts a negative `byMs` (within an
+  hour either way, never zero), shortening a running timer no earlier than now and a paused one's
+  remainder no lower than zero.
+- **Redundant small-group steps are skipped.** A structure step may declare `skipWhenWhole: true`
+  (a widening step: the next step's conversation in smaller groups). The engine skips such a step
+  when its groups seat the whole human roster and the step after it does too, so a small room
+  does not repeat a conversation with the same people. Agents do not count; the facilitator
+  does. 1-2-4-All's pairs and foursomes and What, So What, Now What?'s three group steps declare it.
+- **Flags on notes cards.** `flagEntry` on a notes artifact takes `entry` as the `noteId` of the
+  sender's own live card; any other `entry` is refused with `unknown-note`.
+- **View.** Dot counts carry `voters`; prior rungs carry `dots` on each entry.
+- **Structures.** What-So-What-Now-What boards are notes; 15% Solutions' solo board is notes and
+  its `share` step declares `my-next-step`.
+
 ## 0.3.0-draft — Phase 7 (structure visuals)
 
 Additive. A 0.2 peer keeps interoperating: every new field is optional, the new commands

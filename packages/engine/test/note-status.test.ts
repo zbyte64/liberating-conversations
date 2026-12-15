@@ -215,7 +215,14 @@ describe('a group-marked card can be marked by its pair, not by an outsider', ()
 
 describe('a drop filter carries every card its status does not list', () => {
   it('the second pass and consolidate receive the unmarked and kept specs, never the struck one', () => {
-    const host = newHost();
+    // Eight people: the sieve's groups of four to six are kept (four would seat the room whole).
+    const host = newHost([
+      ...PEOPLE,
+      ['dee', 'Dee'],
+      ['eve', 'Eve'],
+      ['fay', 'Fay'],
+      ['gus', 'Gus'],
+    ]);
     host.run('host', startOf(MIN_SPECS_ID));
     host.run('host', { type: 'advanceStep' }); // max-specs
     host.run('ada', { type: 'postNote', artifactId: 'specs', text: 'kept one' });

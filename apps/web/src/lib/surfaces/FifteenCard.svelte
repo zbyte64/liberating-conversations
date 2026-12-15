@@ -1,174 +1,300 @@
 <script lang="ts">
-  // The 15% Solutions board (Phase 7 reopen).
+  // The 15% Solutions surface.
   //
-  // My actions are sticky cards like everywhere else (catalog §2.1). Two gestures live on
-  // the card itself: a "within my control" stamp and a share flip — only flipped cards reach
-  // the room's harvest wall. The flags are the engine's entry tags ("control", "share"); the
-  // engine stores the strings and never interprets them.
-  //
-  // Motion: a card turns over when its share flag changes, and when the shared lines reach
-  // the harvest (the step after they were flipped) my own fly in from my card while the
-  // room's cascade in.
+  // Solo: my cards on my board. Each card carries two marks its author sets: "No permission
+  // needed" (what I can start on my own) and "Bring to my group" (what I want help with).
+  // Consultation: my cards again, beside the cards my group brought, which are read-only to me.
+  // Share: the cards the room brought on a read-only wall, my one next step as a card of mine,
+  // and the next steps the others wrote. The flags are the engine's entry tags, keyed by card;
+  // the engine stores the strings and never interprets them.
 
-  import { Check } from '@lucide/svelte';
+  import { Check, Users } from '@lucide/svelte';
 
+  import { SvelteMap } from 'svelte/reactivity';
+
+  import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
+  import { colorIndexOf, NOTE_COLORS, type BoardCard } from '#lib/surfaces/board';
+  import { CONTROL_FLAG, flagsOf, SHARE_FLAG, sharedCards } from '#lib/surfaces/fifteen';
   import type { SurfaceProps } from '#lib/surfaces/props';
-  import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
-  import { flagsOf, permittedEntries } from '#lib/surfaces/fifteen';
-  import { cascade, face, flyFrom } from '#lib/surfaces/motion';
-  import { arrivals } from '#lib/surfaces/motion-kind';
+  import { asPlacedCard } from '#lib/surfaces/props';
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onFlagEntry }: Props = $props();
+  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote, onFlagEntry }: Props =
+    $props();
 
-  let draft = $state('');
+  /** The step's card artifact (solo, consultation) and the commitment the share step writes. */
+  const NOTES = 'solo-notes';
+  const NEXT = 'my-next-step';
 
-  /** The list the board is about: the artifact the step's surface names. */
-  const listId = $derived(
-    view.surface?.artifacts?.[0] ??
-      view.artifacts.find(
-        (artifact) => artifact.kind === 'list' && artifact.scope === 'participant',
-      )?.artifactId,
+  /** The share step is the one that collects a commitment. */
+  const sharing = $derived(view.artifacts.some((value) => value.artifactId === NEXT));
+  /** More than one person in my group: the consultation moment, not the solo one. */
+  const together = $derived((view.myGroup?.members.length ?? 0) > 1);
+
+  /** My cards, across every rung they were written on (the board that follows me). */
+  const myCards = $derived(view.myNotesBoard.filter((card) => card.artifactId === NOTES));
+
+  /** In consultation, the cards my group brought (mine excluded; they are on my board). */
+  const broughtByGroup = $derived(
+    together && !sharing
+      ? view.artifacts.flatMap((value) => {
+          if (value.artifactId !== NOTES || value.owner === ownPeerId) return [];
+          const card = asPlacedCard(value);
+          if (card === null) return [];
+          return flagsOf(view.entryTags, NOTES, card.owner, card.noteId).includes(SHARE_FLAG)
+            ? [card]
+            : [];
+        })
+      : [],
   );
 
-  /** This person's own list, when the running step is where they write it. */
-  const mine = $derived(
-    view.artifacts.find(
-      (artifact) => artifact.artifactId === listId && artifact.owner === ownPeerId,
+  const boardCards = $derived<BoardCard[]>([...myCards, ...broughtByGroup]);
+
+  /** The room's wall in the share step: every card its author brought, newest text. */
+  const brought = $derived(sharing ? sharedCards(view.priorRungs, view.entryTags, NOTES) : []);
+
+  const myNext = $derived(
+    view.artifacts.find((value) => value.artifactId === NEXT && value.owner === ownPeerId),
+  );
+  const nextText = $derived(myNext?.text ?? '');
+  const roomNext = $derived(
+    view.artifacts.filter(
+      (value) => value.artifactId === NEXT && value.owner !== ownPeerId && value.text !== '',
     ),
   );
-  const flaggable = $derived(view.artifacts.some((artifact) => artifact.artifactId === listId));
 
-  /** The room's harvest: only the lines their authors shared. */
-  const shared = $derived(permittedEntries(view.priorRungs, view.entryTags, listId));
+  let nextDraft = $state('');
+  let editingNext = $state(false);
+  const writingNext = $derived(nextText === '' || editingNext);
 
-  let boardEl = $state<HTMLDivElement | null>(null);
-  let harvestEl = $state<HTMLDivElement | null>(null);
-  const sharedSeen = arrivals();
-  const keyOf = (owner: string, text: string): string => `${owner}\u0000${text}`;
+  const guide = $derived(
+    together
+      ? 'Your cards, and the ones your group brought. Ask what would make each one easier.'
+      : 'Write what is in your reach. "No permission needed" marks a card you can start without asking anyone; "Bring to my group" sends it to your group for help.',
+  );
+
+  /**
+   * Marks sent and not yet echoed, by card. A flag command carries the card's whole set, so two
+   * quick toggles must build on each other, not both on the last echo (the second would undo
+   * the first). An entry retires once the room's record shows the same set.
+   */
+  const pendingFlags = new SvelteMap<string, readonly string[]>();
 
   $effect(() => {
-    const fresh = new Set(sharedSeen(shared.map((entry) => keyOf(entry.owner, entry.text))));
-    if (fresh.size === 0 || harvestEl === null) return;
-    const sources = new Map(
-      [...(boardEl?.querySelectorAll<HTMLElement>('[data-entry]') ?? [])].map((card) => [
-        keyOf(ownPeerId, card.dataset['entry'] ?? ''),
-        card.getBoundingClientRect(),
-      ]),
-    );
-    const others: HTMLElement[] = [];
-    for (const card of harvestEl.querySelectorAll<HTMLElement>('[data-owner]')) {
-      const key = keyOf(card.dataset['owner'] ?? '', card.dataset['entry'] ?? '');
-      if (!fresh.has(key)) continue;
-      const from = sources.get(key);
-      if (from === undefined) others.push(card);
-      else flyFrom(card, from);
+    for (const [noteId, tags] of pendingFlags) {
+      const echoed = flagsOf(view.entryTags, NOTES, ownPeerId, noteId);
+      if (echoed.length === tags.length && tags.every((tag) => echoed.includes(tag))) {
+        pendingFlags.delete(noteId);
+      }
     }
-    cascade(others);
   });
 
-  function tagsFor(entry: string): readonly string[] {
-    return flagsOf(view.entryTags, listId, ownPeerId, entry);
+  function flagsFor(card: BoardCard): readonly string[] {
+    return (
+      pendingFlags.get(card.noteId) ??
+      flagsOf(view.entryTags, card.artifactId, card.owner, card.noteId)
+    );
   }
 
-  /** Toggle one flag on one of this person's own lines, keeping the other flag as it was. */
-  function toggle(entry: string, flag: string, on: boolean): void {
-    if (listId === undefined) return;
-    const tags = tagsFor(entry).filter((tag) => tag !== flag);
-    onFlagEntry(listId, entry, on ? [...tags, flag] : tags);
+  /** Toggle one mark on one of my cards; the other mark keeps its state. */
+  function toggle(card: BoardCard, flag: string): void {
+    const tags = flagsFor(card);
+    const next = tags.includes(flag) ? tags.filter((tag) => tag !== flag) : [...tags, flag];
+    pendingFlags.set(card.noteId, next);
+    onFlagEntry(card.artifactId, card.noteId, next);
   }
 
-  function save(event: SubmitEvent): void {
-    event.preventDefault();
-    const text = draft.trim();
-    if (text === '' || listId === undefined) return;
-    onSaveNote(listId, text);
-    draft = '';
+  function startEditing(): void {
+    nextDraft = nextText;
+    editingNext = true;
+  }
+
+  function saveNext(): void {
+    const text = nextDraft.trim();
+    if (text === '') return;
+    onSaveNote(NEXT, text);
+    nextDraft = '';
+    editingNext = false;
   }
 </script>
 
 <section class="surface fifteen-card" data-testid="fifteen-card" aria-labelledby="fifteen-heading">
   <h3 id="fifteen-heading" class="sr-only">My 15%</h3>
 
-  {#if mine && mine.entries.length > 0}
-    <div class="fifteen-board" data-testid="fifteen-entries" bind:this={boardEl}>
-      {#each mine.entries as entry (entry)}
-        {@const tags = tagsFor(entry)}
-        <article
-          class="sticky-note fifteen-note"
-          class:shared={tags.includes('share')}
-          data-testid="fifteen-entry"
-          data-entry={entry}
-          style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]}
-          {@attach face(tags.includes('share') ? 'public' : 'private')}
-        >
-          <p class="note-text" data-testid="fifteen-entry-text">{entry}</p>
-          {#if flaggable}
-            <footer class="note-foot fifteen-gestures">
-              <button
-                type="button"
-                class="btn btn-xs"
-                class:btn-primary={tags.includes('control')}
-                data-testid="flag-control"
-                aria-pressed={tags.includes('control')}
-                onclick={() => toggle(entry, 'control', !tags.includes('control'))}
-              >
-                <Check size={14} aria-hidden="true" />
-                within my control
-              </button>
-              <button
-                type="button"
-                class="btn btn-xs"
-                class:btn-primary={tags.includes('share')}
-                data-testid="flag-share"
-                aria-pressed={tags.includes('share')}
-                onclick={() => toggle(entry, 'share', !tags.includes('share'))}
-              >
-                {tags.includes('share') ? 'shared' : 'share'}
-              </button>
-            </footer>
-          {/if}
-        </article>
-      {/each}
-    </div>
-  {/if}
-
-  {#if mine && flaggable}
-    <form class="board-composer" onsubmit={save}>
-      <textarea
-        class="textarea"
-        data-testid="note-input"
-        bind:value={draft}
-        placeholder="What can you do on your own? Enter to add"
-        maxlength="280"
-        rows="1"
-        onkeydown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey) {
+  {#if sharing}
+    <div class="fifteen-next">
+      <h4 class="fifteen-label">My next step</h4>
+      {#if writingNext}
+        <form
+          class="board-composer"
+          onsubmit={(event) => {
             event.preventDefault();
-            save(event as unknown as SubmitEvent);
-          }
-        }}></textarea>
-    </form>
-  {/if}
+            saveNext();
+          }}
+        >
+          <textarea
+            class="textarea"
+            data-testid="next-step-input"
+            bind:value={nextDraft}
+            placeholder="My next step, in one line. Enter to save"
+            maxlength="240"
+            rows="2"
+            onkeydown={(event) => {
+              if (event.key === 'Escape' && nextText !== '') editingNext = false;
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                saveNext();
+              }
+            }}></textarea>
+        </form>
+      {:else}
+        <article
+          class="sticky-note fifteen-next-card"
+          data-testid="fifteen-next-step"
+          style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]}
+        >
+          <p class="note-text">{nextText}</p>
+          <footer class="note-foot">
+            <button
+              type="button"
+              class="btn btn-xs"
+              data-testid="next-step-edit"
+              onclick={startEditing}
+            >
+              Edit
+            </button>
+          </footer>
+        </article>
+      {/if}
+    </div>
 
-  <div class="wall fifteen-wall" data-testid="fifteen-harvest" bind:this={harvestEl}>
-    {#each shared as entry, index (entry.owner + ':' + index)}
-      <article
-        class="sticky-note wall-note"
-        data-testid="fifteen-shared"
-        data-owner={entry.owner}
-        data-entry={entry.text}
-        style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
-      >
-        <p class="note-text" data-testid="fifteen-shared-text">{entry.text}</p>
-        <footer class="note-foot">
-          <span class="note-author">{entry.ownerName}</span>
-        </footer>
-      </article>
-    {/each}
-    {#if shared.length === 0}
-      <p class="wall-empty" data-testid="fifteen-harvest-empty">Nobody has shared a line yet.</p>
+    <h4 class="fifteen-label">Brought to the room</h4>
+    <NoteBoard
+      cards={brought}
+      {ownPeerId}
+      stepId={view.stepId}
+      readOnly
+      testId="fifteen-harvest"
+      emptyText="Nobody has brought a card to the room yet."
+    />
+
+    <h4 class="fifteen-label">Next steps in the room</h4>
+    {#if roomNext.length > 0}
+      <ul class="fifteen-next-list" data-testid="fifteen-next-steps">
+        {#each roomNext as value (value.owner)}
+          <li
+            class="sticky-note wall-note"
+            data-testid="fifteen-next-other"
+            data-owner={value.owner}
+            style:background={NOTE_COLORS[colorIndexOf(value.owner)]}
+          >
+            <p class="note-text">{value.text}</p>
+            <footer class="note-foot">
+              <span class="note-author">{value.ownerName}</span>
+            </footer>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="wall-empty" data-testid="fifteen-next-empty">Nobody has written a next step yet.</p>
     {/if}
-  </div>
+  {:else}
+    <p class="fifteen-guide" data-testid="fifteen-guide">{guide}</p>
+    <NoteBoard
+      cards={boardCards}
+      {ownPeerId}
+      stepId={view.stepId}
+      testId="fifteen-board"
+      composerPlaceholder="Add a card… Enter to post"
+      emptyText="Write the part you can act on yourself."
+      onAdd={(text) => onSaveNote(NOTES, text)}
+      onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+      onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+      onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+    >
+      {#snippet cardExtras(card)}
+        {@const tags = flagsFor(card)}
+        {#if card.owner === ownPeerId}
+          <button
+            type="button"
+            class="btn btn-xs"
+            class:btn-primary={tags.includes(CONTROL_FLAG)}
+            data-testid="flag-control"
+            aria-pressed={tags.includes(CONTROL_FLAG)}
+            onclick={(event) => {
+              // A mark is not a tap on the card: it must not open the card's editor.
+              event.stopPropagation();
+              toggle(card, CONTROL_FLAG);
+            }}
+          >
+            <Check size={14} aria-hidden="true" />
+            No permission needed
+          </button>
+          <button
+            type="button"
+            class="btn btn-xs"
+            class:btn-primary={tags.includes(SHARE_FLAG)}
+            data-testid="flag-share"
+            aria-pressed={tags.includes(SHARE_FLAG)}
+            onclick={(event) => {
+              event.stopPropagation();
+              toggle(card, SHARE_FLAG);
+            }}
+          >
+            <Users size={14} aria-hidden="true" />
+            {tags.includes(SHARE_FLAG) ? 'Brought to my group' : 'Bring to my group'}
+          </button>
+        {:else if tags.includes(CONTROL_FLAG)}
+          <span class="fifteen-mark" data-testid="flag-control-mark">
+            <Check size={12} aria-hidden="true" />
+            No permission needed
+          </span>
+        {/if}
+      {/snippet}
+    </NoteBoard>
+  {/if}
 </section>
+
+<style>
+  .fifteen-card {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .fifteen-guide {
+    max-width: 40rem;
+    font-size: 0.9rem;
+    opacity: 0.75;
+  }
+
+  .fifteen-label {
+    font-size: 0.8rem;
+    opacity: 0.7;
+  }
+
+  .fifteen-next {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .fifteen-next-card {
+    max-width: 24rem;
+  }
+
+  .fifteen-next-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .fifteen-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+  }
+</style>

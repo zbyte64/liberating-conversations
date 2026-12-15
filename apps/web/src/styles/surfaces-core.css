@@ -283,6 +283,7 @@
 
 .note-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
   margin-top: auto;

@@ -49,6 +49,7 @@
   import Proposals from '#lib/room/Proposals.svelte';
   import Roster from '#lib/room/Roster.svelte';
   import StepAnchor from '#lib/room/StepAnchor.svelte';
+  import type { TimerActions } from '#lib/room/timer-control';
   import {
     BookOpen,
     Check,
@@ -197,13 +198,33 @@
    * timer starts, pauses or is extended; between them the page advances the remaining time
    * itself, once a second while the timer runs (see `live-timer.ts`).
    */
-  const liveTimeLeft = $derived(
+  const liveMs = $derived(
     flowView === null
-      ? '0:00'
-      : formatRemaining(
-          liveRemaining(flowView.remainingMs, flowView.timerRunning, viewAt, clockNow),
-        ),
+      ? 0
+      : liveRemaining(flowView.remainingMs, flowView.timerRunning, viewAt, clockNow),
   );
+  const liveTimeLeft = $derived(formatRemaining(liveMs));
+
+  /** The timer has run out. It stays running until the facilitator moves on; nothing auto-advances. */
+  const timeUp = $derived(flowView !== null && flowView.timerRunning && liveMs === 0);
+
+  /** Every string entry's structure title, in string order, for the progress line's segments. */
+  const structureTitles = $derived(
+    sessionState?.string.steps.map(
+      (entry) =>
+        sessionState?.string.structures.find((structure) => structure.id === entry.structureId)
+          ?.title ?? entry.structureId,
+    ) ?? [],
+  );
+
+  /** The facilitator's timer controls; only the facilitator's time pill is given them. */
+  const timerActions: TimerActions = {
+    pause: () => flow?.pauseTimer(),
+    resume: () => flow?.resumeTimer(),
+    extend: (byMs) => flow?.extendTimer(byMs),
+    end: () => flow?.skipTimer(),
+    start: () => flow?.startTimer(),
+  };
 
   /**
    * The string this browser would start right now: the builder draft saved locally, when it
@@ -914,7 +935,15 @@
 
 {#snippet topNode()}
   {#if running && flowView}
-    <ProgressLine view={flowView} timeLeft={liveTimeLeft} timeTestId="my-time-left" />
+    <ProgressLine
+      view={flowView}
+      timeLeft={liveTimeLeft}
+      {liveMs}
+      {timeUp}
+      timeTestId={showConsole ? 'time-left' : 'my-time-left'}
+      {structureTitles}
+      actions={showConsole ? timerActions : undefined}
+    />
     <p class="sr-only">
       Room <code data-testid="room-id">{data.roomId}</code> on
       <code data-testid="room-origin">{origin}</code>. {@render identity()}
@@ -987,13 +1016,12 @@
   {#if flowView && showConsole}
     <Console
       view={flowView}
-      timeLeft={liveTimeLeft}
+      {timeUp}
       expanded={consoleOpen}
       onToggle={() => (consoleOpen = !consoleOpen)}
       onAdvance={() => flow?.advance()}
+      onFinish={() => flow?.finishStructure()}
       onStartTimer={() => flow?.startTimer()}
-      onPauseTimer={() => flow?.pauseTimer()}
-      onResumeTimer={() => flow?.resumeTimer()}
     />
   {/if}
 {/snippet}
@@ -1114,8 +1142,6 @@
         view={flowView}
         ownPeerId={flow?.ownPeerId ?? ''}
         onFinishStructure={() => flow?.finishStructure()}
-        onExtendTimer={() => flow?.extendTimer(60_000)}
-        onSkipTimer={() => flow?.skipTimer()}
         onRelease={(artifactId) => flow?.release(artifactId)}
         onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
         onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}

@@ -85,12 +85,16 @@ function session(
   return { host, log, peers };
 }
 
-/** Advance the session to the last step, recording every event. */
+/**
+ * Advance the session to the last step, recording every event. The engine skips a small-group
+ * step that would seat the whole room (see `firstRunnableStep`), so the number of advances
+ * depends on the roster.
+ */
 function runToEnd(host: SessionHost, log: SequencedEvent[]): void {
-  // Solo → pairs → foursomes → all: three advances.
-  for (let step = 0; step < 3; step += 1) {
+  const lastStep = (host.state.string.structures[0]?.steps.length ?? 0) - 1;
+  while ((host.state.current?.stepIndex ?? 0) < lastStep) {
     const advanced = host.run('person-0', { type: 'advanceStep' });
-    if (!advanced.accepted) throw new Error(`advance ${step}: ${advanced.reason}`);
+    if (!advanced.accepted) throw new Error(`advance: ${advanced.reason}`);
     log.push(...advanced.events);
   }
 }
@@ -109,50 +113,51 @@ describe('1-2-4-All completes for every roster size from 2 to 30', () => {
       expect(flattenGroups(groupMembers(host.state.groups)).sort()).toEqual(everyone);
       for (const group of host.state.groups) expect(group.members).toHaveLength(1);
 
-      // 2 — pairs: every person, in pairs or one trio.
-      const toPairs = host.run('person-0', { type: 'advanceStep' });
-      if (!toPairs.accepted) throw new Error(`${size}: ${toPairs.reason}`);
-      log.push(...toPairs.events);
-      const pairGroups = groupMembers(host.state.groups);
-      expect(flattenGroups(pairGroups).sort(), `size ${size}`).toEqual(everyone);
-      for (const group of pairGroups) expect([2, 3]).toContain(group.length);
-      expect(pairGroups.filter((group) => group.length === 3).length).toBe(size % 2 === 0 ? 0 : 1);
-
-      // 4 — foursomes: no pair split, nobody alone.
-      const toFours = host.run('person-0', { type: 'advanceStep' });
-      if (!toFours.accepted) throw new Error(`${size}: ${toFours.reason}`);
-      log.push(...toFours.events);
-      const fourGroups = groupMembers(host.state.groups);
-      expect(flattenGroups(fourGroups).sort(), `size ${size}`).toEqual(everyone);
-      for (const group of fourGroups)
-        expect(group.length, `size ${size}`).toBeGreaterThanOrEqual(2);
-      // The merge rule keeps every pair **intact** — a pair is never split across two groups.
-      // It does not promise that each pair has a foursome of its own: the step allows at most
-      // `size + max` (four plus one) people per group, so a leftover pair joins a foursome as a
-      // six... here a five, or forms its own group. An odd roster has a trio, which takes the
-      // third seat, so one pair shares a group with another rather than sitting alone.
-      for (const pair of pairGroups) {
-        const holder = fourGroups.filter((group) => group.includes(pair[0] as string));
-        expect(holder, `size ${size}: ${pair.join('+')} shares one group`).toHaveLength(1);
-        for (const person of pair) {
-          expect((holder[0] as string[]).includes(person), `pair ${pair.join('+')} kept`).toBe(
-            true,
-          );
+      // Every later step partitions the roster. A small-group step is skipped when it would seat
+      // the whole room and the step after it would too: a room of two or three never gets a
+      // pairs or foursomes step, a room of four never gets foursomes, and a room of six or more
+      // keeps both small-group steps.
+      const visited: string[] = [];
+      const lastStep = (host.state.string.structures[0]?.steps.length ?? 0) - 1;
+      let pairGroups: string[][] = [];
+      while ((host.state.current?.stepIndex ?? 0) < lastStep) {
+        const advanced = host.run('person-0', { type: 'advanceStep' });
+        if (!advanced.accepted) throw new Error(`${size}: ${advanced.reason}`);
+        log.push(...advanced.events);
+        const stepId = host.state.string.structures[0]?.steps[host.state.current?.stepIndex ?? -1]
+          ?.id as string;
+        visited.push(stepId);
+        const groups = groupMembers(host.state.groups);
+        expect(flattenGroups(groups).sort(), `size ${size} ${stepId}`).toEqual(everyone);
+        if (stepId === 'pairs') {
+          pairGroups = groups;
+          for (const group of groups) expect([2, 3]).toContain(group.length);
+          expect(groups.filter((group) => group.length === 3).length).toBe(size % 2 === 0 ? 0 : 1);
+        } else if (stepId === 'foursomes') {
+          for (const group of groups)
+            expect(group.length, `size ${size}`).toBeGreaterThanOrEqual(2);
+          // The merge keeps every pair **intact** — a pair is never split across two groups.
+          for (const pair of pairGroups) {
+            const holder = groups.filter((group) => group.includes(pair[0] as string));
+            expect(holder, `size ${size}: ${pair.join('+')} shares one group`).toHaveLength(1);
+            for (const person of pair) {
+              expect((holder[0] as string[]).includes(person), `pair kept`).toBe(true);
+            }
+          }
+          expect(
+            groups.filter((group) => group.length > 5),
+            `size ${size}: no oversized group`,
+          ).toHaveLength(0);
+        } else {
+          expect(stepId, `size ${size}`).toBe('all');
+          expect(groups).toHaveLength(1);
         }
       }
-      // Every person is in exactly one foursome-group: the merge partitions the roster.
-      expect(
-        fourGroups.filter((group) => group.length > 5),
-        `size ${size}: no oversized group`,
-      ).toHaveLength(0);
-
-      // All — everybody in one group.
-      const toAll = host.run('person-0', { type: 'advanceStep' });
-      if (!toAll.accepted) throw new Error(`${size}: ${toAll.reason}`);
-      log.push(...toAll.events);
-      expect(host.state.current?.stepIndex, `size ${size}`).toBe(3);
-      expect(groupMembers(host.state.groups)).toHaveLength(1);
-      expect(flattenGroups(groupMembers(host.state.groups)).sort()).toEqual(everyone);
+      expect(visited, `size ${size}`).toEqual([
+        ...(size >= 4 ? ['pairs'] : []),
+        ...(size >= 6 ? ['foursomes'] : []),
+        'all',
+      ]);
     }
   });
 

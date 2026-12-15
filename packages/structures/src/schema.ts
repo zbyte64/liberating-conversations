@@ -577,6 +577,12 @@ export const structureStepSchema = z
         round: z.number().int().min(1).max(5),
       })
       .optional(),
+    /**
+     * A widening step: the same conversation as the step after it, in smaller groups. When the
+     * room is too small to split (this step's groups and the next step's both seat everyone),
+     * the engine skips it, so a small room does not repeat a step with the same people.
+     */
+    skipWhenWhole: z.boolean().optional(),
   })
   .superRefine((step, ctx) => {
     if (step.roles !== undefined && step.grouping.kind === 'solo') {

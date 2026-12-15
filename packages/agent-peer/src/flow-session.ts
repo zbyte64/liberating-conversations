@@ -258,6 +258,8 @@ export interface DotCount {
   readonly forId: string;
   readonly forNote?: string;
   readonly dots: number;
+  /** Who placed the dots (each voter once, in the order they first voted): a claim's names. */
+  readonly voters: readonly string[];
 }
 
 /** A timer button the step allows (the structure's own policy, enforced by the engine). */
@@ -446,6 +448,8 @@ export interface FlowView {
       readonly text: string;
       /** The note's identity when the rung was a notes board, so a card keeps it on the ladder. */
       readonly noteId?: string;
+      /** The dots the rung's own step put on this card, when that step voted (absent: none). */
+      readonly dots?: number;
     }[];
   }[];
   /**
@@ -966,7 +970,9 @@ export class FlowSession {
     // order the session produced them: the board that follows them across rungs.
     const structureStepIds = new Set(structure?.steps.map((candidate) => candidate.id) ?? []);
     const myCards = new Map<string, Artifact>();
-    for (const value of state.outputs) {
+    // The running step's copies last: a card carried in from another structure exists only
+    // there, and a carried copy is the one this step's gestures act on.
+    for (const value of [...state.outputs, ...state.artifacts]) {
       if (
         value.owner !== this.#ownPeerId ||
         value.noteId === undefined ||
@@ -1256,7 +1262,8 @@ export class FlowSession {
         .find((prior) => prior.artifacts.some((artifact) => artifact.id === axesFrom))
         ?.artifacts.map((artifact) => artifact.id) ?? [],
     );
-    for (const prior of earlier) {
+    const stepOrder = new Map(earlier.map((candidate, index) => [candidate.id, index]));
+    for (const [priorIndex, prior] of earlier.entries()) {
       for (const artifact of prior.artifacts) {
         if (artifact.kind === 'none') continue;
         // A surface names the artifact ids it stacks; a step that declares none shows every
@@ -1270,19 +1277,60 @@ export class FlowSession {
         ) {
           continue;
         }
-        const values = state.outputs.filter(
-          (value) =>
-            value.stepId === prior.id && value.artifactId === artifact.id && visible(value),
-        );
+        let values: Artifact[];
+        if (artifact.kind === 'notes' && artifact.carry !== 'none') {
+          // A carried board is every card the structure wrote under the id up to this rung (the
+          // engine carries them; the record only holds a copy where a card was written or
+          // edited), each at its newest copy as of the rung.
+          const cards = new Map<string, Artifact>();
+          for (const value of state.outputs) {
+            const at = stepOrder.get(value.stepId);
+            if (value.artifactId !== artifact.id || value.noteId === undefined) continue;
+            if (at === undefined || at > priorIndex || !visible(value)) continue;
+            const key = `${value.owner}\u0000${value.noteId}`;
+            const held = cards.get(key);
+            if (held === undefined || (stepOrder.get(held.stepId) ?? 0) <= at) {
+              cards.set(key, value);
+            }
+          }
+          values = [...cards.values()].filter((value) => value.deleted !== true);
+        } else {
+          values = state.outputs.filter(
+            (value) =>
+              value.stepId === prior.id &&
+              value.artifactId === artifact.id &&
+              value.deleted !== true &&
+              visible(value),
+          );
+        }
+        // The order the rung's step voted for its cards travels with them up the ladder.
+        const priorVotes = prior.artifacts.find((candidate) => candidate.kind === 'votes');
+        const priorDots =
+          priorVotes === undefined
+            ? []
+            : countDots(
+                state.outputs.filter(
+                  (value) => value.stepId === prior.id && value.artifactId === priorVotes.id,
+                ),
+              );
         const entries = values.flatMap((value) =>
           (kindIsList(artifact.kind) ? listOf(value) : [value.text])
             .filter((text) => text !== '')
-            .map((text) => ({
-              owner: value.owner,
-              ownerName: nameOfOwner(value.owner),
-              text,
-              ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
-            })),
+            .map((text) => {
+              const dots = priorDots.find(
+                (count) =>
+                  count.forOwner === value.owner &&
+                  count.forId === artifact.id &&
+                  count.forNote === value.noteId,
+              )?.dots;
+              return {
+                owner: value.owner,
+                ownerName: nameOfOwner(value.owner),
+                text,
+                ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
+                ...(dots !== undefined ? { dots } : {}),
+              };
+            }),
         );
         if (entries.length === 0) continue;
         priorRungs.push({
@@ -1515,8 +1563,10 @@ function positionOfText(text: string): Record<string, number> {
 }
 
 /** How many dots each entry of a voting step has drawn. */
-function countDots(artifacts: readonly { readonly text: string }[]): DotCount[] {
-  const counts = new Map<string, DotCount & { dots: number }>();
+function countDots(
+  artifacts: readonly { readonly text: string; readonly owner: string }[],
+): DotCount[] {
+  const counts = new Map<string, DotCount>();
   for (const artifact of artifacts) {
     let dots: unknown;
     try {
@@ -1532,11 +1582,13 @@ function countDots(artifacts: readonly { readonly text: string }[]): DotCount[] 
       const note = typeof record['note'] === 'string' ? record['note'] : undefined;
       const key = `${record['for']}\u0000${record['entry']}\u0000${note ?? ''}`;
       const current = counts.get(key);
+      const voters = current?.voters ?? [];
       counts.set(key, {
         forOwner: record['for'],
         forId: record['entry'],
         ...(note !== undefined ? { forNote: note } : {}),
         dots: (current?.dots ?? 0) + 1,
+        voters: voters.includes(artifact.owner) ? voters : [...voters, artifact.owner],
       });
     }
   }

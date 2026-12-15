@@ -234,7 +234,7 @@ describe('flagging an entry', () => {
     );
   });
 
-  it('refuses a flag on an artifact that is not a list', () => {
+  it('refuses a flag on a notes card given by its text rather than its noteId', () => {
     const notes = oneStep({
       id: 'notes-fixture',
       steps: [
@@ -271,7 +271,76 @@ describe('flagging an entry', () => {
       fresh,
       'host',
       { type: 'flagEntry', artifactId: 'line', entry: 'one line', tags: ['control'] },
-      'invalid',
+      'unknown-note',
+    );
+  });
+
+  it('flags the sender’s own notes card by its noteId and refuses someone else’s', () => {
+    const clock = fixedClock(10_000);
+    const host = new SessionHost({ sessionId: 'note-flags', stateHost: 'host', clock });
+    host.addMember(HOST);
+    for (const peer of ['p1', 'p2']) {
+      host.knock({ peer, name: peer });
+      accept(host, 'host', { type: 'admit', peer });
+    }
+    accept(host, 'host', {
+      type: 'start',
+      string: {
+        id: 'notes-card-fixture',
+        title: 'Notes card fixture',
+        summary: 'One notes step.',
+        invitation: 'Write it.',
+        steps: [{ structureId: 'notes-card-fixture', run: 'full', carryOver: [] }],
+        structures: [
+          oneStep({
+            id: 'notes-card-fixture',
+            steps: [
+              {
+                id: 'solo',
+                title: 'Solo',
+                prompt: 'Write one line.',
+                grouping: { kind: 'solo' },
+                durationMs: 60_000,
+                artifacts: [{ id: 'line', kind: { kind: 'notes' }, label: 'Line' }],
+                visibility: 'all',
+              },
+            ],
+          }),
+        ],
+      },
+    });
+    accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'mine' });
+    accept(host, 'p2', { type: 'postNote', artifactId: 'line', text: 'theirs' });
+    const mine = host.state.artifacts.find((card) => card.owner === 'p1')?.noteId;
+    const theirs = host.state.artifacts.find((card) => card.owner === 'p2')?.noteId;
+    expect(mine).toBeDefined();
+    expect(theirs).toBeDefined();
+    accept(host, 'p1', {
+      type: 'flagEntry',
+      artifactId: 'line',
+      entry: mine ?? '',
+      tags: ['control'],
+    });
+    expect(host.state.entryTags).toEqual([
+      {
+        stepId: 'solo',
+        artifactId: 'line',
+        owner: 'p1',
+        entry: mine,
+        tags: ['control'],
+      },
+    ]);
+    refuse(
+      host,
+      'p1',
+      { type: 'flagEntry', artifactId: 'line', entry: theirs ?? '', tags: ['control'] },
+      'unknown-note',
+    );
+    refuse(
+      host,
+      'p1',
+      { type: 'flagEntry', artifactId: 'line', entry: 'no-such-note', tags: ['control'] },
+      'unknown-note',
     );
   });
 

@@ -378,6 +378,11 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   group surface shows each member's board with a per-card question thread — coaching
   happens on the cards, not in a separate panel. The 85/15 framing is a one-line header,
   not a chart.
+- **Built (run-through fixes):** the stamp reads **"No permission needed"** and the flip
+  **"Bring to my group"**, explained in one line by the composer, because "within my control"
+  and "share" read as toggles that did nothing. Cards are a notes board (edit, tear off); the
+  consultation step shows the group's brought cards beside mine, and the closing step writes
+  "My next step" as one card beside the room's.
 
 ### Troika Consulting [Phase 8]
 
@@ -425,6 +430,12 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   its provenance). The ladder itself is the diagram — no separate rail, no step counter.
   The nested-shape template is an alternative harvest view: actions nested inside meanings
   inside facts, showing the derivation. Optionally a fourth "What If?" rung.
+- **Built (run-through fixes):** every rung is a notes board. The shared rungs ("What we
+  saw", "So what it means") are ordered by dots, and a card from a lower rung is dragged (or
+  brought up with its button) onto the active board as the bringer's own editable copy. The
+  room's "Now What" step shows the next-step cards and lets anyone claim one; claimers'
+  names sit on the card. In a room too small to split, the group steps are skipped
+  (`skipWhenWhole`): the room step is the same conversation.
 
 ### Discovery and Action Dialogue (DAD)
 

@@ -42,7 +42,8 @@
   data-testid={testid}
 >
   {#if top}
-    <header class="stage-top z-10 min-w-0 px-4 pt-3 pb-2 md:px-6">
+    <!-- Above the rail (z-20), below the sheets: the timer's popover opens over the rail. -->
+    <header class="stage-top z-[25] min-w-0 px-4 pt-3 pb-2 md:px-6">
       {@render top()}
     </header>
   {/if}

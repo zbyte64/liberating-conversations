@@ -1,14 +1,17 @@
 <script lang="ts">
-  // The filling ladder of What, So What, Now What? (Phase 7 reopen).
+  // The filling ladder of What, So What, Now What?
   //
-  // Three rungs of sticky-note lanes filling bottom-up: the rung the room is on takes input;
-  // the filled ones stay visible below it, dimmed but readable — the room climbs the ladder
-  // instead of replacing it. The active rung is a real board when it collects note cards;
-  // list and commitment rungs keep their own capture, rendered as cards.
+  // The rung the room is on is a board of cards. On a voting step the cards stand in the order
+  // of their dots, most first, and a change of order glides; on a claim step each card carries
+  // a claim toggle and the names of whoever took it. The filled rungs stay below, dimmed but
+  // readable, newest first: a card there can be brought up to the active board (drag it, or
+  // use its button), so the room carries what it saw or meant into the next rung.
   //
-  // The ladder climbs visibly: a rung keeps one layout identity across steps, and a note
-  // keeps its own, so on a step advance the cards glide from the board into their filled
-  // rung and the filled rungs slide down (Motion, through the page's `transition()`).
+  // The ladder climbs visibly: a rung keeps one layout identity across steps, and a note keeps
+  // its own, so on a step advance the cards glide from the board into their filled rung and the
+  // filled rungs slide down (Motion, through the page's `transition()`).
+
+  import { ArrowUp, GripVertical } from '@lucide/svelte';
 
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asCard } from '#lib/surfaces/props';
@@ -16,92 +19,210 @@
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { paper } from '#lib/surfaces/motion';
+  import {
+    canBringUp,
+    CLAIMS_ARTIFACT,
+    cardText,
+    claimerNames,
+    filledRungs,
+    rankCards,
+    takesNewCards,
+  } from '#lib/surfaces/w3';
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: Props = $props();
+  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote, onVote }: Props =
+    $props();
 
-  let draft = $state('');
-
-  /** What the current rung collects: the step's first artifact that takes text. */
-  const current = $derived(
+  /** The rung the room is on: the step's first artifact that takes input. */
+  const active = $derived(
     view.artifacts.find((artifact) => artifact.kind !== 'votes' && artifact.kind !== 'none'),
   );
+  /** The active rung when it is a board of cards. */
+  const board = $derived(active?.kind === 'notes' ? active : undefined);
+  /** The step's dots (its votes artifact): ranking the cards, or claiming them. */
+  const votes = $derived(view.artifacts.find((artifact) => artifact.kind === 'votes'));
+  const claiming = $derived(votes?.artifactId === CLAIMS_ARTIFACT);
+  const ranking = $derived(votes !== undefined && !claiming && board !== undefined);
+  const dotsLeft = $derived(Math.max(0, (votes?.jar ?? 0) - view.myDots.length));
 
-  /** The active rung's note cards (a notes artifact is a board). */
-  const currentCards = $derived(
-    current?.kind === 'notes'
-      ? view.artifacts
-          .filter((artifact) => artifact.artifactId === current.artifactId)
-          .map(asCard)
-          .filter((card): card is BoardCard => card !== null)
-      : [],
+  /** The active board's cards; on a voting step, most dotted first (the board shows them so). */
+  const currentCards = $derived.by(() => {
+    if (board === undefined) return [];
+    const cards = view.artifacts
+      .filter((artifact) => artifact.artifactId === board.artifactId)
+      .map(asCard)
+      .filter((card): card is BoardCard => card !== null);
+    return ranking ? rankCards(cards, dotCount) : cards;
+  });
+
+  /** The board takes new cards (a claim step after earlier rungs only claims what is there). */
+  const boardOpen = $derived(
+    board !== undefined && takesNewCards(claiming, view.priorRungs.length),
   );
 
-  /** A list or commitment rung: its lines as cards (read-only arrangement, own capture). */
-  const currentLines = $derived(
-    current === undefined || current.kind === 'notes'
-      ? []
-      : current.entries.length > 0
-        ? current.entries
-        : current.text === ''
-          ? []
-          : [current.text],
-  );
+  /** The filled rungs below, newest first: one per artifact, the active one shown above. */
+  const filled = $derived(filledRungs(view.priorRungs, active?.artifactId));
+  const activeLabel = $derived(active?.label ?? '');
 
-  /** The rungs below, newest first, so the ladder reads downwards into its own history. */
-  const filled = $derived([...view.priorRungs].reverse());
+  const CARD_TYPE = 'application/x-w3-card';
+  let dropping = $state(false);
 
-  function save(event: SubmitEvent): void {
+  function voteOf(card: BoardCard) {
+    return view.dots.find(
+      (count) =>
+        count.forOwner === card.owner &&
+        count.forId === card.artifactId &&
+        count.forNote === card.noteId,
+    );
+  }
+
+  function dotCount(card: BoardCard): number {
+    return voteOf(card)?.dots ?? 0;
+  }
+
+  function myDot(card: BoardCard): boolean {
+    return view.myDots.some(
+      (dot) =>
+        dot.forOwner === card.owner && dot.forId === card.artifactId && dot.forNote === card.noteId,
+    );
+  }
+
+  /** A dot (or a claim) on a card: the same vote again takes it back. */
+  function cast(card: BoardCard): void {
+    if (votes === undefined) return;
+    onVote({
+      artifactId: votes.artifactId,
+      forOwner: card.owner,
+      forId: card.artifactId,
+      noteFor: card.noteId,
+    });
+  }
+
+  function nameOf(peer: string): string {
+    return view.roster.find((member) => member.peer === peer)?.name ?? 'Someone';
+  }
+
+  function addCard(text: string): void {
+    if (board !== undefined) onSaveNote(board.artifactId, text);
+  }
+
+  /** Whether a card from a filled rung can be brought up to the active board. */
+  function offers(text: string): boolean {
+    return canBringUp(text, { open: boardOpen, cards: currentCards });
+  }
+
+  function bringUp(text: string): void {
+    const clean = cardText(text);
+    if (board === undefined || clean === undefined || !offers(clean)) return;
+    onSaveNote(board.artifactId, clean);
+  }
+
+  function dragStart(event: DragEvent, text: string): void {
+    if (!event.dataTransfer) return;
+    event.dataTransfer.setData(CARD_TYPE, text);
+    event.dataTransfer.effectAllowed = 'copy';
+  }
+
+  function dragOver(event: DragEvent): void {
+    if (!boardOpen || !event.dataTransfer?.types.includes(CARD_TYPE)) return;
     event.preventDefault();
-    const text = draft.trim();
-    if (text === '' || current === undefined) return;
-    onSaveNote(current.artifactId, text);
-    draft = '';
+    event.dataTransfer.dropEffect = 'copy';
+    dropping = true;
+  }
+
+  function dragLeave(event: DragEvent): void {
+    const rung = event.currentTarget as HTMLElement;
+    if (event.relatedTarget instanceof Node && rung.contains(event.relatedTarget)) return;
+    dropping = false;
+  }
+
+  function drop(event: DragEvent): void {
+    dropping = false;
+    const text = event.dataTransfer?.getData(CARD_TYPE) ?? '';
+    if (text === '') return;
+    event.preventDefault();
+    bringUp(text);
   }
 </script>
+
+{#snippet claimToggle(card: BoardCard)}
+  {@const claimed = myDot(card)}
+  <button
+    type="button"
+    class="btn btn-xs"
+    class:btn-neutral={claimed}
+    class:btn-outline={!claimed}
+    data-testid="w3-claim"
+    aria-pressed={claimed}
+    disabled={!claimed && dotsLeft <= 0}
+    onclick={(event) => {
+      event.stopPropagation();
+      cast(card);
+    }}
+  >
+    {claimed ? 'Claimed by you' : "I'll take this"}
+  </button>
+{/snippet}
+
+{#snippet claimers(card: BoardCard)}
+  {@const voters = voteOf(card)?.voters ?? []}
+  {@const others = claimerNames(voters, ownPeerId, nameOf)}
+  {#if voters.length === 0}
+    <span class="note-tag" data-testid="w3-open">Open</span>
+  {:else if others.length > 0}
+    <p class="w3-claimers" data-testid="w3-claimers">Taken on by {others.join(', ')}</p>
+  {/if}
+{/snippet}
 
 <section class="surface w3-ladder" data-testid="w3-ladder" aria-labelledby="w3-heading">
   <h3 id="w3-heading" class="sr-only">The ladder</h3>
 
   <ol class="ladder ladder-stack">
-    {#if current}
-      <li class="rung" data-testid="w3-rung" data-active="true" data-artifact={current.artifactId}>
-        <p class="rung-title" data-testid="w3-rung-label">{current.label}</p>
-        {#if current.kind === 'notes'}
+    {#if active}
+      <li
+        class="rung"
+        class:dropping
+        data-testid="w3-rung"
+        data-active="true"
+        data-artifact={active.artifactId}
+        ondragover={dragOver}
+        ondragleave={dragLeave}
+        ondrop={drop}
+      >
+        <p class="rung-title" data-testid="w3-rung-label">{active.label}</p>
+        {#if board !== undefined}
           <NoteBoard
             cards={currentCards}
             {ownPeerId}
             stepId={view.stepId}
             testId="w3-board"
+            ranked={ranking}
             emptyText="Nothing on this rung yet."
-            onAdd={(text) => onSaveNote(current.artifactId, text)}
+            onAdd={boardOpen ? addCard : undefined}
             onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
             onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
             onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+            dotCount={ranking || claiming ? dotCount : undefined}
+            myDot={ranking || claiming ? myDot : undefined}
+            onDot={ranking ? cast : undefined}
+            dotsLeft={ranking ? dotsLeft : undefined}
+            cardExtras={claiming ? claimToggle : undefined}
+            cardAttachments={claiming ? claimers : undefined}
           />
-        {:else}
-          {#if currentLines.length > 0}
-            <ol class="rung-entries">
-              {#each currentLines as entry, index (index)}
-                <li data-testid="w3-entry">{entry}</li>
-              {/each}
-            </ol>
-          {:else}
-            <p class="text-base-content/70" data-testid="w3-empty">Nothing yet.</p>
+          {#if ranking}
+            <p class="dot-hint" data-testid="dot-hint">
+              {dotsLeft > 0
+                ? `${dotsLeft} ${dotsLeft === 1 ? 'dot' : 'dots'} left to place on the cards.`
+                : 'Your dots are placed. Tap a dotted card to take one back.'}
+            </p>
+          {:else if claiming}
+            <p class="dot-hint" data-testid="dot-hint">
+              {dotsLeft > 0
+                ? 'Claim the next steps you will take on or help with. A card nobody has claimed is still open.'
+                : 'You have claimed as many as you can. Release one to claim another.'}
+            </p>
           {/if}
-          <form class="rung-form" onsubmit={save}>
-            <label>
-              <span class="sr-only">Add to “{current.label}”</span>
-              <textarea
-                class="textarea"
-                data-testid="note-input"
-                bind:value={draft}
-                maxlength="2000"
-                rows="2"></textarea>
-            </label>
-            <button type="submit" class="btn btn-primary" data-testid="save-note">Save</button>
-          </form>
         {/if}
       </li>
     {/if}
@@ -117,17 +238,41 @@
       >
         <p class="rung-title" data-testid="w3-rung-label">{rung.label}</p>
         <div class="rung-cards">
-          {#each rung.entries as entry, position (entry.noteId ?? position)}
+          {#each rankCards(rung.entries, (entry) => entry.dots ?? 0) as entry, position (entry.noteId ?? position)}
+            {@const offer = offers(entry.text)}
             <article
               class="sticky-note rung-note"
+              class:offer
               data-testid="w3-entry"
               data-layout-id={entry.noteId}
+              draggable={offer}
+              ondragstart={(event) => dragStart(event, entry.text)}
               style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
               {@attach paper(false)}
             >
+              {#if offer}
+                <GripVertical class="grip" size={16} aria-hidden="true" />
+              {/if}
               <p class="note-text">{entry.text}</p>
               <footer class="note-foot">
                 <span class="note-author">{entry.ownerName}</span>
+                {#if entry.dots}
+                  <span class="note-tag" data-testid="w3-entry-dots">
+                    {entry.dots}
+                    {entry.dots === 1 ? 'dot' : 'dots'}
+                  </span>
+                {/if}
+                {#if offer}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    data-testid="w3-bring-up"
+                    aria-label="Add to {activeLabel}"
+                    onclick={() => bringUp(entry.text)}
+                  >
+                    <ArrowUp size={16} aria-hidden="true" />
+                  </button>
+                {/if}
               </footer>
             </article>
           {/each}
@@ -136,3 +281,27 @@
     {/each}
   </ol>
 </section>
+
+<style>
+  .rung.dropping {
+    outline: 2px dashed var(--color-accent);
+    outline-offset: 4px;
+  }
+
+  .rung-note {
+    cursor: default;
+  }
+
+  .rung-note.offer {
+    cursor: grab;
+  }
+
+  .rung-note :global(.grip) {
+    color: var(--color-base-content);
+    opacity: 0.6;
+  }
+
+  .w3-claimers {
+    font-size: 0.875rem;
+  }
+</style>
