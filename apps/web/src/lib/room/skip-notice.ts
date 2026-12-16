@@ -18,7 +18,8 @@ const ORDINALS = [
  * skips “2 — Pair up”: 3 people make one group.” (the skipped step would seat everyone together,
  * the same conversation twice; `lead` is the words before the titles). A Troika round reads
  * “Round 4 skipped: no group has a fourth person.”, once per round however many of its steps
- * were skipped.
+ * were skipped. A stations round past the stations reads “Rounds 4 and 5 skipped: there are 3
+ * stations, one round each.”, once for all of them.
  */
 export function skipNotice(lead: string, skips: readonly SkippedStepView[]): string {
   const wholeRoom = skips.filter((skip) => skip.round === undefined);
@@ -32,11 +33,29 @@ export function skipNotice(lead: string, skips: readonly SkippedStepView[]): str
     ? [`${lead} ${named}: ${people} ${people === 1 ? 'person' : 'people'} make one group.`]
     : [];
   const rounds = [
-    ...new Set(skips.flatMap((skip) => (skip.round === undefined ? [] : [skip.round]))),
+    ...new Set(
+      skips.flatMap((skip) =>
+        skip.round === undefined || skip.stations !== undefined ? [] : [skip.round],
+      ),
+    ),
   ];
   for (const round of rounds) {
     const ordinal = ORDINALS[round - 1] ?? `${round}th`;
     sentences.push(`Round ${round} skipped: no group has a ${ordinal} person.`);
+  }
+  const stationRounds = [
+    ...new Set(skips.flatMap((skip) => (skip.stations === undefined ? [] : [skip.round ?? 0]))),
+  ];
+  const stations = skips.find((skip) => skip.stations !== undefined)?.stations ?? 0;
+  if (stationRounds.length > 0) {
+    const listed =
+      stationRounds.length > 1
+        ? `${stationRounds.slice(0, -1).join(', ')} and ${stationRounds.slice(-1)}`
+        : `${stationRounds[0]}`;
+    const noun = stationRounds.length > 1 ? 'Rounds' : 'Round';
+    sentences.push(
+      `${noun} ${listed} skipped: there ${stations === 1 ? 'is' : 'are'} ${stations} ${stations === 1 ? 'station' : 'stations'}, one round each.`,
+    );
   }
   return sentences.join(' ');
 }

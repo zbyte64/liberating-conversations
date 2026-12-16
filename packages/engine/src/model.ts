@@ -72,6 +72,8 @@ export interface SkippedStep {
   readonly people: number;
   readonly landedOn: number;
   readonly round?: number;
+  /** Set on a stations round the walk has no station for: how many stations the walk seats. */
+  readonly stations?: number;
 }
 
 /** What one artifact declares, as the engine needs it (never the whole definition). */
@@ -673,6 +675,11 @@ export type Command =
     }
   /** Tear one note card off the board (`notes`). The event carries the card, so undo re-posts it. */
   | { readonly type: 'deleteNote'; readonly artifactId: string; readonly noteId: string }
+  /**
+   * Take one presenter's station card down, so that presenter listens instead (a facilitator's
+   * gesture, before the walk starts). The card goes as its owner's `deleteNote` would take it.
+   */
+  | { readonly type: 'makeListener'; readonly artifactId: string; readonly noteId: string }
   /**
    * Set or clear one card's status (`notes` with `statuses`). `null` clears it; `reason` comes
    * only with a status, trimmed, 1–140 characters.

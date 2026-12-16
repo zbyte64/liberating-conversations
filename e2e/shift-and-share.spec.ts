@@ -110,6 +110,32 @@ test.describe('Shift & Share on the station map', () => {
     }
   });
 
+  test('the facilitator takes a presenter down to listen, and an edit saves when focus leaves', async ({
+    browser,
+  }) => {
+    const room = await startRoom(browser);
+    try {
+      const [keeper, taken] = presenters(room) as [Page, Page];
+      await MAP(room.page)
+        .getByTestId('station-setup-card')
+        .filter({ hasText: PRESENTER_TOPICS[1] as string })
+        .getByTestId('station-make-listener')
+        .click();
+      await expect(MAP(room.page).getByTestId('station-setup-card')).toHaveCount(1);
+      await expect(MAP(taken).getByTestId('station-setup-card')).toHaveCount(1);
+      await expect(MAP(taken).getByTestId('station-counts')).toContainText('1 presenting');
+
+      await MAP(keeper).getByTestId('station-text-own').click();
+      await MAP(keeper).getByTestId('station-edit').fill('Launch checklists, revised');
+      await MAP(keeper).getByTestId('station-counts').click();
+      await expect(MAP(keeper).getByTestId('station-text-own')).toHaveText(
+        'Launch checklists, revised',
+      );
+    } finally {
+      await room.close();
+    }
+  });
+
   test('a stations step holds while there are more stations than listeners, and goes ahead once cards come down', async ({
     browser,
   }) => {
@@ -222,7 +248,7 @@ test.describe('Shift & Share on the station map', () => {
       for (const page of audience(room)) {
         await leaveFeedback(page, 'Thank you for showing this');
       }
-      await runRounds(room, 2, 7);
+      await runRounds(room, 2, 2);
       await advance(room, PLENARY);
 
       const stations = MAP(room.page).getByTestId('plenary-station');

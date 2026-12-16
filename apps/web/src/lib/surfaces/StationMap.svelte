@@ -27,7 +27,7 @@
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote }: Props = $props();
+  let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote, onMakeListener }: Props = $props();
 
   const undo = getUndoContext();
 
@@ -370,7 +370,8 @@
           rows="2"
           maxlength="280"
           placeholder="Your topic, and one line on what you will show"
-          bind:value={stationDraft}></textarea>
+          bind:value={stationDraft}
+          onblur={saveStation}></textarea>
         <button
           type="submit"
           class="btn btn-primary"
@@ -402,7 +403,11 @@
               maxlength="280"
               aria-label="Edit your station"
               bind:value={editDraft}
-              onkeydown={(event) => onEditKey(event, () => saveEdit(card))}></textarea>
+              onkeydown={(event) => onEditKey(event, () => saveEdit(card))}
+              onblur={() => {
+                // Escape and Enter close the editor first, so only a still-open edit saves here.
+                if (editingId === card.noteId) saveEdit(card);
+              }}></textarea>
           {:else if card.owner === ownPeerId}
             <button
               type="button"
@@ -414,6 +419,17 @@
             </button>
           {:else}
             <p class="station-topic">{card.text}</p>
+          {/if}
+          {#if card.owner !== ownPeerId && view.canFacilitate}
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs station-make-listener"
+              data-testid="station-make-listener"
+              aria-label="Make {card.ownerName} a listener"
+              onclick={() => onMakeListener(STATIONS, card.noteId)}
+            >
+              Make listener
+            </button>
           {/if}
           {#if card.owner === ownPeerId}
             <button
@@ -580,6 +596,9 @@
   .station-slip-tear {
     color: inherit;
     opacity: 0.7;
+  }
+  .station-make-listener {
+    justify-self: start;
   }
   .station-stack {
     display: grid;

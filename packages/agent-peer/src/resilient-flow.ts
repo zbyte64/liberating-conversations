@@ -887,6 +887,11 @@ export class ResilientFlow {
     this.command({ type: 'deleteNote', artifactId, noteId });
   }
 
+  /** Take one presenter's station card down so they listen (a facilitator, before the walk). */
+  makeListener(artifactId: string, noteId: string): void {
+    this.command({ type: 'makeListener', artifactId, noteId });
+  }
+
   /** Set one card's status (`markNote`), or clear it with `null`; a reason goes with a status. */
   markNote(artifactId: string, noteId: string, status: string | null, reason?: string): void {
     this.command({

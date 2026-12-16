@@ -44,6 +44,8 @@ export interface SurfaceProps {
   ) => void;
   /** Tear one of this person's own cards off the board. */
   readonly onDeleteNote: (artifactId: string, noteId: string) => void;
+  /** Take one presenter's station card down so they listen (`stations`, facilitators only). */
+  readonly onMakeListener: (artifactId: string, noteId: string) => void;
   /** Set this person's place on one axis of a position artifact, 0–1 (`axis-board`). */
   readonly onSetPosition: (artifactId: string, axis: string, value: number) => void;
   /** Join two cards of a links artifact with a relation (`link`). */

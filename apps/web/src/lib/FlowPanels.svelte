@@ -62,6 +62,7 @@
     ) => void;
     /** Tear one of this person's own note cards off the board. */
     readonly onDeleteNote: (artifactId: string, noteId: string) => void;
+    readonly onMakeListener: (artifactId: string, noteId: string) => void;
     readonly onSetPosition: (artifactId: string, axis: string, value: number) => void;
     readonly onLink: (artifactId: string, from: string, to: string, relation: string) => void;
     readonly onDraw: (artifactId: string, mark: string) => void;
@@ -83,6 +84,7 @@
     onMarkNote,
     onSpotlight,
     onDeleteNote,
+    onMakeListener,
     onSetPosition,
     onLink,
     onDraw,
@@ -129,6 +131,7 @@
           {onMarkNote}
           {onSpotlight}
           {onDeleteNote}
+          {onMakeListener}
           {onSetPosition}
           {onLink}
           {onDraw}

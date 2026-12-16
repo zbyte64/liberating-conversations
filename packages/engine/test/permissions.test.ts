@@ -86,6 +86,8 @@ const SAMPLE: Record<Command['type'], Command> = {
   editNote: { type: 'editNote', artifactId: 'notes', noteId: 'n1', text: 'edited' },
   moveNote: { type: 'moveNote', artifactId: 'notes', noteId: 'n1', x: 0.5, y: 0.5 },
   deleteNote: { type: 'deleteNote', artifactId: 'notes', noteId: 'n1' },
+  // Shift & Share: a facilitator takes a station card down (`make-listener.test.ts` runs it).
+  makeListener: { type: 'makeListener', artifactId: 'notes', noteId: 'n1' },
   // Phase 6: organizing what people wrote (the solo step's notes) and designing the string.
   cluster: {
     type: 'cluster',
@@ -268,8 +270,9 @@ describe('permission matrix: every command needs its capability', () => {
     });
 
     // `rate` is accepted only for a card routed to the rater; its accepted path is in the
-    // routed block below, where the seed gives it such a card.
-    if (type !== 'rate')
+    // routed block below, where the seed gives it such a card. `makeListener` needs a Shift &
+    // Share walk, so its accepted path is in `make-listener.test.ts`.
+    if (type !== 'rate' && type !== 'makeListener')
       it(`${type}: permitted once the sender holds every capability the command needs`, () => {
         // The commands that shape the string only make sense before it starts.
         const design =

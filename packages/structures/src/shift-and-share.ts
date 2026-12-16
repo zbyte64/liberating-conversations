@@ -21,7 +21,10 @@ export const SHIFT_AND_SHARE_URL = 'https://www.liberatingstructures.com/shift-a
 /** The structure id used in sessions, strings and exports. */
 export const SHIFT_AND_SHARE_ID = 'shift-and-share';
 
-/** Seven rounds: the most the station map shows before every group has visited every station. */
+/**
+ * Seven rounds at most: the walk runs one round per station (a round past the last station is
+ * skipped by the engine), so the stations, not this number, set how long the walk is.
+ */
 const ROUNDS = 7;
 
 const STATION_CARD = {
@@ -31,6 +34,13 @@ const STATION_CARD = {
   carry: 'own',
   label: 'Station',
 } as const;
+
+/**
+ * The setup step's station card: only volunteers write one. `carry: 'none'` keeps a string's
+ * carry-over (a previous structure's cards, such as 25/10's wildcards) from seeding stations
+ * nobody chose. The rounds still seat the cards written here: they read the record, not the carry.
+ */
+const SETUP_STATION_CARD = { ...STATION_CARD, carry: 'none' } as const;
 
 const FEEDBACK_CARD = {
   id: 'feedback',
@@ -45,10 +55,6 @@ type StepInput = StructureInput['steps'][number];
 /** The present and feedback steps of round `round`: each group at the station it is seated at. */
 function roundSteps(round: number): StepInput[] {
   const grouping = { kind: 'stations', from: 'stations', round } as const;
-  const later =
-    round === 1
-      ? undefined
-      : 'Stop the rounds once every group has visited every station; more rounds only repeat the walk.';
   return [
     {
       id: `r${round}-present`,
@@ -56,9 +62,7 @@ function roundSteps(round: number): StepInput[] {
       prompt:
         'Each group sits at one station. The presenter talks for five to seven minutes; the audience listens and asks nothing yet.',
       facilitatorNote:
-        later === undefined
-          ? 'Keep the time. Presenters, you are speaking to the group at your station, not to the room.'
-          : `Keep the time. ${later}`,
+        'Keep the time. Presenters, you are speaking to the group at your station, not to the room.',
       grouping,
       durationMs: 360_000,
       artifacts: [STATION_CARD, FEEDBACK_CARD],
@@ -85,7 +89,7 @@ function roundSteps(round: number): StepInput[] {
  * Shift & Share.
  *
  * - **Stations**: presenters write their station card; the room waits.
- * - **Present and feedback**, seven rounds: each audience group sits at a station with its
+ * - **Present and feedback**, one round per station: each audience group sits at a station with its
  *   presenter, listens, then leaves feedback on the station card, and the groups rotate.
  * - **Plenary**: every station with its feedback, and what inspired the room.
  */
@@ -112,10 +116,10 @@ export const shiftAndShare: StructureInput = {
       prompt:
         'Presenters: write your station card, the topic and one line on what you will show. Only presenters write a card; everyone else waits for the stations to open.',
       facilitatorNote:
-        'Three to seven presenters is a good number, and the rest of the room must be listeners: with everyone presenting, no group has anyone to visit a station. Ask presenters to keep to five to seven minutes each.',
+        'Ask for volunteers: presenters are the people who want a station, not everyone. Three to seven presenters is a good number, and the rest of the room must be listeners: with everyone presenting, no group has anyone to visit a station. Ask presenters to keep to five to seven minutes each. The walk runs one round per station.',
       grouping: { kind: 'all' },
       durationMs: 180_000,
-      artifacts: [STATION_CARD],
+      artifacts: [SETUP_STATION_CARD],
       visibility: 'all',
       surface: { component: 'station-map', artifacts: ['stations'] },
     },

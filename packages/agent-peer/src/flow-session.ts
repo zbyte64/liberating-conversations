@@ -186,6 +186,8 @@ export interface SkippedStepView {
   readonly landedOn: string;
   /** Set when the step was a rotating round no group had a client for: the round's number. */
   readonly round?: number;
+  /** Set when the step was a stations round past the stations the walk seats: how many it seats. */
+  readonly stations?: number;
 }
 
 /** A note in the shared harvest. */
@@ -894,6 +896,11 @@ export class FlowSession {
     this.command({ type: 'deleteNote', artifactId, noteId });
   }
 
+  /** Take one presenter's station card down so they listen (facilitators, before the walk). */
+  makeListener(artifactId: string, noteId: string): void {
+    this.command({ type: 'makeListener', artifactId, noteId });
+  }
+
   /** Set one card's status (`markNote`), or clear it with `null`; a reason goes with a status. */
   markNote(artifactId: string, noteId: string, status: string | null, reason?: string): void {
     this.command({
@@ -1261,6 +1268,7 @@ export class FlowSession {
           people: skip.people,
           landedOn: runStructure?.steps[skip.landedOn]?.id ?? '',
           round: skip.round,
+          stations: skip.stations,
         };
       });
     const summary = state.summary

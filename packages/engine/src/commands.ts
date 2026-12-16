@@ -87,6 +87,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   editNote: 'contribute',
   moveNote: 'contribute',
   deleteNote: 'contribute',
+  makeListener: 'facilitate',
   proposeString: 'design',
   acceptProposal: 'design',
   rejectProposal: 'design',
@@ -182,6 +183,8 @@ export function validateCommand(
       return moveNote(state, from, command, context);
     case 'deleteNote':
       return deleteNote(state, from, command);
+    case 'makeListener':
+      return makeListener(state, command);
     case 'markNote':
       return markNote(state, from, command, context);
     case 'spotlight':
@@ -368,7 +371,7 @@ function firstStep(
 ): Landing {
   return entry.run === 'next-step'
     ? { index: structure.steps.length - 1, skipped: [] }
-    : runnableFrom(structure, 0, roster, []);
+    : runnableFrom(structure, 0, roster, [], 0);
 }
 
 /** Whether `groups` seat every human present together, in one group (agents sit apart). */
@@ -394,18 +397,27 @@ interface Landing {
  * carries the same artifacts (notes boards span the structure). Steps with roles, routing or
  * rounds are never skipped: their shape is the point. The exception is a rotating step (a
  * Troika round) that no group has a client for: a round nobody can play is skipped and named.
+ * A stations round past the `seats` the walk holds is skipped the same way: there is no station
+ * left to visit, and the round would seat the audience at nothing.
  */
 function runnableFrom(
   structure: StructurePlan,
   index: number,
   roster: readonly SessionMember[],
   previous: readonly Group[],
+  seats: number,
 ): Landing {
-  const passed: { stepIndex: number; round?: number }[] = [];
+  const passed: { stepIndex: number; round?: number; stations?: number }[] = [];
   let at = index;
   let before = previous;
   while (at + 1 < structure.steps.length) {
     const step = structure.steps[at] as StepPlan;
+    const stationRound = step.grouping.kind === 'stations' ? step.grouping.round : undefined;
+    if (stationRound !== undefined && stationRound > seats) {
+      passed.push({ stepIndex: at, round: stationRound, stations: seats });
+      at += 1;
+      continue;
+    }
     if (step.roles?.pick === 'rotate') {
       const groups = groupsForStep(step, roster, before, at);
       if (!groups.some((group) => clientOfGroup(step, group.members) !== undefined)) {
@@ -439,6 +451,17 @@ function runnableFrom(
   };
 }
 
+/**
+ * Where an advance out of the running step lands: `runnableFrom` from `following`, seating the
+ * stations the running step holds, so a stations round past them is skipped.
+ */
+function landingFrom(state: SessionState, structure: StructurePlan, following: number): Landing {
+  const step = currentStep(state);
+  const next = structure.steps[following];
+  const seats = step && next ? (stationsOf(state, next, step)?.length ?? 0) : 0;
+  return runnableFrom(structure, following, state.roster, state.groups, seats);
+}
+
 /** The round the running step is on (1-based). `skipTimer` leaves the timer null, so see below. */
 export function runningRound(state: SessionState): number {
   // `skipTimer` ends the round's clock (the timer becomes null) without ending the round, so the
@@ -460,7 +483,7 @@ export function skippedOnAdvance(state: SessionState): readonly SkippedStep[] {
   if (entry.run !== 'next-step' && runningRound(state) < step.rounds) return [];
   const following = (state.current?.stepIndex ?? 0) + 1;
   if (entry.run === 'next-step' || following >= structure.steps.length) return [];
-  return runnableFrom(structure, following, state.roster, state.groups).skipped;
+  return landingFrom(state, structure, following).skipped;
 }
 
 /**
@@ -476,9 +499,8 @@ export function advanceHold(state: SessionState): string | undefined {
   if (entry.run !== 'next-step' && runningRound(state) < step.rounds) return undefined;
   const following = (state.current?.stepIndex ?? 0) + 1;
   if (entry.run === 'next-step' || following >= structure.steps.length) return undefined;
-  const landed = runnableFrom(structure, following, state.roster, state.groups).index;
-  const next = structure.steps[landed];
-  return next === undefined ? undefined : stationsHold(state, next, step);
+  const next = structure.steps[following];
+  return next === undefined ? undefined : stationsHold(state, structure, next, step);
 }
 
 function structureOfPlan(state: SessionState, id: string): StructurePlan | undefined {
@@ -634,11 +656,11 @@ function advanceStep(
   if (entry.run === 'next-step' || following >= structure.steps.length) {
     return reject('not-last-step', 'the structure is finished; use finishStructure');
   }
-  const landing = runnableFrom(structure, following, state.roster, state.groups);
+  const hold = stationsHold(state, structure, structure.steps[following] as StepPlan, step);
+  if (hold !== undefined) return reject('stations-unseated', hold);
+  const landing = landingFrom(state, structure, following);
   const nextIndex = landing.index;
   const next = structure.steps[nextIndex] as StepPlan;
-  const hold = stationsHold(state, next, step);
-  if (hold !== undefined) return reject('stations-unseated', hold);
   const rotation = rotationAtStart(next, state, index, structure.id, nextIndex);
   return {
     ok: true,
@@ -970,13 +992,19 @@ export function stationsOf(
 }
 
 /**
- * Why a `stations` step cannot start yet, or undefined when it can. Every station needs a listener
- * to visit it, and a room with stations but nobody left to listen (or more stations than
- * listeners) holds at the step before, so the audience is never seated alone.
+ * Why the walk cannot start yet, or undefined when it can. Only the advance into the walk is held:
+ * rounds past the stations are skipped, not checked. Every station needs a listener to visit it, so
+ * a room with stations but nobody left to listen (or more stations than listeners) holds at the step
+ * before, and the audience is never seated alone. A walk has rounds for at most its stations steps.
  */
-function stationsHold(state: SessionState, step: StepPlan, previous: StepPlan): string | undefined {
-  if (step.grouping.kind !== 'stations') return undefined;
-  const stations = stationsOf(state, step, previous) ?? [];
+function stationsHold(
+  state: SessionState,
+  structure: StructurePlan,
+  next: StepPlan,
+  previous: StepPlan,
+): string | undefined {
+  if (next.grouping.kind !== 'stations' || previous.grouping.kind === 'stations') return undefined;
+  const stations = stationsOf(state, next, previous) ?? [];
   if (stations.length === 0) {
     return 'Nobody has set up a station yet: presenters put up a station card first.';
   }
@@ -990,6 +1018,11 @@ function stationsHold(state: SessionState, step: StepPlan, previous: StepPlan): 
   if (stations.length > listeners) {
     const extra = stations.length - listeners;
     return `There are ${stations.length} stations for ${listeners} listening: ask ${extra} ${extra === 1 ? 'presenter' : 'presenters'} to take a card back.`;
+  }
+  const rounds = walkRounds(structure);
+  if (stations.length > rounds) {
+    const extra = stations.length - rounds;
+    return `There are ${stations.length} stations, but the walk has ${rounds} rounds: ask ${extra} ${extra === 1 ? 'presenter' : 'presenters'} to take a card back.`;
   }
   return undefined;
 }
