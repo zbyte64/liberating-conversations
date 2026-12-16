@@ -24,8 +24,13 @@ interface Joiner {
 }
 
 /** Open the invite link in a fresh context and knock. */
-async function knocker(browser: Browser, invite: string, name: string): Promise<Joiner> {
-  const context = await browser.newContext();
+async function knocker(
+  browser: Browser,
+  invite: string,
+  name: string,
+  viewport?: { width: number; height: number },
+): Promise<Joiner> {
+  const context = await browser.newContext(viewport ? { viewport } : {});
   const page = await context.newPage();
   const logs: string[] = [];
   page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
@@ -174,4 +179,75 @@ test.describe('1-2-4-All in the browser', () => {
       await hostContext.close();
     }
   });
+});
+
+test.describe('1-2-4-All harvest on a phone', () => {
+  for (const phone of [
+    { width: 360, height: 800 },
+    { width: 390, height: 844 },
+    { width: 412, height: 915 },
+  ]) {
+    test(`every released idea scrolls into view, is readable, and is not covered at ${phone.width}px`, async ({
+      browser,
+    }) => {
+      test.setTimeout(180_000);
+      const hostContext = await browser.newContext();
+      const hostPage = await hostContext.newPage();
+      await hostPage.goto('/');
+      await hostPage.getByTestId('home-name').fill('Hosty');
+      await hostPage.getByTestId('create-room').click();
+      await expect(hostPage.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
+      const invite = (await hostPage.getByTestId('invite-url').textContent()) ?? '';
+
+      const names = ['Ada', 'Bo', 'Cy'];
+      const guests: Joiner[] = [];
+      for (const name of names) guests.push(await knocker(browser, invite, name, phone));
+      for (const name of names) {
+        await hostPage
+          .getByTestId('lobby-list')
+          .getByRole('listitem')
+          .filter({ hasText: name })
+          .getByTestId('admit')
+          .click();
+      }
+      try {
+        await hostPage.getByTestId('start-session').click();
+        await consoleClick(hostPage, 'advance-step');
+        await consoleClick(hostPage, 'advance-step');
+        await expect(hostPage.getByTestId('step-title')).toHaveText('All — Harvest together');
+        for (const [index, guest] of guests.entries()) {
+          await guest.page.getByTestId('note-input').fill(`${names[index]} idea, held`);
+          await guest.page.getByTestId('save-note').click();
+          await expect(guest.page.getByTestId('chatterfall-held')).toBeVisible();
+        }
+        await consoleClick(hostPage, 'release-ideas');
+        await expect(hostPage.getByTestId('chatterfall-entry')).toHaveCount(3, {
+          timeout: 10_000,
+        });
+
+        const ada = guests[0];
+        if (!ada) throw new Error('no participant');
+        const cards = ada.page.getByTestId('chatterfall-entry');
+        for (let index = 0; index < 3; index += 1) {
+          const card = cards.nth(index);
+          await card.scrollIntoViewIfNeeded();
+          await expect(card.getByTestId('chatterfall-text')).toBeVisible();
+          await expect(card.locator('.note-author')).not.toHaveText('');
+          // The card's centre is the card itself: neither the composer nor the strip covers it.
+          const hitsCard = await card.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            );
+            return hit !== null && element.contains(hit);
+          });
+          expect(hitsCard, `released card ${index + 1} is covered`).toBe(true);
+        }
+      } finally {
+        for (const guest of guests) await guest.close();
+        await hostContext.close();
+      }
+    });
+  }
 });
