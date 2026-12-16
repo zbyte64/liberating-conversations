@@ -23,6 +23,7 @@ import { LegHeartbeat } from './leg-heartbeat.js';
 import { DeDuplicator } from './ordering.js';
 import type { RtcDescription } from './webrtc.js';
 import type { PathKind } from './hub-peer.js';
+import { RelayDoor, type DoorEvents } from './door.js';
 import {
   RelayLeg,
   defaultSocketFactory,
@@ -144,6 +145,8 @@ export class Participant {
     readonly timer: ReturnType<typeof setTimeout>;
   } | null = null;
   #joinTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The room's door, while this socket runs it as a promoted state host (see `openDoor`). */
+  #door: RelayDoor | null = null;
 
   constructor(options: ParticipantOptions, events: ParticipantEvents = {}) {
     this.#options = options;
@@ -447,6 +450,11 @@ export class Participant {
 
   /** Send a chat line (sealed, over the fastest live path). */
   async chat(text: string): Promise<void> {
+    // The socket running the door is the room's hub: its own line goes to every member.
+    if (this.#door) {
+      await this.#door.chat(text);
+      return;
+    }
     const body: ChatBody = { type: 'chat', seq: 0, clock: this.#stamp(0), body: text };
     await this.#send(body);
   }
@@ -510,6 +518,42 @@ export class Participant {
     this.#admittedOnce = true;
   }
 
+  /**
+   * Run the room's door on this socket: a promoted state host whose room has lost its hub
+   * (ADR 0033). From now on this socket hears knocks, fans members' chat out, answers their
+   * pings and stays on the relay (an offer from a member is not answered). `members` are the
+   * people already in the room, by their current sockets. Opening it twice returns the same door.
+   */
+  openDoor(
+    members: readonly { readonly peerId: string; readonly name: string }[],
+    events: DoorEvents = {},
+  ): RelayDoor {
+    if (this.#door) return this.#door;
+    this.#teardownP2p();
+    this.#door = new RelayDoor({
+      members: members.filter((member) => member.peerId !== this.#peerId),
+      now: this.#now,
+      events,
+      send: async (peerId, body) => {
+        await this.#legOpen(false);
+        const envelope = await this.#box.seal('relay', body, peerId);
+        const leg = await this.#currentLeg(10_000);
+        return leg.deliver({ type: 'chat', envelope }).delivered;
+      },
+    });
+    return this.#door;
+  }
+
+  /** Stop running the door (another state host leads the room now). */
+  closeDoor(): void {
+    this.#door = null;
+  }
+
+  /** The door this socket runs, if it runs one. */
+  get door(): RelayDoor | null {
+    return this.#door;
+  }
+
   /** One clock-sync round trip to the hub. The estimate appears in `clockEstimate`. */
   async ping(): Promise<void> {
     const id = Math.floor(this.#now() * 1000) % 1_000_000_000;
@@ -527,6 +571,7 @@ export class Participant {
     this.#leg?.close();
     this.#leg = null;
     this.socket = null;
+    this.#door = null;
     this.#teardownP2p();
   }
 
@@ -573,6 +618,7 @@ export class Participant {
         // The answer to a heartbeat ping; its arrival was recorded as proof of life on the way in.
         return;
       case 'presence':
+        this.#door?.presence(typed.peers ?? []);
         this.#events.onPresence?.(typed.peers ?? []);
         return;
       case 'error':
@@ -655,6 +701,8 @@ export class Participant {
       return;
     } // Our own frame, echoed by the hub.
     if (envelope.type === 'signal') {
+      // The door stays on the relay: a member's offer is never answered by this socket.
+      if (this.#door) return;
       await this.#onSignal(body as SignalBody);
       return;
     }
@@ -662,7 +710,9 @@ export class Participant {
       this.#noteDrop('duplicate');
       return;
     }
-    this.#hubPeerId = this.#hubPeerId ?? envelope.from;
+    // The door's socket has no hub of its own: whoever writes to it is a member or a knocker.
+    if (this.#door?.receive(envelope.from, body as MessageBody, 'relay')) return;
+    if (!this.#door) this.#hubPeerId = this.#hubPeerId ?? envelope.from;
     this.#onBody(envelope.from, body as MessageBody, 'relay');
   }
 

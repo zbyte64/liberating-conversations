@@ -141,6 +141,7 @@ function room(options: {
   const state: RoomState = {
     phase: 'admitted',
     isHost: options.isHost,
+    door: options.isHost,
     name: '',
     errorMessage: '',
     inviteUrl: '',
@@ -784,6 +785,7 @@ describe('a migration, as the page sees it', () => {
     const roomState: RoomState = {
       phase: 'admitted',
       isHost: false,
+      door: false,
       name: 'Bo',
       errorMessage: '',
       inviteUrl: '',

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  REKNOCK_MS,
   RoomSession,
   type KnockEntry,
   type RoomTransport,
@@ -112,6 +113,20 @@ class FakeTransport implements RoomTransport {
 
   close(): void {
     this.calls.push('close');
+  }
+
+  /** The door a promoted state host opens on its participant socket (ADR 0033). */
+  openDoor(members: readonly RosterEntry[]): void {
+    this.calls.push(`openDoor:${members.map((member) => member.peerId).join(',')}`);
+    for (const member of members) {
+      if (!this.#members.some((entry) => entry.peerId === member.peerId)) {
+        this.#members = [...this.#members, member];
+      }
+    }
+  }
+
+  closeDoor(): void {
+    this.calls.push('closeDoor');
   }
 }
 
@@ -278,15 +293,61 @@ describe('RoomSession', () => {
     expect(made[0]?.calls).toContain('close');
   });
 
-  it('a returning host whose room is live rejoins as a participant and opens no hub', async () => {
-    // The hub this host had died with its old socket; the room's members are still there, so
-    // nothing can admit a new hub. The host takes its seat back as a participant, with no knock.
+  it('a returning host whose room is live knocks with its seat at the door and opens no hub', async () => {
+    // The hub this host had died with its old socket, and the room's door moved to its state
+    // host. The host knocks with its seat as any returning person does, and is no door itself.
     const { room, made } = session('Sam', undefined, ['p2', 'p3']);
     await room.start(true, 'seat-hash');
     expect(made.map((transport) => transport.role)).toEqual(['host', 'participant']);
     expect(made[0]?.calls).toEqual(['connect', 'close']);
-    expect(made[1]?.calls).toEqual(['connect']);
-    expect(room.state).toMatchObject({ phase: 'admitted', isHost: true, ownPeerId: 'p1' });
+    expect(made[1]?.calls).toEqual(['connect', 'knock']);
+    expect(room.state).toMatchObject({ phase: 'lobby', isHost: true, door: false });
+    made[1]?.receive({ kind: 'admitted' });
+    expect(room.state.phase).toBe('admitted');
+    room.close();
+  });
+
+  it('repeats an unanswered knock until a door answers it', async () => {
+    // A room between doors (its state host just moved) hears nothing; the next door must still
+    // hear the person waiting.
+    vi.useFakeTimers();
+    try {
+      const { room, made } = session('Guesty');
+      await room.start(false);
+      expect(made[0]?.calls).toEqual(['connect', 'knock']);
+      await vi.advanceTimersByTimeAsync(REKNOCK_MS * 2);
+      expect(made[0]?.calls).toEqual(['connect', 'knock', 'knock', 'knock']);
+      made[0]?.receive({ kind: 'admitted' });
+      await vi.advanceTimersByTimeAsync(REKNOCK_MS * 2);
+      expect(made[0]?.calls.filter((call) => call === 'knock')).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a promoted state host opens the door: knocks and admissions are its own from then on', async () => {
+    const { room, made } = session('Ada');
+    await room.start(false);
+    const transport = made[0] as FakeTransport;
+    transport.receive({ kind: 'admitted' });
+    expect(room.state.door).toBe(false);
+    // A knock before the door opens is nobody's to show.
+    transport.receive({ kind: 'knock', knock: { peerId: 'p9', name: 'Early', kind: 'browser' } });
+    expect(room.state.knocks).toEqual([]);
+
+    room.openDoor([{ peerId: 'p2', name: 'Bo' }]);
+    expect(room.state.door).toBe(true);
+    expect(room.state.knocks.map((knock) => knock.name)).toEqual(['Early']);
+    expect(room.state.roster.map((entry) => entry.name)).toEqual(['Bo']);
+    await room.admit('p9');
+    expect(transport.calls).toContain('admit:p9');
+    expect(room.state.knocks).toEqual([]);
+
+    // Another state host leads now: the door closes and its lobby goes with it.
+    room.closeDoor();
+    expect(room.state.door).toBe(false);
+    expect(transport.calls.at(-1)).toBe('closeDoor');
+    room.close();
   });
 
   it('takes the role from setRole: joining after choosing "I am joining" never opens a hub', async () => {

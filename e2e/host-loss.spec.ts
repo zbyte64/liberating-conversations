@@ -87,6 +87,17 @@ async function admit(hostPage: Page, name: string): Promise<void> {
     .click();
 }
 
+/** Say a line in the open chat sheet. */
+async function say(page: Page, text: string): Promise<void> {
+  await page.getByTestId('message-input').fill(text);
+  await page.getByTestId('send-button').click();
+}
+
+/** The chat lines on a page that read `text`. */
+function lineOf(page: Page, text: string) {
+  return page.getByTestId('message-text').filter({ hasText: text });
+}
+
 /** Post a note card in the current step and see it on the poster's own board. */
 async function postNote(page: Page, text: string): Promise<void> {
   await page.getByTestId('note-input').first().fill(text);
@@ -459,30 +470,57 @@ test.describe('owner away', () => {
         timeout: 12_000,
       });
 
-      // --- Chat rides the owner's hub, so while the owner is away the composer is paused with
-      // the reason, on both guests, instead of accepting lines that never arrive.
+      // --- The door moved with the session (ADR 0033): chat reaches everyone without the owner.
       for (const guest of [ada, bo]) {
         await openSheet(guest.page, 'chat');
-        await expect(guest.page.getByTestId('chat-paused')).toContainText(
-          'host connection is gone',
-        );
-        await expect(guest.page.getByTestId('message-input')).toBeDisabled();
-        await expect(guest.page.getByTestId('send-button')).toBeDisabled();
+        await expect(guest.page.getByTestId('chat-paused')).toHaveCount(0, { timeout: 12_000 });
       }
-      await ada.page.screenshot({ path: '/tmp/HostContinuity/owner-away-chat-paused.png' });
+      await say(bo.page, 'Bo while Hosty is away');
+      await expect(lineOf(ada.page, 'Bo while Hosty is away')).toHaveCount(1, { timeout: 12_000 });
+      await say(ada.page, 'Ada hears you');
+      await expect(lineOf(bo.page, 'Ada hears you')).toHaveCount(1, { timeout: 12_000 });
+
+      // --- Someone new knocks, and the acting host lets them in from the lobby.
+      const cy = await knocker(browser, host.invite, 'Cy');
+      guests.push(cy);
+      await expect(ada.page.getByTestId('rail-lobby')).toBeVisible({ timeout: 15_000 });
+      await openSheet(ada.page, 'lobby');
+      await expect(ada.page.getByTestId('knock')).toHaveText('Cy', { timeout: 15_000 });
+      await admit(ada.page, 'Cy');
+      await expect(cy.page.getByTestId('own-name')).toHaveText('Cy', { timeout: 15_000 });
+      await expect(cy.page.getByTestId('step-title')).toHaveText('All — Harvest together', {
+        timeout: 15_000,
+      });
+      await openSheet(cy.page, 'chat');
+      await say(cy.page, 'Cy made it in');
+      await expect(lineOf(bo.page, 'Cy made it in')).toHaveCount(1, { timeout: 12_000 });
+      await ada.page.screenshot({ path: '/tmp/HostContinuity/owner-away-door.png' });
 
       // --- The owner opens the same link in the same browser context and has its controls back;
-      // the acting guest's are gone.
+      // the acting guest's are gone. Its chat reaches the room through the door too.
       const back = watch(await host.context.newPage());
       await back.goto(host.invite);
-      await expect(back.getByTestId('own-name')).toHaveText('Hosty', { timeout: 15_000 });
+      await expect(back.getByTestId('own-name')).toHaveText('Hosty', { timeout: 20_000 });
       await expect(
         back.getByTestId('console-toggle').or(back.getByTestId('advance-step')).first(),
       ).toBeVisible({ timeout: 15_000 });
       await expect(ada.page.getByTestId('advance-step')).toHaveCount(0, { timeout: 15_000 });
-      // The owner came back as a participant: no hub came with it, so chat stays paused.
-      await openSheet(ada.page, 'chat');
-      await expect(ada.page.getByTestId('chat-paused')).toBeVisible({ timeout: 15_000 });
+      await openSheet(back, 'chat');
+      await say(back, 'Hosty is back');
+      await expect(lineOf(cy.page, 'Hosty is back')).toHaveCount(1, { timeout: 12_000 });
+
+      // --- The door stays on Ada's device, but letting people in is the owner's again: Dee's
+      // knock reaches the owner's lobby, and the owner's admission is followed by the door.
+      const dee = await knocker(browser, host.invite, 'Dee');
+      guests.push(dee);
+      await expect(back.getByTestId('rail-lobby')).toBeVisible({ timeout: 15_000 });
+      await openSheet(back, 'lobby');
+      await expect(back.getByTestId('knock')).toHaveText('Dee', { timeout: 15_000 });
+      await admit(back, 'Dee');
+      await expect(dee.page.getByTestId('own-name')).toHaveText('Dee', { timeout: 15_000 });
+      await expect(dee.page.getByTestId('step-title')).toHaveText('All — Harvest together', {
+        timeout: 15_000,
+      });
     } finally {
       await captureTraces();
       for (const guest of guests) await guest.context.close().catch(() => undefined);

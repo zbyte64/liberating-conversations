@@ -145,6 +145,28 @@ export function sessionTransport(
     // broadcast (its first beat, before anyone has re-admitted it) and one peer by address.
     appTo: (peerId, topic, payload) => participant.appTo(peerId, topic, payload),
     appAll: (topic, payload) => participant.appAll(topic, payload),
+    // A promoted state host runs the room's door on this socket (ADR 0033); the lobby and the
+    // admissions are then the door's, exactly as a hub's are.
+    openDoor: (members, events) => {
+      if (participant.door) {
+        participant.door.include(members);
+        return;
+      }
+      participant.openDoor(members, {
+        onKnock: () => events.onKnock?.(),
+        onAdmitted: (entry) => events.onAdmittedToRoom?.(entry),
+        onChat: (from, text, info) => events.onChat?.(from, text, info),
+      });
+    },
+    closeDoor: () => participant.closeDoor(),
+    admit: async (peerId) => {
+      await participant.door?.admit(peerId);
+    },
+    deny: async (peerId) => {
+      await participant.door?.deny(peerId);
+    },
+    lobby: () => [...(participant.door?.lobby ?? [])],
+    members: () => participant.door?.roster ?? [],
   };
 }
 

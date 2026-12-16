@@ -53,6 +53,11 @@ export interface RoomState {
   readonly roster: readonly RosterEntry[];
   readonly messages: readonly ChatEntry[];
   readonly connectionNote: string;
+  /**
+   * This browser runs the room's door: it hears knocks, admits at the transport and fans chat
+   * out. The creator's hub does from the start; a promoted state host does once it opens one.
+   */
+  readonly door: boolean;
   /** The most recent peer the host admitted (for the flow engine to admit alongside). */
   readonly admitted?: RosterEntry;
 }
@@ -125,7 +130,18 @@ export interface RoomTransport {
    * other socket, which is how a promoted host reaches the survivors.
    */
   appAll?(topic: string, payload: Record<string, unknown>): Promise<void>;
+  /**
+   * Participants only: run the room's door on this socket (a promoted state host whose room
+   * lost its hub, ADR 0033), with the people already in the room as its members. Calling it
+   * again adds members the room has since admitted.
+   */
+  openDoor?(members: readonly RosterEntry[], events: TransportEvents): void;
+  /** Participants only: stop running the door (another state host leads now). */
+  closeDoor?(): void;
 }
+
+/** How often a knock that nobody has answered is repeated (a door may open in the meantime). */
+export const REKNOCK_MS = 5_000;
 
 /** Build the state a page starts from. */
 export function initialState(inviteUrl = ''): RoomState {
@@ -141,6 +157,7 @@ export function initialState(inviteUrl = ''): RoomState {
     roster: [],
     messages: [],
     connectionNote: '',
+    door: false,
   };
 }
 
@@ -162,6 +179,8 @@ export class RoomSession {
   /** Application-body listeners (the page's flow session). */
   readonly #appListeners = new Set<AppListener>();
   readonly #create: (role: 'host' | 'participant', events: TransportEvents) => RoomTransport;
+  /** Repeats an unanswered knock while this browser waits in the lobby. */
+  #reknock: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: {
     /** Make the transport for a role; the session wires the events it needs. */
@@ -253,10 +272,12 @@ export class RoomSession {
       if (isHost) {
         const joined = await transport.connect();
         // A returning host whose room still holds people: the hub it had died with its old
-        // socket, so nothing can admit this tab. It rejoins as the member it was instead.
+        // socket, and the room's door moved to its state host (ADR 0033). It knocks with its
+        // seat like any returning person, and the door lets it straight back in.
         if (resume !== undefined && (joined.peers?.length ?? 0) > 0) {
           transport.close();
-          await this.#rejoinLive(name, resume);
+          this.#host.rememberHosting?.(joined.roomId);
+          await this.#knockAsParticipant(name, resume);
           return;
         }
         this.#host.rememberHosting?.(joined.roomId);
@@ -264,45 +285,82 @@ export class RoomSession {
           phase: 'admitted',
           ownPeerId: joined.peerId,
           roster: transport.members?.() ?? [],
+          door: true,
         });
         return;
       }
-      await transport.connect();
-      await transport.knock?.();
-      // A transport that admits from inside `connect()`/`knock()` has already moved the
-      // phase; a knock still pending leaves the participant waiting for the host.
-      if (this.#state.phase === 'name') this.#update({ phase: 'lobby' });
+      await this.#knockWith(transport);
     } catch (error) {
-      transport.close();
-      this.#transport = null;
-      this.#update({
-        phase: 'error',
-        errorMessage: error instanceof Error ? error.message : 'Could not open the room',
-      });
+      this.#fail(transport, error);
     }
   }
 
-  /**
-   * A returning host whose room runs on without its hub: a participant that does not knock. The
-   * room's flow admits it by its seat, once `autoJoin` sends the rejoin claim on admission.
-   */
-  async #rejoinLive(name: string, resume: string): Promise<void> {
+  /** A returning host's second transport: a participant that knocks with its seat. */
+  async #knockAsParticipant(name: string, resume: string): Promise<void> {
     const participant = this.#create('participant', this.#events());
     this.#transport = participant;
     try {
       participant.setName?.(name);
       participant.setResume?.(resume);
-      const joined = await participant.connect();
-      this.#host.rememberHosting?.(joined.roomId);
-      this.#update({ phase: 'admitted', ownPeerId: joined.peerId, roster: [] });
+      await this.#knockWith(participant);
     } catch (error) {
-      participant.close();
-      this.#transport = null;
-      this.#update({
-        phase: 'error',
-        errorMessage: error instanceof Error ? error.message : 'Could not open the room',
-      });
+      this.#fail(participant, error);
     }
+  }
+
+  /**
+   * Connect and knock, then wait in the lobby. The knock is repeated until an answer comes: a
+   * room between doors (its state host just moved) hears nothing, and the next door must still
+   * hear this person.
+   */
+  async #knockWith(transport: RoomTransport): Promise<void> {
+    await transport.connect();
+    await transport.knock?.();
+    // A transport that admits from inside `connect()`/`knock()` has already moved the
+    // phase; a knock still pending leaves the participant waiting for the host.
+    if (this.#state.phase === 'name') this.#update({ phase: 'lobby' });
+    if (this.#state.phase !== 'lobby' || this.#reknock !== null) return;
+    this.#reknock = setInterval(() => {
+      if (this.#state.phase !== 'lobby' || this.#transport !== transport) {
+        this.#stopReknock();
+        return;
+      }
+      void transport.knock?.().catch(() => undefined);
+    }, REKNOCK_MS);
+  }
+
+  #stopReknock(): void {
+    clearInterval(this.#reknock ?? undefined);
+    this.#reknock = null;
+  }
+
+  #fail(transport: RoomTransport, error: unknown): void {
+    transport.close();
+    this.#transport = null;
+    this.#update({
+      phase: 'error',
+      errorMessage: error instanceof Error ? error.message : 'Could not open the room',
+    });
+  }
+
+  /**
+   * Run the room's door on this browser's socket (a promoted state host, ADR 0033), with the
+   * people the session already holds. Again later, it adds the ones admitted since.
+   */
+  openDoor(members: readonly RosterEntry[]): void {
+    const transport = this.#transport;
+    if (!transport?.openDoor || this.#state.phase !== 'admitted') return;
+    transport.openDoor(members, this.#events());
+    if (this.#state.door) return;
+    this.#update({ door: true });
+    this.#syncHostLists();
+  }
+
+  /** Stop running the door: another state host leads the room now. */
+  closeDoor(): void {
+    if (!this.#state.door || !this.#transport?.closeDoor) return;
+    this.#transport.closeDoor();
+    this.#update({ door: false, knocks: [] });
   }
 
   /** Knock again (a rejoining tab whose seat the room dropped when its socket went away). */
@@ -341,6 +399,7 @@ export class RoomSession {
 
   /** Leave the room (page teardown). */
   close(): void {
+    this.#stopReknock();
     this.#transport?.close();
     this.#transport = null;
   }
@@ -391,10 +450,10 @@ export class RoomSession {
     return () => this.#appListeners.delete(listener);
   }
 
-  /** Host only: the transport's lobby and roster are the source of truth. */
+  /** The door's browser only: the transport's lobby and roster are the source of truth. */
   #syncHostLists(): void {
     const transport = this.#transport;
-    if (!transport) return;
+    if (!transport || !this.#state.door) return;
     this.#update({
       knocks: transport.lobby ? [...transport.lobby()] : this.#state.knocks,
       roster: transport.members ? [...transport.members()] : this.#state.roster,

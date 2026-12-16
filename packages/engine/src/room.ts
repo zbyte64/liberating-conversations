@@ -442,6 +442,22 @@ export class FlowHost {
   }
 
   /**
+   * Publish lobby events to the people in the room, never to its agents. Whoever holds
+   * `host:admit` on another device needs the knock to answer it (ADR 0033), while an agent's
+   * view of the room has no lobby (`redactForAgent`): an agent sees the hole and asks for its
+   * redacted snapshot, as it would for any event it missed. The deputy is owed it like any
+   * other event.
+   */
+  #publishToPeople(events: readonly SequencedEvent[]): void {
+    this.#appendToLog(events, { repair: true });
+    if (this.#commit !== null) void Promise.resolve(this.#commit(events)).catch(() => undefined);
+    for (const member of this.#host.state.roster) {
+      if (member.agent || member.peer === this.#self) continue;
+      this.sendTo(member.peer, { type: 'flow-event', events });
+    }
+  }
+
+  /**
    * Replicate `events` and wait for the deputy, then broadcast — the commit rule for a command
    * from another peer (ADR 0026). The broadcast happens here, after the hook settles, whether
    * or not the deputy acknowledged: an unacknowledged command is still logged and still goes
@@ -578,7 +594,7 @@ export class FlowHost {
         const kind = body['kind'];
         const name = body['name'];
         const seat = body['seat'];
-        this.#host.knock({
+        const knocked = this.#host.knock({
           peer: from,
           name: typeof name === 'string' && name.trim() !== '' ? name : from,
           requested: list,
@@ -586,6 +602,7 @@ export class FlowHost {
           ...(typeof kind === 'string' ? { kind } : {}),
           ...(typeof seat === 'string' ? { seat } : {}),
         });
+        this.#publishToPeople([knocked]);
         return;
       }
       case 'flow-command': {

@@ -1,0 +1,224 @@
+/**
+ * The room's door, run by a promoted state host over its own relay socket (ADR 0033).
+ *
+ * The {@link Hub} lives in the browser that created the room. When that browser is gone, the
+ * state migrates to a deputy (ADR 0026) but the hub does not: nobody could admit a knock, and
+ * chat (which the hub fans out) reached nobody. A state host without a hub opens this door on
+ * the {@link Participant} it already has. It does the hub's room-level duties, relay only:
+ *
+ * - **Admission.** A knock is broadcast by a knocker that has no host address yet, so it reaches
+ *   the door. The door keeps it in a lobby until the app admits or refuses it.
+ * - **Chat.** Members address their lines to their host, which after the takeover is this
+ *   socket. The door fans each line out to every other member, naming the author, exactly as
+ *   the hub does.
+ * - **Clock.** A member's ping is answered here, so its host address stays put.
+ *
+ * Its members are the people the state host knows (the flow roster, kept current with
+ * `include`), plus everyone it admits; the relay's presence removes a member whose socket went
+ * away, and a member that reconnects under a new socket is moved there by its `identity` body,
+ * as the hub does. There is no direct path: every body travels on the relay, sealed for its one
+ * recipient.
+ */
+import type { MessageBody } from '@libcon/protocol';
+import type { Knock } from './hub.js';
+import type { PathKind } from './hub-peer.js';
+
+/** What the door reports to the app (the same events the hub reports for these duties). */
+export interface DoorEvents {
+  readonly onKnock?: (knock: Knock) => void;
+  readonly onAdmitted?: (entry: { peerId: string; name: string }) => void;
+  readonly onLeft?: (peerId: string) => void;
+  readonly onChat?: (
+    from: string,
+    text: string,
+    info: { readonly receivedAt: number; readonly path: PathKind },
+  ) => void;
+}
+
+/** Seal one body for one socket and put it on the relay; false when the room lost that socket. */
+export type DoorSend = (peerId: string, body: MessageBody) => Promise<boolean>;
+
+/** The clock stamp of a body the door originates (the hub's, too, carries no estimate). */
+const STAMP = { offset: 0, age: 0 } as const;
+
+export class RelayDoor {
+  readonly #send: DoorSend;
+  readonly #now: () => number;
+  readonly #events: DoorEvents;
+  /** Members by socket, with the name the room knows them by, in admission order. */
+  readonly #members = new Map<string, string>();
+  readonly #knocks = new Map<string, Knock>();
+  /** The room's sockets as the relay last reported them (null before the first report). */
+  #present: ReadonlySet<string> | null = null;
+  /** Members whose socket went away, by their old socket: one may come back on a new one. */
+  readonly #departed = new Map<string, string>();
+
+  constructor(options: {
+    readonly members: readonly { readonly peerId: string; readonly name: string }[];
+    readonly send: DoorSend;
+    readonly now?: () => number;
+    readonly events?: DoorEvents;
+  }) {
+    this.#send = options.send;
+    this.#now = options.now ?? Date.now;
+    this.#events = options.events ?? {};
+    for (const member of options.members) this.#members.set(member.peerId, member.name);
+  }
+
+  /** Members, in admission order. */
+  get roster(): Array<{ peerId: string; name: string }> {
+    return [...this.#members].map(([peerId, name]) => ({ peerId, name }));
+  }
+
+  /** Pending knocks, in arrival order. */
+  get lobby(): readonly Knock[] {
+    return [...this.#knocks.values()];
+  }
+
+  /**
+   * Make members of people the room already holds (the state host admitted them some other
+   * way: a seat claim, a socket the session moved). Nobody is removed here; presence does that.
+   * A person still knocking is left to `admit`, which is what tells them they are in.
+   */
+  include(members: readonly { readonly peerId: string; readonly name: string }[]): void {
+    for (const member of members) {
+      if (this.#members.has(member.peerId) || this.#knocks.has(member.peerId)) continue;
+      if (this.#present !== null && !this.#present.has(member.peerId)) continue;
+      this.#members.set(member.peerId, member.name);
+    }
+  }
+
+  /**
+   * Take a body this socket received. True when the door handled it (the participant then does
+   * nothing more with it): a knock, a member's chat line, a member's ping.
+   */
+  receive(from: string, body: MessageBody, path: PathKind): boolean {
+    switch (body.type) {
+      case 'knock':
+        // A member that knocks again is a member already; anyone else waits at the door.
+        if (this.#members.has(from)) return true;
+        this.#knocks.set(from, {
+          peerId: from,
+          name: body.name,
+          kind: body.kind,
+          at: this.#now(),
+          ...(body.resume !== undefined ? { resume: body.resume } : {}),
+        });
+        this.#events.onKnock?.(this.#knocks.get(from) as Knock);
+        return true;
+      case 'chat':
+        // Only members are heard. A line already naming an author came from a hub that is not
+        // this one (a stale copy): it is nobody's to fan out again.
+        if (!this.#members.has(from) || body.author !== undefined) return true;
+        this.#events.onChat?.(from, body.body, { receivedAt: this.#now(), path });
+        void this.#fanOut(body.body, from);
+        return true;
+      case 'identity':
+        // A member on a new socket says who it is before it knocks again: move it there and
+        // re-greet it, so its next lines (and its knock) find it a member already.
+        if (!this.#members.has(from)) this.#reregister(from, body.name);
+        return true;
+      case 'ping':
+        if (!this.#members.has(from)) return true;
+        void this.#send(from, {
+          type: 'pong',
+          seq: 0,
+          clock: STAMP,
+          id: body.id,
+          t0: body.t0,
+          t1: this.#now(),
+        });
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** Let a knock in: it hears its admission (and so its host address), then everyone the roster. */
+  async admit(peerId: string): Promise<void> {
+    const knock = this.#knocks.get(peerId);
+    if (!knock) throw new Error(`no knock from ${peerId}`);
+    this.#knocks.delete(peerId);
+    this.#members.set(peerId, knock.name);
+    await this.#send(peerId, { type: 'admit', seq: 0, clock: STAMP, peer: peerId });
+    await this.#sendRoster();
+    this.#events.onAdmitted?.({ peerId, name: knock.name });
+  }
+
+  /** Refuse a knock. */
+  async deny(peerId: string): Promise<void> {
+    this.#knocks.delete(peerId);
+    await this.#send(peerId, { type: 'deny', seq: 0, clock: STAMP, peer: peerId });
+  }
+
+  /** This socket's own line, to every member. */
+  async chat(text: string): Promise<void> {
+    await this.#fanOut(text);
+  }
+
+  /** The relay's membership: a member or knock whose socket is gone leaves. */
+  presence(peers: readonly string[]): void {
+    const present = new Set(peers);
+    this.#present = present;
+    for (const peerId of [...this.#knocks.keys()]) {
+      if (!present.has(peerId)) this.#knocks.delete(peerId);
+    }
+    for (const [peerId, name] of [...this.#members]) {
+      if (present.has(peerId)) continue;
+      this.#members.delete(peerId);
+      this.#departed.set(peerId, name);
+      this.#events.onLeft?.(peerId);
+    }
+  }
+
+  /** One line to every member but its author; a relayed line names that author. */
+  async #fanOut(text: string, author?: string): Promise<void> {
+    const body: MessageBody = {
+      type: 'chat',
+      seq: 0,
+      clock: STAMP,
+      body: text,
+      ...(author !== undefined ? { author } : {}),
+    };
+    await Promise.all(
+      [...this.#members.keys()]
+        .filter((peerId) => peerId !== author)
+        .map((peerId) => this.#send(peerId, body)),
+    );
+  }
+
+  /**
+   * The one member a reconnected socket's name refers to: exactly one member with that name
+   * whose socket the room no longer lists (free-text names are not unique).
+   */
+  #reregister(from: string, name: string | undefined): void {
+    const reported = (name ?? '').trim();
+    if (reported === '') return;
+    const stale = [
+      ...[...this.#departed].filter(([, departedName]) => departedName === reported),
+      ...[...this.#members].filter(
+        ([peerId, memberName]) =>
+          memberName === reported && this.#present !== null && !this.#present.has(peerId),
+      ),
+    ];
+    if (stale.length !== 1) return;
+    const [previous] = stale[0] as [string, string];
+    this.#departed.delete(previous);
+    if (this.#members.delete(previous)) this.#events.onLeft?.(previous);
+    this.#members.set(from, reported);
+    this.#knocks.delete(from);
+    this.#events.onAdmitted?.({ peerId: from, name: reported });
+    void this.#send(from, { type: 'admit', seq: 0, clock: STAMP, peer: from }).then(() =>
+      this.#sendRoster(),
+    );
+  }
+
+  async #sendRoster(): Promise<void> {
+    const entries = [...this.#members].map(([peer, name]) => ({ peer, name }));
+    await Promise.all(
+      [...this.#members.keys()].map((peerId) =>
+        this.#send(peerId, { type: 'roster', seq: 0, clock: STAMP, entries }),
+      ),
+    );
+  }
+}

@@ -1,0 +1,165 @@
+import { generateRoomKey } from '@libcon/protocol';
+import { describe, expect, it } from 'vitest';
+
+import type { SocketFactory } from '../src/envelope-box.js';
+import type { Knock } from '../src/hub.js';
+import { Hub } from '../src/hub.js';
+import { Participant } from '../src/participant.js';
+import { fakeRoom } from './fake-relay.js';
+
+/**
+ * The room's door after its hub is gone (ADR 0033), over the fake relay: a member that took the
+ * state over opens the door on its own socket, and admission and chat work again without the
+ * browser that created the room.
+ */
+
+const ROOM = 'room_fake_0000001';
+const RELAY = `ws://127.0.0.1:0/room/${ROOM}`;
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitFor(predicate: () => boolean, what: string, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await sleep(5);
+  }
+}
+
+interface Peer {
+  readonly participant: Participant;
+  readonly chats: Array<{ from: string; text: string }>;
+  readonly admitted: boolean;
+}
+
+function peer(factory: SocketFactory, roomKey: string, name: string): Peer {
+  const chats: Array<{ from: string; text: string }> = [];
+  let admitted = false;
+  const participant = new Participant(
+    { roomId: ROOM, roomKey, relayUrl: RELAY, displayName: name, webSocket: factory },
+    {
+      onChat: (from, text) => chats.push({ from, text }),
+      onAdmitted: () => {
+        admitted = true;
+      },
+    },
+  );
+  return {
+    participant,
+    chats,
+    get admitted() {
+      return admitted;
+    },
+  };
+}
+
+/** A hub with Ann and Bob admitted; the hub then closes, as a closed tab does. */
+async function roomWithoutItsHub() {
+  const { factory } = fakeRoom();
+  const roomKey = generateRoomKey();
+  const hub = new Hub({
+    roomId: ROOM,
+    roomKey,
+    relayUrl: RELAY,
+    displayName: 'Host',
+    webSocket: factory,
+  });
+  await hub.connect();
+  const ann = peer(factory, roomKey, 'Ann');
+  const bob = peer(factory, roomKey, 'Bob');
+  for (const member of [ann, bob]) {
+    await member.participant.connect();
+    await member.participant.knock();
+  }
+  await waitFor(() => hub.lobby.length === 2, 'both knocks');
+  for (const knock of [...hub.lobby]) await hub.admit(knock.peerId);
+  await waitFor(() => ann.admitted && bob.admitted, 'both admissions');
+  hub.close();
+  return { factory, roomKey, ann, bob };
+}
+
+describe('a door on a promoted state host', () => {
+  it('admits a knock that arrives after the hub is gone, and fans chat out to every member', async () => {
+    const { factory, roomKey, ann, bob } = await roomWithoutItsHub();
+    const cy = peer(factory, roomKey, 'Cy');
+    try {
+      const annId = ann.participant.peerId as string;
+      const bobId = bob.participant.peerId as string;
+      // Ann took the state over: the room follows her socket (the flow's `flow-host-elected`).
+      bob.participant.setHostAddress(annId);
+      const knocks: Knock[] = [];
+      const heard: Array<{ from: string; text: string }> = [];
+      const door = ann.participant.openDoor([{ peerId: bobId, name: 'Bob' }], {
+        onKnock: (knock) => knocks.push(knock),
+        onChat: (from, text) => heard.push({ from, text }),
+      });
+
+      await cy.participant.connect();
+      await cy.participant.knock();
+      await waitFor(() => knocks.length === 1, 'the knock at the door');
+      expect(door.lobby.map((knock) => knock.name)).toEqual(['Cy']);
+      await door.admit(knocks[0]?.peerId as string);
+      await waitFor(() => cy.admitted, 'Cy to be let in');
+      expect(door.roster.map((member) => member.name)).toEqual(['Bob', 'Cy']);
+      const cyId = cy.participant.peerId as string;
+
+      // Cy's line reaches the door and Bob, named as Cy's.
+      await cy.participant.chat('hello from Cy');
+      await waitFor(() => heard.some((line) => line.text === 'hello from Cy'), 'Ann to hear Cy');
+      await waitFor(
+        () => bob.chats.some((line) => line.text === 'hello from Cy'),
+        'Bob to hear Cy',
+      );
+      expect(bob.chats.find((line) => line.text === 'hello from Cy')?.from).toBe(cyId);
+      expect(cy.chats.some((line) => line.text === 'hello from Cy')).toBe(false);
+
+      // Bob's line reaches Cy; Ann's own line reaches both.
+      await bob.participant.chat('Bob here');
+      await waitFor(() => cy.chats.some((line) => line.text === 'Bob here'), 'Cy to hear Bob');
+      expect(cy.chats.find((line) => line.text === 'Bob here')?.from).toBe(bobId);
+      await ann.participant.chat('Ann here');
+      await waitFor(
+        () => [bob, cy].every((member) => member.chats.some((line) => line.text === 'Ann here')),
+        'everyone to hear Ann',
+      );
+
+      // A member's clock sync is answered by the door and leaves its host address alone.
+      await cy.participant.ping();
+      await waitFor(() => cy.participant.clockEstimate !== null, 'the pong');
+    } finally {
+      for (const member of [ann, bob, cy]) member.participant.close();
+    }
+  });
+
+  it('refuses a knock, and only members are heard', async () => {
+    const { factory, roomKey, ann, bob } = await roomWithoutItsHub();
+    const eve = peer(factory, roomKey, 'Eve');
+    let denied = false;
+    const eveDenied = new Participant(
+      { roomId: ROOM, roomKey, relayUrl: RELAY, displayName: 'Eve', webSocket: factory },
+      { onDenied: () => (denied = true) },
+    );
+    try {
+      const heard: string[] = [];
+      const door = ann.participant.openDoor(
+        [{ peerId: bob.participant.peerId as string, name: 'Bob' }],
+        { onChat: (_from, text) => heard.push(text) },
+      );
+      // A socket that was never let in says something: nobody hears it.
+      await eve.participant.connect();
+      await eve.participant.chat('not a member');
+      await eveDenied.connect();
+      await eveDenied.knock();
+      await waitFor(() => door.lobby.length === 1, 'the knock');
+      await door.deny(eveDenied.peerId as string);
+      await waitFor(() => denied, 'the refusal to arrive');
+      expect(door.lobby).toEqual([]);
+      // Absence has no event to await: give a stray line the relay's round trip to arrive.
+      await sleep(50);
+      expect(heard).toEqual([]);
+    } finally {
+      for (const member of [ann, bob, eve]) member.participant.close();
+      eveDenied.close();
+    }
+  });
+});

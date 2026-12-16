@@ -186,9 +186,9 @@
   /** Knocks the host has already heard of; a knock new to this list is announced once. */
   let knocksHeard: Set<string> | undefined;
   $effect(() => {
-    if (!view?.isHost) return;
-    const fresh = view.knocks.filter((knock) => !knocksHeard?.has(knock.peerId));
-    knocksHeard = new Set(view.knocks.map((knock) => knock.peerId));
+    if (!canAdmit) return;
+    const fresh = doorKnocks.filter((knock) => !knocksHeard?.has(knock.peerId));
+    knocksHeard = new Set(doorKnocks.map((knock) => knock.peerId));
     const [first] = fresh;
     if (!first) return;
     statusNote =
@@ -215,14 +215,14 @@
   /** What the page shows when the state host cannot be reached (Phase 4). */
   let degradation = $state<DegradationView | null>(null);
   /**
-   * The room's hub lives in the room creator's browser. Once another browser is the state host,
-   * that hub is gone: no one can be let in and chat cannot reach the room (ADR 0033 gap, to be
-   * closed by moving the hub to the state host). The reasons say so instead of a dead control.
+   * The room's door (admission and chat) runs in the state host's browser: the creator's hub,
+   * or the door a promoted state host opens (ADR 0033). While the state host cannot be reached,
+   * no door answers; the reasons say so instead of a dead control.
    */
-  let hubGone = $state(false);
+  const doorShut = $derived(degradation !== null);
   const CHAT_PAUSED =
-    "Chat is paused: the room's host connection is gone, so lines cannot reach everyone.";
-  const LOBBY_PAUSED = "New people can't be let in: the room's host connection is gone.";
+    'Chat is paused while the room reconnects to its host; lines would not reach everyone.';
+  const LOBBY_PAUSED = 'Nobody can be let in while the room reconnects to its host.';
   /** The rejoin claim this tab made, until the host acknowledges it by rekeying. */
   let rejoinClaimed = $state(false);
   /** The opt-in session restore from IndexedDB (off unless this browser turned it on). */
@@ -352,6 +352,43 @@
       .finally(() => {
         delete admitting[peer];
       });
+  }
+
+  /**
+   * The door follows the state host (ADR 0033). The creator's hub is the door from the start;
+   * a browser promoted to state host without one opens a door on its own socket, with the
+   * people the session holds as members, and keeps adding the ones admitted since. A browser
+   * that stops being the state host closes its door.
+   */
+  function syncDoor(): void {
+    if (!flow || session === null || view?.phase !== 'admitted') return;
+    if (!flow.isHost) {
+      session.closeDoor();
+      return;
+    }
+    const own = flow.ownSocket;
+    session.openDoor(
+      flow.state.roster
+        .filter((member) => member.peer !== own)
+        .map((member) => ({ peerId: member.peer, name: member.name })),
+    );
+  }
+
+  /**
+   * The engine may admit or refuse a peer this browser's door has not (someone holding
+   * `host:admit` on another device, or an agent, ran the command): the transport follows, so the
+   * peer's socket joins the roster instead of becoming a member nobody can reach, and a refused
+   * knock (a banned peer knocking again, too) hears its answer.
+   */
+  function followEngineAtDoor(): void {
+    if (!flow || !view?.door) return;
+    for (const knock of view.knocks) {
+      if (flow.state.roster.some((member) => member.peer === knock.peerId)) {
+        admitTransport(knock.peerId);
+      } else if (flow.state.banned.includes(knock.peerId)) {
+        void session?.deny(knock.peerId);
+      }
+    }
   }
 
   /**
@@ -533,17 +570,9 @@
       viewAt = Date.now();
       sessionState = created.state;
       if (created.isHost) electedHost = created.ownSocket;
+      syncDoor();
       if (created.isHost) completeAdmissions();
-      // The engine may admit a peer this browser's room has not (an agent holding
-      // `host:admit` ran the command): the transport follows, so the peer's socket joins the
-      // roster instead of becoming a member nobody can reach.
-      if (created.isHost) {
-        for (const member of next.roster) {
-          if (view?.knocks.some((knock) => knock.peerId === member.peer)) {
-            admitTransport(member.peer);
-          }
-        }
-      }
+      followEngineAtDoor();
       deriveRoles();
       cacheSession();
       // The string just ended: save it once, when this device opted in and the host allows it.
@@ -566,10 +595,9 @@
     watchdog = setInterval(() => {
       if (!flow) return;
       flow.checkHostLoss();
+      syncDoor();
       completeAdmissions();
       degradation = bannerFor(flow);
-      const host = flow.degradation().host;
-      hubGone = flowView !== null && host !== '' && host !== flowView.roomHost;
       deriveRoles();
       // A running timer has no events to redraw it: advance the page's clock once a second
       // so the countdown moves. A paused timer is frozen (its view is not running).
@@ -725,12 +753,13 @@
       // admitted), and admitting it there is what carries its own claims — `agent`, and the
       // scopes its knock asked for. Admitting before the knock lands would grant the human
       // defaults instead, so the flow change below completes the admission.
-      if (next.admitted && flow && next.isHost) completeAdmissions();
+      if (next.admitted && flow && next.door) completeAdmissions();
       // A knock the room has not let in yet is still a person waiting at the door. Mirror it
       // into the flow lobby (marked `mirror`, so it is never auto-admitted) so a delegate
       // holding `host:admit` — an agent, typically — can admit it before this browser admits
       // the socket. The delegate's admission is what makes the transport follow.
-      if (flow?.isHost) mirrorKnocks(next.knocks);
+      if (flow?.isHost && next.door) mirrorKnocks(next.knocks);
+      followEngineAtDoor();
     });
     // The creator's name came from the home page: open the room as host right away. With no
     // saved name the form above shows once, host pre-selected.
@@ -881,6 +910,12 @@
   }
 
   async function admit(peerId: string): Promise<void> {
+    // Another device runs the door: the admission is an engine command, which the door's
+    // browser follows at the transport.
+    if (!view?.door) {
+      flow?.command({ type: 'admit', peer: peerId });
+      return;
+    }
     // The engine is authoritative about who is banned: a kicked peer that knocks again must
     // not be let in at the transport either (the room keeps no ban list of its own).
     if (flow?.state.banned.includes(peerId)) {
@@ -891,6 +926,10 @@
   }
 
   async function deny(peerId: string): Promise<void> {
+    if (!view?.door) {
+      flow?.command({ type: 'deny', peer: peerId });
+      return;
+    }
     await session?.deny(peerId);
   }
 
@@ -907,6 +946,24 @@
     flowView !== null && (flow?.state.banned.includes(flow.ownPeerId) ?? false),
   );
   const started = $derived(flowView?.started === true);
+  /**
+   * This person may let people in: whoever holds `host:admit` (the room's host, its acting
+   * host, a delegate), or the creator before its session view exists.
+   */
+  const canAdmit = $derived(
+    flowView ? flowView.capabilities.includes('host:admit') : view?.door === true,
+  );
+  /**
+   * The knocks this person can answer: the door's own lobby on the browser that runs it, and
+   * otherwise the knocks the door mirrored into the session for whoever holds `host:admit`.
+   */
+  const doorKnocks = $derived<readonly KnockEntry[]>(
+    view?.door
+      ? view.knocks
+      : (sessionState?.lobby ?? [])
+          .filter((knock) => knock.kind === 'mirror')
+          .map((knock) => ({ peerId: knock.peer, name: knock.name, kind: 'mirror' })),
+  );
   /** A running step's anchor, or the pre-start one. A finished structure has none. */
   /** A step is running: the board is the surface, the anchor holds the step's words. */
   const running = $derived(admitted && started);
@@ -1041,13 +1098,13 @@
       testid: 'rail-history',
       onclick: () => openSheet('history'),
     },
-    ...(view?.isHost === true && started
+    ...(canAdmit && started
       ? [
           {
             id: 'lobby',
             label: 'Lobby',
             icon: DoorOpen,
-            badge: view.knocks.length,
+            badge: doorKnocks.length,
             active: lobbyOpen,
             controls: 'sheet-lobby',
             testid: 'rail-lobby',
@@ -1287,13 +1344,13 @@
         </section>
       {/if}
 
-      {#if view.isHost}
+      {#if canAdmit}
         <Door
-          knocks={view.knocks}
+          knocks={doorKnocks}
           engineKnock={engineKnockOf}
           onAdmit={admit}
           onDeny={deny}
-          paused={hubGone ? LOBBY_PAUSED : null}
+          paused={doorShut ? LOBBY_PAUSED : null}
         />
         <Roster
           roster={flowView.roster}
@@ -1332,7 +1389,7 @@
       names={chatNames}
       bind:draft
       enabled={admitted && !removed}
-      paused={hubGone ? CHAT_PAUSED : null}
+      paused={doorShut ? CHAT_PAUSED : null}
       onSend={send}
     />
   </Sheet>
@@ -1340,11 +1397,11 @@
   <Sheet bind:open={lobbyOpen} id="sheet-lobby" title="Lobby" testid="sheet-lobby">
     {#if view}
       <Door
-        knocks={view.knocks}
+        knocks={doorKnocks}
         engineKnock={engineKnockOf}
         onAdmit={admit}
         onDeny={deny}
-        paused={hubGone ? LOBBY_PAUSED : null}
+        paused={doorShut ? LOBBY_PAUSED : null}
       />
     {/if}
   </Sheet>

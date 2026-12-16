@@ -44,21 +44,39 @@ role goes back to them. The state host decides both, as it decides every other e
 7. **Everyone sees it.** Both events are announced in the activity log in names, never ids
    ("Ana is hosting while Dana is away", "Dana is back and hosting again"). The host-lost
    banner names the person whose device runs the session, not a peer id.
+8. **The door follows the state host.** The relay hub that admits knocks and fans chat out
+   (`Hub`, in the browser that created the room) does not survive that browser. A state host
+   promoted under ADR 0026 that has no hub opens the room's **door** on the participant socket
+   it already has (`RelayDoor` in `packages/transport/src/door.ts`): it hears knocks, which a
+   knocker with no host address broadcasts; it admits and refuses at the transport; it fans
+   each member's chat line out naming the author, as the hub does; it answers clock pings; and
+   it moves a member that reconnects under a new socket by its `identity` body. Its members are
+   the session's roster plus everyone it admits; the relay's presence removes the ones that
+   left. The door is relay only: members' direct-path offers go unanswered and fall back.
+   A browser that stops being the state host closes its door.
+9. **Admission is a scope, not a device.** The person who may let people in (`host:admit`:
+   the owner, the acting host, a delegate) is often not the person whose browser runs the
+   door. The door mirrors each knock into the session lobby, whose `lobbyJoined` events the
+   state host sends to every person in the room (never to an agent, whose view has no lobby);
+   a holder on another device admits or refuses it with the engine's `admit`/`deny` commands,
+   and the door's browser follows at the transport. Knockers repeat an unanswered knock every
+   5 s, so a knock made while the room was between doors reaches the next one, and a returning
+   owner knocks with its seat like every returning person and is let straight back in.
 
 ## Consequences
 
-- A room survives its owner closing the tab: within about 10 s someone can advance steps and
-  run the session, and the owner gets the room back by reopening the link in the same browser.
-- **Open: the transport hub does not move yet.** The relay hub that completes transport
-  admission lives only in the browser that created the room (`createHub` in
-  `apps/web/src/lib/room-client.ts`); the state-host migration of ADR 0026 moves the state, not
-  the hub. The hub also fans chat out. So once the owner's browser has gone, for the rest of
-  the session (a returning owner rejoins as a participant and does not reopen the hub), nobody
-  can complete a new admission and chat lines do not reach everyone. The lobby and the chat
-  sheet say so and offer no control that cannot work; a person already knocking sees no
-  explanation, because a knocker holds no session state. Moving the hub (the promoted state
-  host, or the returning owner, opens a hub under the same room id and re-admits survivors by
-  seat) is the follow-up that restores admission and chat.
+- A room survives its owner closing the tab: within about 10 s someone can advance steps, let
+  people in and chat, and the owner gets the room back by reopening the link in the same
+  browser.
+- Between the state host's loss and the promotion (about 2 s, ADR 0026) no door answers: chat
+  lines sent then are lost and knocks wait. The chat sheet and the lobby say so while the
+  host-lost banner shows, instead of offering a control that cannot work.
+- After a migration the room runs on the relay only (no direct paths to the door), which costs
+  latency, not correctness.
+- Two doors can exist for a while if the creator's hub reconnects after the state moved away
+  from it: both hear knocks, and chat splits by which door a member addresses. The hub's
+  browser is no longer the state host then, so nothing it admits completes in the session.
+  Unhandled: an agent promoted to state host (the MCP bridge) opens no door.
 - The acting host holds real power (kick, grant) for a while. That is the cost of a room that
   keeps running; every action is in the visible activity log, as delegated actions already are
   (ADR 0006), and the owner's return reverts it. An acting host can never remove the owner:
