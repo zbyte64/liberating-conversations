@@ -1140,10 +1140,12 @@
 
   <!-- Persistent live regions: a region must already exist to announce what is put in it. -->
   <p class="sr-only" role="status" data-testid="room-status">{statusNote}</p>
-  <div role="status">
+  <!-- The announcement floats: it comes and goes on its own, so it must never move the board
+       under someone's finger or pointer mid-drag. -->
+  <div role="status" class="relative h-0">
     {#if announcementShown && announcementText !== ''}
       <p
-        class="mt-2 inline-flex items-center gap-2 rounded-full bg-base-200 py-1 pr-3 pl-2 text-sm"
+        class="pointer-events-none absolute top-2 left-0 z-10 inline-flex items-center gap-2 rounded-full border border-base-300 bg-base-200 py-1 pr-3 pl-2 text-sm"
         data-testid="announcement"
       >
         <span class="size-2 rounded-full bg-accent" aria-hidden="true"></span>
