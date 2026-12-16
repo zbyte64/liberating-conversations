@@ -50,6 +50,30 @@ export interface StepPosition {
   readonly stepIndex: number;
 }
 
+/**
+ * The step an `advanceStep` leaves, as the sender saw it. The engine refuses the advance when the
+ * session has moved on (`stale-step`), so a repeated click or a late command cannot skip a step.
+ */
+export interface StepRef {
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly stepIndex: number;
+  readonly round: number;
+}
+
+/**
+ * A widening step the engine skipped (`skipWhenWhole`): the room is too small for its groups, so
+ * the session went past it. `people` is the human count that makes one group; `landedOn` is the
+ * index of the step the session went to instead. `round` is set when the step was a rotating
+ * round no group had a client for (a Troika round past the largest group's size).
+ */
+export interface SkippedStep {
+  readonly stepIndex: number;
+  readonly people: number;
+  readonly landedOn: number;
+  readonly round?: number;
+}
+
 /** What one artifact declares, as the engine needs it (never the whole definition). */
 export interface ArtifactPlan {
   readonly id: string;
@@ -366,6 +390,11 @@ export interface SessionState {
   readonly stringIndex: number | null;
   /** The current structure step, or null before the session starts. */
   readonly current: StepPosition | null;
+  /**
+   * The widening steps the running structure has skipped so far, in order. Reset when the next
+   * entry starts; kept across rounds. The client shows these so nobody thinks a step vanished.
+   */
+  readonly skipped: readonly SkippedStep[];
   readonly groups: readonly Group[];
   readonly artifacts: readonly Artifact[];
   /**
@@ -522,7 +551,7 @@ export type Command =
    * `string` (Phase 3) runs a resolved LS string instead.
    */
   | { readonly type: 'start'; readonly structureId?: string; readonly string?: LsStringPlan }
-  | { readonly type: 'advanceStep' }
+  | { readonly type: 'advanceStep'; readonly from?: StepRef }
   /** End the current structure and show its summary screen (or finish the string). */
   | { readonly type: 'finishStructure' }
   /** Leave the summary screen: start the next entry, or the current entry's next step. */
@@ -741,6 +770,8 @@ export type Event =
       readonly timer: TimerState | null;
       /** The rotation state when entry 0 starts on a `rotatePairs` step; null otherwise. */
       readonly rotation?: RotationState | null;
+      /** The widening steps the start went past, if the room was too small for them. */
+      readonly skipped: readonly SkippedStep[];
     }
   /**
    * The session entered one step: the next step of the structure, the next round of the same
@@ -759,6 +790,11 @@ export type Event =
       readonly timer: TimerState | null;
       /** The rotation state of the step being entered, or null when it is not a rotation. */
       readonly rotation: RotationState | null;
+      /**
+       * The widening steps this transition went past. Empty for a new round; a `next` entry starts
+       * a fresh list (see `SessionState.skipped`).
+       */
+      readonly skipped: readonly SkippedStep[];
     }
   | { readonly type: 'rosterChanged'; readonly rotation: RotationState | null }
   /** The structure ended: its summary screen is now showing. */
@@ -848,6 +884,7 @@ export type RejectionReason =
   | 'invalid'
   | 'no-timer'
   | 'not-last-step'
+  | 'stale-step'
   | 'unknown-peer'
   | 'cannot-target-host'
   | 'cannot-grant-unheld'

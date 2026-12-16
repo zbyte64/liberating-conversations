@@ -6,7 +6,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { fixedClock, SessionHost, type Command, type SessionMember } from '../src/index.js';
+import {
+  fixedClock,
+  skippedOnAdvance,
+  SessionHost,
+  type Command,
+  type SessionMember,
+} from '../src/index.js';
 import { lookupAll, startOf } from './fixtures.js';
 
 const HOST: SessionMember = {
@@ -106,5 +112,86 @@ describe('redundant small-group steps', () => {
       },
     });
     expect(host.state.current?.stepIndex).toBe((structure?.steps.length ?? 0) - 1);
+  });
+
+  it('names the steps a three-human What-So-What-Now-What skips, before and after the advance', () => {
+    const host = roomOf(3);
+    run(host, startOf('what-so-what-now-what'));
+    const skip = { stepIndex: 1, people: 3, landedOn: 2 };
+    expect(skippedOnAdvance(host.state)).toEqual([skip]);
+    run(host, { type: 'advanceStep' });
+    expect(host.state.skipped).toEqual([skip]);
+  });
+
+  it('names the steps a four-human What-So-What-Now-What skips', () => {
+    const host = roomOf(4);
+    run(host, startOf('what-so-what-now-what'));
+    const skip = { stepIndex: 1, people: 4, landedOn: 2 };
+    expect(skippedOnAdvance(host.state)).toEqual([skip]);
+    run(host, { type: 'advanceStep' });
+    expect(host.state.skipped).toEqual([skip]);
+  });
+
+  it('three humans in 1-2-4-All skip both group steps from Think alone to All', () => {
+    const host = roomOf(3);
+    run(host, startOf('1-2-4-all'));
+    const skips = [
+      { stepIndex: 1, people: 3, landedOn: 3 },
+      { stepIndex: 2, people: 3, landedOn: 3 },
+    ];
+    expect(skippedOnAdvance(host.state)).toEqual(skips);
+    run(host, { type: 'advanceStep' });
+    expect(host.state.skipped).toEqual(skips);
+  });
+
+  it('four humans in 1-2-4-All skip the foursome step only, when leaving Pair up', () => {
+    const host = roomOf(4);
+    run(host, startOf('1-2-4-all'));
+    expect(skippedOnAdvance(host.state)).toEqual([]);
+    run(host, { type: 'advanceStep' });
+    const skip = { stepIndex: 2, people: 4, landedOn: 3 };
+    expect(skippedOnAdvance(host.state)).toEqual([skip]);
+    run(host, { type: 'advanceStep' });
+    expect(host.state.skipped).toEqual([skip]);
+  });
+});
+
+describe('Troika rounds past the largest group', () => {
+  /** Walk a Troika room from its reflect step to the plenary, returning the rounds that ran. */
+  function walk(humans: number): { host: SessionHost; rounds: number[]; plenary: number } {
+    const host = roomOf(humans);
+    run(host, startOf('troika-consulting'));
+    const steps = lookupAll('troika-consulting')?.steps ?? [];
+    const plenary = steps.findIndex((step) => step.id === 'plenary');
+    const rounds: number[] = [];
+    for (
+      let guard = 0;
+      guard < steps.length && host.state.current?.stepIndex !== plenary;
+      guard += 1
+    ) {
+      const id = steps[host.state.current?.stepIndex ?? 0]?.id ?? '';
+      const round = /^r(\d+)-present$/.exec(id);
+      if (round) rounds.push(Number(round[1]));
+      run(host, { type: 'advanceStep' });
+    }
+    return { host, rounds, plenary };
+  }
+
+  it('three people run rounds 1 to 3 and skip rounds 4 and 5, which no group can play', () => {
+    const { host, rounds, plenary } = walk(3);
+    expect(rounds).toEqual([1, 2, 3]);
+    expect(host.state.current?.stepIndex).toBe(plenary);
+    expect(host.state.skipped.map((skip) => skip.round)).toEqual([4, 4, 4, 4, 5, 5, 5, 5]);
+    expect(host.state.skipped.every((skip) => skip.landedOn === plenary)).toBe(true);
+  });
+
+  it('six people in two trios run rounds 1 to 3', () => {
+    expect(walk(6).rounds).toEqual([1, 2, 3]);
+  });
+
+  it('seven people in a foursome and a trio run rounds 1 to 4, the foursome’s size', () => {
+    const { host, rounds } = walk(7);
+    expect(rounds).toEqual([1, 2, 3, 4]);
+    expect(host.state.skipped.map((skip) => skip.round)).toEqual([5, 5, 5, 5]);
   });
 });

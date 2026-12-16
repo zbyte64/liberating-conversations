@@ -156,3 +156,40 @@ describe('what a person wrote alone stays theirs (15% Solutions)', () => {
     expect(texts(ada.view())).toContain('kept back');
   });
 });
+
+describe('skipped steps in the agent-peer view', () => {
+  it('names the group step a three-person What-So-What-Now-What skips, before and after the advance', () => {
+    // roomOf counts the host too: two participants make a room of three.
+    const host = session(roomOf(2), 'host');
+    host.start('what-so-what-now-what');
+    const skip = {
+      stepId: 'what-group',
+      title: 'What — in small groups',
+      people: 3,
+      landedOn: 'what-all',
+    };
+    expect(host.view().nextSkips).toEqual([skip]);
+    expect(host.view().skippedSteps).toEqual([]);
+    host.advance();
+    expect(host.view().stepId).toBe('what-all');
+    expect(host.view().skippedSteps).toEqual([skip]);
+    expect(host.view().nextSkips).toEqual([]);
+  });
+
+  it('names the Troika rounds a three-person room skips, with their round numbers', () => {
+    const host = session(roomOf(2), 'host');
+    host.start('troika-consulting');
+    for (let advances = 0; advances < 20 && host.view().stepId !== 'r3-takeaways'; advances += 1) {
+      host.advance();
+    }
+    expect(host.view().stepId).toBe('r3-takeaways');
+    expect(host.view().nextSkips).toContainEqual({
+      stepId: 'r4-present',
+      title: 'Round 4 — Present',
+      people: 3,
+      landedOn: 'plenary',
+      round: 4,
+    });
+    expect(host.view().nextSkips.map((skip) => skip.round)).toEqual([4, 4, 4, 4, 5, 5, 5, 5]);
+  });
+});

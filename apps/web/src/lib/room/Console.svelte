@@ -1,20 +1,27 @@
 <script lang="ts">
   import type { FlowView } from '@libcon/agent-peer';
+  import type { StepRef } from '@libcon/engine';
   import { Check, ChevronRight, Play, SlidersHorizontal } from '@lucide/svelte';
+
+  import { skipNotice } from '#lib/room/skip-notice';
 
   /**
    * The facilitator's console, collapsed, under the step it drives: "Start" only when there is
    * no timer (the timer starts itself with each step, and the time pill opens its controls),
    * then "Next step", or "Finish" on the structure's last step. When the time is up, "Next
-   * step" is emphasised with a hint: nothing moves on by itself. "Controls" opens the rest
-   * (`ConsolePanel`).
+   * step" is emphasised with a hint: nothing moves on by itself. When the next step would be
+   * skipped, the console says which steps and why. "Controls" opens the rest (`ConsolePanel`).
+   *
+   * "Next step" names the step it leaves, so the engine ignores a press that arrives after the
+   * room has moved on. A press holds the button until the room answers, and a double-click
+   * (its second click has `detail` 2) is one press, not two.
    */
   interface Props {
     readonly view: FlowView;
     readonly timeUp: boolean;
     readonly expanded: boolean;
     readonly onToggle: () => void;
-    readonly onAdvance: () => void;
+    readonly onAdvance: (from: StepRef) => void;
     readonly onFinish: () => void;
     readonly onStartTimer: () => void;
   }
@@ -23,6 +30,31 @@
 
   const noTimer = $derived(!view.timerRunning && !view.timerPaused);
   const lastStep = $derived(view.stepIndex >= view.stepCount - 1 && view.round >= view.rounds);
+
+  const position = $derived<StepRef>({
+    stringIndex: view.structureIndex,
+    structureId: view.structureId,
+    stepIndex: view.stepIndex,
+    round: view.round,
+  });
+  const positionKey = $derived(JSON.stringify(position));
+
+  /** The position a press left, while the room has not yet moved past it. */
+  let pendingFrom = $state<string | null>(null);
+  const waiting = $derived(pendingFrom !== null && pendingFrom === positionKey);
+
+  // A new refusal, whatever its reason, means the press that caused it is over.
+  const refusalId = $derived(view.refusalId);
+  $effect(() => {
+    void refusalId;
+    pendingFrom = null;
+  });
+
+  function advance(event: MouseEvent): void {
+    if (waiting || event.detail > 1) return;
+    pendingFrom = positionKey;
+    onAdvance(position);
+  }
 </script>
 
 <section
@@ -47,6 +79,12 @@
     <p class="text-sm" data-testid="time-up-hint">Time is up. Move on when the room is ready.</p>
   {/if}
 
+  {#if view.nextSkips.length > 0 && !lastStep}
+    <p class="basis-full text-sm" data-testid="skip-notice">
+      {skipNotice('Next step skips', view.nextSkips)}
+    </p>
+  {/if}
+
   {#if lastStep}
     <button
       type="button"
@@ -67,8 +105,10 @@
       class:ring-2={timeUp}
       class:ring-accent={timeUp}
       class:ring-offset-2={timeUp}
+      class:opacity-60={waiting}
+      aria-disabled={waiting}
       data-testid="advance-step"
-      onclick={onAdvance}
+      onclick={advance}
     >
       Next step
       <ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" />

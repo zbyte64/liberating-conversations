@@ -59,6 +59,7 @@ export function createSession(options: {
     lobby: [],
     stringIndex: null,
     current: null,
+    skipped: [],
     groups: [],
     artifacts: [],
     outputs: [],
@@ -86,6 +87,7 @@ export function cloneState(state: SessionState): SessionState {
     roster: state.roster.map((member) => ({ ...member, capabilities: [...member.capabilities] })),
     lobby: state.lobby.map((knock) => ({ ...knock, requested: [...knock.requested] })),
     current: state.current ? { ...state.current } : null,
+    skipped: [...state.skipped],
     groups: cloneGroups(state.groups),
     artifacts: state.artifacts.map((artifact) => ({ ...artifact })),
     outputs: state.outputs.map((artifact) => ({ ...artifact })),
@@ -361,6 +363,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.string = event.string;
       next.stringIndex = event.stringIndex;
       next.current = { structureId: event.structureId, stepIndex: event.stepIndex };
+      next.skipped = [...event.skipped];
       next.groups = cloneGroups(event.groups);
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
       next.timer = event.timer ? { ...event.timer } : null;
@@ -376,6 +379,11 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       };
       next.stringIndex = event.stringIndex;
       next.current = position;
+      // A new round of the same step keeps what the structure skipped so far.
+      if (event.from !== 'round') {
+        next.skipped =
+          event.from === 'step' ? [...next.skipped, ...event.skipped] : [...event.skipped];
+      }
       next.timer = event.timer ? { ...event.timer } : null;
       next.groups = cloneGroups(event.groups);
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));

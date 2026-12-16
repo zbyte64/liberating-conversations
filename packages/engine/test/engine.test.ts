@@ -20,6 +20,7 @@ import {
   Replica,
   type Command,
   type SessionMember,
+  type StepRef,
 } from '../src/index.js';
 import { FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
 
@@ -256,6 +257,20 @@ describe('session host: steps and notes', () => {
     accept(host, 'host', { type: 'advanceStep' });
     accept(host, 'host', { type: 'advanceStep' });
     refuse(host, 'host', { type: 'advanceStep' }, 'not-last-step');
+  });
+
+  it('ignores an advance that names the step the room has already left', () => {
+    const { host } = newHost();
+    for (const peer of ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']) join(host, peer);
+    accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    const solo: StepRef = { stringIndex: 0, structureId: '1-2-4-all', stepIndex: 0, round: 1 };
+    accept(host, 'host', { type: 'advanceStep', from: solo });
+    // A second press from the same screen (a double-click) still names the step it left.
+    refuse(host, 'host', { type: 'advanceStep', from: solo }, 'stale-step');
+    expect(host.state.current?.stepIndex).toBe(1);
+    const pairs: StepRef = { ...solo, stepIndex: 1 };
+    accept(host, 'host', { type: 'advanceStep', from: pairs });
+    expect(host.state.current?.stepIndex).toBe(2);
   });
 
   it('pairs, then merges pairs into foursomes without splitting a pair', () => {

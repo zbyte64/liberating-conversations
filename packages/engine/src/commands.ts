@@ -36,7 +36,7 @@ import {
   type Station,
 } from './grouping.js';
 import { capacityRefusal, decodeMark, decodeMarks, inkAllowance, type Mark } from './drawing.js';
-import { roleInGroup, spotlightOfStep } from './roles.js';
+import { clientOfGroup, roleInGroup, spotlightOfStep } from './roles.js';
 import { groupOf, memberOf, unique } from './state.js';
 import type {
   Artifact,
@@ -53,6 +53,7 @@ import type {
   RotationState,
   SessionMember,
   SessionState,
+  SkippedStep,
   Spotlight,
   StepPlan,
   StringEntry,
@@ -146,7 +147,7 @@ export function validateCommand(
     case 'start':
       return start(state, command, context);
     case 'advanceStep':
-      return advanceStep(state, context);
+      return advanceStep(state, command, context);
     case 'finishStructure':
       return finishStructure(state);
     case 'nextStructure':
@@ -358,16 +359,16 @@ export function stringFor(structure: StructurePlan): LsStringPlan {
 
 /**
  * The first step an entry runs: step 0 (or the first step after it worth running for this
- * roster, see {@link firstRunnableStep}), or the last step for a `next-step` entry.
+ * roster, see {@link runnableFrom}), or the last step for a `next-step` entry.
  */
-export function firstStepIndex(
+function firstStep(
   entry: StringEntry,
   structure: StructurePlan,
-  roster: readonly SessionMember[] = [],
-): number {
+  roster: readonly SessionMember[],
+): Landing {
   return entry.run === 'next-step'
-    ? structure.steps.length - 1
-    : firstRunnableStep(structure, 0, roster, []);
+    ? { index: structure.steps.length - 1, skipped: [] }
+    : runnableFrom(structure, 0, roster, []);
 }
 
 /** Whether `groups` seat every human present together, in one group (agents sit apart). */
@@ -378,6 +379,12 @@ function wholeRoom(groups: readonly Group[], roster: readonly SessionMember[]): 
   return groups.some((group) => humans.every((peer) => group.members.includes(peer)));
 }
 
+/** Where a transition lands, and the widening steps it went past to get there. */
+interface Landing {
+  readonly index: number;
+  readonly skipped: readonly SkippedStep[];
+}
+
 /**
  * The first step from `index` on that is worth running for this roster. A widening step (the
  * definition marks it `skipWhenWhole`: the next step's conversation in smaller groups) whose
@@ -385,18 +392,29 @@ function wholeRoom(groups: readonly Group[], roster: readonly SessionMember[]): 
  * room too: the conversation would be the same people twice. A room of two never gets a
  * "pairs" step and then an identical "all" step; it goes straight to the room step, which
  * carries the same artifacts (notes boards span the structure). Steps with roles, routing or
- * rounds are never skipped: their shape is the point.
+ * rounds are never skipped: their shape is the point. The exception is a rotating step (a
+ * Troika round) that no group has a client for: a round nobody can play is skipped and named.
  */
-function firstRunnableStep(
+function runnableFrom(
   structure: StructurePlan,
   index: number,
   roster: readonly SessionMember[],
   previous: readonly Group[],
-): number {
+): Landing {
+  const passed: { stepIndex: number; round?: number }[] = [];
   let at = index;
   let before = previous;
   while (at + 1 < structure.steps.length) {
     const step = structure.steps[at] as StepPlan;
+    if (step.roles?.pick === 'rotate') {
+      const groups = groupsForStep(step, roster, before, at);
+      if (!groups.some((group) => clientOfGroup(step, group.members) !== undefined)) {
+        passed.push({ stepIndex: at, round: step.roles.round });
+        before = groups;
+        at += 1;
+        continue;
+      }
+    }
     if (
       step.skipWhenWhole !== true ||
       step.rounds !== 1 ||
@@ -411,9 +429,38 @@ function firstRunnableStep(
     if (following.roles !== undefined || following.grouping.kind === 'stations') break;
     if (!wholeRoom(groupsForStep(following, roster, groups, at + 1), roster)) break;
     before = groups;
+    passed.push({ stepIndex: at });
     at += 1;
   }
-  return at;
+  const people = roster.filter((member) => !member.agent).length;
+  return {
+    index: at,
+    skipped: passed.map((skip) => ({ ...skip, people, landedOn: at })),
+  };
+}
+
+/** The round the running step is on (1-based). `skipTimer` leaves the timer null, so see below. */
+export function runningRound(state: SessionState): number {
+  // `skipTimer` ends the round's clock (the timer becomes null) without ending the round, so the
+  // timer alone cannot say it: a rotation keeps its own count of rounds played, which is the
+  // durable answer, and every other step falls back to the timer (a step without rounds is
+  // always round 1).
+  return state.rotation?.round !== undefined ? state.rotation.round + 1 : (state.timer?.round ?? 1);
+}
+
+/**
+ * The widening steps an advance would skip right now: those an `advanceStep` would go past to
+ * reach the next step. Empty when the advance repeats the step (a round) or cannot advance.
+ */
+export function skippedOnAdvance(state: SessionState): readonly SkippedStep[] {
+  const entry = state.string.steps[state.stringIndex ?? 0];
+  const structure = currentStructure(state);
+  const step = currentStep(state);
+  if (!entry || !structure || !step || state.summary) return [];
+  if (entry.run !== 'next-step' && runningRound(state) < step.rounds) return [];
+  const following = (state.current?.stepIndex ?? 0) + 1;
+  if (entry.run === 'next-step' || following >= structure.steps.length) return [];
+  return runnableFrom(structure, following, state.roster, state.groups).skipped;
 }
 
 function structureOfPlan(state: SessionState, id: string): StructurePlan | undefined {
@@ -451,7 +498,8 @@ function start(
   const entry = plan.steps[0] as StringEntry;
   const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
-  const stepIndex = firstStepIndex(entry, structure, state.roster);
+  const landing = firstStep(entry, structure, state.roster);
+  const stepIndex = landing.index;
   const step = structure.steps[stepIndex] as StepPlan;
   const rotation = rotationAtStart(step, state, 0, structure.id, stepIndex);
   return {
@@ -467,6 +515,7 @@ function start(
         artifacts: [],
         timer: runningTimer(step, 1, context),
         rotation,
+        skipped: landing.skipped,
       },
     ],
   };
@@ -496,7 +545,11 @@ function rotationAtStart(
   });
 }
 
-function advanceStep(state: SessionState, context: CommandContext): CommandResult {
+function advanceStep(
+  state: SessionState,
+  command: Extract<Command, { type: 'advanceStep' }>,
+  context: CommandContext,
+): CommandResult {
   if (!state.current) return reject('no-session', 'the session has not started');
   if (state.summary) return reject('invalid', 'the structure is finished; leave the summary first');
   const index = state.stringIndex ?? 0;
@@ -504,12 +557,17 @@ function advanceStep(state: SessionState, context: CommandContext): CommandResul
   const structure = currentStructure(state);
   const step = currentStep(state);
   if (!entry || !structure || !step) return reject('invalid', 'the current step is gone');
-  // Which round of the step is running. `skipTimer` ends the round's clock (the timer becomes
-  // null) without ending the round, so the timer alone cannot say it: a rotation keeps its own
-  // count of rounds played, which is the durable answer, and every other step falls back to the
-  // timer (a step without rounds is always round 1).
-  const round =
-    state.rotation?.round !== undefined ? state.rotation.round + 1 : (state.timer?.round ?? 1);
+  const round = runningRound(state);
+  const seen = command.from;
+  if (
+    seen &&
+    (seen.stringIndex !== index ||
+      seen.structureId !== structure.id ||
+      seen.stepIndex !== state.current.stepIndex ||
+      seen.round !== round)
+  ) {
+    return reject('stale-step', 'the session has moved on; the step is not the one you saw');
+  }
   if (entry.run !== 'next-step' && round < step.rounds) {
     // The next round of the same step: nothing carried, and for a rotation the next turn of
     // the circle over the seats the step fixed at its start.
@@ -528,6 +586,7 @@ function advanceStep(state: SessionState, context: CommandContext): CommandResul
           stepIndex: currentIndex,
           stringIndex: index,
           from: 'round',
+          skipped: [],
           groups: groupsForStep(
             step,
             state.roster,
@@ -557,7 +616,8 @@ function advanceStep(state: SessionState, context: CommandContext): CommandResul
   if (entry.run === 'next-step' || following >= structure.steps.length) {
     return reject('not-last-step', 'the structure is finished; use finishStructure');
   }
-  const nextIndex = firstRunnableStep(structure, following, state.roster, state.groups);
+  const landing = runnableFrom(structure, following, state.roster, state.groups);
+  const nextIndex = landing.index;
   const next = structure.steps[nextIndex] as StepPlan;
   const rotation = rotationAtStart(next, state, index, structure.id, nextIndex);
   return {
@@ -569,6 +629,7 @@ function advanceStep(state: SessionState, context: CommandContext): CommandResul
         stepIndex: nextIndex,
         stringIndex: index,
         from: 'step',
+        skipped: landing.skipped,
         // The step just finished supplies the units an `exact`/`merge` rule folds (a pair step's
         // pairs into foursomes); every other rule ignores them and works from the roster.
         groups: groupsForStep(
@@ -634,7 +695,8 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
   if (!entry) return reject('invalid', 'the string has no structure after this one');
   const structure = structureOfPlan(state, entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
-  const stepIndex = firstStepIndex(entry, structure, state.roster);
+  const landing = firstStep(entry, structure, state.roster);
+  const stepIndex = landing.index;
   const step = structure.steps[stepIndex] as StepPlan;
   const rotation = rotationAtStart(step, state, index, structure.id, stepIndex);
   return {
@@ -646,6 +708,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
         stepIndex,
         stringIndex: index,
         from: 'next',
+        skipped: landing.skipped,
         groups: groupsForStep(step, state.roster, [], stepIndex, rotation),
         artifacts: carryArtifacts(
           step,

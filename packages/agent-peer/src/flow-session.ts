@@ -24,6 +24,8 @@ import {
   rolesOf,
   routedTo,
   routingOrder,
+  runningRound,
+  skippedOnAdvance,
   spotlightOfStep,
   votesOf,
   linesOf,
@@ -37,7 +39,9 @@ import {
   type LsStringPlan,
   type SequencedEvent,
   type SessionState,
+  type SkippedStep,
   type StepPlan,
+  type StepRef,
 } from '@libcon/engine';
 import {
   findStructure,
@@ -168,6 +172,18 @@ export interface SpotlightView {
   /** Absent until the facilitator (or the round's client) names one. */
   readonly client?: string | undefined;
   readonly consultants: readonly string[];
+}
+
+/** A widening step the structure went past, as the room sees it. */
+export interface SkippedStepView {
+  readonly stepId: string;
+  readonly title: string;
+  /** How many people the step would have seated together (who make the whole room). */
+  readonly people: number;
+  /** The step the room landed on instead. */
+  readonly landedOn: string;
+  /** Set when the step was a rotating round no group had a client for: the round's number. */
+  readonly round?: number;
 }
 
 /** A note in the shared harvest. */
@@ -306,6 +322,10 @@ export interface FlowView {
   /** The round of the step (1-based) and how many the step runs. */
   readonly round: number;
   readonly rounds: number;
+  /** Widening steps the running structure has skipped so far (so far in this structure). */
+  readonly skippedSteps: readonly SkippedStepView[];
+  /** Widening steps the next advance would skip: the facilitator is told before it happens. */
+  readonly nextSkips: readonly SkippedStepView[];
   /**
    * How the running step groups people (`pairs`, `fold`, `all`, …), as declared: a surface
    * reads it instead of guessing from group sizes (a fold step joins the people who faced).
@@ -374,6 +394,8 @@ export interface FlowView {
   /** True when the host asked everyone not to keep a local copy of this session. */
   readonly localSavingDisabled: boolean;
   readonly refusal: string;
+  /** Moves on with every refusal that arrives, so a page can tell a new refusal from the last. */
+  readonly refusalId: number;
   /** True when this peer is an agent. */
   readonly agent: boolean;
   /** This peer's own scopes (empty before admission). */
@@ -518,6 +540,10 @@ export class FlowSession {
   readonly #hostOffset: () => number;
   readonly #listeners = new Set<(view: FlowView) => void>();
   #refusal = '';
+  /** Counts refusals as they arrive; the view's `refusalId` tells a new refusal from an old one. */
+  #refusalId = 0;
+  /** The last refusal object the peer handed over, so one refusal is counted once. */
+  #seenRefusal: object | null = null;
   #unsubscribe: (() => void) | null = null;
   /** Where a host's commands go when the resilience layer owns the command path. */
   #commandHost: ((command: Command) => void) | null = null;
@@ -596,7 +622,10 @@ export class FlowSession {
       // A refusal the host sent back (a capability this browser did not know it lacked, an
       // excluded step) is the sender's own business: show it like a local one.
       const refusal = this.#peer.lastRefusal;
-      if (refusal) this.#refusal = refusal.reason;
+      if (refusal && refusal !== this.#seenRefusal) {
+        this.#seenRefusal = refusal;
+        this.#refuse(refusal.reason);
+      }
     }
     const applied = this.#peer?.lastApplied ?? [];
     if (applied.length > 0) {
@@ -678,7 +707,7 @@ export class FlowSession {
         return;
       }
       const result = this.#host.run(this.#ownPeerId, command);
-      if (!result.accepted) this.#refusal = result.reason ?? 'invalid';
+      if (!result.accepted) this.#refuse(result.reason ?? 'invalid');
     } else {
       if (!this.#peer) return;
       // A participant knows what its own capabilities allow: it can refuse locally, before
@@ -686,7 +715,7 @@ export class FlowSession {
       const me = this.#state().roster.find((member) => member.peer === this.#ownPeerId);
       const needed = COMMAND_CAPABILITY[command.type];
       if (needed && !(me?.capabilities.includes(needed) ?? false)) {
-        this.#refusal = 'missing-capability';
+        this.#refuse('missing-capability');
       } else {
         this.#peer.command(command);
       }
@@ -703,9 +732,15 @@ export class FlowSession {
     this.#commandHost = run;
   }
 
+  /** Show a refusal in the view; each one is a new arrival, so `refusalId` moves on. */
+  #refuse(reason: string): void {
+    this.#refusal = reason;
+    this.#refusalId += 1;
+  }
+
   /** Record a refusal the resilience path received (it owns the host's command path). */
   noteRefusal(reason: string): void {
-    this.#refusal = reason;
+    this.#refuse(reason);
     this.#announce();
   }
 
@@ -780,8 +815,9 @@ export class FlowSession {
     this.command({ type: 'undoMark', artifactId });
   }
 
-  advance(): void {
-    this.command({ type: 'advanceStep' });
+  /** Move on one step. `from` is the step the caller saw: a step that has moved on is refused. */
+  advance(from?: StepRef): void {
+    this.command(from ? { type: 'advanceStep', from } : { type: 'advanceStep' });
   }
 
   startTimer(): void {
@@ -1182,6 +1218,20 @@ export class FlowSession {
     const remainingMs = remainingForClient(state.timer, this.#hostOffset(), this.#now());
     const entry = state.stringIndex === null ? undefined : state.string.steps[state.stringIndex];
     const structureIndex = state.stringIndex ?? 0;
+    const runStructure = entry
+      ? state.string.structures.find((candidate) => candidate.id === entry.structureId)
+      : undefined;
+    const skipViews = (skips: readonly SkippedStep[]): SkippedStepView[] =>
+      skips.map((skip) => {
+        const skipped = runStructure?.steps[skip.stepIndex];
+        return {
+          stepId: skipped?.id ?? '',
+          title: skipped?.title ?? '',
+          people: skip.people,
+          landedOn: runStructure?.steps[skip.landedOn]?.id ?? '',
+          round: skip.round,
+        };
+      });
     const summary = state.summary
       ? {
           title: state.summary.title,
@@ -1447,8 +1497,10 @@ export class FlowSession {
       structureTitle: structure?.title ?? '',
       structureIndex,
       structureCount: state.string.steps.length,
-      round: state.timer?.round ?? 1,
+      round: runningRound(state),
       rounds: state.timer?.rounds ?? step?.rounds ?? 1,
+      skippedSteps: skipViews(state.skipped),
+      nextSkips: skipViews(skippedOnAdvance(state)),
       ...(step ? { groupingKind: step.grouping.kind } : {}),
       roster: state.roster.map((member) => ({
         peer: member.peer,
@@ -1503,6 +1555,7 @@ export class FlowSession {
       canHost: me?.capabilities.includes('host:settings') ?? false,
       localSavingDisabled: state.settings.disableLocalSaving === true,
       refusal: this.#refusal,
+      refusalId: this.#refusalId,
       agent: meAgent,
       capabilities: me ? [...me.capabilities] : [],
       visibility: step?.visibility ?? 'group',

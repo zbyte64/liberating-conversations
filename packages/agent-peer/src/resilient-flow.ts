@@ -37,6 +37,7 @@ import {
   type PromotionInfo,
   type SequencedEvent,
   type SessionState,
+  type StepRef,
   seatHash,
   seatSecretFromBytes,
 } from '@libcon/engine';
@@ -715,8 +716,8 @@ export class ResilientFlow {
     this.electDeputy();
   }
 
-  advance(): void {
-    this.command({ type: 'advanceStep' });
+  advance(from?: StepRef): void {
+    this.command(from ? { type: 'advanceStep', from } : { type: 'advanceStep' });
   }
 
   finishStructure(): void {

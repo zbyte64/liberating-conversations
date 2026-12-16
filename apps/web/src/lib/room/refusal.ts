@@ -13,6 +13,7 @@ const SENTENCES: Record<RejectionReason, string> = {
   invalid: 'That does not fit the current step. Check the step and try again.',
   'no-timer': 'There is no timer running to change.',
   'not-last-step': 'This is the last step of the structure. Finish the structure to move on.',
+  'stale-step': 'The room has already moved on from that step. Check where it is now.',
   'unknown-peer': 'That person has already left the room.',
   'cannot-target-host': 'The host cannot be changed this way.',
   'cannot-grant-unheld': 'You can only give on what you hold yourself.',

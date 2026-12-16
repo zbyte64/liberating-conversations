@@ -43,6 +43,7 @@ export {
   type HarvestEntry,
   type NoteCardView,
   type RosterView,
+  type SkippedStepView,
   type SpotlightView,
   type SummaryView,
   type TimerPolicyView,
