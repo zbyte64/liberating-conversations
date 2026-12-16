@@ -29,13 +29,11 @@
     nudged,
     type Place,
     placeOfTopLeft,
-    type Rect,
-    rectAt,
+    placePeople,
     RING_DRAWING,
     relationsBetween,
     ringLabelRects,
     ringOf,
-    spreadUnplaced,
     squareIn,
     topLeftOf,
   } from './network';
@@ -131,23 +129,29 @@
   const nameOf = (noteId: string): string => personById.get(noteId)?.text ?? '';
   const square = $derived(squareIn(width, height));
   /**
-   * Every person's place and chip. A person with no place yet goes on the step's band, clear of
-   * everyone already placed (see `spreadUnplaced`).
+   * Every person's place and chip. A person with a place keeps it unless another chip or a label is
+   * in the way; a person with no place yet goes on the step's band (see `placePeople`).
    */
   const placed = $derived.by(() => {
-    const fixed: Rect[] = [...ringLabelRects(square)];
+    const known: { id: string; box: Box; at: Place }[] = [];
     const unplaced: { id: string; box: Box }[] = [];
     for (const p of people) {
-      const known = localPos.get(p.noteId) ?? p.pos;
       const box = chipBox(p.text);
-      if (known === undefined) unplaced.push({ id: p.noteId, box });
-      else fixed.push(rectAt(topLeftOf(known, square, box), box));
+      const at = localPos.get(p.noteId) ?? p.pos;
+      if (at === undefined) unplaced.push({ id: p.noteId, box });
+      else known.push({ id: p.noteId, box, at });
     }
-    const spots = spreadUnplaced(square, bandOfStep(view.stepId), fixed, unplaced);
+    const spots = placePeople(
+      square,
+      bandOfStep(view.stepId),
+      ringLabelRects(square),
+      known,
+      unplaced,
+    );
     return people.map((p) => ({
       card: p,
       box: chipBox(p.text),
-      place: localPos.get(p.noteId) ?? p.pos ?? spots.get(p.noteId) ?? { x: 0.5, y: 0.5 },
+      place: spots.get(p.noteId) ?? { x: 0.5, y: 0.5 },
     }));
   });
 

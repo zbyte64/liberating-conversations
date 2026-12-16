@@ -141,8 +141,9 @@ export function rectAt(topLeft: Place, box: Box): Rect {
 
 /**
  * The three ring labels as boxes in the same px space as the chips, so a chip is never placed on
- * one. They sit where `.nm-label-*` puts them: Core just above its ring's top, Immediate just left
- * of the immediate ring, Periphery at the top of the square.
+ * one. They sit where `.nm-label-*` puts them: Core just above its ring's top, Immediate just below
+ * the immediate ring's bottom, Periphery at the top of the square. Immediate cannot sit beside its
+ * ring: on a phone the square fills the board, so there is no room left of it.
  */
 export function ringLabelRects(square: Square): Rect[] {
   const height = 20;
@@ -150,11 +151,7 @@ export function ringLabelRects(square: Square): Rect[] {
   const labelled = (x: number, y: number, width: number): Rect => ({ x, y, width, height });
   return [
     labelled(centre - 26, square.top + square.side * 0.32 - 4 - height, 52),
-    labelled(
-      square.left + square.side * (0.5 - RING_RADIUS.immediate) - 6 - 88,
-      square.top + square.side / 2 - height / 2,
-      88,
-    ),
+    labelled(centre - 44, square.top + square.side * (0.5 + RING_RADIUS.immediate) + 4, 88),
     labelled(centre - 46, square.top, 92),
   ];
 }
@@ -216,14 +213,20 @@ function clearOf(square: Square, at: Place, box: Box, taken: readonly Rect[]): b
   return !taken.some((other) => tooClose(rect, other));
 }
 
+/** The grid positions from `low` to `low + span`, every grid step. */
+function gridRange(low: number, span: number): number[] {
+  const values: number[] = [];
+  for (let value = low; value <= low + span; value += GRID_STEP) values.push(value);
+  return values;
+}
+
 /**
  * A place for one chip: the first spot on the target band, at evenly spaced angles, that no taken
- * chip is too close to; then the next band; then any free spot on the square. When nothing is
- * free (more chips than the square can hold), the first spot on the target band.
+ * chip is too close to; then the next band; then the first free grid spot on the square. When
+ * nothing is free (more chips than the square can hold), the grid spot that crowds the fewest
+ * chips, so chips never stack on one spot.
  */
 function firstClear(square: Square, target: Ring, box: Box, taken: readonly Rect[]): Place {
-  const fallback = settle({ x: 0.5, y: 0.5 }, square, box);
-  let first: Place | undefined;
   for (const ring of bandsFrom(target)) {
     for (const radius of radiiOf(ring)) {
       for (let k = 0; k < ANGLES; k += 1) {
@@ -234,37 +237,68 @@ function firstClear(square: Square, target: Ring, box: Box, taken: readonly Rect
           box,
         );
         if (ringOf(at) !== ring) continue;
-        first ??= at;
         if (clearOf(square, at, box, taken)) return at;
       }
     }
   }
-  if (square.side <= 0) return fallback;
-  for (let top = square.top; top <= square.top + square.side - box.height; top += GRID_STEP) {
-    for (let left = square.left; left <= square.left + square.side - box.width; left += GRID_STEP) {
+  let best = settle({ x: 0.5, y: 0.5 }, square, box);
+  let fewest = Infinity;
+  for (const top of gridRange(square.top, square.side - box.height)) {
+    for (const left of gridRange(square.left, square.side - box.width)) {
       const rect = rectAt({ x: left, y: top }, box);
-      if (!taken.some((other) => tooClose(rect, other))) {
-        return placeOfTopLeft({ x: left, y: top }, square, box);
+      const hits = taken.filter((other) => tooClose(rect, other)).length;
+      if (hits < fewest) {
+        fewest = hits;
+        best = placeOfTopLeft({ x: left, y: top }, square, box);
+        if (hits === 0) return best;
       }
     }
   }
-  return first ?? fallback;
+  return best;
 }
 
 /**
- * Places the people with no place yet, around the band the step asks for. `fixed` are the chips
- * already somewhere (a person's own place, or one they dragged); no new chip lands on them or on
- * another new chip. The widest chips go first: a long name needs a clear run of the square, and
- * the small chips fill the gaps around it.
+ * The place nearest `at` where the chip is clear of `taken`: `at` itself when it is clear, so a
+ * chosen place is kept exactly; else the nearest free grid spot.
  */
-export function spreadUnplaced(
+function nearestClear(square: Square, at: Place, box: Box, taken: readonly Rect[]): Place {
+  const start = topLeftOf(at, square, box);
+  if (!taken.some((other) => tooClose(rectAt(start, box), other))) return at;
+  let best: Place | undefined;
+  let bestDistance = Infinity;
+  for (const top of gridRange(square.top, square.side - box.height)) {
+    for (const left of gridRange(square.left, square.side - box.width)) {
+      const distance = (left - start.x) ** 2 + (top - start.y) ** 2;
+      if (distance >= bestDistance) continue;
+      const rect = rectAt({ x: left, y: top }, box);
+      if (taken.some((other) => tooClose(rect, other))) continue;
+      best = placeOfTopLeft({ x: left, y: top }, square, box);
+      bestDistance = distance;
+    }
+  }
+  return best ?? settle(at, square, box);
+}
+
+/**
+ * Where every person's chip goes on the square, clear of the ring labels and of each other. A
+ * person with a place keeps it unless something is in the way: then the nearest clear spot, so a
+ * chosen place moves only as far as it must. People with no place yet go on the step's band,
+ * widest chip first, so a long name finds a clear run and the small chips fill the gaps.
+ */
+export function placePeople(
   square: Square,
   target: Ring,
-  fixed: readonly Rect[],
+  labels: readonly Rect[],
+  placed: readonly { readonly id: string; readonly box: Box; readonly at: Place }[],
   unplaced: readonly { readonly id: string; readonly box: Box }[],
 ): Map<string, Place> {
-  const taken = [...fixed];
+  const taken = [...labels];
   const spots = new Map<string, Place>();
+  for (const { id, box, at } of placed) {
+    const spot = nearestClear(square, at, box, taken);
+    spots.set(id, spot);
+    taken.push(rectAt(topLeftOf(spot, square, box), box));
+  }
   const widestFirst = [...unplaced].sort((a, b) => b.box.width - a.box.width);
   for (const { id, box } of widestFirst) {
     const at = firstClear(square, target, box, taken);

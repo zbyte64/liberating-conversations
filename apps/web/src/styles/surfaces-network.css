@@ -9,6 +9,7 @@
   min-width: 0;
   min-height: 0;
   color: var(--color-base-content);
+  container-type: inline-size;
 }
 
 .nm-map {
@@ -29,6 +30,18 @@
   --xy-edge-stroke: var(--color-base-content);
   --xy-edge-label-color: var(--color-base-content);
   --xy-edge-label-background-color: var(--color-base-100);
+}
+/* On a phone the map is as tall as it is wide: the rings' square then fills the board, which is
+   the most room a 20-name map can have. Its lists scroll below it. */
+@container (max-width: 40rem) {
+  .nm-map {
+    flex: none;
+  }
+
+  .nm-flow {
+    flex: none;
+    aspect-ratio: 1 / 1;
+  }
 }
 
 /* The map is fitted to its box, so a 6px dot would shrink to about a pixel and the drag would
@@ -104,16 +117,15 @@
   white-space: nowrap;
 }
 
-/* The three labels never share a place: Core sits just above its ring's top, Immediate just left
-   of its ring's left side, Periphery at the top of the square, above the outer ring. */
+/* The three labels never share a place: Core sits just above its ring's top, Immediate just below
+   the immediate ring's bottom, Periphery at the top of the square, above the outer ring. */
 .nm-label-core {
   top: 32%;
 }
 
 .nm-label-immediate {
-  top: 50%;
-  left: 14%;
-  transform: translate(calc(-100% - 6px), -50%);
+  top: 86%;
+  transform: translate(-50%, 4px);
 }
 
 .nm-label-periphery {
