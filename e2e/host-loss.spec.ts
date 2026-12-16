@@ -440,20 +440,23 @@ test.describe('owner away', () => {
       await expect(bo.page.getByTestId('step-title')).toHaveText('1 — Think alone');
 
       // --- The owner closes its tab mid-step. The browser profile stays, so the seat in
-      // localStorage is still there when the owner comes back.
+      // localStorage is still there when the owner comes back. Its peer id is read first: no
+      // banner or role line may ever show it.
+      const ownerPeerId = (await host.page.getByTestId('own-peer-id').textContent())?.trim() ?? '';
+      expect(ownerPeerId).not.toBe('');
       await host.page.close();
 
-      // --- During the gap each guest's banner names the owner by name, not by peer id. The gap
-      // lasts until the deputy takes over (about 2 s), so the banner is polled every frame and
-      // its name read in the same frame.
-      const bannerName = await ada.page
-        .waitForFunction(
-          () => document.querySelector('[data-testid="degraded-host"]')?.textContent?.trim() || '',
-          undefined,
-          { polling: 'raf', timeout: 10_000 },
-        )
-        .then((handle) => handle.jsonValue() as Promise<string>);
-      expect(bannerName, `ada console: ${ada.logs.join(' | ')}`).toBe('Hosty');
+      // --- The banner shows once the owner is gone (the relay's word, or the owner's silence past
+      // the window) and covers the whole gap: it names the owner and the guest who takes over,
+      // counting down.
+      const banner = ada.page.getByTestId('owner-away-banner');
+      await expect(banner, `ada console: ${ada.logs.join(' | ')}`).toContainText(
+        'Hosty left. Ada takes over in',
+        { timeout: 6_000 },
+      );
+      // No peer id in the banner, nor anywhere a guest reads on the page.
+      await expect(banner).not.toContainText(ownerPeerId);
+      expect(await ada.page.locator('body').innerText()).not.toContain(ownerPeerId);
       await ada.page.screenshot({ path: '/tmp/HostContinuity/owner-away-banner.png' });
 
       // --- Ada, the acting host, has Next step within the budget and advances the room.
@@ -467,6 +470,11 @@ test.describe('owner away', () => {
         timeout: 12_000,
       });
       await expect(bo.page.getByTestId('step-title')).toHaveText('All — Harvest together', {
+        timeout: 12_000,
+      });
+
+      // --- Once the acting host stands in, the banner says so, and still names the owner.
+      await expect(banner).toContainText('Ada is hosting while Hosty is away', {
         timeout: 12_000,
       });
 
@@ -517,6 +525,7 @@ test.describe('owner away', () => {
         back.getByTestId('console-toggle').or(back.getByTestId('advance-step')).first(),
       ).toBeVisible({ timeout: 15_000 });
       await expect(ada.page.getByTestId('advance-step')).toHaveCount(0, { timeout: 15_000 });
+      await expect(ada.page.getByTestId('owner-away-banner')).toHaveCount(0, { timeout: 15_000 });
       await openSheet(back, 'chat');
       await say(back, 'Hosty is back');
       await expect(lineOf(cy.page, 'Hosty is back')).toHaveCount(1, { timeout: 12_000 });

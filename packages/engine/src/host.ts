@@ -248,13 +248,7 @@ export class SessionHost {
    * people `present` says are in the room. Null when nobody is.
    */
   actingCandidate(present: (peer: string) => boolean): string | null {
-    const people = this.#state.roster
-      .filter(
-        (member) =>
-          member.peer !== this.#state.roomHost && member.agent !== true && present(member.peer),
-      )
-      .sort((a, b) => a.joinedAt - b.joinedAt);
-    return (people.find((member) => holds(member, 'facilitate')) ?? people[0])?.peer ?? null;
+    return actingCandidateOf(this.#state, present);
   }
 
   /**

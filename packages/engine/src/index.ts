@@ -104,6 +104,7 @@ export {
   type Unit,
 } from './grouping.js';
 export {
+  actingCandidateOf,
   DEFAULT_RATE_LIMIT,
   fixedClock,
   SessionHost,

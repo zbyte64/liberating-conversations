@@ -27,6 +27,7 @@ import {
   trace,
   type DegradationView,
   type FlowView,
+  type OwnerAwayView,
   type PresenceView,
   type ResilientFlowOptions,
 } from '@libcon/agent-peer';
@@ -186,7 +187,7 @@ export function roleView(options: {
         ? (entries[hostIndex] as RoleEntry).name
         : options.hostName !== ''
           ? options.hostName
-          : options.hostPeer,
+          : 'unnamed host',
     roles: [
       ...new Set([
         ...(hostIndex >= 0 ? (entries[hostIndex] as RoleEntry).roles : []),
@@ -336,7 +337,7 @@ export interface AttachOptions {
    * The room as this browser finds it, when the state host is not on the wire yet (the page's
    * own roster, read live). When it is omitted the room object is read on every question.
    */
-  readonly roomState?: () => Pick<RoomState, 'roster'>;
+  readonly roomState?: () => Pick<RoomState, 'roster' | 'relayPeers'>;
   /** The rejoin context read before the room opened. */
   readonly context: RejoinContext;
   readonly stores: RuntimeStores;
@@ -401,7 +402,9 @@ export function attachFlow(options: AttachOptions): Attached {
     // authoritative value anyway). Host protection follows that person across a migration.
     roomHostPeer: roomHost ? ownPeerId : (options.roomHostPeer ?? ownPeerId),
     presence: () => presenceOf(live(), ownPeerId),
-    present: (peer) => peer === ownPeerId || live().roster.some((entry) => entry.peerId === peer),
+    // The relay's list is the authority on who is connected; the roster lists admitted
+    // members only (never the hub itself). Before the relay has reported, nobody is gone.
+    present: (peer) => peer === ownPeerId || live().relayPeers?.includes(peer) !== false,
     ...(previous !== '' && role !== 'state-host' ? { previousPeerId: previous } : {}),
     seatSecret: seat,
   });
@@ -426,6 +429,19 @@ export function attachFlow(options: AttachOptions): Attached {
     options.stores.localStorage,
   );
   return { flow: created, roomHost, isHostRole: role === 'state-host', seat };
+}
+
+/**
+ * What the owner-away banner says while the room host is away: who left, who takes over and in
+ * how long (ADR 0033). Names only; the view never carries a peer id.
+ */
+export function ownerAwayText(view: OwnerAwayView): string {
+  const owner = view.ownerName === '' ? 'The room host' : view.ownerName;
+  if (view.successorName === '') return `${owner} left. Waiting for someone to host.`;
+  if (view.acting) return `${view.successorName} is hosting while ${owner} is away.`;
+  const seconds = Math.ceil(view.graceRemainingMs / 1000);
+  if (seconds === 0) return `${owner} left. ${view.successorName} is taking over.`;
+  return `${owner} left. ${view.successorName} takes over in ${seconds} s.`;
 }
 
 /** What the page's degradation line shows (the same object the banner binds to). */

@@ -224,6 +224,50 @@ function hostState(host: ResilientFlow): SessionState {
 
 // ---------------------------------------------------------------------------- the tests
 
+describe('the room host away, as every browser times it', () => {
+  it('a participant sees the host gone at once, with the grace it has left', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      expect(p2.ownerAway()).toBeNull();
+      b.present.delete(b.hostPeer);
+      p2.checkHostLoss();
+      const away = p2.ownerAway();
+      expect(away).not.toBeNull();
+      expect(away?.acting).toBe(false);
+      expect(away?.successorName).toBe('p2');
+      expect(away?.graceRemainingMs).toBe(RESILIENCE_TIMING.ownerGraceMs);
+      // Inside the silence window nothing is promoted, and the grace keeps running.
+      b.clock.advance(1_000);
+      p2.checkHostLoss();
+      expect(p2.isHost).toBe(false);
+      expect(p2.ownerAway()?.graceRemainingMs).toBe(RESILIENCE_TIMING.ownerGraceMs - 1_000);
+      // The host's presence returns inside the grace: the room is covered again.
+      b.present.add(b.hostPeer);
+      p2.checkHostLoss();
+      expect(p2.ownerAway()).toBeNull();
+    } finally {
+      b.close();
+    }
+  });
+
+  it('a silent host is away at the window even while the relay still lists it', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      b.clock.advance(RESILIENCE_TIMING.hostSilenceMs - 1);
+      p2.checkHostLoss();
+      expect(p2.ownerAway()).toBeNull();
+      b.clock.advance(1);
+      p2.checkHostLoss();
+      expect(p2.ownerAway()).not.toBeNull();
+      expect(p2.isHost).toBe(false);
+    } finally {
+      b.close();
+    }
+  });
+});
+
 describe('deputy election', () => {
   it('announces the nominee in its heartbeat', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });

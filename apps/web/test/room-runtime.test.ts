@@ -21,6 +21,7 @@ import {
   bannerFor,
   flowLinkFor,
   hostFromElection,
+  ownerAwayText,
   presenceOf,
   readRejoinContext,
   resumeSeatOf,
@@ -29,6 +30,7 @@ import {
   roleFor,
   roleView,
   selfTitle,
+  type Attached,
   type RejoinContext,
   type RuntimeRoom,
   type RuntimeStores,
@@ -147,6 +149,7 @@ function room(options: {
     inviteUrl: '',
     ownPeerId: options.ownPeerId,
     relaySockets: options.roster.length,
+    relayPeers: options.roster.map((entry) => entry.peerId),
     knocks: [],
     roster: [...options.roster],
     messages: [],
@@ -160,6 +163,7 @@ function drop(roomState: FakeRoom, peerId: string): FakeRoom {
   const next: RoomState = {
     ...roomState.state,
     roster: roomState.state.roster.filter((entry) => entry.peerId !== peerId),
+    relayPeers: roomState.state.relayPeers?.filter((peer) => peer !== peerId) ?? null,
   };
   return { state: next, transport: roomState.transport };
 }
@@ -526,6 +530,42 @@ describe('the roster the role view shows', () => {
   });
 });
 
+describe('the owner away banner, as the page words it', () => {
+  it('names the owner and the successor, and counts the grace down in whole seconds', () => {
+    const text = ownerAwayText({
+      ownerName: 'Dana',
+      successorName: 'Ana',
+      acting: false,
+      graceRemainingMs: 5_200,
+    });
+    expect(text).toBe('Dana left. Ana takes over in 6 s.');
+  });
+
+  it('says who is hosting once the acting host stands in', () => {
+    const text = ownerAwayText({
+      ownerName: 'Dana',
+      successorName: 'Ana',
+      acting: true,
+      graceRemainingMs: 0,
+    });
+    expect(text).toBe('Ana is hosting while Dana is away.');
+  });
+
+  it('never shows a peer id for a host the roster has no name for', () => {
+    const view = roleView({
+      ownPeerId: 'g2',
+      hostPeer: 'p-host-7f3a',
+      hostName: '',
+      flow: { roster: [] },
+      roomHostPeer: null,
+      ownName: 'Ada',
+    });
+    const host = view.entries.find((entry) => entry.peer === 'p-host-7f3a');
+    expect(host?.name).toBe('unnamed host');
+    expect(view.hostName).not.toContain('p-host-7f3a');
+  });
+});
+
 describe('presence and the wire', () => {
   it('ranks the room’s roster without the host itself', () => {
     const peers = presenceOf(
@@ -791,6 +831,7 @@ describe('a migration, as the page sees it', () => {
       inviteUrl: '',
       ownPeerId: 'p3',
       relaySockets: 2,
+      relayPeers: ['p2', 'p3'],
       knocks: [],
       roster: roster.filter((entry) => entry.peerId !== 'p1'),
       messages: [],
@@ -844,6 +885,62 @@ describe('a migration, as the page sees it', () => {
       expect(attached.flow.hostPeerId).toBe('p2');
     } finally {
       attached.flow.close();
+    }
+  });
+});
+
+describe('the owner away check reads the relay, not the roster', () => {
+  // The hub is never in its own roster: a guest's page lists the admitted members only. The
+  // relay's presence list is what says the owner is still connected.
+  const roster = [
+    { peerId: 'p2', name: 'Ada' },
+    { peerId: 'p3', name: 'Bo' },
+  ];
+  function guestPage(relayPeers: readonly string[] | null): Attached {
+    const roomState: RoomState = {
+      phase: 'admitted',
+      isHost: false,
+      door: false,
+      name: 'Bo',
+      errorMessage: '',
+      inviteUrl: '',
+      ownPeerId: 'p3',
+      relaySockets: relayPeers?.length ?? 0,
+      relayPeers,
+      knocks: [],
+      roster,
+      messages: [],
+      connectionNote: '',
+    };
+    return attachFlow({
+      roomId: 'r1',
+      room: { state: roomState, transport: new Wire().transport('p3') },
+      choice: 'guest',
+      roomHostPeer: 'p1',
+      ownName: 'Bo',
+      context: NO_REJOIN,
+      stores: stores(),
+    });
+  }
+
+  it('the owner the relay still lists is not away, though the roster leaves it out', () => {
+    const attached = guestPage(['p1', 'p2', 'p3']);
+    try {
+      expect(attached.flow.ownerAway()).toBeNull();
+    } finally {
+      attached.flow.close();
+    }
+  });
+
+  it('the owner the relay no longer lists is away, and nothing has reported presence yet is not', () => {
+    const gone = guestPage(['p2', 'p3']);
+    const unknown = guestPage(null);
+    try {
+      expect(gone.flow.ownerAway()).not.toBeNull();
+      expect(unknown.flow.ownerAway()).toBeNull();
+    } finally {
+      gone.flow.close();
+      unknown.flow.close();
     }
   });
 });

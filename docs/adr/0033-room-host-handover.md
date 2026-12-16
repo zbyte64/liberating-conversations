@@ -19,10 +19,13 @@ so reopening the link starts a new, empty room setup.
 While the room host is away, the room appoints an **acting host**; when the owner returns, the
 role goes back to them. The state host decides both, as it decides every other event.
 
-1. **Away.** The room host is away when the relay's `presence` has not listed its socket for
-   `ownerGraceMs` (8 s). The grace is longer than a reload takes to reclaim its seat, so a
-   reload never hands the room over. State-host migration (ADR 0026) is independent of this
-   rule and keeps its own 2.2 s budget.
+1. **Away.** The room host is away when the relay's `presence` no longer lists its socket, or,
+   while it is still the state host, when it has been silent past `hostSilenceMs` (about 2.8 s),
+   whichever comes first. A takeover that goes ahead while the relay still lists the room host
+   (the presence bound elapsed) also leaves the room host away, until it is heard from again. The
+   grace (`ownerGraceMs`, 8 s) is counted from that moment and is longer than a reload takes to
+   reclaim its seat, so a reload never hands the room over.
+   State-host migration (ADR 0026) is independent of this rule and keeps its own 2.2 s budget.
 2. **Who acts.** The first person in admission order who is present, is not an agent, and
    already holds `facilitate`; if nobody holds it, the first present person in admission order
    who is not an agent. An agent never becomes acting host automatically (ROADMAP principle 5,
@@ -42,8 +45,11 @@ role goes back to them. The state host decides both, as it decides every other e
    same person. Two tabs of one browser claim the same seat: the newer tab takes it, and the
    older tab says "This room is open in another tab" and stops talking to the room.
 7. **Everyone sees it.** Both events are announced in the activity log in names, never ids
-   ("Ana is hosting while Dana is away", "Dana is back and hosting again"). The host-lost
-   banner names the person whose device runs the session, not a peer id.
+   ("Ana is hosting while Dana is away", "Dana is back and hosting again"). From the moment rule 1
+   says the room host is away, every guest sees an owner-away banner over the board (it floats;
+   it never moves the layout): "Dana left. Ana takes over in 6 s.", then "Ana is hosting while
+   Dana is away." It names people only, never a peer id. The degraded banner names the person
+   whose device runs the session, not a peer id.
 8. **The door follows the state host.** The relay hub that admits knocks and fans chat out
    (`Hub`, in the browser that created the room) does not survive that browser. A state host
    promoted under ADR 0026 that has no hub opens the room's **door** on the participant socket

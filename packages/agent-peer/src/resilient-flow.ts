@@ -26,6 +26,7 @@ import {
   DeputyReplica,
   HostResilience,
   RESILIENCE_TIMING,
+  actingCandidateOf,
   formatRemaining,
   rankDeputies,
   snapshotOf,
@@ -73,6 +74,21 @@ export interface DegradationView {
   readonly silentForMs: number;
   /** The host this browser was addressing. */
   readonly host: string;
+}
+
+/**
+ * The room host's absence as the page shows it (ADR 0033): who left, who takes over and in how
+ * long. Names only; a peer id never leaves the session.
+ */
+export interface OwnerAwayView {
+  /** The room host's last known display name ('' when the roster names nobody for it). */
+  readonly ownerName: string;
+  /** The acting host once appointed, else whoever would be; '' when nobody in the room can. */
+  readonly successorName: string;
+  /** True once an acting host is in the room and standing in. */
+  readonly acting: boolean;
+  /** Milliseconds until the state host appoints the successor; 0 once acting or past the grace. */
+  readonly graceRemainingMs: number;
 }
 
 export interface ResilientFlowOptions {
@@ -133,10 +149,18 @@ export class ResilientFlow {
   #watchdog: ReturnType<typeof setInterval> | null = null;
   /** The host's heartbeat timer (this browser carries the state host role). */
   #heartbeat: ReturnType<typeof setInterval> | null = null;
-  /** When the room host (and any acting host) was first seen away: the grace starts here. */
+  /**
+   * When the room host (and any acting host) was first seen away, by this browser or the one
+   * before it: the grace starts here, and it carries over a promotion.
+   */
   #dutyAwaySince: number | null = null;
   #lastHeardAt: number;
   #degraded = false;
+  /**
+   * Set when the takeover went ahead while the relay still listed the room host (the presence
+   * bound elapsed): the room host is away from there on, until it is heard from again.
+   */
+  #roomHostLost = false;
   #lastStep = '';
   #lastRemainingMs: number | null = null;
   /** When the step line was last read from the host's state (the fake clock's time). */
@@ -324,6 +348,29 @@ export class ResilientFlow {
     return this.#degraded;
   }
 
+  /**
+   * The room host's absence, or null while the room host is in the room (or no room host is
+   * known yet). The page shows it from the moment the room host is gone, not after the grace.
+   */
+  ownerAway(): OwnerAwayView | null {
+    const { roomHost, acting, roster } = this.state;
+    if (!this.#roomHostAway()) return null;
+    const actingPresent = acting !== null && this.#isPresent(acting.peer);
+    const successor = actingPresent
+      ? acting.peer
+      : actingCandidateOf(this.state, (peer) => this.#isPresent(peer));
+    const since = this.#dutyAwaySince ?? this.#now();
+    return {
+      ownerName: roster.find((member) => member.peer === roomHost)?.name ?? '',
+      successorName:
+        successor === null ? '' : (roster.find((member) => member.peer === successor)?.name ?? ''),
+      acting: actingPresent,
+      graceRemainingMs: actingPresent
+        ? 0
+        : Math.max(0, RESILIENCE_TIMING.ownerGraceMs - (this.#now() - since)),
+    };
+  }
+
   /** The degradation line the page shows. */
   degradation(): DegradationView {
     // The timer is what the person last saw, frozen at the moment the step line was read from
@@ -409,7 +456,7 @@ export class ResilientFlow {
     this.#heartbeat = setInterval(
       () => {
         this.#resilience?.heartbeat();
-        this.#checkRoomHost();
+        this.#trackDuty();
       },
       Math.max(20, Math.round(RESILIENCE_TIMING.heartbeatMs / 2)),
     );
@@ -418,25 +465,41 @@ export class ResilientFlow {
     this.#resilience.heartbeat();
   }
 
+  #isPresent(peer: string): boolean {
+    return peer === this.#ownPeer || this.#present(peer);
+  }
+
   /**
-   * ADR 0033 rules 1, 2 and 5: while nobody holding the room's host duties is in the room, the
-   * state host appoints an acting host once that has lasted `ownerGraceMs`. A reload comes back
-   * inside the grace, so a refresh never hands the room over.
+   * The room host is away when the relay no longer lists it. While it is still the state host,
+   * it is also away once it has been silent past the window: the relay can take a moment to
+   * say so, and the room should not wait for it.
    */
-  #checkRoomHost(): void {
-    const host = this.#host;
-    if (!host) return;
-    const present = (peer: string): boolean => peer === this.#ownPeer || this.#present(peer);
-    const { roomHost, acting } = host.state;
-    if (present(roomHost) || (acting !== null && present(acting.peer))) {
+  #roomHostAway(): boolean {
+    const roomHost = this.state.roomHost;
+    if (roomHost === '') return false;
+    if (this.#roomHostLost || !this.#isPresent(roomHost)) return true;
+    return this.#degraded && this.#hostPeer === roomHost;
+  }
+
+  /**
+   * ADR 0033 rules 1, 2 and 5. Every browser times how long nobody holding the room's host duties
+   * is in the room, from the first moment it saw that. Only the state host appoints an acting
+   * host, once that has lasted `ownerGraceMs`; a reload comes back inside the grace, so a refresh
+   * never hands the room over. The clock is shared by every browser, so a deputy that promotes
+   * mid-gap keeps the same countdown the page shows.
+   */
+  #trackDuty(): void {
+    const { acting } = this.state;
+    const covered = !this.#roomHostAway() || (acting !== null && this.#isPresent(acting.peer));
+    if (covered) {
       this.#dutyAwaySince = null;
       return;
     }
     const now = this.#now();
     this.#dutyAwaySince ??= now;
-    if (now - this.#dutyAwaySince < RESILIENCE_TIMING.ownerGraceMs) return;
+    if (this.#host === null || now - this.#dutyAwaySince < RESILIENCE_TIMING.ownerGraceMs) return;
     this.#dutyAwaySince = null;
-    host.appointActing(present);
+    this.#host.appointActing((peer) => this.#isPresent(peer));
   }
 
   #stopHeartbeat(): void {
@@ -498,6 +561,7 @@ export class ResilientFlow {
    * exactly what the watchdog asks.
    */
   checkHostLoss(): void {
+    this.#trackDuty();
     if (this.#host !== null) return;
     const waited = this.#now() - this.#lastHeardAt;
     if (waited >= RESILIENCE_TIMING.hostSilenceMs && !this.#degraded) {
@@ -519,6 +583,7 @@ export class ResilientFlow {
       present: this.#present(this.#hostPeer),
       host: this.#hostPeer,
     });
+    this.#roomHostLost = this.#hostPeer !== '' && this.#hostPeer === this.state.roomHost;
     this.#promote();
   }
 
@@ -919,6 +984,7 @@ export class ResilientFlow {
     // A peer that speaks again is not gone: a deputy that lost candidacy on a commit timeout
     // comes back the moment it answers.
     this.#gone.delete(from);
+    if (from === this.state.roomHost) this.#roomHostLost = false;
     const type = String(body['type'] ?? '');
     switch (type) {
       case 'flow-election': {

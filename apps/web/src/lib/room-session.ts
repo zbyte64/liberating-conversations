@@ -49,6 +49,8 @@ export interface RoomState {
   readonly inviteUrl: string;
   readonly ownPeerId: string;
   readonly relaySockets: number;
+  /** The peers the relay lists as connected; null until it has reported presence. */
+  readonly relayPeers: readonly string[] | null;
   readonly knocks: readonly KnockEntry[];
   readonly roster: readonly RosterEntry[];
   readonly messages: readonly ChatEntry[];
@@ -153,6 +155,7 @@ export function initialState(inviteUrl = ''): RoomState {
     inviteUrl,
     ownPeerId: '',
     relaySockets: 0,
+    relayPeers: null,
     knocks: [],
     roster: [],
     messages: [],
@@ -414,10 +417,19 @@ export class RoomSession {
         const present = new Set(peers);
         this.#update({
           relaySockets: peers.length,
+          relayPeers: peers,
           roster: this.#state.roster.filter((entry) => present.has(entry.peerId)),
         });
       },
-      onRoster: (entries) => this.#update({ roster: [...entries] }),
+      // The hub lists every admitted member, including those who have left: only the people
+      // whose sockets the relay still lists are in the room.
+      onRoster: (entries) =>
+        this.#update({
+          roster: entries.filter(
+            (entry) =>
+              this.#state.relayPeers === null || this.#state.relayPeers.includes(entry.peerId),
+          ),
+        }),
       onKnock: () => this.#syncHostLists(),
       onAdmittedToRoom: (entry) => {
         // A participant the room admitted is in the room for the flow engine too: the page
@@ -456,7 +468,14 @@ export class RoomSession {
     if (!transport || !this.#state.door) return;
     this.#update({
       knocks: transport.lobby ? [...transport.lobby()] : this.#state.knocks,
-      roster: transport.members ? [...transport.members()] : this.#state.roster,
+      roster: transport.members
+        ? transport
+            .members()
+            .filter(
+              (entry) =>
+                this.#state.relayPeers === null || this.#state.relayPeers.includes(entry.peerId),
+            )
+        : this.#state.roster,
     });
   }
 }

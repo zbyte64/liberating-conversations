@@ -240,6 +240,29 @@ describe('RoomSession', () => {
     expect(room.state.relaySockets).toBe(2);
   });
 
+  it('as a participant: a later hub roster does not bring back a member the relay dropped', async () => {
+    const { room, made } = session('Guesty');
+    await room.start(false);
+    made[0]!.receive({ kind: 'admitted' });
+    made[0]!.receive({
+      kind: 'roster',
+      entries: [
+        { peerId: 'p2', name: 'Ada' },
+        { peerId: 'p3', name: 'Bo' },
+      ],
+    });
+    // Bo's socket is gone; the hub still lists Bo as admitted, and sends its roster again.
+    made[0]!.receive({ kind: 'presence', peers: ['p1', 'p2'] });
+    made[0]!.receive({
+      kind: 'roster',
+      entries: [
+        { peerId: 'p2', name: 'Ada' },
+        { peerId: 'p3', name: 'Bo' },
+      ],
+    });
+    expect(room.state.roster).toEqual([{ peerId: 'p2', name: 'Ada' }]);
+  });
+
   it('keeps the sender’s peer id on an arriving line', async () => {
     const { room, made } = session();
     await room.start(true);
@@ -347,6 +370,22 @@ describe('RoomSession', () => {
     room.closeDoor();
     expect(room.state.door).toBe(false);
     expect(transport.calls.at(-1)).toBe('closeDoor');
+    room.close();
+  });
+
+  it('a promoted host whose relay drops a member keeps that member out of its roster', async () => {
+    const { room, made } = session('Guesty');
+    await room.start(false);
+    const transport = made[0] as FakeTransport;
+    transport.receive({ kind: 'admitted' });
+    room.openDoor([
+      { peerId: 'p2', name: 'Ada' },
+      { peerId: 'p3', name: 'Bo' },
+    ]);
+    transport.receive({ kind: 'presence', peers: ['p1', 'p2'] });
+    // A knock makes the door sync its roster from the transport, which still lists Bo.
+    transport.receive({ kind: 'knock', knock: { peerId: 'p9', name: 'Late', kind: 'browser' } });
+    expect(room.state.roster).toEqual([{ peerId: 'p2', name: 'Ada' }]);
     room.close();
   });
 

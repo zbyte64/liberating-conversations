@@ -52,6 +52,7 @@ export {
   committedSeq,
   ResilientFlow,
   type DegradationView,
+  type OwnerAwayView,
   type PresenceView,
   type ResilientFlowOptions,
 } from './resilient-flow.js';
