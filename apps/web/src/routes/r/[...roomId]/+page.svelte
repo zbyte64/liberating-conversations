@@ -14,6 +14,7 @@
     trace,
     type DegradationView,
     type FlowView,
+    type OwnerAwayView,
     type ResilientFlow,
   } from '@libcon/agent-peer';
   import { findStructure, type LsString } from '@libcon/structures';
@@ -67,6 +68,7 @@
     attachFlow,
     bannerFor,
     hostFromElection,
+    ownerAwayText,
     resumeSeatOf,
     returningHostAction,
     roleView,
@@ -214,6 +216,8 @@
   let sessionState = $state<SessionState | null>(null);
   /** What the page shows when the state host cannot be reached (Phase 4). */
   let degradation = $state<DegradationView | null>(null);
+  /** The room host's absence, from the moment it is gone; it leads the banner while it lasts. */
+  let ownerAway = $state<OwnerAwayView | null>(null);
   /**
    * The room's door (admission and chat) runs in the state host's browser: the creator's hub,
    * or the door a promoted state host opens (ADR 0033). While the state host cannot be reached,
@@ -472,7 +476,7 @@
     roles = roleView({
       ownPeerId: session?.state.ownPeerId ?? '',
       hostPeer: electedHost,
-      hostName: '',
+      hostName: view?.roster.find((member) => member.peerId === electedHost)?.name ?? '',
       // The flow roster carries the names: the state host is named from the member its socket
       // names, wherever that member joined.
       flow: flowView,
@@ -598,6 +602,7 @@
       syncDoor();
       completeAdmissions();
       degradation = bannerFor(flow);
+      ownerAway = flow.ownerAway();
       deriveRoles();
       // A running timer has no events to redraw it: advance the page's clock once a second
       // so the countdown moves. A paused timer is frozen (its view is not running).
@@ -1214,7 +1219,19 @@
     {/if}
   </div>
 
-  {#if degradation?.degraded}
+  {#if ownerAway}
+    <!-- It floats over the board, like the announcement: a host leaving must not move cards
+         under someone's pointer or finger. -->
+    <div class="relative h-0">
+      <div
+        role="alert"
+        class="pointer-events-none absolute inset-x-2 top-2 z-10 alert alert-warning alert-soft text-sm"
+        data-testid="owner-away-banner"
+      >
+        <span>{ownerAwayText(ownerAway)}</span>
+      </div>
+    </div>
+  {:else if degradation?.degraded}
     {@const hostPerson =
       flowView?.roster.find((member) => member.peer === flowView?.roomHost)?.name ??
       roles?.hostName}
@@ -1759,6 +1776,7 @@
               flow?.markNote(artifactId, noteId, status, reason)}
             onSpotlight={(round, change) => flow?.spotlight(round, change)}
             onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
+            onMakeListener={(artifactId, noteId) => flow?.makeListener(artifactId, noteId)}
             onSetPosition={(artifactId, axis, value) => flow?.setPosition(artifactId, axis, value)}
             onLink={(artifactId, from, to, relation) => flow?.link(artifactId, from, to, relation)}
             onDraw={(artifactId, mark) => flow?.draw(artifactId, mark)}
