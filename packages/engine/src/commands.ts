@@ -61,7 +61,7 @@ import type {
   SummaryState,
   TimerState,
 } from './model.js';
-import { ratingOf, routedTo, routingOrder } from './routing.js';
+import { routedTo, routingOrder } from './routing.js';
 
 /** The capability each command requires. `null` means any admitted participant may send it. */
 export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | null>> = {
@@ -2066,9 +2066,10 @@ function vote(
 }
 
 /**
- * A card-mill score. The rater may score only the card the step's routing hands them
- * this round (never their own, never a card they already scored in an earlier round), from 1
- * to 5. The rating is one value they own in this step, so a second `rate` replaces the first.
+ * A card-mill score. The rater may score only the card the step's routing hands them this
+ * round: never their own (unless they are the only author), and a repeat only once every other
+ * card has been seen. The score is from 1 to 5. The rating is one value they own in this step,
+ * so a second `rate` replaces the first.
  */
 function rate(
   state: SessionState,
@@ -2103,14 +2104,6 @@ function rate(
   if (assigned.noteId !== command.noteId) {
     return reject('invalid', 'that card is not routed to you in this round');
   }
-  const scoredBefore = state.outputs.some(
-    (artifact) =>
-      artifact.artifactId === declared.id &&
-      artifact.owner === rater.peer &&
-      artifact.stepId !== step.id &&
-      ratingOf(artifact).noteId === command.noteId,
-  );
-  if (scoredBefore) return reject('invalid', 'you already scored this card in an earlier round');
   const artifact: Artifact = {
     stepId: step.id,
     artifactId: declared.id,

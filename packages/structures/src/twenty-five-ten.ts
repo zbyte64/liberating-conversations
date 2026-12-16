@@ -7,8 +7,9 @@
  *
  * The shape: everyone writes one bold idea on a card, the cards are milled from hand to hand
  * for five rounds while each person scores the card in hand, and the scores are added up and
- * the top ten read out. The digital version routes the cards at random so that nobody rates
- * their own card or the same card twice (`routing.ts`), and holds each score until the countdown.
+ * the top ten read out. The digital version routes the cards so that nobody rates their own
+ * card, everyone holds a card every round, and no card repeats until everyone has seen the
+ * others (`routing.ts`). Each score is held until the countdown.
  */
 import { structureDefinitionSchema } from './schema.js';
 import type { StepInput, StructureInput } from './schema.js';
@@ -61,13 +62,11 @@ function roundStep(round: number): StepInput {
     id: `r${round}`,
     title: `Round ${round} of 5`,
     prompt:
-      'Read the card in your hand, then rate its idea from 1 (low) to 5 (high). Do not look at earlier scores. The card moves on when the round ends.',
+      'Read the card passed to you this round, then rate its idea from 1 (low) to 5 (high). Do not look at earlier scores. The card moves on when the round ends.',
     facilitatorNote:
       round === 1
-        ? 'Each card reaches a different person every round, and nobody rates their own card.'
-        : round === 5
-          ? 'With five people, every card has reached everyone after four rounds, so round 5 hands nobody a card. Skip it then.'
-          : 'Each card moves one place along the ring.',
+        ? 'Each card reaches a different person, and nobody rates their own card.'
+        : 'Each card moves one place along the ring. With fewer than six people, cards start to repeat once everyone has seen the others; that is expected.',
     grouping: { kind: 'all' },
     durationMs: 60_000,
     artifacts: [CHALLENGE, IDEAS, SCORES],

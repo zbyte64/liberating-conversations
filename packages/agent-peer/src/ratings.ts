@@ -14,16 +14,31 @@ export interface RatingView extends RatedCard {
   readonly rank: number;
 }
 
+/** A released score: the card it rates, its value, who gave it, and the round it was given in. */
+export interface ReleasedScore {
+  readonly noteId: string;
+  readonly score: number;
+  readonly rater: string;
+  readonly round: number;
+}
+
 /**
- * Totals the released scores per card (25/10 Crowdsourcing's countdown). Cards nobody scored
+ * Totals the released scores per card (25/10 Crowdsourcing's countdown). A rater who scored the
+ * same card in several rounds counts once, with their latest round's score. Cards nobody scored
  * are left out; the rest come highest total first, with the card's id breaking a tie.
  */
 export function rankCards(
   cards: readonly RatedCard[],
-  scores: readonly { readonly noteId: string; readonly score: number }[],
+  scores: readonly ReleasedScore[],
 ): RatingView[] {
+  const latest = new Map<string, ReleasedScore>();
+  for (const score of scores) {
+    const key = `${score.rater}\u0000${score.noteId}`;
+    const kept = latest.get(key);
+    if (kept === undefined || score.round > kept.round) latest.set(key, score);
+  }
   const totals = new Map<string, { total: number; count: number }>();
-  for (const { noteId, score } of scores) {
+  for (const { noteId, score } of latest.values()) {
     const entry = totals.get(noteId) ?? { total: 0, count: 0 };
     entry.total += score;
     entry.count += 1;

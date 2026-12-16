@@ -1175,7 +1175,15 @@ export class FlowSession {
       ratingsOf.get(value.stepId)?.has(value.artifactId) === true &&
       value.held !== true &&
       value.deleted !== true
-        ? [ratingOf(value)]
+        ? [
+            {
+              ...ratingOf(value),
+              rater: value.owner,
+              round: (structure?.steps ?? []).findIndex(
+                (candidate) => candidate.id === value.stepId,
+              ),
+            },
+          ]
         : [],
     );
     const ratings = rankCards(cards, released);

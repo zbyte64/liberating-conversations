@@ -633,7 +633,7 @@ describe('rating routed cards in a session', () => {
     expect(ratingOf(scores[0] as Artifact).score).toBe(2);
   });
 
-  it('refuses everyone in a round that deals nothing, and a card already scored in an earlier round', () => {
+  it('hands a repeat only once every other card has been seen, and takes its score', () => {
     const room = started(3, MILL_STRING);
     writeIdeas(room);
     act(room, 'person-0', { type: 'advanceStep' });
@@ -646,26 +646,19 @@ describe('rating routed cards in a session', () => {
     });
     act(room, 'person-0', { type: 'advanceStep' });
     act(room, 'person-0', { type: 'advanceStep' });
-    // Three authors: round 3 deals nothing, so the card in hand is nobody’s to rate.
-    expect(
-      refusalOf(room, 'person-1', {
-        type: 'rate',
-        artifactId: 'scores',
-        noteId: first?.noteId ?? '',
-        score: 5,
-      }),
-    ).toBe('invalid');
-    act(room, 'person-0', { type: 'advanceStep' });
-    // Round 4 hands person-1 the card they rated in round 1 again: the same card, refused.
-    expect(routedTo(routingOrder(cardsIn(room, 'r4')), 4, 'person-1')?.noteId).toBe(first?.noteId);
-    expect(
-      refusalOf(room, 'person-1', {
-        type: 'rate',
-        artifactId: 'scores',
-        noteId: first?.noteId ?? '',
-        score: 5,
-      }),
-    ).toBe('invalid');
+    // Three authors: round 3 hands person-1 round 1's card again, every other card being seen.
+    const repeat = routedTo(routingOrder(cardsIn(room, 'r3')), 3, 'person-1');
+    expect(repeat?.noteId).toBe(first?.noteId);
+    act(room, 'person-1', {
+      type: 'rate',
+      artifactId: 'scores',
+      noteId: first?.noteId ?? '',
+      score: 5,
+    });
+    const scores = room.host.state.outputs.filter(
+      (artifact) => artifact.artifactId === 'scores' && artifact.owner === 'person-1',
+    );
+    expect(scores.map((artifact) => ratingOf(artifact).score)).toEqual([4, 5]);
   });
 });
 

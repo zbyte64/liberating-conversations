@@ -55,10 +55,59 @@ describe('25/10 blind routing', () => {
         for (let round = 1; round <= 5; round += 1) {
           const dealt = routeRound(order, round).map((rating) => rating.noteId);
           expect(new Set(dealt).size).toBe(dealt.length);
-          expect(dealt.length).toBe(round % order.length === 0 ? 0 : order.length);
+          expect(dealt.length).toBe(order.length);
         }
       }),
     );
+  });
+
+  for (const size of [2, 3, 4, 5]) {
+    describe(`a room of ${size} people over five rounds`, () => {
+      const order = routingOrder(crowdOf(size, 'small'));
+
+      it('hands every person a card in every round', () => {
+        for (const card of order) {
+          for (let round = 1; round <= 5; round += 1) {
+            expect(routedTo(order, round, card.owner)).not.toBeNull();
+          }
+        }
+      });
+
+      it('never hands a person their own card', () => {
+        for (const card of order) {
+          for (let round = 1; round <= 5; round += 1) {
+            expect(routedTo(order, round, card.owner)?.owner).not.toBe(card.owner);
+          }
+        }
+      });
+
+      it('repeats a card only once that person has been handed every other card', () => {
+        for (const card of order) {
+          const seen = new Set<string>();
+          for (let round = 1; round <= 5; round += 1) {
+            const routed = routedTo(order, round, card.owner)?.noteId ?? '';
+            if (seen.has(routed)) expect(seen.size).toBe(size - 1);
+            seen.add(routed);
+          }
+        }
+      });
+
+      it('deals the same cards whatever order they arrive in', () => {
+        const cards = crowdOf(size, 'small');
+        for (let round = 1; round <= 5; round += 1) {
+          expect(routeRound(routingOrder([...cards].reverse()), round)).toEqual(
+            routeRound(routingOrder(cards), round),
+          );
+        }
+      });
+    });
+  }
+
+  it('hands a lone author their own card every round', () => {
+    const order = routingOrder(crowdOf(1, 'alone'));
+    for (let round = 1; round <= 5; round += 1) {
+      expect(routedTo(order, round, 'person-0')?.noteId).toBe('alone-card-0');
+    }
   });
 
   it('seats the cards the same way whatever order they arrive in', () => {

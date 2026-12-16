@@ -2,8 +2,9 @@ import type { Artifact } from './model.js';
 
 /**
  * Blind routing for the card mill (the published method's milling, made digital). Each
- * author's card is dealt to the other authors so that nobody rates their own card and, across
- * rounds 1 to 5, nobody rates the same card twice (when there are six or more authors). Every
+ * author's card is dealt to the other authors so that nobody rates their own card and every
+ * author holds a card in every round. Within a room of n authors each person is handed every
+ * other card once before any card repeats, so a card repeats only once that is exhausted. Every
  * replica computes the same deal from the same cards, so no server state is needed.
  */
 
@@ -45,9 +46,18 @@ export function routingOrder(cards: readonly RoutedCard[]): RoutedCard[] {
 }
 
 /**
- * The card `rater` is handed in `round` of `order`, or `null` when they are handed none. In
- * round r the author at position i rates the card at position (i + r) mod n. When r is a
- * multiple of n that card is the rater's own, so nobody rates that round.
+ * The seat shift of `round`: in round r the author at position i is handed the card at position
+ * (i + shift) mod n. Shifts 1 to n-1 each skip the author's own card, and they are used in turn,
+ * so the first n-1 rounds hand everyone cards they have not seen. Later rounds repeat them. A
+ * single author is handed their own card, the only one there is.
+ */
+function shiftOf(round: number, size: number): number {
+  return size === 1 ? 0 : ((round - 1) % (size - 1)) + 1;
+}
+
+/**
+ * The card `rater` is handed in `round` of `order`, or `null` when they are not an author in
+ * `order`. Every author is handed a card every round.
  */
 export function routedTo(
   order: readonly RoutedCard[],
@@ -55,19 +65,19 @@ export function routedTo(
   rater: string,
 ): RoutedCard | null {
   const at = order.findIndex((card) => card.owner === rater);
-  if (at < 0 || round % order.length === 0) return null;
-  return order[(at + round) % order.length] ?? null;
+  if (at < 0) return null;
+  return order[(at + shiftOf(round, order.length)) % order.length] ?? null;
 }
 
-/** Every rating of `round`: the rater and the noteId they rate. Empty when nobody rates. */
+/** Every rating of `round`: the rater and the noteId they rate. */
 export function routeRound(
   order: readonly RoutedCard[],
   round: number,
 ): Array<{ readonly rater: string; readonly noteId: string }> {
-  return order.flatMap((card) => {
-    const routed = routedTo(order, round, card.owner);
-    return routed === null ? [] : [{ rater: card.owner, noteId: routed.noteId }];
-  });
+  return order.map((card) => ({
+    rater: card.owner,
+    noteId: routedTo(order, round, card.owner)?.noteId ?? '',
+  }));
 }
 
 /** The rating a `rating` artifact holds. The engine writes that text, so it always parses. */
