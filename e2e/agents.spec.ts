@@ -379,6 +379,103 @@ test.describe('Phase 6 agents', () => {
     }
   });
 
+  test('6.4: the facilitator directs an agent from the Agent sheet before the session starts', async ({
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(240_000);
+    const origin = baseURL ?? 'http://localhost:4173';
+    const room = await newRoom(browser);
+    let agent: ScriptedAgent | null = null;
+    try {
+      // --- What the facilitator hands the agent: the guide and the bridge, on this origin.
+      const guide = await room.page.request.get('/agent.md');
+      expect(guide.status()).toBe(200);
+      expect(guide.headers()['content-type']).toContain('text/markdown');
+      const guideText = await guide.text();
+      expect(guideText).toContain(`${origin}/agent/libcon-bridge.mjs`);
+      expect(guideText).toContain('wait_for_instruction');
+      const bundle = await room.page.request.get('/agent/libcon-bridge.mjs');
+      expect(bundle.status()).toBe(200);
+      expect((await bundle.text()).startsWith('#!/usr/bin/env node')).toBe(true);
+
+      // --- A draft string on the builder: it travels with the instruction.
+      await room.page.getByTestId('builder-picker-toggle').click();
+      await room.page.locator('[data-testid="builder-pick"][data-structure="1-2-4-all"]').click();
+
+      await room.page.getByTestId('open-agent-sheet').click();
+      const sheet = room.page.getByTestId('sheet-agent');
+      await expect(sheet).toBeVisible();
+      await sheet.getByTestId('agent-name').fill('Claude');
+      const prompt = sheet.getByTestId('agent-prompt');
+      await expect(prompt).toContainText(room.invite);
+      await expect(prompt).toContainText(`${origin}/agent.md`);
+      await expect(prompt).toContainText('"Claude"');
+
+      // --- The agent knocks; the facilitator lets it in without leaving the sheet.
+      agent = await joinAgent(room.invite, { name: 'Claude', scope: ['observe', 'design'] });
+      await sheet
+        .getByTestId('lobby-list')
+        .getByRole('listitem')
+        .filter({ hasText: 'Claude' })
+        .getByTestId('admit')
+        .click();
+      const thread = sheet.getByTestId('agent-thread').filter({ hasText: 'No instructions yet' });
+      await expect(thread).toBeVisible({ timeout: 30_000 });
+      await expect
+        .poll(
+          () =>
+            agent?.peer.state.roster.find((member) => member.peer === agent?.peer.peerId)
+              ?.capabilities ?? [],
+          { timeout: 30_000 },
+        )
+        .toContain('design');
+
+      // --- An instruction from the sheet reaches the agent's wait, with the draft.
+      await sheet.getByTestId('agent-instruction-input').fill('Propose a kickoff string');
+      await sheet.getByTestId('agent-instruction-send').click();
+      const mine = sheet.locator('[data-testid="agent-thread-entry"][data-from="you"]');
+      await expect(mine).toContainText('Propose a kickoff string');
+      const waited = await agent.tool('wait_for_instruction', { timeoutSeconds: 30 });
+      expect(waited.isError, waited.text).toBe(false);
+      const received = JSON.parse(waited.text) as {
+        instructions: Array<{
+          id: string;
+          text: string;
+          fromName: string;
+          draft?: { steps?: Array<{ structureId: string }> };
+        }>;
+      };
+      expect(received.instructions).toHaveLength(1);
+      const instruction = received.instructions[0]!;
+      expect(instruction.text).toBe('Propose a kickoff string');
+      expect(instruction.fromName).toBe('Hosty');
+      expect(instruction.draft?.steps?.[0]?.structureId).toBe('1-2-4-all');
+      // The model picked it up: the facilitator sees it as read.
+      await expect(mine).toHaveAttribute('data-status', 'read', { timeout: 30_000 });
+
+      // --- The agent proposes and answers; both land in the room.
+      const proposal = await agent.tool('propose_string', {
+        string: proposedString('A kickoff from the desk'),
+      });
+      expect(proposal.isError, proposal.text).toBe(false);
+      const reply = await agent.tool('reply_to_facilitator', {
+        text: 'Proposed a two-structure kickoff.',
+        inReplyTo: instruction.id,
+      });
+      expect(reply.isError, reply.text).toBe(false);
+      await expect(
+        sheet.locator('[data-testid="agent-thread-entry"][data-from="agent"]'),
+      ).toContainText('Proposed a two-structure kickoff.', { timeout: 30_000 });
+      await expect(room.page.getByTestId('proposal-title')).toHaveText('A kickoff from the desk', {
+        timeout: 30_000,
+      });
+    } finally {
+      await agent?.close();
+      await room.context.close();
+    }
+  });
+
   test('6.2: an agent without facilitate cannot advance the step', async ({ browser }) => {
     test.setTimeout(240_000);
     const room = await newRoom(browser);

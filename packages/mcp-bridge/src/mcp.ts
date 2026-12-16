@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import {
   ACTIVITY_LIMIT,
+  AGENT_TEXT_LIMIT,
   activityOf,
   planForString,
   planForStructure,
@@ -25,11 +26,38 @@ import { STRUCTURES, parseLsString, summarizeStructure, toJsonSchemas } from '@l
 
 import type { BridgePeer, CommandOutcome } from './peer.js';
 
+/**
+ * The server-level instructions an MCP client shows the model once, before any tool call:
+ * the room, the facilitator channel and the wait → act → reply loop, including design mode.
+ */
+const SERVER_INSTRUCTIONS = [
+  'You are an AI agent in a Liberating Conversations room, visible and badged as an agent.',
+  'Read libcon://step and libcon://session first to see where the room is and your scopes.',
+  '',
+  'A facilitator directs you from the room page: their instructions arrive through',
+  'wait_for_instruction (a long-poll; call it again whenever it returns empty or after each',
+  'task). Do what the instruction asks with the tools and resources here, then answer with',
+  'reply_to_facilitator, passing inReplyTo as the instruction id. Keep waiting until the',
+  'session ends. ask_group posts room-visible chat to everyone; use it only when asked.',
+  '',
+  'Before the session starts the room may be in design mode: read libcon://catalog and',
+  'libcon://schema, start from the builder draft the instruction carries as `draft` (an',
+  'LS string document), and propose a revised string with propose_string; the facilitator',
+  'accepts or rejects it on the room board.',
+  '',
+  'During the session read libcon://step and libcon://artifacts, then act with the tools.',
+  'Agents-excluded steps refuse agent writes (agents-excluded) and hide their values.',
+  'Every tool is enforced by the room engine; a refusal comes back as an error naming why.',
+].join('\n');
+
 /** The MCP server for one connected bridge peer. */
 export function createMcpServer(peer: BridgePeer): McpServer {
   const server = new McpServer(
     { name: 'liberating-conversations', version: '0.1.0' },
-    { capabilities: { resources: {}, tools: {}, logging: {} } },
+    {
+      capabilities: { resources: {}, tools: {}, logging: {} },
+      instructions: SERVER_INSTRUCTIONS,
+    },
   );
 
   /** The state this peer is allowed to serve (an agent's is redacted). */
@@ -591,6 +619,75 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         return failure({ accepted: false, reason: peer.lastRefusal }, 'start');
       }
       return ok({ started: peer.view.structureTitle });
+    },
+  );
+
+  server.registerTool(
+    'wait_for_instruction',
+    {
+      title: 'Wait for the facilitator’s instruction',
+      description:
+        'Long-poll for instructions a facilitator sends from the room page. Returns immediately when instructions are queued, waits until one arrives, or returns an empty list with a hint to call again when timeoutSeconds elapses (default 50, max 300). Each instruction carries { id, from, fromName, text, at, draft? }; draft is the facilitator’s LS string builder draft before the session starts.',
+      inputSchema: {
+        timeoutSeconds: z.number().int().min(1).max(300).optional(),
+      },
+    },
+    async ({ timeoutSeconds }) => {
+      const received = await peer.waitForInstructions((timeoutSeconds ?? 50) * 1_000);
+      if (received.length === 0) {
+        return ok({
+          instructions: [],
+          hint: 'No instruction arrived before the wait timed out. Call wait_for_instruction again to keep listening.',
+        });
+      }
+      const instructions = received.map((instruction) => ({
+        id: instruction.id,
+        from: instruction.from,
+        fromName: instruction.fromName,
+        text: instruction.text,
+        at: instruction.at,
+        ...(instruction.draft !== undefined ? { draft: instruction.draft } : {}),
+      }));
+      await Promise.all(
+        instructions.map((instruction) =>
+          server
+            .sendLoggingMessage({
+              level: 'info',
+              logger: 'libcon',
+              data: `Instruction from ${instruction.fromName}: ${instruction.text}`,
+            })
+            .catch(() => undefined),
+        ),
+      );
+      return ok({ instructions });
+    },
+  );
+
+  server.registerTool(
+    'reply_to_facilitator',
+    {
+      title: 'Reply to the facilitator',
+      description:
+        'Answer the facilitator in the room page (not the room-wide chat). Pass inReplyTo with the instruction id this answers.',
+      inputSchema: {
+        text: z
+          .string()
+          .min(1)
+          .max(AGENT_TEXT_LIMIT)
+          .refine((value) => value.trim() !== '', 'text must not be blank'),
+        inReplyTo: z.string().optional(),
+      },
+    },
+    async ({ text, inReplyTo }) => {
+      try {
+        const reached = await peer.replyToFacilitators(text, inReplyTo);
+        return ok({ replied: reached, ...(inReplyTo !== undefined ? { inReplyTo } : {}) });
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: (error as Error).message }],
+        };
+      }
     },
   );
 

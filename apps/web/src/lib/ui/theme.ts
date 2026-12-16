@@ -28,8 +28,3 @@ export function applyThemeChoice(
     root.setAttribute('data-theme', choice);
   }
 }
-
-/** The order the toggle cycles through. */
-export function nextThemeChoice(choice: ThemeChoice): ThemeChoice {
-  return choice === 'system' ? 'libcon-day' : choice === 'libcon-day' ? 'libcon-night' : 'system';
-}

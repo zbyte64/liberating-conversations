@@ -212,9 +212,12 @@ test.describe('outputs and local history in the browser', () => {
       await expect(host.page.getByTestId('export-status')).toHaveText(
         'Saved to history on this device.',
       );
-      await host.page.goto('/history');
+      // The home page lists the saved session and opens its review straight away.
+      await host.page.goto('/');
+      await expect(host.page.getByTestId('home-saved-session')).toHaveCount(1);
+      await host.page.getByTestId('home-saved-session').click();
+      await expect(host.page).toHaveURL(/\/history\?room=/);
       await expect(host.page.getByTestId('history-entry')).toHaveCount(1);
-      await host.page.getByTestId('history-review').click();
       await expect(host.page.getByTestId('history-review-text')).toContainText('zebra-note-731');
       await host.page.getByTestId('history-delete-all').click();
       await host.page.getByTestId('history-delete-all-confirm').click();

@@ -146,7 +146,10 @@ any of the bound fields makes decryption fail.
 ## 5. The MCP surface
 
 `packages/mcp-bridge` runs a peer and serves it over MCP (`--stdio`, or `--http <port>` on
-127.0.0.1). Resource reads return JSON text.
+127.0.0.1). Resource reads return JSON text. The same `--http` listener also serves a plain
+JSON surface for curl (below) over an in-process MCP client, and the single-file bridge is
+served by the web app at `<origin>/agent/libcon-bridge.mjs` alongside the origin-aware guide
+`<origin>/agent.md`.
 
 ### Resources
 
@@ -162,65 +165,126 @@ any of the bound fields makes decryption fail.
 
 ### Tools
 
-| Tool                | Input                                                                                                                                     | Scope            |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `post_note`         | `{ artifactId, text?, list?, forOwner? }`                                                                                                 | `contribute`     |
-| `cluster_artifacts` | `{ artifactId, stepId?, clusters: [{ label, members: [{owner, artifactId}] }] }`                                                          | `organize`       |
-| `tag_artifact`      | `{ artifactId, owner, stepId?, tags: string[] }`                                                                                          | `organize`       |
-| `release`           | `{ artifactId, stepId? }` — reveals every held value of that artifact                                                                     | `facilitate`     |
-| `flag_entry`        | `{ artifactId, entry, tags: string[] }` — flags one of this agent's own entries                                                           | `contribute`     |
-| `summarize_step`    | `{ text, artifactId? }` — posts the summary as this agent's note                                                                          | `contribute`     |
-| `advance_step`      | `{ action?: 'advance' \| 'finish' \| 'next' }` — auto by default                                                                          | `facilitate`     |
-| `set_timer`         | `{ action: 'start' \| 'pause' \| 'resume' \| 'extend' \| 'skip', byMs? }` (`byMs` may be negative, within an hour either way, never zero) | `facilitate`     |
-| `start_session`     | `{ string? , structureId? }`                                                                                                              | `facilitate`     |
-| `propose_string`    | `{ string }` — an LS string document                                                                                                      | `design`         |
-| `accept_proposal`   | `{ proposalId }`                                                                                                                          | `design`         |
-| `reject_proposal`   | `{ proposalId }`                                                                                                                          | `design`         |
-| `ask_group`         | `{ text }` — a chat line, visible to everybody                                                                                            | none (admission) |
-| `admit_peer`        | `{ peer, capabilities? }`                                                                                                                 | `host:admit`     |
-| `deny_peer`         | `{ peer }`                                                                                                                                | `host:admit`     |
-| `grant`             | `{ peer, capabilities }`                                                                                                                  | `host:grant`     |
-| `revoke`            | `{ peer, capabilities }`                                                                                                                  | `host:grant`     |
-| `kick`              | `{ peer }`                                                                                                                                | `host:kick`      |
+| Tool                   | Input                                                                                                                                       | Scope            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `wait_for_instruction` | `{ timeoutSeconds? }` (1–300, default 50) — long-poll for facilitator instructions (§6); each is `{ id, from, fromName, text, at, draft? }` | admission        |
+| `reply_to_facilitator` | `{ text, inReplyTo? }` — answer the room's facilitators on the agent channel (§6); `text` 1–4000                                            | admission        |
+| `post_note`            | `{ artifactId, text?, list?, forOwner? }`                                                                                                   | `contribute`     |
+| `cluster_artifacts`    | `{ artifactId, stepId?, clusters: [{ label, members: [{owner, artifactId}] }] }`                                                            | `organize`       |
+| `tag_artifact`         | `{ artifactId, owner, stepId?, tags: string[] }`                                                                                            | `organize`       |
+| `release`              | `{ artifactId, stepId? }` — reveals every held value of that artifact                                                                       | `facilitate`     |
+| `flag_entry`           | `{ artifactId, entry, tags: string[] }` — flags one of this agent's own entries                                                             | `contribute`     |
+| `summarize_step`       | `{ text, artifactId? }` — posts the summary as this agent's note                                                                            | `contribute`     |
+| `advance_step`         | `{ action?: 'advance' \| 'finish' \| 'next' }` — auto by default                                                                            | `facilitate`     |
+| `set_timer`            | `{ action: 'start' \| 'pause' \| 'resume' \| 'extend' \| 'skip', byMs? }` (`byMs` may be negative, within an hour either way, never zero)   | `facilitate`     |
+| `start_session`        | `{ string? , structureId? }`                                                                                                                | `facilitate`     |
+| `propose_string`       | `{ string }` — an LS string document                                                                                                        | `design`         |
+| `accept_proposal`      | `{ proposalId }`                                                                                                                            | `design`         |
+| `reject_proposal`      | `{ proposalId }`                                                                                                                            | `design`         |
+| `ask_group`            | `{ text }` — a chat line, visible to everybody                                                                                              | none (admission) |
+| `admit_peer`           | `{ peer, capabilities? }`                                                                                                                   | `host:admit`     |
+| `deny_peer`            | `{ peer }`                                                                                                                                  | `host:admit`     |
+| `grant`                | `{ peer, capabilities }`                                                                                                                    | `host:grant`     |
+| `revoke`               | `{ peer, capabilities }`                                                                                                                    | `host:grant`     |
+| `kick`                 | `{ peer }`                                                                                                                                  | `host:kick`      |
 
 A refused command is a tool error (`isError: true`) whose text is
 `<command> refused: <reason>`; reasons are the engine's (`missing-capability`,
 `agents-excluded`, `rate-limited`, `unknown-proposal`, …). A tool never decides permissions
 itself.
 
+The MCP server also returns server-level `instructions` describing the loop: read
+`libcon://step`/`libcon://session`; before the session starts, read `libcon://catalog` and
+`libcon://schema` and use `propose_string` starting from the instruction's `draft`; during the
+session, loop `wait_for_instruction` → act → `reply_to_facilitator`; `ask_group` is
+room-visible chat.
+
 ### Notifications
 
 When the structure, step or round changes, the server sends an MCP logging notification
 (`level: 'info'`, `logger: 'libcon'`) and `resources/updated` for `libcon://step` and
-`libcon://artifacts`.
+`libcon://artifacts`. When an instruction is delivered to the model, it also sends a logging
+notification (`level: 'info'`, `logger: 'libcon'`) naming the facilitator and the instruction.
+
+### Plain HTTP on `--http`
+
+`--http <port>` binds `127.0.0.1` only. `POST /mcp` remains the streamable MCP endpoint. The
+same listener serves a curl-friendly surface backed by an in-process MCP client connected to a
+dedicated `createMcpServer(peer)` over `InMemoryTransport`:
+
+| Request                 | Response                                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------------------- |
+| `GET /`                 | Plain-text usage of these endpoints.                                                         |
+| `GET /resources/<name>` | JSON resource: `session`, `step`, `artifacts`, `activity`, `catalog`, `schema`, `trace`.     |
+| `GET /tools`            | The tool list with input schemas (`{ tools: [...] }`).                                       |
+| `POST /tools/<name>`    | JSON body is the arguments object; `200 { ok: true, result }` or `4xx { ok: false, error }`. |
+
+`wait_for_instruction` long-polls through it; the client request timeout is 330 s so the full
+300 s wait is allowed.
 
 ### Reference configuration
+
+The web app serves a single-file Node 22 bundle of the bridge at
+`<origin>/agent/libcon-bridge.mjs`; `<origin>/agent.md` is the origin-aware guide for an LLM
+harness (download with curl, then MCP or plain HTTP). Download it and register it as a stdio
+MCP server:
+
+```sh
+curl -fsSL <origin>/agent/libcon-bridge.mjs -o libcon-bridge.mjs
+claude mcp add libcon -- node /absolute/path/to/libcon-bridge.mjs '<invite-link>' --name Claude
+```
 
 ```json
 {
   "mcpServers": {
     "libcon": {
       "command": "node",
-      "args": [
-        "<repo>/scripts/run-node-ts.mjs",
-        "<repo>/packages/mcp-bridge/src/cli.ts",
-        "<invite-link>",
-        "--name",
-        "Claude"
-      ]
+      "args": ["/absolute/path/to/libcon-bridge.mjs", "<invite-link>", "--name", "Claude"]
     }
   }
 }
 ```
 
-`--scope observe,contribute,organize,facilitate,design` asks for the full everyday scope set
-(the bridge's default request). `--relay` keeps the bridge on the relay; without it a direct
-WebRTC path is tried first. `--host` opens an agent-run room instead of joining one, printing
-its invite link to stderr.
+During development the same server runs from source with `<repo>/scripts/run-node-ts.mjs
+<repo>/packages/mcp-bridge/src/cli.ts <invite-link> --name Claude` in place of `node
+libcon-bridge.mjs`. `--scope observe,contribute,organize,facilitate,design` asks for the full
+everyday scope set (the bridge's default request). `--relay` keeps the bridge on the relay;
+without it a direct WebRTC path is tried first. `--host` opens an agent-run room instead of
+joining one, printing its invite link to stderr. `--http <port>` serves both `/mcp` and the
+plain curl endpoints above on `127.0.0.1`.
 
-## 6. Versioning
+## 6. The facilitator ↔ agent channel
+
+A facilitator directs an admitted agent from the room page on the sealed `app` topic named
+`agent` (`AGENT_TOPIC`). Bodies are addressed peer-to-peer with `appTo` (never broadcast),
+sealed and sequenced exactly like other `app` bodies; they are not session commands or events,
+the engine never sees them, and a refresh forgets the thread. Text is at most 4000 UTF-16 code
+units and ids at most 64 characters.
+
+| Body type           | Direction            | Fields                            |
+| ------------------- | -------------------- | --------------------------------- |
+| `agent-instruction` | facilitator → agent  | `{ id, text, name, at, draft? }`  |
+| `agent-reply`       | agent → facilitators | `{ id, text, at, inReplyTo? }`    |
+| `agent-read`        | agent → facilitators | `{ ids }` (1–100 instruction ids) |
+
+`draft`, when present on an instruction, is an LS string document (the facilitator's builder
+draft) sent only before the session starts, so an agent asked to help design can work from it.
+The receiver validates every payload (malformed bodies are dropped) and decides from its own
+replica, not the wire: only a roster member who is not an agent and holds `facilitate` may
+instruct an agent. An agent replies and sends read receipts to every roster member who may
+instruct it (`instructorsOf`), excluding itself and agents.
+
+The bridge queues accepted instructions and exposes `wait_for_instruction` (event-driven: it
+resolves with everything queued, or as soon as one arrives, or empty at timeout) and
+`reply_to_facilitator`. When instructions are delivered to the model, it sends `agent-read`
+for their ids so the room page can mark them read. A bridge with no admitted instructor still
+accepts no instructions and fails `reply_to_facilitator`.
+
+## 7. Versioning
 
 This document follows [`../README.md`](../README.md): additions are minor, removals or
 semantic changes are major. The capability names and the `agent`/`kind`/`name` fields on a
 knock arrived in 0.2.0 (additive): a 0.1 peer ignores them, and the host treats such a peer as
-a person.
+a person. The facilitator channel, its two MCP tools, the plain HTTP surface and the
+downloadable bridge are additive in the same way: unknown app topics and tool names are
+ignored and a peer that does not implement them keeps interoperating.

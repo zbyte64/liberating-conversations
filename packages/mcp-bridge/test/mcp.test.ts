@@ -7,11 +7,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
-import { FLOW_TOPIC, ResilientFlow, planForStructure } from '@libcon/agent-peer';
+import { AGENT_TOPIC, FLOW_TOPIC, ResilientFlow, planForStructure } from '@libcon/agent-peer';
 import { Hub } from '@libcon/transport';
 
-import { fakeRoom } from '../../transport/test/fake-relay.js';
+import { fakeRoom, type FakeRoom } from '../../transport/test/fake-relay.js';
 import { connectInProcess } from '../src/client.js';
+import { serveHttp } from '../src/http.js';
 import type { BridgeInvite } from '../src/invite.js';
 import { BridgePeer } from '../src/peer.js';
 
@@ -226,6 +227,219 @@ describe('MCP resources redact what an agent may not read', () => {
     } finally {
       peer.close();
       hub.close();
+    }
+  }, 20_000);
+});
+
+interface AgentHostRoom {
+  readonly hub: Hub;
+  readonly flow: ResilientFlow;
+  readonly room: FakeRoom;
+  readonly agentBodies: Array<{ from: string; payload: Readonly<Record<string, unknown>> }>;
+}
+
+/** A human-hosted room that admits every knock, plus its state-host flow session. */
+async function agentHostRoom(roomId: string): Promise<AgentHostRoom> {
+  const { room, factory } = fakeRoom();
+  const agentBodies: Array<{ from: string; payload: Readonly<Record<string, unknown>> }> = [];
+  let flow: ResilientFlow | null = null;
+  const hub = new Hub(
+    {
+      roomId,
+      roomKey: ROOM_KEY,
+      relayUrl: `ws://relay.test/room/${roomId}`,
+      displayName: 'Host',
+      forceRelay: true,
+      webSocket: factory,
+    },
+    {
+      onKnock: (knock) => {
+        void hub.admit(knock.peerId);
+      },
+      onApp: (from, topic, payload) => {
+        if (topic === AGENT_TOPIC) {
+          agentBodies.push({ from, payload });
+          return;
+        }
+        if (topic !== FLOW_TOPIC) return;
+        flow?.receive(from, payload);
+      },
+    },
+  );
+  await hub.connect();
+  const peerId = hub.peerId;
+  if (peerId === null) throw new Error('host room did not join');
+  flow = new ResilientFlow({
+    role: 'state-host',
+    ownPeerId: peerId,
+    sessionId: roomId,
+    transport: {
+      send: (peer, body) => {
+        void hub.appTo(peer, FLOW_TOPIC, body).catch(() => undefined);
+      },
+      broadcast: (body) => {
+        void hub.app(FLOW_TOPIC, body).catch(() => undefined);
+      },
+    },
+    ownName: 'Host',
+  });
+  return { hub, flow, room, agentBodies };
+}
+
+describe('the facilitator ↔ agent channel over MCP', () => {
+  it('delivers instructions to wait_for_instruction, sends read receipts, and replies', async () => {
+    const roomId = 'rmcpagent';
+    const host = await agentHostRoom(roomId);
+    const peer = await BridgePeer.start({
+      invite: inviteOf(roomId),
+      name: 'Claude',
+      scope: ['observe', 'contribute', 'organize'],
+      relay: true,
+      webSocket: host.room.factory,
+    });
+    try {
+      await until(() => host.flow.state.lobby.some((knock) => knock.peer === peer.peerId));
+      host.flow.admitPeer(peer.peerId, 'Claude');
+      await peer.waitFor(() =>
+        peer.state.roster.some((member) => member.peer === peer.peerId && member.agent),
+      );
+      const facilitator = host.hub.peerId;
+      if (facilitator === null) throw new Error('host room did not join');
+      const client = await clientFor(peer);
+      expect(client.getInstructions() ?? '').toContain('wait_for_instruction');
+
+      const draft = { id: 'draft', title: 'A draft', summary: '', invitation: '', steps: [] };
+      const waiting = client.callTool(
+        { name: 'wait_for_instruction', arguments: { timeoutSeconds: 5 } },
+        undefined,
+        { timeout: 10_000 },
+      );
+      await host.hub.appTo(peer.peerId, AGENT_TOPIC, {
+        type: 'agent-instruction',
+        id: 'i1',
+        text: 'Cluster the notes into themes.',
+        name: 'Host',
+        at: 1_000,
+        draft,
+      });
+      const result = await waiting;
+      expect(result.isError ?? false, textOf(result)).toBe(false);
+      const payload = JSON.parse(textOf(result)) as {
+        instructions: Array<Record<string, unknown>>;
+      };
+      expect(payload.instructions).toEqual([
+        {
+          id: 'i1',
+          from: facilitator,
+          fromName: 'Host',
+          text: 'Cluster the notes into themes.',
+          at: 1_000,
+          draft,
+        },
+      ]);
+      await until(() =>
+        host.agentBodies.some(
+          (body) =>
+            body.from === peer.peerId &&
+            body.payload['type'] === 'agent-read' &&
+            Array.isArray(body.payload['ids']) &&
+            body.payload['ids'].includes('i1'),
+        ),
+      );
+
+      const replied = await client.callTool({
+        name: 'reply_to_facilitator',
+        arguments: { text: 'Done: three themes.', inReplyTo: 'i1' },
+      });
+      expect(replied.isError ?? false, textOf(replied)).toBe(false);
+      expect(JSON.parse(textOf(replied))).toEqual({ replied: 1, inReplyTo: 'i1' });
+      await until(() =>
+        host.agentBodies.some(
+          (body) =>
+            body.from === peer.peerId &&
+            body.payload['type'] === 'agent-reply' &&
+            body.payload['text'] === 'Done: three themes.' &&
+            body.payload['inReplyTo'] === 'i1',
+        ),
+      );
+    } finally {
+      peer.close();
+      host.hub.close();
+    }
+  }, 20_000);
+});
+
+describe('plain HTTP over the bridge', () => {
+  it('serves resources and tools with success and refusal bodies on an ephemeral port', async () => {
+    const peer = await BridgePeer.start({
+      host: true,
+      invite: inviteOf('rhttpplain'),
+      name: 'Claude',
+      scope: [],
+      relay: true,
+      webSocket: fakeRoom().factory,
+    });
+    const server = await serveHttp(0, peer);
+    try {
+      expect(server.port).toBeGreaterThan(0);
+      const base = `http://127.0.0.1:${server.port}`;
+
+      const root = await fetch(`${base}/`);
+      expect(root.status).toBe(200);
+      const usage = await root.text();
+      expect(usage).toContain('/resources/step');
+      expect(usage).toContain('/tools/');
+
+      const listedResponse = await fetch(`${base}/tools`);
+      expect(listedResponse.status).toBe(200);
+      const listed = (await listedResponse.json()) as {
+        tools: Array<{ name: string; inputSchema?: unknown }>;
+      };
+      expect(listed.tools.map((tool) => tool.name)).toEqual(
+        expect.arrayContaining(['wait_for_instruction', 'reply_to_facilitator', 'post_note']),
+      );
+
+      const startedResponse = await fetch(`${base}/tools/start_session`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ structureId: '1-2-4-all' }),
+      });
+      expect(startedResponse.status).toBe(200);
+      const started = (await startedResponse.json()) as {
+        ok: boolean;
+        result?: { started?: string };
+      };
+      expect(started.ok).toBe(true);
+      expect(started.result?.started).toBe('1-2-4-All');
+
+      const stepResponse = await fetch(`${base}/resources/step`);
+      expect(stepResponse.status).toBe(200);
+      const step = (await stepResponse.json()) as { stepId: string };
+      expect(step.stepId).toBe('solo');
+
+      // The bridge is an agent; the solo step excludes agents, so the engine refuses.
+      const refusedResponse = await fetch(`${base}/tools/post_note`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ artifactId: 'notes', text: 'not here' }),
+      });
+      expect(refusedResponse.status).toBeGreaterThanOrEqual(400);
+      expect(refusedResponse.status).toBeLessThan(500);
+      const refusal = (await refusedResponse.json()) as { ok: boolean; error: string };
+      expect(refusal.ok).toBe(false);
+      expect(refusal.error).toContain('agents-excluded');
+
+      const unknownResponse = await fetch(`${base}/tools/no_such_tool`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      expect(unknownResponse.status).toBeGreaterThanOrEqual(400);
+      expect(unknownResponse.status).toBeLessThan(500);
+      expect(((await unknownResponse.json()) as { ok: boolean }).ok).toBe(false);
+    } finally {
+      await server.close();
+      peer.close();
     }
   }, 20_000);
 });

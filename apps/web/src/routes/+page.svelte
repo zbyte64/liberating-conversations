@@ -1,20 +1,20 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
 
   import { generateKey, generateRoomId, buildInviteUrl, insecureContextMessage } from '#lib/urls';
-  import {
-    loadDisplayName,
-    loadHostedRooms,
-    markRoomCreated,
-    saveDisplayName,
-  } from '#lib/identity';
-  import ThemeToggle from '#lib/ui/ThemeToggle.svelte';
+  import { indexedDbHistoryStore, type HistoryEntry, type HistoryStore } from '#lib/history';
+  import { loadDisplayName, markRoomCreated, saveDisplayName } from '#lib/identity';
+  import ThemeSwitch from '#lib/ui/ThemeSwitch.svelte';
 
   let { data } = $props();
 
+  const SAVED_LIMIT = 5;
+
   let name = $state('');
-  let hosted = $state<string[]>([]);
+  /** Up to five newest sessions kept on this device, read after mount. */
+  let saved = $state<readonly HistoryEntry[]>([]);
+  let historyStore: HistoryStore | null = null;
   /** A room needs Web Crypto, which a browser only exposes in a secure context. */
   let insecure = $state(false);
 
@@ -22,9 +22,41 @@
     // Local preferences only; nothing here leaves the browser.
     // A name typed before the page finished loading wins over the stored one.
     if (untrack(() => name) === '') name = loadDisplayName();
-    hosted = loadHostedRooms();
     insecure = typeof window !== 'undefined' && !window.isSecureContext;
   });
+
+  onMount(() => {
+    historyStore = indexedDbHistoryStore();
+    void refreshSaved();
+  });
+
+  async function refreshSaved(): Promise<void> {
+    if (!historyStore) return;
+    try {
+      saved = (await historyStore.list()).slice(0, SAVED_LIMIT);
+    } catch {
+      // IndexedDB may be unavailable (private windows): the home page still works.
+      saved = [];
+    }
+  }
+
+  async function forgetSaved(roomId: string): Promise<void> {
+    if (!historyStore) return;
+    try {
+      await historyStore.remove(roomId);
+    } catch {
+      return;
+    }
+    await refreshSaved();
+  }
+
+  function savedDate(at: number): string {
+    return new Date(at).toLocaleDateString(undefined, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  }
 
   function createRoom(): void {
     // Creating here would mint a room this origin can never open: the room page refuses.
@@ -52,7 +84,7 @@
   <nav aria-label="Pages" class="flex items-center justify-end gap-1 px-4 py-3 md:px-6">
     <a href="/history" class="btn btn-ghost btn-sm">History</a>
     <a href="/about" class="btn btn-ghost btn-sm">About</a>
-    <ThemeToggle />
+    <ThemeSwitch compact />
   </nav>
 
   <div class="@container flex flex-1 flex-col justify-end gap-6 px-4 pt-12 pb-8 md:px-8 md:pb-12">
@@ -108,17 +140,43 @@
         address bar and never reaches a server.
       </p>
 
-      {#if hosted.length > 0}
-        <div class="text-sm">
-          <p class="text-base-content/75">Rooms started on this device:</p>
-          <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-            {#each hosted as roomId (roomId)}
-              <li>
-                <a class="underline underline-offset-4" href={`/r/${roomId}`}>{roomId}</a>
+      {#if saved.length > 0}
+        <section
+          class="flex flex-col gap-2 text-sm"
+          aria-labelledby="home-saved-heading"
+          data-testid="home-saved-sessions"
+        >
+          <h2 id="home-saved-heading" class="label-caps opacity-75">Your saved sessions</h2>
+          <ul class="flex flex-col gap-1.5">
+            {#each saved as entry (entry.roomId)}
+              <li class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <a
+                  class="underline underline-offset-4"
+                  href={`/history?room=${encodeURIComponent(entry.roomId)}`}
+                  data-testid="home-saved-session"
+                >
+                  {entry.title}
+                </a>
+                <span class="text-base-content/75">
+                  {savedDate(entry.savedAt)} · {entry.participantCount}
+                  {entry.participantCount === 1 ? 'participant' : 'participants'}
+                </span>
+                <button
+                  type="button"
+                  class="text-error underline underline-offset-4"
+                  aria-label={`Delete ${entry.title} from this device`}
+                  data-testid="home-saved-delete"
+                  onclick={() => void forgetSaved(entry.roomId)}
+                >
+                  Delete
+                </button>
               </li>
             {/each}
           </ul>
-        </div>
+          <a class="underline underline-offset-4 text-base-content/75" href="/history">
+            All saved sessions
+          </a>
+        </section>
       {/if}
     </div>
   </div>

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openSheet } from './helpers';
+import { openHostRoom, openSheet } from './helpers';
 
 /**
  * The Phase 1 lobby, end to end, in two independent browser contexts connected to the
@@ -96,6 +96,35 @@ test.describe('rooms, lobby and messaging', () => {
     } finally {
       await contextA.close();
       await contextB.close();
+    }
+  });
+
+  test('the invite link stays in the Lobby sheet once the session runs, and the theme is set from History', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await openHostRoom(page);
+      const invite = (await page.getByTestId('invite-url').textContent())?.trim() ?? '';
+      expect(invite).toMatch(/#k=[A-Za-z0-9_-]{43}$/);
+      await page.getByTestId('start-session').click();
+      await expect(page.getByTestId('flow-not-started')).toHaveCount(0);
+
+      const lobby = await openSheet(page, 'lobby');
+      await expect(lobby.getByTestId('invite-url')).toHaveText(invite);
+
+      const history = await openSheet(page, 'history');
+      await history.getByTestId('theme-night').check();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'libcon-night');
+      await history.getByTestId('theme-system').check();
+      await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
+      // The Instructions sheet no longer carries a theme control.
+      const instructions = await openSheet(page, 'instructions');
+      await expect(instructions.getByTestId('theme-switch')).toHaveCount(0);
+    } finally {
+      await context.close();
     }
   });
 });

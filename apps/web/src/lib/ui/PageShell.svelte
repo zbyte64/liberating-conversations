@@ -3,7 +3,7 @@
 
   import { page } from '$app/state';
 
-  import ThemeToggle from './ThemeToggle.svelte';
+  import ThemeSwitch from './ThemeSwitch.svelte';
 
   /**
    * The shell of the Read pages (history, about, errors): a thin top line that links home, a
@@ -41,7 +41,7 @@
       >
         About
       </a>
-      <ThemeToggle />
+      <ThemeSwitch compact />
     </nav>
   </header>
 

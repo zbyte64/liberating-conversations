@@ -3,9 +3,12 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
+import { agentBridgePlugin } from './agent-bridge-plugin.ts';
+
 export default defineConfig({
   plugins: [
     tailwindcss(),
+    agentBridgePlugin(),
     // SvelteKit 3 takes its config here instead of svelte.config.js.
     sveltekit({
       // Cloudflare output in `.svelte-kit/cloudflare`; see wrangler.toml.

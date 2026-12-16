@@ -15,6 +15,18 @@ export {
   type ActivityKind,
 } from './activity.js';
 export {
+  AGENT_TEXT_LIMIT,
+  AGENT_TOPIC,
+  canInstruct,
+  instructorsOf,
+  isAgentPeer,
+  parseAgentBody,
+  type AgentBody,
+  type AgentInstruction,
+  type AgentRead,
+  type AgentReply,
+} from './agent-channel.js';
+export {
   exposeDiagnostics,
   onTrace,
   trace,

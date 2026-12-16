@@ -6,6 +6,7 @@
  * - `invite.ts` — parsing and minting invite links.
  * - `webrtc.ts` — the werift adapter (ADR 0027), loaded only when a direct path is attempted.
  * - `mcp.ts` — resources and tools over the peer.
+ * - `http.ts` — the `--http` listener: streamable MCP at `/mcp` plus curl endpoints.
  * - `cli.ts` — the stdio/HTTP entry point (`pnpm bridge`).
  */
 export {
@@ -13,7 +14,9 @@ export {
   hostAdmissionFor,
   type BridgePeerOptions,
   type CommandOutcome,
+  type QueuedInstruction,
 } from './peer.js';
+export { serveHttp, type BridgeHttpServer } from './http.js';
 export {
   bridgeInviteUrl,
   parseBridgeInvite,

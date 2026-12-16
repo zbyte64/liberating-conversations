@@ -15,8 +15,14 @@
  * Nothing here is engine work: the session is a `ResilientFlow` from `@libcon/agent-peer`, so
  * migration, the commit rule and the views behave exactly as they do in a tab.
  */
+import { randomUUID } from 'node:crypto';
+
 import {
+  AGENT_TOPIC,
   FLOW_TOPIC,
+  canInstruct,
+  instructorsOf,
+  parseAgentBody,
   ResilientFlow,
   trace,
   type FlowView,
@@ -43,6 +49,19 @@ const KNOCK_INTERVAL_MS = 300;
 /** The outcome of one command, as an MCP tool reports it. */
 export type CommandOutcome =
   { readonly accepted: true } | { readonly accepted: false; readonly reason: string };
+
+/** One facilitator instruction waiting for the model behind the bridge to read it. */
+export interface QueuedInstruction {
+  readonly id: string;
+  readonly text: string;
+  /** The facilitator's peer id (the sender's id on the wire). */
+  readonly from: string;
+  /** The sender's roster name, snapshotted when the instruction arrived. */
+  readonly fromName: string;
+  readonly at: number;
+  /** The facilitator's builder draft (an LS string document), before the session starts. */
+  readonly draft?: Readonly<Record<string, unknown>>;
+}
 
 /** What the bridge needs from the caller (the CLI fills this in). */
 export interface BridgePeerOptions {
@@ -77,6 +96,50 @@ interface SessionHolder {
   current: ResilientFlow;
 }
 
+/**
+ * The bridge's mailbox for facilitator instructions. Event-driven: a waiter resolves the
+ * moment one arrives, otherwise the timeout resolves empty; `take` drains everything queued.
+ */
+class InstructionQueue {
+  readonly #queued: QueuedInstruction[] = [];
+  readonly #waiters: Array<(instructions: QueuedInstruction[]) => void> = [];
+
+  push(instruction: QueuedInstruction): void {
+    const waiter = this.#waiters.shift();
+    if (waiter) {
+      waiter([instruction]);
+      return;
+    }
+    this.#queued.push(instruction);
+  }
+
+  take(timeoutMs: number): Promise<QueuedInstruction[]> {
+    if (this.#queued.length > 0) return Promise.resolve(this.#queued.splice(0));
+    if (timeoutMs <= 0) return Promise.resolve([]);
+    const { promise, resolve } = Promise.withResolvers<QueuedInstruction[]>();
+    const pending: { settled: boolean; timer?: ReturnType<typeof setTimeout> } = {
+      settled: false,
+    };
+    const finish = (instructions: QueuedInstruction[]): void => {
+      if (pending.settled) return;
+      pending.settled = true;
+      clearTimeout(pending.timer);
+      const index = this.#waiters.indexOf(finish);
+      if (index !== -1) this.#waiters.splice(index, 1);
+      resolve(instructions);
+    };
+    this.#waiters.push(finish);
+    pending.timer = setTimeout(() => finish([]), timeoutMs);
+    pending.timer.unref();
+    return promise;
+  }
+
+  close(): void {
+    this.#queued.length = 0;
+    for (const waiter of this.#waiters.splice(0)) waiter([]);
+  }
+}
+
 /** The bridge as the MCP layer sees it: state in, commands out. */
 export class BridgePeer {
   readonly #holder: SessionHolder;
@@ -84,6 +147,7 @@ export class BridgePeer {
   readonly #hub: HubType | null;
   readonly #name: string;
   readonly #scope: readonly string[];
+  readonly #inbox: InstructionQueue;
   readonly #ping?: ReturnType<typeof setInterval>;
   #closed = false;
 
@@ -93,6 +157,7 @@ export class BridgePeer {
     readonly hub: HubType | null;
     readonly name: string;
     readonly scope: readonly string[];
+    readonly inbox: InstructionQueue;
     readonly ping?: ReturnType<typeof setInterval>;
   }) {
     this.#holder = options.holder;
@@ -100,6 +165,7 @@ export class BridgePeer {
     this.#hub = options.hub;
     this.#name = options.name;
     this.#scope = options.scope;
+    this.#inbox = options.inbox;
     this.#ping = options.ping;
   }
 
@@ -193,6 +259,64 @@ export class BridgePeer {
     else await this.#participant?.chat(text);
   }
 
+  /**
+   * The facilitator ↔ agent channel: wait until at least one instruction arrives (or the
+   * timeout passes), draining everything queued. The model behind the bridge has now seen
+   * these instructions, so every facilitator gets an `agent-read` receipt for them.
+   */
+  async waitForInstructions(timeoutMs: number): Promise<QueuedInstruction[]> {
+    const instructions = await this.#inbox.take(timeoutMs);
+    if (instructions.length === 0) return instructions;
+    const ids = instructions.map((instruction) => instruction.id);
+    const instructors = instructorsOf(this.state, this.peerId);
+    await Promise.all(
+      instructors.map((instructor) => this.#sendAgent(instructor, { type: 'agent-read', ids })),
+    );
+    return instructions;
+  }
+
+  /**
+   * Answer the room's facilitators on the agent channel. Returns how many it reached; throws
+   * when the room has no facilitator or nobody could be reached.
+   */
+  async replyToFacilitators(text: string, inReplyTo?: string): Promise<number> {
+    if (text.trim() === '') throw new Error('bridge: a reply cannot be empty');
+    const instructors = instructorsOf(this.state, this.peerId);
+    if (instructors.length === 0) {
+      throw new Error('bridge: the room has no admitted facilitator to reply to');
+    }
+    const body: Record<string, unknown> = {
+      type: 'agent-reply',
+      id: randomUUID(),
+      text,
+      at: Date.now(),
+      ...(inReplyTo !== undefined ? { inReplyTo } : {}),
+    };
+    let reached = 0;
+    for (const instructor of instructors) {
+      if (await this.#sendAgent(instructor, body)) reached += 1;
+    }
+    if (reached === 0) throw new Error('bridge: no facilitator could be reached');
+    return reached;
+  }
+
+  /** One app body on the sealed agent topic, addressed peer-to-peer (false when undelivered). */
+  async #sendAgent(peerId: string, payload: Record<string, unknown>): Promise<boolean> {
+    try {
+      if (this.#hub !== null) {
+        await this.#hub.appTo(peerId, AGENT_TOPIC, payload);
+        return true;
+      }
+      if (this.#participant !== null) {
+        const result = await this.#participant.appTo(peerId, AGENT_TOPIC, payload);
+        return result.delivered;
+      }
+    } catch (error) {
+      trace('bridge-agent-send-failed', `${peerId}: ${(error as Error).message}`);
+    }
+    return false;
+  }
+
   /** Poll `predicate` until it holds (a bounded wait for the wire, not for time to pass). */
   async waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
     const started = Date.now();
@@ -206,10 +330,45 @@ export class BridgePeer {
     if (this.#closed) return;
     this.#closed = true;
     clearInterval(this.#ping);
+    this.#inbox.close();
     this.session.close();
     this.#participant?.close();
     this.#hub?.close();
   }
+}
+
+/**
+ * Handle one body on the sealed `agent` topic: a facilitator's instruction enters the queue;
+ * anything else (a malformed body, a non-instruction, a sender who does not hold `facilitate`
+ * and is not a person) is dropped. The receiver decides from its own replica, never the wire.
+ */
+function receiveAgentBody(
+  inbox: InstructionQueue,
+  state: SessionState | undefined,
+  from: string,
+  payload: Readonly<Record<string, unknown>>,
+): void {
+  if (state === undefined) return;
+  const body = parseAgentBody(payload);
+  if (body === null || body.type !== 'agent-instruction') {
+    trace('bridge-agent-dropped', { from, type: String(payload['type'] ?? '') });
+    return;
+  }
+  if (!canInstruct(state, from)) {
+    trace('bridge-agent-refused', { from, id: body.id });
+    return;
+  }
+  const sender = state.roster.find((member) => member.peer === from);
+  const fromName = sender?.name ?? body.name;
+  trace('bridge-agent-instruction', { from, id: body.id });
+  inbox.push({
+    id: body.id,
+    text: body.text,
+    from,
+    fromName,
+    at: body.at,
+    ...(body.draft !== undefined ? { draft: body.draft } : {}),
+  });
 }
 
 /** The transport shape `ResilientFlow` sends on: one peer, or everybody. */
@@ -242,6 +401,7 @@ function bridgeKnock(session: ResilientFlow, name: string, scope: readonly strin
 /** The guest path: relay in, knock, replica, and a rebuild on reconnect. */
 async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
   const holder = { current: null as unknown as ResilientFlow };
+  const inbox = new InstructionQueue();
   let presence: readonly string[] = [];
   /** The socket id this person had before a reconnect (the rejoin claim names it). */
   let heldPeerId = '';
@@ -288,6 +448,15 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
         if (holder.current !== null) bridgeKnock(holder.current, options.name, options.scope);
       },
       onApp: (from, topic, payload) => {
+        if (topic === AGENT_TOPIC) {
+          receiveAgentBody(
+            inbox,
+            holder.current === null ? undefined : holder.current.state,
+            from,
+            payload,
+          );
+          return;
+        }
         if (topic !== FLOW_TOPIC || holder.current === null) {
           trace('bridge-app-other', { from, topic, type: String(payload['type'] ?? '') });
           return;
@@ -370,6 +539,7 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
     hub: null,
     name: options.name,
     scope: options.scope,
+    inbox,
     ping,
   });
 
@@ -394,6 +564,7 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
 /** The host path: open the Hub, admit the invited people, carry the state. */
 async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
   const holder = { current: null as unknown as ResilientFlow };
+  const inbox = new InstructionQueue();
   const hub = new Hub(
     {
       roomId: options.invite.roomId,
@@ -416,6 +587,15 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
         void hub.admit(knock.peerId);
       },
       onApp: (from, topic, payload) => {
+        if (topic === AGENT_TOPIC) {
+          receiveAgentBody(
+            inbox,
+            holder.current === null ? undefined : holder.current.state,
+            from,
+            payload,
+          );
+          return;
+        }
         if (topic !== FLOW_TOPIC) return;
         holder.current.receive(from, payload);
         if (payload['type'] !== 'flow-knock') return;
@@ -459,6 +639,7 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
     hub,
     name: options.name,
     scope: options.scope,
+    inbox,
   });
 }
 

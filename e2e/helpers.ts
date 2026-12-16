@@ -35,7 +35,7 @@ export async function endTimer(page: Page): Promise<void> {
   if (await popover.isVisible()) await page.keyboard.press('Escape');
 }
 
-export type SheetName = 'chat' | 'lobby' | 'history' | 'instructions';
+export type SheetName = 'chat' | 'lobby' | 'history' | 'instructions' | 'agent';
 
 /** Opens a room sheet from the rail, the same gesture a person makes; returns the sheet. */
 export async function openSheet(page: Page, name: SheetName): Promise<Locator> {

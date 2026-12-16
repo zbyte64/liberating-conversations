@@ -16,12 +16,21 @@
     readonly onDeny: (peerId: string) => void;
     /** Why no one can be let in right now, or null when the door works (ADR 0033 gap). */
     readonly paused?: string | null;
+    /** The heading's id, unique when two doors share a page (the lobby and the agent desk). */
+    readonly headingId?: string;
   }
 
-  let { knocks, engineKnock, onAdmit, onDeny, paused = null }: Props = $props();
+  let {
+    knocks,
+    engineKnock,
+    onAdmit,
+    onDeny,
+    paused = null,
+    headingId = 'lobby-heading',
+  }: Props = $props();
 </script>
 
-<section class="flex flex-col gap-3" aria-labelledby="lobby-heading">
+<section class="flex flex-col gap-3" aria-labelledby={headingId}>
   <!-- The door's glyph counts the knocks: the same mark the rail shows once the session runs. -->
   <div class="flex items-center gap-3">
     <span
@@ -37,7 +46,7 @@
         </span>
       {/if}
     </span>
-    <h2 id="lobby-heading" class="label-caps opacity-75">
+    <h2 id={headingId} class="label-caps opacity-75">
       Waiting in the lobby<span class="sr-only">: {knocks.length}</span>
     </h2>
   </div>

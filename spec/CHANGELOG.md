@@ -3,6 +3,40 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-16 — facilitator-directed agents
+
+Additive, no version bump. A 0.2 or 0.3 peer keeps interoperating: unknown app topics and
+unknown tool names are ignored.
+
+- **Facilitator ↔ agent channel.** The sealed `app` topic `agent` (`AGENT_TOPIC`), addressed
+  peer-to-peer and never broadcast, carries `agent-instruction { id, text, name, at, draft? }`
+  from a facilitator to an admitted agent, `agent-reply { id, text, at, inReplyTo? }` back, and
+  `agent-read { ids }` receipts when the model picks instructions up. Text is capped at 4000
+  UTF-16 code units, ids at 64 characters, and read receipts at 100 ids. `parseAgentBody`
+  validates each payload; only a roster member who is not an agent and holds `facilitate` may
+  instruct (`canInstruct`), and an agent answers every other facilitator (`instructorsOf`).
+  Before the session starts `draft` carries the facilitator's builder LS string document, so
+  an agent can help design with the existing `propose_string` path. The channel is not session
+  state or an event: the engine never sees it, the activity log does not record it, and a
+  refresh forgets the thread.
+- **MCP tools.** `wait_for_instruction { timeoutSeconds? }` (1–300, default 50) long-polls
+  event-driven for queued instructions (`{ instructions: [{ id, from, fromName, text, at,
+  draft? }] }`, or an empty list with a `hint` to call again); `reply_to_facilitator { text,
+  inReplyTo? }` answers the room's facilitators. The MCP server carries server-level
+  `instructions` explaining read → wait → act → reply, design mode before the start, and
+  `ask_group` as room-visible chat; delivered instructions also send an MCP logging
+  notification (`logger: 'libcon'`).
+- **Plain HTTP for curl.** `--http <port>` keeps `POST /mcp` and adds, on `127.0.0.1` only:
+  `GET /` (plain-text usage), `GET /resources/<name>` (`session`, `step`, `artifacts`,
+  `activity`, `catalog`, `schema`, `trace` as JSON), `GET /tools` (tool list with input
+  schemas), and `POST /tools/<name>` (JSON arguments body; `200 { ok: true, result }` or HTTP
+  4xx `{ ok: false, error }`). All of it runs through an in-process MCP client over
+  `InMemoryTransport`, and `wait_for_instruction` long-polls unchanged.
+- **Downloadable bridge and agent guide.** The web app serves the single-file Node 22 ESM
+  bundle of the bridge at `GET /agent/libcon-bridge.mjs` and an origin-aware markdown guide for
+  a vanilla LLM harness at `GET /agent.md` (invite-link privacy, requirements, MCP or curl
+  setup, admission, the loop, design mode, tools/resources, etiquette).
+
 ## 2026-12-15 — run-through fixes
 
 Additive, no version bump. A 0.2 or 0.3 peer keeps interoperating.

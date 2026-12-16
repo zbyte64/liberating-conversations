@@ -6,12 +6,16 @@
 
   import { buildInviteUrl, toRoomWebSocketUrl } from '#lib/urls';
   import {
+    AGENT_TOPIC,
     announcementOf,
     DEFAULT_STRUCTURE,
     exposeDiagnostics,
     FLOW_TOPIC,
+    isAgentPeer,
+    parseAgentBody,
     planForString,
     trace,
+    type AgentInstruction,
     type DegradationView,
     type FlowView,
     type OwnerAwayView,
@@ -42,8 +46,9 @@
   import Stage from '#lib/ui/Stage.svelte';
   import Rail, { type RailItem } from '#lib/ui/Rail.svelte';
   import Sheet from '#lib/ui/Sheet.svelte';
-  import ThemeToggle from '#lib/ui/ThemeToggle.svelte';
+  import ThemeSwitch from '#lib/ui/ThemeSwitch.svelte';
   import { UndoStack, setUndoContext } from '#lib/ui/undo.svelte';
+  import AgentDesk, { type AgentPeer, type AgentThreadEntry } from '#lib/room/AgentDesk.svelte';
   import Chat from '#lib/room/Chat.svelte';
   import Console from '#lib/room/Console.svelte';
   import ConsolePanel from '#lib/room/ConsolePanel.svelte';
@@ -56,6 +61,7 @@
   import type { TimerActions } from '#lib/room/timer-control';
   import {
     BookOpen,
+    Bot,
     Check,
     ChevronRight,
     Clock,
@@ -142,16 +148,24 @@
   let chatOpen = $state(false);
   let lobbyOpen = $state(false);
   let historyOpen = $state(false);
+  let agentOpen = $state(false);
   let instructionsOpen = $state(false);
   /** The facilitator's console is collapsed by default to the timer and "Next step". */
   let consoleOpen = $state(false);
+  /** Facilitator ↔ agent threads, keyed by the agent's display name (a reconnect keeps its name). */
+  let agentThreads = $state<Readonly<Record<string, readonly AgentThreadEntry[]>>>({});
+  /** Agent replies the facilitator has already seen in the open Agent sheet. */
+  let seenAgentReplies = $state(0);
   /** Opens one sheet and closes the others: Chat and Controls are never open together. */
-  function openSheet(name: 'instructions' | 'chat' | 'history' | 'lobby' | 'console' | null): void {
+  function openSheet(
+    name: 'instructions' | 'chat' | 'history' | 'lobby' | 'console' | 'agent' | null,
+  ): void {
     instructionsOpen = name === 'instructions';
     chatOpen = name === 'chat';
     historyOpen = name === 'history';
     lobbyOpen = name === 'lobby';
     consoleOpen = name === 'console';
+    agentOpen = name === 'agent';
   }
   /** The LS builder reads localStorage, which a prerender-free page can only touch on mount. */
   let builderReady = $state(false);
@@ -512,6 +526,44 @@
   }
 
   /**
+   * One agent-channel body. Replies and read receipts are accepted only from an admitted agent
+   * (the flow roster is the authority); instructions are this page's outbound side.
+   */
+  function onAgentBody(
+    from: string,
+    topic: string,
+    payload: Readonly<Record<string, unknown>>,
+  ): void {
+    if (topic !== AGENT_TOPIC) return;
+    const body = parseAgentBody(payload);
+    if (body === null || body.type === 'agent-instruction') return;
+    if (!flow || !isAgentPeer(flow.state, from)) return;
+    const agentName = flow.state.roster.find((member) => member.peer === from)?.name;
+    if (agentName === undefined) return;
+    const entries = agentThreads[agentName] ?? [];
+    if (body.type === 'agent-reply') {
+      if (entries.some((entry) => entry.from === 'agent' && entry.id === body.id)) return;
+      const reply: AgentThreadEntry = {
+        id: body.id,
+        from: 'agent',
+        text: body.text,
+        at: body.at,
+      };
+      agentThreads = { ...agentThreads, [agentName]: [...entries, reply] };
+      return;
+    }
+    // `agent-read`: the model has picked these instructions up.
+    const readIds = new Set(body.ids);
+    let changed = false;
+    const next = entries.map((entry) => {
+      if (entry.from !== 'you' || entry.status === 'read' || !readIds.has(entry.id)) return entry;
+      changed = true;
+      return { ...entry, status: 'read' as const };
+    });
+    if (changed) agentThreads = { ...agentThreads, [agentName]: next };
+  }
+
+  /**
    * Attach the flow session once this browser is admitted: the resilient session (deputy
    * replication, migration, rejoin, degradation) wraps the same `FlowSession` the page
    * rendered in Phase 2/3, so the views do not change shape.
@@ -717,6 +769,7 @@
       onRememberHosting: (roomId) => rememberHostedRoom(roomId),
     });
     const stopApp = created.onApp(onFlowBody);
+    const stopAgentApp = created.onApp(onAgentBody);
     session = created;
     view = created.state;
     name = created.state.name;
@@ -775,6 +828,7 @@
       teardown = () => {
         stop();
         stopApp();
+        stopAgentApp();
         flow?.close();
         flow = null;
         sessionState = null;
@@ -805,6 +859,7 @@
     session = created;
     view = created.state;
     const stopApp = created.onApp(onFlowBody);
+    const stopAgentApp = created.onApp(onAgentBody);
     const stop = created.onChange((next) => {
       const wasAdmitted = view?.phase === 'admitted';
       view = next;
@@ -822,6 +877,7 @@
     teardown = () => {
       stop();
       stopApp();
+      stopAgentApp();
       flow?.close();
       flow = null;
       sessionState = null;
@@ -1027,6 +1083,93 @@
     if (chatOpen) seenMessages = view?.messages.length ?? 0;
   });
   const unreadMessages = $derived(Math.max(0, (view?.messages.length ?? 0) - seenMessages));
+
+  /** Admitted agents other than this peer, one entry per display name (the latest socket wins). */
+  const agentPeers = $derived.by((): AgentPeer[] => {
+    const byName = new SvelteMap<string, string>();
+    for (const member of flowView?.roster ?? []) {
+      if (!member.agent || member.peer === (flow?.ownPeerId ?? '')) continue;
+      byName.set(member.name, member.peer);
+    }
+    return [...byName].map(([name, peer]) => ({ peer, name }));
+  });
+
+  /**
+   * Agent knocks at the door. The room's own knock says `bridge` for an MCP bridge (its flow
+   * knock, with the agent flag, cannot arrive before the room admits the socket); a knock the
+   * door mirrored to a delegate carries the flag through the engine lobby instead.
+   */
+  const agentKnocks = $derived.by(() => {
+    // Read `sessionState` so a flow knock mirrored into the engine lobby re-filters the door.
+    void sessionState;
+    return doorKnocks.filter(
+      (knock) => knock.kind === 'bridge' || engineKnockOf(knock.peerId)?.agent === true,
+    );
+  });
+
+  const agentReplyCount = $derived(
+    Object.values(agentThreads).reduce(
+      (total, entries) => total + entries.filter((entry) => entry.from === 'agent').length,
+      0,
+    ),
+  );
+  $effect(() => {
+    if (agentOpen) seenAgentReplies = agentReplyCount;
+  });
+  const unreadAgentReplies = $derived(Math.max(0, agentReplyCount - seenAgentReplies));
+
+  /**
+   * Send one instruction to the agent's current socket. The thread stays keyed by display name,
+   * so a bridge reconnect under a new socket continues the same conversation.
+   */
+  async function sendInstruction(agentName: string, text: string): Promise<string | null> {
+    const body = text.trim();
+    if (body === '') return null;
+    const transport = session?.transport;
+    if (!transport?.appTo) return 'Sending is not available in this room right now.';
+    const agent = agentPeers.find((member) => member.name === agentName);
+    if (!agent) return `${agentName} is not in the room right now.`;
+    const draft = !started ? draftString() : null;
+    const instruction: AgentInstruction = {
+      type: 'agent-instruction',
+      id: crypto.randomUUID(),
+      text: body,
+      name: view?.name ?? '',
+      at: Date.now(),
+      ...(draft !== null ? { draft: draft as unknown as Readonly<Record<string, unknown>> } : {}),
+    };
+    const entry: AgentThreadEntry = {
+      id: instruction.id,
+      from: 'you',
+      text: body,
+      at: instruction.at,
+      status: 'sent',
+    };
+    // The line shows locally at once, marked Sent; a failed send takes it back off.
+    agentThreads = {
+      ...agentThreads,
+      [agentName]: [...(agentThreads[agentName] ?? []), entry],
+    };
+    const rollback = (): void => {
+      const remaining = (agentThreads[agentName] ?? []).filter((item) => item.id !== entry.id);
+      agentThreads = { ...agentThreads, [agentName]: remaining };
+    };
+    try {
+      const result = await transport.appTo(
+        agent.peer,
+        AGENT_TOPIC,
+        instruction as unknown as Record<string, unknown>,
+      );
+      if (result && result.delivered === false) {
+        rollback();
+        return `${agentName} could not be reached; it may have left the room.`;
+      }
+    } catch (error) {
+      rollback();
+      return error instanceof Error ? error.message : `Could not send to ${agentName}.`;
+    }
+    return null;
+  }
   /** Peer id to name for the chat: the flow roster, then the room roster for anyone it lacks. */
   const chatNames = $derived.by(() => {
     const names = new SvelteMap<string, string>();
@@ -1088,6 +1231,20 @@
       testid: 'rail-chat',
       onclick: () => openSheet('chat'),
     },
+    ...(flowView?.canFacilitate
+      ? [
+          {
+            id: 'agent',
+            label: 'Agent',
+            icon: Bot,
+            active: agentOpen,
+            controls: 'sheet-agent',
+            badge: agentOpen ? 0 : unreadAgentReplies,
+            testid: 'rail-agent',
+            onclick: () => openSheet('agent'),
+          },
+        ]
+      : []),
     {
       id: 'undo',
       label: 'Undo',
@@ -1318,6 +1475,30 @@
   {/if}
 {/snippet}
 
+{#snippet inviteSection()}
+  {#if inviteUrl}
+    <section class="flex flex-col gap-2" aria-labelledby="invite-heading">
+      <h2 id="invite-heading" class="label-caps opacity-75">Invite</h2>
+      <code
+        class="block truncate rounded-field bg-base-200 px-3 py-2 text-xs md:max-h-20 md:overflow-y-auto md:break-all md:whitespace-normal"
+        data-testid="invite-url"
+      >
+        {inviteUrl}
+      </code>
+      <button type="button" class="btn btn-outline btn-sm self-start" onclick={copyInvite}>
+        {#if inviteCopied}
+          <Check size={16} strokeWidth={1.75} aria-hidden="true" /> Copied
+        {:else}
+          <Copy size={16} strokeWidth={1.5} aria-hidden="true" /> Copy the invite link
+        {/if}
+      </button>
+      <p class="text-xs leading-relaxed opacity-75">
+        The key is in the link, after the #. It never reaches a server.
+      </p>
+    </section>
+  {/if}
+{/snippet}
+
 {#snippet preStartPanel()}
   {#if flowView && view}
     <div class="flex flex-col gap-6 px-4 pt-4 pb-5 md:px-7 md:pt-6 md:pb-7">
@@ -1342,25 +1523,22 @@
         </button>
       {/if}
 
-      {#if inviteUrl && view.isHost}
-        <section class="flex flex-col gap-2" aria-labelledby="invite-heading">
-          <h2 id="invite-heading" class="label-caps opacity-75">Invite</h2>
-          <code
-            class="block truncate rounded-field bg-base-200 px-3 py-2 text-xs md:max-h-20 md:overflow-y-auto md:break-all md:whitespace-normal"
-            data-testid="invite-url"
+      {#if view.isHost}
+        {@render inviteSection()}
+      {/if}
+
+      {#if flowView.canFacilitate}
+        <section class="flex flex-col gap-2" aria-labelledby="prestart-agent-heading">
+          <h2 id="prestart-agent-heading" class="label-caps opacity-75">AI agent</h2>
+          <p class="text-sm opacity-75">An agent can help design the string before you start.</p>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm self-start"
+            data-testid="open-agent-sheet"
+            onclick={() => openSheet('agent')}
           >
-            {inviteUrl}
-          </code>
-          <button type="button" class="btn btn-outline btn-sm self-start" onclick={copyInvite}>
-            {#if inviteCopied}
-              <Check size={16} strokeWidth={1.75} aria-hidden="true" /> Copied
-            {:else}
-              <Copy size={16} strokeWidth={1.5} aria-hidden="true" /> Copy the invite link
-            {/if}
+            Add an AI agent
           </button>
-          <p class="text-xs leading-relaxed opacity-75">
-            The key is in the link, after the #. It never reaches a server.
-          </p>
         </section>
       {/if}
 
@@ -1414,16 +1592,35 @@
     />
   </Sheet>
 
+  <Sheet bind:open={agentOpen} id="sheet-agent" title="AI agent" testid="sheet-agent">
+    <AgentDesk
+      {origin}
+      invite={inviteUrl}
+      {started}
+      agents={agentPeers}
+      threads={agentThreads}
+      knocks={agentKnocks}
+      engineKnock={engineKnockOf}
+      paused={doorShut ? LOBBY_PAUSED : null}
+      onAdmit={admit}
+      onDeny={deny}
+      onSend={sendInstruction}
+    />
+  </Sheet>
+
   <Sheet bind:open={lobbyOpen} id="sheet-lobby" title="Lobby" testid="sheet-lobby">
-    {#if view}
-      <Door
-        knocks={doorKnocks}
-        engineKnock={engineKnockOf}
-        onAdmit={admit}
-        onDeny={deny}
-        paused={doorShut ? LOBBY_PAUSED : null}
-      />
-    {/if}
+    <div class="flex flex-col gap-6">
+      {@render inviteSection()}
+      {#if view}
+        <Door
+          knocks={doorKnocks}
+          engineKnock={engineKnockOf}
+          onAdmit={admit}
+          onDeny={deny}
+          paused={doorShut ? LOBBY_PAUSED : null}
+        />
+      {/if}
+    </div>
   </Sheet>
 
   {#if showConsole && flowView}
@@ -1494,6 +1691,10 @@
 
       <section class="flex flex-col gap-3" aria-labelledby="history-device-heading">
         <h3 id="history-device-heading" class="label-caps opacity-75">On this device</h3>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-semibold">Theme</span>
+          <ThemeSwitch />
+        </div>
         <label class="flex items-start gap-3">
           <input
             type="checkbox"
@@ -1540,9 +1741,6 @@
     title="Instructions"
     testid="sheet-instructions"
   >
-    {#snippet actions()}
-      <ThemeToggle />
-    {/snippet}
     <div class="flex flex-col gap-6 leading-relaxed">
       {#if running && flowView}
         <section class="flex flex-col gap-2">

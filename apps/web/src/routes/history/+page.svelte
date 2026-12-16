@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
 
   import { indexedDbHistoryStore, matchesQuery, type HistoryEntry } from '#lib/history';
   import { clearRejoinToken, indexedDbSessionStore } from '#lib/rejoin';
@@ -45,9 +45,22 @@
 
   onMount(() => {
     mounted = true;
-    void refresh().catch((error: unknown) => {
-      status = error instanceof Error ? error.message : 'Could not read the local history.';
-    });
+    // The home page links straight to one saved session (`/history?room=<id>`): open its
+    // review and bring it into view once the entries are on screen.
+    const requested = new URLSearchParams(window.location.search).get('room');
+    if (requested) expanded = [requested];
+    void refresh()
+      .then(async () => {
+        if (!requested) return;
+        await tick();
+        const entry = [
+          ...document.querySelectorAll<HTMLElement>('[data-testid="history-entry"]'),
+        ].find((node) => node.dataset.room === requested);
+        entry?.scrollIntoView({ block: 'start' });
+      })
+      .catch((error: unknown) => {
+        status = error instanceof Error ? error.message : 'Could not read the local history.';
+      });
   });
 
   function toggleReview(roomId: string): void {

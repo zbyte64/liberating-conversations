@@ -5,7 +5,8 @@
  * Stdout is the MCP stdio channel, so every log line goes to stderr. Two transports:
  *
  * - `--stdio` (default): what Claude Desktop / Claude Code launch, one process per session.
- * - `--http <port>`: a streamable-HTTP MCP endpoint on 127.0.0.1, one server per session id.
+ * - `--http <port>`: on 127.0.0.1, the streamable-HTTP MCP endpoint at `/mcp` (one server per
+ *   session id) plus the plain JSON endpoints for curl (`http.ts`).
  *
  * Two room modes:
  *
@@ -13,16 +14,12 @@
  * - `--host`: mint a room (id + key), print its invite link to stderr, and carry the state
  *   host role — an agent-run session with no human host.
  */
-import { randomUUID } from 'node:crypto';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 
 import { onTrace } from '@libcon/agent-peer';
 import type { WebRtcFactory } from '@libcon/transport';
 
+import { serveHttp } from './http.js';
 import { parseBridgeInvite, startHostRoom, type BridgeInvite } from './invite.js';
 import { createMcpServer } from './mcp.js';
 import { BridgePeer } from './peer.js';
@@ -44,9 +41,15 @@ interface CliOptions {
   readonly verbose: boolean;
 }
 
+/** The command line usage names: the downloaded single-file bundle names itself. */
+function invocation(): string {
+  const script = process.argv[1] ?? '';
+  return script.endsWith('libcon-bridge.mjs') ? 'node libcon-bridge.mjs' : 'pnpm bridge';
+}
+
 function usage(): string {
   return [
-    'usage: pnpm bridge <invite-link> [options]',
+    `usage: ${invocation()} <invite-link> [options]`,
     '',
     '  --name <display>     name the room shows (default: Libcon Agent)',
     '  --scope <list>       comma-separated capability scopes',
@@ -55,7 +58,7 @@ function usage(): string {
     '  --origin <url>       the instance origin for the invite link in --host mode',
     '  --relay              never negotiate WebRTC',
     '  --stdio              MCP over stdio (default)',
-    '  --http <port>        MCP over streamable HTTP on 127.0.0.1',
+    '  --http <port>        MCP at /mcp and plain curl HTTP on 127.0.0.1 (see GET /)',
     '  --verbose, -v        print the session trace to stderr as it happens',
   ].join('\n');
 }
@@ -165,74 +168,6 @@ function roomFor(options: CliOptions): BridgeInvite {
   return hosted.invite;
 }
 
-/** Read one JSON body from an HTTP request. */
-async function readJson(request: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(Buffer.from(chunk as Buffer));
-  const text = Buffer.concat(chunks).toString('utf8');
-  return text === '' ? undefined : JSON.parse(text);
-}
-
-/** Serve the MCP endpoint over streamable HTTP, one server per session. */
-function serveHttp(port: number, peer: BridgePeer): void {
-  const sessions = new Map<string, StreamableHTTPServerTransport>();
-  const http = createServer((request, response) => {
-    void handle(request, response);
-  });
-
-  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
-    if (url.pathname !== '/mcp') {
-      response.writeHead(404).end('not found');
-      return;
-    }
-    const sessionId = request.headers['mcp-session-id'];
-    const header = typeof sessionId === 'string' ? sessionId : undefined;
-    if (header !== undefined) {
-      const transport = sessions.get(header);
-      if (transport) {
-        await transport.handleRequest(request, response);
-        return;
-      }
-      response.writeHead(404).end('unknown session');
-      return;
-    }
-    if (request.method !== 'POST') {
-      response.writeHead(400).end('a JSON-RPC request is required');
-      return;
-    }
-    let body: unknown;
-    try {
-      body = await readJson(request);
-    } catch {
-      response.writeHead(400).end('invalid JSON');
-      return;
-    }
-    if (!isInitializeRequest(body)) {
-      response.writeHead(400).end('the first request must be initialize');
-      return;
-    }
-    // One MCP server per session: the peer is shared, the protocol session is not.
-    const server = createMcpServer(peer);
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: () => randomUUID(),
-      onsessioninitialized: (id) => {
-        sessions.set(id, transport);
-      },
-    });
-    transport.onclose = () => {
-      const id = transport.sessionId;
-      if (id !== undefined) sessions.delete(id);
-    };
-    await server.connect(transport);
-    await transport.handleRequest(request, response, body);
-  }
-
-  http.listen(port, '127.0.0.1', () => {
-    process.stderr.write(`bridge: MCP over HTTP at http://127.0.0.1:${port}/mcp\n`);
-  });
-}
-
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   if (options.verbose) {
@@ -258,7 +193,11 @@ async function main(): Promise<void> {
   );
 
   if (options.httpPort !== undefined) {
-    serveHttp(options.httpPort, peer);
+    const server = await serveHttp(options.httpPort, peer);
+    process.stderr.write(
+      `bridge: MCP over HTTP at http://127.0.0.1:${server.port}/mcp\n` +
+        `bridge: plain HTTP (curl) at http://127.0.0.1:${server.port}/\n`,
+    );
   } else {
     const server = createMcpServer(peer);
     await server.connect(new StdioServerTransport());
