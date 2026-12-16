@@ -27,16 +27,18 @@ export const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 export const ROOM_ID_USER_PREFIX = 'r';
 
 /**
- * Per-socket rate limit: a token bucket with this capacity, refilled at this rate. It
- * protects the room from a single peer flooding frames; a joining, chatting human is far
- * below it. Thirty participants joining in the same second means roughly that many frames
- * per socket (hello, knock, presence acknowledgements), so the budget has to cover the
- * join burst as well as chat.
+ * Per-socket rate limit: a token bucket with this capacity, refilled at this rate. It stops
+ * one socket flooding the room; it is not a chat budget. The hub's socket is the one that
+ * multiplies traffic: in a relayed star each broadcast is one frame per participant
+ * (`packages/transport/src/hub.ts`, `#sendTo`), and each join sends the roster to everyone.
+ * Thirty joins in one second is 1 + 2 + … + 30 = 465 roster copies, and a full room drawing
+ * at about ten committed strokes a second is 10 × 29 = 290 frames a second. The budget covers
+ * both; the old 300 / 60 refused them.
  */
-export const RATE_LIMIT_BURST = 300;
+export const RATE_LIMIT_BURST = 1_000;
 
 /** Refill rate per second, per socket. */
-export const RATE_LIMIT_PER_SECOND = 60;
+export const RATE_LIMIT_PER_SECOND = 300;
 
 /**
  * Usage counter window. Purely in memory: this DO never stores anything, so the counters

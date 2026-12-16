@@ -94,6 +94,14 @@ export class DurableObject {
   }
 }
 
+class WebSocketRequestResponsePair {
+  constructor(request, response) {
+    this.request = request;
+    this.response = response;
+  }
+}
+globalThis.WebSocketRequestResponsePair = WebSocketRequestResponsePair;
+
 class InMemorySocket {
   #listener = null;
   peer = null;
@@ -192,6 +200,7 @@ interface HarnessModule {
 interface DurableObjectHarness {
   readonly id: { readonly name: string; toString(): string };
   storage?: unknown;
+  setWebSocketAutoResponse(): void;
   getWebSockets(): InMemorySocket[];
   acceptWebSocket(ws: InMemorySocket): void;
 }
@@ -239,6 +248,7 @@ function harnessContext(websockets: InMemorySocket[] = []): DurableObjectHarness
       toString: () => 'durable-object-id',
     },
     storage: throwingStorage(),
+    setWebSocketAutoResponse() {},
     // workerd lists the sockets it still has open. The harness derives that list from the
     // sockets themselves (a closed half is not connected), which is the same information
     // workerd keeps — and a freshly accepted socket is listed at once.
@@ -427,6 +437,14 @@ describe('Room Durable Object never touches storage', () => {
     expect(lastFrame(clientB)).toMatchObject({ type: 'chat' });
     expect(framesOf(clientA).filter((frame) => frame.includes('ciphertext'))).toHaveLength(0);
 
+    // A's presence frames up to here list both peers.
+    const presenceBefore = framesOf(clientA)
+      .filter((frame) => frame.includes('"presence"'))
+      .map((frame) => JSON.parse(frame) as { peers: string[] });
+    expect(presenceBefore.at(-1)?.peers?.slice().sort()).toEqual(
+      [welcomeA.peerId, welcomeB.peerId].sort(),
+    );
+
     // Leave: with the hibernation API the runtime gives the room no per-socket close event:
     // when B's socket closes the runtime simply stops listing it, and membership (what a new
     // join is told, and what presence frames report) is a projection of that list.
@@ -435,14 +453,8 @@ describe('Room Durable Object never touches storage', () => {
     expect((serverB as unknown as { readyState: number }).readyState).toBe(3);
     expect((clientB as unknown as { readyState: number }).readyState).toBe(3);
 
-    // A's presence frames before the leave listed both peers. After the leave, a new join
-    // is told the room's current membership, which no longer includes B.
-    const presenceBefore = framesOf(clientA)
-      .filter((frame) => frame.includes('"presence"'))
-      .map((frame) => JSON.parse(frame) as { peers: string[] });
-    expect(presenceBefore.at(-1)?.peers?.slice().sort()).toEqual(
-      [welcomeA.peerId, welcomeB.peerId].sort(),
-    );
+    // After the leave, a new join is told the room's current membership,
+    // which no longer includes B.
     const late = await join(room);
     const lateWelcome = (framesOf(late)
       .map((frame) => JSON.parse(frame) as { type?: string; peers?: string[] })

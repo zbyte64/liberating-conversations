@@ -22,7 +22,13 @@ import { DurableObject } from 'cloudflare:workers';
 
 import type { Env } from './env.js';
 import { PEER_ID_PATTERN, ROOM_CAPACITY } from './limits.js';
-import { RoomProtocol, type RelaySocket, type RoomUsage } from './protocol.js';
+import {
+  HEARTBEAT_PING,
+  HEARTBEAT_PONG,
+  RoomProtocol,
+  type RelaySocket,
+  type RoomUsage,
+} from './protocol.js';
 
 export type { ChatFrame, ClientFrame, EnvelopeFrame, HelloFrame, RelaySocket } from './protocol.js';
 export {
@@ -57,6 +63,8 @@ export class RoomDurableObject extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.#protocol = new RoomProtocol(ctx.id.name ?? '');
+    // The runtime answers the keep-alive itself, so a ping never wakes this object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(HEARTBEAT_PING, HEARTBEAT_PONG));
   }
 
   /** Diagnostics only: clear the in-memory usage counters (never storage). */
@@ -117,16 +125,17 @@ export class RoomDurableObject extends DurableObject<Env> {
     this.#protocol.receive(asRelaySocket(ws), raw);
   }
 
-  override webSocketClose(ws: WebSocket, _code: number, _reason: string): void {
+  override webSocketClose(ws: WebSocket, code: number, _reason: string): void {
+    // Answer the close the peer started, so the close handshake completes on both ends.
+    closeSocket(ws, code);
     // With the hibernation API the runtime has already dropped the socket from its list by
     // the time this runs; presence is re-derived from that list on the next event.
     this.#protocol.setSockets([...this.#sockets().values()].map(asRelaySocket));
     this.#protocol.broadcastPresence();
-    void ws;
   }
 
   override webSocketError(ws: WebSocket): void {
-    this.webSocketClose(ws, 1006, 'error');
+    this.webSocketClose(ws, 1011, 'error');
   }
 
   /**
@@ -160,4 +169,18 @@ function asRelaySocket(ws: WebSocket): RelaySocket {
     send: (data: string) => ws.send(data),
     peerId: () => peerOf(ws),
   };
+}
+
+/**
+ * Close a socket with a code a server may send: 1000, or the application range 3000–4999.
+ * Any other code (1005, 1006, 1011 …) becomes a normal closure. A socket the runtime already
+ * closed refuses the call, which is harmless here.
+ */
+function closeSocket(ws: WebSocket, code: number): void {
+  const sendable = code === 1000 || (code >= 3000 && code <= 4999) ? code : 1000;
+  try {
+    ws.close(sendable, 'closed');
+  } catch {
+    // Already closed.
+  }
 }

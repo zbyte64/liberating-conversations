@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAX_FRAME_BYTES, RELAY_VERSION } from '../src/limits.js';
+import { MAX_FRAME_BYTES, RATE_LIMIT_BURST, RELAY_VERSION, ROOM_CAPACITY } from '../src/limits.js';
 import { RoomProtocol, type RelaySocket } from '../src/protocol.js';
 
 /**
@@ -14,6 +14,15 @@ import { RoomProtocol, type RelaySocket } from '../src/protocol.js';
  */
 
 const ROOM_ID = 'room_relay_rules_test';
+
+// The bucket refills on wall-clock time. Freeze Date so a burst is a burst, not a race with the loop.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 interface Sent {
   readonly text: string;
@@ -141,14 +150,41 @@ describe('room relay: forwarding rules', () => {
 
   it('rate-limits per socket and reports it as `rate_limited`', () => {
     const { protocol, a, b } = room();
-    // The bucket holds 300 frames; the 301st in one burst is refused.
-    for (let index = 0; index < 300; index += 1) {
+    // The bucket holds RATE_LIMIT_BURST frames; the next one in the same instant is refused.
+    for (let index = 0; index < RATE_LIMIT_BURST; index += 1) {
       protocol.receive(a, JSON.stringify({ type: 'hello', v: RELAY_VERSION }));
     }
     expect(lastFrame(a)).toMatchObject({ type: 'hello-ack' });
     protocol.receive(a, JSON.stringify({ type: 'hello', v: RELAY_VERSION }));
     expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'rate_limited' });
     expect(b.sent).toEqual([]);
+  });
+
+  it('keeps one budget per peer however often the platform hands out its socket', () => {
+    const protocol = new RoomProtocol(ROOM_ID);
+    const hello = JSON.stringify({ type: 'hello', v: RELAY_VERSION });
+    // room.ts builds a new wrapper for each call; the budget must follow the peer, not the wrapper.
+    for (let index = 0; index < RATE_LIMIT_BURST; index += 1) {
+      protocol.receive(socket('p1'), hello);
+    }
+    const wrapper = socket('p1');
+    protocol.receive(wrapper, hello);
+    expect(lastFrame(wrapper)).toMatchObject({ type: 'error', code: 'rate_limited' });
+  });
+
+  it('does not refuse a hub copying the roster to a full room as it joins', () => {
+    // Thirty joins in one second: on each join the hub writes the roster to everyone present.
+    const protocol = new RoomProtocol(ROOM_ID);
+    const peers = Array.from({ length: ROOM_CAPACITY }, (_, index) => socket(`p${index + 1}`));
+    const hub = peers[0];
+    if (hub === undefined) throw new Error('no peers');
+    protocol.setSockets(peers);
+    for (let present = 2; present <= ROOM_CAPACITY; present += 1) {
+      for (let to = 2; to <= present; to += 1) {
+        protocol.receive(hub, JSON.stringify({ type: 'chat', envelope: envelope('p1', `p${to}`) }));
+      }
+    }
+    expect(frames(hub).filter((frame) => frame.code === 'rate_limited')).toEqual([]);
   });
 
   it('sends presence to everyone on join and on leave', () => {
@@ -214,5 +250,13 @@ describe('room relay: forwarding rules', () => {
     protocol.resetUsage();
     expect(protocol.usage(3)).toMatchObject({ upgradeRequests: 0, framesIn: 0, framesOut: 0 });
     expect(b.sent).toHaveLength(1);
+  });
+
+  it('answers the keep-alive with a pong and does not count it as traffic', () => {
+    const { protocol, a } = room();
+    const before = protocol.usage(3).framesIn;
+    protocol.receive(a, JSON.stringify({ type: 'ping' }));
+    expect(lastFrame(a)).toEqual({ type: 'pong' });
+    expect(protocol.usage(3).framesIn).toBe(before);
   });
 });

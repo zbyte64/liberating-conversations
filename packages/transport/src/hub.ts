@@ -9,7 +9,9 @@
 import { toIceServers, type IceConfig, type RtcCandidate, type WebRtcFactory } from './webrtc.js';
 import { HubPeer, type PathKind } from './hub-peer.js';
 import { EnvelopeBox, RelayLeg, defaultSocketFactory, type SocketFactory } from './envelope-box.js';
+import { Backoff, DEFAULT_BACKOFF } from './backoff.js';
 import { DeDuplicator } from './ordering.js';
+import { LegHeartbeat } from './leg-heartbeat.js';
 import type { MessageBody, SignalBody } from '@libcon/protocol';
 
 /** One knock, kept in the hub's memory until admitted or denied. */
@@ -78,6 +80,11 @@ export class Hub {
   } | null = null;
   #joinTimer: ReturnType<typeof setTimeout> | null = null;
   #closed = false;
+  /** The current leg's heartbeat (see `leg-heartbeat.ts`). */
+  #heartbeat: LegHeartbeat | null = null;
+  readonly #backoff = new Backoff(DEFAULT_BACKOFF);
+  /** Cancels the pending redial after a dropped leg, if one is pending. */
+  #cancelRedial: (() => void) | null = null;
 
   constructor(options: HubOptions, events: HubEvents = {}) {
     this.#options = options;
@@ -106,7 +113,9 @@ export class Hub {
   async connect(): Promise<{ peerId: string; roomId: string }> {
     if (this.#closed) throw new Error('hub is closed');
     // Only a previous connection (a reconnect) closes its leg here. A hub that never
-    // connected has no socket to retire.
+    // connected has no socket to retire. A manual connect also takes over from a pending redial.
+    this.#stopRedial();
+    this.#stopHeartbeat();
     this.#leg?.close();
     // One join at a time: `open` listeners may fire more than once for one socket (a
     // manual relay emits it per listener), and each would otherwise overwrite the join
@@ -122,6 +131,7 @@ export class Hub {
           this.#options.relayUrl,
           {
             onFrame: (frame) => {
+              if (this.#leg === leg) this.#heartbeat?.received();
               this.#onFrame(frame);
               if (accepted === null && this.#peerId !== null) {
                 accepted = { peerId: this.#peerId, roomId: this.#options.roomId };
@@ -133,10 +143,7 @@ export class Hub {
             // is still joining.
             onClose: () => {
               if (this.#closed || this.#leg !== leg) return;
-              this.#leg = null;
-              for (const peer of this.#peers.values()) peer.close();
-              this.#peers.clear();
-              this.#events.onDisconnected?.(0);
+              this.#dropLeg();
             },
           },
           this.#options.webSocket ?? defaultSocketFactory(),
@@ -153,6 +160,14 @@ export class Hub {
       // Assigned outside the relay callbacks' capture: they read `this.#leg` and must see
       // the instance, not a variable still being initialised.
       this.#leg = leg;
+      // The heartbeat starts once the socket is open, as the participant's does. A socket that
+      // never opens is the join timer's to fail.
+      leg.waitForOpen(15_000).then(
+        () => {
+          if (this.#leg === leg) this.#startHeartbeat(leg);
+        },
+        () => undefined,
+      );
     });
     // The join resolves from the welcome frame. A `presence` the room broadcasts for this hub
     // can arrive *before* the hub has adopted its own new peer ID; `#onPresenceFrame` adopts it
@@ -270,7 +285,14 @@ export class Hub {
    * so `PeerConnection` queues stay bounded (`send` waits for the in-flight copy).
    */
   async #broadcastChat(text: string, skipPeerId?: string): Promise<void> {
-    const body = { type: 'chat' as const, seq: this.#seq++, clock: this.#stamp(), body: text };
+    // A relayed line names its author (the peer it is not echoed back to); the hub's own has none.
+    const body = {
+      type: 'chat' as const,
+      seq: this.#seq++,
+      clock: this.#stamp(),
+      body: text,
+      ...(skipPeerId !== undefined ? { author: skipPeerId } : {}),
+    };
     const results = await Promise.all(
       [...this.#peers]
         .filter(([peerId]) => peerId !== skipPeerId)
@@ -290,10 +312,65 @@ export class Hub {
     if (this.#joinTimer) clearTimeout(this.#joinTimer);
     this.#joinWant?.reject(new Error('hub closed'));
     this.#joinWant = null;
+    this.#stopRedial();
+    this.#stopHeartbeat();
     for (const peer of this.#peers.values()) peer.close();
     this.#peers.clear();
     this.#leg?.close();
     this.#leg = null;
+  }
+
+  #stopRedial(): void {
+    this.#cancelRedial?.();
+    this.#cancelRedial = null;
+  }
+
+  #stopHeartbeat(): void {
+    this.#heartbeat?.stop();
+    this.#heartbeat = null;
+  }
+
+  #startHeartbeat(leg: RelayLeg): void {
+    this.#stopHeartbeat();
+    const heartbeat = new LegHeartbeat(leg, this.#now, () => {
+      if (this.#leg === leg) this.#dropLeg();
+    });
+    this.#heartbeat = heartbeat;
+    heartbeat.start();
+  }
+
+  /**
+   * The relay leg is gone: stop its heartbeat, drop the peers it carried, then redial after the
+   * backoff's delay. Only a hub that has joined redials; a first join that fails is the caller's
+   * to retry. Peers leave with the leg, and rejoining starts from welcome, as for a participant.
+   */
+  #dropLeg(): void {
+    this.#stopHeartbeat();
+    this.#leg?.close();
+    this.#leg = null;
+    for (const peer of this.#peers.values()) peer.close();
+    this.#peers.clear();
+    const retryInMs = this.#backoff.next(this.#now());
+    this.#events.onDisconnected?.(retryInMs);
+    if (this.#peerId !== null) this.#redialIn(retryInMs);
+  }
+
+  #redialIn(ms: number): void {
+    this.#stopRedial();
+    const timer = setTimeout(() => {
+      this.#cancelRedial = null;
+      void this.#redial();
+    }, ms);
+    this.#cancelRedial = () => clearTimeout(timer);
+  }
+
+  /** One redial. A join that fails leaves the leg dropped again, which schedules the next. */
+  async #redial(): Promise<void> {
+    try {
+      await this.connect();
+    } catch {
+      if (!this.#closed) this.#dropLeg();
+    }
   }
 
   // ------------------------------------------------------------------ frames
@@ -318,6 +395,7 @@ export class Hub {
         // socket nobody holds, so rooms would ignore everything the hub says.
         this.#peerId = typed.peerId ?? '';
         this.#box.setPeerId(typed.peerId ?? '');
+        this.#backoff.resetIfStable(this.#now());
         if (timer) clearTimeout(timer);
         this.#joinTimer = null;
         this.#joinWant = null;

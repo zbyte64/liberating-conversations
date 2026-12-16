@@ -17,8 +17,9 @@ import {
   type SignalBody,
 } from '@libcon/protocol';
 
-import { Backoff, delay } from './backoff.js';
+import { Backoff, DEFAULT_BACKOFF, delay } from './backoff.js';
 import { ClockSync, type ClockEstimate } from './clock.js';
+import { LegHeartbeat } from './leg-heartbeat.js';
 import { DeDuplicator } from './ordering.js';
 import type { RtcDescription } from './webrtc.js';
 import type { PathKind } from './hub-peer.js';
@@ -107,8 +108,6 @@ export interface ParticipantEvents {
   readonly onError?: (code: string, message: string) => void;
 }
 
-const DEFAULT_BACKOFF = { baseMs: 200, maxMs: 4_000, jitter: 0.25, resetAfterMs: 10_000 };
-
 export class Participant {
   readonly #options: ParticipantOptions;
   readonly #events: ParticipantEvents;
@@ -119,6 +118,8 @@ export class Participant {
   readonly #clock = new ClockSync();
   readonly #chatListeners = new Set<ParticipantEvents['onChat']>();
   #leg: RelayLeg | null = null;
+  /** The current leg's heartbeat (see `leg-heartbeat.ts`). */
+  #heartbeat: LegHeartbeat | null = null;
   /** The current socket, kept for diagnostics and for tests that simulate a network cut. */
   socket: SocketLike | null = null;
   #peerId: string | null = null;
@@ -178,6 +179,7 @@ export class Participant {
   async connect(): Promise<{ peerId: string; roomId: string }> {
     if (this.#closed) throw new Error('participant is closed');
     // Only a previous connection (a reconnect) closes its leg here.
+    this.#stopHeartbeat();
     this.#leg?.close();
     return new Promise<{ peerId: string; roomId: string }>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('timed out joining the room')), 15_000);
@@ -188,13 +190,20 @@ export class Participant {
       const socket = (this.#options.webSocket ?? defaultSocketFactory())(this.#options.relayUrl);
 
       this.socket = socket;
-      this.#socketReady = socketOpened(socket);
+      const opened = socketOpened(socket);
+      this.#socketReady = opened;
       this.#welcomeSync();
 
       const leg = new RelayLeg(
         this.#options.relayUrl,
         {
-          onFrame: (frame) => this.#onFrame(frame),
+          onFrame: (frame) => {
+            // A leg that was replaced or abandoned may still deliver a frame or two: none of
+            // them is news about this connection.
+            if (this.#leg !== leg) return;
+            this.#heartbeat?.received();
+            this.#onFrame(frame);
+          },
           // Only the *current* leg may schedule a reconnect. Closing the previous leg (the
           // line above) fires its close handler synchronously while this one is being built;
           // treating that as the current connection's death would tear down the socket that is
@@ -219,7 +228,7 @@ export class Participant {
         this.#leg = null;
         reject(error);
       });
-      void this.#onSocketReady();
+      void this.#onSocketReady(leg, opened);
     });
   }
 
@@ -506,6 +515,7 @@ export class Participant {
     if (this.#joinTimer) clearTimeout(this.#joinTimer);
     this.#joinWant?.reject(new Error('participant closed'));
     this.#joinWant = null;
+    this.#stopHeartbeat();
     this.#leg?.close();
     this.#leg = null;
     this.socket = null;
@@ -551,6 +561,9 @@ export class Participant {
         join?.resolve({ peerId, roomId: typed.roomId ?? '' });
         return;
       }
+      case 'pong':
+        // The answer to a heartbeat ping; its arrival was recorded as proof of life on the way in.
+        return;
       case 'presence':
         this.#events.onPresence?.(typed.peers ?? []);
         return;
@@ -570,15 +583,22 @@ export class Participant {
     }
   }
 
-  /** Once the socket opened: greet the relay and, on a reconnect, knock again. */
-  async #onSocketReady(): Promise<void> {
+  /**
+   * Once this leg's socket opened: start its heartbeat, greet the relay and, on a reconnect,
+   * knock again. Bound to the leg it was made for: a socket that opens after its leg was
+   * replaced or abandoned must not greet or knock on the leg that replaced it.
+   */
+  async #onSocketReady(leg: RelayLeg, opened: Promise<void>): Promise<void> {
     try {
-      await this.#socketReady;
+      await opened;
     } catch {
       return;
     }
-    const leg = this.#leg;
-    if (this.#closed || !leg || !this.socket || this.socket.readyState !== 1) return;
+    if (this.#closed || this.#leg !== leg) return;
+    // Started before the readyState check: a socket the platform left in CLOSING without a close
+    // event is then found by the heartbeat instead of waiting forever.
+    this.#startHeartbeat(leg);
+    if (!this.socket || this.socket.readyState !== 1) return;
     leg.send({ type: 'hello', v: PROTOCOL_VERSION });
     if (this.#peerId !== null) {
       // Two things happen on a reconnect, in this order:
@@ -673,8 +693,10 @@ export class Participant {
       case 'chat': {
         const receivedAt = this.#now();
         const info = { receivedAt, path } as const;
-        this.#events.onChat?.(from, body.body, info);
-        for (const listener of this.#chatListeners) listener?.(from, body.body, info);
+        // Only the hub may speak for another peer: it relays every participant's line.
+        const author = body.author !== undefined && from === this.#hubPeerId ? body.author : from;
+        this.#events.onChat?.(author, body.body, info);
+        for (const listener of this.#chatListeners) listener?.(author, body.body, info);
         return;
       }
       case 'app': {
@@ -995,8 +1017,31 @@ export class Participant {
     return { offset: this.#clock.estimate()?.offset ?? 0, age };
   }
 
+  /** Start the heartbeat of a leg whose socket is open (see `#onSocketReady`). */
+  #startHeartbeat(leg: RelayLeg): void {
+    this.#stopHeartbeat();
+    const heartbeat = new LegHeartbeat(leg, this.#now, (reason) => this.#abandonLeg(leg, reason));
+    this.#heartbeat = heartbeat;
+    heartbeat.start();
+  }
+
+  #stopHeartbeat(): void {
+    this.#heartbeat?.stop();
+    this.#heartbeat = null;
+  }
+
+  /** Give up on a leg that stopped answering, then redial exactly as after any dropped leg. */
+  #abandonLeg(leg: RelayLeg, reason: string): void {
+    if (this.#leg !== leg) return;
+    // Nothing is waited for from the socket: a close that never completes is left behind, and
+    // the leg is detached first, so whatever the socket still delivers reaches nobody.
+    leg.close();
+    this.#onLegClosed(reason);
+  }
+
   #onLegClosed(reason: string): void {
     if (this.#closed) return;
+    this.#stopHeartbeat();
     this.#leg = null;
     this.socket = null;
     this.#teardownP2p();

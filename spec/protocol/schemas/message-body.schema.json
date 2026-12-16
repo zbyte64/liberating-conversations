@@ -104,6 +104,9 @@
         "body": {
           "type": "string",
           "maxLength": 4000
+        },
+        "author": {
+          "$ref": "#/$defs/PeerId"
         }
       },
       "required": [
@@ -131,6 +134,10 @@
         "offset",
         "age"
       ]
+    },
+    "PeerId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,32}$"
     },
     "PingBody": {
       "type": "object",
@@ -268,10 +275,6 @@
         "clock",
         "peer"
       ]
-    },
-    "PeerId": {
-      "type": "string",
-      "pattern": "^[A-Za-z0-9_-]{1,32}$"
     },
     "DenyBody": {
       "type": "object",

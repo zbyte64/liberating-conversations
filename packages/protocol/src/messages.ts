@@ -47,6 +47,11 @@ export const chatMessageSchema = z
     type: z.literal('chat'),
     ...messageBase,
     body: z.string().max(4000),
+    /**
+     * Who wrote the line, when it is not the sender: the hub fans a participant's line out to
+     * everyone else, and without this every relayed line would read as the hub's own.
+     */
+    author: peerIdSchema.optional(),
   })
   .meta({ id: 'ChatBody' });
 

@@ -13,6 +13,9 @@ export interface BackoffOptions {
   readonly random?: () => number;
 }
 
+/** The relay reconnect schedule: 200 ms doubling to 4 s, ±25% jitter, reset after 10 s stable. */
+export const DEFAULT_BACKOFF = { baseMs: 200, maxMs: 4_000, jitter: 0.25, resetAfterMs: 10_000 };
+
 export class Backoff {
   readonly #baseMs: number;
   readonly #maxMs: number;

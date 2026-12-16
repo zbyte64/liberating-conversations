@@ -2,14 +2,11 @@
  * The Room Durable Object's protocol, as pure functions.
  *
  * This module is the *behaviour* of the relay with no runtime around it: it needs nothing but
- * a list of open sockets and a way to write to one. Three things use it, and all three
- * therefore share one implementation of the frame contract:
+ * a list of open sockets and a way to write to one. Two things use it, and both therefore
+ * share one implementation of the frame contract:
  *
  * - `room.ts` — the Durable Object, which supplies `ctx.getWebSockets()` and `ws.send`;
- * - `test/relay-harness.ts` — the real Durable Object class in Node, behind a socket factory;
- * - `apps/web/src/lib/memory-relay.ts` — a local-only relay inside the app Worker, so a
- *   local run serves `/room/:roomId` on the app's own origin with no second port (a
- *   deployment uses the `SIGNALING` service binding instead).
+ * - `test/relay-rules.test.ts` — the same rules against fake sockets, with no runtime.
  *
  * Hard rules (ROADMAP §3 "Security model"), enforced by tests:
  * - no storage of any kind: the room lives in memory and is rebuilt from the socket list;
@@ -57,6 +54,16 @@ export interface EnvelopeFrame {
   readonly type: 'signal' | 'relay';
   readonly payload: { readonly iv: string; readonly epoch: number; readonly ct: string };
 }
+
+/**
+ * The keep-alive a client sends on its socket, byte for byte: the participant sends
+ * `JSON.stringify({ type: 'ping' })` (`packages/transport/src/participant.ts`). The Durable
+ * Object's runtime answers it with `HEARTBEAT_PONG` without waking the object (`room.ts`
+ * registers the pair). `RoomProtocol` answers it too, for relays without that runtime. It is
+ * not counted as traffic.
+ */
+export const HEARTBEAT_PING = '{"type":"ping"}';
+export const HEARTBEAT_PONG = '{"type":"pong"}';
 
 export type ClientFrame = HelloFrame | ChatFrame;
 
@@ -155,7 +162,7 @@ export class RecentEvents {
   }
 }
 
-/** Per-socket rate limiter: a token bucket kept in memory. */
+/** Rate limiter for one peer's socket: a token bucket kept in memory. */
 export class TokenBucket {
   #tokens = RATE_LIMIT_BURST;
   #updated = Date.now();
@@ -181,7 +188,8 @@ export class RoomProtocol {
   #sockets: readonly RelaySocket[] = [];
   /** Highest numeric peer ID handed out in this incarnation (memory only). */
   #nextPeerNumber = 1;
-  readonly #buckets = new WeakMap<RelaySocket, TokenBucket>();
+  /** One budget per peer ID. Peer IDs are never reused within an incarnation. */
+  readonly #buckets = new Map<string, TokenBucket>();
   readonly #usage = { upgrades: 0, framesIn: 0, framesOut: 0 };
   #recent = {
     upgrades: new RecentEvents(),
@@ -204,6 +212,11 @@ export class RoomProtocol {
 
   setSockets(sockets: readonly RelaySocket[]): void {
     this.#sockets = sockets;
+    // A departed peer's budget goes with it.
+    const present = new Set(this.peerIds());
+    for (const peer of this.#buckets.keys()) {
+      if (!present.has(peer)) this.#buckets.delete(peer);
+    }
   }
 
   /** Opaque peer IDs currently attached, in join order. */
@@ -284,7 +297,7 @@ export class RoomProtocol {
   /**
    * Handle one client frame. Returns nothing: every outcome is a frame written to a socket.
    *
-   * Order of checks: binary/oversized (by shape only), per-socket budget, JSON, frame shape,
+   * Order of checks: binary/oversized (by shape only), keep-alive, per-peer budget, JSON, frame shape,
    * envelope room and major version, then routing. The payload is never touched.
    */
   receive(socket: RelaySocket, raw: string | ArrayBuffer): void {
@@ -295,8 +308,12 @@ export class RoomProtocol {
       this.sendError(socket, 'invalid_message', 'Only JSON text frames up to the size limit');
       return;
     }
-    const bucket = this.#buckets.get(socket) ?? new TokenBucket();
-    this.#buckets.set(socket, bucket);
+    if (text === HEARTBEAT_PING) {
+      this.send(socket, HEARTBEAT_PONG);
+      return;
+    }
+    const bucket = this.#buckets.get(peer) ?? new TokenBucket();
+    this.#buckets.set(peer, bucket);
     if (!bucket.take()) {
       this.sendError(socket, 'rate_limited', 'Too many messages');
       return;

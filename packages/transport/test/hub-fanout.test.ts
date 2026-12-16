@@ -44,6 +44,7 @@ async function room(names: readonly string[]) {
   await hub.connect();
   const peers = names.map((name) => {
     const chats: string[] = [];
+    const authors: string[] = [];
     const participant = new Participant(
       {
         roomId: ROOM,
@@ -53,9 +54,14 @@ async function room(names: readonly string[]) {
         webrtc: null,
         webSocket: factory,
       },
-      { onChat: (_from, text) => chats.push(text) },
+      {
+        onChat: (from, text) => {
+          chats.push(text);
+          authors.push(from);
+        },
+      },
     );
-    return { participant, chats, name };
+    return { participant, chats, authors, name };
   });
   for (const peer of peers) {
     await peer.participant.connect();
@@ -77,6 +83,8 @@ describe('hub fan-out identity', () => {
       await sleep(100);
       expect(hubChats).toEqual(['once']);
       for (const peer of others) expect(peer.chats, peer.name).toEqual(['once']);
+      // Relayed by the hub, the line still names Ann, not the hub.
+      for (const peer of others) expect(peer.authors, peer.name).toEqual([ann.participant.peerId]);
       expect(ann.chats, 'the sender hears its own line back').toEqual([]);
     } finally {
       for (const peer of peers) peer.participant.close();
@@ -91,6 +99,7 @@ describe('hub fan-out identity', () => {
       await waitFor(() => peers.every((peer) => peer.chats.length > 0), 'everyone to hear it');
       await sleep(100);
       for (const peer of peers) expect(peer.chats, peer.name).toEqual(['hello room']);
+      for (const peer of peers) expect(peer.authors, peer.name).toEqual([hub.peerId]);
     } finally {
       for (const peer of peers) peer.participant.close();
       hub.close();

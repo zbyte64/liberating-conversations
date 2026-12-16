@@ -58,6 +58,14 @@ export class FakeRoom {
     this.broadcastPresence();
   }
 
+  /**
+   * Half-open every socket the room serves: each stays open, but nothing reaches either end
+   * and no close event fires. What a network that silently stopped carrying frames looks like.
+   */
+  silenceAll(): void {
+    for (const { socket } of this.#sockets.values()) socket.silent = true;
+  }
+
   /** Kick every socket (abnormal) — used for chaos tests. */
   dropAll(): void {
     for (const { socket } of [...this.#sockets.values()]) this.drop(socket);
@@ -89,6 +97,7 @@ export class FakeRoom {
   }
 
   receive(socket: TestSocket, text: string): void {
+    if (socket.silent) return;
     this.#options.onRelay?.('in');
     let frame: Frame;
     try {
@@ -99,6 +108,10 @@ export class FakeRoom {
     }
     if (frame['type'] === 'hello') {
       socket.push({ type: 'hello-ack', v: '0.1' });
+      return;
+    }
+    if (frame['type'] === 'ping') {
+      socket.push({ type: 'pong' });
       return;
     }
     if (frame['type'] !== 'chat') {
@@ -133,6 +146,8 @@ class TestSocket {
   readonly url: string;
   peerId: string | null = null;
   readyState = 0;
+  /** Half-open: still open, but no frame reaches either end (see `FakeRoom.silenceAll`). */
+  silent = false;
   readonly #listeners = new Map<string, Array<(...args: unknown[]) => void>>();
   readonly #room: FakeRoom;
 
@@ -177,7 +192,7 @@ class TestSocket {
   }
 
   push(frame: Frame): void {
-    if (this.readyState !== 1) return;
+    if (this.readyState !== 1 || this.silent) return;
     const text = JSON.stringify(frame);
     this.emit('message', { data: text });
   }
