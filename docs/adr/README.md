@@ -31,6 +31,7 @@ and marking the old one superseded; decisions are not edited away.
 | 23  | Admission defaults: participants do not facilitate until the host grants it          | [0030](0030-participants-do-not-facilitate-by-default.md)                   |
 | 24  | Structure visuals: purpose-built surfaces per structure, not a generic canvas        | [0031](0031-structure-specific-visual-surfaces.md)                          |
 | 25  | Visual libraries: compose MIT libraries (Motion, dnd-kit, …), not a whiteboard SDK   | [0032](0032-visual-libraries-compose-mit.md)                                |
+| 26  | Room host handover: an acting host while the owner is away                           | [0033](0033-room-host-handover.md)                                          |
 
 ## Format
 

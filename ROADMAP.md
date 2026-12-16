@@ -26,6 +26,7 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 | Topology | Star around an authoritative **state host**, with host migration | One source of truth for steps, timers, and groupings; migration is a first-class feature |
 | Facilitation | Human or agent can facilitate, including fully agent-run sessions. Handing facilitation to an agent needs only the host's approval | "Facilitator" (who drives) and "state host" (who holds state) are separate roles |
 | Host delegation | The host may delegate their host-only duties (admission, capability grants, kick, session settings) to an agent | Host-only actions are capabilities like any other, so they can be delegated and revoked |
+| Host handover | While the room host is away (8 s off the relay), the first present person who facilitates, or else the first present person, acts as host; never an agent automatically. The owner gets the role back by reclaiming their seat, whose secret survives the tab | A room keeps running when its owner closes the tab; every handover is announced in the activity log (ADR 0033) |
 | Identity | Free-text display names only; avatars and colors come after v1 | No identity data beyond a name chosen per session |
 | LLM agents | External peers only, joining through a local **MCP bridge** | The app ships no LLM keys or inference; agent cost and choice belong to whoever runs the bridge |
 | Access | Invite link with a secret in the URL fragment, end-to-end encryption, host lobby | The Worker sees only room IDs and ciphertext |
