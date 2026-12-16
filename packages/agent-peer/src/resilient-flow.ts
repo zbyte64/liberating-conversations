@@ -241,6 +241,16 @@ export class ResilientFlow {
     this.inner.followHost(peer);
   }
 
+  /**
+   * The host's socket, learned from its own frames: this layer listens to it, and the session
+   * addresses its knocks, commands and requests to it. Until then those go to the whole room,
+   * which is the only way to reach a host nobody has named yet.
+   */
+  #learnHost(peer: string): void {
+    this.#hostPeer = peer;
+    this.inner.followHost(peer);
+  }
+
   get term(): number {
     return this.#term;
   }
@@ -919,7 +929,7 @@ export class ResilientFlow {
         // beats as a host are the room's. A browser that was not told learns its host from the
         // first beat that names it (or nominates it, if it is a rejoining deputy).
         if (!fromHost) return;
-        if (this.#hostPeer === '') this.#hostPeer = from;
+        if (this.#hostPeer === '') this.#learnHost(from);
         this.#election = { deputy: nominated, heartbeatAt };
         // A heartbeat stamped after the last one this node accepted is proof of life; an older
         // one is a frame still in flight from an earlier moment.
@@ -1001,7 +1011,7 @@ export class ResilientFlow {
       if (type === 'flow-snapshot') {
         const stamped = typeof body['host'] === 'string' ? body['host'] : '';
         const owner = stamped !== '' ? stamped : from;
-        if (owner !== '' && owner !== this.#hostPeer) this.#hostPeer = owner;
+        if (owner !== '' && owner !== this.#hostPeer) this.#learnHost(owner);
       }
       this.inner.receive(from, body);
       const peer = this.inner.peerForShare;
