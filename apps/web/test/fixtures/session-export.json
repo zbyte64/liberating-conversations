@@ -308,6 +308,7 @@
       },
       "stateHost": "p0",
       "roomHost": "p0",
+      "acting": null,
       "roster": [
         {
           "peer": "p0",

@@ -638,6 +638,97 @@ describe('a room host who rejoins under a new socket keeps the host duties', () 
   });
 });
 
+describe('an away room host is stood in for by an acting host (ADR 0033)', () => {
+  /** A room whose owner `owner` is away; Ana, Dana (who facilitates) and an agent are in it. */
+  function roomAwayOwner(): SessionHost {
+    const host = new SessionHost({
+      sessionId: 'room-1',
+      stateHost: 'host',
+      roomHost: 'owner',
+      clock: fixedClock(10_000),
+    });
+    host.addMember({
+      peer: 'owner',
+      name: 'Ada',
+      capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 1,
+    });
+    host.addMember({
+      peer: 'ana',
+      name: 'Ana',
+      capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 2,
+    });
+    host.addMember({
+      peer: 'dana',
+      name: 'Dana',
+      capabilities: ['facilitate', ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 3,
+    });
+    host.addMember({
+      peer: 'bot',
+      name: 'Bot',
+      capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+      agent: true,
+      joinedAt: 0,
+    });
+    return host;
+  }
+
+  const capabilitiesOf = (host: SessionHost, peer: string): string[] => [
+    ...(host.state.roster.find((member) => member.peer === peer)?.capabilities ?? []),
+  ];
+
+  it('appoints the first person present who holds facilitate, never the owner or an agent', () => {
+    const host = roomAwayOwner();
+    expect(host.actingCandidate(() => true)).toBe('dana');
+    expect(host.actingCandidate((peer) => peer !== 'dana')).toBe('ana');
+    expect(host.actingCandidate((peer) => peer === 'bot' || peer === 'owner')).toBeNull();
+  });
+
+  it('gives the acting host the owner’s duties and gives their own scopes back on the owner’s return', () => {
+    const host = roomAwayOwner();
+    const before = [...capabilitiesOf(host, 'ana')];
+    expect(host.actingFor('ana')).not.toBeNull();
+    expect(host.state.acting).toEqual({ peer: 'ana', owner: 'owner', scopes: before });
+    expect(capabilitiesOf(host, 'ana')).toEqual(expect.arrayContaining([...HOST_CAPABILITIES]));
+    host.rekey('owner', 'owner-2', 'Ada');
+    expect(host.returnRoomHost('owner')).not.toBeNull();
+    expect(host.state.acting).toBeNull();
+    expect(host.state.roomHost).toBe('owner-2');
+    expect(capabilitiesOf(host, 'ana')).toEqual(before);
+  });
+
+  it('reverts the first acting host when the duties pass to the next person', () => {
+    const host = roomAwayOwner();
+    const anaBefore = [...capabilitiesOf(host, 'ana')];
+    host.actingFor('ana');
+    host.actingFor('dana');
+    expect(capabilitiesOf(host, 'ana')).toEqual(anaBefore);
+    expect(capabilitiesOf(host, 'dana')).toEqual(expect.arrayContaining([...HOST_CAPABILITIES]));
+    expect(host.state.acting?.peer).toBe('dana');
+  });
+
+  it('never appoints the owner or an agent as acting host', () => {
+    const host = roomAwayOwner();
+    expect(host.actingFor('owner')).toBeNull();
+    expect(host.actingFor('bot')).toBeNull();
+    expect(host.state.acting).toBeNull();
+  });
+
+  it('follows the acting host when they reload, and returns nothing when nobody acts for the owner', () => {
+    const host = roomAwayOwner();
+    expect(host.returnRoomHost('owner')).toBeNull();
+    host.actingFor('ana');
+    host.rekey('ana', 'ana-2', 'Ana');
+    expect(host.state.acting?.peer).toBe('ana-2');
+    expect(capabilitiesOf(host, 'ana-2')).toEqual(expect.arrayContaining([...HOST_CAPABILITIES]));
+  });
+});
+
 describe('a state host that reloads proves its seat and keeps the host duties', () => {
   it('moves the state host entry, its scopes and the room host to the new socket', () => {
     const sent: Record<string, unknown>[] = [];

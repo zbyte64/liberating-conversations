@@ -364,6 +364,20 @@ export class FlowHost {
   rekey(previous: string, peer: string, name?: string): boolean {
     const event = this.#host.rekey(previous, peer, name);
     if (!event) return false;
+    const returned = this.#host.returnRoomHost(previous);
+    this.publish(returned ? [event, returned] : [event]);
+    return true;
+  }
+
+  /**
+   * Appoint an acting host while the room host is away (ADR 0033). `present` says who is in the
+   * room. Returns false when nobody can stand in.
+   */
+  appointActing(present: (peer: string) => boolean): boolean {
+    const candidate = this.#host.actingCandidate(present);
+    if (candidate === null) return false;
+    const event = this.#host.actingFor(candidate);
+    if (!event) return false;
     this.publish([event]);
     return true;
   }

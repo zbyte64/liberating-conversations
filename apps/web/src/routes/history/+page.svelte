@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
 
   import { indexedDbHistoryStore, matchesQuery, type HistoryEntry } from '#lib/history';
-  import { indexedDbSessionStore } from '#lib/rejoin';
+  import { clearRejoinToken, indexedDbSessionStore } from '#lib/rejoin';
   import {
     exportSessionMarkdown,
     importSessionJson,
@@ -76,6 +76,7 @@
 
   async function forget(roomId: string): Promise<void> {
     await historyStore.remove(roomId);
+    clearRejoinToken(roomId, localStorage);
     expanded = expanded.filter((room) => room !== roomId);
     await refresh();
   }
@@ -86,7 +87,9 @@
       await sessionStore.clearAll();
       for (let index = localStorage.length - 1; index >= 0; index -= 1) {
         const key = localStorage.key(index);
-        if (key?.startsWith('libcon.restore.')) localStorage.removeItem(key);
+        if (key?.startsWith('libcon.restore.') || key?.startsWith('libcon.session.')) {
+          localStorage.removeItem(key);
+        }
       }
       status = 'Deleted everything kept on this device.';
       expanded = [];

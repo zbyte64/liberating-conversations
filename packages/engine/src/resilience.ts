@@ -101,6 +101,11 @@ export const RESILIENCE_TIMING = Object.freeze({
    * grace + this = 2.8 s, inside the five-second budget with the relay round trips.
    */
   presenceConfirmMs: 600,
+  /**
+   * How long the room host may be away before the state host appoints an acting host (ADR
+   * 0033). A reload comes back well inside this, so a refresh never hands the room over.
+   */
+  ownerGraceMs: 8_000,
   /** The highest-ranked replica waits this long before claiming, so its betters can. */
   claimDelayMs: 300,
   /** How long a takeover waits for the previous host's last replication to land. */

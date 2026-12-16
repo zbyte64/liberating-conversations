@@ -19,7 +19,8 @@ export type ActivityKind =
   | 'settings'
   | 'proposal'
   | 'step'
-  | 'agent-action';
+  | 'agent-action'
+  | 'host';
 
 /** One line of the activity log. */
 export interface ActivityEntry {
@@ -129,6 +130,16 @@ export function activityOf(
           'revoke',
           `${actor} revoked ${event.capabilities.join(', ')} from ${nameOf(event.peer)}`,
         );
+        break;
+      case 'roomHostActing':
+        push(
+          sequenced,
+          'host',
+          `${nameOf(event.acting)} is hosting while ${nameOf(event.owner)} is away`,
+        );
+        break;
+      case 'roomHostReturned':
+        push(sequenced, 'host', `${nameOf(event.owner)} is back and hosting again`);
         break;
       case 'settingsChanged':
         push(sequenced, 'settings', `${actor} changed session settings`);

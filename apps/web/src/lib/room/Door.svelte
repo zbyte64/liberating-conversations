@@ -14,9 +14,11 @@
     ) => { readonly agent: boolean; readonly requested: readonly string[] } | undefined;
     readonly onAdmit: (peerId: string) => void;
     readonly onDeny: (peerId: string) => void;
+    /** Why no one can be let in right now, or null when the door works (ADR 0033 gap). */
+    readonly paused?: string | null;
   }
 
-  let { knocks, engineKnock, onAdmit, onDeny }: Props = $props();
+  let { knocks, engineKnock, onAdmit, onDeny, paused = null }: Props = $props();
 </script>
 
 <section class="flex flex-col gap-3" aria-labelledby="lobby-heading">
@@ -39,7 +41,9 @@
       Waiting in the lobby<span class="sr-only">: {knocks.length}</span>
     </h2>
   </div>
-  {#if knocks.length === 0}
+  {#if paused}
+    <p class="text-sm opacity-75" data-testid="lobby-paused">{paused}</p>
+  {:else if knocks.length === 0}
     <p class="text-sm opacity-75" data-testid="lobby-empty">Nobody is knocking right now.</p>
   {:else}
     <ul data-testid="lobby-list" class="flex flex-col divide-y divide-base-300">

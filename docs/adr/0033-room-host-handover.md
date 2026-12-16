@@ -47,9 +47,18 @@ role goes back to them. The state host decides both, as it decides every other e
 
 ## Consequences
 
-- A room survives its owner closing the tab: within about 10 s someone can advance steps,
-  admit knocks and remove people, and the owner gets the room back by reopening the link in
-  the same browser.
+- A room survives its owner closing the tab: within about 10 s someone can advance steps and
+  run the session, and the owner gets the room back by reopening the link in the same browser.
+- **Open: the transport hub does not move yet.** The relay hub that completes transport
+  admission lives only in the browser that created the room (`createHub` in
+  `apps/web/src/lib/room-client.ts`); the state-host migration of ADR 0026 moves the state, not
+  the hub. The hub also fans chat out. So once the owner's browser has gone, for the rest of
+  the session (a returning owner rejoins as a participant and does not reopen the hub), nobody
+  can complete a new admission and chat lines do not reach everyone. The lobby and the chat
+  sheet say so and offer no control that cannot work; a person already knocking sees no
+  explanation, because a knocker holds no session state. Moving the hub (the promoted state
+  host, or the returning owner, opens a hub under the same room id and re-admits survivors by
+  seat) is the follow-up that restores admission and chat.
 - The acting host holds real power (kick, grant) for a while. That is the cost of a room that
   keeps running; every action is in the visible activity log, as delegated actions already are
   (ADR 0006), and the owner's return reverts it. An acting host can never remove the owner:

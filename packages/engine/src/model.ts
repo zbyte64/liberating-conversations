@@ -398,6 +398,16 @@ export interface SessionState {
    * delegate may grant to or revoke from this peer. Defaults to the state host.
    */
   readonly roomHost: string;
+  /**
+   * The acting host while the room host is away (ADR 0033): who holds the owner's host duties,
+   * the owner they act for, and the scopes they held before, given back on the owner's return.
+   * Null while the owner is in the room.
+   */
+  readonly acting: {
+    readonly peer: string;
+    readonly owner: string;
+    readonly scopes: readonly string[];
+  } | null;
   /** Where every admitted peer is. */
   readonly roster: readonly SessionMember[];
   /** Pending knocks, in arrival order (host-only decisions). */
@@ -774,6 +784,23 @@ export type Event =
       readonly rotation: RotationState | null;
       /** Who it was, for the log once they are gone (absent on older events). */
       readonly name?: string;
+    }
+  /**
+   * The room host is away: `acting` holds the owner's host duties until the owner returns
+   * (ADR 0033). `scopes` is what `acting` held before, given back on the return.
+   */
+  | {
+      readonly type: 'roomHostActing';
+      readonly acting: string;
+      readonly owner: string;
+      readonly scopes: readonly string[];
+    }
+  /** The owner is back: the acting host gives back `scopes`, and `owner` hosts again. */
+  | {
+      readonly type: 'roomHostReturned';
+      readonly owner: string;
+      readonly acting: string;
+      readonly scopes: readonly string[];
     }
   | {
       readonly type: 'capabilitiesGranted';

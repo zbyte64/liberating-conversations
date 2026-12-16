@@ -66,7 +66,6 @@ export interface RoleView {
 
 /** The browser stores the page's rejoin and restore features use (injectable for tests). */
 export interface RuntimeStores {
-  readonly sessionStorage: Storage | null;
   readonly localStorage: Storage | null;
 }
 
@@ -294,7 +293,7 @@ export async function readRejoinContext(options: {
   readonly stores: RuntimeStores;
   readonly store: SessionStore;
 }): Promise<RejoinContext> {
-  const token: RejoinToken | null = loadRejoinToken(options.roomId, options.stores.sessionStorage);
+  const token: RejoinToken | null = loadRejoinToken(options.roomId, options.stores.localStorage);
   const restoreOn = restoreEnabled(options.roomId, options.stores.localStorage);
   const restored = restoreOn ? await options.store.load(options.roomId) : null;
   return {
@@ -351,6 +350,8 @@ export interface Attached {
   readonly roomHost: boolean;
   /** True when this session is (or starts as) the state host. */
   readonly isHostRole: boolean;
+  /** The seat secret this browser holds in the room (kept in localStorage, claimed per tab). */
+  readonly seat: string;
 }
 
 /**
@@ -422,9 +423,9 @@ export function attachFlow(options: AttachOptions): Attached {
   saveRejoinToken(
     options.roomId,
     { peerId: ownPeerId, name: options.ownName, secret: seat },
-    options.stores.sessionStorage,
+    options.stores.localStorage,
   );
-  return { flow: created, roomHost, isHostRole: role === 'state-host' };
+  return { flow: created, roomHost, isHostRole: role === 'state-host', seat };
 }
 
 /** What the page's degradation line shows (the same object the banner binds to). */

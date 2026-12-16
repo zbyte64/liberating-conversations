@@ -7,10 +7,10 @@ import { isSeatValue, seatSecretFromBytes } from '@libcon/engine';
  * stranger to everyone else: its member entry, its group and its notes would be orphaned
  * under the id it had. Three small pieces bridge that:
  *
- * 1. **sessionStorage** keeps `{ peerId, name, secret }` per room for as long as the tab lives.
- *    A refresh keeps the tab, so the returning browser knows which person it was; a closed tab
- *    has no session storage, and there is nothing to claim. The `secret` is a random seat
- *    secret: the room keeps only its hash, and a claim is accepted only with the secret.
+ * 1. **localStorage** keeps `{ peerId, name, secret }` per room until the local history clears
+ *    it. A refresh or a reopened invite link in the same browser returns the same person; the
+ *    `secret` is a random seat secret: the room keeps only its hash, and a claim is accepted
+ *    only with the secret.
  * 2. **IndexedDB** keeps a snapshot of the last state this browser saw, only when the person
  *    opted in (the switch in the room). It is a *display* cache: everything it shows is
  *    replaced by the host's snapshot on rejoin, and nothing in it is ever replayed as a
@@ -42,7 +42,7 @@ export function newSeatSecret(): string {
   return seatSecretFromBytes(crypto.getRandomValues(new Uint8Array(32)));
 }
 
-/** The sessionStorage key for one room. */
+/** The localStorage key for one room. */
 export function tokenKey(roomId: string): string {
   return `${TOKEN_PREFIX}${roomId}`;
 }
@@ -50,7 +50,7 @@ export function tokenKey(roomId: string): string {
 /** Read the identity this tab used in `roomId` (null when it never joined, or a new tab). */
 export function loadRejoinToken(
   roomId: string,
-  storage: Storage | null | undefined = globalThis.sessionStorage,
+  storage: Storage | null | undefined = globalThis.localStorage,
 ): RejoinToken | null {
   try {
     const raw = storage?.getItem(tokenKey(roomId));
@@ -83,7 +83,7 @@ export function saveRejoinToken(
     readonly at?: number;
     readonly secret?: string;
   },
-  storage: Storage | null | undefined = globalThis.sessionStorage,
+  storage: Storage | null | undefined = globalThis.localStorage,
 ): void {
   try {
     storage?.setItem(
@@ -103,7 +103,7 @@ export function saveRejoinToken(
 /** Forget the room's identity (a deliberate leave, so a new visit is a new person). */
 export function clearRejoinToken(
   roomId: string,
-  storage: Storage | null | undefined = globalThis.sessionStorage,
+  storage: Storage | null | undefined = globalThis.localStorage,
 ): void {
   try {
     storage?.removeItem(tokenKey(roomId));

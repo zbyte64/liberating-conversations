@@ -84,6 +84,7 @@
     type RestoredSession,
     type SessionStore,
   } from '#lib/rejoin.js';
+  import { claimSeat } from '#lib/seat-claim.js';
 
   let { data } = $props();
 
@@ -213,6 +214,15 @@
   let sessionState = $state<SessionState | null>(null);
   /** What the page shows when the state host cannot be reached (Phase 4). */
   let degradation = $state<DegradationView | null>(null);
+  /**
+   * The room's hub lives in the room creator's browser. Once another browser is the state host,
+   * that hub is gone: no one can be let in and chat cannot reach the room (ADR 0033 gap, to be
+   * closed by moving the hub to the state host). The reasons say so instead of a dead control.
+   */
+  let hubGone = $state(false);
+  const CHAT_PAUSED =
+    "Chat is paused: the room's host connection is gone, so lines cannot reach everyone.";
+  const LOBBY_PAUSED = "New people can't be let in: the room's host connection is gone.";
   /** The rejoin claim this tab made, until the host acknowledges it by rekeying. */
   let rejoinClaimed = $state(false);
   /** The opt-in session restore from IndexedDB (off unless this browser turned it on). */
@@ -240,6 +250,18 @@
   let electedHost = $state('');
   /** Tears the room session's listeners down (the page's teardown, however it opened). */
   let teardown: (() => void) | null = null;
+  /** Set when a newer tab of this browser takes the room's seat: this tab stops talking to it. */
+  let displaced = $state(false);
+  /** This tab's claim on the seat (see `claimSeat`); released when the tab leaves the room. */
+  let releaseSeat: (() => void) | null = null;
+  function displacedByAnotherTab(): void {
+    displaced = true;
+    releaseSeat?.();
+    releaseSeat = null;
+    teardown?.();
+    teardown = null;
+    session?.close();
+  }
 
   /** True when the browser carrying the state host role is an agent (an agent-run room). */
   const hostIsAgent = $derived(
@@ -479,7 +501,7 @@
       roomHostPeer: null,
       ownName: session.state.name,
       context,
-      stores: { sessionStorage: window.sessionStorage, localStorage: window.localStorage },
+      stores: { localStorage: window.localStorage },
     } satisfies AttachOptions);
     const created = attached.flow;
     flow = created;
@@ -490,6 +512,12 @@
       host: electedHost,
     });
     if (attached.isHostRole) electedHost = ownPeerId;
+    releaseSeat?.();
+    releaseSeat = claimSeat({
+      roomId: data.roomId,
+      seat: attached.seat,
+      onDisplaced: displacedByAnotherTab,
+    });
     flowView = created.view();
     viewAt = Date.now();
     created.onChange((next) => {
@@ -540,6 +568,8 @@
       flow.checkHostLoss();
       completeAdmissions();
       degradation = bannerFor(flow);
+      const host = flow.degradation().host;
+      hubGone = flowView !== null && host !== '' && host !== flowView.roomHost;
       deriveRoles();
       // A running timer has no events to redraw it: advance the page's clock once a second
       // so the countdown moves. A paused timer is frozen (its view is not running).
@@ -590,15 +620,16 @@
       return;
     }
     inviteUrl = buildInviteUrl(here, data.roomId, roomKey);
-    // The key is in sessionStorage for this tab now; drop it from the address bar.
+    // The key is kept for this browser now; drop it from the address bar.
     stripKeyFromAddress(window.location.hash);
-    // Rejoin: the identity this tab had before a refresh (sessionStorage), and the opt-in
+    // Rejoin: the identity this browser had in the room (localStorage), and the opt-in
     // session cache (IndexedDB) offered back for display. Both are local; neither is sent.
     store = indexedDbSessionStore();
     historyStore = indexedDbHistoryStore();
-    // A refresh keeps this tab's storage, so the token read here is synchronous and is what
-    // decides whether this page is a rejoining participant (it opens the room and knocks by
-    // itself, as the person it was) or a first visit (which asks who is there).
+    // A refresh or a reopened link keeps the seat in this browser, so the token read here is
+    // synchronous and is what decides whether this page is a rejoining participant (it opens
+    // the room and knocks by itself, as the person it was) or a first visit (which asks who is
+    // there).
     const rejoinToken = loadRejoinToken(data.roomId);
     context = {
       previousPeerId: rejoinToken?.peerId ?? '',
@@ -718,6 +749,8 @@
         if (watchdog !== null) clearInterval(watchdog);
         watchdog = null;
         created.close();
+        releaseSeat?.();
+        releaseSeat = null;
       };
       teardown();
     };
@@ -1120,13 +1153,17 @@
   </div>
 
   {#if degradation?.degraded}
+    {@const hostPerson =
+      flowView?.roster.find((member) => member.peer === flowView?.roomHost)?.name ??
+      roles?.hostName}
     <div
       role="alert"
       class="alert alert-warning alert-soft mt-2 text-sm"
       data-testid="degraded-banner"
     >
       <span>
-        The session host cannot be reached. The last step you saw was
+        <strong data-testid="degraded-host">{hostPerson || 'The session host'}</strong>
+        cannot be reached. The last step you saw was
         <strong data-testid="degraded-step">
           {degradation.lastStep || 'not started yet'}
         </strong>{#if degradation.lastRemaining}
@@ -1249,7 +1286,13 @@
       {/if}
 
       {#if view.isHost}
-        <Door knocks={view.knocks} engineKnock={engineKnockOf} onAdmit={admit} onDeny={deny} />
+        <Door
+          knocks={view.knocks}
+          engineKnock={engineKnockOf}
+          onAdmit={admit}
+          onDeny={deny}
+          paused={hubGone ? LOBBY_PAUSED : null}
+        />
         <Roster
           roster={flowView.roster}
           canHost={flowView.canHost}
@@ -1287,13 +1330,20 @@
       names={chatNames}
       bind:draft
       enabled={admitted && !removed}
+      paused={hubGone ? CHAT_PAUSED : null}
       onSend={send}
     />
   </Sheet>
 
   <Sheet bind:open={lobbyOpen} id="sheet-lobby" title="Lobby" testid="sheet-lobby">
     {#if view}
-      <Door knocks={view.knocks} engineKnock={engineKnockOf} onAdmit={admit} onDeny={deny} />
+      <Door
+        knocks={view.knocks}
+        engineKnock={engineKnockOf}
+        onAdmit={admit}
+        onDeny={deny}
+        paused={hubGone ? LOBBY_PAUSED : null}
+      />
     {/if}
   </Sheet>
 
@@ -1469,12 +1519,25 @@
 
 <Stage
   label="Room"
-  top={removed ? undefined : topNode}
-  anchor={!removed && showAnchor ? anchorNode : undefined}
-  rail={removed ? undefined : railNode}
-  overlay={removed ? undefined : overlayNode}
+  top={removed || displaced ? undefined : topNode}
+  anchor={!removed && !displaced && showAnchor ? anchorNode : undefined}
+  rail={removed || displaced ? undefined : railNode}
+  overlay={removed || displaced ? undefined : overlayNode}
 >
-  {#if removed}
+  {#if displaced}
+    <div
+      class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14"
+      role="status"
+      data-testid="displaced-panel"
+    >
+      <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">This room is open in another tab</h1>
+      <p class="max-w-[52ch] text-lg">
+        This browser's seat in the room now belongs to the tab you opened last, so this tab has
+        stopped. Use that tab.
+      </p>
+      <a class="btn btn-outline self-start" href="/">Back to the start</a>
+    </div>
+  {:else if removed}
     <div
       class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14"
       role="status"

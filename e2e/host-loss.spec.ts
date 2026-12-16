@@ -406,3 +406,87 @@ test.describe('three kills in one string', () => {
     }
   });
 });
+
+test.describe('owner away', () => {
+  test('a guest carries the room on while the owner is away, and the owner returns to its controls', async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    const host = await openAsHost(browser);
+    const guests: Logged[] = [];
+    try {
+      for (const name of ['Ada', 'Bo']) guests.push(await knocker(browser, host.invite, name));
+      await expect(host.page.getByTestId('knock')).toHaveCount(2);
+      for (const name of ['Ada', 'Bo']) await admit(host.page, name);
+      const ada = guests[0] as Logged;
+      const bo = guests[1] as Logged;
+      await expect(ada.page.getByTestId('own-name')).toHaveText('Ada');
+      await expect(bo.page.getByTestId('own-name')).toHaveText('Bo');
+
+      await host.page.getByTestId('start-session').click();
+      await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      await expect(bo.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+
+      // --- The owner closes its tab mid-step. The browser profile stays, so the seat in
+      // localStorage is still there when the owner comes back.
+      await host.page.close();
+
+      // --- During the gap each guest's banner names the owner by name, not by peer id. The gap
+      // lasts until the deputy takes over (about 2 s), so the banner is polled every frame and
+      // its name read in the same frame.
+      const bannerName = await ada.page
+        .waitForFunction(
+          () => document.querySelector('[data-testid="degraded-host"]')?.textContent?.trim() || '',
+          undefined,
+          { polling: 'raf', timeout: 10_000 },
+        )
+        .then((handle) => handle.jsonValue() as Promise<string>);
+      expect(bannerName, `ada console: ${ada.logs.join(' | ')}`).toBe('Hosty');
+      await ada.page.screenshot({ path: '/tmp/HostContinuity/owner-away-banner.png' });
+
+      // --- Ada, the acting host, has Next step within the budget and advances the room.
+      await expect(
+        ada.page.getByTestId('console-toggle').or(ada.page.getByTestId('advance-step')).first(),
+        `ada console: ${ada.logs.join(' | ')}`,
+      ).toBeVisible({ timeout: 12_000 });
+      // Two people are present, so the pair steps are skipped ("3 people make one group").
+      await consoleClick(ada.page, 'advance-step');
+      await expect(ada.page.getByTestId('step-title')).toHaveText('All — Harvest together', {
+        timeout: 12_000,
+      });
+      await expect(bo.page.getByTestId('step-title')).toHaveText('All — Harvest together', {
+        timeout: 12_000,
+      });
+
+      // --- Chat rides the owner's hub, so while the owner is away the composer is paused with
+      // the reason, on both guests, instead of accepting lines that never arrive.
+      for (const guest of [ada, bo]) {
+        await openSheet(guest.page, 'chat');
+        await expect(guest.page.getByTestId('chat-paused')).toContainText(
+          'host connection is gone',
+        );
+        await expect(guest.page.getByTestId('message-input')).toBeDisabled();
+        await expect(guest.page.getByTestId('send-button')).toBeDisabled();
+      }
+      await ada.page.screenshot({ path: '/tmp/HostContinuity/owner-away-chat-paused.png' });
+
+      // --- The owner opens the same link in the same browser context and has its controls back;
+      // the acting guest's are gone.
+      const back = watch(await host.context.newPage());
+      await back.goto(host.invite);
+      await expect(back.getByTestId('own-name')).toHaveText('Hosty', { timeout: 15_000 });
+      await expect(
+        back.getByTestId('console-toggle').or(back.getByTestId('advance-step')).first(),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(ada.page.getByTestId('advance-step')).toHaveCount(0, { timeout: 15_000 });
+      // The owner came back as a participant: no hub came with it, so chat stays paused.
+      await openSheet(ada.page, 'chat');
+      await expect(ada.page.getByTestId('chat-paused')).toBeVisible({ timeout: 15_000 });
+    } finally {
+      await captureTraces();
+      for (const guest of guests) await guest.context.close().catch(() => undefined);
+      await host.context.close().catch(() => undefined);
+    }
+  });
+});

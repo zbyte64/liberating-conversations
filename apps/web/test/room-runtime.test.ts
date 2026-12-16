@@ -106,7 +106,7 @@ class Wire {
   }
 }
 
-/** A storage the runtime can read: the page's sessionStorage/localStorage, in a Map. */
+/** A storage the runtime can read: the page's localStorage, in a Map. */
 function storage(): Storage {
   const entries = new Map<string, string>();
   return {
@@ -122,7 +122,7 @@ function storage(): Storage {
 }
 
 function stores(): RuntimeStores {
-  return { sessionStorage: storage(), localStorage: storage() };
+  return { localStorage: storage() };
 }
 
 const NO_REJOIN: RejoinContext = { previousPeerId: '', restoreOn: false, restored: null };
@@ -617,7 +617,7 @@ describe('rejoin and the degradation banner', () => {
   it('(f) on reload the stored token produces flow-identity and a snapshot request', async () => {
     const wire = new Wire();
     const runtimeStores = stores();
-    runtimeStores.sessionStorage?.setItem(
+    runtimeStores.localStorage?.setItem(
       tokenKey('r1'),
       JSON.stringify({ peerId: 'g2', name: 'Ada', at: 1, secret: SEAT }),
     );
@@ -652,14 +652,14 @@ describe('rejoin and the degradation banner', () => {
     expect(identity[0]?.body['secret']).toBe(SEAT);
     expect(wire.of('flow-snapshot-request').length).toBeGreaterThanOrEqual(1);
     // The new socket is the identity this tab now has, for the next reload.
-    expect(runtimeStores.sessionStorage?.getItem(tokenKey('r1'))).toContain('g9');
+    expect(runtimeStores.localStorage?.getItem(tokenKey('r1'))).toContain('g9');
     attached.flow.close();
   });
 
   it('a reload with no stored seat secret makes no identity claim (nothing to prove it with)', async () => {
     const wire = new Wire();
     const runtimeStores = stores();
-    runtimeStores.sessionStorage?.setItem(
+    runtimeStores.localStorage?.setItem(
       tokenKey('r1'),
       JSON.stringify({ peerId: 'g2', name: 'Ada', at: 1 }),
     );

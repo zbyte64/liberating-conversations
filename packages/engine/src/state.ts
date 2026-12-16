@@ -21,6 +21,7 @@ import type {
   SessionState,
   StepPosition,
 } from './model.js';
+import { HOST_CAPABILITIES } from './capabilities.js';
 
 /** The mutable working shape the reducer fills in before freezing the result. */
 type Draft = {
@@ -55,6 +56,7 @@ export function createSession(options: {
     string: emptyString(),
     stateHost: options.stateHost,
     roomHost: options.roomHost ?? options.stateHost,
+    acting: null,
     roster: [],
     lobby: [],
     stringIndex: null,
@@ -254,6 +256,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       // The room's owner keeps the room's protection under the new socket: the host duties are
       // delegated from the person the room belongs to, not from a socket id.
       if (next.roomHost === event.from) next.roomHost = event.peer;
+      if (next.acting?.peer === event.from) next.acting = { ...next.acting, peer: event.peer };
       // One entry for the person, under their new socket: the old id and the briefly-admitted
       // new id both give way to the moved member (a swap would leave the stale one behind).
       next.roster = [
@@ -329,6 +332,24 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       );
       if (!next.banned.includes(event.peer)) next.banned = [...next.banned, event.peer];
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+      return next;
+    }
+    case 'roomHostActing': {
+      // One acting host at a time: whoever stood in before gives back exactly what they held.
+      if (next.acting) setScopes(next, next.acting.peer, next.acting.scopes);
+      next.acting = { peer: event.acting, owner: event.owner, scopes: [...event.scopes] };
+      // The acting host gains the owner's host duties and facilitation, on top of what they hold.
+      next.roster = next.roster.map((member) =>
+        member.peer === event.acting
+          ? { ...member, capabilities: unique([...member.capabilities, ...HOST_CAPABILITIES]) }
+          : member,
+      );
+      return next;
+    }
+    case 'roomHostReturned': {
+      setScopes(next, event.acting, event.scopes);
+      next.acting = null;
+      next.roomHost = event.owner;
       return next;
     }
     case 'capabilitiesGranted': {
@@ -615,6 +636,13 @@ export function memberOf(state: SessionState, peer: string): SessionMember | und
 /** A pending knock with this peer id, if waiting. */
 export function lobbyEntryOf(state: SessionState, peer: string): PendingKnock | undefined {
   return state.lobby.find((knock) => knock.peer === peer);
+}
+
+/** Give a member exactly the scopes given, replacing what they hold. */
+function setScopes(state: Draft, peer: string, scopes: readonly string[]): void {
+  state.roster = state.roster.map((member) =>
+    member.peer === peer ? { ...member, capabilities: [...scopes] } : member,
+  );
 }
 
 /** Unique values, in first-seen order. */

@@ -15,6 +15,7 @@
  */
 import { validateCommand } from './commands.js';
 import { applyEvent, cloneState, createSession } from './state.js';
+import { holds } from './capabilities.js';
 import type {
   Command,
   Event,
@@ -225,6 +226,60 @@ export class SessionHost {
         peer: newPeer,
         ...(name !== undefined ? { name } : {}),
         at: this.#clock.now(),
+      },
+      'host',
+    );
+  }
+
+  /**
+   * The first person who can stand in for an away room host (ADR 0033 rule 2): the first one in
+   * admission order who holds `facilitate`, else the first one. The owner and agents never; only
+   * people `present` says are in the room. Null when nobody is.
+   */
+  actingCandidate(present: (peer: string) => boolean): string | null {
+    const people = this.#state.roster
+      .filter(
+        (member) =>
+          member.peer !== this.#state.roomHost && member.agent !== true && present(member.peer),
+      )
+      .sort((a, b) => a.joinedAt - b.joinedAt);
+    return (people.find((member) => holds(member, 'facilitate')) ?? people[0])?.peer ?? null;
+  }
+
+  /**
+   * Appoint `acting` to stand in for an away room host (ADR 0033 rule 3): they gain the owner's
+   * host duties, and their scopes before are recorded so the owner's return can give them back.
+   * Replaces any acting host already in place, which reverts first (rule 5).
+   */
+  actingFor(acting: string): SequencedEvent | null {
+    const member = this.#state.roster.find((candidate) => candidate.peer === acting);
+    if (!member || member.agent === true || acting === this.#state.roomHost) return null;
+    if (this.#state.acting?.peer === acting) return null;
+    return this.#append(
+      {
+        type: 'roomHostActing',
+        acting,
+        owner: this.#state.roomHost,
+        scopes: [...member.capabilities],
+      },
+      'host',
+    );
+  }
+
+  /**
+   * The owner has come back: `previous` was the owner's socket before its `rekey`, so the room
+   * host is again the owner and the acting host gives back its scopes (ADR 0033 rule 4). Call
+   * after `rekey`; null when nobody was acting for `previous`.
+   */
+  returnRoomHost(previous: string): SequencedEvent | null {
+    const acting = this.#state.acting;
+    if (!acting || acting.owner !== previous) return null;
+    return this.#append(
+      {
+        type: 'roomHostReturned',
+        owner: this.#state.roomHost,
+        acting: acting.peer,
+        scopes: [...acting.scopes],
       },
       'host',
     );

@@ -133,6 +133,8 @@ export class ResilientFlow {
   #watchdog: ReturnType<typeof setInterval> | null = null;
   /** The host's heartbeat timer (this browser carries the state host role). */
   #heartbeat: ReturnType<typeof setInterval> | null = null;
+  /** When the room host (and any acting host) was first seen away: the grace starts here. */
+  #dutyAwaySince: number | null = null;
   #lastHeardAt: number;
   #degraded = false;
   #lastStep = '';
@@ -395,12 +397,36 @@ export class ResilientFlow {
     // host every replica believes dead after the silence window.
     this.#stopHeartbeat();
     this.#heartbeat = setInterval(
-      () => this.#resilience?.heartbeat(),
+      () => {
+        this.#resilience?.heartbeat();
+        this.#checkRoomHost();
+      },
       Math.max(20, Math.round(RESILIENCE_TIMING.heartbeatMs / 2)),
     );
     const timer = this.#heartbeat as unknown as { unref?: () => void };
     timer.unref?.();
     this.#resilience.heartbeat();
+  }
+
+  /**
+   * ADR 0033 rules 1, 2 and 5: while nobody holding the room's host duties is in the room, the
+   * state host appoints an acting host once that has lasted `ownerGraceMs`. A reload comes back
+   * inside the grace, so a refresh never hands the room over.
+   */
+  #checkRoomHost(): void {
+    const host = this.#host;
+    if (!host) return;
+    const present = (peer: string): boolean => peer === this.#ownPeer || this.#present(peer);
+    const { roomHost, acting } = host.state;
+    if (present(roomHost) || (acting !== null && present(acting.peer))) {
+      this.#dutyAwaySince = null;
+      return;
+    }
+    const now = this.#now();
+    this.#dutyAwaySince ??= now;
+    if (now - this.#dutyAwaySince < RESILIENCE_TIMING.ownerGraceMs) return;
+    this.#dutyAwaySince = null;
+    host.appointActing(present);
   }
 
   #stopHeartbeat(): void {

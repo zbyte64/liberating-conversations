@@ -17,7 +17,7 @@ import {
  * is one test, on a fake Storage, so the page's behaviour is pinned without a browser.
  */
 
-/** A minimal `Storage` on a Map (sessionStorage or localStorage). */
+/** A minimal `Storage` on a Map (the browser's localStorage). */
 function fakeStorage(): Storage {
   const map = new Map<string, string>();
   return {
@@ -49,7 +49,7 @@ function disabledStorage(): Storage {
   } as unknown as Storage;
 }
 
-describe('rejoin token (sessionStorage)', () => {
+describe('rejoin token (localStorage)', () => {
   it('writes one token per room, under a room-scoped key', () => {
     const storage = fakeStorage();
     saveRejoinToken('room_a', { peerId: 'p1', name: 'Ada', at: 7 }, storage);

@@ -336,6 +336,10 @@ export interface FlowView {
    */
   readonly groupingKind?: string;
   readonly roster: readonly RosterView[];
+  /** The room's host (the person the room belongs to), by peer id: names are in the roster. */
+  readonly roomHost: string;
+  /** The acting host standing in while the room host is away (ADR 0033), or null. */
+  readonly acting: string | null;
   readonly groups: readonly GroupView[];
   readonly myGroup: GroupView | null;
   /** My part in the running step when it declares `roles`: client, consultant or waiting. */
@@ -1533,6 +1537,8 @@ export class FlowSession {
         agent: member.agent,
         capabilities: [...member.capabilities],
       })),
+      roomHost: state.roomHost,
+      acting: state.acting?.peer ?? null,
       groups,
       myGroup: myGroup ?? null,
       role:

@@ -17,6 +17,8 @@
     readonly names: ReadonlyMap<string, string>;
     draft: string;
     readonly enabled: boolean;
+    /** Why the composer is paused, or null when chat reaches the room (ADR 0033 gap). */
+    readonly paused: string | null;
     readonly onSend: (event: SubmitEvent) => void;
   }
 
@@ -27,6 +29,7 @@
     names,
     draft = $bindable(''),
     enabled,
+    paused,
     onSend,
   }: Props = $props();
 
@@ -71,6 +74,9 @@
         </li>
       {/each}
     </ul>
+    {#if paused}
+      <p class="text-sm opacity-75" data-testid="chat-paused">{paused}</p>
+    {/if}
     <form onsubmit={onSend} class="flex items-end gap-2 border-t border-base-300 pt-3">
       <label class="flex min-w-0 flex-1 flex-col gap-1">
         <span class="text-xs opacity-75">Say something (encrypted end to end)</span>
@@ -79,6 +85,7 @@
           class="input w-full"
           bind:value={draft}
           maxlength="4000"
+          disabled={paused !== null}
           data-testid="message-input"
         />
       </label>
@@ -86,6 +93,7 @@
         type="submit"
         class="btn btn-primary btn-circle"
         aria-label="Send"
+        disabled={paused !== null}
         data-testid="send-button"
       >
         <SendHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
