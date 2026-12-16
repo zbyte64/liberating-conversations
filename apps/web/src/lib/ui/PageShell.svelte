@@ -41,7 +41,7 @@
       >
         About
       </a>
-      <ThemeSwitch compact />
+      <ThemeSwitch />
     </nav>
   </header>
 

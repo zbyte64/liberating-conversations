@@ -99,7 +99,7 @@ test.describe('rooms, lobby and messaging', () => {
     }
   });
 
-  test('the invite link stays in the Lobby sheet once the session runs, and the theme is set from History', async ({
+  test('the invite link stays in the Lobby sheet once the session runs, and the theme switch stays on the page', async ({
     browser,
   }) => {
     test.setTimeout(90_000);
@@ -115,14 +115,14 @@ test.describe('rooms, lobby and messaging', () => {
       const lobby = await openSheet(page, 'lobby');
       await expect(lobby.getByTestId('invite-url')).toHaveText(invite);
 
-      const history = await openSheet(page, 'history');
-      await history.getByTestId('theme-night').check();
+      // The theme is set from the page's top line, not from inside a sheet.
+      await page.keyboard.press('Escape');
+      const header = page.locator('header').first();
+      await header.getByTestId('theme-night').check();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'libcon-night');
-      await history.getByTestId('theme-system').check();
+      await header.getByTestId('theme-system').check();
       await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
-      // The Instructions sheet no longer carries a theme control.
-      const instructions = await openSheet(page, 'instructions');
-      await expect(instructions.getByTestId('theme-switch')).toHaveCount(0);
+      await expect(page.getByTestId('theme-switch')).toHaveCount(1);
     } finally {
       await context.close();
     }

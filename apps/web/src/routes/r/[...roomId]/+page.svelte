@@ -1343,17 +1343,24 @@
       Room <code data-testid="room-id">{data.roomId}</code> on
       <code data-testid="room-origin">{origin}</code>.
     </p>
-    {#if admitted}
-      <div class="mt-1 text-sm">{@render identity()}</div>
-    {/if}
+    <!-- The theme stays in the page's top line while the session runs, beside who you are. -->
+    <div class="mt-1 flex items-start justify-between gap-3">
+      <div class="min-w-0 text-sm">
+        {#if admitted}{@render identity()}{/if}
+      </div>
+      <ThemeSwitch />
+    </div>
   {:else}
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <a href="/" class="font-display text-xl md:text-2xl">Liberating Conversations</a>
-      <p class="flex min-w-0 items-baseline gap-2 text-sm">
-        <span class="label-caps opacity-75">Room</span>
-        <code class="truncate opacity-75" data-testid="room-id">{data.roomId}</code>
-        <span class="sr-only">on <code data-testid="room-origin">{origin}</code></span>
-      </p>
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+        <a href="/" class="font-display text-xl md:text-2xl">Liberating Conversations</a>
+        <p class="flex min-w-0 items-baseline gap-2 text-sm">
+          <span class="label-caps opacity-75">Room</span>
+          <code class="truncate opacity-75" data-testid="room-id">{data.roomId}</code>
+          <span class="sr-only">on <code data-testid="room-origin">{origin}</code></span>
+        </p>
+      </div>
+      <ThemeSwitch />
     </div>
     {#if admitted}
       <div class="mt-1 text-sm">{@render identity()}</div>
@@ -1691,10 +1698,6 @@
 
       <section class="flex flex-col gap-3" aria-labelledby="history-device-heading">
         <h3 id="history-device-heading" class="label-caps opacity-75">On this device</h3>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="font-semibold">Theme</span>
-          <ThemeSwitch />
-        </div>
         <label class="flex items-start gap-3">
           <input
             type="checkbox"

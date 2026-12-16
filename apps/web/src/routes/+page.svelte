@@ -84,7 +84,7 @@
   <nav aria-label="Pages" class="flex items-center justify-end gap-1 px-4 py-3 md:px-6">
     <a href="/history" class="btn btn-ghost btn-sm">History</a>
     <a href="/about" class="btn btn-ghost btn-sm">About</a>
-    <ThemeSwitch compact />
+    <ThemeSwitch />
   </nav>
 
   <div class="@container flex flex-1 flex-col justify-end gap-6 px-4 pt-12 pb-8 md:px-8 md:pb-12">
