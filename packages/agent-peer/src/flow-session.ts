@@ -37,6 +37,7 @@ import {
   type Command,
   type FlowTransport,
   type LsStringPlan,
+  type NoteOrigin,
   type SequencedEvent,
   type SessionState,
   type SkippedStep,
@@ -478,6 +479,14 @@ export interface FlowView {
       readonly dots?: number;
       /** The card's status as of the rung (circled, shared), when it carries one. */
       readonly status?: string;
+      /** Where the card was brought up from, when a person copied it up a rung. */
+      readonly broughtFrom?: {
+        /** The author's display name on the card it was copied from. */
+        readonly ownerName: string;
+        /** The rung the original card sat on, and the artifact it sat in. */
+        readonly stepId: string;
+        readonly artifactId: string;
+      };
     }[];
   }[];
   /**
@@ -841,12 +850,13 @@ export class FlowSession {
   }
 
   /** Add one note card to the current step's board; `attachedTo` hangs it on an `attachTo` card. */
-  saveNote(artifactId: string, text: string, attachedTo?: string): void {
+  saveNote(artifactId: string, text: string, attachedTo?: string, broughtFrom?: NoteOrigin): void {
     this.command({
       type: 'postNote',
       artifactId,
       text,
       ...(attachedTo !== undefined ? { attachedTo } : {}),
+      ...(broughtFrom !== undefined ? { broughtFrom } : {}),
     });
   }
 
@@ -1473,6 +1483,15 @@ export class FlowSession {
                 ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
                 ...(dots !== undefined ? { dots } : {}),
                 ...(value.status !== undefined ? { status: value.status } : {}),
+                ...(value.broughtFrom !== undefined
+                  ? {
+                      broughtFrom: {
+                        ownerName: nameOfOwner(value.broughtFrom.owner),
+                        stepId: value.broughtFrom.stepId,
+                        artifactId: value.broughtFrom.artifactId,
+                      },
+                    }
+                  : {}),
               };
             }),
         );

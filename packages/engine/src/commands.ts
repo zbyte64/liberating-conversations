@@ -1167,6 +1167,8 @@ export function carryArtifacts(
       ...(source.noteId !== undefined ? { noteId: source.noteId } : {}),
       // The card it hangs on keeps its place in the chain across the rung.
       ...(source.attachedTo !== undefined ? { attachedTo: source.attachedTo } : {}),
+      // A card brought up from an earlier rung still says where it came from.
+      ...(source.broughtFrom !== undefined ? { broughtFrom: { ...source.broughtFrom } } : {}),
       bornStepId: source.bornStepId ?? source.stepId,
       ...(source.pos !== undefined ? { pos: { ...source.pos } } : {}),
       // A card's status, and the reason it carries, travel with it.
@@ -1372,6 +1374,9 @@ function postNote(
   if (declared.attachTo === undefined && command.attachedTo !== undefined) {
     return reject('invalid', `the artifact ${declared.id} does not hang on another artifact`);
   }
+  if (command.broughtFrom !== undefined && declared.kind !== 'notes') {
+    return reject('invalid', `only a note card can be brought up into ${declared.id}`);
+  }
   if (declared.attachTo !== undefined) {
     if (command.attachedTo === undefined) {
       return reject('invalid', `a note on ${declared.id} must name the card it hangs on`);
@@ -1394,6 +1399,7 @@ function postNote(
     scope: declared.scope,
     text: value,
     ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
+    ...(command.broughtFrom !== undefined ? { broughtFrom: { ...command.broughtFrom } } : {}),
     // A note card is born with its identity; the id is deterministic (the host's next seq),
     // so every replica agrees on it without another round trip.
     ...(declared.kind === 'notes' ? { noteId: `n${state.seq + 1}` } : {}),

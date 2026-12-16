@@ -59,8 +59,17 @@
     }
   }
 
+  /** Escape also closes when focus rests on the page itself (after a click on the board). */
+  function onWindowKeydown(event: KeyboardEvent): void {
+    if (!open || event.key !== 'Escape' || event.defaultPrevented) return;
+    const active = document.activeElement;
+    if (!active || active === document.body) close();
+  }
+
   const narrow = () => typeof window !== 'undefined' && window.innerWidth < 768;
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} />
 
 {#if open}
   <div

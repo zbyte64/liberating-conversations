@@ -327,7 +327,41 @@
     const entry = tearEntry;
     if (entry === undefined) return;
     undoStack?.remove(entry);
+    // The toast's button leaves with the toast: the card it brings back takes the keyboard.
+    const card = torn[0];
     entry.undo();
+    if (card) focusBody(card.noteId);
+  }
+
+  /** Notes whose text runs past the card's clamp: only those get a "Read all of it" control. */
+  const clipped = new SvelteSet<string>();
+  /** Notes the reader has opened in full. */
+  const expanded = new SvelteSet<string>();
+
+  /** Keeps `clipped` true for a card whose text is taller than its clamp (re-measured on resize). */
+  function clipWatch(noteId: string) {
+    return (node: HTMLElement) => {
+      const measure = () => {
+        if (node.scrollHeight > node.clientHeight + 1) clipped.add(noteId);
+        else clipped.delete(noteId);
+      };
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(node);
+      return () => observer.disconnect();
+    };
+  }
+
+  function toggleExpanded(noteId: string): void {
+    if (expanded.has(noteId)) expanded.delete(noteId);
+    else expanded.add(noteId);
+  }
+
+  /** Keyboard focus goes to a card's body once the control that had it has left the DOM. */
+  function focusBody(noteId: string): void {
+    void tick().then(() =>
+      boardEl?.querySelector<HTMLElement>(`[data-note="${noteId}"] .note-body`)?.focus(),
+    );
   }
 
   /** A commit just closed an edit: the click events of that same gesture must not reopen it. */
@@ -399,12 +433,13 @@
   };
 
   function dragStart(event: DragStartEvent): void {
+    // At the lift, `position.current` is the press point (dnd-kit's snapshot has no `initial`).
     const { source, position } = event.operation;
     if (!source?.element) return;
     const rect = source.element.getBoundingClientRect();
     dragging = {
       noteId: String(source.id),
-      grab: { x: position.initial.x - rect.left, y: position.initial.y - rect.top },
+      grab: { x: position.current.x - rect.left, y: position.current.y - rect.top },
     };
   }
 
@@ -446,15 +481,10 @@
     if (place) moveTo(card, place);
   }
 
-  /** The keyboard path: arrows nudge, Enter edits, Delete tears off (Ctrl+Z is the room's). */
+  /** The keyboard path on a card's body: arrows nudge, Delete tears off (Ctrl+Z is the room's). */
   function cardKey(event: KeyboardEvent, card: BoardCard, index: number): void {
     if (editingId === card.noteId) return;
     const mine = card.owner === ownPeerId && !readOnly;
-    if (event.key === 'Enter' && mine) {
-      event.preventDefault();
-      startEdit(card);
-      return;
-    }
     if ((event.key === 'Delete' || event.key === 'Backspace') && mine) {
       event.preventDefault();
       tearOff(card);
@@ -476,11 +506,7 @@
       const fromTray = diagram && !isPlaced(card);
       moveTo(card, { x: clamp01(pos.x + move[0]), y: clamp01(pos.y + move[1]) });
       // Leaving the tray re-creates the card on the diagram: keep the keyboard on it.
-      if (fromTray) {
-        void tick().then(() =>
-          boardEl?.querySelector<HTMLElement>(`[data-note="${card.noteId}"]`)?.focus(),
-        );
-      }
+      if (fromTray) focusBody(card.noteId);
     }
   }
 
@@ -488,8 +514,10 @@
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       commitEdit(card.noteId);
+      focusBody(card.noteId);
     } else if (event.key === 'Escape') {
       editingId = null;
+      focusBody(card.noteId);
     }
   }
 
@@ -616,23 +644,18 @@
     {card}
     place={placeOf(card, index)}
     placed={isPlaced(card)}
-    {mine}
     movable={mine && onMove !== undefined && !ranked}
     reorderable={mine && onMove !== undefined && flowing && !ranked}
     fixed={ranked}
     staying={() => shown.some((candidate) => candidate.noteId === card.noteId)}
     arrived={arrived.has(card.noteId)}
     onintent={() => arrived.delete(card.noteId)}
-    onkeydown={(event) => cardKey(event, card, index)}
-    onclick={(event) => {
-      if (event.defaultPrevented || event.detail === 0) return; // keyboard is cardKey's job
-      if (mine) startEdit(card);
-    }}
   >
     {#if editingId === card.noteId}
       <textarea
         class="note-edit-field"
         data-testid="note-edit"
+        aria-label="Edit note"
         value={editDraft}
         oninput={(event) => {
           editDraft = event.currentTarget.value;
@@ -641,10 +664,42 @@
         onblur={() => commitEdit(card.noteId)}
         maxlength="2000"
         rows="3"></textarea>
+    {:else if mine}
+      <button
+        type="button"
+        class="note-body"
+        data-testid="note-body"
+        onclick={() => startEdit(card)}
+        onkeydown={(event) => cardKey(event, card, index)}
+      >
+        <span
+          class="note-text"
+          class:clamped={!expanded.has(card.noteId)}
+          data-testid="note-text"
+          {@attach clipWatch(card.noteId)}
+        >
+          {card.text}
+        </span><span class="sr-only"> Enter edits, Delete removes.</span>
+      </button>
     {:else}
-      <p class="note-text" data-testid="note-text">
+      <p
+        class="note-text"
+        class:clamped={!expanded.has(card.noteId)}
+        data-testid="note-text"
+        {@attach clipWatch(card.noteId)}
+      >
         {card.text}
       </p>
+    {/if}
+    {#if editingId !== card.noteId && (clipped.has(card.noteId) || expanded.has(card.noteId))}
+      <button
+        type="button"
+        class="note-more"
+        aria-expanded={expanded.has(card.noteId)}
+        onclick={() => toggleExpanded(card.noteId)}
+      >
+        {expanded.has(card.noteId) ? 'Show less' : 'Read all of it'}
+      </button>
     {/if}
     {#if cardAttachments}
       {@render cardAttachments(card)}

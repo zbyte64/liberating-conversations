@@ -123,6 +123,7 @@ export type {
   Group,
   GroupingPlan,
   LsStringPlan,
+  NoteOrigin,
   PendingKnock,
   RejectionReason,
   RotationState,

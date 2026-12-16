@@ -266,6 +266,17 @@ export interface Group {
 }
 
 /**
+ * The card a note was brought up from: where it sat on an earlier rung and who wrote it. The
+ * engine keeps ids; the view resolves the author's name.
+ */
+export interface NoteOrigin {
+  readonly noteId: string;
+  readonly owner: string;
+  readonly artifactId: string;
+  readonly stepId: string;
+}
+
+/**
  * One artifact value. A `notes` value is one note card: writing appends a card, it never
  * replaces another — each card keeps its identity (`noteId`), its author, its place on the
  * board and the step it was born in, across carry-over, export and rejoin. Lists, votes and
@@ -295,6 +306,11 @@ export interface Artifact {
    * to a rung. Absent means "born where it sits" (the value's own `stepId`).
    */
   readonly bornStepId?: string;
+  /**
+   * The card a person brought up from an earlier rung (a copy keeps its provenance). Absent
+   * for a card written on the spot.
+   */
+  readonly broughtFrom?: NoteOrigin;
   /**
    * Where the card sits on its board: fractions of the board's width/height (0–1), so the
    * same arrangement renders at any size. Absent means the board places it in flow order.
@@ -603,6 +619,8 @@ export type Command =
       readonly entry?: string;
       /** Write on behalf of the owner: only a facilitator may name somebody else. */
       readonly forOwner?: string;
+      /** A card brought up from an earlier rung: the card it was copied from. */
+      readonly broughtFrom?: NoteOrigin;
     }
   /** Edit one note card in place (`notes`): the card keeps its id, place and provenance. */
   | {

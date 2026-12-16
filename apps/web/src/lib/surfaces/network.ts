@@ -1,6 +1,7 @@
 // Pure geometry and link rules for the network map (contract §6.2, Social Network Webbing).
-// The map is a square world of MAP_SIZE units; a person's `pos` is a fraction of the square,
-// so the same place means the same ring at every width.
+// A person's `pos` is the centre of their chip as a fraction of the rings' square, so the same
+// place means the same ring at every width. Chips are measured in pixels: a chip is a name, one
+// line tall, and is never wider than its name needs (up to a cap).
 
 import type { Drawing } from './template';
 
@@ -11,26 +12,52 @@ export interface Place {
 
 export type Ring = 'core' | 'immediate' | 'periphery';
 
-/** The map's world size, in the units Svelte Flow lays nodes out in. */
-export const MAP_SIZE = 1000;
-/** A person card's side, and a dot's (the narrow form), in map units. */
-export const CARD_SIZE = 180;
-export const DOT_SIZE = 60;
-
-/** Ring radii as fractions of the map: Core inside `core`, Immediate between, Periphery outside. */
-export const RING_RADIUS = { core: 0.18, immediate: 0.36 } as const;
-
-/** Relations drawn with an arrowhead (catalog §2.1: the direction is the meaning). */
-const ARROWED: Record<string, true> = { influences: true, advises: true };
-export const isArrowed = (relation: string): boolean => ARROWED[relation] === true;
-
-/** A person's ring, from the distance of their place from the centre. */
-export function ringOf(place: Place): Ring {
-  const distance = Math.hypot(place.x - 0.5, place.y - 0.5);
-  if (distance < RING_RADIUS.core) return 'core';
-  if (distance < RING_RADIUS.immediate) return 'immediate';
-  return 'periphery';
+/** The square the rings sit in, in pixels of the map box: its side and its offset in that box. */
+export interface Square {
+  readonly side: number;
+  readonly left: number;
+  readonly top: number;
 }
+
+/** A chip's size in pixels. */
+export interface Box {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A chip's rectangle in map pixels. */
+export interface Rect extends Box {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The largest square that fits a box, centred in it. */
+export function squareIn(width: number, height: number): Square {
+  const side = Math.max(0, Math.min(width, height));
+  return { side, left: (width - side) / 2, top: (height - side) / 2 };
+}
+
+/** One line of text, 32px tall: a 44px touch target comes from the chip's pseudo-element. */
+export const CHIP_HEIGHT = 32;
+const CHIP_MIN_WIDTH = 64;
+const CHIP_MAX_WIDTH = 144;
+/** Width per character of 13px semibold text, and the chip's side padding (12px each side). */
+const CHIP_CHAR_WIDTH = 7.5;
+const CHIP_PADDING = 24;
+/** The least clear space between two chips. */
+const CHIP_GAP = 6;
+
+/** A chip sized to its name, within a readable range; a longer name ends in an ellipsis. */
+export function chipBox(name: string): Box {
+  const natural = Math.round(name.length * CHIP_CHAR_WIDTH) + CHIP_PADDING;
+  return {
+    width: Math.min(CHIP_MAX_WIDTH, Math.max(CHIP_MIN_WIDTH, natural)),
+    height: CHIP_HEIGHT,
+  };
+}
+
+/** Ring radii as fractions of the square: Core inside `core`, Immediate between, Periphery outside. */
+export const RING_RADIUS = { core: 0.18, immediate: 0.36 } as const;
 
 /** The three rings as one drawing for `TemplateArt`: the periphery is the open ground outside. */
 export const RING_DRAWING: Drawing = {
@@ -51,35 +78,200 @@ export const RING_DRAWING: Drawing = {
   ],
 };
 
-/** What a node on the map carries: the rings backdrop, or a person (a card, or a dot when narrow). */
-export type MapNodeData =
-  | { readonly kind: 'rings' }
-  | {
-      readonly kind: 'person';
-      readonly name: string;
-      readonly colour: string;
-      readonly ring: Ring;
-      readonly compact: boolean;
-      readonly own: boolean;
-    };
+/** What a node on the map carries: one person's chip. */
+export type MapNodeData = {
+  readonly kind: 'person';
+  readonly name: string;
+  readonly colour: string;
+  readonly ring: Ring;
+  readonly own: boolean;
+  readonly movable: boolean;
+  readonly nudge: (dx: number, dy: number) => void;
+};
 
-/**
- * A card's top-left in map units for its place. The place maps onto the room the card has to
- * move in, so the place at 1 sits flush with the far edge.
- */
-export function topLeftOf(place: Place, size: number): Place {
-  const span = MAP_SIZE - size;
-  return { x: clampFraction(place.x) * span, y: clampFraction(place.y) * span };
+/** Relations drawn with an arrowhead (catalog §2.1: the direction is the meaning). */
+const ARROWED: Record<string, true> = { influences: true, advises: true };
+export const isArrowed = (relation: string): boolean => ARROWED[relation] === true;
+
+/** A person's ring, from the distance of their place's centre from the centre of the square. */
+export function ringOf(place: Place): Ring {
+  const distance = Math.hypot(place.x - 0.5, place.y - 0.5);
+  if (distance < RING_RADIUS.core) return 'core';
+  if (distance < RING_RADIUS.immediate) return 'immediate';
+  return 'periphery';
 }
 
-/** The place a card's top-left (after a drag) stands for; the inverse of `topLeftOf`. */
-export function placeOfTopLeft(topLeft: Place, size: number): Place {
-  const span = MAP_SIZE - size;
-  return { x: clampFraction(topLeft.x / span), y: clampFraction(topLeft.y / span) };
+/** The ring a step puts unplaced people on: "Us at the core", "Who we know", "Who is missing". */
+export function bandOfStep(stepId: string): Ring {
+  return stepId === 'immediate' || stepId === 'periphery' ? stepId : 'core';
+}
+
+/**
+ * The top-left of a chip, in map pixels, for its place (the centre). The chip is kept whole on
+ * the square: a place at the edge sits flush with the edge.
+ */
+export function topLeftOf(place: Place, square: Square, box: Box): Place {
+  return {
+    x: clampTo(
+      square.left + place.x * square.side - box.width / 2,
+      square.left,
+      square.left + square.side - box.width,
+    ),
+    y: clampTo(
+      square.top + place.y * square.side - box.height / 2,
+      square.top,
+      square.top + square.side - box.height,
+    ),
+  };
+}
+
+/** The place a chip's top-left (after a drag) stands for; the inverse of `topLeftOf`. */
+export function placeOfTopLeft(topLeft: Place, square: Square, box: Box): Place {
+  if (square.side <= 0) return { x: 0.5, y: 0.5 };
+  return {
+    x: clampFraction((topLeft.x + box.width / 2 - square.left) / square.side),
+    y: clampFraction((topLeft.y + box.height / 2 - square.top) / square.side),
+  };
+}
+
+/** A chip's rectangle at a top-left. */
+export function rectAt(topLeft: Place, box: Box): Rect {
+  return { x: topLeft.x, y: topLeft.y, width: box.width, height: box.height };
+}
+
+/**
+ * The three ring labels as boxes in the same px space as the chips, so a chip is never placed on
+ * one. They sit where `.nm-label-*` puts them: Core just above its ring's top, Immediate just left
+ * of the immediate ring, Periphery at the top of the square.
+ */
+export function ringLabelRects(square: Square): Rect[] {
+  const height = 20;
+  const centre = square.left + square.side / 2;
+  const labelled = (x: number, y: number, width: number): Rect => ({ x, y, width, height });
+  return [
+    labelled(centre - 26, square.top + square.side * 0.32 - 4 - height, 52),
+    labelled(
+      square.left + square.side * (0.5 - RING_RADIUS.immediate) - 6 - 88,
+      square.top + square.side / 2 - height / 2,
+      88,
+    ),
+    labelled(centre - 46, square.top, 92),
+  ];
+}
+
+function clampTo(value: number, low: number, high: number): number {
+  return Math.max(low, Math.min(high, value));
 }
 
 function clampFraction(value: number): number {
-  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+  return Number.isFinite(value) ? clampTo(value, 0, 1) : 0;
+}
+
+/** Moves a place by a fraction step, kept on the square. */
+export function nudged(place: Place, dx: number, dy: number): Place {
+  return { x: clampFraction(place.x + dx), y: clampFraction(place.y + dy) };
+}
+
+/** Two rectangles are too close when their gap is under the chip gap. */
+function tooClose(a: Rect, b: Rect): boolean {
+  return (
+    a.x < b.x + b.width + CHIP_GAP &&
+    b.x < a.x + a.width + CHIP_GAP &&
+    a.y < b.y + b.height + CHIP_GAP &&
+    b.y < a.y + a.height + CHIP_GAP
+  );
+}
+
+const BAND_ORDER: readonly Ring[] = ['core', 'immediate', 'periphery'];
+const BAND_SPAN: Record<Ring, readonly [number, number]> = {
+  core: [0, RING_RADIUS.core],
+  immediate: [RING_RADIUS.core, RING_RADIUS.immediate],
+  periphery: [RING_RADIUS.immediate, 0.5],
+};
+const ANGLES = 16;
+const GRID_STEP = 4;
+
+/** The target band first, then the bands next to it: the outer one before the inner one. */
+function bandsFrom(target: Ring): Ring[] {
+  const at = (ring: Ring) => BAND_ORDER.indexOf(ring);
+  return [...BAND_ORDER].sort(
+    (a, b) => Math.abs(at(a) - at(target)) - Math.abs(at(b) - at(target)) || at(b) - at(a),
+  );
+}
+
+/** Radii sampled in a band: its middle, then a quarter and three quarters across it. */
+function radiiOf(ring: Ring): number[] {
+  const [low, high] = BAND_SPAN[ring];
+  const span = high - low;
+  return [low + span / 2, low + span * 0.25, low + span * 0.75];
+}
+
+/** The place a chip's centre gets when it is put at `at`: after the drawn clamp to the square. */
+function settle(at: Place, square: Square, box: Box): Place {
+  return placeOfTopLeft(topLeftOf(at, square, box), square, box);
+}
+
+function clearOf(square: Square, at: Place, box: Box, taken: readonly Rect[]): boolean {
+  const rect = rectAt(topLeftOf(at, square, box), box);
+  return !taken.some((other) => tooClose(rect, other));
+}
+
+/**
+ * A place for one chip: the first spot on the target band, at evenly spaced angles, that no taken
+ * chip is too close to; then the next band; then any free spot on the square. When nothing is
+ * free (more chips than the square can hold), the first spot on the target band.
+ */
+function firstClear(square: Square, target: Ring, box: Box, taken: readonly Rect[]): Place {
+  const fallback = settle({ x: 0.5, y: 0.5 }, square, box);
+  let first: Place | undefined;
+  for (const ring of bandsFrom(target)) {
+    for (const radius of radiiOf(ring)) {
+      for (let k = 0; k < ANGLES; k += 1) {
+        const angle = -Math.PI / 2 + (2 * Math.PI * k) / ANGLES;
+        const at = settle(
+          { x: 0.5 + radius * Math.cos(angle), y: 0.5 + radius * Math.sin(angle) },
+          square,
+          box,
+        );
+        if (ringOf(at) !== ring) continue;
+        first ??= at;
+        if (clearOf(square, at, box, taken)) return at;
+      }
+    }
+  }
+  if (square.side <= 0) return fallback;
+  for (let top = square.top; top <= square.top + square.side - box.height; top += GRID_STEP) {
+    for (let left = square.left; left <= square.left + square.side - box.width; left += GRID_STEP) {
+      const rect = rectAt({ x: left, y: top }, box);
+      if (!taken.some((other) => tooClose(rect, other))) {
+        return placeOfTopLeft({ x: left, y: top }, square, box);
+      }
+    }
+  }
+  return first ?? fallback;
+}
+
+/**
+ * Places the people with no place yet, around the band the step asks for. `fixed` are the chips
+ * already somewhere (a person's own place, or one they dragged); no new chip lands on them or on
+ * another new chip. The widest chips go first: a long name needs a clear run of the square, and
+ * the small chips fill the gaps around it.
+ */
+export function spreadUnplaced(
+  square: Square,
+  target: Ring,
+  fixed: readonly Rect[],
+  unplaced: readonly { readonly id: string; readonly box: Box }[],
+): Map<string, Place> {
+  const taken = [...fixed];
+  const spots = new Map<string, Place>();
+  const widestFirst = [...unplaced].sort((a, b) => b.box.width - a.box.width);
+  for (const { id, box } of widestFirst) {
+    const at = firstClear(square, target, box, taken);
+    spots.set(id, at);
+    taken.push(rectAt(topLeftOf(at, square, box), box));
+  }
+  return spots;
 }
 
 /** Pairs are unordered: a key that reads the same whichever way round the ends are given. */

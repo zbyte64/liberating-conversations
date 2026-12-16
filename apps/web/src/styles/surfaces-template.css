@@ -21,11 +21,14 @@
   container-type: size;
 }
 
-/* A diagram never goes under 40rem: at 360px it scrolls sideways inside its frame rather than
- * reflowing (the geometry is fixed; see e2e template-cards width). */
+/* A diagram fits the screen whole: a phone sees all of it, not a cut-off part. Zoomed, it keeps
+ * a 40rem floor and the diagram-scroll wrapper scrolls it sideways (templates never reflow). */
 .template-frame .note-board.diagram {
-  width: max(40rem, min(100cqw, calc(100cqh * var(--board-aspect))));
+  width: min(100cqw, calc(100cqh * var(--board-aspect)));
   margin-inline: auto;
+}
+.template-frame.zoomed .note-board.diagram {
+  width: max(40rem, min(100cqw, calc(100cqh * var(--board-aspect))));
 }
 
 /* A page drawing (the Spiral Journal's spiral) fits its frame with the same aspect rule. */
@@ -60,20 +63,40 @@
   }
 }
 
+/* Labels are in the drawing's 1000-wide units: --label-min (set by TemplateArt) keeps each
+ * at least 12px on screen when the drawing is shrunk to fit a phone. */
 .template-label {
   fill: color-mix(in oklab, var(--color-base-content) 78%, transparent);
   stroke: none;
-  font-size: 26px;
+  font-size: max(26px, var(--label-min, 0px));
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 .template-label.spot {
-  font-size: 20px;
+  font-size: max(20px, var(--label-min, 0px));
   font-weight: 500;
 }
 .template-label.large {
-  font-size: 32px;
+  font-size: max(32px, var(--label-min, 0px));
+}
+
+/* Zoom: on a phone only (the fit is the desktop default already). */
+.zoom-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+}
+.zoom-cue {
+  font-size: 0.8rem;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+@media (min-width: 40rem) {
+  .zoom-row {
+    display: none;
+  }
 }
 
 /* Zones are drop targets over the drawing. Watched: a dashed ring. Lit (watched and occupied): a
@@ -257,9 +280,12 @@
 }
 .axis-frame {
   position: relative;
-  width: max(36rem, min(100cqw, calc(100cqh * var(--board-aspect))));
+  width: min(100cqw, calc(100cqh * var(--board-aspect)));
   margin-inline: auto;
   aspect-ratio: var(--board-aspect);
+}
+.axis-field.zoomed .axis-frame {
+  width: max(36rem, min(100cqw, calc(100cqh * var(--board-aspect))));
 }
 .axis-dot {
   position: absolute;

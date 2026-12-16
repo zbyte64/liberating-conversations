@@ -25,7 +25,6 @@
     readonly place: { readonly x: number; readonly y: number };
     /** Absolutely placed by `place` (it has a shared or optimistic place) vs flowing in the grid. */
     readonly placed: boolean;
-    readonly mine: boolean;
     /** The pointer may lift this card (the author's own, on a board that takes moves). */
     readonly movable: boolean;
     /** Another card may be dropped on this one to reorder (narrow form only). */
@@ -41,8 +40,6 @@
     readonly arrived?: boolean;
     /** The card was touched (pointer or focus): it stops being new. */
     readonly onintent?: () => void;
-    readonly onkeydown: (event: KeyboardEvent) => void;
-    readonly onclick: (event: MouseEvent) => void;
     readonly children: Snippet;
   }
 
@@ -50,15 +47,12 @@
     card,
     place,
     placed,
-    mine,
     movable,
     reorderable,
     fixed = false,
     staying,
     arrived = false,
     onintent,
-    onkeydown,
-    onclick,
     children,
   }: Props = $props();
 
@@ -79,8 +73,13 @@
   });
 </script>
 
+<!-- Not a button or a Tab stop: the card holds controls of its own (the body, dot, tear). The
+  draggable's accessibility attributes are set by dnd-kit only where missing, so `role` and
+  `tabindex` here keep it from becoming a button or a focus stop. -->
 <div
   class="sticky-note"
+  role="article"
+  tabindex="-1"
   class:placed
   class:in-rank={fixed}
   class:held={card.held}
@@ -93,15 +92,10 @@
   data-owner={card.owner}
   data-born={card.bornStepId}
   data-layout-id={draggable.isDragging ? undefined : card.noteId}
-  tabindex={mine ? 0 : -1}
-  role="button"
-  aria-label={mine ? `Note: ${card.text}. Enter edits, Delete removes.` : undefined}
   style:left={placed ? `${place.x * 100}%` : undefined}
   style:top={placed ? `${place.y * 100}%` : undefined}
   style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
   style:--tilt="{tiltOf(card.noteId)}deg"
-  {onkeydown}
-  {onclick}
   in:scale={popIn()}
   out:fly={staying?.() ? { duration: 0 } : tearOut()}
   {@attach movable ? draggable.attach : undefined}

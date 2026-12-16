@@ -216,6 +216,29 @@ describe('a notes artifact is a board of cards', () => {
     expect(atFoursomes).toHaveLength(1);
   });
 
+  it('a brought-up card keeps where it came from through a carry', () => {
+    const { host } = newHost();
+    admitMore(host);
+    host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'seen' });
+    const origin = {
+      noteId: cardsOf(host, 'ada')[0]?.noteId as string,
+      owner: 'ada',
+      artifactId: 'notes',
+      stepId: 'solo',
+    };
+    const brought = host.run('bo', {
+      type: 'postNote',
+      artifactId: 'notes',
+      text: 'seen, my way',
+      broughtFrom: origin,
+    });
+    expect(brought.accepted).toBe(true);
+    expect(cardsOf(host, 'bo', 'solo').map((card) => card.broughtFrom)).toEqual([origin]);
+    host.run('host', { type: 'advanceStep' });
+    expect(cardsOf(host, 'bo', 'pairs').map((card) => card.broughtFrom)).toEqual([origin]);
+  });
+
   it('a card stays within its structure: the next entry starts a fresh board', () => {
     const { host } = newHost();
     // Two entries of the same structure share step ids, so the board's boundary is the

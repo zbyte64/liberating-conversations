@@ -13,14 +13,18 @@
 
 .nm-map {
   position: relative;
-  flex: none;
-  height: min(36rem, 52cqh);
+  display: flex;
+  flex: 0 0 55%;
+  flex-direction: column;
+  min-height: 16rem;
   min-width: 0;
 }
 
 .nm-flow {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
   --xy-background-color: transparent;
   --xy-edge-stroke: var(--color-base-content);
   --xy-edge-label-color: var(--color-base-content);
@@ -61,18 +65,13 @@
 }
 
 .nm-legend {
-  position: absolute;
-  right: 0.5rem;
-  bottom: 0.5rem;
-  left: 0.5rem;
-  z-index: 5;
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: 0.35rem;
   margin: 0;
-  padding: 0;
+  padding: 0.5rem 0 0;
   list-style: none;
-  pointer-events: none;
 }
 
 .nm-legend-item {
@@ -86,10 +85,9 @@
   font-weight: 600;
 }
 
+/* The rings sit in the square the cards move in (placed in px by NetworkMap), under the canvas. */
 .nm-rings {
-  position: relative;
-  width: 100%;
-  height: 100%;
+  position: absolute;
   color: var(--color-base-content);
   pointer-events: none;
 }
@@ -97,7 +95,7 @@
 .nm-ring-label {
   position: absolute;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, calc(-100% - 4px));
   font-family: var(--font-display);
   font-size: 0.8rem;
   letter-spacing: 0.08em;
@@ -106,31 +104,43 @@
   white-space: nowrap;
 }
 
+/* The three labels never share a place: Core sits just above its ring's top, Immediate just left
+   of its ring's left side, Periphery at the top of the square, above the outer ring. */
 .nm-label-core {
-  top: 50%;
-}
-
-.nm-label-immediate {
   top: 32%;
 }
 
+.nm-label-immediate {
+  top: 50%;
+  left: 14%;
+  transform: translate(calc(-100% - 6px), -50%);
+}
+
 .nm-label-periphery {
-  top: 8%;
+  top: 0;
+  transform: translate(-50%, 0);
 }
 
 .nm-node {
   box-sizing: border-box;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   height: 100%;
-  padding: 0.35rem;
-  border-radius: 0.8rem;
+  padding: 0 0.75rem;
+  border-radius: 999px;
   color: var(--color-ink-text);
   box-shadow: 0 6px 14px -10px rgb(0 0 0 / 0.5);
   text-align: center;
-  overflow: hidden;
+}
+
+/* The chip is 32px tall; this widens its touch target to 44px without moving the chip. */
+.nm-node::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
 }
 
 /* Mine: the ink outline in the base colour, not amber (amber is only "now"). */
@@ -139,14 +149,13 @@
   outline-offset: 2px;
 }
 
-.nm-node.nm-dot {
-  border-radius: 50%;
-}
-
 .nm-name {
-  font-size: 0.95rem;
+  min-width: 0;
+  font-size: 0.8125rem;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .nm-link .svelte-flow__edge-path {
@@ -232,12 +241,4 @@
 .nm-composer .input {
   flex: 1 1 8rem;
   min-width: 0;
-}
-
-@media (max-width: 40rem) {
-  .nm-label-periphery,
-  .nm-label-immediate,
-  .nm-label-core {
-    display: none;
-  }
 }

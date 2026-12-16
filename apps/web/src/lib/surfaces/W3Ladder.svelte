@@ -13,6 +13,8 @@
 
   import { ArrowUp, GripVertical } from '@lucide/svelte';
 
+  import type { NoteOrigin } from '@libcon/engine';
+
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
@@ -33,6 +35,9 @@
 
   let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote, onVote }: Props =
     $props();
+
+  type PriorRung = SurfaceProps['view']['priorRungs'][number];
+  type RungEntry = PriorRung['entries'][number];
 
   /** The rung the room is on: the step's first artifact that takes input. */
   const active = $derived(
@@ -112,15 +117,35 @@
     return canBringUp(text, { open: boardOpen, cards: currentCards });
   }
 
-  function bringUp(text: string): void {
-    const clean = cardText(text);
-    if (board === undefined || clean === undefined || !offers(clean)) return;
-    onSaveNote(board.artifactId, clean);
+  /** Where a card on a filled rung came from: the note it was written as, on that rung. */
+  function originOf(entry: RungEntry, rung: PriorRung): NoteOrigin | undefined {
+    if (entry.noteId === undefined) return undefined;
+    return {
+      noteId: entry.noteId,
+      owner: entry.owner,
+      artifactId: rung.artifactId,
+      stepId: rung.stepId,
+    };
   }
 
-  function dragStart(event: DragEvent, text: string): void {
+  /** The label of the rung a brought-up card came from, when that rung is on the ladder. */
+  function rungLabelOf(from: { stepId: string; artifactId: string }): string | undefined {
+    return view.priorRungs.find(
+      (rung) => rung.stepId === from.stepId && rung.artifactId === from.artifactId,
+    )?.label;
+  }
+
+  function bringUp(text: string, origin: NoteOrigin | undefined): void {
+    const clean = cardText(text);
+    if (board === undefined || clean === undefined || origin === undefined || !offers(clean)) {
+      return;
+    }
+    onSaveNote(board.artifactId, clean, undefined, origin);
+  }
+
+  function dragStart(event: DragEvent, text: string, origin: NoteOrigin | undefined): void {
     if (!event.dataTransfer) return;
-    event.dataTransfer.setData(CARD_TYPE, text);
+    event.dataTransfer.setData(CARD_TYPE, JSON.stringify({ text, origin }));
     event.dataTransfer.effectAllowed = 'copy';
   }
 
@@ -139,10 +164,11 @@
 
   function drop(event: DragEvent): void {
     dropping = false;
-    const text = event.dataTransfer?.getData(CARD_TYPE) ?? '';
-    if (text === '') return;
+    const raw = event.dataTransfer?.getData(CARD_TYPE) ?? '';
+    if (raw === '') return;
     event.preventDefault();
-    bringUp(text);
+    const card = JSON.parse(raw) as { text: string; origin?: NoteOrigin };
+    bringUp(card.text, card.origin);
   }
 </script>
 
@@ -227,58 +253,70 @@
       </li>
     {/if}
 
-    {#each filled as rung (rung.stepId + ':' + rung.artifactId)}
-      <li
-        class="rung"
-        data-testid="w3-rung"
-        data-active="false"
-        data-artifact={rung.artifactId}
-        data-layout="position"
-        data-layout-id="rung:{rung.stepId}:{rung.artifactId}"
-      >
-        <p class="rung-title" data-testid="w3-rung-label">{rung.label}</p>
-        <div class="rung-cards">
-          {#each rankCards(rung.entries, (entry) => entry.dots ?? 0) as entry, position (entry.noteId ?? position)}
-            {@const offer = offers(entry.text)}
-            <article
-              class="sticky-note rung-note"
-              class:offer
-              data-testid="w3-entry"
-              data-layout-id={entry.noteId}
-              draggable={offer}
-              ondragstart={(event) => dragStart(event, entry.text)}
-              style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
-              {@attach paper(false)}
+    {#if filled.length > 0}
+      <li class="ladder-earlier">
+        <ol class="ladder">
+          {#each filled as rung (rung.stepId + ':' + rung.artifactId)}
+            <li
+              class="rung"
+              data-testid="w3-rung"
+              data-active="false"
+              data-artifact={rung.artifactId}
+              data-layout="position"
+              data-layout-id="rung:{rung.stepId}:{rung.artifactId}"
             >
-              {#if offer}
-                <GripVertical class="grip" size={16} aria-hidden="true" />
-              {/if}
-              <p class="note-text">{entry.text}</p>
-              <footer class="note-foot">
-                <span class="note-author">{entry.ownerName}</span>
-                {#if entry.dots}
-                  <span class="note-tag" data-testid="w3-entry-dots">
-                    {entry.dots}
-                    {entry.dots === 1 ? 'dot' : 'dots'}
-                  </span>
-                {/if}
-                {#if offer}
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-xs"
-                    data-testid="w3-bring-up"
-                    aria-label="Add to {activeLabel}"
-                    onclick={() => bringUp(entry.text)}
+              <p class="rung-title" data-testid="w3-rung-label">{rung.label}</p>
+              <div class="rung-cards">
+                {#each rankCards(rung.entries, (entry) => entry.dots ?? 0) as entry, position (entry.noteId ?? position)}
+                  {@const offer = offers(entry.text)}
+                  <article
+                    class="sticky-note rung-note"
+                    class:offer
+                    data-testid="w3-entry"
+                    data-layout-id={entry.noteId}
+                    draggable={offer}
+                    ondragstart={(event) => dragStart(event, entry.text, originOf(entry, rung))}
+                    style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
+                    {@attach paper(false)}
                   >
-                    <ArrowUp size={16} aria-hidden="true" />
-                  </button>
-                {/if}
-              </footer>
-            </article>
+                    {#if offer}
+                      <GripVertical class="grip" size={16} aria-hidden="true" />
+                    {/if}
+                    <p class="note-text">{entry.text}</p>
+                    <footer class="note-foot">
+                      <span class="note-author">{entry.ownerName}</span>
+                      {#if entry.broughtFrom}
+                        {@const label = rungLabelOf(entry.broughtFrom)}
+                        <span class="note-origin" data-testid="w3-entry-origin">
+                          from {entry.broughtFrom.ownerName}{label ? ` · ${label}` : ''}
+                        </span>
+                      {/if}
+                      {#if entry.dots}
+                        <span class="note-tag" data-testid="w3-entry-dots">
+                          {entry.dots}
+                          {entry.dots === 1 ? 'dot' : 'dots'}
+                        </span>
+                      {/if}
+                      {#if offer}
+                        <button
+                          type="button"
+                          class="btn btn-ghost btn-xs bring-up"
+                          data-testid="w3-bring-up"
+                          aria-label="Add to {activeLabel}"
+                          onclick={() => bringUp(entry.text, originOf(entry, rung))}
+                        >
+                          <ArrowUp size={16} aria-hidden="true" />
+                        </button>
+                      {/if}
+                    </footer>
+                  </article>
+                {/each}
+              </div>
+            </li>
           {/each}
-        </div>
+        </ol>
       </li>
-    {/each}
+    {/if}
   </ol>
 </section>
 
@@ -303,5 +341,16 @@
 
   .w3-claimers {
     font-size: 0.875rem;
+  }
+
+  /* The bring-up arrow is a 44px touch target. */
+  .bring-up {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .note-origin {
+    font-size: 0.8125rem;
+    font-weight: 500;
   }
 </style>

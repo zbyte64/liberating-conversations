@@ -23,6 +23,23 @@
 
   const height = $derived(1000 / drawing.aspect);
 
+  /**
+   * Labels are drawn in the 1000-wide view box, so on a narrow screen they shrink with the
+   * drawing. A label never goes under 12px: where the drawing is narrower than that, the view
+   * box's unit is what a 12px label needs (12000 / width).
+   */
+  let svg = $state<SVGSVGElement>();
+  let minLabel = $state(0);
+  $effect(() => {
+    if (svg === undefined) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width ?? 0;
+      minLabel = width > 0 ? 12000 / width : 0;
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  });
+
   let strokes = $state<{ d: string; width: number; dashed: boolean; curve: boolean }[]>([]);
   $effect(() => {
     const current = drawing;
@@ -68,7 +85,9 @@
 </script>
 
 <svg
+  bind:this={svg}
   class="template-art"
+  style:--label-min="{minLabel}px"
   viewBox="0 0 1000 {height}"
   preserveAspectRatio="none"
   aria-hidden="true"

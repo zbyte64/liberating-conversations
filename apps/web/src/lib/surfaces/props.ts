@@ -1,4 +1,5 @@
 import type { FlowView } from '@libcon/agent-peer';
+import type { NoteOrigin } from '@libcon/engine';
 import type { BoardCard } from '#lib/surfaces/board';
 
 /**
@@ -19,7 +20,12 @@ export interface SurfaceProps {
    * Add one note card to the step's board (appends; never overwrites). `attachedTo` hangs it
    * on a card of the artifact the declaration's `attachTo` names.
    */
-  readonly onSaveNote: (artifactId: string, text: string, attachedTo?: string) => void;
+  readonly onSaveNote: (
+    artifactId: string,
+    text: string,
+    attachedTo?: string,
+    broughtFrom?: NoteOrigin,
+  ) => void;
   /** Edit one of this person's own cards in place; `attachedTo` re-hangs it on an `attachTo` card. */
   readonly onEditNote: (
     artifactId: string,

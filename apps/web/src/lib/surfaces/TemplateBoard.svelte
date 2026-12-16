@@ -94,6 +94,8 @@
 
   /** The artifact a new card goes to: the one chosen, else the step's last-declared card artifact. */
   let chosenArtifact = $state<string | undefined>(undefined);
+  /** On a phone the diagram fits the screen; zoomed, it keeps its readable size and scrolls. */
+  let zoomed = $state(false);
   const addTo = $derived(
     cardArtifacts.find((artifact) => artifact.id === chosenArtifact) ?? cardArtifacts.at(-1),
   );
@@ -341,7 +343,18 @@
           </div>
         </div>
       {/if}
-      <div class="template-frame" style:--board-aspect={current.aspect}>
+      <div class="template-frame" class:zoomed style:--board-aspect={current.aspect}>
+        <div class="zoom-row">
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost"
+            aria-pressed={zoomed}
+            onclick={() => (zoomed = !zoomed)}
+          >
+            {zoomed ? 'Fit to screen' : 'Zoom in'}
+          </button>
+          {#if zoomed}<span class="zoom-cue">Scroll sideways for more.</span>{/if}
+        </div>
         <NoteBoard
           cards={items}
           {ownPeerId}

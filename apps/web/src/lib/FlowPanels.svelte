@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Plus } from '@lucide/svelte';
   import type { FlowView } from '@libcon/agent-peer';
+  import type { NoteOrigin } from '@libcon/engine';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import SummaryScreen from '#lib/SummaryScreen.svelte';
   import { refusalSentence } from '#lib/room/refusal';
@@ -21,7 +22,12 @@
     /** This browser's own peer id. */
     readonly ownPeerId: string;
     readonly onNextStructure: () => void;
-    readonly onSaveNote: (artifact: string, text: string, attachedTo?: string) => void;
+    readonly onSaveNote: (
+      artifact: string,
+      text: string,
+      attachedTo?: string,
+      broughtFrom?: NoteOrigin,
+    ) => void;
     readonly onVote: (options: {
       artifactId: string;
       forOwner: string;

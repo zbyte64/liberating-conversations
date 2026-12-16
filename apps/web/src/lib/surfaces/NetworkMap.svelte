@@ -11,24 +11,32 @@
   import type { Connection, Edge, Node, NodeTypes } from '@xyflow/svelte';
   import type { FlowView } from '@libcon/agent-peer';
   import { onDestroy, onMount } from 'svelte';
-  import { MediaQuery, SvelteMap } from 'svelte/reactivity';
+  import { SvelteMap } from 'svelte/reactivity';
 
   import type { BoardCard } from './board';
-  import { flowPosition, NOTE_COLORS } from './board';
+  import { NOTE_COLORS } from './board';
   import { asPlacedCard, type SurfaceProps } from './props';
+  import TemplateArt from './TemplateArt.svelte';
   import {
-    CARD_SIZE,
+    bandOfStep,
+    type Box,
+    chipBox,
     closingTriangles,
-    DOT_SIZE,
     isArrowed,
     isNewLink,
-    MAP_SIZE,
     type Link,
     type MapNodeData,
+    nudged,
     type Place,
     placeOfTopLeft,
+    type Rect,
+    rectAt,
+    RING_DRAWING,
     relationsBetween,
+    ringLabelRects,
     ringOf,
+    spreadUnplaced,
+    squareIn,
     topLeftOf,
   } from './network';
   import { getUndoContext, type UndoEntry } from '#lib/ui/undo.svelte';
@@ -48,12 +56,12 @@
   const UNDO_MS = 5000;
   const NEUTRAL = '#ece8df';
 
-  const narrow = new MediaQuery('(max-width: 40rem)');
-
   let flow = $state<FlowModule | null>(null);
   let nodeTypes = $state<NodeTypes | null>(null);
   let width = $state(0);
   let height = $state(0);
+  /** What a keyboard move just did, read out to a screen reader. */
+  let announce = $state('');
 
   /** The group the room step's switcher shows; falls back to mine. */
   let viewedGroup = $state<string | null>(null);
@@ -121,12 +129,27 @@
   );
   const personById = $derived(new Map(people.map((card) => [card.noteId, card])));
   const nameOf = (noteId: string): string => personById.get(noteId)?.text ?? '';
-  const placed = $derived(
-    people.map((card, index) => ({
-      card,
-      place: localPos.get(card.noteId) ?? card.pos ?? flowPosition(index),
-    })),
-  );
+  const square = $derived(squareIn(width, height));
+  /**
+   * Every person's place and chip. A person with no place yet goes on the step's band, clear of
+   * everyone already placed (see `spreadUnplaced`).
+   */
+  const placed = $derived.by(() => {
+    const fixed: Rect[] = [...ringLabelRects(square)];
+    const unplaced: { id: string; box: Box }[] = [];
+    for (const p of people) {
+      const known = localPos.get(p.noteId) ?? p.pos;
+      const box = chipBox(p.text);
+      if (known === undefined) unplaced.push({ id: p.noteId, box });
+      else fixed.push(rectAt(topLeftOf(known, square, box), box));
+    }
+    const spots = spreadUnplaced(square, bandOfStep(view.stepId), fixed, unplaced);
+    return people.map((p) => ({
+      card: p,
+      box: chipBox(p.text),
+      place: localPos.get(p.noteId) ?? p.pos ?? spots.get(p.noteId) ?? { x: 0.5, y: 0.5 },
+    }));
+  });
 
   const linkRelations = $derived(
     view.artifacts.find((a) => a.artifactId === LINKS)?.relations ?? [],
@@ -176,46 +199,29 @@
       : relationsBetween(links, connecting.from, connecting.to),
   );
 
-  const compact = $derived(narrow.current);
-  const size = $derived(compact ? DOT_SIZE : CARD_SIZE);
-
-  const RINGS_NODE: Node<MapNodeData> = {
-    id: 'network-rings',
-    type: 'map',
-    position: { x: 0, y: 0 },
-    width: MAP_SIZE,
-    height: MAP_SIZE,
-    data: { kind: 'rings' },
-    draggable: false,
-    connectable: false,
-    selectable: false,
-    deletable: false,
-    zIndex: 0,
-  };
-
-  const nodes = $derived<Node<MapNodeData>[]>([
-    RINGS_NODE,
-    ...placed.map(({ card, place }) => ({
-      id: card.noteId,
+  const nodes = $derived<Node<MapNodeData>[]>(
+    placed.map(({ card: person, box, place }) => ({
+      id: person.noteId,
       type: 'map',
-      position: topLeftOf(place, size),
-      width: size,
-      height: size,
+      position: topLeftOf(place, square, box),
+      width: box.width,
+      height: box.height,
       data: {
         kind: 'person' as const,
-        name: card.text,
-        colour: colourOfRole(card.attachedTo),
+        name: person.text,
+        colour: colourOfRole(person.attachedTo),
         ring: ringOf(place),
-        compact,
-        own: card.owner === ownPeerId,
+        own: person.owner === ownPeerId,
+        movable: canEdit(person),
+        nudge: (dx: number, dy: number) => nudge(person.noteId, dx, dy),
       },
-      draggable: canEdit(card),
+      draggable: canEdit(person),
       connectable: canLink,
       selectable: false,
       deletable: false,
       zIndex: 1,
     })),
-  ]);
+  );
 
   const edges = $derived.by((): Edge[] => {
     if (flow === null) return [];
@@ -299,10 +305,8 @@
     watching = [...watching, { artifactId, label, before, matches }];
   }
 
-  function dropped(node: Node<MapNodeData>): void {
-    if (node.data.kind !== 'person') return;
-    const place = placeOfTopLeft(node.position, node.width ?? size);
-    const id = node.id;
+  /** Moves a person to a place: the drag and the arrow keys both end here, and both can be undone. */
+  function moveTo(id: string, place: Place): void {
     const before = placed.find((entry) => entry.card.noteId === id)?.place;
     localPos.set(id, place);
     onMoveNote(PEOPLE, id, place.x, place.y);
@@ -314,6 +318,20 @@
         onMoveNote(PEOPLE, id, before.x, before.y);
       },
     });
+  }
+
+  function dropped(node: Node<MapNodeData>): void {
+    const box = { width: node.width ?? 0, height: node.height ?? 0 };
+    moveTo(node.id, placeOfTopLeft(node.position, square, box));
+  }
+
+  /** An arrow key on a card: the same move as a drag, read out for a screen reader. */
+  function nudge(id: string, dx: number, dy: number): void {
+    const from = placed.find((entry) => entry.card.noteId === id)?.place;
+    if (from === undefined) return;
+    const to = nudged(from, dx, dy);
+    moveTo(id, to);
+    announce = `${nameOf(id)} moved to the ${ringOf(to)} ring.`;
   }
 
   function connect(connection: Connection): void {
@@ -469,36 +487,46 @@
       bind:clientHeight={height}
       data-testid="network-flow"
     >
+      {#if square.side > 0}
+        <div
+          class="nm-rings"
+          aria-hidden="true"
+          style:left="{square.left}px"
+          style:top="{square.top}px"
+          style:width="{square.side}px"
+          style:height="{square.side}px"
+        >
+          <TemplateArt drawing={RING_DRAWING} />
+          <span class="nm-ring-label nm-label-core">Core</span>
+          <span class="nm-ring-label nm-label-immediate">Immediate</span>
+          <span class="nm-ring-label nm-label-periphery">Periphery</span>
+        </div>
+      {/if}
       {#if flow !== null && nodeTypes !== null}
         {@const Canvas = flow.SvelteFlow}
-        {#key `${Math.round(width / 40)}x${Math.round(height / 40)}`}
-          <Canvas
-            {nodes}
-            {edges}
-            {nodeTypes}
-            fitView
-            fitViewOptions={{ padding: 0 }}
-            minZoom={0.1}
-            maxZoom={2}
-            nodeExtent={[
-              [0, 0],
-              [MAP_SIZE, MAP_SIZE],
-            ]}
-            panOnDrag={false}
-            zoomOnScroll={false}
-            zoomOnPinch={false}
-            zoomOnDoubleClick={false}
-            elementsSelectable={false}
-            deleteKey={null}
-            nodesConnectable={canLink}
-            proOptions={{ hideAttribution: true }}
-            onconnect={connect}
-            onnodedragstop={({ targetNode }) => {
-              if (targetNode !== null) dropped(targetNode);
-            }}
-          />
-        {/key}
+        <Canvas
+          {nodes}
+          {edges}
+          {nodeTypes}
+          nodeExtent={[
+            [0, 0],
+            [width, height],
+          ]}
+          panOnDrag={false}
+          zoomOnScroll={false}
+          zoomOnPinch={false}
+          zoomOnDoubleClick={false}
+          elementsSelectable={false}
+          deleteKey={null}
+          nodesConnectable={canLink}
+          proOptions={{ hideAttribution: true }}
+          onconnect={connect}
+          onnodedragstop={({ targetNode }) => {
+            if (targetNode !== null) dropped(targetNode);
+          }}
+        />
       {/if}
+      <p class="sr-only" role="status" data-testid="network-announce">{announce}</p>
     </div>
 
     {#if roleCards.length > 0}

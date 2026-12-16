@@ -429,7 +429,7 @@ test.describe('structure surfaces in the browser', () => {
       await expect(card).toHaveCount(1);
 
       // Focus the card, nudge it with the arrows: the place changes.
-      await card.focus();
+      await card.getByTestId('note-body').focus();
       const before = await card.boundingBox();
       await ada.page.keyboard.press('ArrowRight');
       await ada.page.keyboard.press('ArrowRight');
@@ -444,7 +444,7 @@ test.describe('structure surfaces in the browser', () => {
       await ada.page.keyboard.press('Enter');
       await expect(ada.page.getByTestId('note-edit')).toBeVisible();
       await ada.page.keyboard.press('Escape');
-      await card.focus();
+      await card.getByTestId('note-body').focus();
       await ada.page.keyboard.press('Delete');
       await expect(ada.page.getByTestId('note-undo')).toBeVisible();
       await ada.page.keyboard.press('Control+z');
@@ -1007,12 +1007,12 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
       expect((boardBox?.width ?? 0) / (boardBox?.height ?? 1)).toBeCloseTo(1.6, 1);
 
       // Keyboard alone: focus the waiting card and nudge it onto the diagram.
-      await tray.getByTestId('note-card').focus();
+      await tray.getByTestId('note-body').focus();
       await ada.page.keyboard.press('Shift+ArrowRight');
       await expect(board.getByTestId('note-card')).toHaveCount(1);
       await expect(ada.page.getByTestId('board-tray')).toHaveCount(0);
       await expect(board.getByTestId('note-card')).toHaveClass(/placed/);
-      await expect(board.getByTestId('note-card')).toBeFocused();
+      await expect(board.getByTestId('note-body')).toBeFocused();
     } finally {
       await room.close();
     }

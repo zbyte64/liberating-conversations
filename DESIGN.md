@@ -170,8 +170,8 @@ Gutters are 1rem on a phone and 1.5rem from 48rem up. The board is a size contai
 size with the board (`cqi` units) rather than the viewport. A card grid grows cards with the
 width, so a wide screen gets fewer and larger cards, never a scatter of small ones.
 
-Templates (fixed diagrams) keep their aspect and scroll sideways rather than reflow. A place means
-the same zone on every screen.
+Templates (fixed diagrams) keep their aspect and fit the screen whole; zoom in to read them at full
+size, then scroll sideways. They never reflow. A place means the same zone on every screen.
 
 ## Elevation & Depth
 Depth is tonal first. The field is the lowest layer; sheets and inputs lift a step above it with

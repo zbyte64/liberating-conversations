@@ -32,6 +32,7 @@ import {
   type Command,
   type FlowHost,
   type LsStringPlan,
+  type NoteOrigin,
   type PeerLivenessView,
   type ResilienceLink,
   type PromotionInfo,
@@ -749,12 +750,13 @@ export class ResilientFlow {
   }
 
   /** Add one note card to the current step's board; `attachedTo` hangs it on an `attachTo` card. */
-  saveNote(artifactId: string, text: string, attachedTo?: string): void {
+  saveNote(artifactId: string, text: string, attachedTo?: string, broughtFrom?: NoteOrigin): void {
     this.command({
       type: 'postNote',
       artifactId,
       text,
       ...(attachedTo !== undefined ? { attachedTo } : {}),
+      ...(broughtFrom !== undefined ? { broughtFrom } : {}),
     });
   }
 

@@ -120,6 +120,8 @@
 
   let frame = $state<HTMLDivElement | null>(null);
   let drag = $state<{ axis: TemplateAxis; pointer: number } | null>(null);
+  /** On a phone the axes fit the screen; zoomed, they keep their readable size and scroll. */
+  let zoomed = $state(false);
 
   function valueAt(axis: TemplateAxis, event: PointerEvent): number | undefined {
     if (frame === null) return undefined;
@@ -360,7 +362,18 @@
       </div>
     {/if}
 
-    <div class="axis-field">
+    <div class="axis-field" class:zoomed>
+      <div class="zoom-row">
+        <button
+          type="button"
+          class="btn btn-sm btn-ghost"
+          aria-pressed={zoomed}
+          onclick={() => (zoomed = !zoomed)}
+        >
+          {zoomed ? 'Fit to screen' : 'Zoom in'}
+        </button>
+        {#if zoomed}<span class="zoom-cue">Scroll sideways for more.</span>{/if}
+      </div>
       <div class="diagram-scroll">
         <div
           class="axis-frame"

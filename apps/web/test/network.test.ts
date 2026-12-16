@@ -1,14 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CARD_SIZE,
+  chipBox,
   closingTriangles,
   isArrowed,
   isNewLink,
   placeOfTopLeft,
+  ringLabelRects,
+  type Rect,
+  rectAt,
   relationsBetween,
   ringOf,
+  spreadUnplaced,
   topLeftOf,
 } from '#lib/surfaces/network';
+
+const square = { side: 300, left: 0, top: 0 };
+const box = { width: 100, height: 32 };
+
+function overlapping(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
 
 describe('the network map helpers', () => {
   it('rings a place by its distance from the centre', () => {
@@ -17,16 +28,64 @@ describe('the network map helpers', () => {
     expect(ringOf({ x: 0.02, y: 0.02 })).toBe('periphery');
   });
 
-  it('places a card by its top-left and reads the same place back', () => {
-    const topLeft = topLeftOf({ x: 0.3, y: 0.6 }, CARD_SIZE);
-    const back = placeOfTopLeft(topLeft, CARD_SIZE);
+  it('centres a chip on its place and reads the same place back', () => {
+    const topLeft = topLeftOf({ x: 0.3, y: 0.6 }, square, box);
+    expect(topLeft.x + box.width / 2).toBeCloseTo(0.3 * square.side);
+    expect(topLeft.y + box.height / 2).toBeCloseTo(0.6 * square.side);
+    const back = placeOfTopLeft(topLeft, square, box);
     expect(back.x).toBeCloseTo(0.3);
     expect(back.y).toBeCloseTo(0.6);
   });
 
-  it('keeps a card that is dragged past the map on the map', () => {
-    const back = placeOfTopLeft({ x: 5000, y: -40 }, CARD_SIZE);
-    expect(back).toEqual({ x: 1, y: 0 });
+  it('keeps a chip that is dragged past the map on the map', () => {
+    expect(placeOfTopLeft({ x: 5000, y: -40 }, square, box)).toEqual({ x: 1, y: 0 });
+  });
+
+  it('puts the first unplaced person on the band the step asks for', () => {
+    const spots = spreadUnplaced(square, 'periphery', [], [{ id: 'a', box }]);
+    expect(ringOf(spots.get('a') ?? { x: 0.5, y: 0.5 })).toBe('periphery');
+  });
+
+  it('places unplaced people clear of each other and of the people already placed', () => {
+    const names = [
+      'Ada',
+      'Grace',
+      'Maria Gonzalez',
+      'Ben',
+      'Chidi Anagonye',
+      'Sam',
+      'Priya',
+      'Lee',
+      'Noor',
+      'Tomas',
+      'Esi Mensah',
+      'Jo',
+    ];
+    const fixed = [rectAt(topLeftOf({ x: 0.5, y: 0.5 }, square, box), box)];
+    const unplaced = names.map((name, index) => ({ id: `p${index}`, box: chipBox(name) }));
+    const spots = spreadUnplaced(square, 'core', fixed, unplaced);
+    const rects = unplaced.map(({ id, box: size }) =>
+      rectAt(topLeftOf(spots.get(id) ?? { x: 0.5, y: 0.5 }, square, size), size),
+    );
+    for (const [index, rect] of rects.entries()) {
+      expect(overlapping(rect, fixed[0] as Rect)).toBe(false);
+      for (const other of rects.slice(index + 1)) expect(overlapping(rect, other)).toBe(false);
+    }
+  });
+
+  it('keeps six people with one long name clear of each other and of the ring labels on a phone-sized square', () => {
+    const phoneSquare = { side: 224, left: 71, top: 0 };
+    const names = ['Ben', 'Pat', 'Ana', 'Kim', 'Lee', 'Maximiliana Rodriguez-Smith'];
+    const unplaced = names.map((name, index) => ({ id: `p${index}`, box: chipBox(name) }));
+    const labels = ringLabelRects(phoneSquare);
+    const spots = spreadUnplaced(phoneSquare, 'core', labels, unplaced);
+    const rects = unplaced.map(({ id, box: size }) =>
+      rectAt(topLeftOf(spots.get(id) ?? { x: 0.5, y: 0.5 }, phoneSquare, size), size),
+    );
+    for (const [index, rect] of rects.entries()) {
+      for (const label of labels) expect(overlapping(rect, label)).toBe(false);
+      for (const other of rects.slice(index + 1)) expect(overlapping(rect, other)).toBe(false);
+    }
   });
 
   it('finds the open triangles: unlinked people with a shared contact', () => {
