@@ -29,6 +29,8 @@ class FakeTransport implements RoomTransport {
   readonly calls: string[] = [];
   peerId = 'p1';
   chatRejects = false;
+  /** The sockets the relay's welcome lists for a hub's join (none for a new room). */
+  livePeers: readonly string[] = [];
   #knocks: KnockEntry[] = [];
   #members: RosterEntry[] = [];
 
@@ -37,11 +39,11 @@ class FakeTransport implements RoomTransport {
     this.events = events;
   }
 
-  async connect(): Promise<{ peerId: string; roomId: string }> {
+  async connect(): Promise<{ peerId: string; roomId: string; peers?: readonly string[] }> {
     this.calls.push('connect');
     // The relay's welcome, as the transport reports it.
     this.events.onJoined?.({ peerId: this.peerId, roomId: 'room_fake_0000001' });
-    return { peerId: this.peerId, roomId: 'room_fake_0000001' };
+    return { peerId: this.peerId, roomId: 'room_fake_0000001', peers: this.livePeers };
   }
 
   async knock(): Promise<void> {
@@ -113,7 +115,11 @@ class FakeTransport implements RoomTransport {
   }
 }
 
-function session(name = 'Hosty', inviteUrl = 'https://app.test/r/room_fake_0000001#k=…') {
+function session(
+  name = 'Hosty',
+  inviteUrl = 'https://app.test/r/room_fake_0000001#k=…',
+  livePeers: readonly string[] = [],
+) {
   const made: FakeTransport[] = [];
   const host = { rememberName: vi.fn(), rememberHosting: vi.fn() };
   const room = new RoomSession({
@@ -122,6 +128,7 @@ function session(name = 'Hosty', inviteUrl = 'https://app.test/r/room_fake_00000
     host,
     create: (role, events) => {
       const transport = new FakeTransport(role, events);
+      transport.livePeers = livePeers;
       made.push(transport);
       return transport;
     },
@@ -263,6 +270,17 @@ describe('RoomSession', () => {
       errorMessage: 'timed out joining the room',
     });
     expect(made[0]?.calls).toContain('close');
+  });
+
+  it('a returning host whose room is live rejoins as a participant and opens no hub', async () => {
+    // The hub this host had died with its old socket; the room's members are still there, so
+    // nothing can admit a new hub. The host takes its seat back as a participant, with no knock.
+    const { room, made } = session('Sam', undefined, ['p2', 'p3']);
+    await room.start(true, 'seat-hash');
+    expect(made.map((transport) => transport.role)).toEqual(['host', 'participant']);
+    expect(made[0]?.calls).toEqual(['connect', 'close']);
+    expect(made[1]?.calls).toEqual(['connect']);
+    expect(room.state).toMatchObject({ phase: 'admitted', isHost: true, ownPeerId: 'p1' });
   });
 
   it('takes the role from setRole: joining after choosing "I am joining" never opens a hub', async () => {

@@ -20,6 +20,8 @@ export interface Knock {
   readonly name: string;
   readonly kind: string;
   readonly at: number;
+  /** The seat hash of a returning person, when its knock carries one. */
+  readonly resume?: string;
 }
 
 /** Hub options. */
@@ -73,7 +75,9 @@ export class Hub {
   readonly #dedupe = new DeDuplicator();
   #leg: RelayLeg | null = null;
   #peerId: string | null = null;
-  #joining: Promise<{ peerId: string; roomId: string }> | null = null;
+  #joining: Promise<{ peerId: string; roomId: string; peers: readonly string[] }> | null = null;
+  /** The sockets the room held when this hub's welcome arrived (none for a room that is new). */
+  #welcomePeers: readonly string[] = [];
   #joinWant: {
     readonly resolve: (value: { peerId: string; roomId: string }) => void;
     readonly reject: (error: Error) => void;
@@ -110,7 +114,7 @@ export class Hub {
     return [...this.#knocks.values()];
   }
 
-  async connect(): Promise<{ peerId: string; roomId: string }> {
+  async connect(): Promise<{ peerId: string; roomId: string; peers: readonly string[] }> {
     if (this.#closed) throw new Error('hub is closed');
     // Only a previous connection (a reconnect) closes its leg here. A hub that never
     // connected has no socket to retire. A manual connect also takes over from a pending redial.
@@ -175,7 +179,8 @@ export class Hub {
     const settled = (async () => {
       await Promise.all([leg?.waitForOpen(15_000).catch(() => undefined), joined]);
       if (!accepted) throw new Error('the relay did not accept the join');
-      return accepted;
+      const joinedRoom = accepted as { peerId: string; roomId: string };
+      return { ...joinedRoom, peers: this.#welcomePeers };
     })();
     this.#joining = settled.finally(() => {
       this.#joining = null;
@@ -394,6 +399,7 @@ export class Hub {
         // must carry the ID of the socket it travels on: after a reconnect the old ID names a
         // socket nobody holds, so rooms would ignore everything the hub says.
         this.#peerId = typed.peerId ?? '';
+        this.#welcomePeers = typed.peers ?? [];
         this.#box.setPeerId(typed.peerId ?? '');
         this.#backoff.resetIfStable(this.#now());
         if (timer) clearTimeout(timer);
@@ -468,7 +474,13 @@ export class Hub {
         // through `presence` still has to knock — that is how its name arrives.
         return;
       }
-      this.#knocks.set(from, { peerId: from, name: typed.name, kind: typed.kind, at: this.#now() });
+      this.#knocks.set(from, {
+        peerId: from,
+        name: typed.name,
+        kind: typed.kind,
+        at: this.#now(),
+        ...(typed.resume !== undefined ? { resume: typed.resume } : {}),
+      });
       this.#events.onKnock?.(this.#knocks.get(from) as Knock);
       return;
     }

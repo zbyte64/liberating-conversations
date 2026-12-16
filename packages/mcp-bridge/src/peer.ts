@@ -313,7 +313,8 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
         // A fresh socket id: rebuild the session under it and remember the identity to claim.
         // The claim itself waits for `onAdmitted` (a body from an unadmitted socket is lost);
         // the transport re-knocks by itself, so the admit arrives right after this.
-        buildSession(info.peerId);
+        // The new session keeps the seat secret of the old one: the claim proves the seat with it.
+        buildSession(info.peerId, holder.current?.seatSecret);
         rejoinFrom = heldPeerId;
         heldPeerId = info.peerId;
         bridgeKnock(holder.current, options.name, options.scope);
@@ -327,7 +328,7 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
   );
 
   /** Build (or rebuild) the flow session for one socket id. */
-  function buildSession(ownPeerId: string): ResilientFlow {
+  function buildSession(ownPeerId: string, seatSecret?: string): ResilientFlow {
     const link = flowLink({
       appTo: (peer, topic, payload) => participant.appTo(peer, topic, payload),
       appAll: (topic, payload) => participant.appAll(topic, payload),
@@ -338,6 +339,7 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
       sessionId: options.invite.roomId,
       transport: link,
       ownName: options.name,
+      ...(seatSecret !== undefined ? { seatSecret } : {}),
       presence: () =>
         presence.map((peer) => ({
           peer,

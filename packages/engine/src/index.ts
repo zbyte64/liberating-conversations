@@ -195,3 +195,4 @@ export {
   type ResilienceLink,
   type ResilienceTiming,
 } from './resilience.js';
+export { isSeatValue, seatHash, seatSecretFromBytes } from './seat.js';

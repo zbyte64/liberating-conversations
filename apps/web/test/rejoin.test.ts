@@ -59,6 +59,27 @@ describe('rejoin token (sessionStorage)', () => {
     expect(loadRejoinToken('room_b', storage)).toEqual({ peerId: 'p2', name: 'Bo', at: 8 });
   });
 
+  it('keeps the seat secret, so a reload can prove the seat', () => {
+    const storage = fakeStorage();
+    const secret = 'ab'.repeat(32);
+    saveRejoinToken('room_a', { peerId: 'p1', name: 'Ada', at: 7, secret }, storage);
+    expect(loadRejoinToken('room_a', storage)).toEqual({
+      peerId: 'p1',
+      name: 'Ada',
+      at: 7,
+      secret,
+    });
+  });
+
+  it('drops a stored secret that is not a seat value, so a corrupt record claims nothing', () => {
+    const storage = fakeStorage();
+    storage.setItem(
+      tokenKey('room_a'),
+      JSON.stringify({ peerId: 'p1', name: 'Ada', at: 7, secret: 'not-a-seat' }),
+    );
+    expect(loadRejoinToken('room_a', storage)).toEqual({ peerId: 'p1', name: 'Ada', at: 7 });
+  });
+
   it('a new tab (empty session storage) has no token to claim', () => {
     expect(loadRejoinToken('room_a', fakeStorage())).toBeNull();
   });

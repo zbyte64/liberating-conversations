@@ -163,7 +163,12 @@ export class SessionHost {
     // An upsert, not an insert: a node that takes over the state host role replaces its own
     // participant entry (capabilities, name), and every replica learns it from this event.
     const existing = this.#state.roster.find((candidate) => candidate.peer === member.peer);
-    if (existing && existing.name === member.name) {
+    // A member carrying a seat it does not hold yet is an upsert too (the state host's own entry).
+    if (
+      existing &&
+      existing.name === member.name &&
+      (member.seat === undefined || member.seat === existing.seat)
+    ) {
       const missing = member.capabilities.filter(
         (capability) => !existing.capabilities.includes(capability),
       );
@@ -183,6 +188,7 @@ export class SessionHost {
     readonly agent?: boolean;
     readonly requested?: readonly string[];
     readonly kind?: string;
+    readonly seat?: string;
   }): SequencedEvent {
     return this.#append(
       {
@@ -194,6 +200,7 @@ export class SessionHost {
           requested: [...(knock.requested ?? [])],
           at: this.#clock.now(),
           ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
+          ...(knock.seat !== undefined ? { seat: knock.seat } : {}),
         },
       },
       knock.peer,

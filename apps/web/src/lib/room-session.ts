@@ -30,6 +30,8 @@ export interface KnockEntry {
   readonly peerId: string;
   readonly name: string;
   readonly kind: string;
+  /** The seat hash a returning person knocks with: the host admits a match at once. */
+  readonly resume?: string;
 }
 
 /** One chat line on screen. `path` is `sent` for this browser's own line. */
@@ -88,12 +90,14 @@ export interface TransportEvents {
 export interface RoomTransport {
   /** The events the transport calls (wired by the session at construction). */
   readonly peerId?: string | null;
-  connect(): Promise<{ peerId: string; roomId: string }>;
+  connect(): Promise<{ peerId: string; roomId: string; peers?: readonly string[] }>;
   close(): void;
   /** Participants only. */
   knock?(): Promise<void>;
   /** Set the display name before anything (including a reconnect) knocks. */
   setName?(name: string): void;
+  /** Set the seat hash a returning participant knocks with. */
+  setResume?(seat: string): void;
   /** Both. */
   chat(text: string): Promise<void>;
   /** Hosts only. */
@@ -234,8 +238,8 @@ export class RoomSession {
     this.#update({ isHost });
   }
 
-  /** Open the room as host, or knock as a participant. */
-  async start(isHost: boolean): Promise<void> {
+  /** Open the room as host, or knock as a participant (with the seat hash of a returning one). */
+  async start(isHost: boolean, resume?: string): Promise<void> {
     const name = this.#state.name.trim();
     if (name === '' || this.#state.phase !== 'name') return;
     this.#update({ isHost });
@@ -246,8 +250,16 @@ export class RoomSession {
       // The name goes in before the transport connects: a reconnect knocks by itself, and a
       // knock with an empty name is rejected by every receiver's schema.
       transport.setName?.(name);
+      if (resume !== undefined) transport.setResume?.(resume);
       if (isHost) {
         const joined = await transport.connect();
+        // A returning host whose room still holds people: the hub it had died with its old
+        // socket, so nothing can admit this tab. It rejoins as the member it was instead.
+        if (resume !== undefined && (joined.peers?.length ?? 0) > 0) {
+          transport.close();
+          await this.#rejoinLive(name, resume);
+          return;
+        }
         this.#host.rememberHosting?.(joined.roomId);
         this.#update({
           phase: 'admitted',
@@ -263,6 +275,29 @@ export class RoomSession {
       if (this.#state.phase === 'name') this.#update({ phase: 'lobby' });
     } catch (error) {
       transport.close();
+      this.#transport = null;
+      this.#update({
+        phase: 'error',
+        errorMessage: error instanceof Error ? error.message : 'Could not open the room',
+      });
+    }
+  }
+
+  /**
+   * A returning host whose room runs on without its hub: a participant that does not knock. The
+   * room's flow admits it by its seat, once `autoJoin` sends the rejoin claim on admission.
+   */
+  async #rejoinLive(name: string, resume: string): Promise<void> {
+    const participant = this.#create('participant', this.#events());
+    this.#transport = participant;
+    try {
+      participant.setName?.(name);
+      participant.setResume?.(resume);
+      const joined = await participant.connect();
+      this.#host.rememberHosting?.(joined.roomId);
+      this.#update({ phase: 'admitted', ownPeerId: joined.peerId, roster: [] });
+    } catch (error) {
+      participant.close();
       this.#transport = null;
       this.#update({
         phase: 'error',

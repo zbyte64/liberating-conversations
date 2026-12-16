@@ -36,6 +36,11 @@ export interface SessionMember {
    * prefers browser peers; absent means unknown, which ranks with the non-browsers.
    */
   readonly kind?: string;
+  /**
+   * The hash of the seat secret the person minted at admission. A rejoin that presents the
+   * secret is the same person (see `identityChanged`); absent means the seat was never taken.
+   */
+  readonly seat?: string;
 }
 
 /** Where the session is in its structure: an index into the structure's steps. */
@@ -482,6 +487,8 @@ export interface PendingKnock {
   readonly at: number;
   /** The knock's `kind` (`browser`, `node`, `bridge`), kept so admission can record it. */
   readonly kind?: string;
+  /** The seat hash the knock presented (see `seat.ts`), carried into the admitted member. */
+  readonly seat?: string;
 }
 
 /** The capability a command needs; `null` means any admitted participant may send it. */

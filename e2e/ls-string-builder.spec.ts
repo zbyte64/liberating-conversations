@@ -148,10 +148,10 @@ test.describe('LS string builder', () => {
     await page.getByTestId('builder-title').fill('Saved across reloads');
 
     await page.reload();
-    // A refreshed host confirms with one click that it re-opens its room (the role is
-    // pre-selected); the builder's draft is this browser's, so it is still there.
-    await expect(page.getByTestId('host-button')).toHaveAttribute('aria-pressed', 'true');
-    await page.getByTestId('start-button').click();
+    // A refreshed host rejoins its own room on its own: no role choice and no "Open the room"
+    // click, and the builder draft (this browser's) is still there.
+    await expect(page.getByTestId('builder')).toBeVisible();
+    await expect(page.getByTestId('start-button')).toHaveCount(0);
     await expect(page.getByTestId('builder-entry')).toHaveCount(2);
     await expect(page.getByTestId('builder-title')).toHaveValue('Saved across reloads');
     expect(await entryIds(page)).toEqual(['what-so-what-now-what', 'fifteen-percent-solutions']);

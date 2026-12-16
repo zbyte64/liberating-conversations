@@ -15,6 +15,7 @@ import {
   FlowHost,
   HostResilience,
   fixedClock,
+  seatHash,
   type ResilienceLink,
   type SequencedEvent,
 } from '../src/index.js';
@@ -274,6 +275,9 @@ describe('a host named by its own socket id', () => {
 });
 
 describe('a rejoin claim (flow-identity) moves the person, not a second copy', () => {
+  /** The seat secret p2 holds; the room records only its hash, at admission. */
+  const SEAT = 'ab'.repeat(32);
+
   /** A host whose transport records what it sends. */
   function hostWithId(): FlowHost {
     return new FlowHost({
@@ -290,7 +294,7 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
     // p2 and p3 are in the room; p2 writes a note in the first step.
-    host.admitPeer('p2', 'Ada');
+    host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
     host.admitPeer('p3', 'Bo');
     host.run('p2', { type: 'postNote', artifactId: 'notes', text: 'Ada’s solo note' });
     host.run('p1', { type: 'advanceStep' });
@@ -299,7 +303,10 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
     const rosterSize = before.roster.length;
 
     // p2 refreshes: the same person comes back on a new socket and claims the one it had.
-    host.receive({ from: 'p9', body: { type: 'flow-identity', previous: 'p2', peer: 'p9' } });
+    host.receive({
+      from: 'p9',
+      body: { type: 'flow-identity', previous: 'p2', peer: 'p9', secret: SEAT },
+    });
 
     const after = host.state;
     // No duplicate member and no second copy of the person.
@@ -317,10 +324,23 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
     expect(seqs(host.log)).toEqual(Array.from({ length: host.state.seq }, (_, index) => index + 1));
   });
 
+  it('a claim without the seat secret does not take the seat of another socket', () => {
+    const host = hostWithId();
+    host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
+    host.receive({ from: 'p9', body: { type: 'flow-identity', previous: 'p2', peer: 'p9' } });
+    host.receive({
+      from: 'p9',
+      body: { type: 'flow-identity', previous: 'p2', peer: 'p9', secret: 'cd'.repeat(32) },
+    });
+    expect(host.state.roster.some((member) => member.peer === 'p2')).toBe(true);
+    expect(host.state.roster.some((member) => member.peer === 'p9')).toBe(false);
+  });
+
   it('a claim from a socket that was admitted first moves the person, not a name', () => {
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
-    host.admitPeer('p2', 'Ada');
+    host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
     host.run('p2', { type: 'postNote', artifactId: 'notes', text: 'early note' });
     // The host let the returning socket in first (a knock from the reloaded tab). Admission is
     // per socket now: two people may share a display name, so the room briefly holds two
@@ -335,7 +355,10 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
     ).toEqual(['p2']);
     // The claim moves p2's entry to p9 and consolidates whatever p9 briefly owned: one Ada,
     // one note, no stale member entry.
-    host.receive({ from: 'p9', body: { type: 'flow-identity', previous: 'p2', peer: 'p9' } });
+    host.receive({
+      from: 'p9',
+      body: { type: 'flow-identity', previous: 'p2', peer: 'p9', secret: SEAT },
+    });
     const after = host.state;
     expect(after.roster.filter((member) => member.name === 'Ada')).toHaveLength(1);
     expect(after.roster.some((member) => member.peer === 'p2')).toBe(false);

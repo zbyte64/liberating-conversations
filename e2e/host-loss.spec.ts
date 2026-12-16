@@ -220,15 +220,9 @@ test.describe('refresh rejoin', () => {
 
       // --- The page refreshes mid-step: the tab comes back as the person it was. The token that
       // says so lives in sessionStorage, which a reload keeps; the page auto-joins — no role
-      // buttons, no knock click — and the room's own host lets the returning person back in.
+      // buttons, no knock click. Its seat (a hash the room recorded at admission) is recognised,
+      // so the room lets the returning person back in with no knock and no admit click.
       await ada.page.reload();
-      await expect(
-        ada.page.getByTestId('knock-name'),
-        `rejoin console: ${ada.logs.join(' | ')}`,
-      ).toHaveText('Ada');
-      await openSheet(host.page, 'lobby');
-      await expect(host.page.getByTestId('knock')).toHaveCount(1, { timeout: 15_000 });
-      await admit(host.page, 'Ada');
       await expect(
         ada.page.getByTestId('own-name'),
         `rejoin console: ${ada.logs.join(' | ')}`,
@@ -251,6 +245,59 @@ test.describe('refresh rejoin', () => {
         timeout: RESUME_BUDGET_MS * 4,
       });
       expect(bo.logs.filter((line) => line.startsWith('pageerror'))).toEqual([]);
+    } finally {
+      await captureTraces();
+      for (const guest of guests) await guest.context.close();
+      await host.context.close().catch(() => undefined);
+    }
+  });
+});
+
+test.describe('host reload', () => {
+  test('the host reloads mid-session and comes back to the live room, with the guests still in it', async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    const host = await openAsHost(browser);
+    const guests: Logged[] = [];
+    try {
+      const names = ['Ada', 'Bo', 'Cy'];
+      for (const name of names) guests.push(await knocker(browser, host.invite, name));
+      await expect(host.page.getByTestId('knock')).toHaveCount(3);
+      for (const name of names) await admit(host.page, name);
+      await host.page.getByTestId('start-session').click();
+      await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      await consoleClick(host.page, 'advance-step');
+      await expect(host.page.getByTestId('step-title')).toHaveText('2 — Pair up');
+
+      // --- The host's page refreshes mid-session. Its seat is recognised, so the tab rejoins the
+      // live room as the host (not a lobby knock, not a fresh room): host controls come back and
+      // the step it left is still on screen.
+      await host.page.reload();
+      await expect(
+        host.page.getByTestId('own-name'),
+        `host rejoin console: ${host.logs.join(' | ')}`,
+      ).toHaveText('Hosty', { timeout: RESUME_BUDGET_MS * 4 });
+      await expect(host.page.getByTestId('step-title')).toHaveText('2 — Pair up', {
+        timeout: RESUME_BUDGET_MS * 4,
+      });
+      await expect(host.page.getByTestId('start-session')).toHaveCount(0);
+
+      // The host regains the facilitator's console and Next step works through the state host.
+      await consoleClick(host.page, 'advance-step');
+      await expect(host.page.getByTestId('step-title')).not.toHaveText('2 — Pair up', {
+        timeout: RESUME_BUDGET_MS,
+      });
+      const next = (await host.page.getByTestId('step-title').textContent()) ?? '';
+
+      // The guests were never dropped: each is still in the session and follows the step.
+      for (const [index, guest] of guests.entries()) {
+        await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
+        await expect(guest.page.getByTestId('step-title')).toHaveText(next, {
+          timeout: RESUME_BUDGET_MS,
+        });
+      }
+      expect(host.logs.filter((line) => line.startsWith('pageerror'))).toEqual([]);
     } finally {
       await captureTraces();
       for (const guest of guests) await guest.context.close();

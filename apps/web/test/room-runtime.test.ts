@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { RESILIENCE_TIMING } from '@libcon/engine';
+import { RESILIENCE_TIMING, seatHash } from '@libcon/engine';
 
 import { ResilientFlow } from '@libcon/agent-peer';
 import { planForStructure } from '@libcon/agent-peer';
@@ -23,6 +23,8 @@ import {
   hostFromElection,
   presenceOf,
   readRejoinContext,
+  resumeSeatOf,
+  returningHostAction,
   roleOf,
   roleFor,
   roleView,
@@ -31,8 +33,11 @@ import {
   type RuntimeRoom,
   type RuntimeStores,
 } from '../src/lib/room-runtime.js';
-import { memorySessionStore, tokenKey } from '../src/lib/rejoin.js';
+import { memorySessionStore, tokenKey, type RejoinToken } from '../src/lib/rejoin.js';
 import type { RoomState } from '../src/lib/room-session.js';
+
+/** A seat secret in the form the browser mints (64 lowercase hex). */
+const SEAT = 'cd'.repeat(32);
 
 // ------------------------------------------------------------------------- the fakes
 
@@ -567,13 +572,54 @@ describe('presence and the wire', () => {
   });
 });
 
+describe('a returning host', () => {
+  const token = (secret: string | undefined): RejoinToken => ({
+    peerId: 'h1',
+    name: 'Ada',
+    at: 1,
+    ...(secret !== undefined ? { secret } : {}),
+  });
+
+  it('rejoins the live session when it hosted this room and holds the seat secret', () => {
+    expect(returningHostAction({ hostedHere: true, token: token(SEAT) })).toBe('rejoin');
+  });
+
+  it('sets the room up again when it cannot prove the seat (no secret kept)', () => {
+    expect(returningHostAction({ hostedHere: true, token: token(undefined) })).toBe('set-up');
+    expect(returningHostAction({ hostedHere: true, token: null })).toBe('set-up');
+  });
+
+  it('sets the room up for a browser that never hosted this room', () => {
+    expect(returningHostAction({ hostedHere: false, token: token(SEAT) })).toBe('set-up');
+  });
+});
+
+describe('the resume seat a returning tab knocks with', () => {
+  it('is the hash of the stored secret, never the secret itself', () => {
+    const resume = resumeSeatOf({
+      previousPeerId: 'p2',
+      previousSecret: SEAT,
+      restoreOn: false,
+      restored: null,
+    });
+    expect(resume).toBe(seatHash(SEAT));
+    expect(resume).not.toBe(SEAT);
+  });
+
+  it('is absent when the tab kept no secret', () => {
+    expect(
+      resumeSeatOf({ previousPeerId: 'p2', restoreOn: false, restored: null }),
+    ).toBeUndefined();
+  });
+});
+
 describe('rejoin and the degradation banner', () => {
   it('(f) on reload the stored token produces flow-identity and a snapshot request', async () => {
     const wire = new Wire();
     const runtimeStores = stores();
     runtimeStores.sessionStorage?.setItem(
       tokenKey('r1'),
-      JSON.stringify({ peerId: 'g2', name: 'Ada', at: 1 }),
+      JSON.stringify({ peerId: 'g2', name: 'Ada', at: 1, secret: SEAT }),
     );
     const context = await readRejoinContext({
       roomId: 'r1',
@@ -602,9 +648,44 @@ describe('rejoin and the degradation banner', () => {
     expect(identity).toHaveLength(1);
     expect(identity[0]?.body['previous']).toBe('g2');
     expect(identity[0]?.body['peer']).toBe('g9');
+    // The claim carries the seat secret: the room checks it against the seat it recorded.
+    expect(identity[0]?.body['secret']).toBe(SEAT);
     expect(wire.of('flow-snapshot-request').length).toBeGreaterThanOrEqual(1);
     // The new socket is the identity this tab now has, for the next reload.
     expect(runtimeStores.sessionStorage?.getItem(tokenKey('r1'))).toContain('g9');
+    attached.flow.close();
+  });
+
+  it('a reload with no stored seat secret makes no identity claim (nothing to prove it with)', async () => {
+    const wire = new Wire();
+    const runtimeStores = stores();
+    runtimeStores.sessionStorage?.setItem(
+      tokenKey('r1'),
+      JSON.stringify({ peerId: 'g2', name: 'Ada', at: 1 }),
+    );
+    const context = await readRejoinContext({
+      roomId: 'r1',
+      stores: runtimeStores,
+      store: memorySessionStore(),
+    });
+    const attached = attachFlow({
+      roomId: 'r1',
+      room: room({
+        ownPeerId: 'g9',
+        isHost: false,
+        roster: [
+          { peerId: 'h1', name: 'Hosty' },
+          { peerId: 'g9', name: 'Ada' },
+        ],
+        wire,
+      }),
+      choice: 'guest',
+      roomHostPeer: 'h1',
+      ownName: 'Ada',
+      context,
+      stores: runtimeStores,
+    });
+    expect(wire.of('flow-identity')).toHaveLength(0);
     attached.flow.close();
   });
 

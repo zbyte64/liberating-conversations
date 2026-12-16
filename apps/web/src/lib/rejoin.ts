@@ -1,3 +1,5 @@
+import { isSeatValue, seatSecretFromBytes } from '@libcon/engine';
+
 /**
  * Rejoin after a refresh or a network change (ROADMAP §4 Phase 4 "Rejoin").
  *
@@ -5,9 +7,10 @@
  * stranger to everyone else: its member entry, its group and its notes would be orphaned
  * under the id it had. Three small pieces bridge that:
  *
- * 1. **sessionStorage** keeps `{ peerId, name }` per room for as long as the tab lives. A
- *    refresh keeps the tab, so the returning browser knows which person it was; a closed tab
- *    has no session storage, and there is nothing to claim.
+ * 1. **sessionStorage** keeps `{ peerId, name, secret }` per room for as long as the tab lives.
+ *    A refresh keeps the tab, so the returning browser knows which person it was; a closed tab
+ *    has no session storage, and there is nothing to claim. The `secret` is a random seat
+ *    secret: the room keeps only its hash, and a claim is accepted only with the secret.
  * 2. **IndexedDB** keeps a snapshot of the last state this browser saw, only when the person
  *    opted in (the switch in the room). It is a *display* cache: everything it shows is
  *    replaced by the host's snapshot on rejoin, and nothing in it is ever replayed as a
@@ -25,9 +28,19 @@ export interface RejoinToken {
   readonly name: string;
   /** When the token was written (ms), for the session restore prompt. */
   readonly at: number;
+  /**
+   * The seat secret (see the engine's `seat.ts`): the proof that this tab holds the seat. Absent
+   * for a tab that never took one, and then a reload cannot claim the seat.
+   */
+  readonly secret?: string;
 }
 
 const TOKEN_PREFIX = 'libcon.session.';
+
+/** A new seat secret from the browser's random source (32 bytes, hex). */
+export function newSeatSecret(): string {
+  return seatSecretFromBytes(crypto.getRandomValues(new Uint8Array(32)));
+}
 
 /** The sessionStorage key for one room. */
 export function tokenKey(roomId: string): string {
@@ -48,11 +61,13 @@ export function loadRejoinToken(
     const peerId = record['peerId'];
     const name = record['name'];
     const at = record['at'];
+    const secret = record['secret'];
     if (typeof peerId !== 'string' || peerId === '') return null;
     return {
       peerId,
       name: typeof name === 'string' ? name : '',
       at: typeof at === 'number' ? at : 0,
+      ...(typeof secret === 'string' && isSeatValue(secret) ? { secret } : {}),
     };
   } catch {
     return null;
@@ -62,13 +77,23 @@ export function loadRejoinToken(
 /** Remember the identity this tab holds in `roomId`. */
 export function saveRejoinToken(
   roomId: string,
-  token: { readonly peerId: string; readonly name: string; readonly at?: number },
+  token: {
+    readonly peerId: string;
+    readonly name: string;
+    readonly at?: number;
+    readonly secret?: string;
+  },
   storage: Storage | null | undefined = globalThis.sessionStorage,
 ): void {
   try {
     storage?.setItem(
       tokenKey(roomId),
-      JSON.stringify({ peerId: token.peerId, name: token.name, at: token.at ?? Date.now() }),
+      JSON.stringify({
+        peerId: token.peerId,
+        name: token.name,
+        at: token.at ?? Date.now(),
+        ...(token.secret !== undefined ? { secret: token.secret } : {}),
+      }),
     );
   } catch {
     // Private mode or a full store: the app still works, it just cannot rejoin as itself.

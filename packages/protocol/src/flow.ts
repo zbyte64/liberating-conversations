@@ -14,6 +14,8 @@
 import { z } from 'zod';
 
 import { senderClockSchema, peerIdSchema } from './frames.js';
+/** A seat secret or its hash: 64 lowercase hex digits (see the engine's `seat.ts`). */
+const SEAT_VALUE = /^[0-9a-f]{64}$/;
 
 /** The structure id a session runs, e.g. `1-2-4-all`. */
 export const structureIdSchema = z
@@ -110,6 +112,11 @@ export const flowKnockMessageSchema = z
     kind: z.enum(['browser', 'node', 'bridge']).optional(),
     /** True for an agent peer (a badge, the exclusion rules and the default scopes follow). */
     agent: z.boolean().default(false),
+    /**
+     * The hash of the seat secret this person minted at admission (see `seat.ts`). Sent once,
+     * when the seat is first taken, so a later rejoin can prove it is the same person.
+     */
+    seat: z.string().regex(SEAT_VALUE).optional(),
   })
   .meta({ id: 'FlowKnockBody' });
 
@@ -265,6 +272,8 @@ export const flowIdentityMessageSchema = z
     previous: peerIdSchema,
     peer: peerIdSchema,
     name: z.string().trim().min(1).max(64).optional(),
+    /** The seat secret; the room accepts the claim only when its hash is the seat's hash. */
+    secret: z.string().regex(SEAT_VALUE),
   })
   .meta({ id: 'FlowIdentityBody' });
 

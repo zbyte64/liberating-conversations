@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   RESILIENCE_TIMING,
+  seatHash,
   type FlowHost,
   type LsStringPlan,
   type SessionState,
@@ -176,7 +177,11 @@ async function bench(options: BenchOptions = {}): Promise<Bench> {
   host.admitPeer(hostPeer, hostPeer, ['facilitate', 'host:settings']);
   host.startString(plan());
   host.command({ type: 'startTimer' });
-  for (const peer of peers) host.admitPeer(peer, peer, ['contribute']);
+  // Each peer's seat hash is recorded at admission, so its later rejoin can prove the seat.
+  for (const peer of peers) {
+    const seat = (bus.sessions.get(peer) as ResilientFlow).seatSecret;
+    host.admitPeer(peer, peer, ['contribute'], { seat: seatHash(seat) });
+  }
   settle(bus);
 
   return {
@@ -688,7 +693,12 @@ describe('rejoin', () => {
       expect(before.artifacts.some((artifact) => artifact.owner === 'p2')).toBe(true);
       const groupBefore = before.groups.find((group) => group.members.includes('p2'))?.id;
       // p2 refreshes: the same person claims their seat from `p9`.
-      b.host.receive('p9', { type: 'flow-identity', previous: 'p2', peer: 'p9' });
+      b.host.receive('p9', {
+        type: 'flow-identity',
+        previous: 'p2',
+        peer: 'p9',
+        secret: p2.seatSecret,
+      });
       settle(b.bus);
       await tick();
       const after = hostState(b.host);
@@ -714,6 +724,33 @@ describe('rejoin', () => {
       settle(b.bus);
       const moved: SessionState = rejoined.state;
       expect(moved.artifacts.find((artifact) => artifact.owner === 'p9')?.text).toBe('Ada’s note');
+      rejoined.close();
+    } finally {
+      b.close();
+    }
+  });
+
+  it('re-sends a claim the room could not take to the host it elects next', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      // The reload's claim goes out while no host is up: the deputy has not promoted yet.
+      const rejoined = new ResilientFlow({
+        role: 'participant',
+        ownPeerId: 'p9',
+        sessionId: 'session-test',
+        transport: b.bus.link('p9'),
+        ownName: 'p2',
+        previousPeerId: 'p2',
+        presence: () => b.presence,
+        present: (peer) => b.present.has(peer),
+        now: () => b.clock.now,
+      });
+      b.bus.sessions.set('p9', rejoined);
+      rejoined.rejoin();
+      rejoined.receive('p3', { type: 'flow-host-elected', peer: 'p3', term: 2 });
+      const identity = b.bus.pending('p3', 'flow-identity').find((entry) => entry.from === 'p9');
+      expect(identity?.body['previous']).toBe('p2');
+      expect(identity?.body['peer']).toBe('p9');
       rejoined.close();
     } finally {
       b.close();

@@ -37,6 +37,8 @@ import {
   type PromotionInfo,
   type SequencedEvent,
   type SessionState,
+  seatHash,
+  seatSecretFromBytes,
 } from '@libcon/engine';
 
 import { trace } from './diagnostics.js';
@@ -84,6 +86,12 @@ export interface ResilientFlowOptions {
   readonly presence?: () => readonly PresenceView[];
   readonly present?: (peer: string) => boolean;
   readonly previousPeerId?: string;
+  /**
+   * The seat secret this person already holds (kept by the browser across reloads). Absent
+   * means a new one is minted: a rejoin can only prove an identity with the secret the knock
+   * was made with.
+   */
+  readonly seatSecret?: string;
   readonly now?: () => number;
   /** This browser's estimate of the host clock; forwarded to the view's timer math. */
   readonly hostOffset?: () => number;
@@ -105,6 +113,13 @@ export class ResilientFlow {
   };
   readonly inner: FlowSession;
   readonly #previous: string | undefined;
+  /**
+   * A rejoin's claim that the room has not admitted yet. A claim that lands while no host is
+   * up (the host's reload outlasts the deputy's wait) is dropped, so it is sent again to each
+   * host the room elects until this socket is on the roster.
+   */
+  #pendingClaim: string | undefined;
+  readonly #seat: string;
   readonly #listeners = new Set<(view: FlowView) => void>();
   readonly #promotionListeners = new Set<(info: PromotionInfo) => void>();
 
@@ -144,6 +159,8 @@ export class ResilientFlow {
     this.#present = options.present ?? (() => true);
     this.#transport = options.transport;
     this.#previous = options.previousPeerId;
+    this.#seat =
+      options.seatSecret ?? seatSecretFromBytes(crypto.getRandomValues(new Uint8Array(32)));
     this.#hostPeer = options.role === 'state-host' ? options.ownPeerId : (options.hostPeerId ?? '');
     this.#lastHeardAt = this.#now();
     this.#link = {
@@ -608,7 +625,7 @@ export class ResilientFlow {
    */
   rejoin(previous: string = this.#previous ?? ''): void {
     if (previous === '' || previous === this.#ownPeer) return;
-    const body = { type: 'flow-identity', previous, peer: this.#ownPeer };
+    const body = { type: 'flow-identity', previous, peer: this.#ownPeer, secret: this.#seat };
     // A tab that has not heard a heartbeat does not know the host's socket yet. The claim then
     // goes to the whole room: the host acts on it (everybody else ignores the type), which is
     // what makes a reload's rejoin independent of hearing a beat first.
@@ -617,6 +634,7 @@ export class ResilientFlow {
       peer: this.#ownPeer,
       via: this.#hostPeer === '' ? 'all' : this.#hostPeer,
     });
+    this.#pendingClaim = previous;
     if (this.#hostPeer === '') this.#link.broadcast(body);
     else this.#link.send(this.#hostPeer, body);
     this.resync();
@@ -673,12 +691,17 @@ export class ResilientFlow {
     this.command({ type: 'start', string: plan });
   }
 
+  /** The seat secret this session holds; the page keeps it so a reload can prove the seat. */
+  get seatSecret(): string {
+    return this.#seat;
+  }
+
   knock(
     requested: readonly string[] = [],
     options: { readonly kind?: string; readonly agent?: boolean; readonly name?: string } = {},
   ): void {
     if (this.#host) return;
-    this.inner.knock(requested, options);
+    this.inner.knock(requested, { ...options, seat: seatHash(this.#seat) });
   }
 
   /** The state host admits a peer (the room's own admission); the resilience layer follows. */
@@ -686,7 +709,7 @@ export class ResilientFlow {
     peer: string,
     name: string,
     capabilities?: readonly string[],
-    options: { readonly agent?: boolean } = {},
+    options: { readonly agent?: boolean; readonly seat?: string } = {},
   ): void {
     this.inner.admitPeer(peer, name, capabilities, options);
     this.electDeputy();
@@ -904,6 +927,16 @@ export class ResilientFlow {
         this.#lastHeardAt = this.#now();
         this.#degraded = false;
         this.follow(peer);
+        const admitted = this.state.roster.some((member) => member.peer === this.#ownPeer);
+        if (this.#pendingClaim !== undefined && !admitted) {
+          this.#link.send(peer, {
+            type: 'flow-identity',
+            previous: this.#pendingClaim,
+            peer: this.#ownPeer,
+            secret: this.#seat,
+          });
+          this.resync();
+        }
         // The page learns the new host from this callback, not only from the next heartbeat
         // (the promoted host's first beat can be a second away).
         this.#announce();

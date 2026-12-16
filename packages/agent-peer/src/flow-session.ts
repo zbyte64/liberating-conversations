@@ -611,13 +611,19 @@ export class FlowSession {
   /** Tell the host this person is waiting, with a scope request (participants only). */
   knock(
     requested: readonly string[] = [],
-    options: { readonly kind?: string; readonly agent?: boolean; readonly name?: string } = {},
+    options: {
+      readonly kind?: string;
+      readonly agent?: boolean;
+      readonly name?: string;
+      readonly seat?: string;
+    } = {},
   ): void {
     this.#peer?.knock(
       requested,
       options.kind,
       options.agent ?? false,
       options.name ?? this.#ownName,
+      options.seat,
     );
   }
 
@@ -634,13 +640,14 @@ export class FlowSession {
     peer: string,
     name: string,
     capabilities?: readonly string[],
-    options: { readonly agent?: boolean } = {},
+    options: { readonly agent?: boolean; readonly seat?: string } = {},
   ): void {
     // `capabilities` undefined lets the engine apply the knock-based defaults (an agent's
     // scopes differ from a person's); an explicit list, even empty, is used verbatim.
     this.#host?.admitPeer(peer, name, {
       ...(capabilities !== undefined ? { capabilities: [...capabilities] } : {}),
       ...(options.agent !== undefined ? { agent: options.agent } : {}),
+      ...(options.seat !== undefined ? { seat: options.seat } : {}),
     });
     this.#announce();
   }

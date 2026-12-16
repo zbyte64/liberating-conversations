@@ -7,13 +7,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_MEMBER_CAPABILITIES,
+  FlowHost,
   fixedClock,
   formatRemaining,
   isRunning,
   remainingForClient,
   remainingOnHostClock,
+  seatHash,
   SessionHost,
   snapshotOf,
+  HOST_CAPABILITIES,
   Replica,
   type Command,
   type SessionMember,
@@ -539,5 +542,114 @@ describe('session outputs and settings', () => {
     expect(host.state.outputs.map((artifact) => [artifact.owner, artifact.text])).toEqual([
       ['ada', 'ada wrote this'],
     ]);
+  });
+});
+
+describe('a room host who rejoins under a new socket keeps the host duties', () => {
+  /** A room whose owner is `owner` (the person the room belongs to), held by the engine `host`. */
+  function roomWithOwner(): SessionHost {
+    const host = new SessionHost({
+      sessionId: 'room-1',
+      stateHost: 'host',
+      roomHost: 'owner',
+      clock: fixedClock(10_000),
+    });
+    host.addMember(HOST);
+    host.addMember({
+      peer: 'owner',
+      name: 'Ada',
+      capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 1,
+    });
+    // A delegate who was given the host duties by the owner, and one who was only trusted
+    // with grants.
+    host.addMember({
+      peer: 'delegate',
+      name: 'Dee',
+      capabilities: ['host:settings', ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 2,
+    });
+    host.addMember({
+      peer: 'grantor',
+      name: 'Gus',
+      capabilities: ['host:grant', ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 3,
+    });
+    return host;
+  }
+
+  it('moves every host and facilitator scope to the new socket', () => {
+    const host = roomWithOwner();
+    expect(host.rekey('owner', 'owner-2', 'Ada')).not.toBeNull();
+    const rejoined = host.state.roster.find((member) => member.peer === 'owner-2');
+    expect(rejoined?.capabilities).toEqual(
+      expect.arrayContaining([...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES]),
+    );
+  });
+
+  it('lets the rejoined host admit a waiting guest and advance the session', () => {
+    const host = roomWithOwner();
+    host.rekey('owner', 'owner-2', 'Ada');
+    host.knock({ peer: 'kim', name: 'Kim', agent: false });
+    accept(host, 'owner-2', { type: 'admit', peer: 'kim' });
+    expect(host.state.roster.some((member) => member.peer === 'kim')).toBe(true);
+    accept(host, 'owner-2', startOf(ONE_TWO_FOUR_ALL));
+    expect(host.state.current).not.toBeNull();
+  });
+
+  it('keeps the room host in charge of delegates who hold host duties', () => {
+    const host = roomWithOwner();
+    host.rekey('owner', 'owner-2', 'Ada');
+    // The rejoined host still speaks for the room: it may take a delegate's host duties back.
+    accept(host, 'owner-2', { type: 'revoke', peer: 'delegate', capabilities: ['host:settings'] });
+    expect(
+      host.state.roster.find((member) => member.peer === 'delegate')?.capabilities,
+    ).not.toContain('host:settings');
+  });
+
+  it('still refuses a delegate who tries to change the rejoined host’s duties', () => {
+    const host = roomWithOwner();
+    host.rekey('owner', 'owner-2', 'Ada');
+    refuse(
+      host,
+      'grantor',
+      { type: 'revoke', peer: 'owner-2', capabilities: ['host:settings'] },
+      'cannot-target-host',
+    );
+  });
+});
+
+describe('a state host that reloads proves its seat and keeps the host duties', () => {
+  it('moves the state host entry, its scopes and the room host to the new socket', () => {
+    const sent: Record<string, unknown>[] = [];
+    const transport = {
+      send: (_peer: string, body: Record<string, unknown>) => sent.push(body),
+      broadcast: (body: Record<string, unknown>) => sent.push(body),
+    };
+    const host = new FlowHost({
+      sessionId: 'room-1',
+      stateHost: 'owner',
+      transport,
+      stateHostName: 'Ada',
+    });
+    // The page admits its own state host with the seat it minted at creation.
+    host.admitPeer('owner', 'Ada', { seat: seatHash('a'.repeat(64)) });
+    host.receive({
+      from: 'owner-2',
+      body: {
+        type: 'flow-identity',
+        previous: 'owner',
+        peer: 'owner-2',
+        secret: 'a'.repeat(64),
+        name: 'Ada',
+      },
+    });
+    const member = host.state.roster.find((candidate) => candidate.peer === 'owner-2');
+    expect(member?.capabilities).toEqual(expect.arrayContaining([...HOST_CAPABILITIES]));
+    expect(host.state.roster.some((candidate) => candidate.peer === 'owner')).toBe(false);
+    expect(host.state.roomHost).toBe('owner-2');
   });
 });

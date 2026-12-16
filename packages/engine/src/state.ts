@@ -249,6 +249,9 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         joinedAt: event.at,
         ...(event.name !== undefined ? { name: event.name } : {}),
       };
+      // The room's owner keeps the room's protection under the new socket: the host duties are
+      // delegated from the person the room belongs to, not from a socket id.
+      if (next.roomHost === event.from) next.roomHost = event.peer;
       // One entry for the person, under their new socket: the old id and the briefly-admitted
       // new id both give way to the moved member (a swap would leave the stale one behind).
       next.roster = [

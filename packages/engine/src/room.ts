@@ -39,6 +39,8 @@ import {
   type SessionState,
 } from './index.js';
 
+import { seatHash } from './seat.js';
+
 /** What the session needs from the transport. */
 export interface FlowTransport {
   /** Send one flow body to one peer. */
@@ -234,6 +236,7 @@ export class FlowHost {
           name: held?.name ?? options.name ?? self,
           capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
           agent: held?.agent ?? false,
+          ...(held?.seat !== undefined ? { seat: held.seat } : {}),
           joinedAt: state.roster.length,
         });
       } catch (error) {
@@ -263,6 +266,7 @@ export class FlowHost {
     readonly capabilities: readonly string[];
     readonly agent: boolean;
     readonly kind?: string;
+    readonly seat?: string;
   }): void {
     const joined = this.#host.admitMember({ ...member, joinedAt: this.#host.state.roster.length });
     if (joined) this.#publishNumbered([joined]);
@@ -287,7 +291,12 @@ export class FlowHost {
   admitPeer(
     peer: string,
     name: string,
-    options: { readonly capabilities?: readonly string[]; readonly agent?: boolean } = {},
+    options: {
+      readonly capabilities?: readonly string[];
+      readonly agent?: boolean;
+      /** The seat hash (see `seatHash`) that later proves this seat on a rejoin. */
+      readonly seat?: string;
+    } = {},
   ): void {
     // `undefined` means "the engine decides by knock kind"; an explicit list (even `[]`) is
     // the caller's decision and is used verbatim.
@@ -295,6 +304,12 @@ export class FlowHost {
     const from = this.#stateHostPeer ?? 'host';
     const existing = this.#host.state.roster.find((member) => member.peer === peer);
     if (existing) {
+      // The bootstrapped entry of the state host has no seat yet: it takes the seat now, so a
+      // reload of this host can prove it (see `receive`, `flow-identity`).
+      if (options.seat !== undefined && existing.seat !== options.seat) {
+        const sealed = this.#host.admitMember({ ...existing, seat: options.seat });
+        if (sealed) this.#publishNumbered([sealed]);
+      }
       const missing = (given ?? []).filter(
         (capability) => !existing.capabilities.includes(capability),
       );
@@ -322,6 +337,7 @@ export class FlowHost {
         name,
         capabilities: given ? [...given] : [...DEFAULT_MEMBER_CAPABILITIES],
         agent: options.agent ?? false,
+        ...(options.seat !== undefined ? { seat: options.seat } : {}),
       });
       return;
     }
@@ -527,6 +543,12 @@ export class FlowHost {
     this.#commit?.([]);
   }
 
+  /** Whether `secret` is the seat secret of the admitted member `peer` (see `seat.ts`). */
+  #holdsSeat(peer: string, secret: string): boolean {
+    const member = this.#host.state.roster.find((candidate) => candidate.peer === peer);
+    return member?.seat !== undefined && member.seat === seatHash(secret);
+  }
+
   /** Handle one inbound flow body from `from`. */
   receive(inbound: FlowInbound): void {
     const { from, body } = inbound;
@@ -541,12 +563,14 @@ export class FlowHost {
         const list = Array.isArray(requested) ? requested.filter(isCapability) : [];
         const kind = body['kind'];
         const name = body['name'];
+        const seat = body['seat'];
         this.#host.knock({
           peer: from,
           name: typeof name === 'string' && name.trim() !== '' ? name : from,
           requested: list,
           agent: body['agent'] === true,
           ...(typeof kind === 'string' ? { kind } : {}),
+          ...(typeof seat === 'string' ? { seat } : {}),
         });
         return;
       }
@@ -599,7 +623,17 @@ export class FlowHost {
         // and with which notes (ROADMAP §4 "Rejoin").
         const previous = body['previous'];
         const peer = body['peer'];
-        if (typeof previous === 'string' && typeof peer === 'string' && previous !== peer) {
+        const secret = body['secret'];
+        // A claim is only believed from the socket it names, and only with the seat's secret:
+        // a peer id is visible to the whole roster, so knowing it proves nothing.
+        if (
+          typeof previous === 'string' &&
+          typeof peer === 'string' &&
+          previous !== peer &&
+          peer === from &&
+          typeof secret === 'string' &&
+          this.#holdsSeat(previous, secret)
+        ) {
           const name = typeof body['name'] === 'string' ? body['name'] : undefined;
           this.rekey(previous, peer, name);
         }
@@ -687,13 +721,20 @@ export class FlowPeer {
   }
 
   /** Ask the host for capabilities (the room's knock already happened at the transport). */
-  knock(requested: readonly string[] = [], kind?: string, agent = false, name?: string): void {
+  knock(
+    requested: readonly string[] = [],
+    kind?: string,
+    agent = false,
+    name?: string,
+    seat?: string,
+  ): void {
     this.#transport.send(this.#to(this.#hostLabel), {
       type: 'flow-knock',
       requested: [...requested],
       agent,
       ...(kind !== undefined ? { kind } : {}),
       ...(name !== undefined ? { name } : {}),
+      ...(seat !== undefined ? { seat } : {}),
     });
   }
 
@@ -734,12 +775,13 @@ export class FlowPeer {
    * change): `previousPeerId` is the id the room knew them by. The host records it as an
    * `identityChanged` event, so the person keeps their member entry, group and notes.
    */
-  identity(previousPeerId: string, name?: string): void {
+  identity(previousPeerId: string, secret: string, name?: string): void {
     if (this.#self === '') return;
     this.#transport.send(this.#to(this.#hostLabel), {
       type: 'flow-identity',
       previous: previousPeerId,
       peer: this.#self,
+      secret,
       ...(name !== undefined ? { name } : {}),
     });
   }

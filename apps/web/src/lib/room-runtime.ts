@@ -30,8 +30,9 @@ import {
   type PresenceView,
   type ResilientFlowOptions,
 } from '@libcon/agent-peer';
+import { seatHash } from '@libcon/engine';
 import type { RestoredSession, RejoinToken, SessionStore } from './rejoin.js';
-import { loadRejoinToken, restoreEnabled, saveRejoinToken } from './rejoin.js';
+import { loadRejoinToken, newSeatSecret, restoreEnabled, saveRejoinToken } from './rejoin.js';
 import type { RoomState } from './room-session.js';
 
 /** The role this browser chose in the lobby (`null` before it chose). */
@@ -279,6 +280,8 @@ export function flowLinkFor(transport: {
 export interface RejoinContext {
   /** The id this tab held in the room before a refresh (sessionStorage), if any. */
   readonly previousPeerId: string;
+  /** The seat secret this tab held before a refresh: the proof that the seat is its own. */
+  readonly previousSecret?: string;
   /** True when this browser turned the opt-in restore on for this room. */
   readonly restoreOn: boolean;
   /** The saved state the browser offers back (a display cache), when the opt-in is on. */
@@ -294,7 +297,30 @@ export async function readRejoinContext(options: {
   const token: RejoinToken | null = loadRejoinToken(options.roomId, options.stores.sessionStorage);
   const restoreOn = restoreEnabled(options.roomId, options.stores.localStorage);
   const restored = restoreOn ? await options.store.load(options.roomId) : null;
-  return { previousPeerId: token?.peerId ?? '', restoreOn, restored };
+  return {
+    previousPeerId: token?.peerId ?? '',
+    ...(token?.secret !== undefined ? { previousSecret: token.secret } : {}),
+    restoreOn,
+    restored,
+  };
+}
+
+/**
+ * What a returning host does. A host that refreshes still holds the seat it had in the room it
+ * opened: with its seat secret it reopens the room's Hub and rejoins the live session as the
+ * person it was (the member keeps the host's scopes). Without the secret it cannot prove the
+ * seat, so the room is set up again as a first visit does.
+ */
+export function returningHostAction(options: {
+  readonly hostedHere: boolean;
+  readonly token: RejoinToken | null;
+}): 'rejoin' | 'set-up' {
+  return options.hostedHere && options.token?.secret !== undefined ? 'rejoin' : 'set-up';
+}
+
+/** The seat hash a returning tab knocks with: the room keeps the hash, never the secret. */
+export function resumeSeatOf(context: RejoinContext): string | undefined {
+  return context.previousSecret === undefined ? undefined : seatHash(context.previousSecret);
 }
 
 /** Everything the runtime tells the page after the room admitted this browser. */
@@ -358,6 +384,9 @@ export function attachFlow(options: AttachOptions): Attached {
   const roomHost = choice === 'host';
   const role = roleOf(choice, roomHost);
   const hostPeerId = role === 'state-host' ? ownPeerId : (options.roomHostPeer ?? '');
+  // The seat secret: the one this tab held before a refresh, else a new one. Only its hash
+  // goes into the room (the flow's knock and admission), so the room can check a claim.
+  const seat = options.context.previousSecret ?? newSeatSecret();
   const created = new ResilientFlow({
     ...(options.options ?? {}),
     role,
@@ -373,21 +402,28 @@ export function attachFlow(options: AttachOptions): Attached {
     presence: () => presenceOf(live(), ownPeerId),
     present: (peer) => peer === ownPeerId || live().roster.some((entry) => entry.peerId === peer),
     ...(previous !== '' && role !== 'state-host' ? { previousPeerId: previous } : {}),
+    seatSecret: seat,
   });
   if (role === 'state-host') {
     // The state host admits itself with the capabilities of the facilitator's console (the
-    // room's own admission of the host happens at the transport).
-    created.admitPeer(ownPeerId || 'host', options.ownName || 'Host');
+    // room's own admission of the host happens at the transport). Its seat is recorded, so a
+    // reload of this host can claim it.
+    created.admitPeer(ownPeerId || 'host', options.ownName || 'Host', undefined, {
+      seat: seatHash(seat),
+    });
   } else {
     // The rejoin: claim the identity this tab had before the refresh, then ask for the state
     // missed in between (the host moves the person, their group and notes to the new socket).
-    if (previous !== '' && previous !== ownPeerId) created.rejoin(previous);
-    saveRejoinToken(
-      options.roomId,
-      { peerId: ownPeerId, name: options.ownName },
-      options.stores.sessionStorage,
-    );
+    // Without a secret there is no proof, so the claim is not made.
+    if (previous !== '' && previous !== ownPeerId && options.context.previousSecret !== undefined) {
+      created.rejoin(previous);
+    }
   }
+  saveRejoinToken(
+    options.roomId,
+    { peerId: ownPeerId, name: options.ownName, secret: seat },
+    options.stores.sessionStorage,
+  );
   return { flow: created, roomHost, isHostRole: role === 'state-host' };
 }
 

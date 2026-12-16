@@ -74,13 +74,21 @@ export const pongMessageSchema = z
   })
   .meta({ id: 'PongBody' });
 
-/** A peer asks the host to join the session; carries the name it picked for this session. */
+/**
+ * A peer asks the host to join the session; carries the name it picked for this session. A
+ * returning person also carries the seat hash it holds (`resume`), so the host can admit it at
+ * once: the hash alone proves nothing, the rejoin claim proves the seat.
+ */
 export const knockMessageSchema = z
   .object({
     type: z.literal('knock'),
     ...messageBase,
     name: displayNameSchema,
     kind: peerKindSchema,
+    resume: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
   })
   .meta({ id: 'KnockBody' });
 

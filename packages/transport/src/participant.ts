@@ -124,6 +124,8 @@ export class Participant {
   socket: SocketLike | null = null;
   #peerId: string | null = null;
   #hubPeerId: string | null = null;
+  /** The seat hash a returning person knocks with (see `setResume`). */
+  #resume: string | undefined;
   #connection: RtcConnection | null = null;
   #dataChannel: {
     readonly channel: { readyState: number; send(data: string): void };
@@ -385,6 +387,11 @@ export class Participant {
     (this.#options as { displayName: string }).displayName = name;
   }
 
+  /** The seat hash a returning person knocks with, so its host can admit it at once. */
+  setResume(seat: string): void {
+    this.#resume = seat;
+  }
+
   /**
    * Simulate a network cut for this peer: the relay socket dies and the data channel is torn
    * down. Reconnection is then the transport's own job, exactly as after a real outage.
@@ -434,6 +441,7 @@ export class Participant {
       clock: this.#stamp(0),
       name: name === '' ? 'anonymous' : name,
       kind: this.#options.kind ?? 'browser',
+      ...(this.#resume !== undefined ? { resume: this.#resume } : {}),
     });
   }
 

@@ -227,6 +227,10 @@
         },
         "kind": {
           "$ref": "#/$defs/PeerKind"
+        },
+        "resume": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       },
       "required": [
@@ -709,6 +713,10 @@
         "agent": {
           "default": false,
           "type": "boolean"
+        },
+        "seat": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       },
       "required": [
@@ -1036,6 +1044,10 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64
+        },
+        "secret": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       },
       "required": [
@@ -1043,7 +1055,8 @@
         "seq",
         "clock",
         "previous",
-        "peer"
+        "peer",
+        "secret"
       ]
     }
   }
