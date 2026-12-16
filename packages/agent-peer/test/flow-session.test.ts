@@ -342,6 +342,34 @@ describe('flow session: group-visible steps keep their material to the group', (
     ).toEqual(['Try a grid']);
   });
 
+  it('a stations step holds until each station has a listener, and says why', () => {
+    const names = ['Ada', 'Bo', 'Cy'];
+    const { host, session } = hub(names.map((name) => ({ peer: name.toLowerCase(), name })));
+    host.start('shift-and-share');
+    expect(host.view().nextHold).toMatch(/set up a station/);
+    host.advance();
+    expect(host.view().stepId).toBe('stations');
+    for (const name of names) session(name.toLowerCase()).saveNote('stations', `${name} topic`);
+    expect(host.view().nextHold).toMatch(/^There are 3 stations for 1 listening/);
+    host.advance();
+    expect(host.view().stepId).toBe('stations');
+    for (const [peer, name] of [
+      ['ada', 'Ada'],
+      ['bo', 'Bo'],
+    ] as const) {
+      const noteId = session(peer)
+        .view()
+        .artifacts.find(
+          (artifact) => artifact.artifactId === 'stations' && artifact.ownerName === name,
+        )?.noteId;
+      expect(noteId).toBeDefined();
+      session(peer).deleteNote('stations', noteId as string);
+    }
+    expect(host.view().nextHold).toBeUndefined();
+    host.advance();
+    expect(host.view().stepId).toBe('r1-present');
+  });
+
   it('a facilitator-written value reaches everyone in a solo step', () => {
     const { host, session } = hub([
       { peer: 'p1', name: 'Ada' },

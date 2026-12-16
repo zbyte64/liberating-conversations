@@ -463,6 +463,24 @@ export function skippedOnAdvance(state: SessionState): readonly SkippedStep[] {
   return runnableFrom(structure, following, state.roster, state.groups).skipped;
 }
 
+/**
+ * Why the advance the room would make next must wait: the stations step it lands on cannot seat
+ * its stations yet (see {@link stationsHold}). Undefined when the advance goes ahead, or when it
+ * is a round repeat or cannot advance at all.
+ */
+export function advanceHold(state: SessionState): string | undefined {
+  const entry = state.string.steps[state.stringIndex ?? 0];
+  const structure = currentStructure(state);
+  const step = currentStep(state);
+  if (!entry || !structure || !step || state.summary) return undefined;
+  if (entry.run !== 'next-step' && runningRound(state) < step.rounds) return undefined;
+  const following = (state.current?.stepIndex ?? 0) + 1;
+  if (entry.run === 'next-step' || following >= structure.steps.length) return undefined;
+  const landed = runnableFrom(structure, following, state.roster, state.groups).index;
+  const next = structure.steps[landed];
+  return next === undefined ? undefined : stationsHold(state, next, step);
+}
+
 function structureOfPlan(state: SessionState, id: string): StructurePlan | undefined {
   return state.string.structures.find((structure) => structure.id === id);
 }
@@ -619,6 +637,8 @@ function advanceStep(
   const landing = runnableFrom(structure, following, state.roster, state.groups);
   const nextIndex = landing.index;
   const next = structure.steps[nextIndex] as StepPlan;
+  const hold = stationsHold(state, next, step);
+  if (hold !== undefined) return reject('stations-unseated', hold);
   const rotation = rotationAtStart(next, state, index, structure.id, nextIndex);
   return {
     ok: true,
@@ -947,6 +967,31 @@ export function stationsOf(
     stations.push({ id: artifact.noteId, presenter: artifact.owner });
   }
   return stations;
+}
+
+/**
+ * Why a `stations` step cannot start yet, or undefined when it can. Every station needs a listener
+ * to visit it, and a room with stations but nobody left to listen (or more stations than
+ * listeners) holds at the step before, so the audience is never seated alone.
+ */
+function stationsHold(state: SessionState, step: StepPlan, previous: StepPlan): string | undefined {
+  if (step.grouping.kind !== 'stations') return undefined;
+  const stations = stationsOf(state, step, previous) ?? [];
+  if (stations.length === 0) {
+    return 'Nobody has set up a station yet: presenters put up a station card first.';
+  }
+  const presenters = new Set(stations.map((station) => station.presenter));
+  const listeners = state.roster.filter(
+    (member) => !member.agent && !presenters.has(member.peer),
+  ).length;
+  if (listeners === 0) {
+    return 'Nobody is left to visit a station: ask one or two presenters to take their card back.';
+  }
+  if (stations.length > listeners) {
+    const extra = stations.length - listeners;
+    return `There are ${stations.length} stations for ${listeners} listening: ask ${extra} ${extra === 1 ? 'presenter' : 'presenters'} to take a card back.`;
+  }
+  return undefined;
 }
 
 /** Every partnership the past rounds produced (a trio contributes three). */

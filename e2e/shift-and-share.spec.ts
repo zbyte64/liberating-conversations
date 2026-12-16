@@ -110,6 +110,37 @@ test.describe('Shift & Share on the station map', () => {
     }
   });
 
+  test('a stations step holds while there are more stations than listeners, and goes ahead once cards come down', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const room = await newRoom(browser, 'shift-and-share', NAMES);
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText(STATIONS);
+      for (const [index, guest] of room.guests.entries()) {
+        await MAP(guest.page)
+          .getByTestId('station-input')
+          .fill(`Topic ${index + 1}`);
+        await MAP(guest.page).getByTestId('station-save').click();
+      }
+      await expect(MAP(room.page).getByTestId('station-setup-card')).toHaveCount(NAMES.length);
+      await expect(room.page.getByTestId('next-hold')).toContainText(
+        `There are ${NAMES.length} stations for 1 listening`,
+      );
+      await expect(room.page.getByTestId('advance-step')).toHaveAttribute('aria-disabled', 'true');
+
+      for (const guest of room.guests.slice(0, NAMES.length - 1)) {
+        await MAP(guest.page).getByTestId('station-tear').click();
+      }
+      await expect(MAP(room.page).getByTestId('station-setup-card')).toHaveCount(1);
+      await expect(room.page.getByTestId('next-hold')).toHaveCount(0);
+      await advance(room, present(1));
+    } finally {
+      await room.close();
+    }
+  });
+
   test('round 1 seats each audience group at a different station with the presenter', async ({
     browser,
   }) => {
@@ -122,7 +153,7 @@ test.describe('Shift & Share on the station map', () => {
       for (const [index, page] of audiencePages.entries()) {
         const station = stations[index] as string;
         await expect(MAP(page).getByTestId('station-card')).toHaveAttribute('data-note', station);
-        await expect(MAP(page).getByTestId('station-listen')).toBeVisible();
+        await expect(MAP(page).getByTestId('station-listen')).toContainText("You're listening at");
       }
       for (const page of presenters(room)) {
         await expect(MAP(page).getByTestId('station-presenter-line')).toContainText(
@@ -141,6 +172,9 @@ test.describe('Shift & Share on the station map', () => {
       await advance(room, feedback(1));
       const grace = audience(room)[0] as Page;
       const station = await stationOf(grace);
+      await expect(MAP(grace).getByTestId('station-next')).toContainText(
+        'Next round you rotate to',
+      );
       await leaveFeedback(grace, 'Name the metric first');
 
       const presenter = await presenterAt(room, station);

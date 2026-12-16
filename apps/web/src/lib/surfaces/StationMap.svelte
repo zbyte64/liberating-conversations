@@ -59,6 +59,18 @@
   const presenting = $derived(mine !== null && mine.noteId === myStationId);
   const myTile = $derived(tiles.find((tile) => tile.id === myStationId) ?? null);
   const myIndex = $derived(tiles.findIndex((tile) => tile.id === myStationId));
+  /** The station I rotate to next round: the engine seats station k+1 with the group that left k. */
+  const nextTile = $derived(
+    myIndex >= 0 && tiles.length > 1 ? (tiles[(myIndex + 1) % tiles.length] ?? null) : null,
+  );
+  /** Everyone seated human who is not presenting: the audience the stations need. */
+  const listenerCount = $derived(
+    view.roster.filter(
+      (member) => !member.agent && !stationCards.some((card) => card.owner === member.peer),
+    ).length,
+  );
+  /** The plenary is the last step, after the last round's feedback: nothing rotates after that. */
+  const rotatesAfter = $derived(view.stepIndex < view.stepCount - 2);
 
   /** Feedback attached to one station card, from every round so far. */
   function feedbackOn(stationId: string): BoardCard[] {
@@ -225,12 +237,17 @@
         <p class="station-line" data-testid="station-presenter-line">
           {presenterLine(myTile?.audienceNames ?? [])}
         </p>
-      {:else}
+      {:else if myTile !== null}
         <p class="station-line" data-testid="station-listen">
-          Listen. Questions and feedback come next.
+          You're listening at {myTile.presenterName}'s station. Questions and feedback come next.
         </p>
       {/if}
     {:else if !presenting && myStation !== null}
+      {#if nextTile !== null && rotatesAfter}
+        <p class="station-line" data-testid="station-next">
+          Next round you rotate to {nextTile.presenterName}'s station.
+        </p>
+      {/if}
       {#if feedbackOpen}
         <form
           class="station-compose"
@@ -331,6 +348,9 @@
     </section>
   {:else}
     <!-- The setup step (and any step this map does not know): the stations, volunteers write theirs. -->
+    <p class="station-line" data-testid="station-counts">
+      {stationCards.length} presenting · {listenerCount} listening
+    </p>
     {#if mine === null}
       <p class="station-line" data-testid="station-setup-line">
         Presenters are setting up their stations.

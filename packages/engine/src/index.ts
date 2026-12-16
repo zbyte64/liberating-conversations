@@ -67,6 +67,7 @@ export {
   finishStructure,
   groupsForStep,
   listOf,
+  advanceHold,
   nextStructure,
   ownerOf,
   partnershipsOf,

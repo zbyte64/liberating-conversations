@@ -25,6 +25,7 @@ const SENTENCES: Record<RejectionReason, string> = {
   'agents-excluded': 'Agents do not take part in this step.',
   'rate-limited': 'Too many changes at once. Wait a moment and try again.',
   'unknown-proposal': 'That proposal is no longer open.',
+  'stations-unseated': 'The stations cannot be seated yet. Check the station cards and try again.',
 };
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';

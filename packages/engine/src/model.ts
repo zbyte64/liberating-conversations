@@ -924,7 +924,8 @@ export type RejectionReason =
   | 'no-core-group'
   | 'agents-excluded'
   | 'rate-limited'
-  | 'unknown-proposal';
+  | 'unknown-proposal'
+  | 'stations-unseated';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

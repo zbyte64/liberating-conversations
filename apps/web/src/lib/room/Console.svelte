@@ -50,8 +50,11 @@
     pendingFrom = null;
   });
 
+  /** The advance the room would make is held (a stations step nobody can seat): Next waits. */
+  const held = $derived(view.nextHold !== undefined && !lastStep);
+
   function advance(event: MouseEvent): void {
-    if (waiting || event.detail > 1) return;
+    if (waiting || held || event.detail > 1) return;
     pendingFrom = positionKey;
     onAdvance(position);
   }
@@ -77,6 +80,10 @@
 
   {#if timeUp}
     <p class="text-sm" data-testid="time-up-hint">Time is up. Move on when the room is ready.</p>
+  {/if}
+
+  {#if held}
+    <p class="basis-full text-sm" data-testid="next-hold">{view.nextHold}</p>
   {/if}
 
   {#if view.nextSkips.length > 0 && !lastStep}
@@ -105,8 +112,8 @@
       class:ring-2={timeUp}
       class:ring-accent={timeUp}
       class:ring-offset-2={timeUp}
-      class:opacity-60={waiting}
-      aria-disabled={waiting}
+      class:opacity-60={waiting || held}
+      aria-disabled={waiting || held}
       data-testid="advance-step"
       onclick={advance}
     >
