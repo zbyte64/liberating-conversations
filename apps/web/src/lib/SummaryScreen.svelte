@@ -20,6 +20,10 @@
   }
 
   let { summary, canFacilitate, onNext }: Props = $props();
+
+  // Only the facilitator's "go on" button needs to stay reachable while the cards scroll. Static
+  // text (the string's closing line, or "waiting") must not pin over the cards.
+  const pinned = $derived(canFacilitate && !summary.last);
 </script>
 
 <section
@@ -85,7 +89,9 @@
   {/if}
 
   <footer
-    class="sticky bottom-0 -mx-4 flex flex-col gap-2 bg-base-100 px-4 pt-2 pb-3 md:-mx-8 md:px-8"
+    class:sticky={pinned}
+    class:bottom-0={pinned}
+    class="-mx-4 flex flex-col gap-2 bg-base-100 px-4 pt-2 pb-3 md:-mx-8 md:px-8"
   >
     {#if summary.last}
       <p class="text-lg" data-testid="summary-last">

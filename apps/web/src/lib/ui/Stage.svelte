@@ -5,12 +5,16 @@
    * The full-bleed stage: one step owns the viewport. The field (base-100) runs edge to edge
    * with no frames between regions.
    *
-   * Wide (md and up):  [ top ................................. ]
+   * Wide (md and up), and a landscape phone (short and at least 36rem wide):
+   *                    [ top ................................. ]
    *                    [ anchor | board ................ | rail ]
    * Narrow:            [ top ]
-   *                    [ board ]
-   *                    [ anchor ]
+   *                    [ board (at least 14rem, or half the screen) ]
+   *                    [ anchor (at most 40dvh) ]
    *                    [ rail as a dock ]
+   *
+   * A landscape phone is too short to stack: the step's words take a column, so the board keeps
+   * a usable height.
    *
    * `children` is the board: it fills its cell, is a size container (cqw/cqh units work for
    * anything inside it) and scrolls only when its content cannot fit. `overlay` renders above
@@ -80,7 +84,7 @@
 <style>
   .stage {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto minmax(min(14rem, 50dvh), 1fr) auto auto;
     grid-template-areas:
       'top'
       'board'
@@ -96,7 +100,7 @@
     /* On a phone the anchor shares the height with the board: it never takes most of it. It
      * reads as a strip over the board's lower edge, so a board scrolled under it is clearly
      * behind it rather than cut. */
-    max-height: 45dvh;
+    max-height: 40dvh;
     border-top: 1px solid color-mix(in oklab, var(--color-base-content) 16%, transparent);
     border-radius: 1.25rem 1.25rem 0 0;
     box-shadow: 0 -10px 22px -8px rgb(0 0 0 / 0.22);
@@ -143,8 +147,10 @@
   }
 
   /* Wide: the step's words take a column at the left, the board takes the rest, the rail
-   * stands at the right edge. A missing anchor or rail gives its width back to the board. */
-  @media (min-width: 48rem) {
+   * stands at the right edge. A missing anchor or rail gives its width back to the board. A
+   * landscape phone (short, at least 36rem wide) gets the same arrangement, so its board keeps
+   * a usable height; there the composer stays pinned at the board's lower edge. */
+  @media (min-width: 36rem) and (max-height: 500px), (min-width: 48rem) {
     .stage {
       grid-template-columns: minmax(0, 1fr) var(--spacing-rail);
       grid-template-rows: auto minmax(0, 1fr);
@@ -157,10 +163,6 @@
       border-top: 0;
       border-radius: 0;
       box-shadow: none;
-    }
-    .stage-board :global(:is(.board-composer, .spec-composer)) {
-      position: static;
-      border-image-source: none;
     }
     .stage-overlay {
       grid-row: 2 / 3;
@@ -182,6 +184,32 @@
       grid-template-areas:
         'top top'
         'anchor board';
+    }
+  }
+  /* A landscape phone's rail is a column at the right edge, not a dock: the items stack, so each
+   * label gets the rail's width instead of a fifth of it. */
+  @media (min-width: 36rem) and (max-height: 500px) and (max-width: 47.99rem) {
+    .stage-rail :global(nav) {
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 0.25rem;
+      height: 100%;
+      border-top: 0;
+    }
+    .stage-rail :global(.rail-item) {
+      flex: none;
+    }
+    .stage-rail :global(.rail-item > span:first-child) {
+      width: 2.25rem;
+      height: 2.25rem;
+    }
+  }
+  /* A board with room for its composer beside the step keeps the composer in its flow. */
+  @media (min-width: 48rem) {
+    .stage-board :global(:is(.board-composer, .spec-composer)) {
+      position: static;
+      border-image-source: none;
     }
   }
 </style>

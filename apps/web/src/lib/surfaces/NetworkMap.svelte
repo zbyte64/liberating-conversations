@@ -748,42 +748,47 @@
     {/if}
   </div>
 
-  {#if writable && declares(ROLES)}
-    <form class="nm-composer" onsubmit={addRole}>
-      <input
-        class="input input-sm"
-        data-testid="role-input"
-        bind:value={roleDraft}
-        placeholder="A role in your network"
-        aria-label="A role in your network"
-      />
-      <button type="submit" class="btn btn-sm" data-testid="role-add">Add role</button>
-    </form>
-  {/if}
+  {#if writable && (declares(ROLES) || declares(PEOPLE))}
+    <!-- One dock: a board-composer, so it stays pinned at the board's lower edge on a phone. -->
+    <div class="board-composer nm-dock">
+      {#if declares(ROLES)}
+        <form class="nm-composer" onsubmit={addRole}>
+          <input
+            class="input input-sm"
+            data-testid="role-input"
+            bind:value={roleDraft}
+            placeholder="A role in your network"
+            aria-label="A role in your network"
+          />
+          <button type="submit" class="btn btn-sm" data-testid="role-add">Add role</button>
+        </form>
+      {/if}
 
-  {#if writable && declares(PEOPLE)}
-    <form class="nm-composer" onsubmit={addPerson}>
-      <input
-        class="input input-sm"
-        data-testid="person-input"
-        bind:value={personDraft}
-        placeholder="A person"
-        aria-label="A person"
-      />
-      <select
-        class="select select-sm"
-        data-testid="person-role-new"
-        aria-label="Role"
-        value={chosenRole}
-        onchange={(event) => (personRole = event.currentTarget.value)}
-      >
-        {#each roleCards as role (role.noteId)}
-          <option value={role.noteId}>{role.text}</option>
-        {/each}
-      </select>
-      <button type="submit" class="btn btn-sm btn-primary" data-testid="person-add">
-        Add person
-      </button>
-    </form>
+      {#if declares(PEOPLE)}
+        <form class="nm-composer" onsubmit={addPerson}>
+          <input
+            class="input input-sm"
+            data-testid="person-input"
+            bind:value={personDraft}
+            placeholder="A person"
+            aria-label="A person"
+          />
+          <select
+            class="select select-sm"
+            data-testid="person-role-new"
+            aria-label="Role"
+            value={chosenRole}
+            onchange={(event) => (personRole = event.currentTarget.value)}
+          >
+            {#each roleCards as role (role.noteId)}
+              <option value={role.noteId}>{role.text}</option>
+            {/each}
+          </select>
+          <button type="submit" class="btn btn-sm btn-primary" data-testid="person-add">
+            Add person
+          </button>
+        </form>
+      {/if}
+    </div>
   {/if}
 </section>

@@ -222,4 +222,40 @@ test.describe('the network map on Social Network Webbing', () => {
       await room.close();
     }
   });
+
+  // The phone and landscape-phone sizes: the step's words no longer take the board, so the role
+  // input (the composer pinned at the board's lower edge) is on screen inside the board.
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 390, height: 844 },
+    { width: 412, height: 915 },
+    { width: 740, height: 360 },
+  ]) {
+    test(`at ${viewport.width}x${viewport.height} the role input is on the board, in view`, async ({
+      browser,
+    }) => {
+      test.setTimeout(120_000);
+      const room = await newRoom(browser, STRUCTURE, [...NAMES], { viewport });
+      const [ada] = room.guests;
+      if (!ada) throw new Error('the phone test needs four guests');
+      try {
+        await room.page.getByTestId('start-session').click();
+        await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Roles that matter');
+
+        const input = ada.page.getByTestId('role-input');
+        await expect(input).toBeVisible();
+        const field = await input.boundingBox();
+        const board = await ada.page.locator('.stage-board').boundingBox();
+        if (!field || !board) throw new Error('the role input or the board is not on the page');
+        expect(board.height, 'the board keeps a usable height').toBeGreaterThanOrEqual(200);
+        expect(field.y, 'the role input starts on the board').toBeGreaterThanOrEqual(board.y - 1);
+        expect(
+          field.y + field.height,
+          'the role input ends on the board, in view',
+        ).toBeLessThanOrEqual(Math.min(board.y + board.height, viewport.height) + 1);
+      } finally {
+        await room.close();
+      }
+    });
+  }
 });

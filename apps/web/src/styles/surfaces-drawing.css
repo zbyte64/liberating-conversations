@@ -63,7 +63,8 @@
 
 .drawing-stage {
   flex: 1 1 0;
-  min-height: 0;
+  /* The page keeps a usable size on a short board; the surface scrolls below it instead. */
+  min-height: min(16rem, 55dvh);
   display: grid;
   place-items: center;
   container-type: size;
