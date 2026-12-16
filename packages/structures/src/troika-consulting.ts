@@ -21,7 +21,9 @@ export const TROIKA_CONSULTING_URL = 'https://www.liberatingstructures.com/troik
 export const TROIKA_CONSULTING_ID = 'troika-consulting';
 
 const MINUTE = 60_000;
-const ROUNDS = 4;
+// Five rounds: a group of five (the only shape for five people, since no split into trios and
+// foursomes avoids a pair) has five clients. Trios and foursomes leave the last round(s) empty.
+const ROUNDS = 5;
 
 /** One round of the rotation: present, questions, the consultants' turn, takeaways. */
 function roundSteps(round: number): StructureInput['steps'] {
@@ -133,9 +135,10 @@ function roundSteps(round: number): StructureInput['steps'] {
  * Troika Consulting.
  *
  * - **Reflect** (solo, five minutes): write the challenge you bring to the group.
- * - **Round n** (trios or foursomes, four rounds): present, question, consult while the client
- *   listens, then takeaways. The client rotates in group order, one round each.
- * - **Plenary** (the room, two minutes): one insight from the rounds, on the wall.
+ * - **Round n** (trios or foursomes, up to five rounds): present, question, consult while the
+ *   client listens, then takeaways. Each member is the client once, in group order.
+ * - **Plenary** (the room, two minutes): one insight from the rounds, on the wall. The wall stays
+ *   sealed until the facilitator releases it.
  */
 export const troikaConsulting: StructureInput = {
   id: TROIKA_CONSULTING_ID,
@@ -174,7 +177,7 @@ export const troikaConsulting: StructureInput = {
       ],
       visibility: 'group',
     },
-    ...[1, 2, 3, 4].flatMap(roundSteps),
+    ...Array.from({ length: ROUNDS }, (_, index) => index + 1).flatMap(roundSteps),
     {
       id: 'plenary',
       title: 'Plenary — with the room',
@@ -190,6 +193,7 @@ export const troikaConsulting: StructureInput = {
           kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'none',
+          held: true,
           label: 'Insight',
         },
       ],

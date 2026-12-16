@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clientOfGroup,
   fixedClock,
+  groupsOf,
   roleInGroup,
   SessionHost,
   spotlightOfStep,
@@ -30,6 +31,27 @@ const HOST_CAPS = [
 ];
 
 const roundOf = (n: number): Pick<StepPlan, 'roles'> => ({ roles: { round: n, pick: 'rotate' } });
+
+/** Troika's rounds: the structure runs five, the most any group of 3–4 (or five people) needs. */
+describe('Troika groups of 3 to 8', () => {
+  const ROUNDS = 5;
+  for (const count of [3, 4, 5, 6, 7, 8]) {
+    it(`${count} people: each is the client exactly once, and nobody sits in a pair`, () => {
+      const people = Array.from({ length: count }, (_, index) => `p${index + 1}`);
+      const groups = groupsOf(people, 3, 4);
+      expect(groups.flat().sort()).toEqual([...people].sort());
+      expect(groups.some((group) => group.length === 2)).toBe(false);
+      const clients: string[] = [];
+      for (const group of groups) {
+        for (let round = 1; round <= ROUNDS; round += 1) {
+          const client = clientOfGroup({ roles: { round, pick: 'rotate' } }, group);
+          if (client !== undefined) clients.push(client);
+        }
+      }
+      expect([...clients].sort()).toEqual([...people].sort());
+    });
+  }
+});
 const chosenRound = (n: number): Pick<StepPlan, 'roles'> => ({
   roles: { round: n, pick: 'chosen' },
 });

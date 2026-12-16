@@ -79,7 +79,9 @@ async function rateRound(
     shown.set(seat.name, (await seat.page.getByTestId('mill-card-text').textContent()) ?? '');
     const score = ((seat.index + round) % 5) + 1;
     await seat.page.getByTestId(`mill-score-${score}`).click();
-    await expect(seat.page.getByTestId('mill-rated')).toHaveText(`Rated ${score} — pass it on`);
+    await expect(seat.page.getByTestId('mill-rated')).toHaveText(
+      `Rated ${score}. The card moves on when the round ends.`,
+    );
   }
   return shown;
 }
@@ -249,11 +251,15 @@ test.describe('25/10 Crowdsourcing in the browser', () => {
       if (!ada) throw new Error('the keyboard test needs a guest');
       await ada.page.keyboard.press('4');
       await expect(ada.page.getByTestId('mill-score-4')).toHaveAttribute('aria-pressed', 'true');
-      await expect(ada.page.getByTestId('mill-rated')).toHaveText('Rated 4 — pass it on');
+      await expect(ada.page.getByTestId('mill-rated')).toHaveText(
+        'Rated 4. The card moves on when the round ends.',
+      );
       await ada.page.keyboard.press('2');
       await expect(ada.page.getByTestId('mill-score-2')).toHaveAttribute('aria-pressed', 'true');
       await expect(ada.page.getByTestId('mill-score-4')).toHaveAttribute('aria-pressed', 'false');
-      await expect(ada.page.getByTestId('mill-rated')).toHaveText('Rated 2 — pass it on');
+      await expect(ada.page.getByTestId('mill-rated')).toHaveText(
+        'Rated 2. The card moves on when the round ends.',
+      );
     } finally {
       await room.close();
     }

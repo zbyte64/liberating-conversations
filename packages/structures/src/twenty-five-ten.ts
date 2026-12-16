@@ -61,11 +61,13 @@ function roundStep(round: number): StepInput {
     id: `r${round}`,
     title: `Round ${round} of 5`,
     prompt:
-      'Read the card in your hand, then rate its idea from 1 (low) to 5 (high). Do not look at earlier scores. Pass the card on when you have rated it.',
+      'Read the card in your hand, then rate its idea from 1 (low) to 5 (high). Do not look at earlier scores. The card moves on when the round ends.',
     facilitatorNote:
       round === 1
         ? 'Each card reaches a different person every round, and nobody rates their own card.'
-        : 'With fewer than six idea cards, stop after the number of cards minus one rounds.',
+        : round === 5
+          ? 'With five people, every card has reached everyone after four rounds, so round 5 hands nobody a card. Skip it then.'
+          : 'Each card moves one place along the ring.',
     grouping: { kind: 'all' },
     durationMs: 60_000,
     artifacts: [CHALLENGE, IDEAS, SCORES],

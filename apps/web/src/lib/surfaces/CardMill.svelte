@@ -147,11 +147,13 @@
         {/each}
       </div>
       {#if typeof view.myScore === 'number'}
-        <p class="mill-line" data-testid="mill-rated">Rated {view.myScore} — pass it on</p>
+        <p class="mill-line" data-testid="mill-rated">
+          Rated {view.myScore}. The card moves on when the round ends.
+        </p>
       {/if}
     {:else}
       <p class="mill-line" data-testid="mill-watch">
-        Watch the cards move — you'll rate the next round.
+        Watch the cards move. There is no new card for you this round.
       </p>
     {/if}
   {:else if view.countdown}

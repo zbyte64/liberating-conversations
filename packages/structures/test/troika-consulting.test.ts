@@ -20,7 +20,7 @@ const stepOf = (structure: StructureInput, id: string): Step => {
 };
 
 describe('Troika Consulting', () => {
-  it('validates at load, with reflect, four rounds and a plenary', () => {
+  it('validates at load, with reflect, five rounds and a plenary', () => {
     expect(structureDefinitionSchema.safeParse(troikaConsulting).success).toBe(true);
     expect(troikaConsultingDefinition.steps.map((step) => step.id)).toEqual([
       'reflect',
@@ -40,15 +40,19 @@ describe('Troika Consulting', () => {
       'r4-questions',
       'r4-consult',
       'r4-takeaways',
+      'r5-present',
+      'r5-questions',
+      'r5-consult',
+      'r5-takeaways',
       'plenary',
     ]);
   });
 
-  it('rotates the client one round at a time, numbered 1 to 4', () => {
+  it('rotates the client one round at a time, numbered 1 to 5', () => {
     const rounds = troikaConsultingDefinition.steps
       .filter((step) => step.roles !== undefined)
       .map((step) => step.roles?.round);
-    expect(rounds).toEqual([1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4]);
+    expect(rounds).toEqual([1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5]);
   });
 
   it('hides the consultants’ ideas from the client during the consult, and keeps the takeaways held', () => {

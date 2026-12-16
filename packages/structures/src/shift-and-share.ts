@@ -112,7 +112,7 @@ export const shiftAndShare: StructureInput = {
       prompt:
         'Presenters: write your station card, the topic and one line on what you will show. Only presenters write a card; everyone else waits for the stations to open.',
       facilitatorNote:
-        'Three to seven presenters is a good number. Ask them to keep to five to seven minutes each.',
+        'Three to seven presenters is a good number, and the rest of the room must be listeners: with everyone presenting, no group has anyone to visit a station. Ask presenters to keep to five to seven minutes each.',
       grouping: { kind: 'all' },
       durationMs: 180_000,
       artifacts: [STATION_CARD],
