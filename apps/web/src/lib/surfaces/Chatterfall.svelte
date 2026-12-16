@@ -78,8 +78,8 @@
         <span data-testid="chatterfall-held">
           Your ideas are sealed until the facilitator releases the wall.
         </span>
-      {:else if mine.length > 0}
-        <span data-testid="chatterfall-released">On the wall.</span>
+      {:else if wall.some((card) => card.owner === ownPeerId)}
+        <span data-testid="chatterfall-released">Your ideas are on the wall.</span>
       {:else}
         Write your ideas: they stay yours until the release.
       {/if}

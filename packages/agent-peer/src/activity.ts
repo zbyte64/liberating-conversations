@@ -51,10 +51,10 @@ export function activityOf(
   log: readonly SequencedEvent[],
   limit = ACTIVITY_LIMIT,
 ): ActivityEntry[] {
+  /** Who each peer is, as the log names them: a removed or denied person has left the roster. */
+  const people = new Map<string, { readonly name: string; readonly agent: boolean }>();
   const nameOf = (peer: string): string =>
-    state.roster.find((member) => member.peer === peer)?.name ?? peer;
-  const isAgent = (peer: string): boolean =>
-    state.roster.find((member) => member.peer === peer)?.agent === true;
+    people.get(peer)?.name ?? state.roster.find((member) => member.peer === peer)?.name ?? peer;
   const structureTitle = (id: string): string =>
     state.string.structures.find((structure) => structure.id === id)?.title ?? id;
   const stepTitle = (structureId: string, stepIndex: number): string => {
@@ -71,28 +71,50 @@ export function activityOf(
       actorName: nameOf(event.by),
       text,
       kind,
-      agent: isAgent(event.by),
+      agent:
+        people.get(event.by)?.agent ??
+        state.roster.find((member) => member.peer === event.by)?.agent === true,
     });
   };
 
+  /** Who was a member already: a later `memberJoined` for them is a rename or an upsert. */
+  const members = new Set<string>();
   for (const sequenced of log) {
     const event = sequenced.event;
+    // Learn names before naming anyone: a peer's own join, knock, or socket change comes first.
+    if (event.type === 'memberJoined') {
+      people.set(event.member.peer, { name: event.member.name, agent: event.member.agent });
+    } else if (event.type === 'lobbyJoined') {
+      people.set(event.knock.peer, { name: event.knock.name, agent: event.knock.agent });
+    } else if (event.type === 'identityChanged') {
+      if (members.has(event.from)) members.add(event.peer);
+      const before = people.get(event.from);
+      if (before) people.set(event.peer, { name: event.name ?? before.name, agent: before.agent });
+    }
     const actor = nameOf(sequenced.by);
     switch (event.type) {
       case 'memberJoined': {
-        const someoneElse = event.member.peer !== sequenced.by;
+        if (members.has(event.member.peer)) break;
+        members.add(event.member.peer);
+        // An actor who is nobody in the room (the engine's own `'host'` label: the browser that
+        // opened the room, a returning seat) let nobody in: that person joined.
+        const known =
+          people.has(sequenced.by) || state.roster.some((member) => member.peer === sequenced.by);
+        const admittedBy = known && event.member.peer !== sequenced.by ? actor : undefined;
         push(
           sequenced,
           'admit',
-          someoneElse ? `${actor} admitted ${event.member.name}` : `${event.member.name} joined`,
+          admittedBy
+            ? `${admittedBy} admitted ${event.member.name}`
+            : `${event.member.name} joined`,
         );
         break;
       }
       case 'lobbyDenied':
-        push(sequenced, 'deny', `${actor} denied ${event.peer}`);
+        push(sequenced, 'deny', `${actor} denied ${event.name ?? nameOf(event.peer)}`);
         break;
       case 'kicked':
-        push(sequenced, 'kick', `${actor} removed ${nameOf(event.peer)}`);
+        push(sequenced, 'kick', `${actor} removed ${event.name ?? nameOf(event.peer)}`);
         break;
       case 'capabilitiesGranted':
         push(

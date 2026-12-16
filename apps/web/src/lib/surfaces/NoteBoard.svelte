@@ -126,6 +126,7 @@
   let boardEl = $state<HTMLDivElement | null>(null);
   let draft = $state('');
   let composerEl = $state<HTMLTextAreaElement | null>(null);
+  let undoButtonEl = $state<HTMLButtonElement | null>(null);
 
   /** The card being edited, and its draft text. */
   let editingId = $state<string | null>(null);
@@ -253,6 +254,15 @@
 
   function tearOff(card: BoardCard): void {
     if (readOnly || card.owner !== ownPeerId) return;
+    // Keyboard focus on this card's controls would fall to the page: it moves to the next note
+    // of mine, else to the toast's Undo (where Enter or Control Z brings the card back; a
+    // focused composer would take Control Z as its own text undo).
+    const hadFocus =
+      boardEl?.querySelector(`[data-note="${card.noteId}"]`)?.contains(document.activeElement) ??
+      false;
+    const myNotes = ordered.filter((candidate) => candidate.owner === ownPeerId);
+    const slot = myNotes.findIndex((candidate) => candidate.noteId === card.noteId);
+    const next = myNotes[slot + 1] ?? myNotes[slot - 1];
     if (undoTimer !== undefined) clearTimeout(undoTimer);
     // A previous tear's window closed when this one opened: commit it, then hold this card.
     commitTorn();
@@ -272,6 +282,14 @@
       commitTorn();
       undoTimer = undefined;
     }, 5_000);
+    if (hadFocus) {
+      void tick().then(() => {
+        const target = next
+          ? boardEl?.querySelector<HTMLElement>(`[data-note="${next.noteId}"] .note-body`)
+          : null;
+        (target ?? undoButtonEl ?? composerEl)?.focus();
+      });
+    }
   }
 
   /** Undo a tear: in the window the card never left; after it, post the note again at its place. */
@@ -366,9 +384,18 @@
 
   /** A commit just closed an edit: the click events of that same gesture must not reopen it. */
   let suppressEditUntil = 0;
+  /**
+   * A drag that began on the note's text ends with that button's click, which must not open the
+   * editor. Only that one click is swallowed: the next press anywhere clears the flag.
+   */
+  let dragClick = false;
 
   function startEdit(card: BoardCard): void {
     if (readOnly || card.owner !== ownPeerId) return;
+    if (dragClick) {
+      dragClick = false;
+      return;
+    }
     if (performance.now() < suppressEditUntil) return;
     editingId = card.noteId;
     editDraft = card.text;
@@ -414,6 +441,16 @@
         event.pointerType === 'touch'
           ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
           : [new PointerActivationConstraints.Distance({ value: 4 })],
+      // dnd-kit refuses a drag that starts on a button. The note's text is a button (it opens the
+      // editor on a click), and it is where people grab a card, so a press there may still drag;
+      // the card's other buttons (dot, set aside) stay presses only.
+      preventActivation: (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const control = target?.closest('button, input, textarea, select, a[href]');
+        return (
+          control !== null && control !== undefined && !control.classList.contains('note-body')
+        );
+      },
     }),
   ];
 
@@ -428,7 +465,7 @@
       event.canceled
         ? 'The note went back.'
         : event.operation.target?.id === 'tear'
-          ? 'Torn off. Control Z brings it back.'
+          ? 'Set aside. Control Z brings it back.'
           : 'The note is placed.',
   };
 
@@ -446,6 +483,11 @@
   function dragEnd(event: DragEndEvent): void {
     const drag = dragging;
     dragging = null;
+    dragClick = true;
+    window.addEventListener('pointerdown', () => (dragClick = false), {
+      capture: true,
+      once: true,
+    });
     if (event.canceled || !drag) return;
     const card = shown.find((candidate) => candidate.noteId === drag.noteId);
     if (!card) return;
@@ -593,7 +635,7 @@
             data-testid="tear-strip"
             aria-hidden="true"
           >
-            Drop here to tear it off
+            Drop here to set it aside
           </DropZone>
         {/if}
       </DropZone>
@@ -601,11 +643,12 @@
 
     {#if torn.length > 0}
       <p class="undo-toast" role="status" data-testid="note-undo">
-        Torn off.
+        Set aside.
         <button
           type="button"
           class="btn btn-xs btn-primary"
           data-testid="note-undo-button"
+          bind:this={undoButtonEl}
           onclick={undoTear}
         >
           Undo
@@ -742,7 +785,7 @@
           type="button"
           class="note-tear"
           data-testid="note-tear"
-          aria-label="Tear off this note"
+          aria-label="Set this note aside"
           onclick={(event) => {
             event.stopPropagation();
             tearOff(card);

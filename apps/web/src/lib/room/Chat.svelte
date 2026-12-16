@@ -5,17 +5,33 @@
 
   /**
    * The room's encrypted chat, in the Chat sheet: the conversation fills the sheet, newest at
-   * the bottom, and the composer stays pinned under it. My own lines sit on the right.
+   * the bottom, and the composer stays pinned under it. My own lines sit on the right. A line
+   * is named from the room's roster; a sender the roster does not list yet is "Someone", never
+   * another person's name.
    */
   interface Props {
     readonly messages: RoomState['messages'];
+    readonly ownPeerId: string;
     readonly ownName: string;
+    /** Peer id to display name, from the room's roster. */
+    readonly names: ReadonlyMap<string, string>;
     draft: string;
     readonly enabled: boolean;
     readonly onSend: (event: SubmitEvent) => void;
   }
 
-  let { messages, ownName, draft = $bindable(''), enabled, onSend }: Props = $props();
+  let {
+    messages,
+    ownPeerId,
+    ownName,
+    names,
+    draft = $bindable(''),
+    enabled,
+    onSend,
+  }: Props = $props();
+
+  const nameOf = (from: string): string =>
+    from === ownPeerId ? ownName : (names.get(from) ?? 'Someone');
 
   let list = $state<HTMLUListElement | null>(null);
   $effect(() => {
@@ -40,11 +56,10 @@
         </li>
       {/if}
       {#each messages as message, index (index)}
-        {@const mine = message.name === ownName}
+        {@const mine = message.from === ownPeerId}
         <li class="chat {mine ? 'chat-end' : 'chat-start'}">
           <div class="chat-header text-xs">
-            <strong>{message.name}</strong>
-            <span class="opacity-75">({message.path})</span>
+            <strong>{nameOf(message.from)}</strong>
           </div>
           <div
             class="chat-bubble text-base {mine

@@ -3,12 +3,13 @@
   import { CAPABILITIES } from '@libcon/engine';
 
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
+  import { PERMISSION_WORDS, permissionWords } from '#lib/room/permission-words';
 
   /**
-   * Who is in the room, with the host's scope controls. Shown before the session starts (the
-   * host admits and sets scopes while people join) and inside the facilitator console once it
-   * runs. One list, so a name appears once on the screen. "roster-name" names the others:
-   * this browser is in the list too, marked as you.
+   * Who is in the room, with the host's permission controls. Shown before the session starts
+   * (the host admits and sets permissions while people join) and inside the facilitator console
+   * once it runs. One list, so a name appears once on the screen. "roster-name" names the
+   * others: this browser is in the list too, marked as you.
    */
   interface Props {
     readonly roster: FlowView['roster'];
@@ -23,6 +24,9 @@
 
   const others = $derived(roster.filter((member) => member.peer !== ownPeerId));
   const inkOf = (peer: string): string => NOTE_COLORS[colorIndexOf(peer)] ?? NOTE_COLORS[0];
+
+  /** The member whose removal is waiting for a second press, if any. */
+  let confirming = $state<string | null>(null);
 </script>
 
 <section class="flex flex-col gap-3" aria-labelledby="roster-heading" data-testid="flow-roster">
@@ -56,12 +60,14 @@
           <span class="text-sm opacity-75">{member.roles.join(', ')}</span>
         </div>
         <p class="text-xs opacity-75" data-testid="member-capabilities">
-          {member.capabilities.join(', ')}
+          {member.capabilities.length > 0
+            ? `Can ${permissionWords(member.capabilities)}`
+            : 'No permissions in this room yet'}
         </p>
         {#if canHost && !self}
           <details class="w-full" data-testid="member-controls">
             <summary class="cursor-pointer text-sm font-semibold underline underline-offset-4">
-              Scopes
+              Permissions
             </summary>
             <div class="mt-2 flex flex-wrap gap-x-4 gap-y-2">
               {#each CAPABILITIES as capability (capability)}
@@ -77,7 +83,7 @@
                         ? onGrant(member.peer, [capability])
                         : onRevoke(member.peer, [capability])}
                   />
-                  {capability}
+                  {PERMISSION_WORDS[capability]}
                 </label>
               {/each}
             </div>
@@ -88,19 +94,47 @@
                 data-testid="revoke-all"
                 onclick={() => onRevoke(member.peer, member.capabilities)}
               >
-                Revoke all
-              </button>
-              <span class="flex-1"></span>
-              <button
-                type="button"
-                class="btn btn-sm btn-outline btn-error"
-                data-testid="kick-member"
-                onclick={() => onKick(member.peer)}
-              >
-                Remove from the room
+                Take back all permissions
               </button>
             </div>
           </details>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline btn-error self-start"
+            data-testid="kick-member"
+            aria-expanded={confirming === member.peer}
+            onclick={() => (confirming = confirming === member.peer ? null : member.peer)}
+          >
+            Remove from the room
+          </button>
+          {#if confirming === member.peer}
+            <div class="alert alert-warning alert-soft flex-col items-start text-sm">
+              <p>
+                Remove {member.name} from the room? They will not be able to rejoin this session.
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-error"
+                  data-testid="kick-confirm"
+                  onclick={() => {
+                    confirming = null;
+                    onKick(member.peer);
+                  }}
+                >
+                  Remove {member.name}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline"
+                  data-testid="kick-cancel"
+                  onclick={() => (confirming = null)}
+                >
+                  Keep {member.name}
+                </button>
+              </div>
+            </div>
+          {/if}
         {/if}
       </li>
     {/each}

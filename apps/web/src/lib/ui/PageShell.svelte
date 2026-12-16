@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
 
   import { page } from '$app/state';
 
@@ -12,7 +12,12 @@
    */
   let { children }: { children: Snippet } = $props();
 
-  const publicOrigin = $derived<string>(page.data.publicOrigin);
+  // The Read pages are prerendered, so the build has no origin to write: the footer names the
+  // origin the reader is actually on, once the page runs in the browser.
+  let browserOrigin = $state('');
+  onMount(() => {
+    browserOrigin = window.location.origin;
+  });
   const current = $derived(page.url.pathname);
 </script>
 
@@ -53,7 +58,9 @@
           liberatingstructures.com
         </a> for the source.
       </p>
-      <p data-testid="public-origin">This instance: {publicOrigin}</p>
+      {#if browserOrigin}
+        <p data-testid="public-origin">This instance: {browserOrigin}</p>
+      {/if}
     </div>
   </footer>
 </div>

@@ -222,8 +222,8 @@ strip: the strip's rule and shadow sit above the composer, so composer, prompt a
 strip under the board.
 
 **Time pill** is the single timer on the stage: a condensed, tabular numeral in a pill. While the
-timer runs the pill is solid amber; while paused it is an outlined pill with the word "paused"
-read by screen readers only. It sits at the right of the top line.
+timer runs the pill is solid amber; while paused it is an outlined pill with the word "Paused"
+shown beside the time, so everyone in the room can see it. It sits at the right of the top line.
 
 **Progress line** is the top line: one segment per structure, the current structure subdivided
 into its steps, each filling with elapsed time. It replaces any "step N of M" prose on screen.

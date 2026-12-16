@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { Plus } from '@lucide/svelte';
   import type { FlowView } from '@libcon/agent-peer';
   import type { NoteOrigin } from '@libcon/engine';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
@@ -12,8 +11,8 @@
   // the console overlay (`lib/room/Console.svelte`). Everything here renders from one `FlowView`.
   //
   // A step that declares a `surface` renders the component it names (`surfaces/`) in place of
-  // the generic artifact cards and note composer; a step that declares none renders exactly
-  // what it always did.
+  // the generic cards; a step that declares none renders the cards its artifacts collect. The
+  // writing a generic step asks for sits in the anchor (`room/StepComposer.svelte`).
 
   interface Props {
     readonly view: FlowView;
@@ -90,17 +89,6 @@
     onUndoMark,
   }: Props = $props();
 
-  let draft = $state('');
-
-  /** Save the textarea into this step's own notes. */
-  function save(event: SubmitEvent): void {
-    event.preventDefault();
-    const text = draft.trim();
-    if (text === '') return;
-    onSaveNote('notes', text);
-    draft = '';
-  }
-
   /** The purpose-built surface this step declares, when this build can draw it. */
   const surface = $derived(surfaceFor(view.surface?.component));
 </script>
@@ -152,8 +140,8 @@
         />
       </div>
     {:else}
-      <!-- A step with no surface of its own: what it collects, laid out across the board in
-           as many columns as the width holds, the generic note composer among them. -->
+      <!-- A step with no surface of its own: what it collected, laid out across the board in as
+           many columns as the width holds. -->
       <div
         class="grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] content-start gap-x-10 gap-y-10 overflow-y-auto p-1 md:p-3"
       >
@@ -161,54 +149,9 @@
           artifacts={view.artifacts}
           dots={view.dots}
           clusters={view.clusters}
-          {onSaveNote}
+          {ownPeerId}
           {onVote}
         />
-
-        {#if view.myGroup}
-          <section
-            class="flex min-w-0 flex-col gap-4"
-            aria-labelledby="my-notes-heading"
-            data-testid="participant-view"
-          >
-            <h2 id="my-notes-heading" class="label-caps opacity-80">My notes</h2>
-            {#if view.myNotes}
-              <p
-                class="rounded-[0.9rem] bg-base-200 px-5 py-4 text-xl leading-snug font-semibold text-pretty whitespace-pre-wrap shadow-[var(--shadow-paper)]"
-                data-testid="my-notes"
-              >
-                {view.myNotes}
-              </p>
-            {:else}
-              <p class="sr-only" data-testid="my-notes-empty">No notes yet.</p>
-            {/if}
-            <form onsubmit={save} class="board-composer">
-              <label class="min-w-0 flex-1">
-                <span class="sr-only">My notes ({view.stepTitle})</span>
-                <textarea
-                  class="textarea max-h-40 min-h-12 w-full [field-sizing:content] text-base"
-                  data-testid="note-input"
-                  placeholder="Write a note… Enter to save"
-                  bind:value={draft}
-                  onkeydown={(event) => {
-                    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-                    event.preventDefault();
-                    event.currentTarget.form?.requestSubmit();
-                  }}
-                  maxlength="2000"
-                  rows="1"></textarea>
-              </label>
-              <button
-                type="submit"
-                class="btn btn-primary btn-circle"
-                aria-label="Save note"
-                data-testid="save-note"
-              >
-                <Plus size={20} aria-hidden="true" />
-              </button>
-            </form>
-          </section>
-        {/if}
       </div>
     {/if}
 

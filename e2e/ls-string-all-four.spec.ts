@@ -35,7 +35,6 @@ async function knocker(browser: Browser, invite: string, name: string): Promise<
   page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
   await page.goto(invite);
   await page.getByTestId('display-name').fill(name);
-  await page.getByTestId('join-button').click();
   await page.getByTestId('start-button').click();
   await expect(page.getByTestId('lobby-wait')).toBeVisible();
   return { page, close: () => context.close(), logs };
@@ -226,8 +225,8 @@ test.describe('a string of all four structures in several browsers', () => {
         );
         if (position === 0) {
           // Ada writes a note that must survive into later structures via the carry-over.
-          await guests[0]?.page.getByTestId('artifact-input').first().fill('a note for the string');
-          await guests[0]?.page.getByTestId('artifact-save').first().click();
+          await guests[0]?.page.getByTestId('note-input').first().fill('a note for the string');
+          await guests[0]?.page.getByTestId('save-note').first().click();
         }
         // One script entry is consumed per advance: a round entry for each round, then the
         // step's next entry.

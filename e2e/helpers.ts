@@ -85,7 +85,6 @@ export async function knocker(
   page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
   await page.goto(invite);
   await page.getByTestId('display-name').fill(name);
-  await page.getByTestId('join-button').click();
   await page.getByTestId('start-button').click();
   await expect(page.getByTestId('lobby-wait')).toBeVisible();
   return { page, context, logs };

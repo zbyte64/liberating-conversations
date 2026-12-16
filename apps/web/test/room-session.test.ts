@@ -193,14 +193,13 @@ describe('RoomSession', () => {
     made[0]!.receive({ kind: 'admitted' });
     expect(room.state.phase).toBe('admitted');
 
-    // The host is not in a participant's roster, so its line carries the neutral label and
-    // the transport marks the path; the participant's own line is labelled with its name.
+    // Each line carries its sender's peer id; the page turns that into a name.
     made[0]!.receive({ kind: 'chat', from: 'p1', text: 'hello from the host', path: 'relay' });
     await room.send('hello from the guest');
     expect(made[0]!.calls).toContain('chat:hello from the guest');
     expect(room.state.messages).toEqual([
-      { name: 'Guesty', text: 'hello from the host', path: 'relay' },
-      { name: 'Guesty', text: 'hello from the guest', path: 'sent' },
+      { from: 'p1', text: 'hello from the host' },
+      { from: room.state.ownPeerId, text: 'hello from the guest' },
     ]);
   });
 
@@ -226,13 +225,13 @@ describe('RoomSession', () => {
     expect(room.state.relaySockets).toBe(2);
   });
 
-  it('labels an arriving line with the roster name when the peer is known', async () => {
+  it('keeps the sender’s peer id on an arriving line', async () => {
     const { room, made } = session();
     await room.start(true);
     made[0]!.receive({ kind: 'knock', knock: { peerId: 'p4', name: 'Guesty', kind: 'browser' } });
     await room.admit('p4');
     made[0]!.receive({ kind: 'chat', from: 'p4', text: 'hi all', path: 'webrtc' });
-    expect(room.state.messages.at(-1)).toEqual({ name: 'Guesty', text: 'hi all', path: 'webrtc' });
+    expect(room.state.messages.at(-1)).toEqual({ from: 'p4', text: 'hi all' });
   });
 
   it('reports a denied participant instead of leaving them waiting', async () => {
@@ -242,13 +241,20 @@ describe('RoomSession', () => {
     expect(room.state.phase).toBe('denied');
   });
 
-  it('says the relay dropped, and carries the error code', async () => {
+  it('says the relay dropped, and shows the relay’s message without its code', async () => {
     const { room, made } = session();
     await room.start(true);
     made[0]!.receive({ kind: 'disconnected' });
     expect(room.state.connectionNote).toMatch(/dropped/);
     made[0]!.receive({ kind: 'error', code: 'rate_limited', message: 'Too many messages' });
-    expect(room.state.connectionNote).toBe('rate_limited: Too many messages');
+    expect(room.state.connectionNote).toBe('Too many messages');
+    // A message to someone who has already left is not a connection problem to report.
+    made[0]!.receive({
+      kind: 'error',
+      code: 'unknown_recipient',
+      message: 'Recipient is not in this room',
+    });
+    expect(room.state.connectionNote).toBe('Too many messages');
   });
 
   it('shows the reason when the room cannot be opened, and closes the transport', async () => {

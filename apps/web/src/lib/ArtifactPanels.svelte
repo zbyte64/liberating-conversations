@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { Plus } from '@lucide/svelte';
   import type { ArtifactView, DotCount } from '@libcon/agent-peer';
 
-  // What the current step collects (ROADMAP Phase 3, bullet 2), rendered by kind:
+  // What the current step collected, as cards on the board, by kind:
   //
-  // - `notes` — a sticky note: one line, replaced each time it is saved;
-  // - `list` — a short list: entries added one at a time, shown in order;
+  // - `notes` — a sticky note: one line per person;
+  // - `list` — a short list: entries in the order they were added, each one can take a dot;
   // - `votes` — dot voting: each entry can take a dot (and the same click takes it back, which
   //   is the engine's own rule); the step's `allocation` is what limits a voter;
   // - `commitment` — "my next step": one line per person, shown back as a promise.
   //
+  // Writing is not here: the step's composer sits in the anchor (`room/StepComposer.svelte`).
   // The component is dumb: it renders `FlowView.artifacts`/`dots` and calls the hooks the page
   // passes. A value owned by a group is labelled by the group, so nobody writes into another
   // group's list by accident.
@@ -25,34 +25,15 @@
         readonly members: readonly { readonly ownerName: string; readonly text: string }[];
       }[];
     }[];
-    readonly onSaveNote: (artifactId: string, text: string) => void;
+    readonly ownPeerId: string;
     readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
   }
 
-  let { artifacts, dots, clusters, onSaveNote, onVote }: Props = $props();
-
-  /** What the person is typing into the current card, keyed by artifact id. */
-  let drafts = $state<Record<string, string>>({});
+  let { artifacts, dots, clusters, ownPeerId, onVote }: Props = $props();
 
   /** The dot count on one entry, for everybody. */
   function dotsOn(owner: string, artifactId: string): number {
     return dots.find((count) => count.forOwner === owner && count.forId === artifactId)?.dots ?? 0;
-  }
-
-  function save(event: SubmitEvent, artifactId: string, label: string): void {
-    event.preventDefault();
-    const text = (drafts[artifactId] ?? '').trim();
-    if (text === '') return;
-    onSaveNote(artifactId, text);
-    drafts[artifactId] = '';
-    void label;
-  }
-
-  /** Enter posts, Shift+Enter makes a new line: the same composer gesture as every board. */
-  function submitOnEnter(event: KeyboardEvent): void {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
   }
 
   /** The entries a voting step offers: every list or note value of the step. */
@@ -66,7 +47,7 @@
 
 {#each artifacts as artifact, index (artifact.artifactId + ':' + artifact.owner + ':' + index)}
   {@const votesArtifact = artifacts.find((candidate) => candidate.kind === 'votes')}
-  {#if artifact.kind !== 'votes'}
+  {#if artifact.kind !== 'votes' && !(artifact.scope === 'participant' && artifact.kind === 'notes' && !artifact.text)}
     <section
       class="artifact flex min-w-0 flex-col gap-4"
       aria-labelledby={`artifact-${index}-heading`}
@@ -79,9 +60,15 @@
         class="label-caps opacity-80"
         data-testid="artifact-label"
       >
-        {artifact.label}
-        {#if artifact.scope === 'group' && artifact.ownerName}
-          <span class="opacity-70" data-testid="artifact-owner">— {artifact.ownerName}</span>
+        {#if artifact.scope === 'participant'}
+          <span data-testid="artifact-owner">
+            {artifact.owner === ownPeerId ? 'You' : artifact.ownerName}
+          </span><span class="sr-only">: {artifact.label}</span>
+        {:else}
+          {artifact.label}
+          {#if artifact.scope === 'group' && artifact.ownerName}
+            <span class="opacity-70" data-testid="artifact-owner">— {artifact.ownerName}</span>
+          {/if}
         {/if}
       </h3>
 
@@ -96,35 +83,6 @@
         {:else}
           <p class="sr-only" data-testid="artifact-empty">Nothing yet.</p>
         {/if}
-        <form
-          onsubmit={(event) => save(event, artifact.artifactId, artifact.label)}
-          class="flex items-end gap-2"
-        >
-          <label class="min-w-0 flex-1">
-            <span class="sr-only">
-              {artifact.kind === 'commitment' ? 'My next step' : 'My note'} ({artifact.label})
-            </span>
-            <textarea
-              class="textarea max-h-40 min-h-12 w-full [field-sizing:content] text-base"
-              data-testid="artifact-input"
-              data-artifact={artifact.artifactId}
-              placeholder={artifact.text
-                ? 'Rewrite it… Enter to save'
-                : `${artifact.kind === 'commitment' ? 'My next step' : 'Write it'}… Enter to save`}
-              bind:value={drafts[artifact.artifactId]}
-              onkeydown={(event) => submitOnEnter(event)}
-              maxlength="2000"
-              rows="1"></textarea>
-          </label>
-          <button
-            type="submit"
-            class="btn btn-primary btn-circle"
-            aria-label="Save"
-            data-testid="artifact-save"
-          >
-            <Plus size={20} aria-hidden="true" />
-          </button>
-        </form>
       {:else if artifact.kind === 'list'}
         {#if artifact.entries.length > 0}
           <ol class="flex flex-col gap-2" data-testid="artifact-entries">
@@ -140,31 +98,6 @@
         {:else}
           <p class="sr-only" data-testid="artifact-empty">The list is empty.</p>
         {/if}
-        <form
-          onsubmit={(event) => save(event, artifact.artifactId, artifact.label)}
-          class="flex items-end gap-2"
-        >
-          <label class="min-w-0 flex-1">
-            <span class="sr-only">Add to the list</span>
-            <input
-              class="input w-full text-base"
-              type="text"
-              placeholder="Add to the list… Enter to add"
-              data-testid="artifact-input"
-              data-artifact={artifact.artifactId}
-              bind:value={drafts[artifact.artifactId]}
-              maxlength="280"
-            />
-          </label>
-          <button
-            type="submit"
-            class="btn btn-primary btn-circle"
-            aria-label="Add"
-            data-testid="artifact-save"
-          >
-            <Plus size={20} aria-hidden="true" />
-          </button>
-        </form>
       {/if}
 
       {#if votesArtifact && artifact.kind === 'list'}

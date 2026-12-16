@@ -26,6 +26,8 @@
 
   let open = $state(false);
   let typed = $state('');
+  /** Once the user types a time, the field keeps it instead of following the running timer. */
+  let typedEdited = $state(false);
   let problem = $state('');
   let root = $state<HTMLDivElement>();
   let trigger = $state<HTMLButtonElement>();
@@ -41,6 +43,7 @@
 
   function openPopover(): void {
     typed = timeLeft;
+    typedEdited = false;
     problem = '';
     open = true;
   }
@@ -68,6 +71,16 @@
   $effect(() => {
     if (open) popover?.querySelector<HTMLElement>('button:not([disabled]), input')?.focus();
   });
+  // A minute added or taken away while the popover is open moves the time left; the field follows.
+  $effect(() => {
+    void timeLeft;
+    if (!typedEdited) typed = timeLeft;
+  });
+  /** A minute taken away or added: the time field goes back to following the running time. */
+  function adjust(byMs: number): void {
+    typedEdited = false;
+    run((sender) => sender.extend(byMs));
+  }
 </script>
 
 <svelte:window
@@ -85,7 +98,9 @@
 {#snippet face()}
   <span class="sr-only">Time left: </span>
   <span data-testid={timeTestId}>{timeUp ? "Time's up" : timeLeft}</span>
-  {#if view.timerPaused}<span class="sr-only" data-testid="timer-paused">, paused</span>{/if}
+  {#if view.timerPaused}
+    <span class="label-caps ml-2 align-middle" data-testid="timer-paused">Paused</span>
+  {/if}
 {/snippet}
 
 <span class="sr-only" role="status">{timeUp ? "Time's up" : ''}</span>
@@ -147,7 +162,7 @@
                 data-testid="shorten-timer"
                 aria-label="Take a minute off the timer"
                 disabled={liveMs <= MINUTE_MS}
-                onclick={() => run((sender) => sender.extend(-MINUTE_MS))}
+                onclick={() => adjust(-MINUTE_MS)}
               >
                 <Minus size={16} strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -156,7 +171,7 @@
                 class="btn btn-outline btn-sm"
                 data-testid="extend-timer"
                 aria-label="Add a minute to the timer"
-                onclick={() => run((sender) => sender.extend(MINUTE_MS))}
+                onclick={() => adjust(MINUTE_MS)}
               >
                 <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -171,6 +186,7 @@
                     inputmode="numeric"
                     placeholder="m:ss"
                     bind:value={typed}
+                    oninput={() => (typedEdited = true)}
                     aria-describedby={problem ? 'set-time-error' : undefined}
                     data-testid="set-time-input"
                   />

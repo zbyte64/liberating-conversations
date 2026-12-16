@@ -244,7 +244,7 @@ function admit(
 function deny(state: SessionState, command: Extract<Command, { type: 'deny' }>): CommandResult {
   const knock = state.lobby.find((entry) => entry.peer === command.peer);
   if (!knock) return reject('unknown-peer', `${command.peer} is not waiting in the lobby`);
-  return { ok: true, events: [{ type: 'lobbyDenied', peer: command.peer }] };
+  return { ok: true, events: [{ type: 'lobbyDenied', peer: command.peer, name: knock.name }] };
 }
 
 function isHost(member: SessionMember): boolean {
@@ -333,7 +333,7 @@ function kick(
     state.rotation,
     state.roster.filter((member) => member.peer !== target.peer),
   );
-  return { ok: true, events: [{ type: 'kicked', peer: target.peer, rotation }] };
+  return { ok: true, events: [{ type: 'kicked', peer: target.peer, rotation, name: target.name }] };
 }
 
 function settings(command: Extract<Command, { type: 'settings' }>): CommandResult {

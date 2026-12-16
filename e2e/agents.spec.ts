@@ -52,7 +52,6 @@ async function knocker(
   });
   await page.goto(invite);
   await page.getByTestId('display-name').fill(name);
-  await page.getByTestId('join-button').click();
   await page.getByTestId('start-button').click();
   // A human-hosted room leaves the guest waiting in the lobby; an agent-hosted one admits it so
   // fast that the lobby never renders. Either is a knock that reached the room.

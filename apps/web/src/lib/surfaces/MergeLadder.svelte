@@ -91,9 +91,12 @@
 <section class="surface" data-testid="merge-ladder" aria-labelledby="merge-ladder-heading">
   <!-- The rungs are the room's progress line; the board is the whole surface. -->
   <h3 id="merge-ladder-heading" class="sr-only">
-    The merge ladder: {states
-      .map((state, index) => `${['1', '2', '4', 'All'][index] ?? index + 1} ${state}`)
-      .join(', ')}
+    Your notes, carried from alone to pairs, foursomes and the whole room. Now: {[
+      'alone',
+      'in pairs',
+      'in foursomes',
+      'with everyone',
+    ][states.indexOf('current')] ?? view.stepTitle}.
   </h3>
 
   {#if notesId}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { DoorOpen } from '@lucide/svelte';
   import type { RoomState } from '#lib/room-session';
+  import { permissionWords } from '#lib/room/permission-words';
 
   /**
    * The door: people knocking to get in. The host admits or refuses each one. Shown on the
@@ -44,19 +45,21 @@
     <ul data-testid="lobby-list" class="flex flex-col divide-y divide-base-300">
       {#each knocks as knock (knock.peerId)}
         {@const detail = engineKnock(knock.peerId)}
+        {@const asks = detail?.requested ?? []}
         <li data-peer={knock.peerId} class="flex flex-wrap items-center gap-x-2 gap-y-2 py-3">
           <span
             class="size-2.5 shrink-0 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
             aria-hidden="true"
           ></span>
           <span class="font-semibold" data-testid="knock">{knock.name}</span>
-          <span class="text-sm opacity-75">({knock.kind})</span>
           {#if detail?.agent}
             <span class="badge badge-outline badge-sm" data-testid="knock-agent-badge">agent</span>
           {/if}
-          <span class="w-full text-xs opacity-75" data-testid="knock-scope">
-            ({(detail?.requested ?? []).join(', ')})
-          </span>
+          {#if asks.length > 0}
+            <span class="w-full text-xs opacity-75" data-testid="knock-scope">
+              Asks for: {permissionWords(asks)}
+            </span>
+          {/if}
           <span class="flex w-full gap-2">
             <button
               type="button"

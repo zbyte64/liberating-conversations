@@ -54,7 +54,6 @@ test.describe('rooms, lobby and messaging', () => {
       // A separate browser context: its storage is its own, so no name is remembered here.
       await expect(guestPage.getByTestId('display-name')).toHaveValue('');
       await guestPage.getByTestId('display-name').fill('Guesty');
-      await guestPage.getByTestId('join-button').click();
       await guestPage.getByTestId('start-button').click();
       await expect(guestPage.getByTestId('lobby-wait')).toBeVisible();
 

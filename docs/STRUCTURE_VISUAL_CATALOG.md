@@ -113,8 +113,9 @@ Rules of thumb, enforced in the Playwright clutter audit:
 
 ROADMAP Phase 9 requires a ~360–420px layout beside a video call. Every surface below must
 degrade to a narrow column: boards become a vertical flow of cards with drag-to-reorder
-(§2.1), matrices scroll or collapse to one quadrant at a time, canvases zoom-to-fit. Design
-the narrow form first.
+(§2.1), matrices scroll or collapse to one quadrant at a time, fixed templates fit the screen
+whole (a "Zoom in" control keeps their readable size and scrolls sideways), canvases zoom-to-fit.
+Design the narrow form first.
 
 ---
 
@@ -409,7 +410,10 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Built (Phase 8):** `packages/structures/src/troika-consulting.ts` on the `troika-seats`
   surface: the client rotates by `roles`, the consultants' ideas are `hiddenFrom: 'client'`
   during consult and reach the client at the turn-back, and the client keeps a held takeaways
-  pad (VISUAL_LIBRARIES.md §4.6).
+  pad (VISUAL_LIBRARIES.md §4.6). Five rounds (every person in a group of five is client
+  once); a round no group has a client for (round 4 with only trios) is skipped and
+  announced, so a room of three runs three rounds. The plenary insights are held (sealed)
+  until the facilitator releases them.
 
 ### What, So What, Now What? [v1]
 
@@ -428,8 +432,10 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   facts (round 1) stay visible — dimmed but readable — under meanings (round 2), under
   actions (round 3). The notes are the same cards as everywhere else (§2.1): draggable
   within the active rung, tap to edit; prior rungs are read-only but never hidden, and a
-  prior note can be pulled up into the active rung as a starting point (a copy that keeps
-  its provenance). The ladder itself is the diagram — no separate rail, no step counter.
+  prior note can be pulled up into the active rung as a starting point (a copy). Once the
+  step moves on, the copy's card on the filled rung says "from {name} · {rung}". Filled
+  rungs above the active one sit in one bounded scroll region, so the active rung keeps
+  its height. The ladder itself is the diagram — no separate rail, no step counter.
   The nested-shape template is an alternative harvest view: actions nested inside meanings
   inside facts, showing the derivation. Optionally a fourth "What If?" rung.
 - **Built (run-through fixes):** every rung is a notes board. The shared rungs ("What we
@@ -437,7 +443,9 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   brought up with its button) onto the active board as the bringer's own editable copy. The
   room's "Now What" step shows the next-step cards and lets anyone claim one; claimers'
   names sit on the card. In a room too small to split, the group steps are skipped
-  (`skipWhenWhole`): the room step is the same conversation.
+  (`skipWhenWhole`): the room step is the same conversation. The facilitator's console says
+  which steps the next advance skips and why, and the step the room lands on carries a short
+  note saying what was skipped.
 
 ### Discovery and Action Dialogue (DAD)
 

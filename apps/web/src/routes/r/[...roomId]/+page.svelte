@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { fly } from 'svelte/transition';
   import { quintOut } from 'svelte/easing';
+  import { SvelteMap } from 'svelte/reactivity';
 
   import { buildInviteUrl, toRoomWebSocketUrl } from '#lib/urls';
   import {
@@ -28,6 +29,7 @@
   import { RoomSession, type KnockEntry, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
   import { reducedMotion, transition } from '#lib/surfaces/motion';
+  import { surfaceFor } from '#lib/surfaces/index';
   import { kindOf } from '#lib/surfaces/motion-kind';
   import SessionExport from '#lib/SessionExport.svelte';
   import { indexedDbHistoryStore, type HistoryStore } from '#lib/history.js';
@@ -49,6 +51,7 @@
   import Proposals from '#lib/room/Proposals.svelte';
   import Roster from '#lib/room/Roster.svelte';
   import StepAnchor from '#lib/room/StepAnchor.svelte';
+  import StepComposer from '#lib/room/StepComposer.svelte';
   import type { TimerActions } from '#lib/room/timer-control';
   import {
     BookOpen,
@@ -64,6 +67,8 @@
     attachFlow,
     bannerFor,
     hostFromElection,
+    resumeSeatOf,
+    returningHostAction,
     roleView,
     selfTitle,
     type AttachOptions,
@@ -75,7 +80,6 @@
     indexedDbSessionStore,
     loadRejoinToken,
     restoreEnabled,
-    saveRejoinToken,
     setRestoreEnabled,
     type RestoredSession,
     type SessionStore,
@@ -121,7 +125,10 @@
   let view = $state<RoomState | null>(null);
   let inviteUrl = $state('');
   let isHost = $state(false);
+  /** An invite arrival (not this tab's room, not a room it hosted): only ever a guest. */
+  let inviteArrival = $state(false);
   let name = $state('');
+  let nameMissing = $state(false);
   /** The origin this browser opened; null until mount, when it replaces the server record. */
   let browserOrigin = $state<string | null>(null);
   /** What this page shows and connects to: the browser's own origin, else the server's record. */
@@ -135,6 +142,14 @@
   let instructionsOpen = $state(false);
   /** The facilitator's console is collapsed by default to the timer and "Next step". */
   let consoleOpen = $state(false);
+  /** Opens one sheet and closes the others: Chat and Controls are never open together. */
+  function openSheet(name: 'instructions' | 'chat' | 'history' | 'lobby' | 'console' | null): void {
+    instructionsOpen = name === 'instructions';
+    chatOpen = name === 'chat';
+    historyOpen = name === 'history';
+    lobbyOpen = name === 'lobby';
+    consoleOpen = name === 'console';
+  }
   /** The LS builder reads localStorage, which a prerender-free page can only touch on mount. */
   let builderReady = $state(false);
   /** One undo stack for the room; a step's actions are undone only within that step. */
@@ -147,6 +162,45 @@
     undoStep = step;
     undo.clear();
   });
+  /** The step on screen as a key: a change to it is announced and moves focus to its title. */
+  let shownStep = '';
+  /** The room's polite status line: the step on screen, a person at the door. */
+  let statusNote = $state('');
+  $effect(() => {
+    const view = flowView;
+    if (!running || !view) return;
+    const key = `${view.structureIndex}:${view.stepId}:${view.round}`;
+    if (key === shownStep) return;
+    shownStep = key;
+    const round = view.rounds > 1 ? `, round ${view.round} of ${view.rounds}` : '';
+    statusNote = `Step ${view.stepIndex + 1} of ${view.stepCount}: ${view.stepTitle}${round}`;
+    void tick().then(() => {
+      // Focus only when nothing holds it: the old step's controls have just left the page.
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      document.querySelector<HTMLElement>('[data-testid="step-title"]')?.focus();
+    });
+  });
+
+  /** Knocks the host has already heard of; a knock new to this list is announced once. */
+  let knocksHeard: Set<string> | undefined;
+  $effect(() => {
+    if (!view?.isHost) return;
+    const fresh = view.knocks.filter((knock) => !knocksHeard?.has(knock.peerId));
+    knocksHeard = new Set(view.knocks.map((knock) => knock.peerId));
+    const [first] = fresh;
+    if (!first) return;
+    statusNote =
+      fresh.length === 1
+        ? `${first.name} is at the door`
+        : `${fresh.length} people are at the door`;
+  });
+
+  /** Focuses the element it is attached to when it mounts (a phase's one field). */
+  function focusOnMount(node: HTMLElement): void {
+    node.focus();
+  }
+
   let session: RoomSession | null = null;
   let flow = $state.raw<ResilientFlow | null>(null);
   let flowView = $state<FlowView | null>(null);
@@ -191,8 +245,30 @@
   const hostIsAgent = $derived(
     roles?.entries.find((entry) => entry.peer === roles?.hostPeer)?.agent ?? false,
   );
+  /** How long the activity toast stays after its entry arrives. */
+  const ANNOUNCEMENT_MS = 6000;
+  /** How long a knock waits before the page says the host may not have seen it. */
+  const LOBBY_PATIENCE_MS = 25_000;
   /** The newest decision worth announcing above the panels (a grant, a kick, an admission). */
-  const announcement = $derived(flowView ? announcementOf(flowView.activity) : null);
+  const announcementText = $derived(
+    flowView ? (announcementOf(flowView.activity)?.text ?? '') : '',
+  );
+  let announcementShown = $state(false);
+  let lobbyPatience = $state(false);
+  $effect(() => {
+    if (announcementText === '') return;
+    announcementShown = true;
+    const timer = window.setTimeout(() => (announcementShown = false), ANNOUNCEMENT_MS);
+    return () => window.clearTimeout(timer);
+  });
+  $effect(() => {
+    if (view?.phase !== 'lobby') {
+      lobbyPatience = false;
+      return;
+    }
+    const timer = window.setTimeout(() => (lobbyPatience = true), LOBBY_PATIENCE_MS);
+    return () => window.clearTimeout(timer);
+  });
   /**
    * The countdown as this browser should show it now. Events rebuild `flowView` when the
    * timer starts, pauses or is extended; between them the page advances the remaining time
@@ -285,6 +361,13 @@
     for (const knock of knocks) {
       if (flow.state.roster.some((member) => member.peer === knock.peerId)) continue;
       if (flow.state.lobby.some((entry) => entry.peer === knock.peerId)) continue;
+      // A returning person knocks with the seat hash the room recorded for it: the host lets it
+      // back in at once, and its rejoin claim moves the member, group and notes to the socket.
+      if (knock.resume !== undefined && flow.state.roster.some((m) => m.seat === knock.resume)) {
+        trace('knock-resume', { peer: knock.peerId });
+        admitTransport(knock.peerId);
+        continue;
+      }
       trace('knock-mirror', { peer: knock.peerId, name: knock.name, kind: knock.kind });
       flow.receive(knock.peerId, {
         type: 'flow-knock',
@@ -445,7 +528,6 @@
       // person, their group and notes to the new socket); say so on the page.
       rejoinClaimed =
         context.previousPeerId !== '' && context.previousPeerId !== ownPeerId && ownPeerId !== '';
-      saveRejoinToken(data.roomId, { peerId: ownPeerId, name: session.state.name });
     } else {
       rejoinClaimed = false;
     }
@@ -517,8 +599,10 @@
     // A refresh keeps this tab's storage, so the token read here is synchronous and is what
     // decides whether this page is a rejoining participant (it opens the room and knocks by
     // itself, as the person it was) or a first visit (which asks who is there).
+    const rejoinToken = loadRejoinToken(data.roomId);
     context = {
-      previousPeerId: loadRejoinToken(data.roomId)?.peerId ?? '',
+      previousPeerId: rejoinToken?.peerId ?? '',
+      ...(rejoinToken?.secret !== undefined ? { previousSecret: rejoinToken.secret } : {}),
       restoreOn: restoreEnabled(data.roomId),
       restored: null,
     };
@@ -538,7 +622,17 @@
     // this room" pre-selected: one click re-opens the room's Hub, so the room can admit people
     // again. A refresh is never a new arrival in the session — the click is the confirmation.
     const returningHost = loadHostedRooms().includes(data.roomId);
-    trace('page', { returningHost, rejoining });
+    inviteArrival = !createdHere && !returningHost;
+    const hostAction = returningHostAction({ hostedHere: returningHost, token: rejoinToken });
+    trace('page', { returningHost, rejoining, hostAction });
+    if (hostAction === 'rejoin') {
+      // A host that refreshes still holds its seat (with the secret it kept for this tab): it
+      // reopens the room and rejoins the live session as the person it was, host scopes intact.
+      isHost = true;
+      name = loadDisplayName();
+      void autoJoin(true);
+      return;
+    }
     if (returningHost) {
       clearRejoinToken(data.roomId);
       context = { ...context, previousPeerId: '' };
@@ -634,7 +728,7 @@
    * the page knocks by itself and lets the rejoin claim (made by `attach`) move the member,
    * their group and their notes to the new socket.
    */
-  async function autoJoin(): Promise<void> {
+  async function autoJoin(hostAgain = false): Promise<void> {
     const created = roomSessionFor(setup, {
       name,
       inviteUrl,
@@ -670,12 +764,11 @@
     };
     // `start(false)` opens the transport and knocks; the admission then reaches `attach` and
     // the flow session starts exactly as a first visit's does.
-    await created.start(false);
+    await created.start(hostAgain, resumeSeatOf(context));
   }
 
-  /** The opt-in session restore: remembered per room in localStorage. */
-  function toggleRestore(event: Event): void {
-    const next = (event.currentTarget as HTMLInputElement).checked;
+  /** The opt-in session restore, remembered per room in localStorage: keeps or stops a copy. */
+  function setKeepCopy(next: boolean): void {
     restoreOn = next;
     setRestoreEnabled(data.roomId, next);
     if (!next) {
@@ -685,6 +778,10 @@
     }
     // Turning it on now offers today's session on the next visit, not just future ones.
     cacheSession();
+  }
+
+  function toggleRestore(event: Event): void {
+    setKeepCopy((event.currentTarget as HTMLInputElement).checked);
   }
 
   /**
@@ -741,6 +838,8 @@
 
   async function start(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    nameMissing = name.trim() === '';
+    if (nameMissing) return;
     // The role is what the buttons last set — this page's state, which is also the visible
     // state — and the session is told before it opens anything.
     session?.setRole(isHost);
@@ -770,6 +869,10 @@
   }
 
   const admitted = $derived(view?.phase === 'admitted');
+  /** The engine's ban list names this browser's peer: the host removed it from the room. */
+  const removed = $derived(
+    flowView !== null && (flow?.state.banned.includes(flow.ownPeerId) ?? false),
+  );
   const started = $derived(flowView?.started === true);
   /** A running step's anchor, or the pre-start one. A finished structure has none. */
   /** A step is running: the board is the surface, the anchor holds the step's words. */
@@ -782,10 +885,29 @@
       flowView.summary === null &&
       !flowView.stopped,
   );
-  const showAnchor = $derived(running || preStart);
+  /** Wide enough for the pre-start panel to sit at the foot of the board (the desktop layout). */
+  let wide = $state(true);
+  $effect(() => {
+    const query = window.matchMedia('(min-width: 48rem)');
+    const sync = (): void => {
+      wide = query.matches;
+    };
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  });
+  const showAnchor = $derived(running || (preStart && wide));
   const showConsole = $derived(running && flowView?.canFacilitate === true);
   /** The running structure's definition: its summary, attribution and facilitator notes. */
   const structure = $derived(flowView ? findStructure(flowView.structureId) : undefined);
+  /** The running step's visibility: who sees what it writes (the composer's audience line). */
+  const stepVisibility = $derived(
+    structure?.steps.find((step) => step.id === flowView?.stepId)?.visibility ?? 'group',
+  );
+  /** A step that draws no surface of its own takes its writing in the anchor's composer. */
+  const showComposer = $derived(
+    flowView !== null && surfaceFor(flowView.surface?.component) === null,
+  );
   const facilitatorNote = $derived(
     structure?.steps.find((step) => step.id === flowView?.stepId)?.facilitatorNote,
   );
@@ -807,6 +929,13 @@
     if (chatOpen) seenMessages = view?.messages.length ?? 0;
   });
   const unreadMessages = $derived(Math.max(0, (view?.messages.length ?? 0) - seenMessages));
+  /** Peer id to name for the chat: the flow roster, then the room roster for anyone it lacks. */
+  const chatNames = $derived.by(() => {
+    const names = new SvelteMap<string, string>();
+    for (const member of view?.roster ?? []) names.set(member.peerId, member.name);
+    for (const member of flowView?.roster ?? []) names.set(member.peer, member.name);
+    return names;
+  });
   /** The export lives in the board between structures and in History otherwise. */
   const exportAvailable = $derived(
     flow !== null &&
@@ -847,7 +976,7 @@
       active: instructionsOpen,
       controls: 'sheet-instructions',
       testid: 'rail-instructions',
-      onclick: () => (instructionsOpen = true),
+      onclick: () => openSheet('instructions'),
     },
     {
       id: 'chat',
@@ -859,7 +988,7 @@
       controls: 'sheet-chat',
       badge: chatOpen ? 0 : unreadMessages,
       testid: 'rail-chat',
-      onclick: () => (chatOpen = true),
+      onclick: () => openSheet('chat'),
     },
     {
       id: 'undo',
@@ -877,7 +1006,7 @@
       active: historyOpen,
       controls: 'sheet-history',
       testid: 'rail-history',
-      onclick: () => (historyOpen = true),
+      onclick: () => openSheet('history'),
     },
     ...(view?.isHost === true && started
       ? [
@@ -889,7 +1018,7 @@
             active: lobbyOpen,
             controls: 'sheet-lobby',
             testid: 'rail-lobby',
-            onclick: () => (lobbyOpen = true),
+            onclick: () => openSheet('lobby'),
           },
         ]
       : []),
@@ -908,29 +1037,40 @@
 <svelte:window onkeydown={onUndoKey} />
 
 {#snippet identity()}
-  <!-- Who this browser is in the room: the name is the visible part (before the session); the
-       peer id and the room's roles are there for screen readers and the room's own checks. -->
+  <!-- Plain for everyone: who this browser is in the room. Where the session runs and which
+       role this is belong to the facilitator, behind a disclosure; others get them as text only. -->
   {#if view?.phase === 'admitted'}
     You are in as <strong data-testid="own-name">{view.name}</strong>
     {#if hostIsAgent}
       <span class="badge badge-outline badge-sm ml-1" data-testid="state-host-agent-badge">
         session run by an agent
       </span>
-    {/if}<span class="sr-only">
-      {#if view.ownPeerId}(<code data-testid="own-peer-id">{view.ownPeerId}</code>){/if}.
-      {#if roles}
-        You are here as
-        <strong data-testid="own-role">
-          {roles.stateHost ? selfTitle('state-host') : selfTitle('participant')}
-        </strong>. The session runs on
-        <strong data-testid="state-host-name">{roles.hostName || 'nobody yet'}</strong>
-        ({roles.stateHost ? 'this browser' : 'another browser'}); this room was opened by
-        <strong data-testid="room-host-name">
-          {roles.roomHost ? 'this browser' : 'another browser'}
-        </strong>.
+    {/if}
+    {#if roles}
+      {#if roles.stateHost || view.isHost}
+        <details class="mt-1 opacity-75" data-testid="room-internals">
+          <summary class="cursor-pointer underline underline-offset-4">How this room runs</summary>
+          <p class="mt-1">{@render roleFacts()}</p>
+        </details>
+      {:else}
+        <span class="sr-only">{@render roleFacts()}</span>
       {/if}
-    </span>
+    {/if}
   {/if}
+{/snippet}
+
+{#snippet roleFacts()}
+  {#if view?.ownPeerId}<code hidden data-testid="own-peer-id">{view.ownPeerId}</code>{/if}
+  You are here as
+  <strong data-testid="own-role">
+    {roles?.stateHost ? selfTitle('state-host') : selfTitle('participant')}
+  </strong>. The session runs on
+  <strong data-testid="state-host-name">
+    {roles?.hostName || 'nobody yet'}
+  </strong>{roles?.stateHost ? ' (this device)' : ''}. This room was opened on
+  <strong data-testid="room-host-name">
+    {roles?.roomHost ? 'this device' : 'another device'}
+  </strong>.
 {/snippet}
 
 {#snippet topNode()}
@@ -946,8 +1086,11 @@
     />
     <p class="sr-only">
       Room <code data-testid="room-id">{data.roomId}</code> on
-      <code data-testid="room-origin">{origin}</code>. {@render identity()}
+      <code data-testid="room-origin">{origin}</code>.
     </p>
+    {#if admitted}
+      <div class="mt-1 text-sm">{@render identity()}</div>
+    {/if}
   {:else}
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
       <a href="/" class="font-display text-xl md:text-2xl">Liberating Conversations</a>
@@ -958,20 +1101,23 @@
       </p>
     </div>
     {#if admitted}
-      <p class="mt-1 text-sm">{@render identity()}</p>
+      <div class="mt-1 text-sm">{@render identity()}</div>
     {/if}
   {/if}
 
-  {#if announcement}
-    <p
-      role="status"
-      class="mt-2 inline-flex items-center gap-2 rounded-full bg-base-200 py-1 pr-3 pl-2 text-sm"
-      data-testid="announcement"
-    >
-      <span class="size-2 rounded-full bg-accent" aria-hidden="true"></span>
-      {announcement.text}
-    </p>
-  {/if}
+  <!-- Persistent live regions: a region must already exist to announce what is put in it. -->
+  <p class="sr-only" role="status" data-testid="room-status">{statusNote}</p>
+  <div role="status">
+    {#if announcementShown && announcementText !== ''}
+      <p
+        class="mt-2 inline-flex items-center gap-2 rounded-full bg-base-200 py-1 pr-3 pl-2 text-sm"
+        data-testid="announcement"
+      >
+        <span class="size-2 rounded-full bg-accent" aria-hidden="true"></span>
+        {announcementText}
+      </p>
+    {/if}
+  </div>
 
   {#if degradation?.degraded}
     <div
@@ -1018,10 +1164,22 @@
       view={flowView}
       {timeUp}
       expanded={consoleOpen}
-      onToggle={() => (consoleOpen = !consoleOpen)}
-      onAdvance={() => flow?.advance()}
+      onToggle={() => openSheet(consoleOpen ? null : 'console')}
+      onAdvance={(from) => flow?.advance(from)}
       onFinish={() => flow?.finishStructure()}
       onStartTimer={() => flow?.startTimer()}
+    />
+  {/if}
+{/snippet}
+
+{#snippet composerNode()}
+  {#if flowView}
+    <StepComposer
+      artifacts={flowView.artifacts}
+      ownPeerId={flow?.ownPeerId ?? ''}
+      visibility={stepVisibility}
+      onSaveNote={(artifactId, text) => flow?.saveNote(artifactId, text)}
+      onEditNote={(artifactId, noteId, text) => flow?.editNote(artifactId, noteId, text)}
     />
   {/if}
 {/snippet}
@@ -1033,12 +1191,19 @@
         <StepAnchor
           view={flowView}
           ownPeerId={flow?.ownPeerId ?? ''}
-          onMore={() => (instructionsOpen = true)}
+          onMore={() => openSheet('instructions')}
+          composer={showComposer ? composerNode : undefined}
           controls={showConsole ? consolePill : undefined}
         />
       </div>
     {/key}
-  {:else if preStart && flowView && view}
+  {:else if preStart}
+    {@render preStartPanel()}
+  {/if}
+{/snippet}
+
+{#snippet preStartPanel()}
+  {#if flowView && view}
     <div class="flex flex-col gap-6 px-4 pt-4 pb-5 md:px-7 md:pt-6 md:pb-7">
       <div class="flex flex-col gap-2">
         <h1 class="font-display text-[2.25rem] md:text-[clamp(2.5rem,3.6vw,3.5rem)]">
@@ -1117,9 +1282,11 @@
   <Sheet bind:open={chatOpen} id="sheet-chat" title="Chat" testid="sheet-chat">
     <Chat
       messages={view?.messages ?? []}
+      ownPeerId={view?.ownPeerId ?? ''}
       ownName={view?.name ?? ''}
+      names={chatNames}
       bind:draft
-      enabled={admitted}
+      enabled={admitted && !removed}
       onSend={send}
     />
   </Sheet>
@@ -1192,6 +1359,7 @@
           savingAllowed={!flowView.localSavingDisabled}
           status={exportStatus}
           onSaveHistory={saveHistory}
+          onKeepCopy={setKeepCopy}
         />
       {/if}
 
@@ -1223,11 +1391,16 @@
       </section>
 
       <section class="flex flex-col gap-1.5 text-xs opacity-75" aria-label="Connection">
-        {#if view?.relaySockets}
-          <p data-testid="relay-info">Relay sockets in the room: {view.relaySockets}</p>
-        {/if}
-        <p>Signaling: <code data-testid="signaling-url">{signalingUrl}</code></p>
         <p>The room key stays in this browser and is never sent to a server.</p>
+        <details data-testid="connection-details">
+          <summary class="cursor-pointer link">Connection details</summary>
+          <div class="mt-1.5 flex flex-col gap-1.5">
+            {#if view?.relaySockets}
+              <p data-testid="relay-info">Relay sockets in the room: {view.relaySockets}</p>
+            {/if}
+            <p>Signaling: <code data-testid="signaling-url">{signalingUrl}</code></p>
+          </div>
+        </details>
       </section>
     </div>
   </Sheet>
@@ -1271,7 +1444,14 @@
           {#if structure.attribution}
             <p class="opacity-75">
               By {structure.attribution.authors}.
-              <a class="link font-semibold" href={structure.attribution.url}>Read the original</a>
+              <a
+                class="link font-semibold"
+                href={structure.attribution.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Read the original<span class="sr-only"> (opens in a new tab)</span>
+              </a>
             </p>
           {/if}
         </section>
@@ -1289,12 +1469,22 @@
 
 <Stage
   label="Room"
-  top={topNode}
-  anchor={showAnchor ? anchorNode : undefined}
-  rail={railNode}
-  overlay={overlayNode}
+  top={removed ? undefined : topNode}
+  anchor={!removed && showAnchor ? anchorNode : undefined}
+  rail={removed ? undefined : railNode}
+  overlay={removed ? undefined : overlayNode}
 >
-  {#if view}
+  {#if removed}
+    <div
+      class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14"
+      role="status"
+      data-testid="removed-panel"
+    >
+      <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">You were removed from this room</h1>
+      <p class="max-w-[52ch] text-lg">The host removed you, so you can no longer take part.</p>
+      <a class="btn btn-outline self-start" href="/">Back to the start</a>
+    </div>
+  {:else if view}
     {#if view.phase === 'error'}
       <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
         <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">This room cannot open</h1>
@@ -1322,30 +1512,45 @@
               maxlength="64"
               bind:value={name}
               autocomplete="nickname"
+              {@attach focusOnMount}
             />
           </label>
-          <div class="join w-full" role="group" aria-label="Your part in this room">
-            <button
-              type="button"
-              class="btn join-item flex-1"
-              class:btn-active={!isHost}
-              aria-pressed={!isHost}
-              data-testid="join-button"
-              onclick={() => choose(false)}
-            >
-              I am joining
-            </button>
-            <button
-              type="button"
-              class="btn join-item flex-1"
-              class:btn-active={isHost}
-              aria-pressed={isHost}
-              data-testid="host-button"
-              onclick={() => choose(true)}
-            >
-              I am hosting this room
-            </button>
-          </div>
+          {#if nameMissing}
+            <p role="alert" class="text-sm text-error" data-testid="name-missing">
+              Type your name first. The others in the room see it.
+            </p>
+          {/if}
+          {#if !inviteArrival}
+            <fieldset class="flex w-full flex-col gap-2">
+              <legend class="text-sm font-semibold">
+                Are you hosting this room or joining it?
+              </legend>
+              <div class="join w-full">
+                <button
+                  type="button"
+                  class="btn join-item flex-1"
+                  class:btn-primary={!isHost}
+                  class:btn-outline={isHost}
+                  aria-pressed={!isHost}
+                  data-testid="join-button"
+                  onclick={() => choose(false)}
+                >
+                  Join as a guest
+                </button>
+                <button
+                  type="button"
+                  class="btn join-item flex-1"
+                  class:btn-primary={isHost}
+                  class:btn-outline={!isHost}
+                  aria-pressed={isHost}
+                  data-testid="host-button"
+                  onclick={() => choose(true)}
+                >
+                  Host the room
+                </button>
+              </div>
+            </fieldset>
+          {/if}
           <button type="submit" class="btn btn-primary btn-lg" data-testid="start-button">
             {isHost ? 'Open the room' : 'Knock to join'}
           </button>
@@ -1361,6 +1566,13 @@
         <p class="text-lg" role="status" data-testid="lobby-wait">
           Waiting for the host to let you in…
         </p>
+        {#if lobbyPatience}
+          <p class="max-w-[52ch] opacity-75" data-testid="lobby-patience">
+            Still waiting. Keep this page open: you will be let in as soon as the host admits you.
+            If nobody answers, the host may be gone or the invite link may be wrong. Ask the host
+            for a new link.
+          </p>
+        {/if}
         <p class="opacity-75">Knocking as <strong data-testid="knock-name">{view.name}</strong></p>
       </div>
     {:else if view.phase === 'denied'}
@@ -1372,6 +1584,9 @@
     {:else if view.phase === 'admitted'}
       {#if preStart}
         <div class="flex min-h-full flex-col gap-6 p-3 md:p-5">
+          {#if !wide}
+            {@render preStartPanel()}
+          {/if}
           {#if flowView && flowView.proposals.length > 0}
             <Proposals
               proposals={flowView.proposals}
@@ -1396,13 +1611,18 @@
           {/if}
         </div>
       {:else if flowView}
-        <div class="surface-root flex h-full min-h-0 flex-col" bind:this={surfaceRoot}>
+        <div
+          class="surface-root flex h-full min-h-0 flex-col"
+          class:overflow-y-auto={exportInBoard}
+          bind:this={surfaceRoot}
+        >
           <FlowPanels
             view={flowView}
             timeLeft={liveTimeLeft}
             ownPeerId={flow?.ownPeerId ?? ''}
             onNextStructure={() => flow?.nextStructure()}
-            onSaveNote={(artifact, text, attachedTo) => flow?.saveNote(artifact, text, attachedTo)}
+            onSaveNote={(artifact, text, attachedTo, broughtFrom) =>
+              flow?.saveNote(artifact, text, attachedTo, broughtFrom)}
             onVote={(options) => flow?.vote(options)}
             onRelease={(artifactId, stepId) => flow?.release(artifactId, stepId)}
             onRate={(artifactId, noteId, score) => flow?.rate({ artifactId, noteId, score })}
@@ -1429,6 +1649,7 @@
                 savingAllowed={!flowView.localSavingDisabled}
                 status={exportStatus}
                 onSaveHistory={saveHistory}
+                onKeepCopy={setKeepCopy}
               />
             </div>
           {/if}

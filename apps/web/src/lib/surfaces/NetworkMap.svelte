@@ -361,7 +361,7 @@
   function tear(artifactId: string, noteId: string, label: string): void {
     commitTorn();
     torn = { artifactId, noteId };
-    tornEntry = { label: `Undo: tear off "${label}"`, undo: restore };
+    tornEntry = { label: `Undo: take "${label}" off the map`, undo: restore };
     undoStack?.push(tornEntry);
     tornTimer = setTimeout(commitTorn, UNDO_MS);
   }
@@ -545,7 +545,7 @@
 
     {#if torn !== null}
       <p class="nm-undo" role="status" data-testid="note-undo">
-        Torn off.
+        Taken off the map.
         <button type="button" class="btn btn-sm" data-testid="note-undo-button" onclick={restore}>
           Undo
         </button>
@@ -614,7 +614,7 @@
                 data-testid="person-tear"
                 onclick={() => tear(PEOPLE, card.noteId, card.text)}
               >
-                Tear off
+                Take off the map
               </button>
             {/if}
           {/if}

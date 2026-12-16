@@ -34,11 +34,10 @@ export interface KnockEntry {
   readonly resume?: string;
 }
 
-/** One chat line on screen. `path` is `sent` for this browser's own line. */
+/** One chat line on screen. `from` is the sender's peer id; the page resolves it to a name. */
 export interface ChatEntry {
-  readonly name: string;
+  readonly from: string;
   readonly text: string;
-  readonly path: string;
 }
 
 /** The observable state. The page binds to exactly these fields. */
@@ -244,7 +243,7 @@ export class RoomSession {
     if (name === '' || this.#state.phase !== 'name') return;
     this.#update({ isHost });
     this.#host.rememberName?.(name);
-    const transport = this.#create(isHost ? 'host' : 'participant', this.#events(name, isHost));
+    const transport = this.#create(isHost ? 'host' : 'participant', this.#events());
     this.#transport = transport;
     try {
       // The name goes in before the transport connects: a reconnect knocks by itself, and a
@@ -336,7 +335,7 @@ export class RoomSession {
     if (body === '' || !transport) return;
     await transport.chat(body);
     this.#update({
-      messages: [...this.#state.messages, { name: this.#state.name, text: body, path: 'sent' }],
+      messages: [...this.#state.messages, { from: this.#state.ownPeerId, text: body }],
     });
   }
 
@@ -347,9 +346,9 @@ export class RoomSession {
   }
 
   /** The events handed to the transport; every one updates this session's state. */
-  #events(name: string, isHost: boolean): TransportEvents {
+  #events(): TransportEvents {
     return {
-      onJoined: (info) => this.#update({ ownPeerId: info.peerId }),
+      onJoined: (info) => this.#update({ ownPeerId: info.peerId, connectionNote: '' }),
       onPresence: (peers) => {
         // The relay is the authority on who is still connected. A member whose socket it no
         // longer lists is gone, and a promoted host must not keep nominating it as a deputy.
@@ -371,14 +370,13 @@ export class RoomSession {
       onDenied: () => this.#update({ phase: 'denied' }),
       onDisconnected: () =>
         this.#update({ connectionNote: 'The relay connection dropped; reconnecting…' }),
-      onError: (code, message) => this.#update({ connectionNote: `${code}: ${message}` }),
-      onChat: (from, text, info) =>
-        this.#update({
-          messages: [
-            ...this.#state.messages,
-            { name: this.#label(from, isHost), text, path: info.path },
-          ],
-        }),
+      onError: (code, message) => {
+        // `unknown_recipient` means a message reached a peer that has already left. The roster
+        // shows that; it is not a connection problem to report.
+        if (code === 'unknown_recipient') return;
+        this.#update({ connectionNote: message || 'The relay reported a problem.' });
+      },
+      onChat: (from, text) => this.#update({ messages: [...this.#state.messages, { from, text }] }),
       // Flow bodies are the page's business, not the room session's: hand them to whichever
       // listener the page registered.
       onApp: (from, topic, payload) => {
@@ -391,14 +389,6 @@ export class RoomSession {
   onApp(listener: AppListener): () => void {
     this.#appListeners.add(listener);
     return () => this.#appListeners.delete(listener);
-  }
-
-  /** The sender's roster name, or a neutral label when it is not (yet) known. */
-  #label(from: string, isHost: boolean): string {
-    const entry = this.#state.roster.find((candidate) => candidate.peerId === from);
-    if (entry) return entry.name;
-    if (from === this.#state.ownPeerId) return this.#state.name;
-    return isHost ? 'Participant' : 'Host';
   }
 
   /** Host only: the transport's lobby and roster are the source of truth. */

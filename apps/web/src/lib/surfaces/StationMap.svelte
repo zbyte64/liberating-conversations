@@ -157,7 +157,7 @@
             type="button"
             class="btn btn-ghost btn-circle btn-xs station-slip-tear"
             data-testid="feedback-tear"
-            aria-label="Tear off this feedback"
+            aria-label="Set this feedback aside"
             onclick={() => onDeleteNote(FEEDBACK, slip.noteId)}
           >
             <X size={14} strokeWidth={1.5} />
@@ -400,7 +400,7 @@
               type="button"
               class="btn btn-ghost btn-circle btn-xs station-slip-tear"
               data-testid="station-tear"
-              aria-label="Tear off your station card"
+              aria-label="Set your station card aside"
               onclick={() => onDeleteNote(STATIONS, card.noteId)}
             >
               <X size={14} strokeWidth={1.5} />

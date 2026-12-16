@@ -9,7 +9,10 @@
    * its steps, and the current step's segment fills as its time runs. Every segment carries its
    * title as a tooltip and an accessible name. The facilitator also reads compact labels: the
    * current structure's step titles, and the other structures' titles; a narrow screen keeps
-   * only the current and the next. The time sits at the right (`TimerControl`).
+   * only the current and the next. A phone also names the current structure and step in words
+   * under the bars (the bars alone do not say where the room is). A step the room skipped is a
+   * dashed outline, not a filled bar, and says "skipped" to assistive tech. The time sits at the
+   * right (`TimerControl`).
    */
   interface Props {
     readonly view: FlowView;
@@ -51,89 +54,115 @@
     if (step === view.stepIndex) return `${Math.round(elapsed * 1000) / 10}%`;
     return '0%';
   }
+
+  /** A step the room went past without running it. Only the current structure's are known. */
+  function isSkipped(step: number): boolean {
+    const id = view.structureSteps[step]?.id;
+    return (
+      step !== view.stepIndex &&
+      id !== undefined &&
+      view.skippedSteps.some((skip) => skip.stepId === id)
+    );
+  }
 </script>
 
-<div class="flex items-center gap-4">
-  <p
-    class="font-display hidden max-w-[16rem] shrink-0 truncate text-xl sm:block md:max-w-[22rem] md:text-2xl"
-    aria-hidden="true"
-  >
-    {view.structureTitle}
-  </p>
+<div class="flex flex-col gap-2">
+  <div class="flex items-center gap-4">
+    <p
+      class="font-display hidden max-w-[16rem] shrink-0 line-clamp-2 leading-tight text-xl sm:block md:max-w-[22rem] md:text-2xl"
+      aria-hidden="true"
+    >
+      {view.structureTitle}
+    </p>
 
-  <ol class="flex min-w-0 flex-1 items-start gap-1.5" aria-label="Where the room is in the string">
-    {#each structures as structure (structure)}
-      {@const current = structure === view.structureIndex}
-      {@const done = structure < view.structureIndex}
-      {@const title = structureTitles[structure] ?? ''}
-      <li
-        class="flex min-w-0 flex-col gap-1"
-        style:flex-grow={current ? Math.max(2, view.stepCount) : 1}
-        aria-current={current ? 'step' : undefined}
-        {title}
-      >
-        <span class="flex gap-0.5">
-          {#if current}
-            {#each steps as step (step)}
-              {@const stepTitle = view.structureSteps[step]?.title ?? ''}
-              <span
-                class="relative h-1.5 min-w-1 flex-1 overflow-hidden rounded-full bg-base-content/15"
-                title={stepTitle}
-              >
-                <span
-                  class="absolute inset-y-0 left-0 rounded-full bg-base-content transition-[width] duration-700 ease-linear"
-                  style:width={stepFill(step)}
-                ></span>
-                <span class="sr-only">
-                  {stepTitle}{step < view.stepIndex
-                    ? ', done'
-                    : step === view.stepIndex
-                      ? ', now'
-                      : ''}
-                </span>
-              </span>
-            {/each}
-          {:else}
-            <span
-              class="h-1.5 min-w-1 flex-1 rounded-full {done
-                ? 'bg-base-content'
-                : 'bg-base-content/15'}"
-            ></span>
-          {/if}
-        </span>
-
-        <span class="sr-only">{title}{current ? ', current' : done ? ', done' : ''}</span>
-
-        {#if actions}
-          <span aria-hidden="true" class="flex min-w-0 gap-0.5 text-xs leading-tight">
+    <ol
+      class="flex min-w-0 flex-1 items-start gap-1.5"
+      aria-label="Where the room is in the string"
+    >
+      {#each structures as structure (structure)}
+        {@const current = structure === view.structureIndex}
+        {@const done = structure < view.structureIndex}
+        {@const title = structureTitles[structure] ?? ''}
+        <li
+          class="flex min-w-0 flex-col gap-1"
+          style:flex-grow={current ? Math.max(2, view.stepCount) : 1}
+          aria-current={current ? 'step' : undefined}
+          {title}
+        >
+          <span class="flex gap-0.5">
             {#if current}
               {#each steps as step (step)}
-                {@const near = step === view.stepIndex || step === view.stepIndex + 1}
+                {@const stepTitle = view.structureSteps[step]?.title ?? ''}
+                {@const skipped = isSkipped(step)}
                 <span
-                  class="min-w-0 flex-1 truncate {near ? '' : 'hidden sm:block'} {step ===
-                  view.stepIndex
-                    ? 'font-semibold'
-                    : step < view.stepIndex
-                      ? 'opacity-60'
-                      : 'opacity-50'}"
+                  class="relative h-1.5 min-w-1 flex-1 overflow-hidden rounded-full {skipped
+                    ? 'border border-dashed border-base-content/50'
+                    : 'bg-base-content/15'}"
+                  title={stepTitle}
                 >
-                  {view.structureSteps[step]?.title ?? ''}
+                  {#if !skipped}
+                    <span
+                      class="absolute inset-y-0 left-0 rounded-full bg-base-content transition-[width] duration-700 ease-linear"
+                      style:width={stepFill(step)}
+                    ></span>
+                  {/if}
+                  <span class="sr-only">
+                    {stepTitle}{skipped
+                      ? ', skipped'
+                      : step < view.stepIndex
+                        ? ', done'
+                        : step === view.stepIndex
+                          ? ', now'
+                          : ''}
+                  </span>
                 </span>
               {/each}
             {:else}
               <span
-                class="min-w-0 flex-1 truncate {structure === view.structureIndex + 1
-                  ? ''
-                  : 'hidden md:block'} {done ? 'opacity-60' : 'opacity-50'}"
-              >
-                {title}
-              </span>
+                class="h-1.5 min-w-1 flex-1 rounded-full {done
+                  ? 'bg-base-content'
+                  : 'bg-base-content/15'}"
+              ></span>
             {/if}
           </span>
-        {/if}
-      </li>
-    {/each}
-  </ol>
 
-  <TimerControl {view} {timeLeft} {liveMs} {timeUp} {timeTestId} {actions} />
+          <span class="sr-only">{title}{current ? ', current' : done ? ', done' : ''}</span>
+
+          {#if actions}
+            <span aria-hidden="true" class="flex min-w-0 gap-0.5 text-xs leading-tight">
+              {#if current}
+                {#each steps as step (step)}
+                  {@const near = step === view.stepIndex || step === view.stepIndex + 1}
+                  <span
+                    class="min-w-0 flex-1 truncate {near ? '' : 'hidden sm:block'} {step ===
+                    view.stepIndex
+                      ? 'font-semibold'
+                      : step < view.stepIndex
+                        ? 'opacity-60'
+                        : 'opacity-50'}"
+                  >
+                    {view.structureSteps[step]?.title ?? ''}
+                  </span>
+                {/each}
+              {:else}
+                <span
+                  class="min-w-0 flex-1 truncate {structure === view.structureIndex + 1
+                    ? ''
+                    : 'hidden md:block'} {done ? 'opacity-60' : 'opacity-50'}"
+                >
+                  {title}
+                </span>
+              {/if}
+            </span>
+          {/if}
+        </li>
+      {/each}
+    </ol>
+
+    <TimerControl {view} {timeLeft} {liveMs} {timeUp} {timeTestId} {actions} />
+  </div>
+
+  <p class="line-clamp-2 text-sm leading-snug font-semibold sm:hidden" aria-hidden="true">
+    {view.structureTitle} · {view.stepTitle}
+  </p>
 </div>

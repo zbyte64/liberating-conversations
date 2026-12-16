@@ -145,9 +145,15 @@ test.describe('structure surfaces in the browser', () => {
     try {
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('Think for a minute');
-      // The solo step declares no surface: the generic panels are the fallback.
+      // The solo step declares no surface: the step composer and the generic panels are the
+      // fallback, and an answer shows on the board once somebody has written one.
       await expect(room.page.getByTestId('partner-card')).toHaveCount(0);
+      await expect(room.page.getByTestId('step-composer')).toHaveCount(1);
+      await expect(room.page.getByTestId('artifact')).toHaveCount(0);
+      await ada.page.getByTestId('note-input').fill('one clear question');
+      await ada.page.getByTestId('note-input').press('Enter');
       await expect(room.page.getByTestId('artifact')).toHaveCount(1);
+      await expect(room.page.getByTestId('artifact-owner')).toHaveText('Ada');
 
       await consoleClick(room.page, 'advance-step');
       await expect(room.page.getByTestId('step-title')).toHaveText('Meet, in rounds');
@@ -386,8 +392,6 @@ test.describe('structure surfaces in the browser', () => {
         'cap-toggle',
         'groups',
         'facilitator-console',
-        'participant-view',
-        'my-notes',
         'restore-toggle',
         'messages',
       ]) {
@@ -982,7 +986,7 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
     }
   });
 
-  test('at 360px the diagram scrolls instead of reflowing, and the keyboard places a card', async ({
+  test('at 360px the diagram fits, zooms in to scroll, and the keyboard places a card', async ({
     browser,
   }) => {
     test.setTimeout(120_000);
@@ -999,12 +1003,19 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
       const tray = ada.page.getByTestId('board-tray');
       await expect(tray.getByTestId('note-card')).toHaveCount(1);
 
-      // The page never scrolls sideways; the diagram keeps its shape and scrolls in its frame.
+      // The page never scrolls sideways; the whole diagram fits the phone and keeps its shape.
       expect(await scrollWidth(ada.page)).toBeLessThanOrEqual(360);
       const board = ada.page.getByTestId('template-cards');
-      const boardBox = await board.boundingBox();
-      expect(boardBox?.width ?? 0).toBeGreaterThan(600);
-      expect((boardBox?.width ?? 0) / (boardBox?.height ?? 1)).toBeCloseTo(1.6, 1);
+      const fitted = await board.boundingBox();
+      expect(fitted?.width ?? 0).toBeLessThanOrEqual(360);
+      expect((fitted?.width ?? 0) / (fitted?.height ?? 1)).toBeCloseTo(1.6, 1);
+
+      // Zoomed in, it keeps its readable size and scrolls in its own frame, not the page.
+      await ada.page.getByTestId('diagram-zoom').click();
+      const zoomedBox = await board.boundingBox();
+      expect(zoomedBox?.width ?? 0).toBeGreaterThan(600);
+      expect((zoomedBox?.width ?? 0) / (zoomedBox?.height ?? 1)).toBeCloseTo(1.6, 1);
+      expect(await scrollWidth(ada.page)).toBeLessThanOrEqual(360);
 
       // Keyboard alone: focus the waiting card and nudge it onto the diagram.
       await tray.getByTestId('note-body').focus();
@@ -1324,7 +1335,7 @@ test.describe('Folding Spectrogram', () => {
     }
   });
 
-  test('the spectrum fits a 360px phone inside its own scroller and takes the keyboard', async ({
+  test('the spectrum fits a 360px phone, zooms into its own scroller and takes the keyboard', async ({
     browser,
   }) => {
     test.setTimeout(180_000);
@@ -1338,11 +1349,15 @@ test.describe('Folding Spectrogram', () => {
       const ada = guestPage(room, 0);
       await expect(ada.getByTestId('axis-frame')).toBeVisible();
       expect(await scrollWidth(ada)).toBeLessThanOrEqual(360);
-      const scrolls = await ada.getByTestId('axis-frame').evaluate((node) => {
-        const scroller = node.parentElement;
-        return scroller !== null && scroller.scrollWidth > scroller.clientWidth;
-      });
-      expect(scrolls).toBe(true);
+      const scrolls = (): Promise<boolean> =>
+        ada.getByTestId('axis-frame').evaluate((node) => {
+          const scroller = node.parentElement;
+          return scroller !== null && scroller.scrollWidth > scroller.clientWidth;
+        });
+      expect(await scrolls()).toBe(false);
+      await ada.getByTestId('diagram-zoom').click();
+      await expect.poll(scrolls).toBe(true);
+      expect(await scrollWidth(ada)).toBeLessThanOrEqual(360);
 
       await placeFromKeyboard(ada, 'stance', 'End');
       await expect(myDot(ada, 'stance')).toHaveAttribute('aria-valuenow', '100');

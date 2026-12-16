@@ -301,7 +301,7 @@
                       type="button"
                       class="spec-tear btn btn-xs btn-circle btn-outline"
                       data-testid="tear-way"
-                      aria-label="Tear off: {card.text}"
+                      aria-label="Set this note aside: {card.text}"
                       onclick={() => onDeleteNote(WAYS_ID, card.noteId)}
                     >
                       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -444,7 +444,7 @@
                             type="button"
                             class="spec-tear btn btn-xs btn-circle btn-outline"
                             data-testid="first-step-tear"
-                            aria-label="Tear off first step: {step.text}"
+                            aria-label="Set this first step aside: {step.text}"
                             onclick={() => onDeleteNote(FIRST_STEPS_ID, step.noteId)}
                           >
                             <svg viewBox="0 0 24 24" aria-hidden="true">

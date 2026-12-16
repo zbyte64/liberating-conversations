@@ -72,6 +72,10 @@ function stateOf(events: readonly SequencedEvent[]): SessionState {
 describe('activityOf', () => {
   it('turns the decisions into sentences, newest first', () => {
     const log: SequencedEvent[] = [
+      sequenced(0, 'ada', {
+        type: 'lobbyJoined',
+        knock: { peer: 'ada', name: 'Ada', agent: false, requested: [], at: 0 },
+      }),
       sequenced(1, 'host', {
         type: 'capabilitiesGranted',
         peer: 'claude',
@@ -90,8 +94,8 @@ describe('activityOf', () => {
     const entries = activityOf(state, log);
     expect(entries.map((entry) => entry.text)).toEqual([
       'Claude organized notes',
-      // A kicked member is gone from the roster: the log names the socket it removed.
-      'Hosty removed ada',
+      // A kicked member is gone from the roster: the log still names them.
+      'Hosty removed Ada',
       'Hosty granted organize to Claude',
     ]);
     expect(entries.map((entry) => entry.kind)).toEqual(['agent-action', 'kick', 'grant']);

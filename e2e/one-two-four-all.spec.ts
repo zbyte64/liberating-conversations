@@ -32,7 +32,6 @@ async function knocker(browser: Browser, invite: string, name: string): Promise<
   page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
   await page.goto(invite);
   await page.getByTestId('display-name').fill(name);
-  await page.getByTestId('join-button').click();
   await page.getByTestId('start-button').click();
   await expect(page.getByTestId('lobby-wait')).toBeVisible();
   // `logs` is read by the test when something is off (see the failure message below).

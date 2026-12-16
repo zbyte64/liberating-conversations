@@ -368,6 +368,7 @@
           type="button"
           class="btn btn-sm btn-ghost"
           aria-pressed={zoomed}
+          data-testid="diagram-zoom"
           onclick={() => (zoomed = !zoomed)}
         >
           {zoomed ? 'Fit to screen' : 'Zoom in'}

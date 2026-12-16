@@ -746,7 +746,12 @@ export type Event =
       readonly rotation?: RotationState | null;
     }
   | { readonly type: 'lobbyJoined'; readonly knock: PendingKnock }
-  | { readonly type: 'lobbyDenied'; readonly peer: string }
+  | {
+      readonly type: 'lobbyDenied';
+      readonly peer: string;
+      /** Who it was, for the log once they are gone (absent on older events). */
+      readonly name?: string;
+    }
   /**
    * A person re-joined under a new relay id (a tab refresh, a network change). The room gives
    * every socket a fresh opaque id, so this event is how the session keeps one person one
@@ -763,7 +768,13 @@ export type Event =
       readonly at: number;
     }
   | { readonly type: 'memberLeft'; readonly peer: string; readonly rotation: RotationState | null }
-  | { readonly type: 'kicked'; readonly peer: string; readonly rotation: RotationState | null }
+  | {
+      readonly type: 'kicked';
+      readonly peer: string;
+      readonly rotation: RotationState | null;
+      /** Who it was, for the log once they are gone (absent on older events). */
+      readonly name?: string;
+    }
   | {
       readonly type: 'capabilitiesGranted';
       readonly peer: string;
