@@ -90,6 +90,41 @@ test.describe('structure surfaces in the browser', () => {
     }
   });
 
+  test('a double-tap on Next steps one step, and a later press steps again (G2)', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'what-so-what-now-what', ['Ada']);
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the double-tap test needs one guest');
+    const errors: string[] = [];
+    for (const page of [room.page, ada.page]) {
+      page.on('pageerror', (error) => errors.push(error.message));
+    }
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('What — on your own');
+      await advanceTo(room, 'What — with the room');
+
+      // The retro's double-tap: a press, then a second press straight after it. The second press
+      // waits on Next while the room answers, then lands on the step the room just reached, in its
+      // settle window, and is dropped. The window is checked open, then closed, before the title.
+      const next = room.page.getByTestId('advance-step');
+      await consoleClick(room.page, 'advance-step');
+      await next.click();
+      await expect(next).toHaveAttribute('data-settling', '');
+      await expect(next).not.toHaveAttribute('data-settling');
+      await expect(room.page.getByTestId('step-title')).toHaveText('So What — on your own');
+
+      // Once settled, a press is a deliberate one again.
+      await consoleClick(room.page, 'advance-step');
+      await expect(room.page.getByTestId('step-title')).toHaveText('So What — with the room');
+      expect(errors).toEqual([]);
+    } finally {
+      await room.close();
+    }
+  });
+
   test('15% Solutions brings only the cards their author marked to the room', async ({
     browser,
   }) => {

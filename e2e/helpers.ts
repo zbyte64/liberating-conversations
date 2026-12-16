@@ -16,6 +16,9 @@ export async function consoleClick(page: Page, testId: string): Promise<void> {
   const target = page.getByTestId(testId);
   const toggle = page.getByTestId('console-toggle');
   if ((await toggle.count()) > 0 && !(await target.isVisible())) await toggle.click();
+  // Next drops presses while a step settles (Console's NEXT_SETTLE_MS): a press made then is
+  // a double-tap, so a helper waits the window out before it presses.
+  if (testId === 'advance-step') await expect(target).not.toHaveAttribute('data-settling');
   await target.click();
 }
 

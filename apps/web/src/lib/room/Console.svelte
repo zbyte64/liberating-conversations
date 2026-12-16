@@ -5,6 +5,9 @@
 
   import { skipNotice } from '#lib/room/skip-notice';
 
+  /** How long "Next step" settles after the room reaches a step; see `cooling`. */
+  const NEXT_SETTLE_MS = 700;
+
   /**
    * The facilitator's console, collapsed, under the step it drives: "Start" only when there is
    * no timer (the timer starts itself with each step, and the time pill opens its controls),
@@ -14,7 +17,10 @@
    *
    * "Next step" names the step it leaves, so the engine ignores a press that arrives after the
    * room has moved on. A press holds the button until the room answers, and a double-click
-   * (its second click has `detail` 2) is one press, not two.
+   * (its second click has `detail` 2) is one press, not two. Once the room reaches a step, Next
+   * is dimmed and marked `data-settling` for `NEXT_SETTLE_MS`, and drops presses, so a double-tap
+   * cannot step past the step the room just reached. It is not `aria-disabled`: a press waits on
+   * that attribute, and would fire after the window had closed.
    */
   interface Props {
     readonly view: FlowView;
@@ -43,6 +49,17 @@
   let pendingFrom = $state<string | null>(null);
   const waiting = $derived(pendingFrom !== null && pendingFrom === positionKey);
 
+  /** True for `NEXT_SETTLE_MS` after each position the room reaches, this mount's included. */
+  let cooling = $state(false);
+  $effect(() => {
+    void positionKey;
+    cooling = true;
+    const settle = setTimeout(() => {
+      cooling = false;
+    }, NEXT_SETTLE_MS);
+    return () => clearTimeout(settle);
+  });
+
   // A new refusal, whatever its reason, means the press that caused it is over.
   const refusalId = $derived(view.refusalId);
   $effect(() => {
@@ -54,7 +71,7 @@
   const held = $derived(view.nextHold !== undefined && !lastStep);
 
   function advance(event: MouseEvent): void {
-    if (waiting || held || event.detail > 1) return;
+    if (waiting || held || cooling || event.detail > 1) return;
     pendingFrom = positionKey;
     onAdvance(position);
   }
@@ -112,8 +129,9 @@
       class:ring-2={timeUp}
       class:ring-accent={timeUp}
       class:ring-offset-2={timeUp}
-      class:opacity-60={waiting || held}
+      class:opacity-60={waiting || held || cooling}
       aria-disabled={waiting || held}
+      data-settling={cooling ? '' : undefined}
       data-testid="advance-step"
       onclick={advance}
     >
