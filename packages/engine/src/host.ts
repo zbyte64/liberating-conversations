@@ -25,6 +25,24 @@ import type {
   SessionState,
 } from './model.js';
 
+/**
+ * The first person who can stand in for an away room host (ADR 0033 rule 2): the first one in
+ * admission order who holds `facilitate`, else the first one. The owner and agents never; only
+ * people `present` says are in the room. Null when nobody is. A pure rule, so every browser can
+ * say who would take over, not only the state host that appoints them.
+ */
+export function actingCandidateOf(
+  state: Pick<SessionState, 'roster' | 'roomHost'>,
+  present: (peer: string) => boolean,
+): string | null {
+  const people = state.roster
+    .filter(
+      (member) => member.peer !== state.roomHost && member.agent !== true && present(member.peer),
+    )
+    .sort((a, b) => a.joinedAt - b.joinedAt);
+  return (people.find((member) => holds(member, 'facilitate')) ?? people[0])?.peer ?? null;
+}
+
 /** The injected clock. The engine never reads ambient time. */
 export interface Clock {
   /** Milliseconds since the epoch, on the host's clock. */

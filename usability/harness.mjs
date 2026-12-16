@@ -110,6 +110,7 @@ export async function start({ agent, dir, base }) {
           user: name,
           type: 'pageerror',
           text: String(error).slice(0, 500),
+          stack: error.stack?.slice(0, 2000),
           url: page.url(),
         }),
       );

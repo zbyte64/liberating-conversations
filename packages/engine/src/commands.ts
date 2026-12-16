@@ -1027,6 +1027,16 @@ function stationsHold(
   return undefined;
 }
 
+/** The most rounds the walk's stations steps run: a station past them could never be visited. */
+function walkRounds(structure: StructurePlan): number {
+  return Math.max(
+    0,
+    ...structure.steps.map((step) =>
+      step.grouping.kind === 'stations' ? (step.grouping.round ?? 0) : 0,
+    ),
+  );
+}
+
 /** Every partnership the past rounds produced (a trio contributes three). */
 export function partnershipsOf(rounds: readonly (readonly Group[])[]): [string, string][] {
   const met: [string, string][] = [];
@@ -1770,6 +1780,38 @@ function deleteNote(
       )
     : undefined;
   return { ok: true, events: [{ type: 'noteDeleted', artifact: live ?? found.artifact }] };
+}
+
+/**
+ * Take one presenter's station card down, so that presenter listens (`makeListener`). Only a
+ * facilitator may (checked by the capability table), and only before the walk: a card the walk
+ * has seated stations from is fixed once the walk begins. The presenter's own tear is `deleteNote`.
+ */
+function makeListener(
+  state: SessionState,
+  command: Extract<Command, { type: 'makeListener' }>,
+): CommandResult {
+  const step = currentStep(state);
+  const structure = currentStructure(state);
+  if (!step || !structure) return reject('no-session', 'the session has not started');
+  const walks = structure.steps
+    .slice((state.current?.stepIndex ?? 0) + 1)
+    .some(
+      (later) => later.grouping.kind === 'stations' && later.grouping.from === command.artifactId,
+    );
+  if (step.grouping.kind === 'stations' || !walks) {
+    return reject('invalid', 'only a station card can be taken down, before the walk starts');
+  }
+  const live = state.artifacts.find(
+    (value) =>
+      value.stepId === step.id &&
+      value.artifactId === command.artifactId &&
+      value.noteId === command.noteId &&
+      value.deleted !== true,
+  );
+  if (!live)
+    return reject('unknown-note', `no live card ${command.noteId} on ${command.artifactId}`);
+  return { ok: true, events: [{ type: 'noteDeleted', artifact: live }] };
 }
 
 /** Whether a live (not torn off) card with this noteId sits on the artifact in the step. */
