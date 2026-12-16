@@ -496,6 +496,18 @@ test.describe('owner away', () => {
       await expect(lineOf(bo.page, 'Cy made it in')).toHaveCount(1, { timeout: 12_000 });
       await ada.page.screenshot({ path: '/tmp/HostContinuity/owner-away-door.png' });
 
+      // --- Eve is turned away at the door; nobody holding `host:admit` sees her knocking later.
+      const eve = await knocker(browser, host.invite, 'Eve');
+      guests.push(eve);
+      await expect(ada.page.getByTestId('knock')).toHaveText('Eve', { timeout: 15_000 });
+      await ada.page
+        .getByTestId('lobby-list')
+        .getByRole('listitem')
+        .filter({ hasText: 'Eve' })
+        .getByTestId('deny')
+        .click();
+      await expect(eve.page.getByTestId('denied')).toBeVisible({ timeout: 15_000 });
+
       // --- The owner opens the same link in the same browser context and has its controls back;
       // the acting guest's are gone. Its chat reaches the room through the door too.
       const back = watch(await host.context.newPage());

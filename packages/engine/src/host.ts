@@ -179,6 +179,17 @@ export class SessionHost {
   }
 
   /**
+   * Take a knock off the lobby without a command: the room's door answered it already (it was
+   * refused at the transport, or the knocker left). Recorded as a refusal, so a peer id the
+   * door turned away cannot knock its way back into the lobby. Nothing to drop returns null.
+   */
+  dropKnock(peer: string): SequencedEvent | null {
+    const knock = this.#state.lobby.find((entry) => entry.peer === peer);
+    if (!knock) return null;
+    return this.#append({ type: 'lobbyDenied', peer, name: knock.name }, 'host');
+  }
+
+  /**
    * Record a knock in the lobby. A knock is not a command: it is the transport telling the
    * state host that somebody with the room key is waiting, so it carries no capability.
    * A banned peer's knock is ignored by the reducer.

@@ -700,6 +700,12 @@ export class FlowSession {
     this.#announce();
   }
 
+  /** The state host drops a knock its door already answered (state host only). */
+  dropKnock(peer: string): void {
+    this.#host?.dropKnock(peer);
+    this.#announce();
+  }
+
   /**
    * Every peer reads the events the host broadcasts, once the host's local commit rule has
    * let them through (ADR 0026). A page — or a resilience layer standing in for one — calls

@@ -272,6 +272,15 @@ export class FlowHost {
     if (joined) this.#publishNumbered([joined]);
   }
 
+  /**
+   * Take a knock off the lobby on the room's own authority: the door refused it at the
+   * transport, or the knocker left before an answer (see `SessionHost.dropKnock`).
+   */
+  dropKnock(peer: string): void {
+    const dropped = this.#host.dropKnock(peer);
+    if (dropped) this.#publishToPeople([dropped]);
+  }
+
   /** Change the capabilities of an admitted peer (the host delegating to a delegate). */
   grant(peer: string, capabilities: readonly string[]): void {
     const result = this.#host.run(this.#stateHostPeer ?? 'host', {

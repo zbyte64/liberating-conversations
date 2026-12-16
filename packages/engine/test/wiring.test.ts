@@ -209,6 +209,34 @@ describe('flow wiring: host and peers over a transport', () => {
     for (const peer of peers.values()) expect(peer.state).not.toBeUndefined();
   });
 
+  it('a knock reaches the people in the room but not its agents, and a refusal clears it', () => {
+    // Whoever holds `host:admit` on another device answers the knocks it sees (ADR 0033); an
+    // agent's view of the room has no lobby.
+    const { host, peers, flush } = room(2);
+    const person = peers.get('p1');
+    const agent = peers.get('p2');
+    if (!person || !agent) throw new Error('peers missing');
+    person.knock();
+    flush();
+    host.admitPeer('p1', 'p1');
+    agent.knock(['observe'], undefined, true);
+    flush();
+    host.admitPeer('p2', 'p2', { agent: true });
+    flush();
+
+    host.receive({ from: 'p9', body: { type: 'flow-knock', requested: [], name: 'Nia' } });
+    flush();
+    expect(person.state.lobby.map((knock) => knock.name)).toEqual(['Nia']);
+    expect(agent.state.lobby).toEqual([]);
+
+    // The door refused it at the transport: the room takes it off the lobby for everyone.
+    host.dropKnock('p9');
+    flush();
+    expect(person.state.lobby).toEqual([]);
+    expect(person.state.banned).toContain('p9');
+    expect(agent.state.lobby).toEqual([]);
+  });
+
   it('refuses a command without its capability and tells only the sender', () => {
     const { host, peers, flush } = room(2);
     joinAll(host, peers, flush, []);

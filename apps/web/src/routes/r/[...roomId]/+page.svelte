@@ -931,6 +931,9 @@
       return;
     }
     await session?.deny(peerId);
+    // The knock was mirrored into the session lobby for whoever holds `host:admit` elsewhere:
+    // the door's refusal takes it off there too, or they would see a ghost still knocking.
+    if (flow?.isHost) flow.dropKnock(peerId);
   }
 
   async function send(event: SubmitEvent): Promise<void> {

@@ -753,6 +753,11 @@ export class ResilientFlow {
     this.electDeputy();
   }
 
+  /** The state host drops a knock its door already answered (the room's own authority). */
+  dropKnock(peer: string): void {
+    this.inner.dropKnock(peer);
+  }
+
   advance(from?: StepRef): void {
     this.command(from ? { type: 'advanceStep', from } : { type: 'advanceStep' });
   }
