@@ -26,6 +26,9 @@ import {
   routingOrder,
   spotlightOfStep,
   votesOf,
+  linesOf,
+  ownerLabel,
+  stepArtifacts,
   type RoutedCard,
   type StepRole,
   type Artifact,
@@ -276,11 +279,11 @@ export interface SummaryView {
   readonly prompt: string;
   readonly structureTitle: string;
   readonly last: boolean;
-  /** Artifacts the structure left behind, named for the screen. */
+  /** Artifacts the structure left behind, named for the screen; each one's lines in plain words. */
   readonly artifacts: readonly {
     readonly label: string;
     readonly ownerName: string;
-    readonly text: string;
+    readonly items: readonly string[];
   }[];
 }
 
@@ -999,11 +1002,7 @@ export class FlowSession {
 
     // A note's owner is a peer for participant-scoped artifacts and a group id for
     // group-scoped ones; the view resolves both to a display name.
-    const nameOfOwner = (owner: string): string => {
-      if (state.roster.some((member) => member.peer === owner)) return nameOf(owner);
-      const group = state.groups.find((candidate) => candidate.id === owner);
-      return group ? `Group ${group.id}` : owner;
-    };
+    const nameOfOwner = (owner: string): string => ownerLabel(state, owner);
 
     // A note's owner is a peer for participant-scoped artifacts and a group id for
     // group-scoped ones; the view resolves both to a display name.
@@ -1150,6 +1149,36 @@ export class FlowSession {
       )
       .map((artifact) => ({ name: nameOfOwner(artifact.owner), text: artifact.text }));
 
+    // What the structure that just ended left behind, read through its own declarations: a
+    // step id can repeat in another structure of the string, so values match by entry.
+    const summaryArtifacts = (): SummaryView['artifacts'] => {
+      const summary = state.summary;
+      if (!summary) return [];
+      const structure = state.string.structures.find(
+        (candidate) => candidate.id === summary.structureId,
+      );
+      const instance = state.outputs.filter(
+        (value) => value.entry === undefined || value.entry === summary.stringIndex,
+      );
+      return summary.artifacts
+        .filter(
+          (artifact) => !meAgent || visibilityOf(artifact.stepId, artifact.artifactId) === 'all',
+        )
+        .flatMap((artifact) => {
+          const declaredHere = stepArtifacts(structure, artifact.stepId);
+          const declared = declaredHere.find((candidate) => candidate.id === artifact.artifactId);
+          if (!declared) return [];
+          const items = linesOf(state, declared, [artifact], instance, declaredHere);
+          if (items.length === 0) return [];
+          return [
+            {
+              label: declared.label ?? declared.id,
+              ownerName: nameOfOwner(artifact.owner),
+              items,
+            },
+          ];
+        });
+    };
     const remainingMs = remainingForClient(state.timer, this.#hostOffset(), this.#now());
     const entry = state.stringIndex === null ? undefined : state.string.steps[state.stringIndex];
     const structureIndex = state.stringIndex ?? 0;
@@ -1161,16 +1190,7 @@ export class FlowSession {
             state.string.structures.find((candidate) => candidate.id === state.summary?.structureId)
               ?.title ?? state.summary.structureId,
           last: state.summary.last,
-          artifacts: state.summary.artifacts
-            .filter(
-              (artifact) =>
-                !meAgent || visibilityOf(artifact.stepId, artifact.artifactId) === 'all',
-            )
-            .map((artifact) => ({
-              label: artifact.artifactId,
-              ownerName: nameOfOwner(artifact.owner),
-              text: artifact.text,
-            })),
+          artifacts: summaryArtifacts(),
         }
       : null;
     // What this step collects, as this person sees it: the whole step's values when the step

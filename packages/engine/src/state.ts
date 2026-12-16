@@ -411,7 +411,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
     }
     case 'artifactPosted': {
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
-      next.outputs = upsertArtifact(next.outputs, event.artifact);
+      next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
       return next;
     }
     case 'noteEdited':
@@ -419,14 +419,14 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       // A card keeps its identity: replace it by (step, artifact, owner, noteId), never by
       // owner alone — one person's board holds many cards.
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
-      next.outputs = upsertArtifact(next.outputs, event.artifact);
+      next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
       return next;
     }
     case 'noteMarked': {
       // A status is a property of one card: the same upsert key as a move, so the record and the
       // board's live copy change together.
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
-      next.outputs = upsertArtifact(next.outputs, event.artifact);
+      next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
       return next;
     }
     case 'noteDeleted': {
@@ -449,7 +449,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
     case 'voted':
     case 'rated': {
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
-      next.outputs = upsertArtifact(next.outputs, event.artifact);
+      next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
       return next;
     }
     case 'artifactsClustered': {
@@ -567,6 +567,11 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       return next;
     }
   }
+}
+
+/** The value as the session record keeps it: stamped with the string entry it was written in. */
+function recorded(artifact: Artifact, entry: number | null): Artifact {
+  return entry === null ? artifact : { ...artifact, entry };
 }
 
 /**

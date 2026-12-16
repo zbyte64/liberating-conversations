@@ -414,6 +414,7 @@
       "lobby": [],
       "stringIndex": 1,
       "current": null,
+      "skipped": [],
       "groups": [],
       "artifacts": [
         {
@@ -489,7 +490,8 @@
           "scope": "participant",
           "text": "note-Hosty",
           "noteId": "n17",
-          "updatedAt": 1700000510000
+          "updatedAt": 1700000510000,
+          "entry": 0
         },
         {
           "stepId": "solo",
@@ -498,7 +500,8 @@
           "scope": "participant",
           "text": "note-Ada",
           "noteId": "n18",
-          "updatedAt": 1700000540000
+          "updatedAt": 1700000540000,
+          "entry": 0
         },
         {
           "stepId": "solo",
@@ -507,7 +510,8 @@
           "scope": "participant",
           "text": "note-Bo",
           "noteId": "n19",
-          "updatedAt": 1700000570000
+          "updatedAt": 1700000570000,
+          "entry": 0
         },
         {
           "stepId": "solo",
@@ -516,7 +520,8 @@
           "scope": "participant",
           "text": "note-Cy",
           "noteId": "n20",
-          "updatedAt": 1700000600000
+          "updatedAt": 1700000600000,
+          "entry": 0
         },
         {
           "stepId": "solo",
@@ -525,7 +530,8 @@
           "scope": "participant",
           "text": "note-Dee",
           "noteId": "n21",
-          "updatedAt": 1700000630000
+          "updatedAt": 1700000630000,
+          "entry": 0
         },
         {
           "stepId": "solo",
@@ -534,7 +540,8 @@
           "scope": "participant",
           "text": "note-Eve",
           "noteId": "n22",
-          "updatedAt": 1700000660000
+          "updatedAt": 1700000660000,
+          "entry": 0
         },
         {
           "stepId": "solo",
@@ -543,7 +550,8 @@
           "scope": "participant",
           "text": "note-Fay",
           "noteId": "n23",
-          "updatedAt": 1700000690000
+          "updatedAt": 1700000690000,
+          "entry": 0
         },
         {
           "stepId": "solo",
@@ -552,7 +560,8 @@
           "scope": "participant",
           "text": "note-Gus",
           "noteId": "n24",
-          "updatedAt": 1700000720000
+          "updatedAt": 1700000720000,
+          "entry": 0
         },
         {
           "stepId": "foursomes",
@@ -560,7 +569,8 @@
           "owner": "p0",
           "scope": "participant",
           "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n18\",\"side\":\"yes\"}]",
-          "updatedAt": 1700000810000
+          "updatedAt": 1700000810000,
+          "entry": 0
         },
         {
           "stepId": "all",
@@ -569,7 +579,8 @@
           "scope": "group",
           "text": "harvest idea",
           "noteId": "n29",
-          "updatedAt": 1700000870000
+          "updatedAt": 1700000870000,
+          "entry": 0
         },
         {
           "stepId": "solo",
@@ -578,7 +589,8 @@
           "scope": "participant",
           "text": "my fifteen",
           "noteId": "n32",
-          "updatedAt": 1700000960000
+          "updatedAt": 1700000960000,
+          "entry": 1
         },
         {
           "stepId": "consultation",
@@ -587,7 +599,8 @@
           "scope": "participant",
           "text": "consulted-Hosty",
           "noteId": "n34",
-          "updatedAt": 1700001020000
+          "updatedAt": 1700001020000,
+          "entry": 1
         },
         {
           "stepId": "share",
@@ -595,7 +608,8 @@
           "owner": "p0",
           "scope": "participant",
           "text": "next-Hosty",
-          "updatedAt": 1700001080000
+          "updatedAt": 1700001080000,
+          "entry": 1
         },
         {
           "stepId": "share",
@@ -603,7 +617,8 @@
           "owner": "p1",
           "scope": "participant",
           "text": "next-Ada",
-          "updatedAt": 1700001110000
+          "updatedAt": 1700001110000,
+          "entry": 1
         },
         {
           "stepId": "share",
@@ -611,7 +626,8 @@
           "owner": "p2",
           "scope": "participant",
           "text": "next-Bo",
-          "updatedAt": 1700001140000
+          "updatedAt": 1700001140000,
+          "entry": 1
         },
         {
           "stepId": "share",
@@ -619,7 +635,8 @@
           "owner": "p3",
           "scope": "participant",
           "text": "next-Cy",
-          "updatedAt": 1700001170000
+          "updatedAt": 1700001170000,
+          "entry": 1
         },
         {
           "stepId": "share",
@@ -627,7 +644,8 @@
           "owner": "p4",
           "scope": "participant",
           "text": "next-Dee",
-          "updatedAt": 1700001200000
+          "updatedAt": 1700001200000,
+          "entry": 1
         },
         {
           "stepId": "share",
@@ -635,7 +653,8 @@
           "owner": "p5",
           "scope": "participant",
           "text": "next-Eve",
-          "updatedAt": 1700001230000
+          "updatedAt": 1700001230000,
+          "entry": 1
         },
         {
           "stepId": "share",
@@ -643,7 +662,8 @@
           "owner": "p6",
           "scope": "participant",
           "text": "next-Fay",
-          "updatedAt": 1700001260000
+          "updatedAt": 1700001260000,
+          "entry": 1
         },
         {
           "stepId": "share",
@@ -651,7 +671,8 @@
           "owner": "p7",
           "scope": "participant",
           "text": "next-Gus",
-          "updatedAt": 1700001290000
+          "updatedAt": 1700001290000,
+          "entry": 1
         }
       ],
       "timer": null,
@@ -659,7 +680,7 @@
         "stringIndex": 1,
         "structureId": "fifteen-percent-solutions",
         "title": "Looking back, looking ahead",
-        "prompt": "Before we move on: what came out of 15% Solutions that the end of the string should build on?",
+        "prompt": "Before we close: what came out of 15% Solutions that should stay with everyone?",
         "artifacts": [
           {
             "stepId": "share",
@@ -1376,7 +1397,8 @@
           "durationMs": 240000,
           "endsAt": 1700000720000
         },
-        "rotation": null
+        "rotation": null,
+        "skipped": []
       }
     },
     {
@@ -1525,6 +1547,7 @@
         "stepIndex": 1,
         "stringIndex": 0,
         "from": "step",
+        "skipped": [],
         "groups": [
           {
             "id": "g2-1",
@@ -1656,6 +1679,7 @@
         "stepIndex": 2,
         "stringIndex": 0,
         "from": "step",
+        "skipped": [],
         "groups": [
           {
             "id": "g3-1",
@@ -1797,6 +1821,7 @@
         "stepIndex": 3,
         "stringIndex": 0,
         "from": "step",
+        "skipped": [],
         "groups": [
           {
             "id": "g4-1",
@@ -2036,6 +2061,7 @@
         "stepIndex": 0,
         "stringIndex": 1,
         "from": "next",
+        "skipped": [],
         "groups": [
           {
             "id": "g1-1",
@@ -2204,6 +2230,7 @@
         "stepIndex": 1,
         "stringIndex": 1,
         "from": "step",
+        "skipped": [],
         "groups": [
           {
             "id": "g2-1",
@@ -2261,6 +2288,7 @@
         "stepIndex": 2,
         "stringIndex": 1,
         "from": "step",
+        "skipped": [],
         "groups": [
           {
             "id": "g3-1",
@@ -2424,7 +2452,7 @@
           "stringIndex": 1,
           "structureId": "fifteen-percent-solutions",
           "title": "Looking back, looking ahead",
-          "prompt": "Before we move on: what came out of 15% Solutions that the end of the string should build on?",
+          "prompt": "Before we close: what came out of 15% Solutions that should stay with everyone?",
           "artifacts": [
             {
               "stepId": "share",

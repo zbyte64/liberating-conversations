@@ -27,10 +27,20 @@
     /** The page's status: a save result or an error. */
     readonly status: string;
     readonly onSaveHistory: () => void;
+    /** Turns this device's local copy on or off, the same switch the History sheet shows. */
+    readonly onKeepCopy: (on: boolean) => void;
   }
 
-  let { flow, sessionState, roomId, historyOn, savingAllowed, status, onSaveHistory }: Props =
-    $props();
+  let {
+    flow,
+    sessionState,
+    roomId,
+    historyOn,
+    savingAllowed,
+    status,
+    onSaveHistory,
+    onKeepCopy,
+  }: Props = $props();
 
   /** The clipboard result, shown in place of the page's status until the next copy. */
   let copied = $state('');
@@ -141,10 +151,17 @@
       everywhere it saves. This is a social contract, not a technical block — anyone can still copy
       what they see.
     </p>
-  {:else if !historyOn}
-    <p class="text-sm opacity-70" data-testid="history-hint">
-      Turn on “Keep a copy” above to save this session to this device's history.
-    </p>
+  {:else}
+    <label class="flex items-start gap-3 text-sm">
+      <input
+        type="checkbox"
+        class="checkbox checkbox-sm mt-0.5"
+        data-testid="history-keep-copy"
+        checked={historyOn}
+        onchange={(event) => onKeepCopy((event.currentTarget as HTMLInputElement).checked)}
+      />
+      <span>Keep a copy of this session on this device, so you can save it to history.</span>
+    </label>
   {/if}
 
   <details ontoggle={rememberExportTime}>

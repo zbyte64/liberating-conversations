@@ -270,6 +270,94 @@ describe('session export: the scripted golden session', () => {
   });
 });
 
+/**
+ * Impromptu Networking and 1-2-4-All both open on a step with the id `solo`, and both collect
+ * `notes` (the shipped Kickoff template's first two structures). Each structure's notes must stay
+ * under that structure in the export and the summary.
+ */
+describe('session export: two structures that share a step id', () => {
+  it('lists each solo note only under the structure it was written in', () => {
+    const clock = fixedClock(1_700_000_000_000);
+    const host = new SessionHost({ sessionId: ROOM, stateHost: 'p0', clock });
+    const log: SequencedEvent[] = [];
+    const act = (from: string, command: Command): void => {
+      clock.advance(30_000);
+      const result = host.run(from, command);
+      if (!result.accepted) throw new Error(`${command.type}: ${result.reason} — ${result.detail}`);
+      log.push(...result.events);
+    };
+    const advance = (): boolean => {
+      clock.advance(30_000);
+      const result = host.run('p0', { type: 'advanceStep' });
+      if (result.accepted) log.push(...result.events);
+      return result.accepted;
+    };
+    const walkToLastStep = (): void => {
+      for (let guard = 0; guard < 20; guard += 1) {
+        if (!advance()) return;
+      }
+    };
+
+    clock.advance(30_000);
+    log.push(
+      host.addMember({
+        peer: 'p0',
+        name: 'Hosty',
+        capabilities: [...HOST_CAPS],
+        agent: false,
+        joinedAt: 0,
+      }),
+    );
+    clock.advance(30_000);
+    log.push(host.knock({ peer: 'p1', name: 'Ada' }));
+    act('p0', { type: 'admit', peer: 'p1' });
+
+    let draft = newBuilder({ id: 'collision-string' });
+    draft = add(draft, 'impromptu-networking');
+    draft = add(draft, '1-2-4-all');
+    const built = build(draft);
+    if (!built.ok) throw new Error(`the string does not build: ${built.issues[0]?.message}`);
+    act('p0', {
+      type: 'start',
+      string: {
+        ...planForString(built.string),
+        id: 'collision-string',
+        title: 'Collision session',
+        summary: 'Two structures that share a step id.',
+        invitation: 'What should we export?',
+      },
+    });
+    act('p0', { type: 'postNote', artifactId: 'notes', text: 'impromptu-Hosty' });
+    act('p1', { type: 'postNote', artifactId: 'notes', text: 'impromptu-Ada' });
+    walkToLastStep();
+    act('p0', { type: 'finishStructure' });
+    act('p0', { type: 'nextStructure' });
+    act('p0', { type: 'postNote', artifactId: 'notes', text: 'four-Hosty' });
+    act('p1', { type: 'postNote', artifactId: 'notes', text: 'four-Ada' });
+    walkToLastStep();
+    act('p0', { type: 'finishStructure' });
+
+    const markdown = exportSessionMarkdown({
+      roomId: ROOM,
+      state: host.state,
+      exportedAt: EXPORTED_AT,
+    });
+    const sections = markdown.split('\n## ');
+    const impromptu = sections.find((section) => section.startsWith('1. Impromptu Networking'));
+    const foursome = sections.find((section) => section.startsWith('2. 1-2-4-All'));
+    expect(impromptu).toContain('impromptu-Hosty');
+    expect(impromptu).toContain('impromptu-Ada');
+    expect(impromptu).not.toContain('four-');
+    expect(foursome).toContain('four-Hosty');
+    expect(foursome).toContain('four-Ada');
+    expect(foursome).not.toContain('impromptu-');
+
+    const summary = sessionSummaryText(host.state);
+    expect(summary).toContain('1. Impromptu Networking: 2 notes');
+    expect(summary).toContain('2. 1-2-4-All: 2 notes');
+  });
+});
+
 describe('session export: validation and votes', () => {
   it('refuses text that is not a session export, in the documented order', () => {
     const cases: Array<[string, string]> = [
@@ -370,6 +458,6 @@ describe('session export: validation and votes', () => {
       state: host.state,
       exportedAt: 1_000,
     });
-    expect(markdown).toContain('- Hosty (notes): 2 dot(s)');
+    expect(markdown).toContain('- Hosty’s Note: 2 dots');
   });
 });

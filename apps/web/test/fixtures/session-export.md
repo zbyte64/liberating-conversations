@@ -24,22 +24,15 @@ Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingst
 
 Write down your own first answers to the question. Anything goes: a habit to drop, a change to try, a thing you would say if asked. Nobody sees these notes unless you bring them.
 
-#### notes (notes, participant)
+#### My notes
 
 - Hosty: note-Hosty
-
 - Ada: note-Ada
-
 - Bo: note-Bo
-
 - Cy: note-Cy
-
 - Dee: note-Dee
-
 - Eve: note-Eve
-
 - Fay: note-Fay
-
 - Gus: note-Gus
 
 ### 2 — Pair up
@@ -50,17 +43,17 @@ Take turns. Each person reads one or two ideas from their own notes and says wha
 
 Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four put your dots on the one or two you would bring to the whole room — the cards with the most dots are your pick.
 
-#### pick-dots (votes, participant)
+#### Our pick
 
-- Ada (“note-Ada”): 1 dot(s)
+- “note-Ada” (Ada): 1 dot
 
 ### All — Harvest together
 
 Each foursome offers its one idea, in a sentence, to the room. Bring what your own notes started with, so the suggestion can be traced back to a person.
 
-#### harvest (notes, group)
+#### Harvest
 
-- g4-1: harvest idea
+- Group 1: harvest idea
 
 ## 2. 15% Solutions
 
@@ -74,7 +67,7 @@ Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingst
 
 Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.
 
-#### solo-notes (notes, participant)
+#### My 15%
 
 - Bo: my fifteen
 
@@ -82,7 +75,7 @@ Write down what you control here: the time you have, the habits you can change, 
 
 One at a time: read the moves you brought to the group, then ask "what would make this easier?" Take what is useful and leave the rest; sharpen your own cards as you go.
 
-#### solo-notes (notes, participant)
+#### My 15%
 
 - Hosty: consulted-Hosty
 
@@ -90,22 +83,15 @@ One at a time: read the moves you brought to the group, then ask "what would mak
 
 Write your next step on your card, in one line. Then look around the room for two things: who is working on something similar, and what help they might need.
 
-#### my-next-step (commitment, participant)
+#### My next step
 
 - Hosty: next-Hosty
-
 - Ada: next-Ada
-
 - Bo: next-Bo
-
 - Cy: next-Cy
-
 - Dee: next-Dee
-
 - Eve: next-Eve
-
 - Fay: next-Fay
-
 - Gus: next-Gus
 
 ## Commitments

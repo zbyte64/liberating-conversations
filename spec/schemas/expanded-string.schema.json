@@ -83,7 +83,7 @@
         },
         "durationMs": {
           "type": "integer",
-          "minimum": 1000,
+          "minimum": 250,
           "maximum": 3600000
         },
         "run": {

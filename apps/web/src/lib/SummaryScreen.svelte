@@ -23,7 +23,7 @@
 </script>
 
 <section
-  class="flex min-h-full flex-col gap-6 px-4 pt-6 pb-8 md:gap-8 md:px-8 md:pt-10"
+  class="flex flex-col gap-6 px-4 pt-6 pb-8 md:gap-8 md:px-8 md:pt-10"
   aria-labelledby="summary-heading"
   data-testid="summary-screen"
 >
@@ -58,9 +58,16 @@
             class="flex flex-col gap-2 rounded-[0.9rem] bg-base-200 p-4 shadow-[var(--shadow-paper)]"
             data-testid="summary-artifact"
           >
-            <span class="text-base leading-snug font-semibold" data-testid="summary-artifact-text">
-              {artifact.text}
-            </span>
+            <ul class="flex flex-col gap-1" data-testid="summary-artifact-items">
+              {#each artifact.items as item, itemIndex (itemIndex)}
+                <li
+                  class="text-base leading-snug font-semibold"
+                  data-testid="summary-artifact-text"
+                >
+                  {item}
+                </li>
+              {/each}
+            </ul>
             <span class="mt-auto flex items-baseline gap-2 text-xs">
               <strong class="font-semibold" data-testid="summary-artifact-owner">
                 {artifact.ownerName}
@@ -73,27 +80,27 @@
     </section>
   {:else}
     <p class="opacity-75" data-testid="summary-artifacts-empty">
-      This structure collected nothing.
+      Nothing was written down in this structure.
     </p>
   {/if}
 
-  <footer class="mt-auto pt-2">
-    {#if canFacilitate}
-      {#if summary.last}
-        <p class="text-lg" data-testid="summary-last">
-          That was the last structure of the string. The session is over.
-        </p>
-      {:else}
-        <button
-          type="button"
-          class="btn btn-primary btn-lg"
-          data-testid="next-structure"
-          onclick={onNext}
-        >
-          Go on to the next structure
-          <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-      {/if}
+  <footer
+    class="sticky bottom-0 -mx-4 flex flex-col gap-2 bg-base-100 px-4 pt-2 pb-3 md:-mx-8 md:px-8"
+  >
+    {#if summary.last}
+      <p class="text-lg" data-testid="summary-last">
+        That was the last structure of the string. The session is over.
+      </p>
+    {:else if canFacilitate}
+      <button
+        type="button"
+        class="btn btn-primary btn-lg self-start"
+        data-testid="next-structure"
+        onclick={onNext}
+      >
+        Go on to the next structure
+        <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
+      </button>
     {:else}
       <p class="opacity-75" data-testid="summary-waiting">Waiting for the facilitator to go on.</p>
     {/if}

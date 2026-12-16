@@ -226,9 +226,9 @@ describe('a fifth structure, defined only as a test fixture, runs end to end', (
     expect(host.state.current?.stepIndex).toBe(4);
     act(host, 'person-0', { type: 'finishStructure' });
     expect(host.state.summary?.title).toBe('Field notes: between two structures');
-    // The summary names the fixture and the end of the string, filled into its own prompt.
+    // The summary names the fixture it closes; the last screen asks what should stay.
     expect(host.state.summary?.prompt).toContain('Field Notes Five (test fixture)');
-    expect(host.state.summary?.prompt).toContain('the end of the string');
+    expect(host.state.summary?.prompt).toContain('Before we close');
     expect(host.state.summary?.last).toBe(true);
     expect(host.state.stopped).toBe(true);
   });

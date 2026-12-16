@@ -9,16 +9,22 @@
  * `snapshot.state.outputs` carries every value the session produced.
  */
 import {
+  linesOf,
   listOf,
+  ownerLabel,
   replay,
   restore,
   snapshotOf,
-  votesOf,
+  stepArtifacts,
+  structureOf,
+  valuesAt,
   type Artifact,
+  type ArtifactPlan,
   type LsStringPlan,
   type SequencedEvent,
   type SessionState,
   type Snapshot,
+  type StepPlan,
   type StructurePlan,
 } from '@libcon/engine';
 
@@ -132,15 +138,6 @@ export function reviewState(file: SessionFile): SessionState {
   );
 }
 
-/** A person's display name, a group label, or the raw owner id when neither resolves. */
-function ownerName(state: SessionState, owner: string): string {
-  const member = state.roster.find((candidate) => candidate.peer === owner);
-  if (member) return member.name;
-  // Groups only exist for the step being played; an owner from an earlier step keeps its id.
-  if (state.groups.some((group) => group.id === owner)) return `Group ${owner}`;
-  return owner;
-}
-
 /** Entries of a string, with the plan each one runs (an unresolvable entry is skipped). */
 function entriesOf(string: LsStringPlan): Array<{ index: number; structure: StructurePlan }> {
   const resolved: Array<{ index: number; structure: StructurePlan }> = [];
@@ -151,37 +148,10 @@ function entriesOf(string: LsStringPlan): Array<{ index: number; structure: Stru
   return resolved;
 }
 
-/** The plan declarations an artifact id has in a structure (step id, kind, scope). */
-function declarationOf(
-  structure: StructurePlan,
-  stepId: string,
-  artifactId: string,
-): { kind: string; scope: string } | undefined {
-  const step = structure.steps.find((candidate) => candidate.id === stepId);
-  const artifact = step?.artifacts.find((candidate) => candidate.id === artifactId);
-  return artifact ? { kind: artifact.kind, scope: artifact.scope } : undefined;
-}
-
-/** Every declaration an output's (step, artifact) id pair has anywhere in the string. */
-function declarationsOf(
-  string: LsStringPlan,
-  stepId: string,
-  artifactId: string,
-): Array<{ kind: string; scope: string }> {
-  const found: Array<{ kind: string; scope: string }> = [];
-  for (const structure of string.structures) {
-    const declaration = declarationOf(structure, stepId, artifactId);
-    if (declaration && !found.some((entry) => entry.kind === declaration.kind)) {
-      found.push(declaration);
-    }
-  }
-  return found;
-}
-
-/** The outputs a step collects, in the session record's own (first-seen) order. */
-function outputsFor(state: SessionState, stepId: string, artifactId: string): readonly Artifact[] {
-  return state.outputs.filter(
-    (output) => output.stepId === stepId && output.artifactId === artifactId,
+/** The declaration a value was written under, in the structure instance it belongs to. */
+function declaredOf(state: SessionState, output: Artifact): ArtifactPlan | undefined {
+  return stepArtifacts(structureOf(state, output), output.stepId).find(
+    (declared) => declared.id === output.artifactId,
   );
 }
 
@@ -192,15 +162,14 @@ interface Commitment {
 }
 
 /**
- * One commitment per owner: their latest output whose declaration is `commitment`, in the
+ * One commitment per owner: their latest live output whose declaration is `commitment`, in the
  * order the session first produced one.
  */
 function commitmentsOf(state: SessionState): Commitment[] {
   const chosen = new Map<string, Commitment>();
   const order: string[] = [];
   for (const output of state.outputs) {
-    const declarations = declarationsOf(state.string, output.stepId, output.artifactId);
-    if (!declarations.some((declaration) => declaration.kind === 'commitment')) continue;
+    if (output.deleted === true || declaredOf(state, output)?.kind !== 'commitment') continue;
     const previous = chosen.get(output.owner);
     if (!previous) order.push(output.owner);
     if (!previous || output.updatedAt >= previous.updatedAt) {
@@ -212,6 +181,34 @@ function commitmentsOf(state: SessionState): Commitment[] {
     }
   }
   return order.map((owner) => chosen.get(owner) as Commitment);
+}
+
+/**
+ * One declared artifact of one step, as Markdown bullets under its heading; none when nothing
+ * live was recorded. `instance` is the structure instance's values, so a card reads its text.
+ */
+function declaredBlock(
+  state: SessionState,
+  instance: readonly Artifact[],
+  step: StepPlan,
+  declared: ArtifactPlan,
+  values: readonly Artifact[],
+): string | undefined {
+  const bullets =
+    declared.kind === 'votes'
+      ? linesOf(state, declared, values, instance, step.artifacts).map((line) => `- ${line}`)
+      : values.flatMap((value) => {
+          const who = ownerLabel(state, value.owner);
+          const lines = linesOf(state, declared, [value], instance, step.artifacts);
+          if (declared.kind === 'list') {
+            return lines.length === 0
+              ? []
+              : [`- ${who}:`, ...lines.map((item, i) => `  ${i + 1}. ${item}`)];
+          }
+          return lines.map((line) => `- ${who}: ${line}`);
+        });
+  if (bullets.length === 0) return undefined;
+  return `#### ${declared.label ?? declared.id}\n\n${bullets.join('\n')}`;
 }
 
 /** The session as Markdown: the review document people can keep or paste. */
@@ -259,33 +256,19 @@ export function exportSessionMarkdown(options: {
     blocks.push(structure.summary);
     blocks.push(`Attribution: ${structure.attribution.authors} — ${structure.attribution.url}`);
 
+    // One structure instance's values: a step id repeats across structures, so the values of
+    // another instance of the same structure (or another structure) never appear here.
+    const instance = state.outputs.filter(
+      (output) => output.entry === undefined || output.entry === index,
+    );
     for (const step of structure.steps) {
       blocks.push(`### ${step.title}`);
       blocks.push(step.prompt);
       for (const declared of step.artifacts) {
         if (declared.kind === 'none') continue;
-        const outputs = outputsFor(state, step.id, declared.id);
-        if (outputs.length === 0) continue;
-        blocks.push(`#### ${declared.id} (${declared.kind}, ${declared.scope})`);
-        if (declared.kind === 'votes') {
-          blocks.push(voteLines(state, step.id, declared.id));
-        } else if (declared.kind === 'list') {
-          for (const output of outputs) {
-            const items = listOf(output);
-            blocks.push(
-              [
-                `- ${ownerName(state, output.owner)}:`,
-                ...items.map((item, i) => `  ${i + 1}. ${item}`),
-              ]
-                .join('\n')
-                .trimEnd(),
-            );
-          }
-        } else {
-          for (const output of outputs) {
-            blocks.push(`- ${ownerName(state, output.owner)}: ${output.text}`);
-          }
-        }
+        const values = valuesAt(state.outputs, index, step.id, declared.id);
+        const block = declaredBlock(state, instance, step, declared, values);
+        if (block) blocks.push(block);
       }
     }
   }
@@ -297,7 +280,7 @@ export function exportSessionMarkdown(options: {
   } else {
     blocks.push(
       commitments
-        .map((commitment) => `- ${ownerName(state, commitment.owner)}: ${commitment.text}`)
+        .map((commitment) => `- ${ownerLabel(state, commitment.owner)}: ${commitment.text}`)
         .join('\n'),
     );
   }
@@ -305,59 +288,24 @@ export function exportSessionMarkdown(options: {
   return `${blocks.join('\n\n')}\n`;
 }
 
-/** One line per dotted target (a card when the dot names one), the most-voted first. */
-function voteLines(state: SessionState, stepId: string, artifactId: string): string {
-  const counts = new Map<string, { for: string; entry: string; note?: string; count: number }>();
-  for (const output of outputsFor(state, stepId, artifactId)) {
-    for (const dot of votesOf(output)) {
-      if (dot.side !== 'yes') continue;
-      const key = `${dot.for}\u0000${dot.entry}\u0000${dot.note ?? ''}`;
-      const held = counts.get(key);
-      if (held) held.count += 1;
-      else counts.set(key, { for: dot.for, entry: dot.entry, note: dot.note, count: 1 });
-    }
-  }
-  // A dot on a card names the card's text, so the export reads as ideas, not ids.
-  const cardText = (target: { for: string; entry: string; note?: string }): string => {
-    if (target.note === undefined) return target.entry;
-    const card = state.outputs.find(
-      (value) =>
-        value.owner === target.for &&
-        value.artifactId === target.entry &&
-        value.noteId === target.note,
-    );
-    return card ? `“${card.text}”` : target.entry;
-  };
-  return [...counts.values()]
-    .sort(
-      (first, second) =>
-        second.count - first.count ||
-        first.for.localeCompare(second.for) ||
-        first.entry.localeCompare(second.entry),
-    )
-    .map(
-      (target) => `- ${ownerName(state, target.for)} (${cardText(target)}): ${target.count} dot(s)`,
-    )
-    .join('\n');
-}
-
 /** The clipboard summary: what the string was and what it produced, in a few lines. */
 export function sessionSummaryText(state: SessionState): string {
   const lines = [`${state.string.title} — ${state.roster.length} participants`];
   entriesOf(state.string).forEach(({ index, structure }, position) => {
+    const kindOf = (output: Artifact): string | undefined =>
+      stepArtifacts(structure, output.stepId).find((declared) => declared.id === output.artifactId)
+        ?.kind;
     let notes = 0;
     let listEntries = 0;
     let commitments = 0;
     for (const output of state.outputs) {
-      if (!structure.steps.some((step) => step.id === output.stepId)) continue;
-      const declarations = declarationsOf(state.string, output.stepId, output.artifactId);
-      if (declarations.some((declaration) => declaration.kind === 'notes')) notes += 1;
-      if (declarations.some((declaration) => declaration.kind === 'list')) {
-        listEntries += listOf(output).length;
-      }
-      if (declarations.some((declaration) => declaration.kind === 'commitment')) commitments += 1;
+      if (output.deleted === true) continue;
+      if (output.entry !== undefined && output.entry !== index) continue;
+      const kind = kindOf(output);
+      if (kind === 'notes') notes += 1;
+      if (kind === 'list') listEntries += listOf(output).length;
+      if (kind === 'commitment') commitments += 1;
     }
-    void index;
     lines.push(
       `${position + 1}. ${structure.title}: ${notes} notes, ${listEntries} list entries, ${commitments} commitments`,
     );
@@ -366,7 +314,7 @@ export function sessionSummaryText(state: SessionState): string {
   if (commitments.length > 0) {
     lines.push('Commitments:');
     for (const commitment of commitments) {
-      lines.push(`- ${ownerName(state, commitment.owner)}: ${commitment.text}`);
+      lines.push(`- ${ownerLabel(state, commitment.owner)}: ${commitment.text}`);
     }
   }
   return lines.join('\n');

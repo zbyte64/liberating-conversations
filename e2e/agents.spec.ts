@@ -324,11 +324,10 @@ test.describe('Phase 6 agents', () => {
       }
       await expect.poll(() => host?.peer.view.stopped ?? false, { timeout: 60_000 }).toBe(true);
       for (const guest of guests) {
-        // The closing summary is on every page; only a facilitator is offered the closing
-        // sentence and the way on. A guest holds no `facilitate` (ADR 0030), so it reads the
-        // "waiting" line instead.
+        // The closing summary is on every page and says the session is over for everyone: the
+        // last structure has no way on, so guests get the same closing line as the facilitator.
         await expect(guest.page.getByTestId('summary-screen')).toBeVisible({ timeout: 60_000 });
-        await expect(guest.page.getByTestId('summary-waiting')).toBeVisible();
+        await expect(guest.page.getByTestId('summary-last')).toBeVisible();
       }
     } finally {
       await host?.close();

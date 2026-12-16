@@ -299,6 +299,12 @@ export interface Artifact {
    * non-held artifact is byte-identical to one written before holding existed.
    */
   readonly held?: boolean;
+  /**
+   * The string entry (index into `string.steps`) the value was written in, recorded on the
+   * session's `outputs`. Step ids repeat across structures of one string, so a record is
+   * matched to its structure instance by this index. Absent on values written before it existed.
+   */
+  readonly entry?: number;
   /** The last command that wrote it, so a later write can be ordered and audited. */
   readonly updatedAt: number;
 }

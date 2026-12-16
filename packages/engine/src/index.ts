@@ -166,6 +166,7 @@ export {
   type Rating,
   type RoutedCard,
 } from './routing.js';
+export { linesOf, ownerLabel, stepArtifacts, structureOf, valuesAt } from './readable.js';
 export {
   formatRemaining,
   isFinished,

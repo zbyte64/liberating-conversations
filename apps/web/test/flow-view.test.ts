@@ -335,7 +335,7 @@ describe('flow view: agents excluded from a step', () => {
     host.finishStructure();
     const summary = agent.view().summary;
     expect(summary).not.toBeNull();
-    expect(summary?.artifacts.map((artifact) => artifact.text)).toEqual([
+    expect(summary?.artifacts.flatMap((artifact) => artifact.items)).toEqual([
       'kept away',
       'shared idea',
       'agent idea',

@@ -609,12 +609,14 @@ export function finishStructure(state: SessionState): CommandResult {
   const next = state.string.steps[index + 1];
   const nextStructure = next ? structureOfPlan(state, next.structureId) : undefined;
   const written = structure?.summaryScreen ?? DEFAULT_SUMMARY;
+  // After the last structure there is no next one to build on: the closing prompt says so.
+  const prompt = next === undefined ? CLOSING_SUMMARY_PROMPT : written.prompt;
   const summary: SummaryState = {
     stringIndex: index,
     structureId: structure?.id ?? state.current?.structureId ?? '',
     title: written.title,
     prompt: fillSummary(
-      written.prompt,
+      prompt,
       structure?.title ?? structure?.id ?? '',
       nextStructure?.title ?? 'the end of the string',
     ),
@@ -665,6 +667,9 @@ const DEFAULT_SUMMARY = {
   title: 'Looking back, looking ahead',
   prompt: 'Before we move on: what came out of {structure} that {next} should build on?',
 };
+
+const CLOSING_SUMMARY_PROMPT =
+  'Before we close: what came out of {structure} that should stay with everyone?';
 
 /** Substitute `{structure}` and `{next}` in a summary prompt. */
 export function fillSummary(prompt: string, structure: string, next: string): string {

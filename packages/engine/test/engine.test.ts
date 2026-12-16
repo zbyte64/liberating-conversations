@@ -490,6 +490,7 @@ describe('session outputs and settings', () => {
       {
         stepId: 'solo',
         artifactId: 'notes',
+        entry: 0,
         owner: 'host',
         scope: 'participant',
         text: 'a first idea',
