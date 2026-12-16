@@ -98,7 +98,10 @@ test.describe('a string of all four structures in several browsers', () => {
     await openHostRoom(hostPage);
     await hostPage.getByTestId('builder-template').filter({ hasText: 'Kickoff' }).click();
     await expect(hostPage.getByTestId('builder-entry')).toHaveCount(3);
-    await hostPage.getByTestId('builder-palette').selectOption('what-so-what-now-what');
+    await hostPage.getByTestId('builder-picker-toggle').click();
+    await hostPage
+      .locator('[data-testid="builder-pick"][data-structure="what-so-what-now-what"]')
+      .click();
     await expect(hostPage.getByTestId('builder-entry')).toHaveCount(4);
     // The template is Impromptu → 1-2-4-All → 15% Solutions; the new entry lands at the end,
     // and this string wants it before 15% Solutions, so move it up once.

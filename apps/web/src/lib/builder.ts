@@ -76,15 +76,25 @@ export function clearLocally(storage: BuilderStorage): void {
 }
 
 /**
- * The default duration scale of an entry: 1000 keeps the definition's own durations (the
- * published `durationMs` field on a string entry is a *scale* in tenths of a percent, and
- * the schema's bounds are 1000–3 600 000). 1500 is a half longer, 500 is half.
+ * The default duration scale of an entry: 1000 keeps the definition's own durations. The scale
+ * is in tenths of a percent (250 is 25%, 1500 is 150%, 3000 is 300%); the schema accepts 250 up.
  */
 export const FULL_DURATION = 1000;
 
-/** The bounds the schema enforces on an entry's duration scale, mirrored for the controls. */
-export const DURATION_MIN = 1000;
-export const DURATION_MAX = 3_600_000;
+/** The range the duration control offers: a quarter of the written time (25%) up to 300%. */
+export const DURATION_MIN = 250;
+export const DURATION_MAX = 3000;
+
+/** A string holds at most this many structures (the published schema's `steps` maximum). */
+export const MAX_ENTRIES = 12;
+
+/** The whole string's running time at each entry's own duration scale. */
+export function stringTimeMs(draft: BuilderDraft): number {
+  return draft.entries.reduce((total, entry) => {
+    const structure = findStructure(entry.structureId);
+    return structure ? total + structureTimeMs(structure, entry.durationMs) : total;
+  }, 0);
+}
 
 /**
  * How long a structure runs at a duration scale, the way the session plans it: each step's
@@ -143,6 +153,12 @@ export interface PaletteEntry {
   readonly id: string;
   readonly title: string;
   readonly summary: string;
+  /** The group sizes the structure runs in, in words (see `groupSizeOf`). */
+  readonly groups: string;
+  /** How long it runs as written. */
+  readonly timeMs: number;
+  /** The canonical page of the structure, for "Read the original". */
+  readonly originalUrl: string;
 }
 
 /** A problem the builder shows beside the controls. */
@@ -168,13 +184,58 @@ export function newBuilder(options: { readonly id?: string } = {}): BuilderDraft
   };
 }
 
+/**
+ * The group sizes a structure runs in, in words: its distinct step groupings in order, e.g.
+ * "alone, pairs, everyone together".
+ */
+export function groupSizeOf(structure: StructureDefinition): string {
+  const words: string[] = [];
+  for (const step of structure.steps) {
+    const rule = step.grouping;
+    let word: string;
+    switch (rule.kind) {
+      case 'solo':
+        word = 'alone';
+        break;
+      case 'pairs':
+      case 'rotatePairs':
+        word = 'pairs';
+        break;
+      case 'groupsOf':
+        word =
+          rule.min === rule.max ? `groups of ${rule.min}` : `groups of ${rule.min}–${rule.max}`;
+        break;
+      case 'merge':
+      case 'fold':
+        word = `groups of ${rule.size}`;
+        break;
+      case 'all':
+        word = 'everyone together';
+        break;
+      case 'stations':
+        word = 'small groups at stations';
+        break;
+    }
+    if (!words.includes(word)) words.push(word);
+  }
+  return words.join(', ');
+}
+
 /** The structures the palette offers: the shipped library, in its own order. */
 export function palette(): readonly PaletteEntry[] {
   return STRUCTURES.map((structure) => ({
     id: structure.id,
     title: structure.title,
     summary: structure.summary,
+    groups: groupSizeOf(structure),
+    timeMs: structureTimeMs(structure, FULL_DURATION),
+    originalUrl: structure.attribution.url,
   }));
+}
+
+/** True when the string has room for one more structure. */
+export function canAdd(draft: BuilderDraft): boolean {
+  return draft.entries.length < MAX_ENTRIES;
 }
 
 /** The definition of one structure in the library, or undefined. */
@@ -201,7 +262,7 @@ function keyFor(draft: BuilderDraft, structureId: string): string {
  * its own key.
  */
 export function add(draft: BuilderDraft, structureId: string): BuilderDraft {
-  if (!findStructure(structureId)) return draft;
+  if (!findStructure(structureId) || !canAdd(draft)) return draft;
   const entry: DraftEntry = {
     key: keyFor(draft, structureId),
     structureId,
@@ -292,23 +353,39 @@ export function setCarryOver(
   return replace(draft, index, { ...entry, carryOver });
 }
 
+/** The words a collected artifact's kind reads as on screen. */
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  notes: 'notes',
+  list: 'list',
+  commitment: 'commitments',
+  position: 'positions',
+  links: 'links',
+  drawing: 'drawing',
+  rating: 'ratings',
+};
+
 /**
  * The artifacts a structure collects, in step order and without repeats: what the carry-over
  * controls offer as sources and targets.
  */
-export function artifactsOf(
-  structureId: string,
-): readonly { readonly id: string; readonly kind: string }[] {
+export function artifactsOf(structureId: string): readonly {
+  readonly id: string;
+  readonly kind: string;
+  /** What it is, in words: "notes from Solo reflection". */
+  readonly label: string;
+}[] {
   const structure = findStructure(structureId);
   if (!structure) return [];
-  const seen = new Map<string, string>();
+  const seen = new Map<string, { kind: string; label: string }>();
   for (const step of structure.steps) {
     for (const artifact of step.artifacts) {
       if (artifact.kind.kind === 'none' || artifact.kind.kind === 'votes') continue;
-      if (!seen.has(artifact.id)) seen.set(artifact.id, artifact.kind.kind);
+      if (seen.has(artifact.id)) continue;
+      const word = KIND_WORDS[artifact.kind.kind] ?? artifact.kind.kind;
+      seen.set(artifact.id, { kind: artifact.kind.kind, label: `${word} from ${step.title}` });
     }
   }
-  return [...seen].map(([id, kind]) => ({ id, kind }));
+  return [...seen].map(([id, { kind, label }]) => ({ id, kind, label }));
 }
 
 /**
@@ -444,7 +521,13 @@ export function exportDraft(draft: BuilderDraft): string {
 /** What an import did: the draft, or why the text is not a builder document. */
 export type ImportResult =
   | { readonly ok: true; readonly draft: BuilderDraft }
-  | { readonly ok: false; readonly error: string };
+  | {
+      readonly ok: false;
+      /** A plain sentence for the screen. */
+      readonly error: string;
+      /** The technical detail behind it, for a disclosure. */
+      readonly detail?: string;
+    };
 
 /**
  * Read a builder document (the JSON `exportDraft` writes, or a localStorage value) back into
@@ -454,7 +537,16 @@ export type ImportResult =
  */
 export function importDraft(text: string): ImportResult {
   const read = readStringFile(text);
-  if (!read.ok) return { ok: false, error: read.error };
+  if (!read.ok) {
+    if (read.error.startsWith('That string does not validate')) {
+      return {
+        ok: false,
+        error: 'The string in that file has a setting this app cannot read.',
+        detail: read.error,
+      };
+    }
+    return { ok: false, error: read.error };
+  }
   return { ok: true, draft: draftOf(read.file.string) };
 }
 

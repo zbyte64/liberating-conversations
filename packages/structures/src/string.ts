@@ -48,10 +48,12 @@ export const stringStepSchema = z
     /** Phase 3: optional per-use prompt, shown to the facilitator beside the structure. */
     prompt: z.string().min(1).max(600).optional(),
     /**
-     * Phase 3: scale every step duration of this structure by this percentage (the builder's
-     * "duration" control). 100 keeps the definition as written; the engine never sees it.
+     * Phase 3: a per-use scale of every step duration of this structure (the builder's
+     * "duration" control), in tenths of a percent: 1000 is the definition as written (100%),
+     * 250 a quarter as long, 3000 three times as long. The planner holds each scaled step to at
+     * least five seconds; the engine never sees the scale.
      */
-    durationMs: z.number().int().min(1_000).max(3_600_000).optional(),
+    durationMs: z.number().int().min(250).max(3_600_000).optional(),
     /** `full`: every step; `next-step`: the entry's own next-step screen only. */
     run: z.enum(['full', 'next-step']).default('full'),
     /** Carries from the previous entry. Empty for the first. */

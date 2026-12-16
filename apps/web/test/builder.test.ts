@@ -21,7 +21,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BUILDER_STORAGE_KEY,
+  canAdd,
   DURATION_MAX,
+  MAX_ENTRIES,
+  stringTimeMs,
+  structureOf,
+  structureTimeMs,
   DURATION_MIN,
   FULL_DURATION,
   add,
@@ -207,6 +212,30 @@ describe('builder: per-entry edits', () => {
     expect(draft.entries[0]?.durationMs).toBe(1500);
   });
 
+  it('offers a quarter of the written time up to three times as long', () => {
+    const draft = setDuration(draftOf(ONE_TWO_FOUR_ALL), 0, 10_000_000);
+    expect(draft.entries[0]?.durationMs).toBe(3 * FULL_DURATION);
+    const shortest = setDuration(draftOf(ONE_TWO_FOUR_ALL), 0, 1);
+    expect(shortest.entries[0]?.durationMs).toBe(250);
+    const structure = structureOf(ONE_TWO_FOUR_ALL);
+    if (!structure) throw new Error('the structure should exist');
+    expect(structureTimeMs(structure, 250)).toBeLessThan(structureTimeMs(structure, FULL_DURATION));
+  });
+
+  it('adds each entry’s time at its own duration scale into the string total', () => {
+    const one = structureOf(ONE_TWO_FOUR_ALL);
+    const two = structureOf(IMPROMPTU);
+    if (!one || !two) throw new Error('the library lacks a structure the test needs');
+    const draft = add(add(newBuilder(), ONE_TWO_FOUR_ALL), IMPROMPTU);
+    expect(stringTimeMs(draft)).toBe(
+      structureTimeMs(one, FULL_DURATION) + structureTimeMs(two, FULL_DURATION),
+    );
+    const longer = setDuration(draft, 1, 2000);
+    expect(stringTimeMs(longer)).toBe(
+      structureTimeMs(one, FULL_DURATION) + structureTimeMs(two, 2000),
+    );
+  });
+
   it('sets the string-wide title, summary and invitation', () => {
     let draft = setStringField(newBuilder(), 'title', 'Retro, March');
     draft = setStringField(draft, 'invitation', 'What shall we change?');
@@ -312,6 +341,18 @@ describe('builder: export and import', () => {
     expect(importDraft('not json').ok).toBe(false);
   });
 
+  it('explains a string that does not validate in plain words and keeps the detail', () => {
+    const file = JSON.parse(exportDraft(add(newBuilder(), IMPROMPTU))) as {
+      string: { steps: unknown[] };
+    };
+    file.string.steps = [];
+    const read = importDraft(JSON.stringify(file));
+    expect(read.ok).toBe(false);
+    if (read.ok) return;
+    expect(read.error).not.toMatch(/validate/);
+    expect(read.detail).toMatch(/does not validate/);
+  });
+
   it('refuses to export a draft that does not build', () => {
     expect(() => exportDraft(newBuilder())).toThrow(/at least one structure/);
   });
@@ -378,6 +419,34 @@ describe('builder: the browser copy', () => {
       removeItem: () => undefined,
     };
     expect(saveLocally(draftOf(ONE_TWO_FOUR_ALL), storage)).toBe('quota exceeded');
+  });
+});
+
+describe('builder: the twelve-structure limit', () => {
+  it('takes no thirteenth structure, and says so through canAdd', () => {
+    let draft = newBuilder();
+    for (let count = 0; count < MAX_ENTRIES; count += 1) draft = add(draft, IMPROMPTU);
+    expect(draft.entries).toHaveLength(MAX_ENTRIES);
+    expect(canAdd(draft)).toBe(false);
+    expect(add(draft, IMPROMPTU).entries).toHaveLength(MAX_ENTRIES);
+  });
+});
+
+describe('builder: the picker', () => {
+  it('describes each structure by its group sizes, its time and its original page', () => {
+    const entry = palette().find((candidate) => candidate.id === ONE_TWO_FOUR_ALL);
+    if (!entry) throw new Error('1-2-4-All is not in the palette');
+    expect(entry.groups).toContain('groups of 4');
+    const structure = structureOf(ONE_TWO_FOUR_ALL);
+    if (!structure) throw new Error('1-2-4-All is not in the library');
+    expect(entry.timeMs).toBe(structureTimeMs(structure, FULL_DURATION));
+    expect(entry.originalUrl).toMatch(/^https:\/\//);
+  });
+
+  it('names each carry-over artifact by its kind and the step that collects it', () => {
+    const artifacts = artifactsOf(ONE_TWO_FOUR_ALL);
+    expect(artifacts.length).toBeGreaterThan(0);
+    for (const artifact of artifacts) expect(artifact.label).toMatch(/^[a-z]+ from .+/);
   });
 });
 

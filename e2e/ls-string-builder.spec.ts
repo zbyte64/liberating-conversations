@@ -49,7 +49,10 @@ test.describe('LS string builder', () => {
     await page.getByTestId('builder-invitation').fill('What should we try this quarter?');
 
     // 3 — Add a structure and move it to the front.
-    await page.getByTestId('builder-palette').selectOption('what-so-what-now-what');
+    await page.getByTestId('builder-picker-toggle').click();
+    await page
+      .locator('[data-testid="builder-pick"][data-structure="what-so-what-now-what"]')
+      .click();
     await expect(page.getByTestId('builder-entry')).toHaveCount(4);
     // Locate the entry by its structure id: the row moves, an index-based locator would not.
     const added = page.locator(
@@ -161,6 +164,6 @@ test.describe('LS string builder', () => {
     await openHostRoom(page);
     await page.getByTestId('builder-import-input').fill('{"hello":"world"}');
     await page.getByTestId('builder-import').click();
-    await expect(page.getByTestId('builder-status')).toContainText(/Import failed/);
+    await expect(page.getByTestId('builder-import-error')).toBeVisible();
   });
 });

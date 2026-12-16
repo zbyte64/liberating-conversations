@@ -8,12 +8,15 @@
     add,
     artifactsOf,
     build,
+    canAdd,
     clearLocally,
     draftFromTemplate,
     durationLabel,
     exportDraft,
+    formatDuration,
     importDraft,
     loadLocally,
+    MAX_ENTRIES,
     move,
     newBuilder,
     palette,
@@ -23,6 +26,7 @@
     setDuration,
     setInvitation,
     setStringField,
+    stringTimeMs,
     structureOf,
     templateDrafts,
     type BuilderDraft,
@@ -58,41 +62,70 @@
     if (props.initial) draft = props.initial;
     else {
       const saved = loadLocally(props.storage);
-      if (saved) draft = saved;
+      if (saved) {
+        draft = saved;
+        status = 'Loaded the string you built last in this browser.';
+      }
     }
   });
   let status = $state('');
   let importText = $state('');
+  let importError = $state('');
+  let importDetail = $state<string | undefined>(undefined);
+  let pickerOpen = $state(false);
+
+  /** Drafts before each change, newest last, so the last change can be taken back. */
+  let history = $state<readonly BuilderDraft[]>([]);
+  const HISTORY_LIMIT = 50;
+  /** The field a run of typing went into: one typed phrase is one change to undo. */
+  let typingKey: string | undefined;
 
   const result = $derived(build(draft));
   const issues = $derived<readonly BuilderIssue[]>(result.ok ? [] : result.issues);
 
-  /** Apply a change and autosave it. */
-  function update(next: BuilderDraft): void {
+  /**
+   * Apply a change and autosave it. `typing` names the field being typed into: keystrokes in
+   * the same field are one change; anything else starts a new one.
+   */
+  function update(next: BuilderDraft, typing?: string): void {
+    if (typing === undefined || typing !== typingKey) {
+      history = [...history.slice(-(HISTORY_LIMIT - 1)), $state.snapshot(draft)];
+    }
+    typingKey = typing;
     draft = next;
     const error = saveLocally(draft, props.storage);
     status = error ?? 'Saved in this browser.';
+  }
+
+  function undo(): void {
+    const previous = history.at(-1);
+    if (!previous) return;
+    history = history.slice(0, -1);
+    typingKey = undefined;
+    draft = previous;
+    const error = saveLocally(draft, props.storage);
+    status = error ?? 'Undid the last change.';
   }
 
   function issueFor(index: number): string | undefined {
     return issues.find((issue) => issue.index === index)?.message;
   }
 
-  function onPick(event: Event): void {
-    const select = event.currentTarget as HTMLSelectElement;
-    if (select.value === '') return;
-    update(add(draft, select.value));
-    select.value = '';
+  function pick(id: string): void {
+    update(add(draft, id));
   }
 
   function onImport(event: SubmitEvent): void {
     event.preventDefault();
     const read = importDraft(importText);
     if (!read.ok) {
-      status = `Import failed: ${read.error}`;
+      importError = read.error;
+      importDetail = read.detail;
       return;
     }
-    draft = read.draft;
+    importError = '';
+    importDetail = undefined;
+    update(read.draft);
     importText = '';
     status = 'Imported.';
   }
@@ -124,6 +157,7 @@
   }
 
   const templates = templateDrafts();
+  const choices = palette();
 </script>
 
 <section
@@ -141,7 +175,8 @@
         data-testid="builder-title"
         value={draft.title}
         placeholder="Name this session"
-        oninput={(event) => update(setStringField(draft, 'title', event.currentTarget.value))}
+        oninput={(event) =>
+          update(setStringField(draft, 'title', event.currentTarget.value), 'title')}
         maxlength="80"
       />
     </label>
@@ -153,7 +188,8 @@
         rows="2"
         maxlength="600"
         value={draft.invitation}
-        oninput={(event) => update(setStringField(draft, 'invitation', event.currentTarget.value))}
+        oninput={(event) =>
+          update(setStringField(draft, 'invitation', event.currentTarget.value), 'invitation')}
       ></textarea>
     </label>
   </header>
@@ -179,7 +215,25 @@
   </section>
 
   <section aria-labelledby="string-heading" class="flex flex-col gap-3 px-2">
-    <h3 id="string-heading" class="label-caps opacity-75">The string, in order</h3>
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <h3 id="string-heading" class="label-caps opacity-75">The string, in order</h3>
+      <div class="flex flex-wrap items-center gap-3 text-sm">
+        {#if draft.entries.length > 0}
+          <span class="opacity-80" data-testid="builder-total">
+            Runs about {formatDuration(stringTimeMs(draft))} in all
+          </span>
+        {/if}
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          data-testid="builder-undo"
+          disabled={history.length === 0}
+          onclick={undo}
+        >
+          Undo last change
+        </button>
+      </div>
+    </div>
     <ol
       class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3"
       data-testid="builder-entries"
@@ -242,10 +296,13 @@
               data-entry={index}
               min={DURATION_MIN}
               max={DURATION_MAX}
-              step="100"
+              step="50"
               value={entry.durationMs}
               oninput={(event) =>
-                update(setDuration(draft, index, Number(event.currentTarget.value)))}
+                update(
+                  setDuration(draft, index, Number(event.currentTarget.value)),
+                  `duration:${index}`,
+                )}
             />
           </label>
 
@@ -259,13 +316,20 @@
               maxlength="600"
               value={entry.invitation ?? ''}
               placeholder={structure?.invitation ?? ''}
-              oninput={(event) => update(setInvitation(draft, index, event.currentTarget.value))}
-            ></textarea>
+              oninput={(event) =>
+                update(
+                  setInvitation(draft, index, event.currentTarget.value),
+                  `invitation:${index}`,
+                )}></textarea>
           </label>
 
           {#if index > 0}
             <fieldset class="flex flex-col gap-2">
-              <legend class="mb-1.5 text-sm font-semibold">Carried in from the one before</legend>
+              <legend class="mb-1.5 text-sm font-semibold">Passed on from the step before</legend>
+              <p class="text-sm opacity-75">
+                Choose what the structure before this one collected, and where this one should take
+                it.
+              </p>
               {#if entry.carryOver.length === 0}
                 <p class="text-sm opacity-75" data-testid="builder-carry-empty">
                   Nothing travels into this structure yet.
@@ -293,7 +357,7 @@
                       )}
                   >
                     {#each artifactsOf(draft.entries[index - 1]?.structureId ?? '') as artifact (artifact.id)}
-                      <option value={artifact.id}>{artifact.id}</option>
+                      <option value={artifact.id}>{artifact.label}</option>
                     {/each}
                   </select>
                   <ArrowRight size={16} strokeWidth={1.75} aria-label="into" />
@@ -314,7 +378,7 @@
                       )}
                   >
                     {#each artifactsOf(entry.structureId) as artifact (artifact.id)}
-                      <option value={artifact.id}>{artifact.id}</option>
+                      <option value={artifact.id}>{artifact.label}</option>
                     {/each}
                   </select>
                   <span class="text-sm opacity-75">as</span>
@@ -334,8 +398,8 @@
                         ),
                       )}
                   >
-                    <option value="own">each person's own</option>
-                    <option value="group">the group's</option>
+                    <option value="own">Each person's own</option>
+                    <option value="group">The whole group's</option>
                   </select>
                   <button
                     type="button"
@@ -390,20 +454,68 @@
       <li
         class="flex min-h-40 flex-col justify-center gap-2 rounded-box border-2 border-dashed border-base-content/25 p-4"
       >
-        <label class="flex flex-col gap-2">
-          <span class="font-display text-2xl">Add a structure</span>
-          <select class="select w-full" data-testid="builder-palette" onchange={onPick}>
-            <option value="">Choose…</option>
-            {#each palette() as entry (entry.id)}
-              <option value={entry.id}>{entry.title}</option>
-            {/each}
-          </select>
-        </label>
+        <button
+          type="button"
+          class="font-display rounded-field text-left text-2xl hover:underline disabled:no-underline disabled:opacity-60"
+          data-testid="builder-picker-toggle"
+          aria-expanded={pickerOpen}
+          aria-controls={pickerOpen ? 'builder-picker' : undefined}
+          disabled={!canAdd(draft)}
+          onclick={() => (pickerOpen = !pickerOpen)}
+        >
+          Add a structure
+        </button>
+        {#if !canAdd(draft)}
+          <p class="text-sm opacity-75" data-testid="builder-limit">
+            The string holds up to {MAX_ENTRIES} structures. Remove one to add another.
+          </p>
+        {/if}
         {#if draft.entries.length === 0}
           <p class="text-sm opacity-75" data-testid="builder-empty">Add at least one structure.</p>
         {/if}
       </li>
     </ol>
+
+    {#if pickerOpen && canAdd(draft)}
+      <section
+        id="builder-picker"
+        aria-labelledby="picker-heading"
+        class="flex flex-col gap-2 rounded-box border border-base-content/25 p-4"
+        data-testid="builder-picker"
+      >
+        <h4 id="picker-heading" class="font-display text-2xl">Choose a structure to add</h4>
+        <ul class="flex flex-col divide-y divide-base-300">
+          {#each choices as choice (choice.id)}
+            <li class="flex flex-wrap items-start gap-3 py-3">
+              <div class="flex min-w-0 flex-1 flex-col gap-1">
+                <span class="font-semibold">{choice.title}</span>
+                <span class="line-clamp-2 text-sm opacity-80">{choice.summary}</span>
+                <span class="text-sm opacity-75">
+                  Groups: {choice.groups}. About {formatDuration(choice.timeMs)} as written.
+                </span>
+                <a
+                  class="link text-sm"
+                  href={choice.originalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Read the original<span class="sr-only"> (opens in a new tab)</span>
+                </a>
+              </div>
+              <button
+                type="button"
+                class="btn btn-outline btn-sm"
+                data-testid="builder-pick"
+                data-structure={choice.id}
+                onclick={() => pick(choice.id)}
+              >
+                Add {choice.title}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
 
     {#if !result.ok && issues.some((issue) => issue.index === -1)}
       <ul class="list-disc pl-5 text-sm text-error" role="alert" data-testid="builder-issues">
@@ -484,6 +596,21 @@
           Import
         </button>
       </div>
+      {#if importError}
+        <div
+          class="flex flex-col gap-1 text-sm text-error"
+          role="alert"
+          data-testid="builder-import-error"
+        >
+          <p>{importError}</p>
+          {#if importDetail}
+            <details>
+              <summary class="cursor-pointer">Technical detail</summary>
+              <p class="mt-1 text-xs break-words">{importDetail}</p>
+            </details>
+          {/if}
+        </div>
+      {/if}
     </form>
   </section>
 </section>

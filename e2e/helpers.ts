@@ -109,7 +109,8 @@ export async function newRoom(
   await openHostRoom(page);
 
   // The host builds the string on the room's board, before Start.
-  await page.getByTestId('builder-palette').selectOption(structureId);
+  await page.getByTestId('builder-picker-toggle').click();
+  await page.locator(`[data-testid="builder-pick"][data-structure="${structureId}"]`).click();
   await expect(
     page.locator(`[data-testid="builder-entry"][data-structure="${structureId}"]`),
   ).toHaveCount(1);
