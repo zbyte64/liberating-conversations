@@ -441,7 +441,9 @@
   color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
 }
 
-/* A board sharing the surface with a wall: the board takes the larger share. */
+/* A board sharing the surface with a wall: the board takes the larger share on a desktop. On a
+ * phone the wall is the thing to read, so it takes the larger share there and the board keeps
+ * a strip for its composer. */
 .split-board {
   flex: 2 1 0;
   min-height: 12rem;
@@ -451,6 +453,20 @@
 
 .split-board > .board-frame {
   flex: 1 1 0;
+}
+
+@media (max-width: 47.99rem) {
+  /* The phone's board region is short, so the wall is not squeezed into it: the board and the
+   * wall keep their natural heights and the board region scrolls as one, every card reachable. */
+  .split-board {
+    flex: 0 0 auto;
+    height: 16rem;
+  }
+
+  .split-board + .wall {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
 }
 
 /* ---- Filling ladders: one rung per step, the room climbs downwards. ---- */
