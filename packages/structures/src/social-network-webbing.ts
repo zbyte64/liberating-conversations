@@ -54,6 +54,14 @@ const COMMITMENTS: ArtifactInput = {
   label: 'Commitments',
 };
 
+const INTRODUCTIONS: ArtifactInput = {
+  id: 'introductions',
+  kind: { kind: 'notes' },
+  scope: 'participant',
+  carry: 'own',
+  label: 'First introduction',
+};
+
 /**
  * Social Network Webbing.
  *
@@ -165,12 +173,12 @@ export const socialNetworkWebbing: StructureInput = {
         'Close by naming who makes the first introduction, and by when the room will check it was made.',
       grouping: { kind: 'groupsOf', min: 4, max: 8 },
       durationMs: 5 * 60_000,
-      artifacts: [ROLES, PEOPLE, LINKS, COMMITMENTS],
+      artifacts: [ROLES, PEOPLE, LINKS, COMMITMENTS, INTRODUCTIONS],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'network-map',
-        artifacts: ['roles', 'people', 'links', 'commitments'],
+        artifacts: ['roles', 'people', 'links', 'commitments', 'introductions'],
         weaveFrom: 'weave',
       },
     },

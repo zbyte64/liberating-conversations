@@ -71,6 +71,8 @@
   overflow: auto;
   display: grid;
   align-content: center;
+  /* The diagram is sized to the space left after the tray and composer, not the whole frame. */
+  container-type: size;
 }
 
 .note-board {
@@ -91,7 +93,8 @@
 }
 
 /* A fixed template: the board keeps the template's shape, so a place means the same zone on
- * every screen. Cards are a fixed share of its width (template.ts `CARD_CENTRE` assumes 15%). */
+ * every screen. Cards are a fixed share of its width on a wide board, and never narrower than
+ * 8rem on a phone where a 15% share would be a strip too narrow to read. */
 .note-board.diagram {
   /* The largest board of the template's aspect that fits the cell; never narrower than 40rem,
    * which the diagram-scroll wrapper scrolls. */
@@ -102,6 +105,8 @@
   padding: 0;
   flex: none;
   overflow: visible;
+  --placed-card-width: max(15%, 8rem);
+  --placed-card-min-height: 6.5rem;
 }
 
 .board-empty {
@@ -407,14 +412,17 @@
   background: color-mix(in oklab, var(--color-ink-text) 12%, transparent);
 }
 
-/* A fixed template's card: a fixed share of the diagram's width, so the place math holds. */
+/* A fixed template's card: a share of the diagram's width, with a readable minimum on a
+ * phone. `StickyCard` clamps its position so the minimum-sized card still stays inside. */
 .note-board.diagram .sticky-note.placed {
-  /* Border-box, so the card is exactly the 15% `template.ts` CARD_CENTRE reckons with. */
   box-sizing: border-box;
-  width: 15%;
+  width: var(--placed-card-width);
   max-width: none;
   padding: 0.35rem 0.45rem 0.25rem;
-  font-size: clamp(0.7rem, 1.6cqi, 0.85rem);
+  font-size: clamp(0.8rem, 1.6cqi, 0.9rem);
+}
+.note-board.diagram .sticky-note.placed .note-text {
+  font-size: clamp(0.8125rem, 1.6cqi, 0.9rem);
 }
 
 /* ---- Static walls: the harvest of released cards and the other owners' wall lists. ---- */

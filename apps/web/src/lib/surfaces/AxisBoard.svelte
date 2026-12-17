@@ -301,7 +301,7 @@
 </script>
 
 <section
-  class="template-surface"
+  class="template-surface axis-surface"
   data-testid="axis-board"
   data-template={template?.id}
   aria-labelledby="axis-board-heading"
@@ -362,134 +362,144 @@
       </div>
     {/if}
 
-    <div class="axis-field" class:zoomed>
-      <div class="zoom-row">
-        <button
-          type="button"
-          class="btn btn-sm btn-ghost"
-          aria-pressed={zoomed}
-          data-testid="diagram-zoom"
-          onclick={() => (zoomed = !zoomed)}
-        >
-          {zoomed ? 'Fit to screen' : 'Zoom in'}
-        </button>
-        {#if zoomed}<span class="zoom-cue">Scroll sideways for more.</span>{/if}
-      </div>
-      <div class="diagram-scroll">
-        <div
-          class="axis-frame"
-          style:--board-aspect={template.aspect}
-          bind:this={frame}
-          data-testid="axis-frame"
-        >
-          <TemplateArt drawing={template}>
-            {#each shapes as shape (shape.key)}
-              <polygon class="axis-shape {shape.kind}" points={shape.points} />
-            {/each}
-            {#each partners as partner (partner.owner)}
-              {#each template.axes as axis (axis.id)}
-                {@const own = myValue(axis)}
-                {@const theirs = valueOf(partner, axis)}
-                {#if own !== undefined && theirs !== undefined}
-                  {@const from = axisPoint(axis, own)}
-                  {@const to = axisPoint(axis, theirs)}
-                  <line
-                    class="fold-line"
-                    x1={from.x * 1000}
-                    y1={from.y * height}
-                    x2={to.x * 1000}
-                    y2={to.y * height}
-                  />
-                {/if}
-              {/each}
-            {/each}
-          </TemplateArt>
-
-          {#each others as person, index (person.owner)}
-            {#each template.axes as axis (axis.id)}
-              {@const value = valueOf(person, axis)}
-              {#if value !== undefined}
-                <div
-                  class="axis-dot other"
-                  data-testid="axis-dot"
-                  data-owner={person.owner}
-                  data-axis={axis.id}
-                  role="img"
-                  aria-label="{view.visibility === 'all'
-                    ? person.ownerName
-                    : 'Someone'}: {axis.label}, {percent(value)}"
-                  style="{dotStyle(
-                    axis,
-                    value,
-                    lanes.get(axis.id)?.[index] ?? 0,
-                  )}; --dot-ink: {inkOf(person.owner)}"
-                  style:transition={reduced ? 'none' : undefined}
-                  {@attach settleMotion(value)}
-                >
-                  {#if view.visibility === 'all'}
-                    <span class="axis-dot-name">{person.ownerName}</span>
-                  {/if}
-                </div>
-              {/if}
-            {/each}
-          {/each}
-
-          {#each template.axes as axis (axis.id)}
-            {@const value = myValue(axis)}
-            {@const point = axisPoint(axis, value ?? 0.5)}
+    <div class="axis-layout">
+      <div class="axis-column">
+        <div class="axis-field" class:zoomed>
+          <div class="zoom-row">
+            <button
+              type="button"
+              class="btn btn-sm btn-ghost"
+              aria-pressed={zoomed}
+              data-testid="diagram-zoom"
+              onclick={() => (zoomed = !zoomed)}
+            >
+              {zoomed ? 'Fit to screen' : 'Zoom in'}
+            </button>
+            {#if zoomed}<span class="zoom-cue">Scroll sideways for more.</span>{/if}
+          </div>
+          <div class="diagram-scroll">
             <div
-              class="axis-dot mine"
-              class:unset={value === undefined}
-              class:dragging={drag?.axis.id === axis.id}
-              role="slider"
-              tabindex="0"
-              data-testid="axis-dot-mine"
-              data-axis={axis.id}
-              aria-label={axis.label}
-              aria-valuemin="0"
-              aria-valuemax="100"
-              aria-valuenow={value === undefined ? undefined : Math.round(value * 100)}
-              aria-valuetext={value === undefined ? 'Not placed yet' : percent(value)}
-              style="left: {point.x * 100}%; top: {point.y * 100}%; --dot-ink: {inkOf(ownPeerId)}"
-              onpointerdown={(event) => grab(event, axis)}
-              onpointermove={moveDot}
-              onpointerup={letGo}
-              onpointercancel={abandon}
-              onkeydown={(event) => keyOn(event, axis)}
-            ></div>
+              class="axis-frame"
+              style:--board-aspect={template.aspect}
+              bind:this={frame}
+              data-testid="axis-frame"
+            >
+              <TemplateArt drawing={template}>
+                {#each shapes as shape (shape.key)}
+                  <polygon class="axis-shape {shape.kind}" points={shape.points} />
+                {/each}
+                {#each partners as partner (partner.owner)}
+                  {#each template.axes as axis (axis.id)}
+                    {@const own = myValue(axis)}
+                    {@const theirs = valueOf(partner, axis)}
+                    {#if own !== undefined && theirs !== undefined}
+                      {@const from = axisPoint(axis, own)}
+                      {@const to = axisPoint(axis, theirs)}
+                      <line
+                        class="fold-line"
+                        x1={from.x * 1000}
+                        y1={from.y * height}
+                        x2={to.x * 1000}
+                        y2={to.y * height}
+                      />
+                    {/if}
+                  {/each}
+                {/each}
+              </TemplateArt>
+
+              {#each others as person, index (person.owner)}
+                {#each template.axes as axis (axis.id)}
+                  {@const value = valueOf(person, axis)}
+                  {#if value !== undefined}
+                    <div
+                      class="axis-dot other"
+                      data-testid="axis-dot"
+                      data-owner={person.owner}
+                      data-axis={axis.id}
+                      role="img"
+                      aria-label="{view.visibility === 'all'
+                        ? person.ownerName
+                        : 'Someone'}: {axis.label}, {percent(value)}"
+                      style="{dotStyle(
+                        axis,
+                        value,
+                        lanes.get(axis.id)?.[index] ?? 0,
+                      )}; --dot-ink: {inkOf(person.owner)}"
+                      style:transition={reduced ? 'none' : undefined}
+                      {@attach settleMotion(value)}
+                    >
+                      {#if view.visibility === 'all'}
+                        <span class="axis-dot-name">{person.ownerName}</span>
+                      {/if}
+                    </div>
+                  {/if}
+                {/each}
+              {/each}
+
+              {#each template.axes as axis (axis.id)}
+                {@const value = myValue(axis)}
+                {@const point = axisPoint(axis, value ?? 0.5)}
+                <div
+                  class="axis-dot mine"
+                  class:unset={value === undefined}
+                  class:dragging={drag?.axis.id === axis.id}
+                  role="slider"
+                  tabindex="0"
+                  data-testid="axis-dot-mine"
+                  data-axis={axis.id}
+                  aria-label={axis.label}
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow={value === undefined ? undefined : Math.round(value * 100)}
+                  aria-valuetext={value === undefined ? 'Not placed yet' : percent(value)}
+                  style="left: {point.x * 100}%; top: {point.y * 100}%; --dot-ink: {inkOf(
+                    ownPeerId,
+                  )}"
+                  onpointerdown={(event) => grab(event, axis)}
+                  onpointermove={moveDot}
+                  onpointerup={letGo}
+                  onpointercancel={abandon}
+                  onkeydown={(event) => keyOn(event, axis)}
+                ></div>
+              {/each}
+            </div>
+          </div>
+        </div>
+        {#if partners.length > 0 && template.axes.some((axis) => myValue(axis) !== undefined)}
+          <p class="axis-fold text-base-content/70" data-testid="axis-fold">
+            Folded with {partners.map((person) => person.ownerName).join(', ')}
+          </p>
+        {/if}
+        {#if template.axes.some((axis) => myValue(axis) === undefined)}
+          <p class="axis-hint text-base-content/70">
+            Drag your dot to where you stand, or use the arrow keys.
+          </p>
+        {/if}
+      </div>
+
+      {#if noteBoards.length > 0}
+        <div class="axis-notes-column">
+          {#each noteBoards as board (board.id)}
+            <section class="axis-notes" aria-label={board.label}>
+              <h4 class="axis-notes-title">{board.label}</h4>
+              <NoteBoard
+                cards={cardsOf(board.id)}
+                {ownPeerId}
+                stepId={view.stepId}
+                rungLabel={(stepId) => rungMark(view.structureSteps, stepId)}
+                testId="axis-notes-{board.id}"
+                emptyText="Write your first {board.label.toLowerCase()}."
+                composerPlaceholder="Write to {board.label}…"
+                onAdd={(text) => onSaveNote(board.id, text)}
+                onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+                onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+                onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+              />
+            </section>
           {/each}
         </div>
-      </div>
+      {/if}
     </div>
-    {#if partners.length > 0 && template.axes.some((axis) => myValue(axis) !== undefined)}
-      <p class="axis-fold text-base-content/70" data-testid="axis-fold">
-        Folded with {partners.map((person) => person.ownerName).join(', ')}
-      </p>
-    {/if}
-    {#if template.axes.some((axis) => myValue(axis) === undefined)}
-      <p class="axis-hint text-base-content/70">
-        Drag your dot to where you stand, or use the arrow keys.
-      </p>
-    {/if}
-
-    {#each noteBoards as board (board.id)}
-      <section class="axis-notes" aria-label={board.label}>
-        <h4 class="axis-notes-title">{board.label}</h4>
-        <NoteBoard
-          cards={cardsOf(board.id)}
-          {ownPeerId}
-          stepId={view.stepId}
-          rungLabel={(stepId) => rungMark(view.structureSteps, stepId)}
-          testId="axis-notes-{board.id}"
-          emptyText="Write your first {board.label.toLowerCase()}."
-          composerPlaceholder="Write to {board.label}…"
-          onAdd={(text) => onSaveNote(board.id, text)}
-          onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-          onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-          onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-        />
-      </section>
-    {/each}
   {:else}
     <p class="p-4 text-base-content/70" data-testid="axis-missing">
       This build cannot draw this step's diagram.

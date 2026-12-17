@@ -9,6 +9,7 @@ import {
   HOST_CAPABILITIES,
   DEFAULT_MEMBER_CAPABILITIES,
   SessionHost,
+  carryArtifacts,
   type LsStringPlan,
   type SessionMember,
 } from '../src/index.js';
@@ -229,5 +230,43 @@ describe('an unreleased wall does not leak into the next structure', () => {
         .filter((value) => value.artifactId === 'notes')
         .map((value) => value.text),
     ).toEqual(['released idea']);
+  });
+});
+
+describe('a step id another structure also uses', () => {
+  it('does not pull the previous structure’s cards in when no carry-over asks for them', () => {
+    const [step] = oneStep({ id: 'star', steps: [noteStep('actions', 'actions')] }).steps;
+    if (!step) throw new Error('fixture has no step');
+    // Ecocycle's last step is also `actions`, with an `actions` board: same ids, other structure.
+    const ecocycleCard = {
+      stepId: 'actions',
+      artifactId: 'actions',
+      owner: 'p2',
+      scope: 'participant' as const,
+      text: 'Recruit two volunteers',
+      noteId: 'n1',
+      updatedAt: 1,
+    };
+    const started = carryArtifacts(
+      step,
+      [ecocycleCard],
+      [],
+      1,
+      [{ ...ecocycleCard, entry: 0 }],
+      new Set(['actions']),
+      false,
+    );
+    expect(started).toEqual([]);
+    // A carry-over that names the artifact still moves it.
+    const carried = carryArtifacts(
+      step,
+      [ecocycleCard],
+      [{ fromArtifact: 'actions', toArtifact: 'actions', scope: 'own' }],
+      1,
+      [{ ...ecocycleCard, entry: 0 }],
+      new Set(['actions']),
+      false,
+    );
+    expect(carried.map((card) => card.text)).toEqual(['Recruit two volunteers']);
   });
 });

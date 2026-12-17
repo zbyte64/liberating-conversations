@@ -4,6 +4,7 @@ import { AXIS_TEMPLATES, BOARD_TEMPLATES } from '@libcon/structures';
 
 import {
   AGREEMENT_CERTAINTY,
+  attachmentOf,
   AXES,
   axisDirection,
   axisPoint,
@@ -21,6 +22,7 @@ import {
   STAR,
   STRADDLE,
   TEMPLATES,
+  wrapLabel,
   zoneBox,
   zonesAt,
 } from '#lib/surfaces/template';
@@ -184,5 +186,63 @@ describe('the Ecocycle zones', () => {
     expect(occupied.has('rigidity-trap')).toBe(true);
     expect(occupied.has('birth')).toBe(true);
     expect(occupied.has('scarcity-trap')).toBe(false);
+  });
+});
+
+describe('template labels', () => {
+  it('wraps a long axis statement into lines that stay inside its box', () => {
+    const lines = wrapLabel('VOLUNTEERS MAY RETURN TO OFF', 360, 26);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join(' ')).toBe('VOLUNTEERS MAY RETURN TO OFF');
+    for (const line of lines) expect(line.length * 26 * 0.68).toBeLessThanOrEqual(360);
+  });
+
+  it('leaves a short label on one line and keeps explicit line breaks', () => {
+    expect(wrapLabel('Rules change', 360, 26)).toEqual(['Rules change']);
+    expect(wrapLabel('Rigidity\ntrap', 360, 26)).toEqual(['Rigidity', 'trap']);
+  });
+
+  it('gives the scenario matrix its axis statements enough width to wrap, not clip', () => {
+    const titles = SCENARIO_MATRIX.texts ?? [];
+    expect(titles.find((text) => text.slot === 'x-title')?.wrap).toBeGreaterThan(0);
+    expect(titles.find((text) => text.slot === 'y-title')?.wrap).toBeGreaterThan(0);
+    // Left labels start at their corner, right labels end at theirs: neither runs off the box.
+    const anchors = SCENARIO_MATRIX.zones.map((zone) => [zone.id, zone.labelAnchor]);
+    expect(anchors).toContainEqual(['top-left', 'start']);
+    expect(anchors).toContainEqual(['top-right', 'end']);
+    expect(anchors).toContainEqual(['bottom-left', 'start']);
+    expect(anchors).toContainEqual(['bottom-right', 'end']);
+  });
+
+  it('keeps cards clear of a quadrant label band (cardInset)', () => {
+    const zone = SCENARIO_MATRIX.zones.find((candidate) => candidate.id === 'top-left');
+    if (zone === undefined) throw new Error('the top-left quadrant is missing');
+    const clamped = clampToZone({ x: 0.2, y: 0 }, zone);
+    expect(clamped.y).toBeGreaterThanOrEqual(zone.cardInset?.top ?? 0);
+    expect(clamped.y).toBeLessThan(0.5);
+  });
+});
+
+describe('hanging notes attachment', () => {
+  it('resolves a first-steps declaration to the strategies artifact it hangs on', () => {
+    const declaration = attachmentOf([
+      { artifactId: 'scenario', kind: 'notes', label: 'Scenario' },
+      { artifactId: 'strategies', kind: 'notes', label: 'Strategies' },
+      {
+        artifactId: 'first-steps',
+        kind: 'notes',
+        label: 'First step',
+        attachTo: 'strategies',
+      },
+    ]);
+    expect(declaration).toEqual({
+      notesId: 'first-steps',
+      targetId: 'strategies',
+      label: 'First step',
+    });
+  });
+
+  it('returns no attachment when the step declares no hanging notes', () => {
+    expect(attachmentOf([{ artifactId: 'scenario', kind: 'notes' }])).toBeUndefined();
   });
 });

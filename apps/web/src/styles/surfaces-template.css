@@ -20,6 +20,13 @@
   min-height: 0;
   container-type: size;
 }
+/* The note board fills the frame under the zoom row, so its diagram-scroll sizes the board
+   to the room left after the tray and composer. */
+.template-frame > .board-frame {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+}
 
 /* A diagram fits the screen whole: a phone sees all of it, not a cut-off part. Zoomed, it keeps
  * a 40rem floor and the diagram-scroll wrapper scrolls it sideways (templates never reflow). */
@@ -49,6 +56,10 @@
   pointer-events: none;
   /* Zone names near the edge stay whole rather than clipped at the drawing's box. */
   overflow: visible;
+}
+/* The words of a diagram sit above the cards, so a card never hides an axis or quadrant label. */
+.template-art.template-labels {
+  z-index: 2;
 }
 
 .template-art path.draw-on {
@@ -132,7 +143,8 @@
   background: color-mix(in oklab, var(--color-base-100) 45%, transparent);
 }
 .template-zone.mine {
-  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+  /* A marker, not a box over the quadrant: my group's future is marked by its title alone. */
+  background: transparent;
 }
 
 /* The circle: a hand-drawn ring in base-content ink. It never takes pointer events. */
@@ -225,7 +237,11 @@
 }
 
 .template-members {
-  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  fill: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  stroke: none;
+  font-size: max(18px, var(--label-min, 0px));
+  font-weight: 500;
+  letter-spacing: 0.02em;
 }
 
 /* First steps: an action attached to a card. Outlined, not coloured, so it reads apart from a
@@ -269,12 +285,53 @@
 
 /* The axis board (AxisBoard.svelte): dots on a template's axes, drawn over TemplateArt. The field
  * is the cell the frame fits, as the template frame is. */
+/* The compass and its note boards: side by side on a wide screen, stacked on a phone. */
+.axis-layout {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+.axis-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 0;
+}
+.axis-notes-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.axis-notes {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.axis-notes > .board-frame {
+  flex: none;
+  height: auto;
+}
+.axis-notes .board-wrap {
+  flex: none;
+}
+.axis-notes .note-board {
+  flex: none;
+  min-height: 7rem;
+}
+/* On a phone the compass keeps its square and fits the board width, capped to a share of the
+   screen height so the note rows below are only a short scroll away. */
 .axis-field {
   display: flex;
-  flex: 1 1 auto;
+  flex: none;
   flex-direction: column;
   justify-content: center;
   width: 100%;
+  height: min(100vw, 55dvh);
   min-height: 0;
   container-type: size;
 }
@@ -286,6 +343,45 @@
 }
 .axis-field.zoomed .axis-frame {
   width: max(36rem, min(100cqw, calc(100cqh * var(--board-aspect))));
+}
+
+@media (min-width: 64rem) {
+  .axis-layout {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    min-height: 0;
+  }
+  .axis-surface:has(.axis-notes-column) .axis-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+  }
+  .axis-field {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+  .axis-notes-column {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .axis-notes {
+    flex: 1 1 0;
+    min-height: 10rem;
+  }
+  .axis-notes > .board-frame {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+  .axis-notes .board-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .axis-notes .note-board {
+    flex: 1 1 0;
+    min-height: 0;
+  }
 }
 .axis-dot {
   position: absolute;

@@ -49,12 +49,21 @@ const within = (value: number, low: number, high: number): number =>
 /**
  * A card's place (its top-left) moved so its centre stays inside `quadrant`, and inside the
  * board. A card dragged across the centre lines lands at the nearest edge of its own future.
+ * The quadrant's top and bottom label bands (`cardInset`) are kept clear of the card's edges.
  */
 export function clampToQuadrant(pos: Place, quadrant: Quadrant): Place {
   const rect = quadrantRect(quadrant);
+  const zone = SCENARIO_MATRIX.zones.find((candidate) => candidate.id === quadrant);
+  const topInset = zone?.cardInset?.top ?? 0;
+  const bottomInset = zone?.cardInset?.bottom ?? 0;
+  const top = rect.y + topInset;
+  const bottom =
+    bottomInset > 0
+      ? rect.y + rect.h - bottomInset - 2 * CARD_CENTRE.y
+      : rect.y + rect.h - CARD_CENTRE.y;
   return {
     x: clamp01(within(pos.x, rect.x - CARD_CENTRE.x, rect.x + rect.w - CARD_CENTRE.x)),
-    y: clamp01(within(pos.y, rect.y - CARD_CENTRE.y, rect.y + rect.h - CARD_CENTRE.y)),
+    y: clamp01(within(pos.y, top, bottom)),
   };
 }
 

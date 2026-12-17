@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { FlowView } from '@libcon/agent-peer';
 
 import { axisTitles, clampToQuadrant, quadrantsOf } from '#lib/surfaces/scenario';
-import { CARD_CENTRE } from '#lib/surfaces/template';
+import { CARD_CENTRE, SCENARIO_MATRIX } from '#lib/surfaces/template';
 
 type Rung = FlowView['priorRungs'][number];
 
@@ -71,10 +71,13 @@ describe('a card kept in its own future', () => {
     expect(clampToQuadrant({ x: 0.1, y: 0.2 }, 'top-left')).toEqual({ x: 0.1, y: 0.2 });
   });
 
-  it('keeps a bottom-right card inside the bottom-right quadrant', () => {
+  it('keeps a bottom-right card inside the bottom-right quadrant, clear of its axis title', () => {
     const pos = clampToQuadrant({ x: 0, y: 0 }, 'bottom-right');
     expect(pos.x).toBeCloseTo(0.5 - CARD_CENTRE.x, 9);
-    expect(pos.y).toBeCloseTo(0.5 - CARD_CENTRE.y, 9);
+    // The horizontal statement and the quadrants' own top labels reserve a band below the line.
+    const zone = SCENARIO_MATRIX.zones.find((candidate) => candidate.id === 'bottom-right');
+    expect(pos.y).toBeCloseTo(0.5 + (zone?.cardInset?.top ?? 0), 9);
+    expect(pos.y).toBeGreaterThan(0.5);
   });
 });
 

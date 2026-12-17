@@ -92,8 +92,12 @@
   data-owner={card.owner}
   data-born={card.bornStepId}
   data-layout-id={draggable.isDragging ? undefined : card.noteId}
-  style:left={placed ? `${place.x * 100}%` : undefined}
-  style:top={placed ? `${place.y * 100}%` : undefined}
+  style:left={placed
+    ? `min(${place.x * 100}%, calc(100% - var(--placed-card-width, 0px)))`
+    : undefined}
+  style:top={placed
+    ? `min(${place.y * 100}%, calc(100% - var(--placed-card-min-height, 0px)))`
+    : undefined}
   style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
   style:--tilt="{tiltOf(card.noteId)}deg"
   in:scale={popIn()}

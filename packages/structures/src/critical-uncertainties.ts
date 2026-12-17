@@ -255,7 +255,6 @@ export const criticalUncertainties: StructureInput = {
         template: 'scenario-matrix',
         artifacts: ['scenario', 'strategies', 'first-steps'],
         axesFrom: 'axis-dots',
-        highlight: ['robust'],
       },
     },
   ],

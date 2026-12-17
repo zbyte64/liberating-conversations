@@ -27,6 +27,7 @@
     type Link,
     type MapNodeData,
     nudged,
+    ownerMaps,
     type Place,
     placeOfTopLeft,
     placePeople,
@@ -51,8 +52,11 @@
   const ROLES = 'roles';
   const LINKS = 'links';
   const COMMITMENTS = 'commitments';
+  const INTRODUCTIONS = 'introductions';
   const UNDO_MS = 5000;
   const NEUTRAL = '#ece8df';
+  /** Nominal square for the room step's small multiples (pixels, scaled to each map box). */
+  const MINI_SIDE = 320;
 
   let flow = $state<FlowModule | null>(null);
   let nodeTypes = $state<NodeTypes | null>(null);
@@ -91,12 +95,15 @@
   /** The link whose commitment is being written. */
   let commitTo = $state<string | null>(null);
   let commitDraft = $state('');
+  let introductionDraft = $state('');
 
   const steps = $derived(view.structureSteps.map((step) => step.id));
   const declares = (artifactId: string): boolean =>
     view.surface?.artifacts?.includes(artifactId) ?? false;
   /** Editing is for the step's own group; the room step is read-only. */
   const writable = $derived(view.visibility !== 'all');
+  /** The room step lays every person's map side by side instead of one shared map. */
+  const sideBySide = $derived(view.visibility === 'all');
   /** From the weave step on, a new link and the closing triangles appear. */
   const weaving = $derived(isNewLink(view.stepId, view.surface?.weaveFrom, steps));
 
@@ -122,8 +129,9 @@
 
   const canEdit = (card: BoardCard): boolean => writable && card.owner === ownPeerId;
 
+  const allPeople = $derived(cards(PEOPLE).filter((card) => card.noteId !== torn?.noteId));
   const people = $derived(
-    cards(PEOPLE).filter((card) => members.includes(card.owner) && card.noteId !== torn?.noteId),
+    sideBySide ? allPeople : allPeople.filter((card) => members.includes(card.owner)),
   );
   const personById = $derived(new Map(people.map((card) => [card.noteId, card])));
   const nameOf = (noteId: string): string => personById.get(noteId)?.text ?? '';
@@ -173,11 +181,12 @@
       }
       const [a, b] = artifact.ends;
       if (!personById.has(a) || !personById.has(b)) return [];
-      const row: Link & { noteId: string; mine: boolean; isNew: boolean } = {
+      const row: Link & { noteId: string; owner: string; mine: boolean; isNew: boolean } = {
         a,
         b,
         relation: artifact.relation,
         noteId: artifact.noteId,
+        owner: artifact.owner,
         mine: artifact.owner === ownPeerId,
         isNew: isNewLink(artifact.bornStepId ?? artifact.stepId, view.surface?.weaveFrom, steps),
       };
@@ -197,11 +206,67 @@
   const commitments = $derived(declares(COMMITMENTS) ? cards(COMMITMENTS) : []);
   const commitmentsOn = (linkId: string): BoardCard[] =>
     commitments.filter((card) => card.attachedTo === linkId);
+  const introductions = $derived(declares(INTRODUCTIONS) ? cards(INTRODUCTIONS) : []);
   const taken = $derived(
     connecting === null
       ? new Set<string>()
       : relationsBetween(links, connecting.from, connecting.to),
   );
+
+  /** Who has a map in the room step: anyone who put a person on one or drew a link. */
+  const mapOwners = $derived.by(() => {
+    const owners: string[] = [];
+    for (const person of people) {
+      if (!owners.includes(person.owner)) owners.push(person.owner);
+    }
+    for (const link of links) {
+      if (!owners.includes(link.owner)) owners.push(link.owner);
+    }
+    return owners;
+  });
+
+  /**
+   * The room step's small maps: each author's own links over their group's people, laid out
+   * with the same ring rules (`placePeople`) and committed at the same nominal size.
+   */
+  const miniMaps = $derived.by(() => {
+    const maps = ownerMaps(
+      mapOwners,
+      view.groups.map((group) => ({ members: group.members })),
+      links.map((link) => ({ id: link.noteId, owner: link.owner })),
+    );
+    const square = { side: MINI_SIDE, left: 0, top: 0 };
+    return maps.map((map) => {
+      const linkIds = new Set(map.linkIds);
+      const mapLinks = links.filter((link) => linkIds.has(link.noteId));
+      const endpoints = new Set(mapLinks.flatMap((link) => [link.a, link.b]));
+      const nodes = people.filter(
+        (person) => map.members.includes(person.owner) || endpoints.has(person.noteId),
+      );
+      const boxes = new Map(nodes.map((person) => [person.noteId, chipBox(person.text)]));
+      const known = nodes.flatMap((person) => {
+        const at = localPos.get(person.noteId) ?? person.pos;
+        const box = boxes.get(person.noteId);
+        return at === undefined || box === undefined ? [] : [{ id: person.noteId, box, at }];
+      });
+      const placedIds = new Set(known.map((entry) => entry.id));
+      const unplaced = nodes.flatMap((person) => {
+        if (placedIds.has(person.noteId)) return [];
+        const box = boxes.get(person.noteId);
+        return box === undefined ? [] : [{ id: person.noteId, box }];
+      });
+      const spots = placePeople(square, bandOfStep(view.stepId), [], known, unplaced);
+      const ownerName =
+        nodes.find((person) => person.owner === map.owner)?.ownerName ??
+        view.roster.find((member) => member.peer === map.owner)?.name ??
+        'Someone';
+      return { ...map, mapLinks, nodes, boxes, spots, square, ownerName };
+    });
+  });
+
+  function miniPercent(value: number): string {
+    return `${((value / MINI_SIDE) * 100).toFixed(2)}%`;
+  }
 
   const nodes = $derived<Node<MapNodeData>[]>(
     placed.map(({ card: person, box, place }) => ({
@@ -263,6 +328,7 @@
     choosing = null;
     editing = null;
     commitTo = null;
+    introductionDraft = '';
     watching = [];
     commitTorn();
   });
@@ -445,6 +511,16 @@
     commitDraft = '';
   }
 
+  /** The room's agreed first introduction, recorded as a note of the room step's own board. */
+  function addIntroduction(event: SubmitEvent): void {
+    event.preventDefault();
+    const text = introductionDraft.trim();
+    if (text === '' || !declares(INTRODUCTIONS)) return;
+    watchNew(INTRODUCTIONS, `Undo: introduction "${text}"`, (a) => a.text === text);
+    onSaveNote(INTRODUCTIONS, text);
+    introductionDraft = '';
+  }
+
   onMount(() => {
     let alive = true;
     void Promise.all([
@@ -464,331 +540,426 @@
   onDestroy(commitTorn);
 </script>
 
-<section class="surface network-map" data-testid="network-map">
+<section class="surface network-map" class:nm-room={sideBySide} data-testid="network-map">
   <h3 class="sr-only">Network map</h3>
 
-  <div class="nm-map">
-    {#if view.visibility === 'all' && view.groups.length > 1}
-      <div class="nm-groups join" role="group" aria-label="Groups" data-testid="group-switch">
-        {#each view.groups as group (group.id)}
-          <button
-            type="button"
-            class="btn btn-sm join-item"
-            class:btn-active={group.id === activeGroup?.id}
-            data-testid="group-tab"
-            aria-pressed={group.id === activeGroup?.id}
-            onclick={() => (viewedGroup = group.id)}
-          >
-            {group.names.join(', ')}
-          </button>
+  {#if sideBySide}
+    <section class="nm-side-by-side" data-testid="network-side-by-side">
+      {#if roleCards.length > 0}
+        <ul class="nm-legend" data-testid="role-legend">
+          {#each roleCards as role, index (role.noteId)}
+            <li
+              class="nm-legend-item"
+              data-testid="role-legend-item"
+              style:--swatch={NOTE_COLORS[index % NOTE_COLORS.length]}
+            >
+              {role.text}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      <div class="nm-mini-grid">
+        {#each miniMaps as map (map.owner)}
+          <section class="nm-mini" data-testid="network-mini-map" data-owner={map.owner}>
+            <h4 class="nm-mini-title">{map.ownerName}’s map</h4>
+            <div class="nm-mini-square">
+              <TemplateArt drawing={RING_DRAWING} />
+              <svg
+                class="nm-mini-edges"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                {#each map.mapLinks as link (link.noteId)}
+                  {@const from = map.spots.get(link.a)}
+                  {@const to = map.spots.get(link.b)}
+                  {#if from !== undefined && to !== undefined}
+                    <line x1={from.x * 100} y1={from.y * 100} x2={to.x * 100} y2={to.y * 100} />
+                  {/if}
+                {/each}
+              </svg>
+              {#each map.nodes as person (person.noteId)}
+                {@const place = map.spots.get(person.noteId) ?? { x: 0.5, y: 0.5 }}
+                {@const box = map.boxes.get(person.noteId) ?? chipBox(person.text)}
+                {@const topLeft = topLeftOf(place, map.square, box)}
+                <span
+                  class="nm-mini-node"
+                  data-testid="network-mini-node"
+                  title={person.text}
+                  style:left={miniPercent(topLeft.x)}
+                  style:top={miniPercent(topLeft.y)}
+                  style:width={miniPercent(box.width)}
+                  style:height={miniPercent(box.height)}
+                  style:background={colourOfRole(person.attachedTo)}
+                >
+                  <span class="nm-mini-name">{person.text}</span>
+                </span>
+              {/each}
+            </div>
+            {#if map.mapLinks.length > 0}
+              <ul class="nm-mini-links" data-testid="network-mini-links">
+                {#each map.mapLinks as link (link.noteId)}
+                  <li data-testid="mini-link">
+                    <span>{nameOf(link.a)} {link.relation} {nameOf(link.b)}</span>
+                    {#if commitmentsOn(link.noteId).length > 0}
+                      <ul class="nm-commitments">
+                        {#each commitmentsOn(link.noteId) as commitment (commitment.noteId)}
+                          <li data-testid="commitment-text">{commitment.text}</li>
+                        {/each}
+                      </ul>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="nm-mini-empty">No links drawn yet.</p>
+            {/if}
+          </section>
         {/each}
       </div>
-    {/if}
 
-    <div
-      class="nm-flow"
-      bind:clientWidth={width}
-      bind:clientHeight={height}
-      data-testid="network-flow"
-    >
-      {#if square.side > 0}
-        <div
-          class="nm-rings"
-          aria-hidden="true"
-          style:left="{square.left}px"
-          style:top="{square.top}px"
-          style:width="{square.side}px"
-          style:height="{square.side}px"
-        >
-          <TemplateArt drawing={RING_DRAWING} />
-          <span class="nm-ring-label nm-label-core">Core</span>
-          <span class="nm-ring-label nm-label-immediate">Immediate</span>
-          <span class="nm-ring-label nm-label-periphery">Periphery</span>
-        </div>
+      {#if declares(INTRODUCTIONS)}
+        <section class="nm-introductions" data-testid="introductions">
+          <h4 class="nm-mini-title">The first introduction</h4>
+          {#if introductions.length > 0}
+            <ul class="nm-list nm-intro-list">
+              {#each introductions as card (card.noteId)}
+                <li class="nm-row" data-testid="introduction-text">
+                  <span class="nm-row-name">{card.text}</span>
+                  <span class="nm-intro-by">{card.ownerName}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <form class="nm-composer" onsubmit={addIntroduction}>
+            <input
+              class="input input-sm"
+              data-testid="introduction-input"
+              bind:value={introductionDraft}
+              placeholder="Who will introduce whom, and by when?"
+              aria-label="The first introduction"
+            />
+            <button type="submit" class="btn btn-sm btn-primary" data-testid="introduction-add">
+              Add introduction
+            </button>
+          </form>
+        </section>
       {/if}
-      {#if flow !== null && nodeTypes !== null}
-        {@const Canvas = flow.SvelteFlow}
-        <Canvas
-          {nodes}
-          {edges}
-          {nodeTypes}
-          nodeExtent={[
-            [0, 0],
-            [width, height],
-          ]}
-          panOnDrag={false}
-          zoomOnScroll={false}
-          zoomOnPinch={false}
-          zoomOnDoubleClick={false}
-          elementsSelectable={false}
-          deleteKey={null}
-          nodesConnectable={canLink}
-          proOptions={{ hideAttribution: true }}
-          onconnect={connect}
-          onnodedragstop={({ targetNode }) => {
-            if (targetNode !== null) dropped(targetNode);
-          }}
-        />
+    </section>
+  {:else}
+    <div class="nm-map">
+      <div
+        class="nm-flow"
+        bind:clientWidth={width}
+        bind:clientHeight={height}
+        data-testid="network-flow"
+      >
+        {#if square.side > 0}
+          <div
+            class="nm-rings"
+            aria-hidden="true"
+            style:left="{square.left}px"
+            style:top="{square.top}px"
+            style:width="{square.side}px"
+            style:height="{square.side}px"
+          >
+            <TemplateArt drawing={RING_DRAWING} />
+            <span class="nm-ring-label nm-label-core">Core</span>
+            <span class="nm-ring-label nm-label-immediate">Immediate</span>
+            <span class="nm-ring-label nm-label-periphery">Periphery</span>
+          </div>
+        {/if}
+        {#if flow !== null && nodeTypes !== null}
+          {@const Canvas = flow.SvelteFlow}
+          <Canvas
+            {nodes}
+            {edges}
+            {nodeTypes}
+            nodeExtent={[
+              [0, 0],
+              [width, height],
+            ]}
+            panOnDrag={false}
+            zoomOnScroll={false}
+            zoomOnPinch={false}
+            zoomOnDoubleClick={false}
+            elementsSelectable={false}
+            deleteKey={null}
+            nodesConnectable={canLink}
+            proOptions={{ hideAttribution: true }}
+            onconnect={connect}
+            onnodedragstop={({ targetNode }) => {
+              if (targetNode !== null) dropped(targetNode);
+            }}
+          />
+        {/if}
+        <p class="sr-only" role="status" data-testid="network-announce">{announce}</p>
+      </div>
+
+      {#if roleCards.length > 0}
+        <ul class="nm-legend" data-testid="role-legend">
+          {#each roleCards as role, index (role.noteId)}
+            <li
+              class="nm-legend-item"
+              data-testid="role-legend-item"
+              style:--swatch={NOTE_COLORS[index % NOTE_COLORS.length]}
+            >
+              {role.text}
+            </li>
+          {/each}
+        </ul>
       {/if}
-      <p class="sr-only" role="status" data-testid="network-announce">{announce}</p>
+
+      {#if torn !== null}
+        <p class="nm-undo" role="status" data-testid="note-undo">
+          Taken off the map.
+          <button type="button" class="btn btn-sm" data-testid="note-undo-button" onclick={restore}>
+            Undo
+          </button>
+        </p>
+      {/if}
     </div>
 
-    {#if roleCards.length > 0}
-      <ul class="nm-legend" data-testid="role-legend">
-        {#each roleCards as role, index (role.noteId)}
-          <li
-            class="nm-legend-item"
-            data-testid="role-legend-item"
-            style:--swatch={NOTE_COLORS[index % NOTE_COLORS.length]}
-          >
-            {role.text}
+    <div class="nm-ledger">
+      <ul class="nm-list nm-people" data-testid="people-list">
+        {#each placed as { card } (card.noteId)}
+          <li class="nm-row" data-testid="person-row" data-own={card.owner === ownPeerId}>
+            {#if editing === card.noteId}
+              <input
+                class="input input-sm"
+                data-testid="person-edit-input"
+                bind:value={draft}
+                aria-label="Name"
+              />
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                data-testid="person-save"
+                onclick={() => saveEdit(card)}
+              >
+                Save
+              </button>
+            {:else}
+              <span class="nm-row-name" data-testid="person-name">{card.text}</span>
+              {#if canEdit(card)}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  data-testid="person-edit"
+                  onclick={() => {
+                    editing = card.noteId;
+                    draft = card.text;
+                  }}
+                >
+                  Rename
+                </button>
+                <select
+                  class="select select-sm"
+                  data-testid="person-role"
+                  aria-label="Role"
+                  value={card.attachedTo ?? ''}
+                  onchange={(event) => reRole(card, event.currentTarget.value)}
+                >
+                  {#each roleCards as role (role.noteId)}
+                    <option value={role.noteId}>{role.text}</option>
+                  {/each}
+                </select>
+                {#if canLink}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    data-testid="person-link"
+                    aria-expanded={choosing === card.noteId}
+                    onclick={() => (choosing = choosing === card.noteId ? null : card.noteId)}
+                  >
+                    Link to…
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  data-testid="person-tear"
+                  onclick={() => tear(PEOPLE, card.noteId, card.text)}
+                >
+                  Take off the map
+                </button>
+              {/if}
+            {/if}
+            {#if choosing === card.noteId}
+              <select
+                class="select select-sm"
+                data-testid="link-target"
+                aria-label="Link {card.text} to"
+                onchange={(event) => pickTarget(card.noteId, event.currentTarget.value)}
+              >
+                <option value="">Choose a person</option>
+                {#each placed.filter((entry) => entry.card.noteId !== card.noteId) as entry (entry.card.noteId)}
+                  <option value={entry.card.noteId}>{entry.card.text}</option>
+                {/each}
+              </select>
+            {/if}
           </li>
         {/each}
       </ul>
-    {/if}
 
-    {#if torn !== null}
-      <p class="nm-undo" role="status" data-testid="note-undo">
-        Taken off the map.
-        <button type="button" class="btn btn-sm" data-testid="note-undo-button" onclick={restore}>
-          Undo
-        </button>
-      </p>
-    {/if}
-  </div>
-
-  <div class="nm-ledger">
-    <ul class="nm-list nm-people" data-testid="people-list">
-      {#each placed as { card } (card.noteId)}
-        <li class="nm-row" data-testid="person-row" data-own={card.owner === ownPeerId}>
-          {#if editing === card.noteId}
-            <input
-              class="input input-sm"
-              data-testid="person-edit-input"
-              bind:value={draft}
-              aria-label="Name"
-            />
-            <button
-              type="button"
-              class="btn btn-sm btn-primary"
-              data-testid="person-save"
-              onclick={() => saveEdit(card)}
+      {#if links.length > 0}
+        <ul class="nm-list nm-links" data-testid="link-list">
+          {#each links as link (link.noteId)}
+            <li
+              class="nm-row nm-link-row"
+              data-testid="link-row"
+              data-relation={link.relation}
+              data-new={link.isNew}
             >
-              Save
-            </button>
-          {:else}
-            <span class="nm-row-name" data-testid="person-name">{card.text}</span>
-            {#if canEdit(card)}
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                data-testid="person-edit"
-                onclick={() => {
-                  editing = card.noteId;
-                  draft = card.text;
-                }}
-              >
-                Rename
-              </button>
-              <select
-                class="select select-sm"
-                data-testid="person-role"
-                aria-label="Role"
-                value={card.attachedTo ?? ''}
-                onchange={(event) => reRole(card, event.currentTarget.value)}
-              >
-                {#each roleCards as role (role.noteId)}
-                  <option value={role.noteId}>{role.text}</option>
-                {/each}
-              </select>
+              <span class="nm-row-name">{nameOf(link.a)} {link.relation} {nameOf(link.b)}</span>
+              {#if link.mine && writable}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  data-testid="link-remove"
+                  onclick={() =>
+                    tear(
+                      LINKS,
+                      link.noteId,
+                      `${nameOf(link.a)} ${link.relation} ${nameOf(link.b)}`,
+                    )}
+                >
+                  Remove
+                </button>
+              {/if}
+              {#if commitmentsOn(link.noteId).length > 0}
+                <ul class="nm-commitments">
+                  {#each commitmentsOn(link.noteId) as commitment (commitment.noteId)}
+                    <li data-testid="commitment-text">{commitment.text}</li>
+                  {/each}
+                </ul>
+              {:else if writable && declares(COMMITMENTS)}
+                {#if commitTo === link.noteId}
+                  <form class="nm-composer" onsubmit={(event) => addCommitment(event, link.noteId)}>
+                    <input
+                      class="input input-sm"
+                      data-testid="commit-input"
+                      bind:value={commitDraft}
+                      placeholder="What will you do to make the introduction?"
+                      aria-label="Commitment"
+                    />
+                    <button type="submit" class="btn btn-sm" data-testid="commit-add">
+                      Commit
+                    </button>
+                  </form>
+                {:else}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    data-testid="commit-open"
+                    onclick={() => (commitTo = link.noteId)}
+                  >
+                    Write a commitment
+                  </button>
+                {/if}
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      {#if triangles.length > 0}
+        <ul class="nm-list nm-closing-list" data-testid="closing-list">
+          {#each triangles as triangle (`${triangle.a}:${triangle.b}`)}
+            <li class="nm-row" data-testid="closing-hint">
+              <span class="nm-row-name">
+                Introduce {nameOf(triangle.a)} and {nameOf(triangle.b)}: both are linked to
+                {nameOf(triangle.via)}.
+              </span>
               {#if canLink}
                 <button
                   type="button"
-                  class="btn btn-ghost btn-sm"
-                  data-testid="person-link"
-                  aria-expanded={choosing === card.noteId}
-                  onclick={() => (choosing = choosing === card.noteId ? null : card.noteId)}
+                  class="btn btn-sm"
+                  data-testid="closing-introduce"
+                  onclick={() => (connecting = { from: triangle.a, to: triangle.b })}
                 >
-                  Link to…
+                  Introduce
                 </button>
               {/if}
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                data-testid="person-tear"
-                onclick={() => tear(PEOPLE, card.noteId, card.text)}
-              >
-                Take off the map
-              </button>
-            {/if}
-          {/if}
-          {#if choosing === card.noteId}
-            <select
-              class="select select-sm"
-              data-testid="link-target"
-              aria-label="Link {card.text} to"
-              onchange={(event) => pickTarget(card.noteId, event.currentTarget.value)}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      {#if connecting !== null}
+        <div
+          class="nm-picker"
+          role="group"
+          aria-label="How they are linked"
+          data-testid="link-picker"
+        >
+          <p>{nameOf(connecting.from)} and {nameOf(connecting.to)}:</p>
+          {#each linkRelations as relation (relation)}
+            <button
+              type="button"
+              class="btn btn-sm"
+              data-testid="link-pick-{relation}"
+              disabled={taken.has(relation)}
+              onclick={() => relate(relation)}
             >
-              <option value="">Choose a person</option>
-              {#each placed.filter((entry) => entry.card.noteId !== card.noteId) as entry (entry.card.noteId)}
-                <option value={entry.card.noteId}>{entry.card.text}</option>
-              {/each}
-            </select>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-
-    {#if links.length > 0}
-      <ul class="nm-list nm-links" data-testid="link-list">
-        {#each links as link (link.noteId)}
-          <li
-            class="nm-row nm-link-row"
-            data-testid="link-row"
-            data-relation={link.relation}
-            data-new={link.isNew}
-          >
-            <span class="nm-row-name">{nameOf(link.a)} {link.relation} {nameOf(link.b)}</span>
-            {#if link.mine && writable}
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                data-testid="link-remove"
-                onclick={() =>
-                  tear(LINKS, link.noteId, `${nameOf(link.a)} ${link.relation} ${nameOf(link.b)}`)}
-              >
-                Remove
-              </button>
-            {/if}
-            {#if commitmentsOn(link.noteId).length > 0}
-              <ul class="nm-commitments">
-                {#each commitmentsOn(link.noteId) as commitment (commitment.noteId)}
-                  <li data-testid="commitment-text">{commitment.text}</li>
-                {/each}
-              </ul>
-            {:else if link.isNew && writable && declares(COMMITMENTS)}
-              {#if commitTo === link.noteId}
-                <form class="nm-composer" onsubmit={(event) => addCommitment(event, link.noteId)}>
-                  <input
-                    class="input input-sm"
-                    data-testid="commit-input"
-                    bind:value={commitDraft}
-                    placeholder="What will you do for them?"
-                    aria-label="Commitment"
-                  />
-                  <button type="submit" class="btn btn-sm" data-testid="commit-add">Commit</button>
-                </form>
-              {:else}
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-sm"
-                  data-testid="commit-open"
-                  onclick={() => (commitTo = link.noteId)}
-                >
-                  Write a commitment
-                </button>
-              {/if}
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-
-    {#if triangles.length > 0}
-      <ul class="nm-list nm-closing-list" data-testid="closing-list">
-        {#each triangles as triangle (`${triangle.a}:${triangle.b}`)}
-          <li class="nm-row" data-testid="closing-hint">
-            <span class="nm-row-name">
-              Introduce {nameOf(triangle.a)} and {nameOf(triangle.b)}: both are linked to
-              {nameOf(triangle.via)}.
-            </span>
-            {#if canLink}
-              <button
-                type="button"
-                class="btn btn-sm"
-                data-testid="closing-introduce"
-                onclick={() => (connecting = { from: triangle.a, to: triangle.b })}
-              >
-                Introduce
-              </button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-
-    {#if connecting !== null}
-      <div
-        class="nm-picker"
-        role="group"
-        aria-label="How they are linked"
-        data-testid="link-picker"
-      >
-        <p>{nameOf(connecting.from)} and {nameOf(connecting.to)}:</p>
-        {#each linkRelations as relation (relation)}
+              {relation}
+            </button>
+          {/each}
           <button
             type="button"
-            class="btn btn-sm"
-            data-testid="link-pick-{relation}"
-            disabled={taken.has(relation)}
-            onclick={() => relate(relation)}
+            class="btn btn-ghost btn-sm"
+            data-testid="link-cancel"
+            onclick={() => (connecting = null)}
           >
-            {relation}
+            Cancel
           </button>
-        {/each}
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          data-testid="link-cancel"
-          onclick={() => (connecting = null)}
-        >
-          Cancel
-        </button>
-      </div>
-    {/if}
-  </div>
-
-  {#if writable && (declares(ROLES) || declares(PEOPLE))}
-    <!-- One dock: a board-composer, so it stays pinned at the board's lower edge on a phone. -->
-    <div class="board-composer nm-dock">
-      {#if declares(ROLES)}
-        <form class="nm-composer" onsubmit={addRole}>
-          <input
-            class="input input-sm"
-            data-testid="role-input"
-            bind:value={roleDraft}
-            placeholder="A role in your network"
-            aria-label="A role in your network"
-          />
-          <button type="submit" class="btn btn-sm" data-testid="role-add">Add role</button>
-        </form>
-      {/if}
-
-      {#if declares(PEOPLE)}
-        <form class="nm-composer" onsubmit={addPerson}>
-          <input
-            class="input input-sm"
-            data-testid="person-input"
-            bind:value={personDraft}
-            placeholder="A person"
-            aria-label="A person"
-          />
-          <select
-            class="select select-sm"
-            data-testid="person-role-new"
-            aria-label="Role"
-            value={chosenRole}
-            onchange={(event) => (personRole = event.currentTarget.value)}
-          >
-            {#each roleCards as role (role.noteId)}
-              <option value={role.noteId}>{role.text}</option>
-            {/each}
-          </select>
-          <button type="submit" class="btn btn-sm btn-primary" data-testid="person-add">
-            Add person
-          </button>
-        </form>
+        </div>
       {/if}
     </div>
+
+    {#if writable && (declares(ROLES) || declares(PEOPLE))}
+      <!-- One dock: a board-composer, so it stays pinned at the board's lower edge on a phone. -->
+      <div class="board-composer nm-dock">
+        {#if declares(ROLES)}
+          <form class="nm-composer" onsubmit={addRole}>
+            <input
+              class="input input-sm"
+              data-testid="role-input"
+              bind:value={roleDraft}
+              placeholder="A role in your network"
+              aria-label="A role in your network"
+            />
+            <button type="submit" class="btn btn-sm" data-testid="role-add">Add role</button>
+          </form>
+        {/if}
+
+        {#if declares(PEOPLE)}
+          <form class="nm-composer" onsubmit={addPerson}>
+            <input
+              class="input input-sm"
+              data-testid="person-input"
+              bind:value={personDraft}
+              placeholder="A person"
+              aria-label="A person"
+            />
+            <select
+              class="select select-sm"
+              data-testid="person-role-new"
+              aria-label="Role"
+              value={chosenRole}
+              onchange={(event) => (personRole = event.currentTarget.value)}
+            >
+              {#each roleCards as role (role.noteId)}
+                <option value={role.noteId}>{role.text}</option>
+              {/each}
+            </select>
+            <button type="submit" class="btn btn-sm btn-primary" data-testid="person-add">
+              Add person
+            </button>
+          </form>
+        {/if}
+      </div>
+    {/if}
   {/if}
 </section>

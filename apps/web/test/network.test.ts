@@ -4,6 +4,7 @@ import {
   closingTriangles,
   isArrowed,
   isNewLink,
+  ownerMaps,
   placeOfTopLeft,
   placePeople,
   ringLabelRects,
@@ -209,6 +210,23 @@ describe('the network map helpers', () => {
     expect(isArrowed('influences')).toBe(true);
     expect(isArrowed('advises')).toBe(true);
     expect(isArrowed('knows')).toBe(false);
+  });
+
+  it('splits the room step into one map per author, each with their group people and own links', () => {
+    const maps = ownerMaps(
+      ['ada', 'grace', 'solo'],
+      [{ members: ['ada', 'grace'] }],
+      [
+        { id: 'l1', owner: 'ada' },
+        { id: 'l2', owner: 'grace' },
+        { id: 'l3', owner: 'ada' },
+      ],
+    );
+    expect(maps).toEqual([
+      { owner: 'ada', members: ['ada', 'grace'], linkIds: ['l1', 'l3'] },
+      { owner: 'grace', members: ['ada', 'grace'], linkIds: ['l2'] },
+      { owner: 'solo', members: ['solo'], linkIds: [] },
+    ]);
   });
 
   it('marks a link new from the weave step on, never before', () => {

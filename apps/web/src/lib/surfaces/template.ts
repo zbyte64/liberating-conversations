@@ -79,6 +79,15 @@ export interface TemplateZone {
    * clear of the title: below it in a zone at the top, above it in a zone at the bottom.
    */
   readonly labelClear?: boolean;
+  /**
+   * Room a card keeps from the zone's edges, in board fractions: the top edge of the card
+   * stays this far below the zone's top, and the bottom edge this far above its bottom. Used
+   * where axis titles and group names share the matrix with its cards.
+   */
+  readonly cardInset?: {
+    readonly top?: number;
+    readonly bottom?: number;
+  };
 }
 
 /**
@@ -93,6 +102,8 @@ export interface TemplateText {
   readonly anchor?: 'start' | 'middle' | 'end';
   readonly size?: 'large' | 'small';
   readonly slot?: string;
+  /** Wrap the text into lines no wider than this many view-box units (0–1000 across). */
+  readonly wrap?: number;
 }
 
 /** A stroke rough.js draws: a smooth curve through points, a line, or an ellipse. Board fractions. */
@@ -128,9 +139,9 @@ export interface BoardTemplate extends Drawing {
 
 /**
  * The centre of a card relative to its place (its top-left), in board fractions. A card on a
- * diagram is 15% of the board wide (`.note-board.diagram .sticky-note.placed` in
- * surfaces-core.css) and about as tall as two lines of text, so its centre is this far in from
- * its corner at any board size.
+ * diagram is 15% of the board wide, or 8rem on a board too narrow for that to be readable
+ * (`.note-board.diagram .sticky-note.placed` in surfaces-core.css), and about as tall as two
+ * lines of text, so its centre is this far in from its corner on a readable board.
  */
 export const CARD_CENTRE: Place = { x: 0.075, y: 0.07 };
 
@@ -154,6 +165,17 @@ export function clampToZone(pos: Place, zone: TemplateZone): Place {
   if (zone.labelClear === true) {
     if (zone.labelAt.y < 0.5) top = Math.max(top, zone.labelAt.y + TITLE_GAP);
     else bottom = Math.min(bottom, zone.labelAt.y - TITLE_GAP - 2 * CARD_CENTRE.y);
+  }
+  // A card's own edges keep out of a reserved band: its top-left sits below the top inset,
+  // and its bottom edge (two `CARD_CENTRE.y` below the top) above the bottom inset.
+  if (zone.cardInset?.top !== undefined) {
+    top = Math.max(top, box.top / 100 + zone.cardInset.top);
+  }
+  if (zone.cardInset?.bottom !== undefined) {
+    bottom = Math.min(
+      bottom,
+      (box.top + box.height) / 100 - zone.cardInset.bottom - 2 * CARD_CENTRE.y,
+    );
   }
   return {
     x: Math.min(1, Math.max(0, Math.min(Math.max(pos.x, left), right))),
@@ -426,10 +448,11 @@ export const SCENARIO_MATRIX: BoardTemplate = {
     { kind: 'ellipse', cx: 0.5, cy: 0.5, rx: 0.11, ry: 0.176, dashed: true },
   ],
   texts: [
-    { text: 'First axis', slot: 'x-title', at: { x: 0.98, y: 0.535 }, anchor: 'end' },
-    { text: 'less', at: { x: 0.02, y: 0.535 }, anchor: 'start', size: 'small' },
-    { text: 'Second axis', slot: 'y-title', at: { x: 0.515, y: 0.05 }, anchor: 'start' },
-    { text: 'less', at: { x: 0.515, y: 0.96 }, anchor: 'start', size: 'small' },
+    // The axis statements are wrapped to fit inside the matrix box instead of running off it.
+    { text: 'First axis', slot: 'x-title', at: { x: 0.98, y: 0.55 }, anchor: 'end', wrap: 360 },
+    { text: 'less', at: { x: 0.02, y: 0.55 }, anchor: 'start', size: 'small' },
+    { text: 'Second axis', slot: 'y-title', at: { x: 0.5, y: 0.055 }, anchor: 'middle', wrap: 360 },
+    { text: 'less', at: { x: 0.5, y: 0.955 }, anchor: 'middle', size: 'small' },
   ],
   zones: [
     {
@@ -437,28 +460,36 @@ export const SCENARIO_MATRIX: BoardTemplate = {
       label: 'A',
       role: 'region',
       shape: { kind: 'rect', x: 0, y: 0, w: 0.5, h: 0.5 },
-      labelAt: { x: 0.04, y: 0.08 },
+      labelAt: { x: 0.04, y: 0.075 },
+      labelAnchor: 'start',
+      cardInset: { top: 0.17 },
     },
     {
       id: 'top-right',
       label: 'B',
       role: 'region',
       shape: { kind: 'rect', x: 0.5, y: 0, w: 0.5, h: 0.5 },
-      labelAt: { x: 0.96, y: 0.08 },
+      labelAt: { x: 0.96, y: 0.075 },
+      labelAnchor: 'end',
+      cardInset: { top: 0.17 },
     },
     {
       id: 'bottom-left',
       label: 'C',
       role: 'region',
       shape: { kind: 'rect', x: 0, y: 0.5, w: 0.5, h: 0.5 },
-      labelAt: { x: 0.04, y: 0.94 },
+      labelAt: { x: 0.04, y: 0.965 },
+      labelAnchor: 'start',
+      cardInset: { top: 0.14, bottom: 0.16 },
     },
     {
       id: 'bottom-right',
       label: 'D',
       role: 'region',
       shape: { kind: 'rect', x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
-      labelAt: { x: 0.96, y: 0.94 },
+      labelAt: { x: 0.96, y: 0.965 },
+      labelAnchor: 'end',
+      cardInset: { top: 0.15, bottom: 0.16 },
     },
     {
       id: 'robust',
@@ -658,6 +689,73 @@ export const STAR: AxisTemplate = {
 
 /** Every axis template this build draws, by the id a definition's `surface.template` names. */
 export const AXES: Readonly<Record<string, AxisTemplate>> = { spectrum: SPECTRUM, star: STAR };
+
+// ------------------------------------------------------------------ labels and attachments
+
+/**
+ * Break a label into lines that fit `maxWidth` view-box units at `fontSize` units, keeping
+ * whole words. The width estimate counts uppercase letters and tracking (about 0.68em a
+ * character), deliberately generous so a line never runs past the box on a phone where the
+ * label is scaled up to stay readable.
+ */
+export function wrapLabel(text: string, maxWidth: number, fontSize: number): string[] {
+  const charWidth = fontSize * 0.68;
+  const lines: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    const words = paragraph.split(/\s+/).filter((word) => word !== '');
+    if (words.length === 0) {
+      lines.push('');
+      continue;
+    }
+    let line = '';
+    for (const word of words) {
+      const candidate = line === '' ? word : `${line} ${word}`;
+      if (line !== '' && candidate.length * charWidth > maxWidth) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
+    }
+    if (line !== '') lines.push(line);
+  }
+  return lines.length > 0 ? lines : [''];
+}
+
+/** One declaration a surface reads to hang notes on another artifact's cards. */
+export interface AttachmentDeclaration {
+  /** The notes artifact the new note is written into (`first-steps`, `actions`, ...). */
+  readonly notesId: string;
+  /** The artifact whose cards a note hangs on (`attachTo`: `strategies`, `activities`, ...). */
+  readonly targetId: string;
+  /** The label the structure gives the hanging note ("First step", "Current approach"). */
+  readonly label: string;
+}
+
+/**
+ * The step's hanging-notes artifact and the artifact whose cards it hangs on. The engine's
+ * `ArtifactView` carries `attachTo` on the **notes** declaration (the first-steps artifact),
+ * naming the target; the target itself has no `attachTo`, so reading the first declaration
+ * with one must never be mistaken for the target's id.
+ */
+export function attachmentOf(
+  artifacts: readonly {
+    readonly artifactId: string;
+    readonly kind: string;
+    readonly label?: string;
+    readonly attachTo?: string;
+  }[],
+): AttachmentDeclaration | undefined {
+  const declaration = artifacts.find(
+    (artifact) => artifact.kind === 'notes' && artifact.attachTo !== undefined,
+  );
+  if (declaration?.attachTo === undefined) return undefined;
+  return {
+    notesId: declaration.artifactId,
+    targetId: declaration.attachTo,
+    label: declaration.label ?? declaration.artifactId,
+  };
+}
 
 /** A zone's bounding box as CSS percentages, for the drop-target element laid over it. */
 export function zoneBox(shape: ZoneShape): {

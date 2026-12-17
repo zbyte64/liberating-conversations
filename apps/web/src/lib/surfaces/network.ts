@@ -329,6 +329,42 @@ export function relationsBetween(
   return new Set(links.filter((link) => pairKey(link.a, link.b) === key).map((l) => l.relation));
 }
 
+/** A reference to one link card, with who wrote it, for the room's side-by-side maps. */
+export interface MapLinkRef {
+  readonly id: string;
+  readonly owner: string;
+}
+
+/** One person's map in the room step: their group's people and the links they drew. */
+export interface OwnerMap {
+  readonly owner: string;
+  /** The people on this map: the owner's group (or the owner alone when there is no group). */
+  readonly members: readonly string[];
+  /** The links this person drew (ids in `links` order). */
+  readonly linkIds: readonly string[];
+}
+
+/**
+ * Split the room's links into one small map per author: each map carries their group's people
+ * and only the links they drew, so the maps sit side by side instead of piling every edge on
+ * one picture. An owner with no group (a solo step) gets a map of just their own people.
+ */
+export function ownerMaps(
+  owners: readonly string[],
+  groups: readonly { readonly members: readonly string[] }[],
+  links: readonly MapLinkRef[],
+): OwnerMap[] {
+  return owners.map((owner) => {
+    const group = groups.find((candidate) => candidate.members.includes(owner));
+    const members = group === undefined ? [owner] : [...group.members];
+    return {
+      owner,
+      members,
+      linkIds: links.filter((link) => link.owner === owner).map((link) => link.id),
+    };
+  });
+}
+
 export interface Triangle {
   readonly a: string;
   readonly b: string;

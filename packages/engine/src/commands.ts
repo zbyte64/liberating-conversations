@@ -759,6 +759,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
           index,
           state.outputs,
           stepIdsOf(structure),
+          false,
         ),
         timer: runningTimer(step, 1, context),
         rotation,
@@ -1237,9 +1238,19 @@ export function carryArtifacts(
   stringIndex: number,
   outputs: readonly Artifact[] = [],
   structureStepIds?: ReadonlySet<string>,
+  /**
+   * False when `previous` is the structure before this one (the first step of a new entry): its
+   * values reach this structure only through the string's carry-overs, never because a step id
+   * or an artifact id happens to repeat (Ecocycle's `actions` is not STAR's `actions`).
+   */
+  previousIsThisStructure = true,
 ): Artifact[] {
-  void stringIndex;
   const carried: Artifact[] = [];
+  const own = previousIsThisStructure ? previous : [];
+  // The session record of this entry only: another entry's values stay in its own record.
+  const ownOutputs = outputs.filter(
+    (value) => value.entry === undefined || value.entry === stringIndex,
+  );
   const seen = new Set<string>();
   const push = (source: Artifact, declaredId: string, scope: Artifact['scope']): void => {
     const key = `${declaredId}\u0000${source.owner}\u0000${source.noteId ?? ''}`;
@@ -1280,7 +1291,7 @@ export function carryArtifacts(
       // of the same card (an edit made after the last carry), so a round never loses what
       // was just written. Another structure's cards stay in that structure's record.
       const cards = new Map<string, Artifact>();
-      for (const value of [...outputs, ...previous]) {
+      for (const value of [...ownOutputs, ...own]) {
         if (value.artifactId !== declared.id || value.noteId === undefined) continue;
         if (value.deleted === true) continue;
         if (structureStepIds && !structureStepIds.has(value.stepId)) continue;
@@ -1302,7 +1313,7 @@ export function carryArtifacts(
     } else {
       // 1 — the step declares an id that already exists: it starts from the latest value per
       // owner, so a structure can reopen a list in a later step without losing it.
-      for (const artifact of latestOf(previous, declared.id)) {
+      for (const artifact of latestOf(own, declared.id)) {
         push(artifact, declared.id, declared.scope);
       }
     }

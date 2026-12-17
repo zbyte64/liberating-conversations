@@ -36,6 +36,7 @@
   import { axisTitles, clampToQuadrant, quadrantsOf } from './scenario';
   import TemplateArt from './TemplateArt.svelte';
   import {
+    attachmentOf,
     briefly,
     cardZones,
     clampToZone,
@@ -100,10 +101,12 @@
     cardArtifacts.find((artifact) => artifact.id === chosenArtifact) ?? cardArtifacts.at(-1),
   );
 
-  /** The notes that hang on cards (`attachTo`), and the artifact whose cards they hang on. */
-  const attach = $derived(
-    view.artifacts.find((artifact) => artifact.kind === 'notes' && artifact.attachTo !== undefined),
-  );
+  /**
+   * The notes that hang on cards (`attachTo`), and the artifact whose cards they hang on.
+   * The declaration naming `attachTo` is the hanging-notes artifact (first steps); its target
+   * is the cards those notes attach to (strategies, activities), never the notes artifact.
+   */
+  const attach = $derived(attachmentOf(view.artifacts));
 
   /** The statuses a card of each artifact may be set to; the first is the one the toggle sets. */
   const declaredStatus = $derived(
@@ -118,7 +121,7 @@
 
   const items = $derived(cardsOf(cardArtifacts.map((artifact) => artifact.id)));
   /** The first steps. Each renders on the card it hangs on; one whose card was torn off goes with it. */
-  const firstSteps = $derived(cardsOf(attach ? [attach.artifactId] : []));
+  const firstSteps = $derived(cardsOf(attach ? [attach.notesId] : []));
 
   /** The quadrant a prompt step fills: its cards land there, and it is the only one lit. */
   const activeId = $derived(view.surface?.activeZone);
@@ -182,6 +185,8 @@
     return view.groups
       .filter((group) => group.members.some((peer) => quadrants.get(peer) === zoneId))
       .flatMap((group) => group.names)
+      .map((name) => name.trim())
+      .filter((name) => name !== '')
       .join(', ');
   }
 
@@ -217,9 +222,16 @@
     return cardZones(template, card.pos).some((zone) => highlight.has(zone));
   }
 
-  /** A first step may hang on this card: the step collects them, and the card is in a lit zone. */
+  /**
+   * A first step may hang on this card when it belongs to the artifact the step declares
+   * `attachTo`, and (where the step highlights zones, such as Ecocycle's traps) it sits in one.
+   */
   function canAttach(card: BoardCard): boolean {
-    return attach !== undefined && (highlight.size === 0 || inHighlight(card));
+    return (
+      attach !== undefined &&
+      card.artifactId === attach.targetId &&
+      (highlight.size === 0 || inHighlight(card))
+    );
   }
 
   /** The card a first step is being written for, and its draft. */
@@ -228,8 +240,8 @@
 
   function postStep(card: BoardCard): void {
     const text = stepDraft.trim();
-    if (text === '' || !attach) return;
-    onSaveNote(attach.artifactId, text, card.noteId);
+    if (text === '' || !attach || !canAttach(card)) return;
+    onSaveNote(attach.notesId, text, card.noteId);
     stepDraft = '';
     attachingTo = null;
   }
@@ -387,7 +399,10 @@
           onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
         >
           {#snippet backdrop()}
-            <TemplateArt drawing={current} slots={titles}>{@render zoneLabels()}</TemplateArt>
+            <TemplateArt drawing={current} slots={titles} layer="strokes" />
+            <TemplateArt drawing={current} slots={titles} layer="labels">
+              {@render zoneLabels()}
+            </TemplateArt>
             {#each current.zones as zone (zone.id)}
               {@const box = zoneBox(zone.shape)}
               {@const watched = highlight.has(zone.id)}
