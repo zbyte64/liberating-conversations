@@ -19,6 +19,9 @@ test-results/
 blob-report/
 *.tsbuildinfo
 
+# Private study material (copyrighted sources and notes on them); never committed
+/research/
+
 # Local tooling
 .cache/
 .eslintcache
