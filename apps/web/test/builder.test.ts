@@ -123,14 +123,26 @@ describe('builder: adding structures', () => {
     }
   });
 
-  it('suggests a carry-over into a structure added after another', () => {
+  it('suggests the previous structure’s harvest output, not every raw note', () => {
     const draft = draftOf(ONE_TWO_FOUR_ALL, FIFTEEN);
     const suggestion = suggestionFor(draft, 1);
-    expect(suggestion).toBeDefined();
-    // `add` fills the suggestion for the entry it appends: the previous structure's last
-    // collected artifact (1-2-4-All's harvest) into the first this one collects.
+    expect(suggestion).toEqual({
+      fromArtifact: 'ideas',
+      toArtifact: 'solo-notes',
+      scope: 'own',
+    });
+    // `add` fills the suggestion for the entry it appends.
     expect(draft.entries[1]?.carryOver).toEqual([suggestion]);
     expect(suggestion?.scope).toBe('own');
+  });
+
+  it('suggests nothing when the next structure opens on facilitator framing', () => {
+    // Spiral Journal's insights must not be carried into Creative Destruction's worst result;
+    // Shift & Share's inspired notes must not be carried into Min Specs' purpose.
+    expect(suggestionFor(draftOf('spiral-journal', 'creative-destruction'), 1)).toBeUndefined();
+    expect(suggestionFor(draftOf('shift-and-share', 'min-specs'), 1)).toBeUndefined();
+    // Impromptu Networking's harvest is a list; 1-2-4-All's first step collects only notes.
+    expect(suggestionFor(draftOf(IMPROMPTU, ONE_TWO_FOUR_ALL), 1)).toBeUndefined();
   });
 
   it('never suggests a carry-over for the first entry', () => {
@@ -185,7 +197,7 @@ describe('builder: removing', () => {
   });
 
   it('drops a carry-over that pointed through the removed entry', () => {
-    // 1-2-4-All → 15% Solutions carries notes; with 15% removed nothing carries from the pair.
+    // 1-2-4-All → 15% Solutions carries the released ideas; with 15% removed nothing carries from the pair.
     const draft = remove(draftOf(ONE_TWO_FOUR_ALL, FIFTEEN), 0);
     expect(draft.entries).toHaveLength(1);
     expect(draft.entries[0]?.carryOver).toEqual([]);
@@ -261,12 +273,11 @@ describe('builder: per-entry edits', () => {
   it('leaves a carry-over already set by the planner alone', () => {
     const draft = draftOf(ONE_TWO_FOUR_ALL, FIFTEEN);
     const custom = { fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' as const };
-    const edited = setCarryOver(draft, 1, custom, false);
+    const edited = setCarryOver(draft, 1, custom, true);
     const filled = suggestCarryOvers(edited);
-    // The entry still has the automatic suggestion from `add`, so nothing is overwritten and
-    // the mapping the planner removed stays removed until they ask for a suggestion.
+    // The planner's own mapping is kept and the automatic suggestion is not added on top.
     expect(filled.entries[1]?.carryOver).toEqual(edited.entries[1]?.carryOver);
-    expect(filled.entries[1]?.carryOver).not.toContainEqual(custom);
+    expect(filled.entries[1]?.carryOver).toContainEqual(custom);
   });
 });
 

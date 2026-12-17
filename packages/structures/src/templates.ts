@@ -64,13 +64,15 @@ const kickoff: TemplateSpec = {
       structureId: ONE_TWO_FOUR_ALL_ID,
       invitation:
         'Given what we heard, what would make this work worth doing — for the group and for each of us?',
-      carries: [{ from: 'notes', to: 'notes', scope: 'own' }],
+      // Impromptu Networking's harvest is spoken ("What the room said"); its raw notes are not
+      // carried into 1-2-4-All's solo writing.
     },
     {
       structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
       invitation:
         'What is the smallest first move you can make towards this work on your own, and what would help?',
-      carries: [{ from: 'notes', to: 'solo-notes', scope: 'own' }],
+      // Start from the released wall (the ideas), not every raw note from 1-2-4-All's steps.
+      carries: [{ from: 'ideas', to: 'solo-notes', scope: 'own' }],
     },
   ],
 };

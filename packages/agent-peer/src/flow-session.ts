@@ -31,10 +31,10 @@ import {
   votesOf,
   linesOf,
   ownerLabel,
-  stepArtifacts,
   type RoutedCard,
   type StepRole,
   type Artifact,
+  type ArtifactPlan,
   type Command,
   type FlowTransport,
   type LsStringPlan,
@@ -54,7 +54,7 @@ import {
 } from '@libcon/structures';
 
 import { activityOf, type ActivityEntry } from './activity.js';
-import { rankCards, type RatedCard, type RatingView } from './ratings.js';
+import { rankCards, type RatedCard, type RatingView, type ReleasedScore } from './ratings.js';
 
 /** The rating artifacts a step declares (25/10 Crowdsourcing): a facilitator releases them. */
 function ratedIdsOf(step: {
@@ -293,18 +293,27 @@ export interface TimerPolicyView {
   readonly skippable: boolean;
 }
 
+/** One card of the summary screen: a structure output and its lines in plain words. */
+export interface SummaryArtifactView {
+  readonly label: string;
+  readonly ownerName: string;
+  readonly items: readonly string[];
+}
+
 /** The summary screen between two structures. */
 export interface SummaryView {
   readonly title: string;
   readonly prompt: string;
   readonly structureTitle: string;
   readonly last: boolean;
-  /** Artifacts the structure left behind, named for the screen; each one's lines in plain words. */
-  readonly artifacts: readonly {
-    readonly label: string;
-    readonly ownerName: string;
-    readonly items: readonly string[];
-  }[];
+  /** The structure's curated harvest outputs, named for the screen, in plain words. */
+  readonly artifacts: readonly SummaryArtifactView[];
+  /**
+   * The raw personal notes behind those outputs, when the structure has any. The screen keeps
+   * them behind a disclosure; when there is no curated output, they are promoted into
+   * `artifacts` so a structure that only wrote notes never reads "nothing was written down".
+   */
+  readonly notes: readonly SummaryArtifactView[];
 }
 
 /** What the page binds to. */
@@ -1230,35 +1239,252 @@ export class FlowSession {
       )
       .map((artifact) => ({ name: nameOfOwner(artifact.owner), text: artifact.text }));
 
-    // What the structure that just ended left behind, read through its own declarations: a
-    // step id can repeat in another structure of the string, so values match by entry.
-    const summaryArtifacts = (): SummaryView['artifacts'] => {
-      const summary = state.summary;
-      if (!summary) return [];
-      const structure = state.string.structures.find(
-        (candidate) => candidate.id === summary.structureId,
+    // What the structure that just ended produced, read from this structure instance's own
+    // outputs through its own declarations. Step ids repeat across structures of a string, so
+    // values match by entry; a card carried in from another structure keeps its born step and
+    // is not one of this structure's outputs.
+    const summaryOutputs = (): Pick<SummaryView, 'artifacts' | 'notes'> => {
+      const summaryState = state.summary;
+      const empty = { artifacts: [] as SummaryArtifactView[], notes: [] as SummaryArtifactView[] };
+      if (!summaryState) return empty;
+      const block = state.string.structures.find(
+        (candidate) => candidate.id === summaryState.structureId,
       );
-      const instance = state.outputs.filter(
-        (value) => value.entry === undefined || value.entry === summary.stringIndex,
+      if (!block) return empty;
+      const entryIndex = summaryState.stringIndex;
+      const stepOrder = new Map(block.steps.map((candidate, index) => [candidate.id, index]));
+      const finalIndex = block.steps.length - 1;
+
+      interface DeclInfo {
+        readonly id: string;
+        firstIndex: number;
+        lastIndex: number;
+        first: ArtifactPlan;
+        last: ArtifactPlan;
+        lastStepId: string;
+      }
+      const declarations = new Map<string, DeclInfo>();
+      for (const [index, candidateStep] of block.steps.entries()) {
+        for (const artifact of candidateStep.artifacts) {
+          const seen = declarations.get(artifact.id);
+          if (seen === undefined) {
+            declarations.set(artifact.id, {
+              id: artifact.id,
+              firstIndex: index,
+              lastIndex: index,
+              first: artifact,
+              last: artifact,
+              lastStepId: candidateStep.id,
+            });
+          } else {
+            seen.lastIndex = index;
+            seen.last = artifact;
+            seen.lastStepId = candidateStep.id;
+          }
+        }
+      }
+      const stepById = (stepId: string) => block.steps.find((step) => step.id === stepId);
+      const declarationAt = (stepId: string, artifactId: string): ArtifactPlan | undefined =>
+        stepById(stepId)?.artifacts.find((artifact) => artifact.id === artifactId);
+      const visibilityAt = (stepId: string): 'all' | 'group' | 'agents-excluded' =>
+        stepById(stepId)?.visibility ?? 'group';
+
+      // This structure's own live values: written in this entry, not carried in from another
+      // structure, not torn off, and not held back from the room.
+      const ownValues = state.outputs.filter((value) => {
+        if (value.deleted === true || value.held === true) return false;
+        if (!stepOrder.has(value.stepId)) return false;
+        if (value.entry !== undefined && value.entry !== entryIndex) return false;
+        return true;
+      });
+
+      const kindOfValue = (value: Artifact): string =>
+        declarationAt(value.stepId, value.artifactId)?.kind ??
+        declarations.get(value.artifactId)?.last.kind ??
+        'notes';
+      const identityOf = (value: Artifact): string => {
+        const kind = kindOfValue(value);
+        if (kind === 'notes' || kind === 'links') {
+          return `${value.artifactId}\u0000${value.owner}\u0000${value.noteId ?? ''}`;
+        }
+        if (kind === 'rating' || kind === 'votes' || kind === 'drawing') {
+          return `${value.stepId}\u0000${value.artifactId}\u0000${value.owner}`;
+        }
+        return `${value.artifactId}\u0000${value.owner}`;
+      };
+      // The newest copy of each value inside this structure: an edit or a status mark made
+      // after a carry supersedes the earlier copy.
+      const latest = new Map<string, Artifact>();
+      const valueOrder: string[] = [];
+      for (const value of ownValues) {
+        const key = identityOf(value);
+        const previous = latest.get(key);
+        if (previous === undefined) {
+          valueOrder.push(key);
+          latest.set(key, value);
+          continue;
+        }
+        const at = stepOrder.get(value.stepId) ?? -1;
+        const previousAt = stepOrder.get(previous.stepId) ?? -1;
+        if (at > previousAt || (at === previousAt && value.updatedAt >= previous.updatedAt)) {
+          latest.set(key, value);
+        }
+      }
+      const values = valueOrder
+        .map((key) => latest.get(key))
+        .filter((value): value is Artifact => value !== undefined);
+
+      const survives = (value: Artifact, info: DeclInfo): boolean => {
+        if (info.last.kind !== 'notes') return true;
+        const status = value.status;
+        if (
+          info.last.carryStatus !== undefined &&
+          (status === undefined || !info.last.carryStatus.includes(status))
+        ) {
+          return false;
+        }
+        if (status !== undefined && info.last.dropStatus?.includes(status) === true) return false;
+        return true;
+      };
+      const sourceLabelOf = (value: Artifact, info: DeclInfo): string => {
+        const born = value.bornStepId ?? value.stepId;
+        const source = declarationAt(born, value.artifactId) ?? info.last;
+        return source.label ?? info.last.id;
+      };
+      const labelFor = (label: string, owner: string): string => {
+        if (owner === this.#ownPeerId) return label;
+        const rest = label.startsWith('My ')
+          ? label.slice(3)
+          : label.startsWith('Our ')
+            ? label.slice(4)
+            : '';
+        if (rest === '') return label;
+        return `${rest[0]?.toUpperCase()}${rest.slice(1)}`;
+      };
+      const linesFor = (info: DeclInfo, valuesOfArtifact: readonly Artifact[]): string[] => {
+        const step = stepById(info.lastStepId);
+        const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
+        return valuesOfArtifact
+          .flatMap((value) => linesOf(state, declared, [value], values, step?.artifacts ?? []))
+          .filter((line) => line !== '');
+      };
+
+      const ratedNotes = new Set<string>();
+      for (const candidate of block.steps) {
+        if (candidate.routing !== undefined) ratedNotes.add(candidate.routing.of);
+      }
+      const ratingIds = new Set(
+        [...declarations.values()]
+          .filter((info) => info.last.kind === 'rating')
+          .map((info) => info.id),
       );
-      return summary.artifacts
-        .filter(
-          (artifact) => !meAgent || visibilityOf(artifact.stepId, artifact.artifactId) === 'all',
-        )
-        .flatMap((artifact) => {
-          const declaredHere = stepArtifacts(structure, artifact.stepId);
-          const declared = declaredHere.find((candidate) => candidate.id === artifact.artifactId);
-          if (!declared) return [];
-          const items = linesOf(state, declared, [artifact], instance, declaredHere);
-          if (items.length === 0) return [];
-          return [
-            {
-              label: declared.label ?? declared.id,
-              ownerName: nameOfOwner(artifact.owner),
-              items,
-            },
-          ];
-        });
+      const scores: ReleasedScore[] = ownValues
+        .filter((value) => ratingIds.has(value.artifactId) && value.deleted !== true)
+        .map((value) => ({
+          ...ratingOf(value),
+          rater: value.owner,
+          round: stepOrder.get(value.stepId) ?? 0,
+        }));
+
+      const curated: SummaryArtifactView[] = [];
+      const raw: SummaryArtifactView[] = [];
+      const addCards = (
+        target: SummaryArtifactView[],
+        info: DeclInfo,
+        artifactValues: readonly Artifact[],
+      ): void => {
+        const grouped = new Map<string, Artifact[]>();
+        const labels = new Map<string, string>();
+        for (const value of artifactValues) {
+          const source = labelFor(sourceLabelOf(value, info), value.owner);
+          const key = `${value.owner}\u0000${source}`;
+          const list = grouped.get(key) ?? [];
+          list.push(value);
+          grouped.set(key, list);
+          labels.set(key, source);
+        }
+        for (const [key, group] of grouped) {
+          const owner = group[0]?.owner ?? '';
+          const items = linesFor(info, group);
+          if (items.length === 0) continue;
+          target.push({
+            label: labels.get(key) ?? info.last.label ?? info.id,
+            ownerName: owner === '' ? '' : nameOfOwner(owner),
+            items,
+          });
+        }
+      };
+
+      for (const info of declarations.values()) {
+        // A facilitator's framing statement (purpose, worst result, challenge) is pinned
+        // above the board, not a harvest output.
+        if (info.last.writer === 'facilitator') continue;
+        const artifactValues = values.filter(
+          (value) =>
+            value.artifactId === info.id &&
+            survives(value, info) &&
+            (!meAgent ||
+              visibilityAt(info.lastStepId) === 'all' ||
+              value.owner === this.#ownPeerId),
+        );
+        if (artifactValues.length === 0) continue;
+        if (ratedNotes.has(info.id) && ratingIds.size > 0) {
+          // 25/10 Crowdsourcing: ideas ranked by their released score totals.
+          const cards: RatedCard[] = artifactValues
+            .filter((value) => value.noteId !== undefined)
+            .map((value) => ({
+              noteId: value.noteId as string,
+              text: value.text,
+              ownerName: nameOfOwner(value.owner),
+              mine: value.owner === this.#ownPeerId,
+            }));
+          const ranked = rankCards(cards, scores);
+          const rankedById = new Map(ranked.map((card) => [card.noteId, card]));
+          const valueByNote = new Map(
+            artifactValues.flatMap((value) =>
+              value.noteId !== undefined ? [[value.noteId, value] as const] : [],
+            ),
+          );
+          const ordered = [...ranked, ...cards.filter((card) => !rankedById.has(card.noteId))];
+          for (const card of ordered) {
+            const value = valueByNote.get(card.noteId);
+            if (value === undefined) continue;
+            const score = rankedById.get(card.noteId);
+            const item =
+              score === undefined
+                ? card.text
+                : `${card.text} — ${score.total} ${score.total === 1 ? 'point' : 'points'} (${score.count} ${score.count === 1 ? 'score' : 'scores'})`;
+            curated.push({
+              label: labelFor(sourceLabelOf(value, info), value.owner),
+              ownerName: nameOfOwner(value.owner),
+              items: [item],
+            });
+          }
+          continue;
+        }
+        const kind = info.last.kind;
+        let isCurated: boolean;
+        if (kind === 'commitment' || kind === 'position' || kind === 'links') {
+          isCurated = true;
+        } else if (kind === 'list') {
+          isCurated = info.lastIndex === finalIndex || info.last.carry === 'none';
+        } else if (kind === 'notes') {
+          isCurated =
+            info.last.held === true ||
+            info.last.carryStatus !== undefined ||
+            info.last.dropStatus !== undefined ||
+            info.last.carry === 'group' ||
+            (info.lastIndex === finalIndex && info.firstIndex !== 0);
+        } else {
+          isCurated = false;
+        }
+        if (isCurated) addCards(curated, info, artifactValues);
+        else if (kind === 'notes') addCards(raw, info, artifactValues);
+      }
+
+      return curated.length > 0
+        ? { artifacts: curated, notes: raw }
+        : { artifacts: raw, notes: [] };
     };
     const remainingMs = remainingForClient(state.timer, this.#hostOffset(), this.#now());
     const entry = state.stringIndex === null ? undefined : state.string.steps[state.stringIndex];
@@ -1278,6 +1504,7 @@ export class FlowSession {
           stations: skip.stations,
         };
       });
+    const summaryContent = summaryOutputs();
     const summary = state.summary
       ? {
           title: state.summary.title,
@@ -1286,7 +1513,8 @@ export class FlowSession {
             state.string.structures.find((candidate) => candidate.id === state.summary?.structureId)
               ?.title ?? state.summary.structureId,
           last: state.summary.last,
-          artifacts: summaryArtifacts(),
+          artifacts: summaryContent.artifacts,
+          notes: summaryContent.notes,
         }
       : null;
     // What this step collects, as this person sees it: the whole step's values when the step
@@ -1301,13 +1529,31 @@ export class FlowSession {
       const shown = mine.length > 0 ? mine : [undefined];
       for (const value of shown) {
         const owner = value?.owner ?? (artifact.scope === 'group' ? '' : this.#ownPeerId);
+        // A carried card is labelled by the step that declared it when it was born, not by the
+        // step it currently sits in; another person's "My..." label loses its first person.
+        const bornStepId = value !== undefined ? (value.bornStepId ?? value.stepId) : step?.id;
+        const source = bornStepId
+          ? structure?.steps
+              .find((candidate) => candidate.id === bornStepId)
+              ?.artifacts.find((candidate) => candidate.id === artifact.id)
+          : undefined;
+        const rawLabel = (source ?? artifact).label ?? artifact.id;
+        const rest =
+          owner === this.#ownPeerId
+            ? ''
+            : rawLabel.startsWith('My ')
+              ? rawLabel.slice(3)
+              : rawLabel.startsWith('Our ')
+                ? rawLabel.slice(4)
+                : '';
+        const label = rest === '' ? rawLabel : `${rest[0]?.toUpperCase()}${rest.slice(1)}`;
         artifacts.push({
           artifactId: artifact.id,
           kind: artifact.kind,
           scope: artifact.scope,
           // The definition's own wording ("My 15%"), falling back to the id for a plan that
           // declares no label.
-          label: artifact.label ?? artifact.id,
+          label,
           held: value?.held === true,
           owner,
           text: value?.text ?? '',

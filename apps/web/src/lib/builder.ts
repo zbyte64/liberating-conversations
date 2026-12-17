@@ -17,13 +17,15 @@
  *   app writes to localStorage and the same one a planner downloads (`format` + `version` are
  *   checked on import, so a stray file is refused with a message rather than half-applied);
  * - `suggestCarryOvers` fills the mappings a planner usually wants — the earlier structure's
- *   last collected artifact into the later one's first — so the common case is one click.
+ *   harvest output into the later one's first participant artifact — so the common case is
+ *   one click.
  */
 import {
   STRUCTURES,
   TEMPLATES,
   buildTemplate,
   checkCarryOvers,
+  defaultCarryOver,
   findStructure,
   lsStringSchema,
   parseLsString,
@@ -412,17 +414,15 @@ export function artifactsOf(structureId: string): readonly {
 
 /**
  * The mapping the builder suggests for `index` from the entry before it: the previous
- * structure's last collected artifact into the first one this structure collects. Undefined
- * for the first entry (nothing to carry from) or when either side collects nothing.
+ * structure's harvest output into the first participant-writable artifact of this structure.
+ * Undefined for the first entry (nothing to carry from) or when no compatible target exists
+ * (for example a structure whose first step is facilitator framing).
  */
 export function suggestionFor(draft: BuilderDraft, index: number): CarryOver | undefined {
   const entry = draft.entries[index];
   const previous = draft.entries[index - 1];
   if (!entry || !previous) return undefined;
-  const from = artifactsOf(previous.structureId).at(-1);
-  const to = artifactsOf(entry.structureId)[0];
-  if (!from || !to) return undefined;
-  return { fromArtifact: from.id, toArtifact: to.id, scope: 'own' };
+  return defaultCarryOver(previous.structureId, entry.structureId);
 }
 
 /** Fill every entry's carry-over with the suggestion when it has none yet. */

@@ -20,8 +20,8 @@
     reasonOf,
     shownTo,
     SPECS_ID,
+    sieveMode,
     splitStruck,
-    type SieveMode,
   } from './sieve';
   import { briefly, inkOf } from './template';
   import { getUndoContext } from '../ui/undo.svelte';
@@ -58,9 +58,9 @@
   const live = $derived(split.live);
   const struck = $derived(split.struck);
 
-  const mode = $derived<SieveMode>(
-    statuses !== undefined ? (everyone ? 'room' : 'sieve') : everyone && carried ? 'room' : 'list',
-  );
+  // The first-steps screen reads the room's surviving minimum list even if no card was
+  // re-written on this step; it is a read-only room view, never a fresh max-specs list.
+  const mode = $derived(sieveMode({ statuses, everyone, carried, commitmentStep }));
   const counter = $derived(counterText(mode, cards.length, live.length));
   const canSieve = $derived(
     !commitmentStep && mode !== 'list' && keep !== undefined && strike !== undefined,
@@ -227,6 +227,8 @@
     waiting="Waiting for the facilitator to state the purpose."
     saveLabel="Set purpose"
     onSave={(text) => onSaveNote(PURPOSE_ID, text)}
+    onEdit={(noteId, text) => onEditNote(PURPOSE_ID, noteId, text)}
+    onDelete={(noteId) => onDeleteNote(PURPOSE_ID, noteId)}
   />
 
   {#if declared.has(SPECS_ID)}

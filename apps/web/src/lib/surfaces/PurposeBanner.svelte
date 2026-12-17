@@ -1,11 +1,12 @@
 <script lang="ts">
-  // The one card the facilitator writes, pinned above a step's board: the purpose (Min Specs) or
-  // the worst result (Creative Destruction). Shown only when the step declares it. The facilitator
-  // gets the form until it is written; everyone else waits, then reads it.
+  // The one card the facilitator writes, pinned above a step's board: the purpose (Min Specs),
+  // the worst result (Creative Destruction) or the challenge (25/10). Shown only when the step
+  // declares it. The facilitator can set it, and can edit or clear a value that arrived
+  // carried from an earlier structure; everyone else waits or reads it.
   import type { SurfaceProps } from './props';
 
   type Props = Pick<SurfaceProps, 'view'> & {
-    /** The artifact id of the pinned card (`purpose`, `worst`). */
+    /** The artifact id of the pinned card (`purpose`, `worst`, `challenge`). */
     artifactId: string;
     /** Test-id prefix: `<prefix>-banner`, `-form`, `-input`, `-save`, `-waiting`. */
     prefix: string;
@@ -17,29 +18,125 @@
     waiting: string;
     saveLabel: string;
     onSave: (text: string) => void;
+    onEdit?: (noteId: string, text: string) => void;
+    onDelete?: (noteId: string) => void;
   };
 
-  let { view, artifactId, prefix, label, prompt, waiting, saveLabel, onSave }: Props = $props();
+  let {
+    view,
+    artifactId,
+    prefix,
+    label,
+    prompt,
+    waiting,
+    saveLabel,
+    onSave,
+    onEdit,
+    onDelete,
+  }: Props = $props();
 
   const declared = $derived((view.surface?.artifacts ?? []).includes(artifactId));
-  const pinned = $derived(view.artifacts.find((a) => a.artifactId === artifactId && a.text !== ''));
+  const candidates = $derived(
+    view.artifacts.filter((a) => a.artifactId === artifactId && a.text !== ''),
+  );
+  // Several cards can arrive carried (one per author of an earlier structure's notes); the
+  // facilitator's newest value is the one pinned.
+  const pinned = $derived(candidates.at(-1));
   let draft = $state('');
+  let editing = $state(false);
 
   function save(event: SubmitEvent): void {
     event.preventDefault();
     const text = draft.trim();
     if (text === '') return;
-    onSave(text);
+    if (pinned?.noteId !== undefined && onEdit !== undefined) onEdit(pinned.noteId, text);
+    else onSave(text);
     draft = '';
+    editing = false;
+  }
+
+  function startEdit(): void {
+    draft = pinned?.text ?? '';
+    editing = true;
+  }
+
+  function cancel(): void {
+    draft = '';
+    editing = false;
+  }
+
+  function clear(): void {
+    for (const value of candidates) {
+      if (value.noteId !== undefined) onDelete?.(value.noteId);
+    }
+    draft = '';
+    editing = false;
   }
 </script>
 
 {#if declared}
   {#if pinned !== undefined}
-    <p class="purpose-banner" data-testid="{prefix}-banner">
-      <span class="purpose-label">{label}</span>
-      {pinned.text}
-    </p>
+    {#if editing && view.canFacilitate}
+      <form class="purpose-form" data-testid="{prefix}-form" onsubmit={save}>
+        <label for="{prefix}-input">{prompt}</label>
+        <textarea
+          id="{prefix}-input"
+          class="textarea"
+          data-testid="{prefix}-input"
+          rows="2"
+          maxlength="2000"
+          bind:value={draft}></textarea>
+        <div class="purpose-actions">
+          <button
+            type="submit"
+            class="btn btn-primary"
+            data-testid="{prefix}-save"
+            disabled={draft.trim() === ''}
+          >
+            {saveLabel}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            data-testid="{prefix}-cancel"
+            onclick={cancel}
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    {:else}
+      <div class="purpose-pinned">
+        <p class="purpose-banner" data-testid="{prefix}-banner">
+          <span class="purpose-label">{label}</span>
+          {pinned.text}
+        </p>
+        {#if view.canFacilitate}
+          <div class="purpose-actions">
+            {#if onEdit !== undefined && pinned.noteId !== undefined}
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                data-testid="{prefix}-edit"
+                onclick={startEdit}
+              >
+                Edit
+              </button>
+            {/if}
+            {#if onDelete !== undefined && candidates.length > 0}
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                data-testid="{prefix}-clear"
+                onclick={clear}
+              >
+                Clear
+              </button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/if}
   {:else if view.canFacilitate}
     <form class="purpose-form" data-testid="{prefix}-form" onsubmit={save}>
       <label for="{prefix}-input">{prompt}</label>
@@ -63,3 +160,20 @@
     <p class="purpose-waiting" data-testid="{prefix}-waiting">{waiting}</p>
   {/if}
 {/if}
+
+<style>
+  .purpose-pinned {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .purpose-pinned .purpose-banner {
+    flex: 1 1 18rem;
+  }
+  .purpose-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+</style>

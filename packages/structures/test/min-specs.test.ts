@@ -48,12 +48,11 @@ describe('Min Specs as data', () => {
     });
   });
 
-  it('drops only struck specs from the second pass and consolidation, and carries kept ones into the first steps', () => {
-    for (const stepId of ['second-pass', 'consolidate']) {
+  it('drops only struck specs from the second pass and consolidation, and carries every surviving spec into the first steps', () => {
+    for (const stepId of ['second-pass', 'consolidate', 'first-steps']) {
       expect(artifact(stepId, 'specs').dropStatus).toEqual(['struck']);
       expect(artifact(stepId, 'specs').carryStatus).toBeUndefined();
     }
-    expect(artifact('first-steps', 'specs').carryStatus).toEqual(['kept']);
   });
 
   it('rejects a drop filter together with a carry filter, on any artifact', () => {

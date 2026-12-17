@@ -239,6 +239,8 @@
     waiting="Waiting for the facilitator to name the worst result."
     saveLabel="Set worst result"
     onSave={(text) => onSaveNote(WORST_ID, text)}
+    onEdit={(noteId, text) => onEditNote(WORST_ID, noteId, text)}
+    onDelete={(noteId) => onDeleteNote(WORST_ID, noteId)}
   />
 
   {#if declared.has(WAYS_ID)}

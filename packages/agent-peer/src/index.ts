@@ -57,6 +57,7 @@ export {
   type RosterView,
   type SkippedStepView,
   type SpotlightView,
+  type SummaryArtifactView,
   type SummaryView,
   type TimerPolicyView,
 } from './flow-session.js';

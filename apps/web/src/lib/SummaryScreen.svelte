@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { SummaryView } from '@libcon/agent-peer';
+  import { onMount } from 'svelte';
+  import type { SummaryArtifactView, SummaryView } from '@libcon/agent-peer';
   import { ChevronRight } from '@lucide/svelte';
 
   // The screen shown between two structures of an LS string (ROADMAP Phase 3, bullet 5).
@@ -24,6 +25,10 @@
   // Only the facilitator's "go on" button needs to stay reachable while the cards scroll. Static
   // text (the string's closing line, or "waiting") must not pin over the cards.
   const pinned = $derived(canFacilitate && !summary.last);
+
+  let heading = $state<HTMLElement | null>(null);
+  // Finishing a structure replaces the console button with this screen; keep focus on the screen.
+  onMount(() => heading?.focus());
 </script>
 
 <section
@@ -33,9 +38,11 @@
 >
   <header class="flex flex-col gap-3">
     <h1
+      bind:this={heading}
       id="summary-heading"
       class="font-display text-[clamp(2.5rem,6vw,5.5rem)] text-balance"
       data-testid="summary-title"
+      tabindex="-1"
     >
       {summary.title}
     </h1>
@@ -50,38 +57,51 @@
     </p>
   </header>
 
-  {#if summary.artifacts.length > 0}
-    <section aria-labelledby="summary-artifacts-heading" class="flex flex-col gap-3">
-      <h2 id="summary-artifacts-heading" class="label-caps opacity-75">What came out</h2>
-      <ul
-        class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3"
-        data-testid="summary-artifacts"
-      >
-        {#each summary.artifacts as artifact, index (index)}
-          <li
-            class="flex flex-col gap-2 rounded-[0.9rem] bg-base-200 p-4 shadow-[var(--shadow-paper)]"
-            data-testid="summary-artifact"
-          >
-            <ul class="flex flex-col gap-1" data-testid="summary-artifact-items">
-              {#each artifact.items as item, itemIndex (itemIndex)}
-                <li
-                  class="text-base leading-snug font-semibold"
-                  data-testid="summary-artifact-text"
-                >
-                  {item}
-                </li>
-              {/each}
-            </ul>
-            <span class="mt-auto flex items-baseline gap-2 text-xs">
-              <strong class="font-semibold" data-testid="summary-artifact-owner">
-                {artifact.ownerName}
-              </strong>
-              <span class="opacity-75">{artifact.label}</span>
-            </span>
-          </li>
-        {/each}
-      </ul>
-    </section>
+  {#snippet artifactCards(artifacts: readonly SummaryArtifactView[], prefix: string)}
+    <ul
+      class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3"
+      data-testid="{prefix}s"
+    >
+      {#each artifacts as artifact, index (index)}
+        <li
+          class="flex flex-col gap-2 rounded-[0.9rem] bg-base-200 p-4 shadow-[var(--shadow-paper)]"
+          data-testid={prefix}
+        >
+          <ul class="flex flex-col gap-1" data-testid="{prefix}-items">
+            {#each artifact.items as item, itemIndex (itemIndex)}
+              <li class="text-base leading-snug font-semibold" data-testid="{prefix}-text">
+                {item}
+              </li>
+            {/each}
+          </ul>
+          <span class="mt-auto flex items-baseline gap-2 text-xs">
+            <strong class="font-semibold" data-testid="{prefix}-owner">
+              {artifact.ownerName}
+            </strong>
+            <span class="opacity-75">{artifact.label}</span>
+          </span>
+        </li>
+      {/each}
+    </ul>
+  {/snippet}
+
+  {#if summary.artifacts.length > 0 || summary.notes.length > 0}
+    {#if summary.artifacts.length > 0}
+      <section aria-labelledby="summary-artifacts-heading" class="flex flex-col gap-3">
+        <h2 id="summary-artifacts-heading" class="label-caps opacity-75">What came out</h2>
+        {@render artifactCards(summary.artifacts, 'summary-artifact')}
+      </section>
+    {/if}
+    {#if summary.notes.length > 0}
+      <details class="flex flex-col gap-3" data-testid="summary-notes">
+        <summary class="cursor-pointer text-sm font-semibold opacity-80">
+          Raw notes from this structure
+        </summary>
+        <div class="pt-3">
+          {@render artifactCards(summary.notes, 'summary-note-card')}
+        </div>
+      </details>
+    {/if}
   {:else}
     <p class="opacity-75" data-testid="summary-artifacts-empty">
       Nothing was written down in this structure.

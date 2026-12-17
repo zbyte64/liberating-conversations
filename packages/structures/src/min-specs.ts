@@ -244,11 +244,13 @@ export const minSpecs: StructureInput = {
           label: 'Purpose',
         },
         {
+          // Every spec the room did not strike is still standing: the unmarked cards survived
+          // the sieve, just like the ones explicitly kept.
           id: 'specs',
           kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'own',
-          carryStatus: ['kept'],
+          dropStatus: ['struck'],
           label: 'Specs',
         },
         {

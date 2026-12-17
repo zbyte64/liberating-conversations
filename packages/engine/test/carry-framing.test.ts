@@ -1,0 +1,233 @@
+/**
+ * Cross-structure carry: an unreleased wall stays behind, a facilitator can edit or clear a
+ * framing card that arrived carried from somebody else's output, and a released card travels.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  fixedClock,
+  HOST_CAPABILITIES,
+  DEFAULT_MEMBER_CAPABILITIES,
+  SessionHost,
+  type LsStringPlan,
+  type SessionMember,
+} from '../src/index.js';
+import { oneStep, type StepInputLike } from './fixtures.js';
+
+const HOST_CAPS = [
+  'observe',
+  'contribute',
+  'organize',
+  'facilitate',
+  'design',
+  'host:admit',
+  'host:grant',
+  'host:kick',
+  'host:settings',
+];
+
+const noteStep = (id: string, artifactId: string, extra = {}): StepInputLike => ({
+  id,
+  title: id,
+  prompt: 'Write one line.',
+  grouping: { kind: 'solo' },
+  durationMs: 60_000,
+  visibility: 'all',
+  artifacts: [
+    {
+      id: artifactId,
+      kind: { kind: 'notes' },
+      scope: 'participant',
+      carry: 'own',
+      label: artifactId,
+      ...extra,
+    },
+  ],
+});
+
+function hostOf(carries: LsStringPlan['steps'][number]['carryOver']): SessionHost {
+  const clock = fixedClock(10_000);
+  const host = new SessionHost({
+    sessionId: 'carry-framing',
+    stateHost: 'host',
+    clock,
+    rateLimit: { burst: 1000, perSecond: 1000 },
+  });
+  const member = (peer: string, name: string, capabilities: string[]): SessionMember => ({
+    peer,
+    name,
+    capabilities,
+    agent: false,
+    joinedAt: 0,
+  });
+  host.addMember(member('host', 'Hosty', [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES]));
+  host.knock({ peer: 'p1', name: 'Ada' });
+  host.run('host', { type: 'admit', peer: 'p1' });
+
+  const source = oneStep({ id: 'source', steps: [noteStep('write', 'notes')] });
+  const target = oneStep({
+    id: 'target',
+    steps: [
+      noteStep('frame', 'purpose', { writer: 'facilitator' }),
+      noteStep('after', 'purpose', { writer: 'facilitator' }),
+    ],
+  });
+  const string: LsStringPlan = {
+    id: 'carry-framing-string',
+    title: 'Carry framing',
+    summary: 'Two structures.',
+    invitation: 'What now?',
+    steps: [
+      { structureId: 'source', run: 'full', carryOver: [] },
+      { structureId: 'target', run: 'full', carryOver: carries },
+    ],
+    structures: [source, target],
+  };
+  const started = host.run('host', { type: 'start', string });
+  if (!started.accepted) throw new Error(started.reason);
+  return host;
+}
+
+describe('carried framing cards are the facilitator’s to edit or clear', () => {
+  it('lets a facilitator edit or delete a purpose carried from another person’s note', () => {
+    const host = hostOf([{ fromArtifact: 'notes', toArtifact: 'purpose', scope: 'own' }]);
+    host.run('p1', { type: 'postNote', artifactId: 'notes', text: 'not the purpose' });
+    host.run('host', { type: 'finishStructure' });
+    host.run('host', { type: 'nextStructure' });
+    const carried = host.state.artifacts.find((value) => value.artifactId === 'purpose');
+    expect(carried?.text).toBe('not the purpose');
+    expect(carried?.owner).toBe('p1');
+    if (carried?.noteId === undefined) throw new Error('the carried card has an id');
+
+    // p1 does not hold facilitate, so it still cannot rewrite the facilitator's statement.
+    expect(
+      host.run('p1', {
+        type: 'editNote',
+        artifactId: 'purpose',
+        noteId: carried.noteId,
+        text: 'not yours',
+      }),
+    ).toMatchObject({ accepted: false, reason: 'missing-capability' });
+
+    const edited = host.run('host', {
+      type: 'editNote',
+      artifactId: 'purpose',
+      noteId: carried.noteId,
+      text: 'Ship the release safely',
+    });
+    expect(edited.accepted).toBe(true);
+    expect(host.state.artifacts.find((value) => value.noteId === carried.noteId)?.text).toBe(
+      'Ship the release safely',
+    );
+
+    const cleared = host.run('host', {
+      type: 'deleteNote',
+      artifactId: 'purpose',
+      noteId: carried.noteId,
+    });
+    expect(cleared.accepted).toBe(true);
+    expect(host.state.artifacts.some((value) => value.noteId === carried.noteId)).toBe(false);
+    // The torn card never returns at the next step of the structure.
+    host.run('host', { type: 'advanceStep' });
+    expect(host.state.artifacts.filter((value) => value.artifactId === 'purpose')).toEqual([]);
+  });
+});
+
+describe('an unreleased wall does not leak into the next structure', () => {
+  it('skips a held card that was never released', () => {
+    const source = oneStep({
+      id: 'held-source',
+      steps: [noteStep('write', 'notes', { held: true })],
+    });
+    const target = oneStep({ id: 'plain-target', steps: [noteStep('take', 'notes')] });
+    const host = new SessionHost({
+      sessionId: 'held-carry',
+      stateHost: 'host',
+      clock: fixedClock(10_000),
+      rateLimit: { burst: 1000, perSecond: 1000 },
+    });
+    host.addMember({
+      peer: 'host',
+      name: 'Hosty',
+      capabilities: [...HOST_CAPS],
+      agent: false,
+      joinedAt: 0,
+    });
+    host.knock({ peer: 'p1', name: 'Ada' });
+    host.run('host', { type: 'admit', peer: 'p1' });
+    const started = host.run('host', {
+      type: 'start',
+      string: {
+        id: 'held-carry-string',
+        title: 'Held carry',
+        summary: 'One held wall, then a notes board.',
+        invitation: 'What now?',
+        steps: [
+          { structureId: 'held-source', run: 'full', carryOver: [] },
+          {
+            structureId: 'plain-target',
+            run: 'full',
+            carryOver: [{ fromArtifact: 'notes', toArtifact: 'notes', scope: 'own' }],
+          },
+        ],
+        structures: [source, target],
+      },
+    });
+    if (!started.accepted) throw new Error(started.reason);
+    host.run('p1', { type: 'postNote', artifactId: 'notes', text: 'secret held idea' });
+    host.run('host', { type: 'finishStructure' });
+    host.run('host', { type: 'nextStructure' });
+    expect(host.state.artifacts.filter((value) => value.artifactId === 'notes')).toEqual([]);
+  });
+
+  it('carries the wall once it has been released', () => {
+    const source = oneStep({
+      id: 'held-source',
+      steps: [noteStep('write', 'notes', { held: true })],
+    });
+    const target = oneStep({ id: 'plain-target', steps: [noteStep('take', 'notes')] });
+    const host = new SessionHost({
+      sessionId: 'released-carry',
+      stateHost: 'host',
+      clock: fixedClock(10_000),
+      rateLimit: { burst: 1000, perSecond: 1000 },
+    });
+    host.addMember({
+      peer: 'host',
+      name: 'Hosty',
+      capabilities: [...HOST_CAPS],
+      agent: false,
+      joinedAt: 0,
+    });
+    host.knock({ peer: 'p1', name: 'Ada' });
+    host.run('host', { type: 'admit', peer: 'p1' });
+    const started = host.run('host', {
+      type: 'start',
+      string: {
+        id: 'released-carry-string',
+        title: 'Released carry',
+        summary: 'One released wall, then a notes board.',
+        invitation: 'What now?',
+        steps: [
+          { structureId: 'held-source', run: 'full', carryOver: [] },
+          {
+            structureId: 'plain-target',
+            run: 'full',
+            carryOver: [{ fromArtifact: 'notes', toArtifact: 'notes', scope: 'own' }],
+          },
+        ],
+        structures: [source, target],
+      },
+    });
+    if (!started.accepted) throw new Error(started.reason);
+    host.run('p1', { type: 'postNote', artifactId: 'notes', text: 'released idea' });
+    host.run('host', { type: 'release', artifactId: 'notes' });
+    host.run('host', { type: 'finishStructure' });
+    host.run('host', { type: 'nextStructure' });
+    expect(
+      host.state.artifacts
+        .filter((value) => value.artifactId === 'notes')
+        .map((value) => value.text),
+    ).toEqual(['released idea']);
+  });
+});

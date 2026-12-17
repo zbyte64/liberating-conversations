@@ -1307,10 +1307,13 @@ export function carryArtifacts(
       }
     }
     // 2 — the string's carry-overs move one artifact id into another across entries.
+    // A held submission nobody released is still its author's: it does not travel to the next
+    // structure (the next step has no way to release it there).
     for (const carry of carryOver) {
       if (carry.toArtifact !== declared.id) continue;
       for (const artifact of previous) {
         if (artifact.artifactId !== carry.fromArtifact) continue;
+        if (artifact.held === true) continue;
         if (carry.scope === 'own' && artifact.scope !== 'participant') continue;
         push(artifact, declared.id, carry.scope === 'group' ? 'group' : declared.scope);
       }
@@ -1539,7 +1542,9 @@ function ownCard(
       value.stepId === step.id &&
       value.artifactId === artifactId &&
       value.noteId === noteId &&
-      value.owner === from,
+      // A facilitator may edit or clear a statement they own as a role (`purpose`, `worst`),
+      // even when the card reached this step carried from somebody else's earlier output.
+      (value.owner === from || declared.writer === 'facilitator'),
   );
   if (!artifact) {
     return {
@@ -1775,7 +1780,6 @@ function deleteNote(
         (value) =>
           value.stepId === step.id &&
           value.artifactId === command.artifactId &&
-          value.owner === from &&
           value.noteId === command.noteId,
       )
     : undefined;

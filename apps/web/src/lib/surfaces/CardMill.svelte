@@ -13,7 +13,7 @@
   import { getUndoContext } from '#lib/ui/undo.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
 
-  let { view, onSaveNote, onRate, onRelease }: SurfaceProps = $props();
+  let { view, onSaveNote, onEditNote, onDeleteNote, onRate, onRelease }: SurfaceProps = $props();
 
   const undo = getUndoContext();
 
@@ -119,6 +119,8 @@
     waiting="The facilitator has not written the challenge yet."
     saveLabel="Pin the challenge"
     onSave={(text) => onSaveNote('challenge', text)}
+    onEdit={(noteId, text) => onEditNote('challenge', noteId, text)}
+    onDelete={(noteId) => onDeleteNote('challenge', noteId)}
   />
   {#if view.routing}
     {#if view.myCard}

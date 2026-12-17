@@ -52,6 +52,22 @@ function countOf(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`;
 }
 
+/**
+ * Which sieve the step draws: the commitment step always reads the room's surviving minimum
+ * list; a step with statuses is the room's or the group's sieve; otherwise the carried list
+ * belongs to the room once it reaches the final shared step, and is a fresh list before that.
+ */
+export function sieveMode(options: {
+  readonly statuses: readonly string[] | undefined;
+  readonly everyone: boolean;
+  readonly carried: boolean;
+  readonly commitmentStep: boolean;
+}): SieveMode {
+  if (options.commitmentStep) return 'room';
+  if (options.statuses !== undefined) return options.everyone ? 'room' : 'sieve';
+  return options.everyone && options.carried ? 'room' : 'list';
+}
+
 /** The counter line: N max specs, and once the sieve runs, M min specs (the room's line is M). */
 export function counterText(mode: SieveMode, total: number, live: number): string {
   if (mode === 'room') return countOf(live, 'min spec');

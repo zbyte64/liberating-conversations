@@ -123,6 +123,7 @@ export {
 } from './creative-destruction.js';
 export { SHIFT_AND_SHARE_ID, SHIFT_AND_SHARE_URL, shiftAndShare } from './shift-and-share.js';
 export { STRUCTURES, findStructure } from './library.js';
+export { defaultCarryOver, harvestOutputIds } from './outputs.js';
 export {
   KICKOFF_TEMPLATE_ID,
   RETROSPECTIVE_TEMPLATE_ID,

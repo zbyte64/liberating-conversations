@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { counterText, reasonOf, shownTo, splitStruck } from '#lib/surfaces/sieve';
+import { counterText, reasonOf, shownTo, sieveMode, splitStruck } from '#lib/surfaces/sieve';
 
 describe('the spec sieve rules', () => {
   it('sends no reason when the field was left blank or only spaces', () => {
@@ -49,5 +49,35 @@ describe('the spec sieve rules', () => {
     expect(counterText('list', 6, 6)).toBe('6 max specs');
     expect(counterText('sieve', 6, 4)).toBe('6 max specs → 4 min specs');
     expect(counterText('room', 6, 4)).toBe('4 min specs');
+  });
+
+  it('keeps the room’s minimum list readable on the first-steps commitment step', () => {
+    // Even when no spec carries a born-step marker, the commitment step reads the surviving
+    // room list as min specs, not as a fresh "0 max specs" list.
+    expect(
+      sieveMode({ statuses: undefined, everyone: true, carried: false, commitmentStep: true }),
+    ).toBe('room');
+    expect(
+      sieveMode({
+        statuses: ['kept', 'struck'],
+        everyone: true,
+        carried: false,
+        commitmentStep: false,
+      }),
+    ).toBe('room');
+    expect(
+      sieveMode({
+        statuses: ['kept', 'struck'],
+        everyone: false,
+        carried: false,
+        commitmentStep: false,
+      }),
+    ).toBe('sieve');
+    expect(
+      sieveMode({ statuses: undefined, everyone: true, carried: true, commitmentStep: false }),
+    ).toBe('room');
+    expect(
+      sieveMode({ statuses: undefined, everyone: true, carried: false, commitmentStep: false }),
+    ).toBe('list');
   });
 });
