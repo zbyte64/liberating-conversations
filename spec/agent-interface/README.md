@@ -149,7 +149,8 @@ any of the bound fields makes decryption fail.
 127.0.0.1). Resource reads return JSON text. The same `--http` listener also serves a plain
 JSON surface for curl (below) over an in-process MCP client, and the single-file bridge is
 served by the web app at `<origin>/agent/libcon-bridge.mjs` alongside the origin-aware guide
-`<origin>/agent.md`.
+`<origin>/agent.md`, which links the design and facilitation skills served under
+`<origin>/agent/skills/<skill>/SKILL.md`.
 
 ### Resources
 

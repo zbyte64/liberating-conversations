@@ -413,6 +413,10 @@ test.describe('Phase 6 agents', () => {
       const guideText = await guide.text();
       expect(guideText).toContain(`${origin}/agent/libcon-bridge.mjs`);
       expect(guideText).toContain('wait_for_instruction');
+      expect(guideText).toContain(`${origin}/agent/skills/libcon-facilitate/SKILL.md`);
+      const skill = await room.page.request.get('/agent/skills/libcon-facilitate/SKILL.md');
+      expect(skill.status()).toBe(200);
+      expect(await skill.text()).toContain(`${origin}/agent.md`);
       const bundle = await room.page.request.get('/agent/libcon-bridge.mjs');
       expect(bundle.status()).toBe(200);
       expect((await bundle.text()).startsWith('#!/usr/bin/env node')).toBe(true);

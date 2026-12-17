@@ -165,7 +165,11 @@ curl -s -X POST http://127.0.0.1:7331/tools/reply_to_facilitator \
 - `GET <origin>/agent.md` — `text/markdown; charset=utf-8`, built from `url.origin` with
   `prerender = false`. It explains the room, warns that the invite link holds the room key,
   gives the download command, MCP configuration and curl examples, admission, the working
-  loop, design mode, the full tool/resource reference and etiquette.
+  loop, design mode, the full tool/resource reference and etiquette, and links the agent skills.
+- `GET <origin>/agent/skills/<skill>/<file>` — the repo's `.omp/skills/libcon-*` markdown
+  (`libcon-design`, `libcon-facilitate` and their `reference/` files), bundled at build time
+  with `<origin>` bound to the request origin, so an outside agent gets the same method as one
+  working in this repo.
 
 ## The three reference runs (Phase 6 criteria 6.1a–c)
 

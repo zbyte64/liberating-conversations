@@ -1,9 +1,36 @@
+import { AGENT_SKILLS_PATH, agentSkillFiles, agentSkills } from '#lib/agent-skills';
+
 import type { RequestHandler } from './$types';
 
 /** The guide is built per request from the origin the caller reached, so any domain works. */
 export const prerender = false;
 
 const ORIGIN = '{{ORIGIN}}';
+
+/** The skills section: what each skill is for, where to read it, and how to install it. */
+function skillsSection(): string[] {
+  return [
+    '## Skills: how to design and facilitate here',
+    '',
+    'Two skills hold the method this room expects: which structures to use when, how to write',
+    'invitations and carry-overs, and how an agent facilitates without taking decisions away',
+    'from the group. Read the matching `SKILL.md` before the task; it links its references.',
+    '',
+    ...agentSkills.map(
+      ({ name, description }) =>
+        `- [\`${name}\`](${ORIGIN}${AGENT_SKILLS_PATH}/${name}/SKILL.md) — ${description}`,
+    ),
+    '',
+    'To install them where your harness looks for skills (Claude Code: `~/.claude/skills`):',
+    '',
+    '```sh',
+    'for f in ' + agentSkillFiles.join(' ') + '; do',
+    '  curl -fsSL --create-dirs ' + ORIGIN + AGENT_SKILLS_PATH + '/$f -o ~/.claude/skills/$f',
+    'done',
+    '```',
+    '',
+  ];
+}
 
 /**
  * The instructions handed to a vanilla LLM harness: enough context to download the bridge,
@@ -133,10 +160,11 @@ function agentGuide(origin: string): string {
     '   tells you to stop. If it returns an error saying the facilitator removed you, stop',
     '   waiting and stop the bridge.',
     '',
+    ...skillsSection(),
     '## Designing before the session starts',
     '',
     'Before the session starts the room is in design mode. The facilitator may ask you to help',
-    'shape the string:',
+    'shape the string (the `libcon-design` skill above is the method):',
     '',
     '- Read `libcon://catalog` (the shipped structures and their steps) and `libcon://schema`',
     '  (the JSON Schemas for a proposed LS string).',
@@ -150,6 +178,8 @@ function agentGuide(origin: string): string {
     '  `design`, but normally the facilitator accepts.)',
     '',
     '## During the session',
+    '',
+    'When you help run the session, follow the `libcon-facilitate` skill above.',
     '',
     '- Read `libcon://step` for the current step, prompt, timer, groups and surface;',
     '  `libcon://artifacts` for values, clusters, tags and the harvest.',

@@ -41,7 +41,9 @@ unknown tool names are ignored.
 - **Downloadable bridge and agent guide.** The web app serves the single-file Node 22 ESM
   bundle of the bridge at `GET /agent/libcon-bridge.mjs` and an origin-aware markdown guide for
   a vanilla LLM harness at `GET /agent.md` (invite-link privacy, requirements, MCP or curl
-  setup, admission, the loop, design mode, tools/resources, etiquette).
+  setup, admission, the loop, design mode, tools/resources, etiquette). The guide links the
+  `libcon-design` and `libcon-facilitate` skills, served as markdown under
+  `GET /agent/skills/<skill>/<file>` with an install loop for harnesses that load skills.
 
 ## 2026-12-15 — run-through fixes
 
