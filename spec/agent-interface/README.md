@@ -278,7 +278,9 @@ The bridge queues accepted instructions and exposes `wait_for_instruction` (even
 resolves with everything queued, or as soon as one arrives, or empty at timeout) and
 `reply_to_facilitator`. When instructions are delivered to the model, it sends `agent-read`
 for their ids so the room page can mark them read. A bridge with no admitted instructor still
-accepts no instructions and fails `reply_to_facilitator`.
+accepts no instructions and fails `reply_to_facilitator`. Once the room removes the agent (its
+peer is in `banned`), a pending or later `wait_for_instruction` and every `reply_to_facilitator`
+fail with an error saying so, so the model stops listening.
 
 ## 7. Versioning
 

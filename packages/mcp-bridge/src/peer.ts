@@ -140,6 +140,10 @@ class InstructionQueue {
   }
 }
 
+/** What every channel tool answers once the room has removed this agent. */
+const REMOVED_MESSAGE =
+  'bridge: the facilitator removed this agent from the room. Stop waiting for instructions and stop the bridge.';
+
 /** The bridge as the MCP layer sees it: state in, commands out. */
 export class BridgePeer {
   readonly #holder: SessionHolder;
@@ -196,6 +200,11 @@ export class BridgePeer {
 
   get state(): SessionState {
     return this.session.state;
+  }
+
+  /** True once the room removed this agent (a kick bans it for the session). */
+  get removed(): boolean {
+    return this.state.banned.includes(this.peerId);
   }
 
   get view(): FlowView {
@@ -265,7 +274,18 @@ export class BridgePeer {
    * these instructions, so every facilitator gets an `agent-read` receipt for them.
    */
   async waitForInstructions(timeoutMs: number): Promise<QueuedInstruction[]> {
-    const instructions = await this.#inbox.take(timeoutMs);
+    if (this.removed) throw new Error(REMOVED_MESSAGE);
+    // A removal ends the wait at once: an agent left waiting would listen forever to a room
+    // that has shut it out.
+    const removal = Promise.withResolvers<'removed'>();
+    const watch = setInterval(() => {
+      if (this.removed) removal.resolve('removed');
+    }, 500);
+    watch.unref();
+    const outcome = await Promise.race([this.#inbox.take(timeoutMs), removal.promise]);
+    clearInterval(watch);
+    if (outcome === 'removed') throw new Error(REMOVED_MESSAGE);
+    const instructions = outcome;
     if (instructions.length === 0) return instructions;
     const ids = instructions.map((instruction) => instruction.id);
     const instructors = instructorsOf(this.state, this.peerId);
@@ -280,6 +300,7 @@ export class BridgePeer {
    * when the room has no facilitator or nobody could be reached.
    */
   async replyToFacilitators(text: string, inReplyTo?: string): Promise<number> {
+    if (this.removed) throw new Error(REMOVED_MESSAGE);
     if (text.trim() === '') throw new Error('bridge: a reply cannot be empty');
     const instructors = instructorsOf(this.state, this.peerId);
     if (instructors.length === 0) {

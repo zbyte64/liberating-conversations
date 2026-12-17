@@ -117,7 +117,8 @@ holds `facilitate` (checked against its own replica). It queues the instruction 
   resolves at once with everything queued, or as soon as one instruction arrives, or with
   `{ instructions: [], hint }` at timeout. Each instruction is
   `{ id, from, fromName, text, at, draft? }`. An MCP logging notification (`logger: 'libcon'`)
-  names the facilitator and the instruction.
+  names the facilitator and the instruction. Once the facilitator removes the agent, the wait
+  (pending or new) fails with an error saying so (HTTP 400), as does `reply_to_facilitator`.
 - `reply_to_facilitator { text, inReplyTo? }` — sends `agent-reply { id, text, at, inReplyTo? }`
   to every person in the roster who holds `facilitate`, returning how many it reached.
 - When instructions are delivered to the model, the bridge sends `agent-read { ids }` to those

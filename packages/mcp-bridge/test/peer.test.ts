@@ -267,6 +267,30 @@ describe('the facilitator ↔ agent channel', () => {
     }
   }, 60_000);
 
+  it('ends a waiting agent’s wait with an error once the facilitator removes it', async () => {
+    const roomId = 'ragentremoved';
+    const host = await hostRoom(roomId);
+    const peer = await BridgePeer.start({
+      invite: inviteOf(roomId),
+      name: 'Claude',
+      scope: ['observe', 'contribute'],
+      relay: true,
+      webSocket: host.room.factory,
+    });
+    try {
+      await until(() => host.flow.state.lobby.some((knock) => knock.peer === peer.peerId));
+      host.flow.admitPeer(peer.peerId, 'Claude');
+      await peer.waitFor(() => peer.state.roster.some((member) => member.peer === peer.peerId));
+      const waiting = peer.waitForInstructions(30_000);
+      host.flow.kick(peer.peerId);
+      await expect(waiting).rejects.toThrow(/removed this agent/);
+      await expect(peer.replyToFacilitators('Still here?')).rejects.toThrow(/removed this agent/);
+    } finally {
+      peer.close();
+      host.hub.close();
+    }
+  }, 60_000);
+
   it('drops an instruction from someone who does not hold facilitate', async () => {
     const roomId = 'ragentrefuse';
     const host = await hostRoom(roomId);

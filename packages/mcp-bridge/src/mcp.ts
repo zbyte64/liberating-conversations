@@ -633,7 +633,16 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       },
     },
     async ({ timeoutSeconds }) => {
-      const received = await peer.waitForInstructions((timeoutSeconds ?? 50) * 1_000);
+      let received;
+      try {
+        received = await peer.waitForInstructions((timeoutSeconds ?? 50) * 1_000);
+      } catch (error) {
+        // The room removed this agent: an error, so the harness stops looping on the wait.
+        return {
+          isError: true,
+          content: [{ type: 'text', text: (error as Error).message }],
+        };
+      }
       if (received.length === 0) {
         return ok({
           instructions: [],

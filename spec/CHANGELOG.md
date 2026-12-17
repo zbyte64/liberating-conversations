@@ -3,6 +3,12 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-17 — a removed agent stops listening
+
+Additive behaviour, no version bump. Once the room removes an agent (its peer is in `banned`),
+`wait_for_instruction` (pending or new) and `reply_to_facilitator` fail with an error saying the
+facilitator removed it, instead of waiting forever on a room that has shut it out.
+
 ## 2026-12-16 — facilitator-directed agents
 
 Additive, no version bump. A 0.2 or 0.3 peer keeps interoperating: unknown app topics and
