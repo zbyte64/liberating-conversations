@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { consoleClick, expandConsole, openSheet } from './helpers';
+import { consoleClick, expandConsole, finishStructure, openSheet } from './helpers';
 
 import { captureTraces, traceOnFailure, watch } from './support/trace';
 
@@ -469,7 +469,7 @@ test.describe('three kills in one string', () => {
       ).toHaveText('state host', { timeout: RESUME_BUDGET_MS });
       const thirdResume = Date.now() - killedAt;
       expect(thirdResume, `resume took ${thirdResume} ms`).toBeLessThan(RESUME_BUDGET_MS);
-      await consoleClick(cy.page, 'finish-structure');
+      await finishStructure(cy.page);
       await expect(cy.page.getByTestId('summary-screen')).toBeVisible({
         timeout: RESUME_BUDGET_MS,
       });

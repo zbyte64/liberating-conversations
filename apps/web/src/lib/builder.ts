@@ -35,10 +35,16 @@ import {
 } from '@libcon/structures';
 
 /**
- * Where the builder keeps its work in the browser: one localStorage entry, the exported string
- * file as text (so a value in storage is exactly what the Import button accepts).
+ * Where the builder keeps its work in the browser: one localStorage entry per room, the
+ * exported string file as text (so a value in storage is exactly what the Import button
+ * accepts). Keying by room keeps a new room clean instead of inheriting the last one.
  */
 export const BUILDER_STORAGE_KEY = 'libcon.builder.string';
+
+/** The localStorage key a room's builder draft lives under. */
+export function builderStorageKey(roomId: string): string {
+  return `${BUILDER_STORAGE_KEY}.${roomId}`;
+}
 
 /** The slice of `Storage` the builder needs (a browser passes `localStorage`). */
 export interface BuilderStorage {
@@ -52,27 +58,31 @@ export interface BuilderStorage {
  * autosave — as a builder document with the problems left for the screen to show; only a
  * malformed draft cannot be written. Returns the error, or undefined when the write stuck.
  */
-export function saveLocally(draft: BuilderDraft, storage: BuilderStorage): string | undefined {
+export function saveLocally(
+  draft: BuilderDraft,
+  storage: BuilderStorage,
+  roomId: string,
+): string | undefined {
   try {
     const text = draft.entries.length === 0 ? JSON.stringify({ draft }) : exportDraft(draft);
-    storage.setItem(BUILDER_STORAGE_KEY, text);
+    storage.setItem(builderStorageKey(roomId), text);
     return undefined;
   } catch (error) {
     return error instanceof Error ? error.message : 'the draft could not be saved';
   }
 }
 
-/** The draft saved locally, if there is one and it still reads back. */
-export function loadLocally(storage: BuilderStorage): BuilderDraft | undefined {
-  const text = storage.getItem(BUILDER_STORAGE_KEY);
+/** The draft saved locally for this room, if there is one and it still reads back. */
+export function loadLocally(storage: BuilderStorage, roomId: string): BuilderDraft | undefined {
+  const text = storage.getItem(builderStorageKey(roomId));
   if (text === null) return undefined;
   const read = importDraft(text);
   return read.ok ? read.draft : undefined;
 }
 
-/** Forget the locally saved draft. */
-export function clearLocally(storage: BuilderStorage): void {
-  storage.removeItem(BUILDER_STORAGE_KEY);
+/** Forget this room's locally saved draft. */
+export function clearLocally(storage: BuilderStorage, roomId: string): void {
+  storage.removeItem(builderStorageKey(roomId));
 }
 
 /**
@@ -173,13 +183,17 @@ export type BuildResult =
   | { readonly ok: true; readonly string: ReturnType<typeof parseLsString> }
   | { readonly ok: false; readonly issues: readonly BuilderIssue[] };
 
+/** The stock title and invitation a brand-new draft starts with. */
+export const DEFAULT_TITLE = 'My LS string';
+export const DEFAULT_INVITATION = 'What do we want to make progress on?';
+
 /** An empty draft: a title and invitation a template or the planner fills in. */
 export function newBuilder(options: { readonly id?: string } = {}): BuilderDraft {
   return {
     id: options.id ?? 'my-string',
-    title: 'My LS string',
+    title: DEFAULT_TITLE,
     summary: 'A string to shape together.',
-    invitation: 'What do we want to make progress on?',
+    invitation: DEFAULT_INVITATION,
     entries: [],
   };
 }
@@ -377,12 +391,20 @@ export function artifactsOf(structureId: string): readonly {
   const structure = findStructure(structureId);
   if (!structure) return [];
   const seen = new Map<string, { kind: string; label: string }>();
+  const usedLabels = new Set<string>();
   for (const step of structure.steps) {
     for (const artifact of step.artifacts) {
       if (artifact.kind.kind === 'none' || artifact.kind.kind === 'votes') continue;
       if (seen.has(artifact.id)) continue;
       const word = KIND_WORDS[artifact.kind.kind] ?? artifact.kind.kind;
-      seen.set(artifact.id, { kind: artifact.kind.kind, label: `${word} from ${step.title}` });
+      // Two artifacts can sit in the same step (1-2-4-All's harvest and held ideas): the
+      // declaration's own label keeps their options distinct instead of listing one twice.
+      const declared =
+        artifact.label !== undefined && artifact.label.trim() !== '' ? ` (${artifact.label})` : '';
+      let label = `${word} from ${step.title}${declared}`;
+      if (usedLabels.has(label)) label = `${label} (${artifact.id})`;
+      usedLabels.add(label);
+      seen.set(artifact.id, { kind: artifact.kind.kind, label });
     }
   }
   return [...seen].map(([id, { kind, label }]) => ({ id, kind, label }));
@@ -598,4 +620,49 @@ export function templateDrafts(): readonly {
 /** One template's draft by id. */
 export function draftFromTemplate(templateId: string): BuilderDraft | undefined {
   return templateDrafts().find((template) => template.id === templateId)?.draft;
+}
+
+/** True when a field still holds a stock value rather than something the planner typed. */
+function isStockTitle(title: string): boolean {
+  return (
+    title === DEFAULT_TITLE || templateDrafts().some((template) => template.draft.title === title)
+  );
+}
+
+function isStockInvitation(invitation: string): boolean {
+  return (
+    invitation === DEFAULT_INVITATION ||
+    templateDrafts().some((template) => template.draft.invitation === invitation)
+  );
+}
+
+/** Keep a title or invitation the planner typed; otherwise take the replacement's. */
+function keepTyped(
+  replacement: string,
+  current: string,
+  isStock: (value: string) => boolean,
+): string {
+  return current.trim() !== '' && !isStock(current) ? current : replacement;
+}
+
+/**
+ * Apply a template without silently discarding a title or invitation the planner typed:
+ * stock values (the new-draft defaults or another template's own) are replaced.
+ */
+export function applyTemplate(draft: BuilderDraft, template: BuilderDraft): BuilderDraft {
+  return {
+    ...template,
+    title: keepTyped(template.title, draft.title, isStockTitle),
+    invitation: keepTyped(template.invitation, draft.invitation, isStockInvitation),
+  };
+}
+
+/** Start a new string, keeping a non-empty title and invitation the planner typed. */
+export function startFresh(draft: BuilderDraft): BuilderDraft {
+  const fresh = newBuilder();
+  return {
+    ...fresh,
+    title: keepTyped(fresh.title, draft.title, isStockTitle),
+    invitation: keepTyped(fresh.invitation, draft.invitation, isStockInvitation),
+  };
 }

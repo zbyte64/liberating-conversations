@@ -6,10 +6,10 @@
     DURATION_MAX,
     DURATION_MIN,
     add,
+    applyTemplate,
     artifactsOf,
     build,
     canAdd,
-    clearLocally,
     draftFromTemplate,
     durationLabel,
     exportDraft,
@@ -26,6 +26,7 @@
     setDuration,
     setInvitation,
     setStringField,
+    startFresh as freshDraft,
     stringTimeMs,
     structureOf,
     templateDrafts,
@@ -45,6 +46,8 @@
   interface Props {
     /** The storage to autosave into (a page passes `localStorage`). */
     readonly storage: BuilderStorage;
+    /** The room whose draft is kept; each room has its own browser draft. */
+    readonly roomId: string;
     /** Start on a draft (a page may open the builder on one); defaults to the saved draft. */
     readonly initial?: BuilderDraft;
   }
@@ -61,7 +64,7 @@
   onMount(() => {
     if (props.initial) draft = props.initial;
     else {
-      const saved = loadLocally(props.storage);
+      const saved = loadLocally(props.storage, props.roomId);
       if (saved) {
         draft = saved;
         status = 'Loaded the string you built last in this browser.';
@@ -93,7 +96,7 @@
     }
     typingKey = typing;
     draft = next;
-    const error = saveLocally(draft, props.storage);
+    const error = saveLocally(draft, props.storage, props.roomId);
     status = error ?? 'Saved in this browser.';
   }
 
@@ -103,7 +106,7 @@
     history = history.slice(0, -1);
     typingKey = undefined;
     draft = previous;
-    const error = saveLocally(draft, props.storage);
+    const error = saveLocally(draft, props.storage, props.roomId);
     status = error ?? 'Undid the last change.';
   }
 
@@ -152,8 +155,7 @@
   }
 
   function startFresh(): void {
-    clearLocally(props.storage);
-    update(newBuilder());
+    update(freshDraft(draft));
   }
 
   const templates = templateDrafts();
@@ -206,7 +208,7 @@
           class="flex min-h-20 flex-col items-start justify-center gap-1 rounded-box border border-base-content/25 px-4 py-3 text-left transition-colors hover:border-base-content focus-visible:border-base-content"
           data-testid="builder-template"
           data-template={template.id}
-          onclick={() => update(draftFromTemplate(template.id) ?? draft)}
+          onclick={() => update(applyTemplate(draft, draftFromTemplate(template.id) ?? draft))}
         >
           <span class="text-base leading-snug font-semibold">{template.title}</span>
         </button>
@@ -327,8 +329,8 @@
             <fieldset class="flex flex-col gap-2">
               <legend class="mb-1.5 text-sm font-semibold">Passed on from the step before</legend>
               <p class="text-sm opacity-75">
-                Choose what the structure before this one collected, and where this one should take
-                it.
+                Passing on copies what the previous structure collected into this one, so the room
+                can keep working on it.
               </p>
               {#if entry.carryOver.length === 0}
                 <p class="text-sm opacity-75" data-testid="builder-carry-empty">

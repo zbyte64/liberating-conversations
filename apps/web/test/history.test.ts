@@ -12,6 +12,9 @@ import {
   indexedDbHistoryStore,
   matchesQuery,
   memoryHistoryStore,
+  participantLabel,
+  savedAtLabel,
+  sessionResults,
   type HistoryEntry,
 } from '#lib/history';
 import { SESSION_FILE_FORMAT, SESSION_FILE_VERSION, type SessionFile } from '#lib/session-export';
@@ -105,5 +108,149 @@ describe('the local history store', () => {
     expect((await store.list()).map((saved) => saved.roomId)).toEqual(['room_a']);
     await store.clear();
     expect(await store.list()).toEqual([]);
+  });
+});
+
+describe('history labels', () => {
+  it('pluralises the participant count', () => {
+    expect(participantLabel(1)).toBe('1 participant');
+    expect(participantLabel(4)).toBe('4 participants');
+    expect(participantLabel(0)).toBe('0 participants');
+  });
+
+  it('formats a saved time as a locale date and time, not raw UTC ISO', () => {
+    const at = Date.UTC(2023, 10, 14, 22, 30);
+    const label = savedAtLabel(at, 'en-GB');
+    expect(label).toContain('2023');
+    expect(label).not.toMatch(/T\d{2}:\d{2}:\d{2}\.\d+Z/);
+    expect(savedAtLabel(Number.NaN)).toBe('');
+  });
+});
+
+describe('the readable results view', () => {
+  it('lists each structure’s outputs with who wrote them, and the commitments', () => {
+    const base = createSession({ sessionId: 'room_a', stateHost: 'p0' });
+    const state = {
+      ...base,
+      roster: [
+        {
+          peer: 'p0',
+          name: 'Ada',
+          roles: ['participant'],
+          capabilities: [],
+          agent: false,
+          joinedAt: 1,
+        },
+        {
+          peer: 'p1',
+          name: 'Ben',
+          roles: ['participant'],
+          capabilities: [],
+          agent: false,
+          joinedAt: 2,
+        },
+      ],
+      string: {
+        id: 'fixture-string',
+        title: 'Friday retro',
+        summary: '',
+        invitation: 'Room invitation',
+        steps: [{ structureId: 'fixture', run: 'full', carryOver: [] }],
+        structures: [
+          {
+            id: 'fixture',
+            title: 'Fixture structure',
+            summary: '',
+            invitation: 'Structure invitation',
+            attribution: { authors: 'Tests', url: 'https://example.test' },
+            steps: [
+              {
+                id: 'solo',
+                title: 'Solo step',
+                prompt: '',
+                grouping: { kind: 'solo' },
+                durationMs: 1_000,
+                rounds: 1,
+                artifacts: [
+                  {
+                    id: 'notes',
+                    kind: 'notes',
+                    scope: 'participant',
+                    carry: 'own',
+                    label: 'My notes',
+                  },
+                  {
+                    id: 'lineup',
+                    kind: 'list',
+                    scope: 'participant',
+                    carry: 'own',
+                    label: 'My list',
+                  },
+                  {
+                    id: 'promise',
+                    kind: 'commitment',
+                    scope: 'participant',
+                    carry: 'own',
+                    label: 'My next step',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      outputs: [
+        {
+          stepId: 'solo',
+          artifactId: 'notes',
+          owner: 'p0',
+          scope: 'participant',
+          text: 'Ada note',
+          updatedAt: 1,
+        },
+        {
+          stepId: 'solo',
+          artifactId: 'notes',
+          owner: 'p1',
+          scope: 'participant',
+          text: 'Ben note',
+          updatedAt: 2,
+        },
+        {
+          stepId: 'solo',
+          artifactId: 'lineup',
+          owner: 'p0',
+          scope: 'participant',
+          text: JSON.stringify(['First', 'Second']),
+          updatedAt: 3,
+        },
+        {
+          stepId: 'solo',
+          artifactId: 'promise',
+          owner: 'p0',
+          scope: 'participant',
+          text: 'Ada will start Monday',
+          updatedAt: 4,
+        },
+      ],
+    } as unknown as Parameters<typeof sessionResults>[0];
+
+    const results = sessionResults(state);
+    expect(results.title).toBe('Friday retro');
+    expect(results.participants).toEqual(['Ada', 'Ben']);
+    expect(results.structures).toHaveLength(1);
+    const structure = results.structures[0];
+    if (!structure) throw new Error('the structure should be present');
+    expect(structure.number).toBe(1);
+    expect(structure.title).toBe('Fixture structure');
+    expect(structure.invitation).toBe('Structure invitation');
+    const groups = structure.steps[0]?.groups ?? [];
+    expect(groups.map((group) => group.label)).toEqual(['My notes', 'My list', 'My next step']);
+    expect(groups[0]?.entries).toEqual([
+      { who: 'Ada', lines: ['Ada note'] },
+      { who: 'Ben', lines: ['Ben note'] },
+    ]);
+    expect(groups[1]?.entries).toEqual([{ who: 'Ada', lines: ['First', 'Second'] }]);
+    expect(results.commitments).toEqual([{ who: 'Ada', text: 'Ada will start Monday' }]);
   });
 });

@@ -20,7 +20,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  BUILDER_STORAGE_KEY,
+  applyTemplate,
+  builderStorageKey,
   canAdd,
   DURATION_MAX,
   MAX_ENTRIES,
@@ -48,6 +49,7 @@ import {
   setDuration,
   setInvitation,
   setStringField,
+  startFresh,
   suggestCarryOvers,
   suggestionFor,
   templateDrafts,
@@ -387,27 +389,37 @@ describe('builder: the browser copy', () => {
     const storage = memoryStorage();
     let draft = draftOf(ONE_TWO_FOUR_ALL, FIFTEEN);
     draft = setStringField(draft, 'title', 'Saved string');
-    expect(saveLocally(draft, storage)).toBeUndefined();
-    const loaded = loadLocally(storage);
+    expect(saveLocally(draft, storage, 'room_a')).toBeUndefined();
+    const loaded = loadLocally(storage, 'room_a');
     expect(loaded?.title).toBe('Saved string');
     expect(loaded?.entries.map((entry) => entry.structureId)).toEqual([ONE_TWO_FOUR_ALL, FIFTEEN]);
   });
 
+  it('keeps each room’s draft separately, so a new room starts clean', () => {
+    const storage = memoryStorage();
+    const draft = setStringField(draftOf(ONE_TWO_FOUR_ALL), 'title', 'Room one');
+    saveLocally(draft, storage, 'room_a');
+    expect(loadLocally(storage, 'room_b')).toBeUndefined();
+    expect(loadLocally(storage, 'room_a')?.title).toBe('Room one');
+    expect(storage.getItem(builderStorageKey('room_a'))).not.toBeNull();
+    expect(storage.getItem(builderStorageKey('room_b'))).toBeNull();
+  });
+
   it('loads nothing when nothing was saved', () => {
-    expect(loadLocally(memoryStorage())).toBeUndefined();
+    expect(loadLocally(memoryStorage(), 'room_a')).toBeUndefined();
   });
 
   it('loads nothing from a value that is not a string file', () => {
     const storage = memoryStorage();
-    storage.setItem(BUILDER_STORAGE_KEY, '{"nonsense":true}');
-    expect(loadLocally(storage)).toBeUndefined();
+    storage.setItem(builderStorageKey('room_a'), '{"nonsense":true}');
+    expect(loadLocally(storage, 'room_a')).toBeUndefined();
   });
 
   it('forgets the saved draft', () => {
     const storage = memoryStorage();
-    saveLocally(draftOf(ONE_TWO_FOUR_ALL), storage);
-    clearLocally(storage);
-    expect(loadLocally(storage)).toBeUndefined();
+    saveLocally(draftOf(ONE_TWO_FOUR_ALL), storage, 'room_a');
+    clearLocally(storage, 'room_a');
+    expect(loadLocally(storage, 'room_a')).toBeUndefined();
   });
 
   it('reports a storage that refuses to write instead of throwing', () => {
@@ -418,7 +430,7 @@ describe('builder: the browser copy', () => {
       },
       removeItem: () => undefined,
     };
-    expect(saveLocally(draftOf(ONE_TWO_FOUR_ALL), storage)).toBe('quota exceeded');
+    expect(saveLocally(draftOf(ONE_TWO_FOUR_ALL), storage, 'room_a')).toBe('quota exceeded');
   });
 });
 
@@ -447,6 +459,13 @@ describe('builder: the picker', () => {
     const artifacts = artifactsOf(ONE_TWO_FOUR_ALL);
     expect(artifacts.length).toBeGreaterThan(0);
     for (const artifact of artifacts) expect(artifact.label).toMatch(/^[a-z]+ from .+/);
+  });
+
+  it('keeps every carry-over option distinguishable, even two notes from one step', () => {
+    const labels = artifactsOf(ONE_TWO_FOUR_ALL).map((artifact) => artifact.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels).toContain('notes from All — Harvest together (Harvest)');
+    expect(labels).toContain('notes from All — Harvest together (Our idea)');
   });
 });
 
@@ -479,5 +498,45 @@ describe('builder: starter templates', () => {
 
   it('has no draft for a template id the library does not have', () => {
     expect(draftFromTemplate('no-such-template')).toBeUndefined();
+  });
+
+  it('keeps a title and invitation the planner typed when applying a template', () => {
+    const typed = setStringField(
+      setStringField(newBuilder(), 'title', 'Friday retro'),
+      'invitation',
+      'What should we change?',
+    );
+    const template = draftFromTemplate('kickoff');
+    if (!template) throw new Error('the kickoff template should exist');
+    const applied = applyTemplate(typed, template);
+    expect(applied.title).toBe('Friday retro');
+    expect(applied.invitation).toBe('What should we change?');
+    expect(applied.entries.map((entry) => entry.structureId)).toEqual(
+      template.entries.map((entry) => entry.structureId),
+    );
+  });
+
+  it('uses the template’s own title and invitation when the planner has not typed them', () => {
+    const template = draftFromTemplate('kickoff');
+    if (!template) throw new Error('the kickoff template should exist');
+    const applied = applyTemplate(newBuilder(), template);
+    expect(applied.title).toBe(template.title);
+    expect(applied.invitation).toBe(template.invitation);
+    // Applying a second template replaces the first template's stock title, not keep it.
+    const retro = draftFromTemplate('retrospective');
+    if (!retro) throw new Error('the retrospective template should exist');
+    expect(applyTemplate(applied, retro).title).toBe(retro.title);
+  });
+
+  it('keeps a typed title and invitation when starting a new string', () => {
+    const typed = setStringField(
+      setStringField(draftOf(ONE_TWO_FOUR_ALL), 'title', 'Friday retro'),
+      'invitation',
+      'What should we change?',
+    );
+    const fresh = startFresh(typed);
+    expect(fresh.title).toBe('Friday retro');
+    expect(fresh.invitation).toBe('What should we change?');
+    expect(fresh.entries).toEqual([]);
   });
 });

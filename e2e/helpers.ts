@@ -22,6 +22,14 @@ export async function consoleClick(page: Page, testId: string): Promise<void> {
   await target.click();
 }
 
+/** Finish the running structure: the Finish button now asks for a second confirming press. */
+export async function finishStructure(page: Page): Promise<void> {
+  await consoleClick(page, 'finish-structure');
+  const confirm = page.getByTestId('finish-confirm');
+  await expect(confirm).toBeVisible();
+  await confirm.click();
+}
+
 /**
  * Ends the running timer from the facilitator's time pill: the pill opens the timer popover,
  * whose End timer button skips the step's timer. The popover is closed again afterwards.

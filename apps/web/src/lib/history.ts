@@ -7,6 +7,19 @@
  * rejection must not look like success. Missing IndexedDB (private windows) still falls back
  * to an in-memory store, exactly like the restore cache.
  */
+import {
+  linesOf,
+  ownerLabel,
+  stepArtifacts,
+  structureOf,
+  valuesAt,
+  type Artifact,
+  type ArtifactPlan,
+  type SessionState,
+  type StepPlan,
+  type StructurePlan,
+} from '@libcon/engine';
+
 import type { SessionFile } from './session-export.js';
 import { HISTORY_STORE, openLibconDatabase } from './rejoin.js';
 
@@ -100,4 +113,167 @@ export function matchesQuery(entry: HistoryEntry, query: string): boolean {
   return entry.file.snapshot.state.outputs.some((output) =>
     output.text.toLowerCase().includes(needle),
   );
+}
+
+/** A saved time in the reader's locale (date and time), not the raw UTC ISO string. */
+export function savedAtLabel(at: number, locale?: string): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+/** "1 participant", "4 participants". */
+export function participantLabel(count: number): string {
+  return `${count} ${count === 1 ? 'participant' : 'participants'}`;
+}
+
+/** One person's value in the results view: who wrote it and its lines. */
+export interface ResultEntry {
+  readonly who: string;
+  readonly lines: readonly string[];
+}
+
+/** One declared artifact's outputs in a step, with each person named. */
+export interface ResultGroup {
+  readonly label: string;
+  readonly entries: readonly ResultEntry[];
+}
+
+export interface ResultStep {
+  readonly title: string;
+  readonly groups: readonly ResultGroup[];
+}
+
+export interface ResultStructure {
+  /** Its place in the string, from 1. */
+  readonly number: number;
+  readonly title: string;
+  readonly invitation: string;
+  readonly steps: readonly ResultStep[];
+}
+
+export interface ResultCommitment {
+  readonly who: string;
+  readonly text: string;
+}
+
+/** A saved session as the readable results view shows it: structure by structure. */
+export interface SessionResults {
+  readonly title: string;
+  readonly participants: readonly string[];
+  readonly structures: readonly ResultStructure[];
+  readonly commitments: readonly ResultCommitment[];
+}
+
+/** Entries of a string, with the plan each one runs (an unresolvable entry is skipped). */
+function entriesOf(string: SessionState['string']): Array<{
+  index: number;
+  structure: StructurePlan;
+}> {
+  const resolved: Array<{ index: number; structure: StructurePlan }> = [];
+  string.steps.forEach((entry, index) => {
+    const structure = string.structures.find((candidate) => candidate.id === entry.structureId);
+    if (structure) resolved.push({ index, structure });
+  });
+  return resolved;
+}
+
+/** A step's declared artifact outputs, one entry per value (or one block for votes). */
+function resultEntries(
+  state: SessionState,
+  instance: readonly Artifact[],
+  step: StepPlan,
+  declared: ArtifactPlan,
+  values: readonly Artifact[],
+): ResultEntry[] {
+  if (declared.kind === 'votes') {
+    const lines = linesOf(state, declared, values, instance, step.artifacts).filter(
+      (line) => line.trim() !== '',
+    );
+    return lines.length === 0 ? [] : [{ who: '', lines }];
+  }
+  const entries: ResultEntry[] = [];
+  for (const value of values) {
+    if (value.deleted === true) continue;
+    const lines = linesOf(state, declared, [value], instance, step.artifacts).filter(
+      (line) => line.trim() !== '',
+    );
+    if (lines.length === 0) continue;
+    entries.push({ who: ownerLabel(state, value.owner), lines });
+  }
+  return entries;
+}
+
+interface Commitment {
+  readonly owner: string;
+  readonly text: string;
+  readonly updatedAt: number;
+}
+
+/** One commitment per owner: their latest live output declared as a commitment. */
+function commitmentsOf(state: SessionState): Commitment[] {
+  const chosen = new Map<string, Commitment>();
+  const order: string[] = [];
+  for (const output of state.outputs) {
+    if (output.deleted === true) continue;
+    const structure = structureOf(state, output);
+    const declared = stepArtifacts(structure, output.stepId).find(
+      (candidate) => candidate.id === output.artifactId,
+    );
+    if (declared?.kind !== 'commitment') continue;
+    const previous = chosen.get(output.owner);
+    if (!previous) order.push(output.owner);
+    if (!previous || output.updatedAt >= previous.updatedAt) {
+      chosen.set(output.owner, {
+        owner: output.owner,
+        text: output.text,
+        updatedAt: output.updatedAt,
+      });
+    }
+  }
+  return order.map((owner) => chosen.get(owner) as Commitment);
+}
+
+/** Turn a session state into the readable, structure-by-structure results view. */
+export function sessionResults(state: SessionState): SessionResults {
+  const structures: ResultStructure[] = [];
+  for (const { index, structure } of entriesOf(state.string)) {
+    const entry = state.string.steps[index];
+    const instance = state.outputs.filter(
+      (output) => output.entry === undefined || output.entry === index,
+    );
+    const steps: ResultStep[] = [];
+    for (const step of structure.steps) {
+      const groups: ResultGroup[] = [];
+      for (const declared of step.artifacts) {
+        if (declared.kind === 'none') continue;
+        const values = valuesAt(state.outputs, index, step.id, declared.id);
+        const entries = resultEntries(state, instance, step, declared, values);
+        if (entries.length === 0) continue;
+        groups.push({ label: declared.label ?? declared.id, entries });
+      }
+      if (groups.length > 0) steps.push({ title: step.title, groups });
+    }
+    structures.push({
+      number: index + 1,
+      title: structure.title,
+      invitation: entry?.invitation ?? structure.invitation,
+      steps,
+    });
+  }
+  return {
+    title: state.string.title,
+    participants: state.roster.map((member) => member.name),
+    structures,
+    commitments: commitmentsOf(state).map((commitment) => ({
+      who: ownerLabel(state, commitment.owner),
+      text: commitment.text,
+    })),
+  };
 }

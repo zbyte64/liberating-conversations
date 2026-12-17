@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { consoleClick, endTimer, openHostRoom } from './helpers';
+import { consoleClick, endTimer, finishStructure, openHostRoom } from './helpers';
 
 /**
  * A string of all four structures, end to end, in several browsers (Phase 3 exit criterion:
@@ -239,7 +239,7 @@ test.describe('a string of all four structures in several browsers', () => {
         const nextScript = script[position];
         const expectsSummary = nextScript !== undefined && nextScript.endsWith('|summary');
         if (expectsSummary) {
-          await consoleClick(hostPage, 'finish-structure');
+          await finishStructure(hostPage);
         } else {
           await consoleClick(hostPage, 'advance-step');
         }

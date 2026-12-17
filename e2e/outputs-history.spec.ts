@@ -6,7 +6,7 @@ import {
   type BrowserContext,
   type Page,
 } from '@playwright/test';
-import { closeSheet, consoleClick, openSheet } from './helpers';
+import { closeSheet, consoleClick, finishStructure, openSheet } from './helpers';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -182,7 +182,7 @@ test.describe('outputs and local history in the browser', () => {
       await expect(guest.page.getByTestId('chatterfall-mine')).toContainText('harvest idea');
 
       // --- Close the string: everyone now sees the export, with the replicated output.
-      await consoleClick(host.page, 'finish-structure');
+      await finishStructure(host.page);
       await expect(host.page.getByTestId('summary-last')).toBeVisible();
       await expect(guest.page.getByTestId('summary-screen')).toBeVisible();
       // Everything after this point must carry no session content.
@@ -262,7 +262,7 @@ test.describe('outputs and local history in the browser', () => {
       await expect(page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(page, 'restart-note-42');
       await consoleClick(page, 'advance-step');
-      await consoleClick(page, 'finish-structure');
+      await finishStructure(page);
       await expect(page.getByTestId('summary-last')).toBeVisible();
       await expect(page.getByTestId('export-status')).toHaveText(
         'Saved to history on this device.',
@@ -341,7 +341,7 @@ test.describe('outputs and local history in the browser', () => {
 
       // --- Close the string while saving is disabled: the guest sees why, and cannot save.
       await consoleClick(host.page, 'advance-step');
-      await consoleClick(host.page, 'finish-structure');
+      await finishStructure(host.page);
       await expect(host.page.getByTestId('summary-last')).toBeVisible();
       await expect(guest.page.getByTestId('summary-screen')).toBeVisible();
       await expect(guest.page.getByTestId('saving-disabled-note')).toBeVisible();

@@ -8,6 +8,7 @@
   // and the next steps the others wrote. The flags are the engine's entry tags, keyed by card;
   // the engine stores the strings and never interprets them.
 
+  import { tick } from 'svelte';
   import { Check, Users } from '@lucide/svelte';
 
   import { SvelteMap } from 'svelte/reactivity';
@@ -72,6 +73,15 @@
   let nextDraft = $state('');
   let editingNext = $state(false);
   const writingNext = $derived(nextText === '' || editingNext);
+  /** True after saving my next step, until its card renders and Edit can take focus. */
+  let focusSaved = $state(false);
+  let editButton = $state<HTMLButtonElement | null>(null);
+
+  $effect(() => {
+    if (!focusSaved || writingNext) return;
+    focusSaved = false;
+    void tick().then(() => editButton?.focus());
+  });
 
   const guide = $derived(
     together
@@ -121,6 +131,7 @@
     onSaveNote(NEXT, text);
     nextDraft = '';
     editingNext = false;
+    focusSaved = true;
   }
 </script>
 
@@ -162,6 +173,7 @@
           <p class="note-text">{nextText}</p>
           <footer class="note-foot">
             <button
+              bind:this={editButton}
               type="button"
               class="btn btn-xs"
               data-testid="next-step-edit"

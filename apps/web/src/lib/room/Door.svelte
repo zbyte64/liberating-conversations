@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { DoorOpen } from '@lucide/svelte';
   import type { RoomState } from '#lib/room-session';
   import { permissionWords } from '#lib/room/permission-words';
@@ -28,9 +29,33 @@
     paused = null,
     headingId = 'lobby-heading',
   }: Props = $props();
+
+  let section = $state<HTMLElement | null>(null);
+  /** The knock being admitted, and where it sat, so focus can move once it leaves. */
+  let pendingFocus = $state<{ readonly peerId: string; readonly index: number } | null>(null);
+
+  function admit(peerId: string, index: number): void {
+    pendingFocus = { peerId, index };
+    onAdmit(peerId);
+  }
+
+  $effect(() => {
+    const waiting = pendingFocus;
+    if (!waiting) return;
+    if (knocks.some((knock) => knock.peerId === waiting.peerId)) return;
+    pendingFocus = null;
+    void tick().then(() => {
+      if (!section) return;
+      const buttons = [...section.querySelectorAll<HTMLButtonElement>('[data-testid="admit"]')];
+      const target =
+        buttons[Math.min(waiting.index, buttons.length - 1)] ??
+        section.querySelector<HTMLElement>('h2');
+      target?.focus();
+    });
+  });
 </script>
 
-<section class="flex flex-col gap-3" aria-labelledby={headingId}>
+<section bind:this={section} class="flex flex-col gap-3" aria-labelledby={headingId}>
   <!-- The door's glyph counts the knocks: the same mark the rail shows once the session runs. -->
   <div class="flex items-center gap-3">
     <span
@@ -46,7 +71,7 @@
         </span>
       {/if}
     </span>
-    <h2 id={headingId} class="label-caps opacity-75">
+    <h2 id={headingId} class="label-caps opacity-75" tabindex="-1">
       Waiting in the lobby<span class="sr-only">: {knocks.length}</span>
     </h2>
   </div>
@@ -56,7 +81,7 @@
     <p class="text-sm opacity-75" data-testid="lobby-empty">Nobody is knocking right now.</p>
   {:else}
     <ul data-testid="lobby-list" class="flex flex-col divide-y divide-base-300">
-      {#each knocks as knock (knock.peerId)}
+      {#each knocks as knock, index (knock.peerId)}
         {@const detail = engineKnock(knock.peerId)}
         {@const asks = detail?.requested ?? []}
         <li data-peer={knock.peerId} class="flex flex-wrap items-center gap-x-2 gap-y-2 py-3">
@@ -78,7 +103,7 @@
               type="button"
               class="btn btn-sm btn-primary"
               data-testid="admit"
-              onclick={() => onAdmit(knock.peerId)}
+              onclick={() => admit(knock.peerId, index)}
             >
               Admit
             </button>

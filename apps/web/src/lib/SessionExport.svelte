@@ -100,6 +100,8 @@
   /** Saving reports through the page's status; drop the last clipboard line so it shows. */
   function saveToHistory(): void {
     copied = '';
+    // One obvious action: saving also turns on keeping a copy on this device when it is off.
+    if (!historyOn) onKeepCopy(true);
     onSaveHistory();
   }
 </script>
@@ -130,7 +132,7 @@
       type="button"
       class="btn btn-sm"
       data-testid="save-history"
-      disabled={!historyOn || !savingAllowed}
+      disabled={!savingAllowed}
       onclick={saveToHistory}
     >
       Save to history
@@ -151,17 +153,10 @@
       everywhere it saves. This is a social contract, not a technical block — anyone can still copy
       what they see.
     </p>
-  {:else}
-    <label class="flex items-start gap-3 text-sm">
-      <input
-        type="checkbox"
-        class="checkbox checkbox-sm mt-0.5"
-        data-testid="history-keep-copy"
-        checked={historyOn}
-        onchange={(event) => onKeepCopy((event.currentTarget as HTMLInputElement).checked)}
-      />
-      <span>Keep a copy of this session on this device, so you can save it to history.</span>
-    </label>
+  {:else if !historyOn}
+    <p class="text-sm opacity-70" data-testid="history-save-hint">
+      Save to history keeps a copy of this session on this device.
+    </p>
   {/if}
 
   <details ontoggle={rememberExportTime}>

@@ -1,7 +1,15 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
 
-  import { indexedDbHistoryStore, matchesQuery, type HistoryEntry } from '#lib/history';
+  import {
+    indexedDbHistoryStore,
+    matchesQuery,
+    participantLabel,
+    savedAtLabel,
+    sessionResults,
+    type HistoryEntry,
+    type SessionResults,
+  } from '#lib/history';
   import { clearRejoinToken, indexedDbSessionStore } from '#lib/rejoin';
   import {
     exportSessionMarkdown,
@@ -27,6 +35,8 @@
   let imported = $state<{ file: SessionFile; state: SessionState } | null>(null);
   /** Rooms whose review text is open (one entry per room, the map key). */
   let expanded = $state<readonly string[]>([]);
+  /** The saved session whose single Delete is waiting for confirmation. */
+  let confirmingDelete = $state<string | null>(null);
   /** The two-step "delete everything": the first click only asks. */
   let confirmingClear = $state(false);
 
@@ -77,6 +87,10 @@
     });
   }
 
+  function reviewResults(entry: HistoryEntry) {
+    return sessionResults(reviewState(entry.file));
+  }
+
   function download(text: string, filename: string, type: string): void {
     const blob = new Blob([text], { type });
     const url = URL.createObjectURL(blob);
@@ -87,11 +101,20 @@
     URL.revokeObjectURL(url);
   }
 
-  async function forget(roomId: string): Promise<void> {
-    await historyStore.remove(roomId);
-    clearRejoinToken(roomId, localStorage);
-    expanded = expanded.filter((room) => room !== roomId);
-    await refresh();
+  async function forget(entry: HistoryEntry): Promise<void> {
+    try {
+      await historyStore.remove(entry.roomId);
+      clearRejoinToken(entry.roomId, localStorage);
+      expanded = expanded.filter((room) => room !== entry.roomId);
+      confirmingDelete = null;
+      await refresh();
+      if (new URLSearchParams(window.location.search).get('room') === entry.roomId) {
+        window.history.replaceState(null, '', '/history');
+      }
+      status = `Deleted “${entry.title}” from this device.`;
+    } catch (error) {
+      status = error instanceof Error ? error.message : 'Could not delete this saved session.';
+    }
   }
 
   async function clearEverything(): Promise<void> {
@@ -131,16 +154,85 @@
     importStatus = 'Imported.';
     input.value = '';
   }
-
-  function importedMarkdown(): string {
-    if (!imported) return '';
-    return exportSessionMarkdown({
-      roomId: imported.file.roomId,
-      state: imported.state,
-      exportedAt: imported.file.exportedAt,
-    });
-  }
 </script>
+
+{#snippet resultsView(results: SessionResults)}
+  <div class="flex flex-col gap-6 rounded-box border border-base-300 bg-base-200 p-4 md:p-6">
+    {#if results.structures.length === 0}
+      <p class="text-sm opacity-75">This session has no structures.</p>
+    {:else}
+      {#each results.structures as structure (structure.number)}
+        <section
+          class="flex flex-col gap-3"
+          aria-labelledby={`history-structure-${structure.number}`}
+        >
+          <header class="flex flex-col gap-1">
+            <h3 id={`history-structure-${structure.number}`} class="font-display text-2xl">
+              {structure.number}. {structure.title}
+            </h3>
+            {#if structure.invitation.trim() !== ''}
+              <p class="text-sm opacity-75">{structure.invitation}</p>
+            {/if}
+          </header>
+          {#if structure.steps.length === 0}
+            <p class="text-sm opacity-75" data-testid="history-review-empty-structure">
+              Nothing was recorded in this structure.
+            </p>
+          {:else}
+            {#each structure.steps as step, stepIndex (stepIndex)}
+              <div class="flex flex-col gap-2" data-testid="history-review-step">
+                <h4 class="text-sm font-semibold">{step.title}</h4>
+                {#each step.groups as group, groupIndex (groupIndex)}
+                  <div class="flex flex-col gap-1.5">
+                    <p class="label-caps opacity-75">{group.label}</p>
+                    <ul class="flex flex-col gap-1.5">
+                      {#each group.entries as entry, entryIndex (entryIndex)}
+                        <li
+                          class="rounded-field bg-base-100 px-3 py-2 text-sm"
+                          data-testid="history-review-entry"
+                        >
+                          {#if entry.who !== ''}
+                            <span class="block text-xs font-semibold opacity-75">{entry.who}</span>
+                          {/if}
+                          {#each entry.lines as line, lineIndex (lineIndex)}
+                            <p class="whitespace-pre-wrap">{line}</p>
+                          {/each}
+                        </li>
+                      {/each}
+                    </ul>
+                  </div>
+                {/each}
+              </div>
+            {/each}
+          {/if}
+        </section>
+      {/each}
+    {/if}
+
+    <section class="flex flex-col gap-2">
+      <h3 class="text-sm font-semibold">Commitments</h3>
+      {#if results.commitments.length === 0}
+        <p class="text-sm opacity-75">No commitments were recorded.</p>
+      {:else}
+        <ul class="flex flex-col gap-1 text-sm">
+          {#each results.commitments as commitment, index (index)}
+            <li data-testid="history-review-commitment">
+              <span class="font-semibold">{commitment.who}:</span>
+              {commitment.text}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    <section class="flex flex-col gap-1">
+      <h3 class="text-sm font-semibold">Who took part</h3>
+      <p class="text-sm opacity-75" data-testid="history-review-who">
+        {results.participants.length > 0 ? results.participants.join(', ') : 'No one'}
+      </p>
+    </section>
+  </div>
+{/snippet}
 
 <svelte:head>
   <title>Local history — Liberating Conversations</title>
@@ -151,9 +243,8 @@
     <section class="flex flex-col gap-4">
       <h1 class="font-display text-5xl md:text-6xl">Local history</h1>
       <p class="text-[1.0625rem] leading-7 text-base-content/75">
-        Sessions saved on this device, because you turned on “Keep a copy” in a room. Nothing here
-        ever leaves the browser: search it, review it, export it again, or delete it. Deleting is
-        local and complete.
+        Sessions saved on this device from your rooms. Nothing here ever leaves the browser: search
+        it, review it, export it again, or delete it. Deleting is local and complete.
       </p>
     </section>
 
@@ -190,10 +281,11 @@
                 <h2 class="font-display text-3xl" data-testid="history-title">{entry.title}</h2>
                 <p class="text-sm text-base-content/75">
                   <code>{entry.roomId}</code> ·
-                  <span data-testid="history-saved-at">
-                    {new Date(entry.savedAt).toISOString()}
+                  <span data-testid="history-saved-at">{savedAtLabel(entry.savedAt)}</span>
+                  ·
+                  <span data-testid="history-participants">
+                    {participantLabel(entry.participantCount)}
                   </span>
-                  · {entry.participantCount} participants
                 </p>
               </div>
               <div class="flex flex-wrap gap-2">
@@ -227,19 +319,41 @@
                 >
                   Download JSON
                 </button>
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-sm {destructive}"
-                  data-testid="history-delete"
-                  onclick={() => forget(entry.roomId)}
-                >
-                  Delete
-                </button>
+                {#if confirmingDelete === entry.roomId}
+                  <span class="flex flex-wrap items-center gap-2 text-sm" role="alert">
+                    <span>Delete “{entry.title}” from this device?</span>
+                    <button
+                      type="button"
+                      class="btn btn-error btn-sm"
+                      data-testid="history-delete-confirm"
+                      onclick={() => void forget(entry)}
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-outline btn-sm"
+                      data-testid="history-delete-cancel"
+                      onclick={() => (confirmingDelete = null)}
+                    >
+                      Keep
+                    </button>
+                  </span>
+                {:else}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm {destructive}"
+                    data-testid="history-delete"
+                    onclick={() => (confirmingDelete = entry.roomId)}
+                  >
+                    Delete
+                  </button>
+                {/if}
               </div>
               {#if expanded.includes(entry.roomId)}
-                <pre
-                  class="max-h-[60dvh] overflow-auto rounded-box bg-base-200 p-4 text-sm"
-                  data-testid="history-review-text">{reviewText(entry)}</pre>
+                <div data-testid="history-review-text">
+                  {@render resultsView(reviewResults(entry))}
+                </div>
               {/if}
             </li>
           {/each}
@@ -260,9 +374,9 @@
         {importStatus}
       </p>
       {#if imported}
-        <pre
-          class="max-h-[60dvh] overflow-auto rounded-box bg-base-200 p-4 text-sm"
-          data-testid="history-import-text">{importedMarkdown()}</pre>
+        <div data-testid="history-import-text">
+          {@render resultsView(sessionResults(imported.state))}
+        </div>
       {/if}
 
       <section class="flex flex-col items-start gap-3 border-t border-base-300 pt-8">

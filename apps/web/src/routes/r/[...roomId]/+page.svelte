@@ -109,7 +109,8 @@
       flow.startString(flow.state.string);
       return;
     }
-    const built = typeof localStorage === 'undefined' ? undefined : loadLocally(localStorage);
+    const built =
+      typeof localStorage === 'undefined' ? undefined : loadLocally(localStorage, data.roomId);
     if (built && built.entries.length > 0) {
       const result = build(built);
       if (result.ok) {
@@ -201,16 +202,31 @@
 
   /** Knocks the host has already heard of; a knock new to this list is announced once. */
   let knocksHeard: Set<string> | undefined;
+  /** The last door line put in the live region, so emptying the lobby clears only that line. */
+  let doorNote: string | null = null;
   $effect(() => {
     if (!canAdmit) return;
     const fresh = doorKnocks.filter((knock) => !knocksHeard?.has(knock.peerId));
     knocksHeard = new Set(doorKnocks.map((knock) => knock.peerId));
-    const [first] = fresh;
-    if (!first) return;
-    statusNote =
-      fresh.length === 1
-        ? `${first.name} is at the door`
-        : `${fresh.length} people are at the door`;
+    if (fresh.length > 0) {
+      const [first] = fresh;
+      doorNote =
+        fresh.length === 1
+          ? `${first?.name ?? 'Someone'} is at the door`
+          : `${fresh.length} people are at the door`;
+      statusNote = doorNote;
+      return;
+    }
+    if (doorNote !== null) {
+      const nextNote =
+        doorKnocks.length === 0
+          ? null
+          : doorKnocks.length === 1
+            ? `${doorKnocks[0]?.name ?? 'Someone'} is at the door`
+            : `${doorKnocks.length} people are at the door`;
+      if (statusNote === doorNote) statusNote = nextNote ?? '';
+      doorNote = nextNote;
+    }
   });
 
   /** Focuses the element it is attached to when it mounts (a phase's one field). */
@@ -348,7 +364,7 @@
    */
   function draftString(): LsString | null {
     if (typeof localStorage === 'undefined') return null;
-    const built = loadLocally(localStorage);
+    const built = loadLocally(localStorage, data.roomId);
     if (!built || built.entries.length === 0) return null;
     const result = build(built);
     return result.ok ? result.string : null;
@@ -1454,6 +1470,7 @@
       onToggle={() => openSheet(consoleOpen ? null : 'console')}
       onAdvance={(from) => flow?.advance(from)}
       onFinish={() => flow?.finishStructure()}
+      onRelease={(artifactId) => flow?.release(artifactId)}
       onStartTimer={() => flow?.startTimer()}
     />
   {/if}
@@ -1713,8 +1730,15 @@
             checked={restoreOn}
             onchange={toggleRestore}
           />
-          <span>Keep a copy of this session on this device (restore offer and local history)</span>
+          <span>
+            Keep a copy of this session on this device, so you can reopen it and save it to history
+          </span>
         </label>
+        {#if restoreOn}
+          <p class="text-xs opacity-75" data-testid="keep-copy-on">
+            A copy of this session is kept on this device.
+          </p>
+        {/if}
         {#if flowView?.canHost}
           <label class="flex items-start gap-3">
             <input
@@ -1950,7 +1974,7 @@
             />
           {/if}
           {#if view.isHost && builderReady}
-            <LsBuilder storage={localStorage} />
+            <LsBuilder storage={localStorage} roomId={data.roomId} />
           {:else if !view.isHost}
             <div class="flex flex-1 flex-col justify-end gap-3 px-1 pb-4 md:px-3 md:pb-8">
               <span class="loading loading-dots loading-lg" aria-hidden="true"></span>

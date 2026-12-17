@@ -11,8 +11,9 @@
    * can keep writing on the board while chat is open. On wide screens it stands beside
    * the rail at the right; on narrow ones it rises from the dock.
    *
-   * Opening moves focus into the sheet; Escape or the close button closes it and returns
-   * focus to whatever opened it.
+   * Opening moves focus into the sheet; Escape anywhere or the close button closes it and
+   * returns focus to whatever opened it. Tab from the last control wraps to the first while
+   * focus stays inside the sheet, and Shift+Tab from the first wraps to the last.
    */
   let {
     open = $bindable(false),
@@ -34,36 +35,96 @@
   } = $props();
 
   let panel = $state<HTMLElement | null>(null);
-  let returnTo: Element | null = null;
+  let returnTo: HTMLElement | null = null;
+  let wasOpen = false;
+
+  const FOCUSABLE =
+    'a[href], area[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
+
+  function focusable(): HTMLElement[] {
+    if (!panel) return [];
+    return [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (element) =>
+        element.getClientRects().length > 0 &&
+        element.getAttribute('aria-hidden') !== 'true' &&
+        !element.closest('[inert]'),
+    );
+  }
+
+  /** Put focus back on the opener, unless another control has already taken it. */
+  function restoreFocus(force = false): void {
+    const target = returnTo;
+    returnTo = null;
+    if (!target || !target.isConnected) return;
+    const active = document.activeElement;
+    if (
+      !force &&
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      panel?.contains(active) !== true
+    ) {
+      return;
+    }
+    target.focus();
+  }
 
   $effect(() => {
     if (open && panel) {
-      returnTo = document.activeElement;
-      const first = panel.querySelector<HTMLElement>(
-        'input, textarea, select, button:not([data-sheet-close]), [href], [tabindex]:not([tabindex="-1"])',
-      );
-      (first ?? panel).focus();
+      if (!wasOpen) {
+        wasOpen = true;
+        const active = document.activeElement;
+        returnTo = active instanceof HTMLElement && active !== document.body ? active : null;
+        const controls = focusable();
+        const first = controls.find((element) => !element.hasAttribute('data-sheet-close'));
+        (first ?? controls[0] ?? panel).focus();
+      }
+    } else if (!open && wasOpen) {
+      wasOpen = false;
+      restoreFocus();
     }
   });
 
   function close(): void {
     open = false;
-    if (returnTo instanceof HTMLElement) returnTo.focus();
-    returnTo = null;
+    restoreFocus(true);
   }
 
   function onkeydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
+      if (event.defaultPrevented) return;
       event.stopPropagation();
       close();
+      return;
+    }
+    if (event.key !== 'Tab' || !panel) return;
+    const active = document.activeElement;
+    // Only wrap while focus is inside the sheet: a participant may click the board while a
+    // sheet is open and tab there as usual (the sheet is deliberately non-modal).
+    if (!(active instanceof HTMLElement) || !panel.contains(active)) return;
+    const controls = focusable();
+    if (controls.length === 0) {
+      event.preventDefault();
+      panel.focus();
+      return;
+    }
+    const first = controls[0] as HTMLElement;
+    const last = controls[controls.length - 1] as HTMLElement;
+    if (event.shiftKey) {
+      if (active === first || active === panel) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last) {
+      event.preventDefault();
+      first.focus();
     }
   }
 
-  /** Escape also closes when focus rests on the page itself (after a click on the board). */
+  /** Escape closes the open sheet wherever focus is, including on the board behind it. */
   function onWindowKeydown(event: KeyboardEvent): void {
     if (!open || event.key !== 'Escape' || event.defaultPrevented) return;
-    const active = document.activeElement;
-    if (!active || active === document.body) close();
+    event.stopPropagation();
+    close();
   }
 
   const narrow = () => typeof window !== 'undefined' && window.innerWidth < 768;
