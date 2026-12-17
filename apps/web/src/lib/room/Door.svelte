@@ -1,8 +1,15 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { DoorOpen } from '@lucide/svelte';
+  import type { CapabilityName } from '@libcon/engine';
+
   import type { RoomState } from '#lib/room-session';
-  import { permissionWords } from '#lib/room/permission-words';
+  import {
+    agentKnockScopes,
+    defaultAgentScopes,
+    PERMISSION_WORDS,
+    permissionWords,
+  } from '#lib/room/permission-words';
 
   /**
    * The door: people knocking to get in. The host admits or refuses each one. Shown on the
@@ -13,12 +20,14 @@
     readonly engineKnock: (
       peerId: string,
     ) => { readonly agent: boolean; readonly requested: readonly string[] } | undefined;
-    readonly onAdmit: (peerId: string) => void;
+    readonly onAdmit: (peerId: string, capabilities?: readonly string[]) => void;
     readonly onDeny: (peerId: string) => void;
     /** Why no one can be let in right now, or null when the door works (ADR 0033 gap). */
     readonly paused?: string | null;
     /** The heading's id, unique when two doors share a page (the lobby and the agent desk). */
     readonly headingId?: string;
+    /** True once the session has started (an agent knock no longer defaults to design). */
+    readonly started?: boolean;
   }
 
   let {
@@ -28,15 +37,44 @@
     onDeny,
     paused = null,
     headingId = 'lobby-heading',
+    started = false,
   }: Props = $props();
 
   let section = $state<HTMLElement | null>(null);
   /** The knock being admitted, and where it sat, so focus can move once it leaves. */
   let pendingFocus = $state<{ readonly peerId: string; readonly index: number } | null>(null);
+  /** Scopes the host has changed on an agent's knock, keyed by peer. Unset means the defaults. */
+  let chosen = $state<Record<string, readonly CapabilityName[]>>({});
 
-  function admit(peerId: string, index: number): void {
+  function isAgentKnock(
+    knock: RoomState['knocks'][number],
+    detail: ReturnType<Props['engineKnock']>,
+  ): boolean {
+    return knock.kind === 'bridge' || detail?.agent === true;
+  }
+
+  function selected(peerId: string, offered: readonly CapabilityName[]): readonly CapabilityName[] {
+    return chosen[peerId] ?? defaultAgentScopes(offered, started);
+  }
+
+  function toggleScope(
+    peerId: string,
+    offered: readonly CapabilityName[],
+    scope: CapabilityName,
+    checked: boolean,
+  ): void {
+    const current = selected(peerId, offered);
+    const next = checked
+      ? current.includes(scope)
+        ? current
+        : [...current, scope]
+      : current.filter((capability) => capability !== scope);
+    chosen = { ...chosen, [peerId]: offered.filter((capability) => next.includes(capability)) };
+  }
+
+  function admit(peerId: string, index: number, capabilities?: readonly CapabilityName[]): void {
     pendingFocus = { peerId, index };
-    onAdmit(peerId);
+    onAdmit(peerId, capabilities);
   }
 
   $effect(() => {
@@ -84,16 +122,43 @@
       {#each knocks as knock, index (knock.peerId)}
         {@const detail = engineKnock(knock.peerId)}
         {@const asks = detail?.requested ?? []}
+        {@const agent = isAgentKnock(knock, detail)}
+        {@const offered = agent ? agentKnockScopes(asks) : []}
+        {@const checks = agent ? selected(knock.peerId, offered) : []}
         <li data-peer={knock.peerId} class="flex flex-wrap items-center gap-x-2 gap-y-2 py-3">
           <span
             class="size-2.5 shrink-0 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
             aria-hidden="true"
           ></span>
           <span class="font-semibold" data-testid="knock">{knock.name}</span>
-          {#if detail?.agent}
+          {#if agent}
             <span class="badge badge-outline badge-sm" data-testid="knock-agent-badge">agent</span>
           {/if}
-          {#if asks.length > 0}
+          {#if agent}
+            <fieldset
+              class="flex w-full flex-col gap-1.5 rounded-field bg-base-200 p-2 text-xs"
+              data-testid="knock-scope-options"
+            >
+              <legend class="sr-only">Scopes to grant {knock.name}</legend>
+              <span class="opacity-75">Grant this agent:</span>
+              <div class="flex flex-wrap gap-x-3 gap-y-1.5">
+                {#each offered as scope (scope)}
+                  <label class="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      class="checkbox checkbox-xs"
+                      data-testid="knock-scope-toggle"
+                      data-cap={scope}
+                      checked={checks.includes(scope)}
+                      onchange={(event) =>
+                        toggleScope(knock.peerId, offered, scope, event.currentTarget.checked)}
+                    />
+                    <span>{PERMISSION_WORDS[scope]}</span>
+                  </label>
+                {/each}
+              </div>
+            </fieldset>
+          {:else if asks.length > 0}
             <span class="w-full text-xs opacity-75" data-testid="knock-scope">
               Asks for: {permissionWords(asks)}
             </span>
@@ -103,7 +168,7 @@
               type="button"
               class="btn btn-sm btn-primary"
               data-testid="admit"
-              onclick={() => admit(knock.peerId, index)}
+              onclick={() => admit(knock.peerId, index, agent ? checks : undefined)}
             >
               Admit
             </button>

@@ -69,14 +69,17 @@ async function knocker(
 }
 
 /** Admit `name` from the room page's lobby list (a sheet once the session has started). */
-async function admitFromLobby(page: Page, name: string): Promise<void> {
+async function admitFromLobby(
+  page: Page,
+  name: string,
+  scopes: readonly string[] = [],
+): Promise<void> {
   if (await page.getByTestId('rail-lobby').count()) await openSheet(page, 'lobby');
-  await page
-    .getByTestId('lobby-list')
-    .getByRole('listitem')
-    .filter({ hasText: name })
-    .getByTestId('admit')
-    .click();
+  const row = page.getByTestId('lobby-list').getByRole('listitem').filter({ hasText: name });
+  for (const scope of scopes) {
+    await row.locator(`[data-testid="knock-scope-toggle"][data-cap="${scope}"]`).check();
+  }
+  await row.getByTestId('admit').click();
 }
 
 /** A stand-in string for the design-mode test: two shipped structures. */
@@ -157,6 +160,15 @@ test.describe('Phase 6 agents', () => {
       await expect(room.page.getByTestId('roster-name').filter({ hasText: 'Guesty' })).toBeVisible({
         timeout: 30_000,
       });
+      // A participant sees the agent marked wherever names appear, and the Agent sheet tells
+      // them who the agent is instead of offering the facilitator's add-an-agent setup.
+      await expect(guesty.page.getByTestId('agent-badge')).toBeVisible({ timeout: 30_000 });
+      await expect(guesty.page.getByTestId('rail-agent')).toBeVisible({ timeout: 30_000 });
+      const guestAgentSheet = await openSheet(guesty.page, 'agent');
+      await expect(guestAgentSheet.getByTestId('agent-capabilities')).toContainText(
+        'Can read, write answers',
+      );
+      await expect(guestAgentSheet.getByTestId('copy-agent-prompt')).toHaveCount(0);
       // The room logged the act as the agent's.
       await openSheet(room.page, 'history');
       await expect(
@@ -207,7 +219,7 @@ test.describe('Phase 6 agents', () => {
         scope: ['observe', 'contribute', 'organize'],
       });
       await expect(room.page.getByTestId('knock')).toContainText('Claude');
-      await admitFromLobby(room.page, 'Claude');
+      await admitFromLobby(room.page, 'Claude', ['organize']);
       await expect
         .poll(
           () =>
@@ -360,10 +372,16 @@ test.describe('Phase 6 agents', () => {
       await expect(room.page.getByTestId('proposal-panel')).toBeVisible({ timeout: 30_000 });
       await expect(room.page.getByTestId('proposal-title')).toHaveText('An agent’s kickoff');
       await expect(room.page.getByTestId('proposal-agent-badge')).toBeVisible();
-      await expect(room.page.getByTestId('proposal-diff')).toContainText('+ 1-2-4-all');
+      await expect(room.page.getByTestId('proposal-help')).toContainText('Accept');
+      await expect(room.page.getByTestId('proposal-diff')).toContainText('+ 1-2-4-All (19 min)');
+      await expect(room.page.getByTestId('proposal-diff')).toContainText('+ 15% Solutions (9 min)');
 
       await room.page.getByTestId('accept-proposal').click();
       await expect(room.page.getByTestId('proposal-panel')).toHaveCount(0, { timeout: 30_000 });
+      await expect(room.page.getByTestId('builder-status')).toContainText(
+        'Claude’s string is now the draft',
+      );
+      await expect(room.page.getByTestId('builder-entry')).toHaveCount(2);
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('flow-structure')).toHaveText('1-2-4-All', {
         timeout: 30_000,
@@ -412,14 +430,21 @@ test.describe('Phase 6 agents', () => {
       await expect(prompt).toContainText(`${origin}/agent.md`);
       await expect(prompt).toContainText('"Claude"');
 
-      // --- The agent knocks; the facilitator lets it in without leaving the sheet.
+      // --- The agent knocks; the facilitator lets it in without leaving the sheet, choosing
+      // the scopes first (design is checkable and on before the start, run-the-session is not).
       agent = await joinAgent(room.invite, { name: 'Claude', scope: ['observe', 'design'] });
-      await sheet
+      const knockRow = sheet
         .getByTestId('lobby-list')
         .getByRole('listitem')
-        .filter({ hasText: 'Claude' })
-        .getByTestId('admit')
-        .click();
+        .filter({ hasText: 'Claude' });
+      await expect(knockRow).toBeVisible({ timeout: 30_000 });
+      const scopeToggle = (scope: string) =>
+        knockRow.locator(`[data-testid="knock-scope-toggle"][data-cap="${scope}"]`);
+      await expect(scopeToggle('design')).toBeChecked();
+      await expect(scopeToggle('organize')).not.toBeChecked();
+      await expect(scopeToggle('facilitate')).not.toBeChecked();
+      await scopeToggle('design').check();
+      await knockRow.getByTestId('admit').click();
       const thread = sheet.getByTestId('agent-thread').filter({ hasText: 'No instructions yet' });
       await expect(thread).toBeVisible({ timeout: 30_000 });
       await expect
@@ -430,6 +455,11 @@ test.describe('Phase 6 agents', () => {
           { timeout: 30_000 },
         )
         .toContain('design');
+      const granted =
+        agent.peer.state.roster.find((member) => member.peer === agent?.peer.peerId)
+          ?.capabilities ?? [];
+      expect(granted).not.toContain('organize');
+      expect(granted).not.toContain('facilitate');
 
       // --- An instruction from the sheet reaches the agent's wait, with the draft.
       await sheet.getByTestId('agent-instruction-input').fill('Propose a kickoff string');
@@ -470,6 +500,16 @@ test.describe('Phase 6 agents', () => {
       await expect(room.page.getByTestId('proposal-title')).toHaveText('A kickoff from the desk', {
         timeout: 30_000,
       });
+
+      // --- Removing the agent keeps its thread visible, read-only, marked Removed.
+      const agentRow = room.page.getByTestId('flow-roster-entry').filter({ hasText: 'Claude' });
+      await agentRow.getByTestId('kick-member').click();
+      await agentRow.getByTestId('kick-confirm').click();
+      await expect(sheet.getByTestId('agent-removed-badge')).toHaveText('Removed', {
+        timeout: 30_000,
+      });
+      await expect(sheet.getByTestId('agent-instruction-input')).toBeDisabled();
+      await expect(sheet.getByTestId('agent-thread-entry').first()).toBeVisible();
     } finally {
       await agent?.close();
       await room.context.close();

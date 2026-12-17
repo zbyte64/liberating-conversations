@@ -686,7 +686,7 @@
   <StickyCard
     {card}
     place={placeOf(card, index)}
-    placed={isPlaced(card)}
+    placed={!flowing && isPlaced(card)}
     movable={mine && onMove !== undefined && !ranked}
     reorderable={mine && onMove !== undefined && flowing && !ranked}
     fixed={ranked}

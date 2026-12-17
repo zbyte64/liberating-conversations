@@ -1,15 +1,14 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
   import type { FlowView } from '@libcon/agent-peer';
 
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { skipNotice } from '#lib/room/skip-notice';
 
   /**
-   * The words of a running step, anchored low beside the board (below it on a phone): who I
-   * am with, the step's name, the round, the prompt, and the writing the step asks for (the
-   * composer) — the only prose on screen. The facilitator's collapsed controls sit under it,
-   * tied to the step they drive.
+   * The words of a running step, anchored low beside the board on a wide screen and as a
+   * compact strip at the top of a phone: who I am with, the step's name, the round, the
+   * prompt, and "Read all of it". The facilitator's collapsed controls and the step's own
+   * composer are docked by the stage, tied to the step they serve.
    *
    * Where the step sits in the string is the top line's job; the same facts are kept here as
    * text for screen readers only, so the screen never says them twice.
@@ -19,12 +18,9 @@
     readonly ownPeerId: string;
     /** Opens the Instructions sheet (the full prompt, the structure, the attribution). */
     readonly onMore: () => void;
-    /** The step's own writing, set under the prompt so the words and the box read as one. */
-    readonly composer?: Snippet;
-    readonly controls?: Snippet;
   }
 
-  let { view, ownPeerId, onMore, composer, controls }: Props = $props();
+  let { view, ownPeerId, onMore }: Props = $props();
 
   /** The people this person is with, themselves excluded, each with their ink. */
   const company = $derived(
@@ -35,13 +31,22 @@
       : [],
   );
 
+  /** "Ben", "Ben and Ana", "Ben, Ana and Kim": plain words for the screen reader. */
+  const companyLabel = $derived.by(() => {
+    const names = company.map((member) => member.name.trim()).filter((name) => name !== '');
+    if (names.length === 0) return '';
+    if (names.length === 1) return names[0] ?? '';
+    if (names.length === 2) return `${names[0]} and ${names[1]}`;
+    return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  });
+
   const inkOf = (peer: string): string => NOTE_COLORS[colorIndexOf(peer)] ?? NOTE_COLORS[0];
 
   /** The steps the room went past to land on this one. */
   const skippedHere = $derived(view.skippedSteps.filter((skip) => skip.landedOn === view.stepId));
 </script>
 
-<div class="flex flex-col gap-3 px-4 pt-3 pb-3 md:gap-5 md:px-7 md:pt-6 md:pb-7">
+<div class="step-anchor-body">
   <p class="sr-only" data-testid="flow-step">
     <span data-testid="flow-structure">{view.structureTitle}</span>, structure
     <span data-testid="structure-index">{view.structureIndex + 1}</span> of
@@ -51,57 +56,193 @@
   </p>
 
   {#if company.length > 0}
-    <p class="flex flex-wrap items-center gap-1.5" data-testid="my-group">
-      <span class="sr-only">With </span>
-      {#each company as member, index (member.peer)}
+    <p class="company flex flex-wrap items-center gap-1.5" data-testid="my-group">
+      <span class="sr-only">With {companyLabel}</span>
+      {#each company as member (member.peer)}
         <span
           class="inline-flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-sm font-semibold"
           style:background-color="color-mix(in oklab, {inkOf(member.peer)} 28%, transparent)"
+          aria-hidden="true"
         >
           <span
             class="size-4 rounded-full"
             style:background-color={inkOf(member.peer)}
             aria-hidden="true"
           ></span>
-          {member.name}{#if index < company.length - 1}<span class="sr-only">,</span>{/if}
+          {member.name}
         </span>
       {/each}
     </p>
   {/if}
 
-  <div class="flex flex-col gap-2 md:gap-3">
-    <h1
-      class="font-display text-[2rem] text-balance outline-none md:text-[clamp(2.5rem,4.2vw,4rem)]"
-      data-testid="step-title"
-      tabindex="-1"
-    >
-      {view.stepTitle}
-    </h1>
-    {#if view.rounds > 1}
-      <p class="label-caps opacity-75" data-testid="round">round {view.round} of {view.rounds}</p>
-    {/if}
+  <div class="step-words">
+    <div class="title-block">
+      <h1 class="step-title font-display" data-testid="step-title" tabindex="-1">
+        {view.stepTitle}
+      </h1>
+      {#if view.rounds > 1}
+        <p class="round label-caps opacity-75" data-testid="round">
+          round {view.round} of {view.rounds}
+        </p>
+      {/if}
+    </div>
+
+    <div class="prompt-block">
+      <p class="step-prompt" data-testid="step-prompt">{view.prompt}</p>
+      <button type="button" class="read-more link text-sm font-semibold" onclick={onMore}>
+        Read all of it
+      </button>
+      {#if skippedHere.length > 0}
+        <p class="skipped" data-testid="skipped-note">{skipNotice('Skipped', skippedHere)}</p>
+      {/if}
+    </div>
   </div>
-
-  <div class="flex flex-col items-start gap-1">
-    <p
-      class="line-clamp-3 max-w-[40ch] text-lg leading-snug text-pretty md:line-clamp-none md:text-[clamp(1.125rem,1.45vw,1.5rem)] md:leading-[1.4]"
-      data-testid="step-prompt"
-    >
-      {view.prompt}
-    </p>
-    <button type="button" class="link text-sm font-semibold md:hidden" onclick={onMore}>
-      Read all of it
-    </button>
-    {#if skippedHere.length > 0}
-      <p class="text-sm" data-testid="skipped-note">{skipNotice('Skipped', skippedHere)}</p>
-    {/if}
-  </div>
-
-  {#if composer}
-    {@render composer()}
-  {/if}
-
-  {#if controls}
-    <div class="pt-1">{@render controls()}</div>
-  {/if}
 </div>
+
+<style>
+  .step-anchor-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.5rem 1rem 0.625rem;
+  }
+  .step-words {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .title-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-width: 0;
+  }
+  .step-title {
+    margin: 0;
+    font-size: 1.5rem;
+    line-height: 0.92;
+    text-wrap: balance;
+  }
+  /* Programmatic focus after a step change, for someone moving by keyboard (the browser's
+     focus-visible heuristic): a ring in the stage's ink. A pointer user sees no box. */
+  .step-title:focus {
+    outline: none;
+  }
+  .step-title:focus-visible {
+    outline: 2px solid var(--color-base-content);
+    outline-offset: 2px;
+    border-radius: 0.25rem;
+  }
+  .round {
+    margin: 0;
+  }
+  .prompt-block {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  .step-prompt {
+    display: -webkit-box;
+    margin: 0;
+    max-width: 40ch;
+    overflow: hidden;
+    font-size: 1rem;
+    line-height: 1.35;
+    text-wrap: pretty;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .read-more {
+    padding: 0;
+  }
+  .skipped {
+    margin: 0;
+    font-size: 0.875rem;
+  }
+
+  @media (min-width: 48rem) {
+    .step-anchor-body {
+      gap: 1.25rem;
+      padding: 1.5rem 1.75rem 1.75rem;
+    }
+    .step-words {
+      gap: 1.25rem;
+    }
+    .title-block {
+      gap: 0.75rem;
+    }
+    .step-title {
+      font-size: clamp(2.5rem, 4.2vw, 4rem);
+    }
+    .prompt-block {
+      gap: 0.25rem;
+    }
+    .step-prompt {
+      display: block;
+      max-width: 40ch;
+      overflow: visible;
+      font-size: clamp(1.125rem, 1.45vw, 1.5rem);
+      line-height: 1.4;
+      -webkit-line-clamp: unset;
+      line-clamp: unset;
+    }
+    .read-more {
+      display: none;
+    }
+  }
+
+  /* A short narrow screen (including a landscape phone) collapses the compact anchor to one
+   * line so the board stays usable. */
+  @media (max-width: 47.99rem) and (max-height: 500px) {
+    .step-anchor-body {
+      flex-direction: row;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.35rem 1rem;
+    }
+    .company {
+      display: none;
+    }
+    .step-words {
+      flex: 1 1 auto;
+      flex-direction: row;
+      align-items: baseline;
+      gap: 0.5rem;
+      overflow: hidden;
+    }
+    .title-block {
+      flex: 0 0 auto;
+      max-width: 45%;
+      min-width: 0;
+    }
+    .step-title {
+      overflow: hidden;
+      font-size: 1.125rem;
+      line-height: 1.2;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .round,
+    .read-more,
+    .skipped {
+      display: none;
+    }
+    .prompt-block {
+      flex: 1 1 0;
+      flex-direction: row;
+      min-width: 0;
+    }
+    .step-prompt {
+      display: block;
+      font-size: 0.875rem;
+      line-height: 1.2;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  }
+</style>

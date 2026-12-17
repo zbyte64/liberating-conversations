@@ -269,7 +269,11 @@ test.describe('outputs and local history in the browser', () => {
       );
 
       await openSheet(page, 'history');
+      // The full history opens in a new tab: leaving the room page would read as leaving.
+      const opened = context.waitForEvent('page');
       await page.getByRole('link', { name: 'Open the full history' }).click();
+      page = await opened;
+      watch(page);
       await expect(page.getByTestId('history-entry')).toHaveCount(1);
       await page.getByTestId('history-review').click();
       await expect(page.getByTestId('history-review-text')).toContainText('restart-note-42');

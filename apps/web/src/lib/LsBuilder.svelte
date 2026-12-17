@@ -50,6 +50,8 @@
     readonly roomId: string;
     /** Start on a draft (a page may open the builder on one); defaults to the saved draft. */
     readonly initial?: BuilderDraft;
+    /** A draft handed in from outside (an accepted proposal) and the line to show for it. */
+    readonly adopt?: { readonly draft: BuilderDraft; readonly message: string } | null;
   }
 
   const props: Props = $props();
@@ -109,6 +111,19 @@
     const error = saveLocally(draft, props.storage, props.roomId);
     status = error ?? 'Undid the last change.';
   }
+
+  /** The last outside draft loaded, so one acceptance is applied once (and can be undone). */
+  let adopted: Props['adopt'] | null = null;
+  $effect(() => {
+    const next = props.adopt ?? null;
+    if (next === null || next === adopted) return;
+    adopted = next;
+    history = [...history.slice(-(HISTORY_LIMIT - 1)), $state.snapshot(draft)];
+    typingKey = undefined;
+    draft = next.draft;
+    const error = saveLocally(draft, props.storage, props.roomId);
+    status = error ?? next.message;
+  });
 
   function issueFor(index: number): string | undefined {
     return issues.find((issue) => issue.index === index)?.message;
@@ -195,6 +210,8 @@
       ></textarea>
     </label>
   </header>
+
+  <p class="px-2 text-sm opacity-75" role="status" data-testid="builder-status">{status}</p>
 
   <section aria-labelledby="templates-heading" class="flex flex-col gap-3 px-2">
     <h3 id="templates-heading" class="label-caps opacity-75">Start from a template</h3>
@@ -559,7 +576,6 @@
           Start a new string
         </button>
       </div>
-      <p class="text-sm opacity-75" role="status" data-testid="builder-status">{status}</p>
       {#if result.ok}
         <details class="text-sm">
           <summary class="cursor-pointer font-semibold">Export text (what the file holds)</summary>

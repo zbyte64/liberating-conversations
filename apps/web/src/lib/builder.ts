@@ -600,6 +600,70 @@ export function draftOf(string: {
   };
 }
 
+/** The duration scale that reproduces a plan structure's already-scaled step lengths. */
+function durationScaleOf(
+  definition: StructureDefinition,
+  planned: { readonly steps: readonly { readonly durationMs: number }[] },
+): number {
+  if (definition.steps.length === 0 || definition.steps.length !== planned.steps.length) {
+    return FULL_DURATION;
+  }
+  const matches = (scale: number): boolean =>
+    definition.steps.every((step, index) => {
+      const wanted = planned.steps[index]?.durationMs;
+      if (wanted === undefined) return false;
+      const actual = Math.max(5_000, Math.round((step.durationMs * scale) / 1000));
+      return actual === wanted;
+    });
+  for (let scale = DURATION_MIN; scale <= DURATION_MAX; scale += 50) {
+    if (matches(scale)) return scale;
+  }
+  for (let scale = DURATION_MIN; scale <= DURATION_MAX; scale += 1) {
+    if (matches(scale)) return scale;
+  }
+  return FULL_DURATION;
+}
+
+/**
+ * Rebuild a builder draft from a resolved session plan (the string an accepted proposal
+ * carries). A plan's entries no longer hold a duration scale — each planned structure's steps
+ * already have it applied — so the scale is recovered from the planned step lengths.
+ */
+export function draftFromPlan(plan: {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly invitation: string;
+  readonly steps: readonly {
+    readonly structureId: string;
+    readonly invitation?: string;
+    readonly carryOver: readonly CarryOver[];
+  }[];
+  readonly structures?: readonly {
+    readonly id?: string;
+    readonly steps: readonly { readonly durationMs: number }[];
+  }[];
+}): BuilderDraft {
+  return draftOf({
+    id: plan.id,
+    title: plan.title,
+    summary: plan.summary,
+    invitation: plan.invitation,
+    steps: plan.steps.map((step, index) => {
+      const planned =
+        plan.structures?.[index] ??
+        plan.structures?.find((structure) => structure.id === step.structureId);
+      const definition = findStructure(step.structureId);
+      return {
+        structureId: step.structureId,
+        ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
+        durationMs: definition && planned ? durationScaleOf(definition, planned) : FULL_DURATION,
+        carryOver: step.carryOver.map((carry) => ({ ...carry })),
+      };
+    }),
+  });
+}
+
 /**
  * The starter templates as drafts, so the picker opens one in the builder rather than
  * dropping a file on the planner. The templates are built from the shipped definitions

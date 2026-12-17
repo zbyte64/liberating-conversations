@@ -5,26 +5,33 @@
    * The full-bleed stage: one step owns the viewport. The field (base-100) runs edge to edge
    * with no frames between regions.
    *
-   * Wide (md and up), and a landscape phone (short and at least 36rem wide):
-   *                    [ top ................................. ]
+   * Wide (md and up):  [ top ................................. ]
    *                    [ anchor | board ................ | rail ]
-   * Narrow:            [ top ]
-   *                    [ board (at least 14rem, or half the screen) ]
-   *                    [ anchor (at most 40dvh) ]
+   *                    [ dock   | board ................ | rail ]
+   * Narrow (phone):    [ top ]
+   *                    [ anchor: compact title, prompt, Read all of it ]
+   *                    [ board (scrolls; composer at its lower edge) ]
+   *                    [ dock (generic step composer / facilitator controls) ]
    *                    [ rail as a dock ]
    *
-   * A landscape phone is too short to stack: the step's words take a column, so the board keeps
-   * a usable height.
+   * The narrow order is the reading order: the step's words come first, the board next, and
+   * the writing last, so the keyboard follows the eye (title → board → composer). A landscape
+   * phone is too short to stack: its compact anchor collapses to one line across the top, so
+   * the board fills the height beside the rail.
    *
    * `children` is the board: it fills its cell, is a size container (cqw/cqh units work for
-   * anything inside it) and scrolls only when its content cannot fit. `overlay` renders above
-   * everything, positioned against the stage (sheets, the facilitator's floating pill).
+   * anything inside it) and scrolls when its content cannot fit; a docked composer inside it
+   * gets matching space at the end of the scroll so the last card is never hidden under it.
+   * `overlay` renders above everything, positioned against the stage (sheets, the facilitator's
+   * floating pill).
    */
   let {
     top,
     anchor,
     rail,
     overlay,
+    composer,
+    controls,
     children,
     label = 'Room',
     testid = 'stage',
@@ -33,10 +40,76 @@
     anchor?: Snippet;
     rail?: Snippet;
     overlay?: Snippet;
+    composer?: Snippet;
+    controls?: Snippet;
     children: Snippet;
     label?: string;
     testid?: string;
   } = $props();
+
+  let boardEl = $state<HTMLElement | null>(null);
+  /** Bottom space the board's scrollable content needs so a docked composer covers nothing. */
+  let dockPad = $state(0);
+
+  // A surface's composer is sticky on a phone. When the board's content is taller than the
+  // region, space equal to the composer's height is added after it so the last card can scroll
+  // clear of the bar instead of staying hidden beneath it.
+  $effect(() => {
+    if (boardEl === null) return;
+    const board: HTMLElement = boardEl;
+    let currentPad = 0;
+    let composerHeight = 0;
+    const watched: Element[] = [];
+    const resize = new ResizeObserver(() => measure());
+    const mutations = new MutationObserver(() => {
+      watch();
+      measure();
+    });
+
+    function watch(): void {
+      for (const element of board.querySelectorAll<HTMLElement>(
+        '.board-composer, .spec-composer',
+      )) {
+        if (watched.includes(element)) continue;
+        watched.push(element);
+        resize.observe(element);
+      }
+    }
+
+    function measure(): void {
+      let height = 0;
+      for (const element of board.querySelectorAll<HTMLElement>(
+        '.board-composer, .spec-composer',
+      )) {
+        height = Math.max(height, element.getBoundingClientRect().height);
+      }
+      composerHeight = height;
+      // Measure the content without the pad, so adding the pad never feeds back into whether
+      // the content overflows.
+      const pad = board.querySelector<HTMLElement>('.stage-board-pad');
+      if (pad) pad.style.display = 'none';
+      const contentHeight = board.scrollHeight;
+      if (pad) pad.style.display = '';
+      const overflow = contentHeight > board.clientHeight + 1;
+      const next = overflow && composerHeight > 0 ? Math.ceil(composerHeight) : 0;
+      if (next === currentPad) return;
+      currentPad = next;
+      dockPad = next;
+    }
+
+    resize.observe(board);
+    for (const child of board.children) {
+      if (child.classList.contains('stage-board-pad')) continue;
+      resize.observe(child);
+    }
+    mutations.observe(board, { childList: true, subtree: true, characterData: true });
+    watch();
+    measure();
+    return () => {
+      resize.disconnect();
+      mutations.disconnect();
+    };
+  });
 </script>
 
 <div
@@ -57,14 +130,33 @@
       class="stage-anchor z-10 flex min-h-0 min-w-0 flex-col overflow-y-auto"
       aria-label="Step"
     >
-      <!-- Anchored low, but scrollable from the top when it is taller than its cell. -->
+      <!-- Anchored low on wide screens, at the top of the reading order on a phone; scrollable
+           from the top when it is taller than its cell. -->
       <div class="mt-auto min-w-0">{@render anchor()}</div>
     </section>
   {/if}
 
-  <main class="stage-board relative min-h-0 min-w-0 overflow-auto" aria-label={label}>
+  <main
+    class="stage-board relative min-h-0 min-w-0 overflow-auto"
+    aria-label={label}
+    bind:this={boardEl}
+  >
     {@render children()}
+    <div class="stage-board-pad" aria-hidden="true" style:height={`${dockPad}px`}></div>
   </main>
+
+  {#if composer || controls}
+    <div class="stage-dock z-10 min-w-0">
+      {#if composer}
+        <section class="stage-composer" aria-label="Your writing">
+          {@render composer()}
+        </section>
+      {/if}
+      {#if controls}
+        <div class="stage-controls">{@render controls()}</div>
+      {/if}
+    </div>
+  {/if}
 
   {#if rail}
     <div class="stage-rail z-20 min-w-0">
@@ -84,11 +176,12 @@
 <style>
   .stage {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(min(14rem, 50dvh), 1fr) auto auto;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
     grid-template-areas:
       'top'
-      'board'
       'anchor'
+      'board'
+      'dock'
       'rail';
   }
 
@@ -97,18 +190,22 @@
   }
   .stage-anchor {
     grid-area: anchor;
-    /* On a phone the anchor shares the height with the board: it never takes most of it. It
-     * reads as a strip over the board's lower edge, so a board scrolled under it is clearly
-     * behind it rather than cut. */
+    /* On a phone the anchor is a compact strip at the top: title, prompt and "Read all of it". */
     max-height: 40dvh;
-    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 16%, transparent);
-    border-radius: 1.25rem 1.25rem 0 0;
-    box-shadow: 0 -10px 22px -8px rgb(0 0 0 / 0.22);
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 16%, transparent);
   }
-  /* On a phone the board's composer opens the strip: the step's rule and shadow move up to the
-   * composer, which stays pinned at the board's lower edge, so the composer, the prompt and the
-   * step read as one strip under the board. The background bleeds to the screen edges as ink
-   * (border-image outset), which adds no scroll width. */
+  .stage-board {
+    grid-area: board;
+    container-type: size;
+    container-name: board;
+    overscroll-behavior: contain;
+  }
+  .stage-board-pad {
+    pointer-events: none;
+  }
+  /* A surface's own composer docks at the board's lower edge on a phone; its rule and shadow
+   * sit above it, and its background bleeds to the screen edges as ink (border-image outset),
+   * which adds no scroll width. */
   .stage-board :global(:is(.board-composer, .spec-composer)) {
     position: sticky;
     bottom: 0;
@@ -123,21 +220,28 @@
     border-image-slice: 0 fill;
     border-image-outset: 2rem 100vw 0.75rem;
   }
-  .stage:has(.stage-board :global(:is(.board-composer, .spec-composer))) .stage-anchor {
-    border-top: 0;
-    box-shadow: none;
+  .stage-dock {
+    grid-area: dock;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    background: var(--color-base-100);
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 16%, transparent);
+    border-radius: 1.25rem 1.25rem 0 0;
+    box-shadow: 0 -10px 22px -8px rgb(0 0 0 / 0.22);
   }
-  .stage-board {
-    grid-area: board;
-    container-type: size;
-    container-name: board;
+  /* The facilitator's console sits just above the composer so the composer stays at the edge. */
+  .stage-controls {
+    order: -1;
+    min-width: 0;
   }
   .stage-rail {
     grid-area: rail;
   }
   .stage-overlay {
     grid-column: 1 / -1;
-    grid-row: 2 / 4;
+    grid-row: 3 / 5;
     position: relative;
     z-index: 30;
     pointer-events: none;
@@ -147,43 +251,85 @@
   }
 
   /* Wide: the step's words take a column at the left, the board takes the rest, the rail
-   * stands at the right edge. A missing anchor or rail gives its width back to the board. A
-   * landscape phone (short, at least 36rem wide) gets the same arrangement, so its board keeps
-   * a usable height; there the composer stays pinned at the board's lower edge. */
-  @media (min-width: 36rem) and (max-height: 500px), (min-width: 48rem) {
+   * stands at the right edge. A missing anchor or rail gives its width back to the board. */
+  @media (min-width: 48rem) {
     .stage {
       grid-template-columns: minmax(0, 1fr) var(--spacing-rail);
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto;
       grid-template-areas:
         'top top'
-        'board rail';
+        'board rail'
+        'dock rail';
     }
     .stage-anchor {
       max-height: none;
+      border-bottom: 0;
+    }
+    .stage-overlay {
+      grid-row: 2 / 4;
+    }
+    .stage-dock {
+      gap: 0.5rem;
+      padding: 0 1.75rem 1.75rem;
+      background: transparent;
       border-top: 0;
       border-radius: 0;
       box-shadow: none;
     }
-    .stage-overlay {
-      grid-row: 2 / 3;
+    .stage-controls {
+      order: 0;
     }
     .stage.has-anchor {
       grid-template-columns: clamp(17rem, 28vw, 27rem) minmax(0, 1fr) var(--spacing-rail);
       grid-template-areas:
         'top top top'
-        'anchor board rail';
+        'anchor board rail'
+        'dock board rail';
     }
     .stage:not(.has-rail) {
       grid-template-columns: minmax(0, 1fr);
       grid-template-areas:
         'top'
-        'board';
+        'board'
+        'dock';
     }
     .stage.has-anchor:not(.has-rail) {
       grid-template-columns: clamp(17rem, 28vw, 27rem) minmax(0, 1fr);
       grid-template-areas:
         'top top'
-        'anchor board';
+        'anchor board'
+        'dock board';
+    }
+  }
+  /* A landscape phone is short, so its compact anchor collapses to one line across the top and
+   * the board fills the height beside the rail. */
+  @media (min-width: 36rem) and (max-width: 47.99rem) and (max-height: 500px) {
+    .stage {
+      grid-template-columns: minmax(0, 1fr) var(--spacing-rail);
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      grid-template-areas:
+        'top top'
+        'anchor anchor'
+        'board rail'
+        'dock rail';
+    }
+    .stage:not(.has-rail) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        'top'
+        'anchor'
+        'board'
+        'dock';
+    }
+    .stage-anchor {
+      max-height: none;
+    }
+    .stage-dock {
+      gap: 0.25rem;
+      padding: 0.5rem 1rem;
+    }
+    .stage-overlay {
+      grid-row: 3 / 5;
     }
   }
   /* A landscape phone's rail is a column at the right edge, not a dock: the items stack, so each

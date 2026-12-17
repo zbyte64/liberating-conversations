@@ -6,11 +6,35 @@
  * duration or a moved entry shows up as one line out and one line in, which is what the
  * accept/reject decision is made on.
  */
+import { findStructure } from '@libcon/structures';
 import type { LsString } from '@libcon/structures';
+
+import { FULL_DURATION, formatDuration, structureTimeMs } from '#lib/builder';
+
+/** One entry as a builder string or as an engine plan describes it. */
+export interface DiffableEntry {
+  readonly structureId: string;
+  /** The builder's duration scale (1000 is the definition's own pace), when this is a draft. */
+  readonly durationMs?: number;
+}
+
+/**
+ * The resolved structure of one entry, as an engine plan carries it: its steps already have
+ * the entry's duration scale baked in, so their sum is what the entry actually runs.
+ */
+export interface DiffableStructure {
+  readonly id?: string;
+  readonly title?: string;
+  readonly steps: readonly {
+    readonly durationMs: number;
+    readonly rounds?: number;
+  }[];
+}
 
 /** The fields a diff reads: a builder draft and an engine plan both satisfy it. */
 export type DiffableString = Pick<LsString, 'title' | 'invitation'> & {
-  readonly steps: ReadonlyArray<Pick<LsString['steps'][number], 'structureId' | 'durationMs'>>;
+  readonly steps: readonly DiffableEntry[];
+  readonly structures?: readonly DiffableStructure[];
 };
 
 /** One line of the diff: an entry (or the string's own wording) added, removed or unchanged. */
@@ -24,11 +48,31 @@ export interface StringDiff {
   readonly lines: readonly DiffLine[];
 }
 
-/** `durationMs` is a thousandth of the definition's own pace, so it reads as a percentage. */
-function entryLine(kind: 'add' | 'remove', entry: DiffableString['steps'][number]): DiffLine {
-  const scale = entry.durationMs;
-  const suffix = scale === undefined || scale === 1000 ? '' : ` (${Math.round(scale / 10)}%)`;
-  return { kind, text: `${kind === 'add' ? '+' : '-'} ${entry.structureId}${suffix}` };
+interface DisplayEntry {
+  readonly structureId: string;
+  readonly label: string;
+  readonly durationMs: number | undefined;
+}
+
+/** One entry as a person reads it: structure title, and how long it runs. */
+function displayEntry(entry: DiffableEntry, index: number, source: DiffableString): DisplayEntry {
+  const planned =
+    source.structures?.[index] ??
+    source.structures?.find((structure) => structure.id === entry.structureId);
+  const definition = findStructure(entry.structureId);
+  const title = definition?.title ?? planned?.title ?? entry.structureId;
+  const durationMs = planned
+    ? planned.steps.reduce((total, step) => total + step.durationMs * (step.rounds ?? 1), 0)
+    : definition
+      ? structureTimeMs(definition, entry.durationMs ?? FULL_DURATION)
+      : undefined;
+  const label =
+    durationMs !== undefined && durationMs > 0 ? `${title} (${formatDuration(durationMs)})` : title;
+  return { structureId: entry.structureId, label, durationMs };
+}
+
+function entryLine(kind: 'add' | 'remove', entry: DisplayEntry): DiffLine {
+  return { kind, text: `${kind === 'add' ? '+' : '-'} ${entry.label}` };
 }
 
 /** The word-for-word change of one text field, when it changed at all. */
@@ -46,22 +90,24 @@ function textLines(before: string, after: string): DiffLine[] {
  */
 export function diffStrings(current: DiffableString | null, proposed: DiffableString): StringDiff {
   const lines: DiffLine[] = [];
+  const afterEntries = proposed.steps.map((entry, index) => displayEntry(entry, index, proposed));
   if (current === null) {
     lines.push({ kind: 'add', text: `+ ${proposed.title}` });
     lines.push({ kind: 'add', text: `+ ${proposed.invitation}` });
-    for (const entry of proposed.steps) lines.push(entryLine('add', entry));
+    for (const entry of afterEntries) lines.push(entryLine('add', entry));
     return { title: proposed.title, lines };
   }
 
   lines.push(...textLines(current.title, proposed.title));
   lines.push(...textLines(current.invitation, proposed.invitation));
-  const longest = Math.max(current.steps.length, proposed.steps.length);
+  const beforeEntries = current.steps.map((entry, index) => displayEntry(entry, index, current));
+  const longest = Math.max(beforeEntries.length, afterEntries.length);
   for (let index = 0; index < longest; index += 1) {
-    const before = current.steps[index];
-    const after = proposed.steps[index];
+    const before = beforeEntries[index];
+    const after = afterEntries[index];
     if (before && after && before.structureId === after.structureId) {
-      if ((before.durationMs ?? 1000) === (after.durationMs ?? 1000)) {
-        lines.push({ kind: 'same', text: after.structureId });
+      if (before.durationMs === after.durationMs) {
+        lines.push({ kind: 'same', text: after.label });
       } else {
         lines.push(entryLine('remove', before), entryLine('add', after));
       }

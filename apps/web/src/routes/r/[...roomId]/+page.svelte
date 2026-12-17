@@ -41,7 +41,7 @@
   import { liveRemaining } from '#lib/live-timer.js';
   import { exportSessionJson, type SessionFile } from '#lib/session-export.js';
   import LsBuilder from '#lib/LsBuilder.svelte';
-  import { build, loadLocally } from '#lib/builder';
+  import { build, draftFromPlan, loadLocally, saveLocally, type BuilderDraft } from '#lib/builder';
   import ActivityLog from '#lib/ActivityLog.svelte';
   import Stage from '#lib/ui/Stage.svelte';
   import Rail, { type RailItem } from '#lib/ui/Rail.svelte';
@@ -155,6 +155,10 @@
   let consoleOpen = $state(false);
   /** Facilitator ↔ agent threads, keyed by the agent's display name (a reconnect keeps its name). */
   let agentThreads = $state<Readonly<Record<string, readonly AgentThreadEntry[]>>>({});
+  /** A string the room accepted: its draft is loaded into the builder for the host. */
+  let adoptedDraft = $state<{ readonly draft: BuilderDraft; readonly message: string } | null>(
+    null,
+  );
   /** Agent replies the facilitator has already seen in the open Agent sheet. */
   let seenAgentReplies = $state(0);
   /** Opens one sheet and closes the others: Chat and Controls are never open together. */
@@ -389,6 +393,12 @@
   }
 
   /**
+   * The scopes the host chose on each agent's knock, keyed by the knock's socket. The
+   * transport admits the socket first; the engine admission that follows uses this exact list.
+   */
+  const admissionScopes: Record<string, readonly string[]> = {};
+
+  /**
    * The door follows the state host (ADR 0033). The creator's hub is the door from the start;
    * a browser promoted to state host without one opens a door on its own socket, with the
    * people the session holds as members, and keeps adding the ones admitted since. A browser
@@ -438,8 +448,10 @@
       if (knock.kind === 'mirror') continue;
       // Only a peer the room has already let in can be in this lobby.
       if (view.roster.some((entry) => entry.peerId === knock.peer)) {
+        const capabilities = admissionScopes[knock.peer];
         trace('admit-engine', { peer: knock.peer, name: knock.name, agent: knock.agent });
-        flow.admitPeer(knock.peer, knock.name);
+        flow.admitPeer(knock.peer, knock.name, capabilities);
+        if (capabilities !== undefined) delete admissionScopes[knock.peer];
       }
     }
   }
@@ -993,13 +1005,14 @@
     await session?.start(isHost);
   }
 
-  async function admit(peerId: string): Promise<void> {
+  async function admit(peerId: string, capabilities?: readonly string[]): Promise<void> {
     // Another device runs the door: the admission is an engine command, which the door's
     // browser follows at the transport.
     if (!view?.door) {
       flow?.command({ type: 'admit', peer: peerId });
       return;
     }
+    if (capabilities !== undefined) admissionScopes[peerId] = [...capabilities];
     // The engine is authoritative about who is banned: a kicked peer that knocks again must
     // not be let in at the transport either (the room keeps no ban list of its own).
     if (flow?.state.banned.includes(peerId)) {
@@ -1107,14 +1120,53 @@
   });
   const unreadMessages = $derived(Math.max(0, (view?.messages.length ?? 0) - seenMessages));
 
+  /**
+   * Agents this browser has seen, kept after the room removes one so its instruction thread
+   * stays readable (marked Removed) instead of the desk falling back to the empty onboarding.
+   */
+  let knownAgents = $state<Record<string, AgentPeer>>({});
+
+  $effect(() => {
+    const roster = flowView?.roster ?? [];
+    if (!flowView) return;
+    const own = flow?.ownPeerId ?? '';
+    let changed = false;
+    const next = { ...knownAgents };
+    const present: string[] = [];
+    for (const member of roster) {
+      if (!member.agent || member.peer === own) continue;
+      present.push(member.name);
+      const known = knownAgents[member.name];
+      const unchanged =
+        known !== undefined &&
+        known.peer === member.peer &&
+        known.removed !== true &&
+        known.capabilities !== undefined &&
+        known.capabilities.length === member.capabilities.length &&
+        known.capabilities.every((scope, index) => scope === member.capabilities[index]);
+      if (unchanged) continue;
+      next[member.name] = {
+        peer: member.peer,
+        name: member.name,
+        capabilities: [...member.capabilities],
+      };
+      changed = true;
+    }
+    for (const [name, known] of Object.entries(knownAgents)) {
+      if (known.removed === true || present.includes(name)) continue;
+      next[name] = { ...known, removed: true };
+      changed = true;
+    }
+    if (changed) knownAgents = next;
+  });
+
   /** Admitted agents other than this peer, one entry per display name (the latest socket wins). */
   const agentPeers = $derived.by((): AgentPeer[] => {
-    const byName = new SvelteMap<string, string>();
-    for (const member of flowView?.roster ?? []) {
-      if (!member.agent || member.peer === (flow?.ownPeerId ?? '')) continue;
-      byName.set(member.name, member.peer);
-    }
-    return [...byName].map(([name, peer]) => ({ peer, name }));
+    const list = Object.values(knownAgents);
+    return [
+      ...list.filter((agent) => agent.removed !== true),
+      ...list.filter((agent) => agent.removed === true),
+    ];
   });
 
   /**
@@ -1151,7 +1203,7 @@
     const transport = session?.transport;
     if (!transport?.appTo) return 'Sending is not available in this room right now.';
     const agent = agentPeers.find((member) => member.name === agentName);
-    if (!agent) return `${agentName} is not in the room right now.`;
+    if (!agent || agent.removed === true) return `${agentName} is not in the room right now.`;
     const draft = !started ? draftString() : null;
     const instruction: AgentInstruction = {
       type: 'agent-instruction',
@@ -1225,12 +1277,21 @@
   }
 
   function decideProposal(decision: 'acceptProposal' | 'rejectProposal', proposalId: string): void {
+    const proposal = flowView?.proposals.find((candidate) => candidate.id === proposalId);
     flow?.command(
       decision === 'acceptProposal'
         ? { type: 'acceptProposal', proposalId }
         : { type: 'rejectProposal', proposalId },
     );
+    if (decision !== 'acceptProposal' || !proposal) return;
+    const draft = draftFromPlan(proposal.string);
+    const message = `${proposal.byName}’s string is now the draft`;
+    if (typeof localStorage !== 'undefined') saveLocally(draft, localStorage, data.roomId);
+    adoptedDraft = { draft, message };
   }
+
+  /** An agent is in the room: participants get the Agent desk too, read-only. */
+  const hasAgents = $derived(agentPeers.some((agent) => agent.removed !== true));
 
   const railItems = $derived<RailItem[]>([
     {
@@ -1254,7 +1315,7 @@
       testid: 'rail-chat',
       onclick: () => openSheet('chat'),
     },
-    ...(flowView?.canFacilitate
+    ...(flowView?.canFacilitate || hasAgents
       ? [
           {
             id: 'agent',
@@ -1496,8 +1557,6 @@
           view={flowView}
           ownPeerId={flow?.ownPeerId ?? ''}
           onMore={() => openSheet('instructions')}
-          composer={showComposer ? composerNode : undefined}
-          controls={showConsole ? consolePill : undefined}
         />
       </div>
     {/key}
@@ -1580,6 +1639,7 @@
           onAdmit={admit}
           onDeny={deny}
           paused={doorShut ? LOBBY_PAUSED : null}
+          {started}
         />
         <Roster
           roster={flowView.roster}
@@ -1594,8 +1654,15 @@
           <h2 id="here-heading" class="label-caps opacity-75">Here so far</h2>
           <ul class="flex flex-wrap gap-1.5">
             {#each flowView.roster as member (member.peer)}
-              <li class="rounded-full bg-base-200 px-3 py-1 text-sm font-semibold">
-                {member.name}
+              <li
+                class="inline-flex items-center gap-1.5 rounded-full bg-base-200 px-3 py-1 text-sm font-semibold"
+              >
+                <span data-testid="here-name">{member.name}</span>
+                {#if member.agent}
+                  <span class="badge badge-outline badge-sm" data-testid="roster-agent-badge">
+                    <span data-testid="agent-badge">agent</span>
+                  </span>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -1628,6 +1695,7 @@
       {origin}
       invite={inviteUrl}
       {started}
+      canFacilitate={flowView?.canFacilitate === true}
       agents={agentPeers}
       threads={agentThreads}
       knocks={agentKnocks}
@@ -1649,6 +1717,7 @@
           onAdmit={admit}
           onDeny={deny}
           paused={doorShut ? LOBBY_PAUSED : null}
+          {started}
         />
       {/if}
     </div>
@@ -1838,6 +1907,8 @@
   anchor={!removed && !displaced && showAnchor ? anchorNode : undefined}
   rail={removed || displaced ? undefined : railNode}
   overlay={removed || displaced ? undefined : overlayNode}
+  composer={!removed && !displaced && running && showComposer ? composerNode : undefined}
+  controls={!removed && !displaced && showConsole ? consolePill : undefined}
 >
   {#if displaced}
     <div
@@ -1974,7 +2045,7 @@
             />
           {/if}
           {#if view.isHost && builderReady}
-            <LsBuilder storage={localStorage} roomId={data.roomId} />
+            <LsBuilder storage={localStorage} roomId={data.roomId} adopt={adoptedDraft} />
           {:else if !view.isHost}
             <div class="flex flex-1 flex-col justify-end gap-3 px-1 pb-4 md:px-3 md:pb-8">
               <span class="loading loading-dots loading-lg" aria-hidden="true"></span>

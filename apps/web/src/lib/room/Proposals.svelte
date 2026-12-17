@@ -22,6 +22,9 @@
   data-testid="proposal-panel"
 >
   <h2 id="proposal-heading" class="text-sm font-semibold">Proposed strings</h2>
+  <p class="text-xs leading-relaxed opacity-75" data-testid="proposal-help">
+    Accept makes this string the draft the session will start; Reject keeps the draft you have.
+  </p>
   {#each proposals as proposal (proposal.id)}
     {@const diff = diffStrings(current, proposal.string)}
     <article

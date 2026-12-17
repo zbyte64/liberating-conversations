@@ -27,6 +27,12 @@
 
   const ownName = $derived(view.roster.find((member) => member.peer === ownPeerId)?.name ?? 'You');
 
+  /** The pairing for this round is not known yet (for example, a late arrival not yet seated). */
+  const finding = $derived(view.rounds > 1 && view.myGroup === null);
+
+  /** With an odd count the pairing makes one trio: say so plainly. */
+  const trio = $derived(partners.length === 2);
+
   /** The step's participant notes, when it collects any (speech-first otherwise). */
   const notesId = $derived(
     view.artifacts.find((artifact) => artifact.kind === 'notes' && artifact.scope === 'participant')
@@ -51,25 +57,6 @@
       ),
     );
   });
-
-  // The round just changed: a short-lived banner, cleared by a timer the effect owns.
-  let previousRound = 0;
-  let finding = $state(false);
-  $effect(() => {
-    const round = view.round;
-    if (round === previousRound) return;
-    if (round <= previousRound) {
-      previousRound = round;
-      return;
-    }
-    previousRound = round;
-    if (view.rounds <= 1) return;
-    finding = true;
-    const timer = setTimeout(() => {
-      finding = false;
-    }, 2_500);
-    return () => clearTimeout(timer);
-  });
 </script>
 
 <section class="surface partner-card" data-testid="partner-card" aria-labelledby="partner-heading">
@@ -79,6 +66,10 @@
     <p class="banner" role="status" data-testid="finding-partner">
       Round {view.round} — finding your next partner…
     </p>
+  {/if}
+
+  {#if trio}
+    <p class="partner-trio" role="status" data-testid="partner-trio">You three meet this round.</p>
   {/if}
 
   <div class="pair-stage" bind:this={stage}>
@@ -112,17 +103,25 @@
   </p>
 
   {#if view.trail.length > 0}
-    <ol class="trail" data-testid="connection-trail" aria-label="Already met" {@attach autoList}>
-      {#each view.trail as entry (entry.partner)}
-        <li
-          class="trail-chip"
-          data-testid="trail-entry"
-          style:background={NOTE_COLORS[colorIndexOf(entry.partner)]}
-        >
-          {entry.partnerName}
-        </li>
-      {/each}
-    </ol>
+    <div class="trail-block">
+      <p id="trail-label" class="trail-label label-caps" data-testid="trail-label">Already met</p>
+      <ol
+        class="trail"
+        data-testid="connection-trail"
+        aria-labelledby="trail-label"
+        {@attach autoList}
+      >
+        {#each view.trail as entry (entry.partner)}
+          <li
+            class="trail-chip"
+            data-testid="trail-entry"
+            style:background={NOTE_COLORS[colorIndexOf(entry.partner)]}
+          >
+            {entry.partnerName}
+          </li>
+        {/each}
+      </ol>
+    </div>
   {/if}
 
   {#if notesId}
@@ -140,3 +139,43 @@
     />
   {/if}
 </section>
+
+<style>
+  .partner-trio {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    text-align: center;
+  }
+  .trail-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .trail-label {
+    margin: 0;
+    opacity: 0.75;
+  }
+  /* The pair stage grows to fill the board but never shrinks below its seats, so wrapped seats
+   * cannot spill over the note board's caption. */
+  .pair-stage {
+    flex: 1 0 auto;
+    min-height: 0;
+  }
+  /* On a phone the seats stack inside the card at a sane height. */
+  @media (max-width: 47.99rem) {
+    .pair-stage {
+      gap: 0.5rem;
+    }
+    .seat {
+      flex: 1 1 100%;
+      min-width: 0;
+      min-height: 5.5rem;
+      padding: 0.85rem;
+      font-size: 1.5rem;
+    }
+    .partner-card > :global(.board-frame) {
+      min-height: 9rem;
+    }
+  }
+</style>

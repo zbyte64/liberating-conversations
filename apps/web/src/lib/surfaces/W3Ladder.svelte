@@ -353,4 +353,32 @@
     font-size: 0.8125rem;
     font-weight: 500;
   }
+
+  /* On a phone the ladder stacks in the board's own scroll region: the active rung keeps a
+   * usable board and every earlier rung keeps its full height, its heading in flow above its
+   * cards (no nested clip and no sticky heading over the rung above). */
+  @media (max-width: 47.99rem) {
+    .w3-ladder .ladder-stack {
+      overflow: visible;
+    }
+    .w3-ladder .ladder-earlier {
+      flex: none;
+      max-height: none;
+      overflow: visible;
+    }
+    .w3-ladder .ladder-earlier .rung-title {
+      position: static;
+      margin-block: 0;
+    }
+    .w3-ladder .rung[data-active='true'] {
+      min-height: 18rem;
+    }
+    .w3-ladder .rung-cards {
+      flex-direction: column;
+    }
+    .w3-ladder .rung-note {
+      width: 100%;
+      max-width: 100%;
+    }
+  }
 </style>

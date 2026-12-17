@@ -199,11 +199,12 @@ test.describe('structure surfaces in the browser', () => {
       expect(firstPartner.trim().length).toBeGreaterThan(0);
       await expect(ada.page.getByTestId('connection-trail')).toHaveCount(0);
 
-      // Round 2: the banner says the room is finding partners, and the trail names the one
-      // already met.
+      // Round 2: the new pairing is known at once, so the banner does not linger; the trail
+      // names the one already met.
       await consoleClick(room.page, 'advance-step');
       await expect(ada.page.getByTestId('partner-round-number')).toHaveText('2');
-      await expect(ada.page.getByTestId('finding-partner')).toBeVisible();
+      await expect(ada.page.getByTestId('finding-partner')).toHaveCount(0);
+      await expect(ada.page.getByTestId('partner-name')).toHaveCount(1);
       await expect(ada.page.getByTestId('connection-trail')).toBeVisible();
       await expect(ada.page.getByTestId('trail-entry').first()).toHaveText(firstPartner.trim());
 

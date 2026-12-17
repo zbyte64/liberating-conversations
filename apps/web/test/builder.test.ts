@@ -34,6 +34,7 @@ import {
   artifactsOf,
   build,
   clearLocally,
+  draftFromPlan,
   draftFromTemplate,
   durationLabel,
   exportDraft,
@@ -549,5 +550,61 @@ describe('builder: starter templates', () => {
     expect(fresh.title).toBe('Friday retro');
     expect(fresh.invitation).toBe('What should we change?');
     expect(fresh.entries).toEqual([]);
+  });
+});
+
+describe('builder: draft from an accepted plan', () => {
+  it('recovers the string, carry-overs and duration scale from a resolved plan', () => {
+    const draft = draftFromPlan({
+      id: 'agent-proposal',
+      title: 'Friday retro',
+      summary: 'A proposed string.',
+      invitation: 'What should we change?',
+      steps: [
+        { structureId: ONE_TWO_FOUR_ALL, carryOver: [] },
+        {
+          structureId: FIFTEEN,
+          invitation: 'What can we try?',
+          carryOver: [{ fromArtifact: 'ideas', toArtifact: 'solo-notes', scope: 'own' }],
+        },
+      ],
+      structures: [
+        {
+          id: ONE_TWO_FOUR_ALL,
+          steps: [
+            { durationMs: 480_000 },
+            { durationMs: 600_000 },
+            { durationMs: 600_000 },
+            { durationMs: 600_000 },
+          ],
+        },
+        {
+          id: FIFTEEN,
+          steps: [{ durationMs: 180_000 }, { durationMs: 240_000 }, { durationMs: 120_000 }],
+        },
+      ],
+    });
+    expect(draft.id).toBe('agent-proposal');
+    expect(draft.title).toBe('Friday retro');
+    expect(draft.invitation).toBe('What should we change?');
+    expect(draft.entries.map((entry) => entry.structureId)).toEqual([ONE_TWO_FOUR_ALL, FIFTEEN]);
+    expect(draft.entries[0]?.durationMs).toBe(2000);
+    expect(draft.entries[1]?.durationMs).toBe(1000);
+    expect(draft.entries[1]?.invitation).toBe('What can we try?');
+    expect(draft.entries[1]?.carryOver).toEqual([
+      { fromArtifact: 'ideas', toArtifact: 'solo-notes', scope: 'own' },
+    ]);
+    expect(build(draft).ok).toBe(true);
+  });
+
+  it('falls back to the written pace when the plan carries no structure details', () => {
+    const draft = draftFromPlan({
+      id: 'x',
+      title: 'X',
+      summary: 's',
+      invitation: 'i',
+      steps: [{ structureId: ONE_TWO_FOUR_ALL, carryOver: [] }],
+    });
+    expect(draft.entries[0]?.durationMs).toBe(1000);
   });
 });
