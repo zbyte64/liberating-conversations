@@ -21,7 +21,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import type { Env } from './env.js';
-import { PEER_ID_PATTERN, ROOM_CAPACITY } from './limits.js';
+import { MAX_PEER_NUMBER, PEER_ID_PATTERN, ROOM_CAPACITY } from './limits.js';
 import {
   HEARTBEAT_PING,
   HEARTBEAT_PONG,
@@ -62,7 +62,11 @@ export class RoomDurableObject extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.#protocol = new RoomProtocol(ctx.id.name ?? '');
+    // A random start per incarnation: IDs are never reused within one, and a wake-up after
+    // hibernation must not hand out the IDs the previous incarnation gave departed people.
+    this.#protocol = new RoomProtocol(ctx.id.name ?? '', {
+      firstPeerNumber: 1 + Math.floor(Math.random() * (MAX_PEER_NUMBER - 1_000)),
+    });
     // The runtime answers the keep-alive itself, so a ping never wakes this object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(HEARTBEAT_PING, HEARTBEAT_PONG));
   }

@@ -182,12 +182,7 @@ export function roleView(options: {
   const hostIndex = entries.findIndex((entry) => entry.peer === options.hostPeer);
   const hostEntry: RoleEntry = {
     peer: options.hostPeer,
-    name:
-      hostIndex >= 0
-        ? (entries[hostIndex] as RoleEntry).name
-        : options.hostName !== ''
-          ? options.hostName
-          : 'unnamed host',
+    name: hostIndex >= 0 ? (entries[hostIndex] as RoleEntry).name : options.hostName,
     roles: [
       ...new Set([
         ...(hostIndex >= 0 ? (entries[hostIndex] as RoleEntry).roles : []),
@@ -340,6 +335,11 @@ export interface AttachOptions {
   readonly roomState?: () => Pick<RoomState, 'roster' | 'relayPeers'>;
   /** The rejoin context read before the room opened. */
   readonly context: RejoinContext;
+  /**
+   * True when this browser opened the room (it holds the owner's seat). A returning owner
+   * rejoins as the person it was, and takes the state host role back when nobody runs the room.
+   */
+  readonly owner?: boolean;
   readonly stores: RuntimeStores;
   readonly options?: RuntimeFlowOptions;
 }
@@ -406,6 +406,9 @@ export function attachFlow(options: AttachOptions): Attached {
     // members only (never the hub itself). Before the relay has reported, nobody is gone.
     present: (peer) => peer === ownPeerId || live().relayPeers?.includes(peer) !== false,
     ...(previous !== '' && role !== 'state-host' ? { previousPeerId: previous } : {}),
+    ...(options.owner === true && previous !== '' && role !== 'state-host'
+      ? { reclaim: true }
+      : {}),
     seatSecret: seat,
   });
   if (role === 'state-host') {

@@ -93,3 +93,26 @@ role goes back to them. The state host decides both, as it decides every other e
   owner return while a second acting host acts, and the owner-protection rules under an acting
   host; transport/runtime tests for the 8 s grace not firing on a reload; e2e: owner closes the
   tab mid-step, a guest advances the step, the owner reopens the link and has the controls back.
+
+## Amendment (2026-12-16): nobody left to run the room
+
+The 2026-12-16 usability run lost rooms on a reload: a returning owner always rejoins as a
+participant (`roleFor`), so when it was alone (a room not started yet) or when the browser the
+session had moved to left too (a two-person room), nobody held the state and nobody could be let
+in. Three rules close that gap:
+
+1. **The returning owner reclaims.** A tab holding the owner's seat that hears no state host for
+   longer than a deputy needs to take over (the presence bound, about 2.8 s, plus 2 s) and whose
+   last host has left the relay takes the state host role itself, from the state it holds, and
+   opens the door. An elected deputy that the relay still lists promotes first; the owner waits
+   for it up to a second bound. A room it never heard any state for starts from the owner's own
+   bootstrap (itself as the room's host).
+2. **A removed person never runs the room.** Only roster members stand for deputy; a deputy who
+   is removed loses the nomination at the next heartbeat, and a browser that sees itself removed
+   drops its replica. A removed person's socket stays on the relay (their tab says they were
+   removed), which is how the 2026-12-16 run handed a room to one.
+3. **An ended session has no host to lose.** After the string stops, the owner leaving (closing
+   the tab, going home to read the saved review) raises no host-lost banner and no takeover.
+
+The relay also starts each incarnation's peer numbering at a random point, so a room woken
+from hibernation does not hand a new socket the id of someone the session still knows.

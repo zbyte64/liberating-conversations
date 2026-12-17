@@ -1054,12 +1054,19 @@ export class FlowSession {
     const nameOf = (peer: string): string =>
       state.roster.find((member) => member.peer === peer)?.name ?? peer;
 
-    const groups: GroupView[] = state.groups.map((group) => ({
-      id: group.id,
-      names: group.members.map(nameOf),
-      members: [...group.members],
-      client: step === undefined ? undefined : clientOfGroup(step, group.members),
-    }));
+    // A group keeps a removed or departed person's id (they may be placed back on return), but
+    // the people a page names are the ones in the room: never "With p5".
+    const groups: GroupView[] = state.groups.map((group) => {
+      const members = group.members.filter((peer) =>
+        state.roster.some((member) => member.peer === peer),
+      );
+      return {
+        id: group.id,
+        names: members.map(nameOf),
+        members,
+        client: step === undefined ? undefined : clientOfGroup(step, group.members),
+      };
+    });
     const myGroup = groups.find((group) =>
       state.groups
         .find((candidate) => candidate.id === group.id)
@@ -1714,7 +1721,11 @@ export class FlowSession {
     // The events this node replicated are its history: handing them over lets the promoted
     // host keep replicating it to its own deputy (ADR 0026), rather than starting a log that
     // skips everything the room already saw.
-    host.adopt(state, log);
+    // A state at seq 0 is nothing the room said (a returning owner that reclaims a room nobody
+    // had run yet): the new host's own bootstrap — itself, named, as the room's host — is the
+    // room. Anything else is adopted, and a node with no roster entry of its own yet is
+    // admitted under its display name, never its socket id.
+    if (state.seq > 0) host.adopt(state, log, { name: this.#ownName });
     this.#log = [...(log ?? this.#log)].slice(-500);
     this.#host = host;
     this.#peer = null;

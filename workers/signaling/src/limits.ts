@@ -20,6 +20,9 @@ export const PEER_ID_PREFIX = 'p';
 /** Format of an opaque peer ID. */
 export const PEER_ID_PATTERN = /^p[0-9]{1,6}$/;
 
+/** The largest number a peer ID can carry (six digits, `PEER_ID_PATTERN`). */
+export const MAX_PEER_NUMBER = 999_999;
+
 /** Shape of the room ID segment in `/room/:roomId`. */
 export const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 

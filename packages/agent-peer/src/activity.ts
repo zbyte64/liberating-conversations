@@ -54,8 +54,12 @@ export function activityOf(
 ): ActivityEntry[] {
   /** Who each peer is, as the log names them: a removed or denied person has left the roster. */
   const people = new Map<string, { readonly name: string; readonly agent: boolean }>();
+  // A peer the log cannot name (its join is older than the history this browser holds) is
+  // "someone": a socket id means nothing to a person reading the room's memory.
   const nameOf = (peer: string): string =>
-    people.get(peer)?.name ?? state.roster.find((member) => member.peer === peer)?.name ?? peer;
+    people.get(peer)?.name ??
+    state.roster.find((member) => member.peer === peer)?.name ??
+    'someone';
   const structureTitle = (id: string): string =>
     state.string.structures.find((structure) => structure.id === id)?.title ?? id;
   const stepTitle = (structureId: string, stepIndex: number): string => {

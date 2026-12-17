@@ -437,14 +437,16 @@
     if (!flow) return;
     for (const knock of knocks) {
       if (flow.state.roster.some((member) => member.peer === knock.peerId)) continue;
-      if (flow.state.lobby.some((entry) => entry.peer === knock.peerId)) continue;
       // A returning person knocks with the seat hash the room recorded for it: the host lets it
       // back in at once, and its rejoin claim moves the member, group and notes to the socket.
+      // Checked before the lobby: a knock mirrored while this browser did not hold the seat (it
+      // was not the state host yet) is still a returning person.
       if (knock.resume !== undefined && flow.state.roster.some((m) => m.seat === knock.resume)) {
         trace('knock-resume', { peer: knock.peerId });
         admitTransport(knock.peerId);
         continue;
       }
+      if (flow.state.lobby.some((entry) => entry.peer === knock.peerId)) continue;
       trace('knock-mirror', { peer: knock.peerId, name: knock.name, kind: knock.kind });
       flow.receive(knock.peerId, {
         type: 'flow-knock',
@@ -594,6 +596,7 @@
       roomHostPeer: null,
       ownName: session.state.name,
       context,
+      owner: isHost,
       stores: { localStorage: window.localStorage },
     } satisfies AttachOptions);
     const created = attached.flow;
@@ -653,6 +656,10 @@
       flow.checkHostLoss();
       syncDoor();
       completeAdmissions();
+      // A knock that arrived before this browser became the state host (a returning owner
+      // takes the room back seconds after a guest's reload knocked) is answered now, not on
+      // the next room change, which may never come.
+      if (flow.isHost && view?.door) mirrorKnocks(view.knocks);
       degradation = bannerFor(flow);
       ownerAway = flow.ownerAway();
       deriveRoles();
@@ -1720,7 +1727,11 @@
             <span>Allow everyone to keep a local copy of this session</span>
           </label>
         {/if}
-        <a class="link font-semibold" href="/history">Open the full history</a>
+        <!-- A new tab: leaving the room page closes this browser's socket, which the room would
+             read as this person leaving (for the host, a takeover countdown). -->
+        <a class="link font-semibold" href="/history" target="_blank" rel="noopener">
+          Open the full history
+        </a>
       </section>
 
       <section class="flex flex-col gap-1.5 text-xs opacity-75" aria-label="Connection">

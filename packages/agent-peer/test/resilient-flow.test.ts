@@ -285,12 +285,14 @@ describe('deputy election', () => {
     }
   });
 
-  it('prefers a stable browser over an earlier non-browser peer', async () => {
-    // The nominee is only re-ranked when it is lost (a kept deputy changes nothing), so this
-    // bench starts with the node peer early in admission order and the browser peer later.
+  it('prefers a stable browser over an earlier non-browser peer when it re-ranks', async () => {
+    // The nominee is only re-ranked when it is lost (a kept deputy changes nothing): the node
+    // peer, first in admission order, is the deputy until its connection stops counting as
+    // stable, and then the browser admitted after it is preferred.
     const b = await bench({ peers: ['p3', 'p2'] });
     try {
-      b.presence[0] = { peer: 'p3', kind: 'node', stable: true };
+      expect(b.host.deputy).toBe('p3');
+      b.presence[0] = { peer: 'p3', kind: 'node', stable: false };
       b.presence[1] = { peer: 'p2', kind: 'browser', stable: true };
       b.host.electDeputy();
       expect(b.host.deputy).toBe('p2');
@@ -946,6 +948,135 @@ describe('host controls', () => {
       expect(
         hostState(b.host).roster.find((member) => member.peer === 'p3')?.capabilities,
       ).not.toContain('contribute');
+    } finally {
+      b.close();
+    }
+  });
+});
+
+describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
+  /** The deputy's takeover bound plus the owner's margin, as `checkHostLoss` measures it. */
+  const RECLAIM_AFTER_MS =
+    RESILIENCE_TIMING.hostSilenceMs +
+    RESILIENCE_TIMING.presenceGraceMs +
+    RESILIENCE_TIMING.presenceConfirmMs +
+    2_000;
+
+  /** The owner's reloaded tab: a participant that may take the room back. */
+  function owner(b: Bench, peer = 'p9'): ResilientFlow {
+    const session = new ResilientFlow({
+      role: 'participant',
+      ownPeerId: peer,
+      sessionId: 'session-test',
+      transport: b.bus.link(peer),
+      ownName: 'Dana',
+      hostPeerId: b.hostPeer,
+      presence: () => b.presence,
+      present: (candidate) => b.present.has(candidate),
+      now: () => b.clock.now,
+      reclaim: true,
+    });
+    b.bus.sessions.set(peer, session);
+    b.present.add(peer);
+    b.host.admitPeer(peer, 'Dana', undefined, { seat: seatHash(session.seatSecret) });
+    session.resync();
+    settle(b.bus);
+    return session;
+  }
+
+  it('takes the room back alone, when it never heard a host (a room nobody else had joined)', () => {
+    const bus = new Bus();
+    let now = 1_000;
+    const alone = new ResilientFlow({
+      role: 'participant',
+      ownPeerId: 'p4',
+      sessionId: 'session-alone',
+      transport: bus.link('p4'),
+      ownName: 'Dana',
+      now: () => now,
+      // What `attachFlow` passes a returning owner: the room is its own.
+      roomHostPeer: 'p4',
+      reclaim: true,
+    });
+    try {
+      now += RECLAIM_AFTER_MS - 1;
+      alone.checkHostLoss();
+      expect(alone.isHost).toBe(false);
+      now += 1;
+      alone.checkHostLoss();
+      expect(alone.isHost).toBe(true);
+      const self = alone.state.roster.find((member) => member.peer === 'p4');
+      // Named, with the owner's duties and a seat a later reload can prove.
+      expect(self?.name).toBe('Dana');
+      expect(self?.capabilities).toContain('host:admit');
+      expect(self?.seat).toBe(seatHash(alone.seatSecret));
+      expect(alone.state.roomHost).toBe('p4');
+    } finally {
+      alone.close();
+    }
+  });
+
+  it('takes the room back with the state it followed once the host and its deputy are gone', async () => {
+    const b = await bench({ peers: ['p3'] });
+    try {
+      const dana = owner(b);
+      expect(b.host.deputy).toBe('p3');
+      expect(dana.state.seq).toBe(hostState(b.host).seq);
+      for (const peer of [b.hostPeer, 'p3']) {
+        b.present.delete(peer);
+        b.bus.kill(peer);
+      }
+      b.clock.advance(RECLAIM_AFTER_MS);
+      dana.checkHostLoss();
+      expect(dana.isHost).toBe(true);
+      expect(dana.state.current?.structureId).toBe('1-2-4-all');
+      expect(dana.state.roster.find((member) => member.peer === 'p9')?.name).toBe('Dana');
+    } finally {
+      b.close();
+    }
+  });
+
+  it('leaves the takeover to a deputy that is still in the room', async () => {
+    const b = await bench({ peers: ['p3'] });
+    try {
+      const dana = owner(b);
+      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      killHost(b);
+      b.clock.advance(RECLAIM_AFTER_MS);
+      dana.checkHostLoss();
+      expect(dana.isHost).toBe(false);
+      p3.checkHostLoss();
+      expect(p3.isHost).toBe(true);
+      settle(b.bus);
+      dana.checkHostLoss();
+      expect(dana.isHost).toBe(false);
+      expect(dana.hostPeerId).toBe('p3');
+    } finally {
+      b.close();
+    }
+  });
+});
+
+describe('a removed person', () => {
+  it('stops being the deputy and never takes the room over', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      expect(b.host.deputy).toBe('p2');
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      b.host.kick('p2');
+      settle(b.bus);
+      await tick();
+      // The relay still lists the removed tab, but it is no longer a member.
+      b.host.electDeputy();
+      expect(b.host.deputy).toBe('p3');
+      settle(b.bus);
+      killHost(b);
+      b.clock.advance(RESILIENCE_TIMING.presenceConfirmMs);
+      p2.checkHostLoss();
+      p3.checkHostLoss();
+      expect(p2.isHost).toBe(false);
+      expect(p3.isHost).toBe(true);
     } finally {
       b.close();
     }

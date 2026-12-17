@@ -561,7 +561,8 @@ describe('the owner away banner, as the page words it', () => {
       ownName: 'Ada',
     });
     const host = view.entries.find((entry) => entry.peer === 'p-host-7f3a');
-    expect(host?.name).toBe('unnamed host');
+    // No name is better than a made-up one: the banner says "The session host" instead.
+    expect(host?.name).toBe('');
     expect(view.hostName).not.toContain('p-host-7f3a');
   });
 });

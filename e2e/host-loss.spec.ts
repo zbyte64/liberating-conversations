@@ -316,6 +316,76 @@ test.describe('host reload', () => {
   });
 });
 
+test.describe('the owner reloads with nobody else to run the room', () => {
+  test('alone before the start: the room comes back and still admits people', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const host = await openAsHost(browser);
+    const guests: Logged[] = [];
+    try {
+      await host.page.reload();
+      await expect(host.page.getByTestId('own-name')).toHaveText('Hosty');
+      // The returning owner takes the room back once nobody answers (ADR 0033 amendment).
+      await expect(host.page.getByTestId('start-session')).toBeVisible({ timeout: 20_000 });
+      await expect(host.page.getByTestId('degraded-banner')).toHaveCount(0);
+      const ada = await knocker(browser, host.invite, 'Ada');
+      guests.push(ada);
+      await admit(host.page, 'Ada');
+      await expect(ada.page.getByTestId('own-name')).toHaveText('Ada', { timeout: 20_000 });
+      await host.page.getByTestId('start-session').click();
+      await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Think alone', {
+        timeout: 20_000,
+      });
+    } finally {
+      await captureTraces();
+      for (const guest of guests) await guest.context.close();
+      await host.context.close().catch(() => undefined);
+    }
+  });
+
+  test('two people: the host reloads, then the guest reloads, and the session goes on', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const host = await openAsHost(browser);
+    const guests: Logged[] = [];
+    try {
+      const ada = await knocker(browser, host.invite, 'Ada');
+      guests.push(ada);
+      await admit(host.page, 'Ada');
+      await expect(ada.page.getByTestId('own-name')).toHaveText('Ada');
+      await host.page.getByTestId('start-session').click();
+      await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+
+      // The session moves to Ada's browser while the host reloads; the host comes back.
+      await host.page.reload();
+      await expect(host.page.getByTestId('own-name')).toHaveText('Hosty', { timeout: 20_000 });
+      await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone', {
+        timeout: 20_000,
+      });
+      // Now the browser running the session reloads: the owner takes it back, and Ada rejoins.
+      await ada.page.reload();
+      await expect(
+        ada.page.getByTestId('own-name'),
+        `rejoin console: ${ada.logs.join(' | ')}`,
+      ).toHaveText('Ada', { timeout: 30_000 });
+      await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Think alone', {
+        timeout: 20_000,
+      });
+      await expect(host.page.getByTestId('degraded-banner')).toHaveCount(0, { timeout: 20_000 });
+      await consoleClick(host.page, 'advance-step');
+      await expect(ada.page.getByTestId('step-title')).not.toHaveText('1 — Think alone', {
+        timeout: 20_000,
+      });
+    } finally {
+      await captureTraces();
+      for (const guest of guests) await guest.context.close();
+      await host.context.close().catch(() => undefined);
+    }
+  });
+});
+
 test.describe('three kills in one string', () => {
   test('each survivor promotes in turn and the string still finishes', async ({ browser }) => {
     test.setTimeout(240_000);

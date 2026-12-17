@@ -118,13 +118,13 @@ describe('activityOf', () => {
     expect(entries.map((entry) => entry.text)).toEqual(['Hosty admitted Bo', 'Ada joined']);
   });
 
-  it('falls back to the peer id when the name is gone from the roster', () => {
+  it('says "someone", never a peer id, when the name is gone from the roster', () => {
     const log: SequencedEvent[] = [
       sequenced(1, 'ghost', { type: 'settingsChanged', settings: {} }),
     ];
     const entries = activityOf(stateOf(log), log);
-    expect(entries[0]?.actorName).toBe('ghost');
-    expect(entries[0]?.text).toBe('ghost changed session settings');
+    expect(entries[0]?.actorName).toBe('someone');
+    expect(entries[0]?.text).toBe('someone changed session settings');
   });
 
   it('names proposals, and ignores content events', () => {

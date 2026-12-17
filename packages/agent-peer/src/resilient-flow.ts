@@ -117,7 +117,30 @@ export interface ResilientFlowOptions {
   readonly stateHostAgent?: boolean;
   /** The person the room belongs to, when a guest knows the elected host's socket. */
   readonly roomHostPeer?: string;
+  /**
+   * True when this tab is the room's owner coming back (a reload, a reopened link: it holds the
+   * owner's seat). A returning owner rejoins as a participant, but when nobody holds the state
+   * host role for longer than a deputy needs to take over (the owner was alone, or the browser
+   * the session moved to has gone too), it takes the role back from the state it holds rather
+   * than leaving the room without anyone to run it.
+   */
+  readonly reclaim?: boolean;
 }
+
+/**
+ * How long a returning owner waits past the deputy's takeover bound before it takes the state
+ * host role back itself: an elected deputy that is still in the room promotes first.
+ */
+const RECLAIM_MARGIN_MS = 2_000;
+
+/**
+ * The longest a deputy waits for the relay to confirm a silent host is gone: presence can delay
+ * a takeover, but only by this bound.
+ */
+const PRESENCE_BOUND_MS =
+  RESILIENCE_TIMING.hostSilenceMs +
+  RESILIENCE_TIMING.presenceGraceMs +
+  RESILIENCE_TIMING.presenceConfirmMs;
 
 export class ResilientFlow {
   readonly #ownPeer: string;
@@ -131,6 +154,8 @@ export class ResilientFlow {
   };
   readonly inner: FlowSession;
   readonly #previous: string | undefined;
+  readonly #ownName: string;
+  readonly #reclaim: boolean;
   /**
    * A rejoin's claim that the room has not admitted yet. A claim that lands while no host is
    * up (the host's reload outlasts the deputy's wait) is dropped, so it is sent again to each
@@ -187,6 +212,8 @@ export class ResilientFlow {
     this.#present = options.present ?? (() => true);
     this.#transport = options.transport;
     this.#previous = options.previousPeerId;
+    this.#ownName = options.ownName;
+    this.#reclaim = options.reclaim === true && options.role !== 'state-host';
     this.#seat =
       options.seatSecret ?? seatSecretFromBytes(crypto.getRandomValues(new Uint8Array(32)));
     this.#hostPeer = options.role === 'state-host' ? options.ownPeerId : (options.hostPeerId ?? '');
@@ -457,6 +484,7 @@ export class ResilientFlow {
       () => {
         this.#resilience?.heartbeat();
         this.#trackDuty();
+        this.#dropIneligibleDeputy();
       },
       Math.max(20, Math.round(RESILIENCE_TIMING.heartbeatMs / 2)),
     );
@@ -476,7 +504,9 @@ export class ResilientFlow {
    */
   #roomHostAway(): boolean {
     const roomHost = this.state.roomHost;
-    if (roomHost === '') return false;
+    // A session that has ended needs nobody to run it: the owner closing the tab, or going
+    // home to read the saved review, is not a host loss.
+    if (roomHost === '' || this.state.stopped) return false;
     if (this.#roomHostLost || !this.#isPresent(roomHost)) return true;
     return this.#degraded && this.#hostPeer === roomHost;
   }
@@ -502,6 +532,19 @@ export class ResilientFlow {
     this.#host.appointActing((peer) => this.#isPresent(peer));
   }
 
+  /**
+   * A deputy who is no longer a member (removed, or gone from the roster) stops being one at
+   * once: a removed person's browser must never hold the room's replica, nor take the room over.
+   */
+  #dropIneligibleDeputy(): void {
+    const deputy = this.deputy;
+    if (deputy === null) return;
+    const { roster, banned } = this.state;
+    if (banned.includes(deputy) || !roster.some((member) => member.peer === deputy)) {
+      this.electDeputy();
+    }
+  }
+
   #stopHeartbeat(): void {
     if (this.#heartbeat !== null) clearInterval(this.#heartbeat);
     this.#heartbeat = null;
@@ -521,7 +564,7 @@ export class ResilientFlow {
   }
 
   #candidates(): PeerLivenessView[] {
-    const roster = this.state.roster;
+    const { roster, banned } = this.state;
     const seen = new Set<string>();
     const views: PeerLivenessView[] = [];
     for (const person of this.#presence()) {
@@ -529,9 +572,13 @@ export class ResilientFlow {
       // A peer the room has lost cannot be the deputy: the roster still names it, the relay
       // still lists its socket, and nobody will ever answer the replication.
       if (this.#gone.has(person.peer)) continue;
+      // Only a member can stand: the relay still lists a removed person's socket (their tab
+      // stays open on "you were removed"), and a knock nobody admitted is not in the room.
+      const member = roster.find((candidate) => candidate.peer === person.peer);
+      if (member === undefined || banned.includes(person.peer)) continue;
       // A deputy replicates the room's whole ciphertext and may promote itself to state host:
       // an agent is never one, whoever rank prefers.
-      if (roster.find((member) => member.peer === person.peer)?.agent === true) continue;
+      if (member.agent === true) continue;
       seen.add(person.peer);
       views.push({
         peer: person.peer,
@@ -563,28 +610,86 @@ export class ResilientFlow {
   checkHostLoss(): void {
     this.#trackDuty();
     if (this.#host !== null) return;
+    // A removed person's browser never runs the room, whatever it was nominated before.
+    if (this.state.banned.includes(this.#ownPeer)) {
+      this.#replica = null;
+      return;
+    }
+    // An ended session has nothing left to run: a host that leaves after the end is not lost.
+    if (this.state.stopped) {
+      this.#degraded = false;
+      return;
+    }
     const waited = this.#now() - this.#lastHeardAt;
     if (waited >= RESILIENCE_TIMING.hostSilenceMs && !this.#degraded) {
       this.#degraded = true;
     }
-    if (this.#replica === null) return;
-    if (waited < RESILIENCE_TIMING.hostSilenceMs + RESILIENCE_TIMING.presenceGraceMs) return;
+    if (this.#deputyTakesOver(waited)) {
+      trace('host-loss', {
+        waited: Math.round(waited),
+        present: this.#present(this.#hostPeer),
+        host: this.#hostPeer,
+      });
+      this.#roomHostLost = this.#hostPeer !== '' && this.#hostPeer === this.state.roomHost;
+      this.#promote();
+      return;
+    }
+    if (this.#reclaimDue(waited)) this.#reclaimHost();
+  }
+
+  /** Whether this node is the elected deputy and the host has been gone long enough. */
+  #deputyTakesOver(waited: number): boolean {
+    if (this.#replica === null) return false;
+    if (waited < RESILIENCE_TIMING.hostSilenceMs + RESILIENCE_TIMING.presenceGraceMs) return false;
     // The relay's presence is the confirming signal: a host it still lists is probably alive.
     // It is a projection of the room's sockets, though, and a browser that dies without a clean
     // close can stay listed — so presence can delay the takeover, but only by a bound.
-    const presenceBound =
-      RESILIENCE_TIMING.hostSilenceMs +
-      RESILIENCE_TIMING.presenceGraceMs +
-      RESILIENCE_TIMING.presenceConfirmMs;
-    if (this.#hostPeer !== '' && this.#present(this.#hostPeer) && waited < presenceBound) return;
-    if (this.#latestElection?.deputy !== this.#ownPeer) return;
-    trace('host-loss', {
-      waited: Math.round(waited),
-      present: this.#present(this.#hostPeer),
-      host: this.#hostPeer,
-    });
-    this.#roomHostLost = this.#hostPeer !== '' && this.#hostPeer === this.state.roomHost;
+    if (this.#hostPeer !== '' && this.#present(this.#hostPeer) && waited < PRESENCE_BOUND_MS) {
+      return false;
+    }
+    return this.#latestElection?.deputy === this.#ownPeer;
+  }
+
+  /**
+   * Whether a returning owner takes the state host role back: nobody has run the room for
+   * longer than a deputy needs to take over, the host it followed (if any) has left the relay,
+   * and no deputy the room named is still there to promote first (bounded, like presence).
+   */
+  #reclaimDue(waited: number): boolean {
+    if (!this.#reclaim) return false;
+    if (waited < PRESENCE_BOUND_MS + RECLAIM_MARGIN_MS) return false;
+    if (this.#hostPeer !== '' && this.#present(this.#hostPeer)) return false;
+    const named = this.#latestElection?.deputy ?? null;
+    if (
+      named !== null &&
+      named !== this.#ownPeer &&
+      this.#present(named) &&
+      waited < 2 * PRESENCE_BOUND_MS + RECLAIM_MARGIN_MS
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * The returning owner takes the state host role back, from the state it holds: the session
+   * it followed until the last host left, or nothing yet (a room that had not started, where it
+   * was alone). It runs on this socket with its own seat, so a later reload can prove it again.
+   */
+  #reclaimHost(): void {
+    trace('reclaim', { peer: this.#ownPeer, seq: this.state.seq, host: this.#hostPeer });
+    if (this.#replica === null) {
+      this.#replica = new DeputyReplica({
+        link: this.#link,
+        ownPeer: this.#ownPeer,
+        initial: this.state,
+      });
+      this.adoptCommitted();
+    }
+    this.#roomHostLost = false;
     this.#promote();
+    if (this.#host === null) return;
+    this.admitPeer(this.#ownPeer, this.#ownName, undefined, { seat: seatHash(this.#seat) });
   }
 
   /**

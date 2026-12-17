@@ -16,6 +16,7 @@
  */
 import {
   MAX_FRAME_BYTES,
+  MAX_PEER_NUMBER,
   PEER_ID_PATTERN,
   PEER_ID_PREFIX,
   RATE_LIMIT_BURST,
@@ -186,8 +187,8 @@ export class TokenBucket {
 export class RoomProtocol {
   readonly roomId: string;
   #sockets: readonly RelaySocket[] = [];
-  /** Highest numeric peer ID handed out in this incarnation (memory only). */
-  #nextPeerNumber = 1;
+  /** Next numeric peer ID to hand out in this incarnation (memory only). */
+  #nextPeerNumber: number;
   /** One budget per peer ID. Peer IDs are never reused within an incarnation. */
   readonly #buckets = new Map<string, TokenBucket>();
   readonly #usage = { upgrades: 0, framesIn: 0, framesOut: 0 };
@@ -197,8 +198,15 @@ export class RoomProtocol {
     framesOut: new RecentEvents(),
   };
 
-  constructor(roomId: string) {
+  /**
+   * `firstPeerNumber`: where this incarnation's numbering starts. The room keeps no storage, so
+   * an incarnation (a hibernation wake, a deploy) cannot know which IDs the previous one gave
+   * out; the Durable Object starts each one at a random point so a new socket is not handed the
+   * ID of somebody who just left — the session above the relay still knows that ID as a person.
+   */
+  constructor(roomId: string, options: { readonly firstPeerNumber?: number } = {}) {
     this.roomId = roomId;
+    this.#nextPeerNumber = options.firstPeerNumber ?? 1;
   }
 
   /**
@@ -232,6 +240,8 @@ export class RoomProtocol {
   /** A fresh opaque ID for the next socket. */
   mintPeerId(): string {
     for (;;) {
+      // Wrap inside the six digits a peer ID may have (PEER_ID_PATTERN).
+      if (this.#nextPeerNumber > MAX_PEER_NUMBER) this.#nextPeerNumber = 1;
       const candidate = `${PEER_ID_PREFIX}${this.#nextPeerNumber++}`;
       if (!this.peerIds().includes(candidate)) return candidate;
     }

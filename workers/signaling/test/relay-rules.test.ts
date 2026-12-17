@@ -82,6 +82,14 @@ describe('room relay: forwarding rules', () => {
     expect(protocol.peerIds()).toEqual(['p2']);
   });
 
+  it('starts an incarnation where it is told and wraps inside six digits', () => {
+    // A woken room must not re-issue the IDs its previous incarnation gave departed people.
+    const protocol = new RoomProtocol(ROOM_ID, { firstPeerNumber: 999_999 });
+    expect(protocol.mintPeerId()).toBe('p999999');
+    protocol.setSockets([socket('p999999'), socket('p1')]);
+    expect(protocol.mintPeerId()).toBe('p2');
+  });
+
   it('forwards targeted frames to the named peer and to nobody else', () => {
     const { protocol, a, b, c } = room();
     protocol.receive(a, JSON.stringify({ type: 'chat', envelope: envelope('p1', 'p2') }));
