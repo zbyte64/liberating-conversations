@@ -33,6 +33,7 @@ and marking the old one superseded; decisions are not edited away.
 | 25  | Visual libraries: compose MIT libraries (Motion, dnd-kit, …), not a whiteboard SDK   | [0032](0032-visual-libraries-compose-mit.md)                                |
 | 26  | Room host handover: an acting host while the owner is away                           | [0033](0033-room-host-handover.md)                                          |
 | 27  | Facilitator-directed agents: room instructions, downloadable bridge, agent guide     | [0034](0034-facilitator-agent-channel-and-downloadable-bridge.md)           |
+| 28  | Democratic primitives from a study of workshop techniques                            | [0035](0035-democratic-primitives-from-technique-study.md)                  |
 
 ## Format
 
