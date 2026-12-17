@@ -51,6 +51,8 @@ export const minSpecs: StructureInput = {
     note: 'The pattern restated in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'What must we do, and what must we never do, to achieve our purpose?',
+  serves: ['purpose', 'choose'],
+  produces: ['specs', 'my-first-step'],
   totalDurationMs: 180_000 + 180_000 + 360_000 + 900_000 + 600_000 + 900_000 + 120_000,
   summaryScreen: {
     title: 'Before the next structure',

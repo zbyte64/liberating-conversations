@@ -2,8 +2,23 @@ import { describe, expect, it } from 'vitest';
 
 import type { FlowView } from '@libcon/agent-peer';
 
+import { boardTemplateOf } from '#lib/surfaces/layout';
 import { axisTitles, clampToQuadrant, quadrantsOf } from '#lib/surfaces/scenario';
-import { CARD_CENTRE, SCENARIO_MATRIX } from '#lib/surfaces/template';
+import { CARD_CENTRE, type BoardTemplate } from '#lib/surfaces/template';
+
+const SCENARIO_MATRIX = boardTemplateOf({
+  kind: 'plane',
+  x: { id: 'x', low: 'less', high: 'First axis' },
+  y: { id: 'y', low: 'less', high: 'Second axis' },
+  quadrants: [
+    { id: 'top-left', label: 'A' },
+    { id: 'top-right', label: 'B' },
+    { id: 'bottom-left', label: 'C' },
+    { id: 'bottom-right', label: 'D' },
+  ],
+  centre: { id: 'robust', label: 'Robust' },
+  axesFrom: 'axis-dots',
+}) as BoardTemplate;
 
 type Rung = FlowView['priorRungs'][number];
 
@@ -62,17 +77,20 @@ describe('the quadrants a scenario matrix hands out', () => {
 
 describe('a card kept in its own future', () => {
   it('moves a centre that strays past the board edge back to the nearest edge of its quadrant', () => {
-    const pos = clampToQuadrant({ x: 0.9, y: 0.9 }, 'top-left');
+    const pos = clampToQuadrant({ x: 0.9, y: 0.9 }, 'top-left', SCENARIO_MATRIX);
     expect(pos.x).toBeCloseTo(0.5 - CARD_CENTRE.x, 9);
     expect(pos.y).toBeCloseTo(0.5 - CARD_CENTRE.y, 9);
   });
 
   it('keeps a centre that is already inside its quadrant where it is', () => {
-    expect(clampToQuadrant({ x: 0.1, y: 0.2 }, 'top-left')).toEqual({ x: 0.1, y: 0.2 });
+    expect(clampToQuadrant({ x: 0.1, y: 0.2 }, 'top-left', SCENARIO_MATRIX)).toEqual({
+      x: 0.1,
+      y: 0.2,
+    });
   });
 
   it('keeps a bottom-right card inside the bottom-right quadrant, clear of its axis title', () => {
-    const pos = clampToQuadrant({ x: 0, y: 0 }, 'bottom-right');
+    const pos = clampToQuadrant({ x: 0, y: 0 }, 'bottom-right', SCENARIO_MATRIX);
     expect(pos.x).toBeCloseTo(0.5 - CARD_CENTRE.x, 9);
     // The horizontal statement and the quadrants' own top labels reserve a band below the line.
     const zone = SCENARIO_MATRIX.zones.find((candidate) => candidate.id === 'bottom-right');

@@ -33,6 +33,8 @@ export const nextStep: StructureInput = {
     note: 'Our own follow-up screen between two Liberating Structures. It borrows the closing habit of 15% Solutions and ties back to any commitments the earlier structures collected.',
   },
   invitation: NEXT_STEP_INVITATION,
+  serves: ['commit'],
+  produces: ['my-next-step'],
   totalDurationMs: 180_000,
   summaryScreen: {
     title: 'Where we ended up',
@@ -53,7 +55,7 @@ export const nextStep: StructureInput = {
       artifacts: [
         {
           id: 'my-next-step',
-          kind: { kind: 'commitment', maxLength: 240 },
+          kind: { kind: 'commitment', due: true, joinable: true, maxLength: 240 },
           scope: 'participant',
           carry: 'own',
           label: 'My next step',

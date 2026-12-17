@@ -11,10 +11,20 @@
  * - a carry-over is only created when the artifact id it moves exists in the earlier
  *   structure, so a template can never reference an artifact nobody collects.
  */
+import { CREATIVE_DESTRUCTION_ID } from './creative-destruction.js';
+import { CRITICAL_UNCERTAINTIES_ID } from './critical-uncertainties.js';
+import { ECOCYCLE_PLANNING_ID } from './ecocycle-planning.js';
 import { FIFTEEN_PERCENT_SOLUTIONS_ID } from './fifteen-percent-solutions.js';
-import { findStructure } from './library.js';
+import { FOLDING_SPECTROGRAM_ID } from './folding-spectrogram.js';
+import { GENERATIVE_RELATIONSHIPS_STAR_ID } from './generative-relationships-star.js';
 import { IMPROMPTU_NETWORKING_ID } from './impromptu-networking.js';
+import { findStructure } from './library.js';
+import { MIN_SPECS_ID } from './min-specs.js';
+import { NEXT_STEP_ID } from './next-step.js';
 import { ONE_TWO_FOUR_ALL_ID } from './one-two-four-all.js';
+import { SHIFT_AND_SHARE_ID } from './shift-and-share.js';
+import { TROIKA_CONSULTING_ID } from './troika-consulting.js';
+import { TWENTY_FIVE_TEN_ID } from './twenty-five-ten.js';
 import { WHAT_SO_WHAT_NOW_WHAT_ID } from './what-so-what-now-what.js';
 import { parseLsString, type CarryOver, type LsString, type StringStep } from './string.js';
 
@@ -30,6 +40,8 @@ export interface TemplateEntry {
   readonly structureId: string;
   /** Override the structure's own invitation for this use (kept in the result's steps). */
   readonly invitation?: string;
+  /** Scale the structure's steps, in tenths of a percent (700 runs a 70% version). */
+  readonly durationMs?: number;
   /** Carry these artifacts from the previous structure into this one. */
   readonly carries?: readonly TemplateCarry[];
 }
@@ -44,9 +56,17 @@ export interface TemplateSpec {
   readonly entries: readonly TemplateEntry[];
 }
 
-/** The ids of the two starter templates the roadmap names. */
+/** The ids of the two starter templates the roadmap names, and the situation recipes. */
 export const KICKOFF_TEMPLATE_ID = 'kickoff';
 export const RETROSPECTIVE_TEMPLATE_ID = 'retrospective';
+export const GET_UNSTUCK_TEMPLATE_ID = 'get-unstuck';
+export const RISK_CHECK_TEMPLATE_ID = 'risk-check';
+export const CHOOSE_IDEAS_TEMPLATE_ID = 'choose-ideas';
+export const TEAM_AGREEMENTS_TEMPLATE_ID = 'team-agreements';
+export const HEAR_THE_SPREAD_TEMPLATE_ID = 'hear-the-spread';
+export const PEER_HELP_TEMPLATE_ID = 'peer-help';
+export const STRATEGY_CHECK_TEMPLATE_ID = 'strategy-check';
+export const SHOWCASE_TEMPLATE_ID = 'showcase';
 
 /**
  * "Kickoff: Impromptu Networking → 1-2-4-All → 15% Solutions": meet everybody first, then choose
@@ -88,7 +108,11 @@ const retrospective: TemplateSpec = {
     'Close a stretch of work: collect the facts, agree what they mean, then decide what each person can do about it without waiting for permission.',
   invitation: 'How did the last stretch of work actually go, and what do we do about it?',
   entries: [
-    { structureId: WHAT_SO_WHAT_NOW_WHAT_ID },
+    {
+      structureId: WHAT_SO_WHAT_NOW_WHAT_ID,
+      invitation:
+        'What actually happened in the last stretch of work? Start with the facts you observed.',
+    },
     {
       structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
       invitation:
@@ -98,8 +122,211 @@ const retrospective: TemplateSpec = {
   ],
 };
 
-/** The starter templates a new string can begin from. */
-export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([kickoff, retrospective]);
+/** The group keeps circling a problem: name the barrier, then take a first move within reach. */
+const getUnstuck: TemplateSpec = {
+  id: GET_UNSTUCK_TEMPLATE_ID,
+  title: 'Get unstuck',
+  summary:
+    'Find what is really in the way, then leave with a first move each person can make without waiting.',
+  invitation:
+    'What is really stopping us from moving forward, and what can we do about it ourselves?',
+  entries: [
+    {
+      structureId: ONE_TWO_FOUR_ALL_ID,
+      invitation:
+        'What is really stopping us from moving forward on this? Name the barrier, not the symptom.',
+    },
+    {
+      structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
+      invitation:
+        'Looking at the barriers we named, what is one thing you can do about them yourself, starting this week?',
+      carries: [{ from: 'notes', to: 'solo-notes', scope: 'own' }],
+    },
+    {
+      structureId: NEXT_STEP_ID,
+      invitation: 'What will you do first, and what would help you do it?',
+      carries: [{ from: 'my-next-step', to: 'my-next-step', scope: 'own' }],
+    },
+  ],
+};
+
+/** Premortem: start from the failed outcome and stop what already points at it. */
+const riskCheck: TemplateSpec = {
+  id: RISK_CHECK_TEMPLATE_ID,
+  title: 'Risk check before launch',
+  summary:
+    'Imagine the launch has failed, find what we already do that would cause it, and stop those things with small first steps.',
+  invitation:
+    'It is three months after launch and it went badly. What made it fail, and what are we doing now that would cause that?',
+  entries: [
+    {
+      structureId: CREATIVE_DESTRUCTION_ID,
+      invitation:
+        'It is three months after launch and it failed badly. What is the worst result, and what are we doing now that would bring it about?',
+    },
+    {
+      structureId: NEXT_STEP_ID,
+      invitation: 'Which way will you stop yourself, and what is the first step you can take?',
+    },
+  ],
+};
+
+/** Many directions: score bold ideas blind, then act on the ones that rose. */
+const chooseIdeas: TemplateSpec = {
+  id: CHOOSE_IDEAS_TEMPLATE_ID,
+  title: 'Choose among ideas',
+  summary:
+    'Everyone writes one bold idea, the room scores them blind, and each person picks a first move on the ideas that rose to the top.',
+  invitation: 'How might we meet this challenge, and which ideas does the room back?',
+  entries: [
+    {
+      structureId: TWENTY_FIVE_TEN_ID,
+      invitation:
+        'How might we meet this challenge? Write one bold idea that could change something.',
+    },
+    {
+      structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
+      invitation:
+        'Your own idea is on your board. Given the ideas the room scored highest, what is one step you could take yourself this month?',
+      carries: [{ from: 'ideas', to: 'solo-notes', scope: 'own' }],
+    },
+  ],
+};
+
+/** A new team: meet, look at how it works together, agree min specs, commit. */
+const newTeam: TemplateSpec = {
+  id: TEAM_AGREEMENTS_TEMPLATE_ID,
+  title: "New team: how we'll work together",
+  summary:
+    'Meet each other, look honestly at how we collaborate, agree the minimum rules we all keep, and leave with commitments.',
+  invitation: 'What do we need from each other to do our best work together?',
+  entries: [
+    {
+      structureId: IMPROMPTU_NETWORKING_ID,
+      invitation:
+        'What do you hope this team will be like to work in, and what are you worried about?',
+    },
+    {
+      structureId: GENERATIVE_RELATIONSHIPS_STAR_ID,
+      invitation:
+        'How well do we work together today, and what would make our collaboration produce more than any of us could alone?',
+    },
+    {
+      structureId: MIN_SPECS_ID,
+      invitation: 'What must we always do, and never do, to work well together?',
+    },
+    {
+      structureId: NEXT_STEP_ID,
+      invitation: 'What is one agreement you will personally keep, and what would help?',
+    },
+  ],
+};
+
+/** A contested question: see the spread, talk across it, then look for a way forward. */
+const dividedGroup: TemplateSpec = {
+  id: HEAR_THE_SPREAD_TEMPLATE_ID,
+  title: 'Divided group: hear the spread first',
+  summary:
+    'See where everyone stands on the questions that divide us, talk with someone far from us, then work out together what would let us move.',
+  invitation: 'Where do we stand, and what would let us move forward together?',
+  entries: [
+    {
+      structureId: FOLDING_SPECTROGRAM_ID,
+      invitation:
+        'Take your place on each statement, and hear someone who stands far from you without arguing back.',
+    },
+    {
+      structureId: ONE_TWO_FOUR_ALL_ID,
+      invitation:
+        'Having heard people who stand far from you, what would let us move forward together?',
+    },
+    {
+      structureId: NEXT_STEP_ID,
+      invitation: 'What will you do to move us forward, and what would help?',
+    },
+  ],
+};
+
+/** Everyone brings a real challenge and gets help from a trio. */
+const peerHelp: TemplateSpec = {
+  id: PEER_HELP_TEMPLATE_ID,
+  title: 'Peer help on real challenges',
+  summary:
+    'Warm up in rotating pairs, then help each other in trios: each person brings one challenge and keeps what they take away.',
+  invitation: 'What challenge would you like help with?',
+  entries: [
+    {
+      structureId: IMPROMPTU_NETWORKING_ID,
+      invitation:
+        'What is a challenge you are carrying right now that others might help with?',
+    },
+    {
+      structureId: TROIKA_CONSULTING_ID,
+      invitation:
+        'Bring the challenge you named. Let your trio help you see it, and keep what you take away.',
+    },
+  ],
+};
+
+/** Portfolio and uncertain futures, then personal moves, at a shorter pace. */
+const strategyCheck: TemplateSpec = {
+  id: STRATEGY_CHECK_TEMPLATE_ID,
+  title: 'Strategy check',
+  summary:
+    'Map everything we do on the Ecocycle, work out which futures we must be ready for, and each choose a first move.',
+  invitation: 'What should we grow, keep, and let go of, given the futures we might face?',
+  entries: [
+    {
+      structureId: ECOCYCLE_PLANNING_ID,
+      durationMs: 700,
+      invitation:
+        'Map our activities across the Ecocycle: what is being born, mature, let go of, or renewed?',
+    },
+    {
+      structureId: CRITICAL_UNCERTAINTIES_ID,
+      durationMs: 700,
+      invitation: 'What could change about our situation that would change what we should do?',
+    },
+    {
+      structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
+      invitation:
+        'Given the strategies that hold up in every future, what is one thing you can start yourself?',
+    },
+  ],
+};
+
+/** Stations and feedback: present the work, then name what each person takes forward. */
+const showcase: TemplateSpec = {
+  id: SHOWCASE_TEMPLATE_ID,
+  title: 'Showcase and feedback',
+  summary:
+    'Volunteers present their work at stations, small groups rotate through and leave feedback, and everyone names what they will take forward.',
+  invitation: 'What are we working on, and what would make it better?',
+  entries: [
+    {
+      structureId: SHIFT_AND_SHARE_ID,
+      invitation: 'Set up your station, visit the others, and leave feedback that helps.',
+    },
+    {
+      structureId: NEXT_STEP_ID,
+      invitation: 'What will you take forward from what you saw, and what would help?',
+    },
+  ],
+};
+
+/** The starter templates and situation recipes a new string can begin from. */
+export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([
+  kickoff,
+  retrospective,
+  getUnstuck,
+  riskCheck,
+  chooseIdeas,
+  newTeam,
+  dividedGroup,
+  peerHelp,
+  strategyCheck,
+  showcase,
+]);
 
 /** Look a template up by id. */
 export function findTemplate(id: string): TemplateSpec | undefined {
@@ -148,6 +375,7 @@ export function buildTemplate(template: TemplateSpec): LsString {
       run: 'full' as const,
       carryOver,
       ...(entry.invitation !== undefined ? { invitation: entry.invitation } : {}),
+      ...(entry.durationMs !== undefined ? { durationMs: entry.durationMs } : {}),
     };
   });
   const string: LsString = {

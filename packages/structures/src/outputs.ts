@@ -1,41 +1,78 @@
 /**
  * What each structure produces for the room to carry forward (or read on the transition
- * screen), in priority order. A structure's raw personal notes are deliberately absent: its
- * harvest is the released wall, the group list, the commitments, or the declared final output.
- *
- * The definitions remain the source of truth for artifact kinds and scopes; this table only
- * names which of a structure's artifacts count as its harvest, so the builder's default
- * carry-over can offer the output instead of every note a structure happened to hold.
+ * screen), in priority order, and what it consumes when it opens. The definitions themselves
+ * declare `produces`; what a structure consumes is derived from its first step, so there is no
+ * second table to keep in step with the definitions.
  */
-import { findStructure } from './library.js';
+import { findStructure, STRUCTURES } from './library.js';
+import type { ArtifactKindName, StepArtifact, StructureDefinition } from './schema.js';
 import type { CarryOver } from './string.js';
 
-/** The artifact ids a structure finishes with, most important first. */
-const HARVEST_OUTPUTS: Readonly<Record<string, readonly string[]>> = {
-  '1-2-4-all': ['ideas', 'harvest'],
-  'impromptu-networking': ['harvest'],
-  'what-so-what-now-what': ['next-step', 'what-list', 'so-what-list'],
-  'fifteen-percent-solutions': ['my-next-step', 'solo-notes'],
-  'ecocycle-planning': ['actions', 'activities'],
-  'agreement-and-certainty': ['approaches', 'challenges'],
-  'critical-uncertainties': ['strategies', 'first-steps', 'scenario'],
-  'folding-spectrogram': ['stance'],
-  'generative-relationships-star': ['actions', 'patterns'],
-  'drawing-together': ['themes'],
-  'social-network-webbing': ['commitments', 'people'],
-  '25-10-crowdsourcing': ['ideas', 'wildcards'],
-  'next-step': ['my-next-step'],
-  'spiral-journal': ['insights'],
-  'troika-consulting': ['insights'],
-  'wise-crowds': ['insights', 'takeaways'],
-  'min-specs': ['specs', 'my-first-step'],
-  'creative-destruction': ['ways', 'first-steps'],
-  'shift-and-share': ['inspired', 'feedback'],
+/** The artifact kinds a structure never opens by taking in from the structure before it. */
+const UNCONSUMABLE_KINDS: Readonly<Partial<Record<ArtifactKindName, true>>> = {
+  none: true,
+  votes: true,
+  drawing: true,
+  rating: true,
 };
+
+/** The first artifact with this id that `definition` declares in any step. */
+function artifactOf(definition: StructureDefinition, id: string): StepArtifact | undefined {
+  for (const step of definition.steps) {
+    const artifact = step.artifacts.find((candidate) => candidate.id === id);
+    if (artifact) return artifact;
+  }
+  return undefined;
+}
 
 /** The artifact ids a structure produces, most important first. */
 export function harvestOutputIds(structureId: string): readonly string[] {
-  return HARVEST_OUTPUTS[structureId] ?? [];
+  return findStructure(structureId)?.produces ?? [];
+}
+
+/**
+ * What a structure takes in when it opens: the participant-writable, carried artifacts of its
+ * first step. Facilitator framing, votes, drawings and ratings are not consumed material, and
+ * neither is anything that does not carry into later steps.
+ */
+export function consumedArtifacts(definition: StructureDefinition): readonly StepArtifact[] {
+  const first = definition.steps[0];
+  if (!first) return [];
+  return first.artifacts.filter(
+    (artifact) =>
+      artifact.writer !== 'facilitator' &&
+      artifact.carry !== 'none' &&
+      UNCONSUMABLE_KINDS[artifact.kind.kind] !== true,
+  );
+}
+
+/**
+ * Structures that go well after `fromId`: a structure whose first step consumes a kind that
+ * `fromId` produces. Ordered by the priority of the produced artifact that matched, then by
+ * the library's own order; the same structure is never suggested as its own next step.
+ */
+export function suggestNext(fromId: string): readonly string[] {
+  const previous = findStructure(fromId);
+  if (!previous) return [];
+  const kindPriority = new Map<ArtifactKindName, number>();
+  for (const [index, id] of harvestOutputIds(fromId).entries()) {
+    const artifact = artifactOf(previous, id);
+    if (artifact !== undefined && !kindPriority.has(artifact.kind.kind)) {
+      kindPriority.set(artifact.kind.kind, index);
+    }
+  }
+  const ranked: { id: string; priority: number; order: number }[] = [];
+  STRUCTURES.forEach((structure, order) => {
+    if (structure.id === fromId) return;
+    const priorities = consumedArtifacts(structure)
+      .map((artifact) => kindPriority.get(artifact.kind.kind))
+      .filter((priority): priority is number => priority !== undefined);
+    if (priorities.length === 0) return;
+    ranked.push({ id: structure.id, priority: Math.min(...priorities), order });
+  });
+  return ranked
+    .sort((left, right) => left.priority - right.priority || left.order - right.order)
+    .map((entry) => entry.id);
 }
 
 /**
@@ -47,21 +84,12 @@ export function harvestOutputIds(structureId: string): readonly string[] {
 export function defaultCarryOver(fromId: string, toId: string): CarryOver | undefined {
   const previous = findStructure(fromId);
   const next = findStructure(toId);
-  const first = next?.steps[0];
-  if (!previous || !next || !first) return undefined;
+  if (!previous || !next) return undefined;
+  const targets = consumedArtifacts(next);
   for (const id of harvestOutputIds(fromId)) {
-    const source = previous.steps.flatMap((step) => step.artifacts).find((a) => a.id === id);
+    const source = artifactOf(previous, id);
     if (!source) continue;
-    const target = first.artifacts.find(
-      (artifact) =>
-        artifact.kind.kind === source.kind.kind &&
-        artifact.kind.kind !== 'none' &&
-        artifact.kind.kind !== 'votes' &&
-        artifact.kind.kind !== 'drawing' &&
-        artifact.kind.kind !== 'rating' &&
-        artifact.writer !== 'facilitator' &&
-        artifact.carry !== 'none',
-    );
+    const target = targets.find((artifact) => artifact.kind.kind === source.kind.kind);
     if (!target) continue;
     const scope: 'own' | 'group' =
       target.kind.kind === 'commitment'

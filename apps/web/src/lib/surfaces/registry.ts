@@ -22,6 +22,13 @@ export const SURFACE_COMPONENTS = [
   'spotlight-stage',
   'station-map',
   'card-mill',
+  // Declared by ADR 0035 §4/§2/§6/§7/§8 now; wave 2 draws these surfaces, and until then the
+  // dispatcher falls back to the generic panels for them.
+  'chain-ladder',
+  'placement-board',
+  'topic-queue',
+  'verdict-board',
+  'statement-builder',
 ] as const;
 
 /** A component name a definition may declare. */

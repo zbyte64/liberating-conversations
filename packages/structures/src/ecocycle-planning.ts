@@ -13,13 +13,26 @@
  * a card's place on it is its phase.
  */
 import { structureDefinitionSchema } from './schema.js';
-import type { StructureInput } from './schema.js';
+import type { Layout, StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Ecocycle Planning. */
 export const ECOCYCLE_PLANNING_URL = 'https://www.liberatingstructures.com/ecocycle-planning';
 
 /** The structure id used in sessions, strings and exports. */
 export const ECOCYCLE_PLANNING_ID = 'ecocycle-planning';
+
+const ECOCYCLE_LAYOUT: Layout = {
+  kind: 'scene',
+  scene: 'ecocycle',
+  zones: [
+    { id: 'renewal', label: 'Renewal' },
+    { id: 'maturity', label: 'Maturity' },
+    { id: 'creative-destruction', label: 'Creative destruction' },
+    { id: 'birth', label: 'Birth' },
+    { id: 'rigidity-trap', label: 'Rigidity\ntrap' },
+    { id: 'scarcity-trap', label: 'Scarcity\ntrap' },
+  ],
+};
 
 /**
  * Ecocycle Planning.
@@ -40,6 +53,8 @@ export const ecocyclePlanning: StructureInput = {
   },
   invitation:
     'Which of the things we do are just being born, which are mature, which are being let go, and which are being renewed?',
+  serves: ['understand'],
+  produces: ['actions', 'activities'],
   totalDurationMs: 600_000 + 600_000 + 1_800_000 + 900_000 + 600_000,
   summaryScreen: {
     title: 'Before the next structure',
@@ -69,7 +84,7 @@ export const ecocyclePlanning: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'ecocycle',
+        layout: ECOCYCLE_LAYOUT,
         artifacts: ['activities'],
       },
     },
@@ -96,7 +111,7 @@ export const ecocyclePlanning: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'ecocycle',
+        layout: ECOCYCLE_LAYOUT,
         artifacts: ['activities'],
       },
     },
@@ -123,7 +138,7 @@ export const ecocyclePlanning: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'ecocycle',
+        layout: ECOCYCLE_LAYOUT,
         artifacts: ['activities'],
       },
     },
@@ -150,7 +165,7 @@ export const ecocyclePlanning: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'ecocycle',
+        layout: ECOCYCLE_LAYOUT,
         artifacts: ['activities'],
         highlight: ['rigidity-trap', 'scarcity-trap'],
       },
@@ -185,7 +200,7 @@ export const ecocyclePlanning: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'ecocycle',
+        layout: ECOCYCLE_LAYOUT,
         artifacts: ['activities', 'actions'],
         highlight: ['rigidity-trap', 'scarcity-trap'],
       },

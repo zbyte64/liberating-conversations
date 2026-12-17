@@ -9,6 +9,7 @@
  * `snapshot.state.outputs` carries every value the session produced.
  */
 import {
+  BOARD_STEP_ID,
   linesOf,
   listOf,
   ownerLabel,
@@ -27,6 +28,7 @@ import {
   type StepPlan,
   type StructurePlan,
 } from '@libcon/engine';
+import { migrateStoredSurface } from '@libcon/structures';
 
 export const SESSION_FILE_FORMAT = 'libcon.session';
 export const SESSION_FILE_VERSION = '0.1';
@@ -94,7 +96,7 @@ export function importSessionJson(
     version,
     roomId: typeof record['roomId'] === 'string' ? record['roomId'] : '',
     exportedAt: typeof record['exportedAt'] === 'number' ? record['exportedAt'] : 0,
-    snapshot,
+    snapshot: { ...snapshot, state: withStoredLayouts(snapshot.state) },
     events,
   };
   return { ok: true, file, state: reviewState(file) };
@@ -128,13 +130,34 @@ function parseEventLog(value: unknown): SequencedEvent[] | undefined {
 }
 
 /**
+ * Stored-data migration (ADR 0035 §1): a saved session from before layouts records its steps'
+ * surfaces with `template`. Convert those once to the equivalent `layout` before the state is
+ * reviewed, so old saved sessions still render. New plans already carry `layout`.
+ */
+function withStoredLayouts(state: SessionState): SessionState {
+  const string = state.string;
+  if (string?.structures === undefined) return state;
+  const structures = string.structures.map((structure) => ({
+    ...structure,
+    steps: structure.steps.map((step) => {
+      if (step.surface === undefined) return step;
+      const surface = migrateStoredSurface(step.surface);
+      return surface === undefined ? step : { ...step, surface };
+    }),
+  }));
+  return { ...state, string: { ...string, structures } };
+}
+
+/**
  * The state a review shows: the snapshot, plus every event the log holds after it. A partial
  * log is fine — what came before the snapshot is inside it, `outputs` included.
  */
 export function reviewState(file: SessionFile): SessionState {
-  return replay(
-    restore(file.snapshot),
-    file.events.filter((event) => event.seq > file.snapshot.seq),
+  return withStoredLayouts(
+    replay(
+      restore(file.snapshot),
+      file.events.filter((event) => event.seq > file.snapshot.seq),
+    ),
   );
 }
 
@@ -273,6 +296,32 @@ export function exportSessionMarkdown(options: {
     }
   }
 
+  // String-level side boards belong to the whole string, not to any one structure (ADR 0035 §5).
+  const boards = string.boards ?? [];
+  if (boards.length > 0) {
+    blocks.push('## Boards');
+    for (const board of boards) {
+      blocks.push(`### ${board.label}`);
+      if (board.prompt !== undefined) blocks.push(board.prompt);
+      const notes = state.outputs.filter(
+        (output) =>
+          output.stepId === BOARD_STEP_ID &&
+          output.artifactId === board.id &&
+          output.deleted !== true,
+      );
+      blocks.push(
+        notes.length === 0
+          ? '- None recorded.'
+          : notes
+              .map((note) => {
+                const status = note.status === 'addressed' ? ' (addressed)' : '';
+                return `- ${ownerLabel(state, note.owner)}${status}: ${note.text}`;
+              })
+              .join('\n'),
+      );
+    }
+  }
+
   blocks.push('## Commitments');
   const commitments = commitmentsOf(state);
   if (commitments.length === 0) {
@@ -310,6 +359,10 @@ export function sessionSummaryText(state: SessionState): string {
       `${position + 1}. ${structure.title}: ${notes} notes, ${listEntries} list entries, ${commitments} commitments`,
     );
   });
+  const boardNotes = state.outputs.filter(
+    (output) => output.stepId === BOARD_STEP_ID && output.deleted !== true,
+  );
+  if (boardNotes.length > 0) lines.push(`Boards: ${boardNotes.length} notes`);
   const commitments = commitmentsOf(state);
   if (commitments.length > 0) {
     lines.push('Commitments:');

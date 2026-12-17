@@ -11,7 +11,7 @@
  * so every pair holds different views. Three statements, each placed and then folded.
  */
 import { structureDefinitionSchema } from './schema.js';
-import type { StepInput, StructureInput } from './schema.js';
+import type { Layout, StepInput, StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Folding Spectrogram. */
 export const FOLDING_SPECTROGRAM_URL = 'https://www.liberatingstructures.com/folding-spectrogram';
@@ -21,6 +21,12 @@ export const FOLDING_SPECTROGRAM_ID = 'folding-spectrogram';
 
 const PLACE_MS = 240_000;
 const FOLD_MS = 240_000;
+const SPECTRUM_LAYOUT: Layout = {
+  kind: 'spectrum',
+  id: 'stance',
+  low: 'Strongly disagree',
+  high: 'Strongly agree',
+};
 
 /**
  * One statement: a place step (the facilitator writes it, everybody stands somewhere) and a
@@ -46,7 +52,7 @@ function statementSteps(index: number, placePrompt: string): StepInput[] {
   };
   const surface = {
     component: 'axis-board' as const,
-    template: 'spectrum' as const,
+    layout: SPECTRUM_LAYOUT,
     artifacts: ['statement', 'stance'],
   };
   return [
@@ -92,6 +98,8 @@ export const foldingSpectrogram: StructureInput = {
     note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'Where do we stand, and what do the people furthest from us see?',
+  serves: ['divided'],
+  produces: ['stance'],
   totalDurationMs: 3 * (PLACE_MS + FOLD_MS),
   steps: [
     ...statementSteps(

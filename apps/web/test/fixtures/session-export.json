@@ -4,7 +4,7 @@
   "roomId": "room_golden_0001",
   "exportedAt": 1700000900000,
   "snapshot": {
-    "seq": 44,
+    "seq": 45,
     "at": 1700001320000,
     "state": {
       "sessionId": "room_golden_0001",
@@ -134,6 +134,8 @@
                     "scope": "participant",
                     "carry": "none",
                     "label": "Our pick",
+                    "held": true,
+                    "reveal": "step-end",
                     "jar": 2
                   }
                 ]
@@ -570,6 +572,7 @@
           "owner": "p0",
           "scope": "participant",
           "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n18\",\"side\":\"yes\"}]",
+          "held": false,
           "updatedAt": 1700000810000,
           "entry": 0
         },
@@ -579,7 +582,7 @@
           "owner": "g4-1",
           "scope": "group",
           "text": "harvest idea",
-          "noteId": "n29",
+          "noteId": "n30",
           "updatedAt": 1700000870000,
           "entry": 0
         },
@@ -589,7 +592,7 @@
           "owner": "p2",
           "scope": "participant",
           "text": "my fifteen",
-          "noteId": "n32",
+          "noteId": "n33",
           "updatedAt": 1700000960000,
           "entry": 1
         },
@@ -599,7 +602,7 @@
           "owner": "p0",
           "scope": "participant",
           "text": "consulted-Hosty",
-          "noteId": "n34",
+          "noteId": "n35",
           "updatedAt": 1700001020000,
           "entry": 1
         },
@@ -751,6 +754,8 @@
         "last": true
       },
       "rotation": null,
+      "joins": [],
+      "openSeats": [],
       "stopped": true,
       "banned": [],
       "settings": {},
@@ -760,7 +765,7 @@
       "spotlights": [],
       "proposals": [],
       "updatedAt": 1700001320000,
-      "seq": 44
+      "seq": 45
     }
   },
   "events": [
@@ -1166,6 +1171,8 @@
                       "scope": "participant",
                       "carry": "none",
                       "label": "Our pick",
+                      "held": true,
+                      "reveal": "step-end",
                       "jar": 2
                     }
                   ]
@@ -1804,6 +1811,7 @@
           "owner": "p0",
           "scope": "participant",
           "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n18\",\"side\":\"yes\"}]",
+          "held": true,
           "updatedAt": 1700000810000
         },
         "voter": "p0",
@@ -1814,6 +1822,16 @@
     },
     {
       "seq": 28,
+      "at": 1700000840000,
+      "by": "p0",
+      "event": {
+        "type": "released",
+        "stepId": "foursomes",
+        "artifactId": "pick-dots"
+      }
+    },
+    {
+      "seq": 29,
       "at": 1700000840000,
       "by": "p0",
       "event": {
@@ -1930,7 +1948,7 @@
       }
     },
     {
-      "seq": 29,
+      "seq": 30,
       "at": 1700000870000,
       "by": "p1",
       "event": {
@@ -1941,13 +1959,13 @@
           "owner": "g4-1",
           "scope": "group",
           "text": "harvest idea",
-          "noteId": "n29",
+          "noteId": "n30",
           "updatedAt": 1700000870000
         }
       }
     },
     {
-      "seq": 30,
+      "seq": 31,
       "at": 1700000900000,
       "by": "p0",
       "event": {
@@ -2044,7 +2062,7 @@
               "owner": "g4-1",
               "scope": "group",
               "text": "harvest idea",
-              "noteId": "n29",
+              "noteId": "n30",
               "updatedAt": 1700000870000
             }
           ],
@@ -2053,7 +2071,7 @@
       }
     },
     {
-      "seq": 31,
+      "seq": 32,
       "at": 1700000930000,
       "by": "p0",
       "event": {
@@ -2205,7 +2223,7 @@
       }
     },
     {
-      "seq": 32,
+      "seq": 33,
       "at": 1700000960000,
       "by": "p2",
       "event": {
@@ -2216,13 +2234,13 @@
           "owner": "p2",
           "scope": "participant",
           "text": "my fifteen",
-          "noteId": "n32",
+          "noteId": "n33",
           "updatedAt": 1700000960000
         }
       }
     },
     {
-      "seq": 33,
+      "seq": 34,
       "at": 1700000990000,
       "by": "p0",
       "event": {
@@ -2263,7 +2281,7 @@
       }
     },
     {
-      "seq": 34,
+      "seq": 35,
       "at": 1700001020000,
       "by": "p0",
       "event": {
@@ -2274,13 +2292,13 @@
           "owner": "p0",
           "scope": "participant",
           "text": "consulted-Hosty",
-          "noteId": "n34",
+          "noteId": "n35",
           "updatedAt": 1700001020000
         }
       }
     },
     {
-      "seq": 35,
+      "seq": 36,
       "at": 1700001050000,
       "by": "p0",
       "event": {
@@ -2316,7 +2334,7 @@
       }
     },
     {
-      "seq": 36,
+      "seq": 37,
       "at": 1700001080000,
       "by": "p0",
       "event": {
@@ -2332,7 +2350,7 @@
       }
     },
     {
-      "seq": 37,
+      "seq": 38,
       "at": 1700001110000,
       "by": "p1",
       "event": {
@@ -2348,7 +2366,7 @@
       }
     },
     {
-      "seq": 38,
+      "seq": 39,
       "at": 1700001140000,
       "by": "p2",
       "event": {
@@ -2364,7 +2382,7 @@
       }
     },
     {
-      "seq": 39,
+      "seq": 40,
       "at": 1700001170000,
       "by": "p3",
       "event": {
@@ -2380,7 +2398,7 @@
       }
     },
     {
-      "seq": 40,
+      "seq": 41,
       "at": 1700001200000,
       "by": "p4",
       "event": {
@@ -2396,7 +2414,7 @@
       }
     },
     {
-      "seq": 41,
+      "seq": 42,
       "at": 1700001230000,
       "by": "p5",
       "event": {
@@ -2412,7 +2430,7 @@
       }
     },
     {
-      "seq": 42,
+      "seq": 43,
       "at": 1700001260000,
       "by": "p6",
       "event": {
@@ -2428,7 +2446,7 @@
       }
     },
     {
-      "seq": 43,
+      "seq": 44,
       "at": 1700001290000,
       "by": "p7",
       "event": {
@@ -2444,7 +2462,7 @@
       }
     },
     {
-      "seq": 44,
+      "seq": 45,
       "at": 1700001320000,
       "by": "p0",
       "event": {

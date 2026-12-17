@@ -19,9 +19,12 @@ import {
   HOST_CAPABILITIES,
   SessionHost,
   type Command,
+  type LsStringPlan,
   type SessionMember,
+  type StructurePlan,
 } from '../src/index.js';
 import {
+  BALLOT_FIXTURE,
   CANVAS_FIXTURE,
   CHOSEN_FIXTURE,
   FIXTURE,
@@ -30,9 +33,52 @@ import {
   ONE_TWO_FOUR_ALL,
   POSITION_FIXTURE,
   ROUTED_FIXTURE,
+  oneStep,
   startOf,
   startTwoOf,
 } from './fixtures.js';
+
+/** The board every seeded session carries, so the board commands have one to write to. */
+const BOARD = { id: 'parking-lot', label: 'Parking lot' } as const;
+
+const commitmentFixture: StructurePlan = oneStep({
+  id: 'commitment-fixture',
+  steps: [
+    {
+      id: 'commit',
+      title: 'Commit',
+      prompt: 'Promise one thing.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'commitments',
+          kind: { kind: 'commitment', due: true, joinable: true },
+          label: 'My next step',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
+const openSeatsFixture: StructurePlan = oneStep({
+  id: 'open-seats-fixture',
+  steps: [
+    {
+      id: 'fishbowl',
+      title: 'Fishbowl',
+      prompt: 'Take a seat.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      roles: { round: 1, pick: 'open', seats: 3 },
+      artifacts: [],
+      visibility: 'all',
+    },
+  ],
+});
 
 /** One stroke on the canvas fixture's `sketch` drawing. */
 const STROKE = encodeMark({
@@ -71,7 +117,31 @@ const SAMPLE: Record<Command['type'], Command> = {
   skipTimer: { type: 'skipTimer' },
   // Phase 3 artifacts: a dot for somebody else's note, and a note of one's own.
   vote: { type: 'vote', artifactId: 'dots', forOwner: 'mate', forId: 'notes', side: 'yes' },
+  choose: { type: 'choose', artifactId: 'pick', noteId: 'n1', option: 'agree' },
+  placeCard: {
+    type: 'placeCard',
+    artifactId: 'places',
+    noteId: 'n1',
+    values: { x: 0.5 },
+  },
   postNote: { type: 'postNote', artifactId: 'notes', text: 'a note' },
+  joinCommitment: { type: 'joinCommitment', artifactId: 'commitments', owner: 'mate', join: true },
+  takeSeat: { type: 'takeSeat' },
+  leaveSeat: { type: 'leaveSeat' },
+  postBoardNote: { type: 'postBoardNote', boardId: 'parking-lot', text: 'board note' },
+  editBoardNote: {
+    type: 'editBoardNote',
+    boardId: 'parking-lot',
+    noteId: 'n1',
+    text: 'edited board note',
+  },
+  deleteBoardNote: { type: 'deleteBoardNote', boardId: 'parking-lot', noteId: 'n1' },
+  markBoardNote: {
+    type: 'markBoardNote',
+    boardId: 'parking-lot',
+    noteId: 'n1',
+    status: 'addressed',
+  },
   // Wise Crowds: a facilitator names the spotlight's client for round 1.
   spotlight: { type: 'spotlight', round: 1, client: 'mate' },
   // Phase 8 (canvas family): a link between two cards, and a mark on one's own drawing.
@@ -129,6 +199,8 @@ function seeded(
     readonly running?: boolean;
     /** A test structure to run instead of the engine fixture, for a command that needs it. */
     readonly plan?: string;
+    /** A one-step test structure to run instead, for a command that needs a special shape. */
+    readonly custom?: StructurePlan;
   } = {},
 ): SessionHost {
   const clock = fixedClock(5_000);
@@ -157,10 +229,26 @@ function seeded(
   if (options.started !== false) {
     // Two entries, so `finishStructure` + `nextStructure` are both meaningful: the fixture's
     // solo step has notes and dots, the same structure runs again as the second entry.
-    host.run('alice', startTwoOf(options.plan ?? FIXTURE));
+    if (options.custom !== undefined) {
+      const string: LsStringPlan = {
+        id: options.custom.id,
+        title: options.custom.title,
+        summary: options.custom.summary,
+        invitation: options.custom.invitation,
+        steps: [{ structureId: options.custom.id, run: 'full', carryOver: [] }],
+        structures: [options.custom],
+        boards: [BOARD],
+      };
+      host.run('alice', { type: 'start', structureId: options.custom.id, string });
+    } else {
+      const started = startTwoOf(options.plan ?? FIXTURE);
+      host.run('alice', { ...started, string: { ...started.string, boards: [BOARD] } });
+    }
     host.run('alice', { type: 'startTimer' });
     if (options.running !== true) host.run('alice', { type: 'pauseTimer' });
-    if (options.plan === HELD_FIXTURE) {
+    if (options.custom === commitmentFixture) {
+      host.run('mate', { type: 'postNote', artifactId: 'commitments', text: 'mate will' });
+    } else if (options.plan === HELD_FIXTURE) {
       // The held structure's values belong to `waiting`, the peer the matrix sends as: a held
       // line to release and a list entry to flag.
       host.run('waiting', { type: 'postNote', artifactId: 'line', text: 'held idea' });
@@ -179,6 +267,8 @@ function seeded(
       // The sender's own card, for the edit/move/delete gestures to act on.
       host.run('waiting', { type: 'postNote', artifactId: 'notes', text: 'waiting idea' });
     }
+    // A card on the side board, for the board edit/delete/mark gestures to act on.
+    host.run('waiting', { type: 'postBoardNote', boardId: 'parking-lot', text: 'board idea' });
   } else {
     // Design happens before the session runs: an un-started seed carries one proposal, so
     // `acceptProposal`/`rejectProposal` have something real to act on.
@@ -283,6 +373,13 @@ describe('permission matrix: every command needs its capability', () => {
         const host = seeded({
           started: design ? false : true,
           running: type === 'pauseTimer',
+          // A joinable commitment or an open-seat step needs its own one-step fixture.
+          custom:
+            type === 'joinCommitment'
+              ? commitmentFixture
+              : type === 'takeSeat' || type === 'leaveSeat'
+                ? openSeatsFixture
+                : undefined,
           // The two Phase 7 commands act on a held artifact and a list: run that structure.
           plan:
             type === 'spotlight'
@@ -295,7 +392,9 @@ describe('permission matrix: every command needs its capability', () => {
                     ? CANVAS_FIXTURE
                     : type === 'markNote'
                       ? STATUS_FIXTURE
-                      : undefined,
+                      : type === 'choose' || type === 'placeCard'
+                        ? BALLOT_FIXTURE
+                        : undefined,
         });
         if (type === 'nextStructure') {
           // The command only makes sense with an open summary screen: finish the first entry.
@@ -321,6 +420,11 @@ describe('permission matrix: every command needs its capability', () => {
           host.state.artifacts.find(
             (value) => value.owner === 'waiting' && value.noteId !== undefined,
           )?.noteId ?? 'n1';
+        const boardNoteId =
+          host.state.artifacts.find(
+            (value) => value.stepId === '@board' && value.owner === 'waiting' && value.noteId,
+          )?.noteId ?? 'n1';
+        if (type === 'leaveSeat') host.run('waiting', { type: 'takeSeat' });
         let sample: Command = SAMPLE[type];
         if (type === 'acceptProposal' || type === 'rejectProposal') {
           sample = { type, proposalId: host.state.proposals[0]?.id ?? 'prop-1' };
@@ -348,6 +452,37 @@ describe('permission matrix: every command needs its capability', () => {
             noteId: ownNoteId,
             status: 'circled',
           };
+        } else if (type === 'editBoardNote') {
+          sample = {
+            type: 'editBoardNote',
+            boardId: 'parking-lot',
+            noteId: boardNoteId,
+            text: 'edited board note',
+          };
+        } else if (type === 'deleteBoardNote') {
+          sample = { type: 'deleteBoardNote', boardId: 'parking-lot', noteId: boardNoteId };
+        } else if (type === 'markBoardNote') {
+          sample = {
+            type: 'markBoardNote',
+            boardId: 'parking-lot',
+            noteId: boardNoteId,
+            status: 'addressed',
+          };
+        } else if (type === 'choose' || type === 'placeCard') {
+          // Both name a live card of the board: use the one the seed just posted.
+          const targetNoteId =
+            host.state.artifacts.find(
+              (value) => value.artifactId === 'notes' && value.noteId !== undefined,
+            )?.noteId ?? 'n1';
+          sample =
+            type === 'choose'
+              ? { type: 'choose', artifactId: 'pick', noteId: targetNoteId, option: 'agree' }
+              : {
+                  type: 'placeCard',
+                  artifactId: 'places',
+                  noteId: targetNoteId,
+                  values: { x: 0.5 },
+                };
         }
         // Wise Crowds: a facilitator names the spotlight, so the matrix sends it as `mate`.
         const result = host.run(type === 'spotlight' ? 'mate' : 'waiting', sample);

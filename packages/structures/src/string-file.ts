@@ -15,6 +15,8 @@
  *
  * Everything here is pure; the builder UI and the room both call it.
  */
+import { layoutSchema, resolvedHold, resolvedReveal } from './schema.js';
+import type { Layout, LayoutZone } from './schema.js';
 import { deepFreeze, expandedLsStringSchema, lsStringSchema } from './string.js';
 import type { LsString, StringStep } from './string.js';
 
@@ -23,6 +25,18 @@ export const STRING_FILE_FORMAT = 'libcon.ls-string';
 
 /** The version of that file format (additive changes bump the minor part). */
 export const STRING_FILE_VERSION = '0.1';
+
+/** The recorded surface of a step (Phase 7; layouts ADR 0035 §1). */
+export interface StructureSurfaceSummary {
+  readonly component: string;
+  readonly artifacts?: readonly string[];
+  /** The board layout the surface draws; absent when the component needs none. */
+  readonly layout?: Layout;
+  readonly highlight?: readonly string[];
+  readonly drawingsFrom?: readonly string[];
+  readonly weaveFrom?: string;
+  readonly activeZone?: string;
+}
 
 /** One step of a structure, as a string file records it. */
 export interface StructureStepSummary {
@@ -56,26 +70,27 @@ export interface StructureStepSummary {
   };
   /** Who may see what this step writes; written explicitly by the summariser. */
   readonly visibility?: 'all' | 'group' | 'agents-excluded';
-  /** The client rotation this step runs (Troika Consulting); absent for an ordinary step. */
-  readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
-  /** The blind routing this step runs (25/10 Crowdsourcing); absent for an ordinary step. */
-  readonly routing?: { readonly of: string; readonly round: number };
+  /** The client role this step runs (rotate, chosen spotlight, or open seats); absent for none. */
+  readonly roles?: {
+    readonly round: number;
+    readonly pick: 'rotate' | 'chosen' | 'open';
+    /** `open`: the number of seats in the circle (ADR 0035 §13). */
+    readonly seats?: number;
+  };
+  /** The routing this step runs (25/10 rate, or build; ADR 0035 §9); absent for an ordinary step. */
+  readonly routing?: {
+    readonly of: string;
+    readonly round: number;
+    readonly action?: 'rate' | 'build';
+    readonly deal?: 'rotate' | 'shuffle';
+  };
   /** A widening step the engine skips when the room is too small to split (written when true). */
   readonly skipWhenWhole?: true;
   /**
    * The purpose-built visual surface this step renders (Phase 7). Recorded only when the
    * definition declares one, so an older plan and a generic step stay byte-identical.
    */
-  readonly surface?: {
-    readonly component: string;
-    readonly artifacts?: readonly string[];
-    readonly template?: string;
-    readonly highlight?: readonly string[];
-    readonly axesFrom?: string;
-    readonly drawingsFrom?: readonly string[];
-    readonly weaveFrom?: string;
-    readonly activeZone?: string;
-  };
+  readonly surface?: StructureSurfaceSummary;
   /** What the step collects: id, kind, who owns a value, and how it carries. */
   readonly artifacts: ReadonlyArray<{
     readonly id: string;
@@ -84,15 +99,47 @@ export interface StructureStepSummary {
     readonly carry: 'none' | 'own' | 'group';
     /** The definition's own label ("My 15%"), so a client need not render the raw id. */
     readonly label?: string;
-    /** Held until a facilitator releases the artifact (Phase 7). */
+    /** Held until released; always written resolved by the summariser (ADR 0035 §3). */
     readonly held?: boolean;
+    /** When a held artifact's values open; always written resolved by the summariser. */
+    readonly reveal?: 'release' | 'step-end';
+    /** A votes artifact's dot allocation in points (the engine's `jar`). */
+    readonly jar?: number;
+    /** A votes artifact's points per dot (ADR 0035 §12). */
+    readonly step?: number;
+    /** A votes artifact's points allowed on one entry (ADR 0035 §12). */
+    readonly maxPerEntry?: number;
+    /** A votes artifact that applies allocation per slot (ADR 0035 §8). */
+    readonly perSlot?: boolean;
+    /** A choice or placement artifact's notes artifact (ADR 0035 §2, §12). */
+    readonly of?: string;
+    /** A choice artifact's options (ADR 0035 §12). */
+    readonly options?: readonly { readonly id: string; readonly label: string }[];
+    /** A consent choice: the options are agree, not-yet and object (ADR 0035 §7). */
+    readonly consent?: true;
+    /** A notes artifact's sentence-composer starter (ADR 0035 §8). */
+    readonly prefix?: string;
+    /** A notes artifact's sentence slots (ADR 0035 §8). */
+    readonly slots?: readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly prefix?: string;
+    }[];
+    /** A notes artifact's assembled sentence template (ADR 0035 §8). */
+    readonly sentence?: string;
     /** A notes artifact whose cards each hang on a card of this artifact (Ecocycle first steps). */
     readonly attachTo?: string;
+    /** A self-attaching notes artifact's maximum chain depth, root counting as 1 (ADR 0035 §4). */
+    readonly depth?: number;
+    /** A commitment that asks for a by-when date (ADR 0035 §11). */
+    readonly due?: boolean;
+    /** A commitment others may join as helpers (ADR 0035 §11). */
+    readonly joinable?: boolean;
     /** Only the facilitator may write this artifact (Folding Spectrogram statements). */
     readonly writer?: 'facilitator';
     /** Hidden from the step's client, and refused to them as a write (Troika Consulting). */
     readonly hiddenFrom?: 'client';
-    /** A position artifact's axes, in declaration order. */
+    /** A position or placement artifact's axes, in declaration order. */
     readonly axes?: readonly string[];
     /** A links artifact: the notes artifact its cards join, and the relations a link may name. */
     readonly between?: string;
@@ -165,29 +212,45 @@ export interface ResolvableStructure {
     };
     /** Who may see what this step writes; absent means `group`. */
     readonly visibility?: 'all' | 'group' | 'agents-excluded';
-    /** The client rotation this step runs (Troika Consulting). */
-    readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
-    /** The blind routing this step runs (25/10 Crowdsourcing). */
-    readonly routing?: { readonly of: string; readonly round: number };
+    /** The client role this step runs (rotate, chosen spotlight, or open seats). */
+    readonly roles?: {
+      readonly round: number;
+      readonly pick: 'rotate' | 'chosen' | 'open';
+      readonly seats?: number;
+    };
+    /** The routing this step runs (25/10 rate, or build). */
+    readonly routing?: {
+      readonly of: string;
+      readonly round: number;
+      readonly action?: 'rate' | 'build';
+      readonly deal?: 'rotate' | 'shuffle';
+    };
     /** A widening step, skipped when the room is too small to split. */
     readonly skipWhenWhole?: boolean;
     /** The purpose-built surface this step renders; absent means generic panels. */
-    readonly surface?: {
-      readonly component: string;
-      readonly artifacts?: readonly string[];
-      readonly template?: string;
-      readonly highlight?: readonly string[];
-      readonly axesFrom?: string;
-      readonly drawingsFrom?: readonly string[];
-      readonly weaveFrom?: string;
-      readonly activeZone?: string;
-    };
+    readonly surface?: StructureSurfaceSummary;
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
       readonly kind: {
         readonly kind: string;
         readonly allocation?: number;
+        readonly step?: number;
+        readonly maxPerEntry?: number;
+        readonly perSlot?: boolean;
+        readonly of?: string;
+        readonly options?: readonly { readonly id: string; readonly label: string }[];
+        readonly consent?: true;
+        readonly prefix?: string;
+        readonly slots?: readonly {
+          readonly id: string;
+          readonly label: string;
+          readonly prefix?: string;
+        }[];
+        readonly sentence?: string;
         readonly attachTo?: string;
+        readonly depth?: number;
+        readonly due?: boolean;
+        readonly joinable?: boolean;
         readonly axes?: readonly string[];
         readonly between?: string;
         readonly relations?: readonly string[];
@@ -205,6 +268,8 @@ export interface ResolvableStructure {
       readonly label?: string;
       /** Values stay private to their author until a facilitator releases them. */
       readonly held?: boolean;
+      /** When a held artifact's values open (ADR 0035 §3). */
+      readonly reveal?: 'release' | 'step-end';
     }>;
   }>;
 }
@@ -220,6 +285,178 @@ export interface StringFile {
   readonly string: LsString;
   /** One plan per distinct structure the string uses, in first-use order. */
   readonly structures: readonly StructurePlan[];
+}
+
+/**
+ * Stored-data migration (ADR 0035 §1): before layouts, a plan recorded `surface.template` from
+ * the hard-coded enum (`ecocycle`, `agreement-certainty`, `scenario-matrix`, `spiral-journal`,
+ * `spectrum`, `star`) and, for the scenario matrix, a surface-level `axesFrom`. A stored plan
+ * is read once into the equivalent layout; new plans never write `template`.
+ */
+export function layoutFromStoredTemplate(
+  template: string,
+  axesFrom?: string,
+): Layout | undefined {
+  switch (template) {
+    case 'ecocycle':
+      return {
+        kind: 'scene',
+        scene: 'ecocycle',
+        zones: [
+          { id: 'renewal', label: 'Renewal' },
+          { id: 'maturity', label: 'Maturity' },
+          { id: 'creative-destruction', label: 'Creative destruction' },
+          { id: 'birth', label: 'Birth' },
+          { id: 'rigidity-trap', label: 'Rigidity\ntrap' },
+          { id: 'scarcity-trap', label: 'Scarcity\ntrap' },
+        ],
+      };
+    case 'agreement-certainty':
+      return {
+        kind: 'scene',
+        scene: 'nested-corners',
+        zones: [
+          { id: 'simple', label: 'Simple' },
+          { id: 'complicated', label: 'Complicated' },
+          { id: 'complex', label: 'Complex' },
+          { id: 'chaotic', label: 'Chaotic' },
+        ],
+        x: { low: 'Close to certainty', high: 'Far from certainty →' },
+        y: { low: 'Close to agreement', high: 'Far from agreement →' },
+      };
+    case 'scenario-matrix':
+      return {
+        kind: 'plane',
+        x: { id: 'x', low: 'less', high: 'First axis' },
+        y: { id: 'y', low: 'less', high: 'Second axis' },
+        quadrants: [
+          { id: 'top-left', label: 'A' },
+          { id: 'top-right', label: 'B' },
+          { id: 'bottom-left', label: 'C' },
+          { id: 'bottom-right', label: 'D' },
+        ],
+        centre: { id: 'robust', label: 'Robust' },
+        ...(axesFrom !== undefined ? { axesFrom } : {}),
+      };
+    case 'spiral-journal':
+      return {
+        kind: 'scene',
+        scene: 'spiral',
+        zones: [
+          { id: 'top-left', label: 'Protect' },
+          { id: 'top-right', label: 'Resist' },
+          { id: 'bottom-right', label: 'Invent' },
+          { id: 'bottom-left', label: 'Let go' },
+        ],
+      };
+    case 'spectrum':
+      return {
+        kind: 'spectrum',
+        id: 'stance',
+        low: 'Strongly disagree',
+        high: 'Strongly agree',
+      };
+    case 'star':
+      return {
+        kind: 'radial',
+        axes: [
+          { id: 'separateness', label: 'Separateness' },
+          { id: 'tuning', label: 'Tuning' },
+          { id: 'action', label: 'Action' },
+          { id: 'reason', label: 'Reason to\nwork together' },
+        ],
+      };
+    default:
+      return undefined;
+  }
+}
+
+function stringsOf(value: unknown): string[] | undefined {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : undefined;
+}
+
+/**
+ * Normalise a recorded surface, migrating a stored `template` (and its surface-level
+ * `axesFrom`) to the equivalent layout once at read time. Used by the string-file reader and
+ * the web's saved-session reader so sessions saved before ADR 0035 §1 still render.
+ */
+export function migrateStoredSurface(raw: unknown): StructureSurfaceSummary | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const record = raw as Record<string, unknown>;
+  const component = record['component'];
+  if (typeof component !== 'string' || component === '') return undefined;
+  let layout: Layout | undefined;
+  const storedLayout = record['layout'];
+  if (storedLayout !== undefined) {
+    const parsed = layoutSchema.safeParse(storedLayout);
+    if (parsed.success) layout = parsed.data;
+  }
+  const template = record['template'];
+  if (layout === undefined && typeof template === 'string' && template !== '') {
+    layout = layoutFromStoredTemplate(
+      template,
+      typeof record['axesFrom'] === 'string' ? record['axesFrom'] : undefined,
+    );
+  }
+  const artifacts = stringsOf(record['artifacts']);
+  const highlight = stringsOf(record['highlight']);
+  const drawingsFrom = stringsOf(record['drawingsFrom']);
+  return {
+    component,
+    ...(artifacts !== undefined ? { artifacts } : {}),
+    ...(layout !== undefined ? { layout } : {}),
+    ...(highlight !== undefined ? { highlight } : {}),
+    ...(drawingsFrom !== undefined ? { drawingsFrom } : {}),
+    ...(typeof record['weaveFrom'] === 'string' ? { weaveFrom: record['weaveFrom'] } : {}),
+    ...(typeof record['activeZone'] === 'string' ? { activeZone: record['activeZone'] } : {}),
+  };
+}
+
+/** A deep copy of a layout, so a plan never shares mutable arrays with its definition. */
+function copyLayout(layout: Layout): Layout {
+  switch (layout.kind) {
+    case 'grid':
+      return {
+        ...layout,
+        columns: layout.columns.map((zone) => ({ ...zone })),
+        ...(layout.rows ? { rows: layout.rows.map((zone) => ({ ...zone })) } : {}),
+      };
+    case 'plane':
+      return {
+        ...layout,
+        x: { ...layout.x, ...(layout.x.stops ? { stops: [...layout.x.stops] } : {}) },
+        y: { ...layout.y, ...(layout.y.stops ? { stops: [...layout.y.stops] } : {}) },
+        ...(layout.quadrants
+          ? {
+              quadrants: layout.quadrants.map((zone) => ({ ...zone })) as [
+                LayoutZone,
+                LayoutZone,
+                LayoutZone,
+                LayoutZone,
+              ],
+            }
+          : {}),
+        ...(layout.centre ? { centre: { ...layout.centre } } : {}),
+      };
+    case 'spectrum':
+      return {
+        ...layout,
+        ...(layout.stops ? { stops: [...layout.stops] } : {}),
+      };
+    case 'radial':
+      return { ...layout, axes: layout.axes.map((axis) => ({ ...axis })) };
+    case 'chain':
+      return { ...layout };
+    case 'scene':
+      return {
+        ...layout,
+        zones: layout.zones.map((zone) => ({ ...zone })),
+        ...(layout.x ? { x: { ...layout.x } } : {}),
+        ...(layout.y ? { y: { ...layout.y } } : {}),
+      };
+  }
 }
 
 /** Reduce a full definition to the plan a string file records (drops text a plan never needs). */
@@ -245,9 +482,26 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       grouping: groupingOf(step.grouping),
       durationMs: step.durationMs,
       rounds: step.rounds ?? 1,
-      // Written only when declared: the client rotation a step runs (Troika Consulting).
-      ...(step.roles ? { roles: { round: step.roles.round, pick: step.roles.pick } } : {}),
-      ...(step.routing ? { routing: { of: step.routing.of, round: step.routing.round } } : {}),
+      // Written only when declared: the client role a step runs (rotate, chosen or open seats).
+      ...(step.roles
+        ? {
+            roles: {
+              round: step.roles.round,
+              pick: step.roles.pick,
+              ...(step.roles.seats !== undefined ? { seats: step.roles.seats } : {}),
+            },
+          }
+        : {}),
+      ...(step.routing
+        ? {
+            routing: {
+              of: step.routing.of,
+              round: step.routing.round,
+              action: step.routing.action ?? 'rate',
+              deal: step.routing.deal ?? 'rotate',
+            },
+          }
+        : {}),
       ...(step.skipWhenWhole === true ? { skipWhenWhole: true as const } : {}),
       timer: {
         pausable: step.timer?.pausable ?? true,
@@ -264,9 +518,8 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
             surface: {
               component: step.surface.component,
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
-              ...(step.surface.template ? { template: step.surface.template } : {}),
+              ...(step.surface.layout ? { layout: copyLayout(step.surface.layout) } : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
-              ...(step.surface.axesFrom ? { axesFrom: step.surface.axesFrom } : {}),
               ...(step.surface.drawingsFrom
                 ? { drawingsFrom: [...step.surface.drawingsFrom] }
                 : {}),
@@ -281,7 +534,13 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         scope: artifact.scope,
         carry: artifact.carry,
         ...(artifact.label !== undefined ? { label: artifact.label } : {}),
-        ...(artifact.held === true ? { held: true } : {}),
+        // Held and reveal are resolved here (ADR 0035 §3), so the engine never applies a
+        // default of its own: a ballot is held until the step ends, everything else is not.
+        // Written only when they hold, so a plan for an unheld artifact stays as it was.
+        ...(resolvedHold(artifact) ? { held: true } : {}),
+        ...(resolvedHold(artifact) && resolvedReveal(artifact) === 'step-end'
+          ? { reveal: 'step-end' as const }
+          : {}),
         ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
         ...(artifact.hiddenFrom !== undefined ? { hiddenFrom: artifact.hiddenFrom } : {}),
         ...(artifact.carryStatus !== undefined ? { carryStatus: [...artifact.carryStatus] } : {}),
@@ -292,9 +551,55 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         ...(artifact.kind.kind === 'notes' && artifact.kind.marker !== undefined
           ? { marker: artifact.kind.marker }
           : {}),
-        ...(artifact.kind.kind === 'votes' ? { jar: artifact.kind.allocation } : {}),
+        ...(artifact.kind.kind === 'votes'
+          ? {
+              jar: artifact.kind.allocation,
+              ...(artifact.kind.step !== undefined && artifact.kind.step !== 1
+                ? { step: artifact.kind.step }
+                : {}),
+              ...(artifact.kind.maxPerEntry !== undefined
+                ? { maxPerEntry: artifact.kind.maxPerEntry }
+                : {}),
+              ...(artifact.kind.perSlot === true ? { perSlot: true } : {}),
+            }
+          : {}),
+        ...((artifact.kind.kind === 'choice' || artifact.kind.kind === 'placement') &&
+        artifact.kind.of !== undefined
+          ? { of: artifact.kind.of }
+          : {}),
+        ...(artifact.kind.kind === 'choice' && artifact.kind.options !== undefined
+          ? {
+              options: artifact.kind.options.map((option) => ({
+                id: option.id,
+                label: option.label,
+              })),
+              ...(artifact.kind.consent === true ? { consent: true as const } : {}),
+            }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.prefix !== undefined
+          ? { prefix: artifact.kind.prefix }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.slots !== undefined
+          ? {
+              slots: artifact.kind.slots.map((slot) => ({
+                id: slot.id,
+                label: slot.label,
+                ...(slot.prefix !== undefined ? { prefix: slot.prefix } : {}),
+              })),
+            }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.sentence !== undefined
+          ? { sentence: artifact.kind.sentence }
+          : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.attachTo !== undefined
           ? { attachTo: artifact.kind.attachTo }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.depth !== undefined
+          ? { depth: artifact.kind.depth }
+          : {}),
+        ...(artifact.kind.kind === 'commitment' && artifact.kind.due === true ? { due: true } : {}),
+        ...(artifact.kind.kind === 'commitment' && artifact.kind.joinable === true
+          ? { joinable: true }
           : {}),
         ...(artifact.kind.axes !== undefined ? { axes: [...artifact.kind.axes] } : {}),
         ...(artifact.kind.between !== undefined ? { between: artifact.kind.between } : {}),
@@ -395,7 +700,37 @@ function readPlans(
           ? {
               of: String((routingRecord as Record<string, unknown>)['of'] ?? ''),
               round: Number((routingRecord as Record<string, unknown>)['round'] ?? 1),
+              action:
+                (routingRecord as Record<string, unknown>)['action'] === 'build'
+                  ? ('build' as const)
+                  : ('rate' as const),
+              deal:
+                (routingRecord as Record<string, unknown>)['deal'] === 'shuffle'
+                  ? ('shuffle' as const)
+                  : ('rotate' as const),
             }
+          : undefined;
+      const rolesRecord = value['roles'];
+      const roles =
+        typeof rolesRecord === 'object' && rolesRecord !== null
+          ? (() => {
+              const record = rolesRecord as Record<string, unknown>;
+              const pick =
+                record['pick'] === 'chosen'
+                  ? ('chosen' as const)
+                  : record['pick'] === 'open'
+                    ? ('open' as const)
+                    : ('rotate' as const);
+              const seats =
+                typeof record['seats'] === 'number' && Number.isFinite(record['seats'])
+                  ? record['seats']
+                  : undefined;
+              return {
+                round: Number(record['round'] ?? 0),
+                pick,
+                ...(seats !== undefined ? { seats } : {}),
+              };
+            })()
           : undefined;
       const visibility: 'all' | 'group' | 'agents-excluded' =
         value['visibility'] === 'all'
@@ -405,50 +740,8 @@ function readPlans(
             : 'group';
       // A surface is recorded only when the writer declared one; a missing component means no
       // surface, so the reader falls back to the generic panels rather than drawing a blank.
-      const rawSurface = value['surface'];
-      const surfaceRecord =
-        typeof rawSurface === 'object' && rawSurface !== null
-          ? (rawSurface as Record<string, unknown>)
-          : undefined;
-      const component = surfaceRecord?.['component'];
-      const template = surfaceRecord?.['template'];
-      const surface: StructureStepSummary['surface'] =
-        typeof component === 'string' && component !== ''
-          ? {
-              component,
-              ...(Array.isArray(surfaceRecord?.['artifacts'])
-                ? {
-                    artifacts: (surfaceRecord['artifacts'] as unknown[]).filter(
-                      (entry): entry is string => typeof entry === 'string',
-                    ),
-                  }
-                : {}),
-              ...(typeof template === 'string' && template !== '' ? { template } : {}),
-              ...(typeof surfaceRecord?.['axesFrom'] === 'string'
-                ? { axesFrom: surfaceRecord['axesFrom'] }
-                : {}),
-              ...(Array.isArray(surfaceRecord?.['drawingsFrom'])
-                ? {
-                    drawingsFrom: (surfaceRecord['drawingsFrom'] as unknown[]).filter(
-                      (entry): entry is string => typeof entry === 'string',
-                    ),
-                  }
-                : {}),
-              ...(typeof surfaceRecord?.['weaveFrom'] === 'string'
-                ? { weaveFrom: surfaceRecord['weaveFrom'] }
-                : {}),
-              ...(Array.isArray(surfaceRecord?.['highlight'])
-                ? {
-                    highlight: (surfaceRecord['highlight'] as unknown[]).filter(
-                      (entry): entry is string => typeof entry === 'string',
-                    ),
-                  }
-                : {}),
-              ...(typeof surfaceRecord?.['activeZone'] === 'string'
-                ? { activeZone: surfaceRecord['activeZone'] }
-                : {}),
-            }
-          : undefined;
+      // A stored `template` from before ADR 0035 §1 is migrated to its layout here.
+      const surface = migrateStoredSurface(value['surface']);
       return {
         id: String(value['id'] ?? `${id}-${index}`),
         title: String(value['title'] ?? ''),
@@ -470,6 +763,7 @@ function readPlans(
         // means when it omits the field.
         timer: readTimer(value['timer']),
         visibility,
+        ...(roles !== undefined ? { roles } : {}),
         ...(routing !== undefined ? { routing } : {}),
         ...(value['skipWhenWhole'] === true ? { skipWhenWhole: true as const } : {}),
         ...(surface !== undefined ? { surface } : {}),
@@ -478,17 +772,68 @@ function readPlans(
           const carry: 'none' | 'own' | 'group' =
             item['carry'] === 'none' ? 'none' : item['carry'] === 'group' ? 'group' : 'own';
           const label = item['label'];
+          const reveal: 'release' | 'step-end' | undefined =
+            item['reveal'] === 'release' || item['reveal'] === 'step-end'
+              ? (item['reveal'] as 'release' | 'step-end')
+              : undefined;
           return {
             id: String(item['id'] ?? ''),
             kind: String(item['kind'] ?? ''),
             scope: item['scope'] === 'group' ? ('group' as const) : ('participant' as const),
             carry,
             ...(typeof label === 'string' && label !== '' ? { label } : {}),
-            ...(item['held'] === true ? { held: true } : {}),
+            ...(typeof item['held'] === 'boolean' ? { held: item['held'] } : {}),
+            ...(reveal !== undefined ? { reveal } : {}),
             ...(typeof item['jar'] === 'number' ? { jar: item['jar'] } : {}),
+            ...(typeof item['step'] === 'number' && Number.isFinite(item['step'])
+              ? { step: item['step'] }
+              : {}),
+            ...(typeof item['maxPerEntry'] === 'number' &&
+            Number.isFinite(item['maxPerEntry'])
+              ? { maxPerEntry: item['maxPerEntry'] }
+              : {}),
+            ...(item['perSlot'] === true ? { perSlot: true as const } : {}),
+            ...(typeof item['of'] === 'string' ? { of: item['of'] } : {}),
+            ...(Array.isArray(item['options'])
+              ? {
+                  options: (item['options'] as unknown[]).flatMap((entry) => {
+                    if (typeof entry !== 'object' || entry === null) return [];
+                    const option = entry as Record<string, unknown>;
+                    return typeof option['id'] === 'string' &&
+                      typeof option['label'] === 'string'
+                      ? [{ id: option['id'], label: option['label'] }]
+                      : [];
+                  }),
+                }
+              : {}),
+            ...(item['consent'] === true ? { consent: true as const } : {}),
+            ...(typeof item['prefix'] === 'string' ? { prefix: item['prefix'] } : {}),
+            ...(Array.isArray(item['slots'])
+              ? {
+                  slots: (item['slots'] as unknown[]).flatMap((entry) => {
+                    if (typeof entry !== 'object' || entry === null) return [];
+                    const slot = entry as Record<string, unknown>;
+                    return typeof slot['id'] === 'string' && typeof slot['label'] === 'string'
+                      ? [
+                          {
+                            id: slot['id'],
+                            label: slot['label'],
+                            ...(typeof slot['prefix'] === 'string' ? { prefix: slot['prefix'] } : {}),
+                          },
+                        ]
+                      : [];
+                  }),
+                }
+              : {}),
+            ...(typeof item['sentence'] === 'string' ? { sentence: item['sentence'] } : {}),
             ...(typeof item['attachTo'] === 'string' && item['attachTo'] !== ''
               ? { attachTo: item['attachTo'] }
               : {}),
+            ...(typeof item['depth'] === 'number' && Number.isFinite(item['depth'])
+              ? { depth: item['depth'] }
+              : {}),
+            ...(item['due'] === true ? { due: true as const } : {}),
+            ...(item['joinable'] === true ? { joinable: true as const } : {}),
             ...(typeof item['between'] === 'string' ? { between: item['between'] } : {}),
             ...(Array.isArray(item['relations'])
               ? {

@@ -32,8 +32,12 @@ import type { SurfaceProps } from './props';
 /** The component a surface name maps to; every surface takes the same props. */
 export type SurfaceComponent = Component<SurfaceProps>;
 
-/** Exhaustive by type: a name added to the registry fails to compile until it has a component. */
-const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent>> = {
+/**
+ * Exhaustive by type: a name added to the registry fails to compile until it is listed here.
+ * A `null` entry is declared by the schema but not yet drawn (wave 2's five new surfaces), so
+ * the dispatcher falls back to the generic panels until its component lands.
+ */
+const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent | null>> = {
   'merge-ladder': MergeLadder,
   chatterfall: Chatterfall,
   'partner-card': PartnerCard,
@@ -49,9 +53,16 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent>> = {
   'spotlight-stage': SpotlightStage,
   'station-map': StationMap,
   'card-mill': CardMill,
+  'chain-ladder': null,
+  'placement-board': null,
+  'topic-queue': null,
+  'verdict-board': null,
+  'statement-builder': null,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */
 export function surfaceFor(component: string | undefined): SurfaceComponent | null {
-  return component !== undefined && isSurfaceComponent(component) ? SURFACES[component] : null;
+  return component !== undefined && isSurfaceComponent(component)
+    ? (SURFACES[component] ?? null)
+    : null;
 }

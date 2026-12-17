@@ -16,7 +16,11 @@ import {
   lsStringSchema,
   oneTwoFourAll,
   parseLsString,
+  resolvedHold,
+  resolvedReveal,
+  stepArtifactSchema,
   structureDefinitionSchema,
+  surfaceSchema,
   type StructureInput,
 } from '../src/index.js';
 
@@ -195,9 +199,14 @@ describe('structure schema', () => {
     ).toBe(false);
   });
 
-  it('defaults a submission to not held, and keeps a declared hold', () => {
+  it('leaves held and reveal unresolved in the definition and resolves them from the kind', () => {
     const parsed = structureDefinitionSchema.parse(tiny());
-    expect(parsed.steps[0]?.artifacts[0]?.held).toBe(false);
+    const note = parsed.steps[0]?.artifacts[0];
+    if (!note) throw new Error('the tiny structure has no artifact');
+    expect(note.held).toBeUndefined();
+    expect(note.reveal).toBeUndefined();
+    expect(resolvedHold(note)).toBe(false);
+    expect(resolvedReveal(note)).toBe('release');
     const held = structureDefinitionSchema.parse({
       ...tiny(),
       steps: [
@@ -207,7 +216,50 @@ describe('structure schema', () => {
         },
       ],
     });
-    expect(held.steps[0]?.artifacts[0]?.held).toBe(true);
+    const heldNote = held.steps[0]?.artifacts[0];
+    if (!heldNote) throw new Error('the held structure has no artifact');
+    expect(heldNote.held).toBe(true);
+    expect(resolvedHold(heldNote)).toBe(true);
+    expect(resolvedReveal(heldNote)).toBe('release');
+
+    const votes = stepArtifactSchema.parse({
+      id: 'dots',
+      kind: { kind: 'votes' },
+      label: 'Dots',
+    });
+    expect(resolvedHold(votes)).toBe(true);
+    expect(resolvedReveal(votes)).toBe('step-end');
+    const signUp = stepArtifactSchema.parse({
+      id: 'claims',
+      kind: { kind: 'votes' },
+      label: 'Claims',
+      held: false,
+    });
+    expect(resolvedHold(signUp)).toBe(false);
+    const consent = stepArtifactSchema.parse({
+      id: 'consent',
+      kind: {
+        kind: 'choice',
+        of: 'ideas',
+        options: [
+          { id: 'agree', label: 'Agree' },
+          { id: 'not-yet', label: 'Not yet' },
+          { id: 'object', label: 'Object' },
+        ],
+        consent: true,
+      },
+      label: 'Consent',
+    });
+    expect(resolvedHold(consent)).toBe(true);
+    expect(resolvedReveal(consent)).toBe('step-end');
+    const groupPlacement = stepArtifactSchema.parse({
+      id: 'places',
+      kind: { kind: 'placement', of: 'ideas', axes: ['x'] },
+      scope: 'group',
+      label: 'Places',
+    });
+    expect(resolvedHold(groupPlacement)).toBe(false);
+    expect(resolvedReveal(groupPlacement)).toBe('release');
   });
 });
 
@@ -267,25 +319,25 @@ describe('the Ecocycle board as data', () => {
     expect(structureDefinitionSchema.safeParse(ecocyclePlanning).success).toBe(true);
   });
 
-  it('rejects a template-board surface without a template', () => {
+  it('rejects a template-board surface without a layout', () => {
     const input = copy();
-    delete step(input, 0).surface?.template;
+    delete step(input, 0).surface?.layout;
     expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
   });
 
-  it('rejects a template on a surface that is not a template board', () => {
+  it('rejects a layout on a surface that is not a template board', () => {
     const input = copy();
-    step(input, 0).surface = { component: 'chatterfall', template: 'ecocycle' };
+    const layout = step(input, 0).surface?.layout;
+    if (layout === undefined) throw new Error('the Ecocycle step has a layout');
+    step(input, 0).surface = { component: 'chatterfall', layout };
     expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
   });
 
-  it('rejects a highlight zone the template does not have', () => {
+  it('rejects a highlight zone the layout does not have', () => {
     const input = copy();
-    step(input, 3).surface = {
-      component: 'template-board',
-      template: 'ecocycle',
-      highlight: ['no-such-zone'],
-    };
+    const surface = step(input, 3).surface;
+    if (surface === undefined) throw new Error('the traps step has a surface');
+    surface.highlight = ['no-such-zone'];
     expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
   });
 
@@ -295,10 +347,16 @@ describe('the Ecocycle board as data', () => {
     expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
   });
 
-  it('rejects an attachTo that names the artifact itself', () => {
+  it('accepts an attachTo that names the artifact itself, with an optional chain depth', () => {
     const input = copy();
-    actionsOf(input).kind = { kind: 'notes', attachTo: 'actions' };
-    expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
+    actionsOf(input).kind = { kind: 'notes', attachTo: 'actions', depth: 4 };
+    expect(structureDefinitionSchema.safeParse(input).success).toBe(true);
+    const deep = copy();
+    actionsOf(deep).kind = { kind: 'notes', attachTo: 'actions', depth: 13 };
+    expect(structureDefinitionSchema.safeParse(deep).success).toBe(false);
+    const misplaced = copy();
+    actionsOf(misplaced).kind = { kind: 'notes', attachTo: 'activities', depth: 3 };
+    expect(structureDefinitionSchema.safeParse(misplaced).success).toBe(false);
   });
 
   it('rejects an attachTo on an artifact that is not notes', () => {
@@ -370,78 +428,179 @@ describe('the template family as data', () => {
     expect(valid(named)).toBe(true);
   });
 
-  it('refuses an axis-board with no template or with a board template', () => {
+  it('refuses an axis-board with no layout or with a card-board layout', () => {
     const none = copyOf(FOLDING_SPECTROGRAM_ID);
-    delete at(none, 0).surface?.template;
+    delete at(none, 0).surface?.layout;
     expect(valid(none)).toBe(false);
-    const board = copyOf(FOLDING_SPECTROGRAM_ID);
-    at(board, 0).surface = { component: 'axis-board', template: 'ecocycle' };
+    const board = copyOf(AGREEMENT_AND_CERTAINTY_ID);
+    const scene = at(board, 0).surface?.layout;
+    if (scene === undefined) throw new Error('the Agreement step has a layout');
+    at(board, 0).surface = { component: 'axis-board', layout: scene };
     expect(valid(board)).toBe(false);
   });
 
   it('refuses highlight on an axis-board', () => {
     const input = copyOf(FOLDING_SPECTROGRAM_ID);
-    at(input, 0).surface = { component: 'axis-board', template: 'spectrum', highlight: ['x'] };
+    const layout = at(input, 0).surface?.layout;
+    if (layout === undefined) throw new Error('the spectrogram step has a layout');
+    at(input, 0).surface = { component: 'axis-board', layout, highlight: ['x'] };
     expect(valid(input)).toBe(false);
   });
 
-  it('refuses a template-board that names an axis template', () => {
+  it('refuses a template-board that names an axis layout', () => {
     const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
-    at(input, 3).surface = {
-      component: 'template-board',
-      template: 'spectrum',
-      axesFrom: 'axis-dots',
-    };
+    const folding = copyOf(FOLDING_SPECTROGRAM_ID);
+    const spectrum = at(folding, 0).surface?.layout;
+    if (spectrum === undefined) throw new Error('the spectrogram step has a layout');
+    at(input, 3).surface = { component: 'template-board', layout: spectrum };
     expect(valid(input)).toBe(false);
   });
 
-  it('refuses axesFrom on a template other than scenario-matrix', () => {
+  it('refuses axesFrom outside a plane layout and inside a non-plane layout', () => {
     const input = copyOf(AGREEMENT_AND_CERTAINTY_ID);
-    at(input, 0).surface = {
-      component: 'template-board',
-      template: 'agreement-certainty',
-      axesFrom: 'x',
-    };
+    const layout = at(input, 0).surface?.layout;
+    if (layout === undefined) throw new Error('the Agreement step has a layout');
+    at(input, 0).surface = { component: 'template-board', layout, axesFrom: 'x' } as never;
     expect(valid(input)).toBe(false);
+    const scene = copyOf(AGREEMENT_AND_CERTAINTY_ID);
+    at(scene, 0).surface = {
+      component: 'template-board',
+      layout: { ...layout, axesFrom: 'x' } as never,
+    };
+    expect(valid(scene)).toBe(false);
   });
 
-  it('refuses a scenario-matrix with no axesFrom and accepts one with it', () => {
+  it('accepts a plane layout without axesFrom as well as with it', () => {
     const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
-    delete at(input, 3).surface?.axesFrom;
-    expect(valid(input)).toBe(false);
+    const layout = at(input, 3).surface?.layout;
+    if (layout?.kind !== 'plane') throw new Error('the Critical Uncertainties step has a plane');
+    delete layout.axesFrom;
+    expect(valid(input)).toBe(true);
     expect(valid(copyOf(CRITICAL_UNCERTAINTIES_ID))).toBe(true);
   });
 
   it('refuses axesFrom that names a non-votes artifact', () => {
     const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
-    at(input, 3).surface = {
-      component: 'template-board',
-      template: 'scenario-matrix',
-      axesFrom: 'scenario',
-    };
+    const layout = at(input, 3).surface?.layout;
+    if (layout?.kind !== 'plane') throw new Error('the Critical Uncertainties step has a plane');
+    layout.axesFrom = 'scenario';
     expect(valid(input)).toBe(false);
   });
 
   it('refuses axesFrom that names a votes artifact of a later step', () => {
     const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
+    const layout = at(input, 3).surface?.layout;
+    if (layout?.kind !== 'plane') throw new Error('the Critical Uncertainties step has a plane');
     at(input, 4).artifacts?.push({
       id: 'late-votes',
       kind: { kind: 'votes', allocation: 1 },
       scope: 'participant',
       carry: 'none',
     } as Art);
-    at(input, 3).surface = {
-      component: 'template-board',
-      template: 'scenario-matrix',
-      axesFrom: 'late-votes',
-    };
+    layout.axesFrom = 'late-votes';
     expect(valid(input)).toBe(false);
   });
 
-  it('refuses an axis-board whose step has no position artifact with the template’s axes', () => {
+  it('refuses an axis-board whose step has no position artifact with the spectrum axis', () => {
     const input = copyOf(FOLDING_SPECTROGRAM_ID);
     artOf(input, 0, 'stance').kind = { kind: 'position', axes: ['tone'] };
     expect(valid(input)).toBe(false);
+  });
+
+  it('refuses an axis-board whose radial axes do not match the position artifact', () => {
+    const input = copyOf(GENERATIVE_RELATIONSHIPS_STAR_ID);
+    artOf(input, 0, 'star').kind = {
+      kind: 'position',
+      axes: ['separateness', 'tuning', 'action', 'tone'],
+    };
+    expect(valid(input)).toBe(false);
+  });
+});
+
+describe('board layouts as data (ADR 0035 §1)', () => {
+  const grid = {
+    kind: 'grid' as const,
+    columns: [{ id: 'now', label: 'Now' }],
+    rows: [
+      { id: 'ours', label: 'Ours' },
+      { id: 'theirs', label: 'Theirs' },
+    ],
+  };
+  const plane = {
+    kind: 'plane' as const,
+    x: { id: 'effort', low: 'Easy', high: 'Hard' },
+    y: { id: 'impact', low: 'Low', high: 'High' },
+    quadrants: [
+      { id: 'top-left', label: 'Quick wins' },
+      { id: 'top-right', label: 'Big bets' },
+      { id: 'bottom-left', label: 'Fill-ins' },
+      { id: 'bottom-right', label: 'Thanksless' },
+    ],
+  };
+
+  it('names a grid cell <row>-<column> for highlight and rejects a bare row id', () => {
+    expect(
+      surfaceSchema.safeParse({
+        component: 'template-board',
+        layout: grid,
+        highlight: ['ours-now'],
+      }).success,
+    ).toBe(true);
+    expect(
+      surfaceSchema.safeParse({
+        component: 'template-board',
+        layout: grid,
+        highlight: ['ours'],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts the layouts wave 2 surfaces declare and refuses the wrong kind', () => {
+    expect(surfaceSchema.safeParse({ component: 'topic-queue', layout: grid }).success).toBe(true);
+    expect(
+      surfaceSchema.safeParse({ component: 'topic-queue', layout: plane }).success,
+    ).toBe(false);
+    expect(
+      surfaceSchema.safeParse({ component: 'placement-board', layout: plane }).success,
+    ).toBe(true);
+    expect(
+      surfaceSchema.safeParse({ component: 'placement-board', layout: grid }).success,
+    ).toBe(false);
+    expect(
+      surfaceSchema.safeParse({ component: 'network-map', layout: plane }).success,
+    ).toBe(true);
+    expect(
+      surfaceSchema.safeParse({
+        component: 'chain-ladder',
+        layout: { kind: 'chain', direction: 'down' },
+      }).success,
+    ).toBe(true);
+    expect(
+      surfaceSchema.safeParse({ component: 'template-board', layout: { kind: 'chain', direction: 'down' } })
+        .success,
+    ).toBe(false);
+  });
+
+  it('accepts a scene with exactly its fixed zones and refuses missing or unknown ones', () => {
+    const spiral = {
+      kind: 'scene' as const,
+      scene: 'spiral' as const,
+      zones: [
+        { id: 'top-left', label: 'Protect' },
+        { id: 'top-right', label: 'Resist' },
+        { id: 'bottom-right', label: 'Invent' },
+        { id: 'bottom-left', label: 'Let go' },
+      ],
+    };
+    expect(
+      surfaceSchema.safeParse({ component: 'template-board', layout: spiral }).success,
+    ).toBe(true);
+    expect(
+      surfaceSchema.safeParse({
+        component: 'template-board',
+        layout: { ...spiral, zones: spiral.zones.slice(0, 3) },
+      }).success,
+    ).toBe(false);
   });
 });
 

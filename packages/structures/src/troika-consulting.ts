@@ -151,6 +151,8 @@ export const troikaConsulting: StructureInput = {
     note: 'The pattern restated in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'Bring one challenge you are stuck on, and let the group help you see it.',
+  serves: ['test'],
+  produces: ['insights'],
   totalDurationMs:
     5 * MINUTE + ROUNDS * (2 * MINUTE + 2 * MINUTE + 5 * MINUTE + 2 * MINUTE) + 2 * MINUTE,
   summaryScreen: {

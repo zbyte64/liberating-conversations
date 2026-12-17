@@ -1,49 +1,253 @@
 import { describe, expect, it } from 'vitest';
 
-import { AXIS_TEMPLATES, BOARD_TEMPLATES } from '@libcon/structures';
+import { SCENE_ZONES, STRUCTURES, layoutZoneIds, type Layout } from '@libcon/structures';
 
+import { axisTemplateOf, boardTemplateOf, spiral } from '#lib/surfaces/layout';
 import {
-  AGREEMENT_CERTAINTY,
   attachmentOf,
-  AXES,
   axisDirection,
   axisPoint,
   axisValue,
   CARD_CENTRE,
   cardZones,
   clampToZone,
-  ECOCYCLE,
   freeSpot,
   occupiedZones,
-  SCENARIO_MATRIX,
-  SPECTRUM,
-  SPIRAL_JOURNAL,
-  spiral,
-  STAR,
   STRADDLE,
-  TEMPLATES,
   wrapLabel,
   zoneBox,
   zonesAt,
+  type AxisTemplate,
+  type BoardTemplate,
 } from '#lib/surfaces/template';
 
-describe('fixed templates', () => {
-  it('draws exactly the zones every definition may name', () => {
-    // A definition's `surface.highlight` is validated against BOARD_TEMPLATES; a zone the
-    // schema accepts but this build has no geometry for would never light up.
-    for (const [id, zones] of Object.entries(BOARD_TEMPLATES)) {
-      expect(TEMPLATES[id]?.zones.map((zone) => zone.id).sort()).toEqual([...zones].sort());
+const ECOCYCLE_LAYOUT: Layout = {
+  kind: 'scene',
+  scene: 'ecocycle',
+  zones: [
+    { id: 'renewal', label: 'Renewal' },
+    { id: 'maturity', label: 'Maturity' },
+    { id: 'creative-destruction', label: 'Creative destruction' },
+    { id: 'birth', label: 'Birth' },
+    { id: 'rigidity-trap', label: 'Rigidity\ntrap' },
+    { id: 'scarcity-trap', label: 'Scarcity\ntrap' },
+  ],
+};
+
+const AGREEMENT_LAYOUT: Layout = {
+  kind: 'scene',
+  scene: 'nested-corners',
+  zones: [
+    { id: 'simple', label: 'Simple' },
+    { id: 'complicated', label: 'Complicated' },
+    { id: 'complex', label: 'Complex' },
+    { id: 'chaotic', label: 'Chaotic' },
+  ],
+  x: { low: 'Close to certainty', high: 'Far from certainty →' },
+  y: { low: 'Close to agreement', high: 'Far from agreement →' },
+};
+
+const SCENARIO_LAYOUT: Layout = {
+  kind: 'plane',
+  x: { id: 'x', low: 'less', high: 'First axis' },
+  y: { id: 'y', low: 'less', high: 'Second axis' },
+  quadrants: [
+    { id: 'top-left', label: 'A' },
+    { id: 'top-right', label: 'B' },
+    { id: 'bottom-left', label: 'C' },
+    { id: 'bottom-right', label: 'D' },
+  ],
+  centre: { id: 'robust', label: 'Robust' },
+  axesFrom: 'axis-dots',
+};
+
+const SPIRAL_LAYOUT: Layout = {
+  kind: 'scene',
+  scene: 'spiral',
+  zones: [
+    { id: 'top-left', label: 'Protect' },
+    { id: 'top-right', label: 'Resist' },
+    { id: 'bottom-right', label: 'Invent' },
+    { id: 'bottom-left', label: 'Let go' },
+  ],
+};
+
+const SPECTRUM_LAYOUT: Layout = {
+  kind: 'spectrum',
+  id: 'stance',
+  low: 'Strongly disagree',
+  high: 'Strongly agree',
+};
+
+const STAR_LAYOUT: Layout = {
+  kind: 'radial',
+  axes: [
+    { id: 'separateness', label: 'Separateness' },
+    { id: 'tuning', label: 'Tuning' },
+    { id: 'action', label: 'Action' },
+    { id: 'reason', label: 'Reason to\nwork together' },
+  ],
+};
+
+const ECOCYCLE = boardTemplateOf(ECOCYCLE_LAYOUT) as BoardTemplate;
+const AGREEMENT_CERTAINTY = boardTemplateOf(AGREEMENT_LAYOUT) as BoardTemplate;
+const SCENARIO_MATRIX = boardTemplateOf(SCENARIO_LAYOUT) as BoardTemplate;
+const SPIRAL_JOURNAL = boardTemplateOf(SPIRAL_LAYOUT) as BoardTemplate;
+const SPECTRUM = axisTemplateOf(SPECTRUM_LAYOUT) as AxisTemplate;
+const STAR = axisTemplateOf(STAR_LAYOUT) as AxisTemplate;
+
+describe('layouts generate drawings', () => {
+  it('draws exactly the zones every shipped board layout declares, with its labels', () => {
+    for (const structure of STRUCTURES) {
+      for (const step of structure.steps) {
+        const layout = step.surface?.layout;
+        if (layout === undefined) continue;
+        if (layout.kind === 'grid' || layout.kind === 'plane' || layout.kind === 'scene') {
+          const template = boardTemplateOf(layout);
+          expect(template, `${structure.id}/${step.id}`).toBeDefined();
+          expect(template?.zones.map((zone) => zone.id).sort()).toEqual(
+            layoutZoneIds(layout).sort(),
+          );
+        }
+        if (layout.kind === 'spectrum' || layout.kind === 'radial') {
+          const template = axisTemplateOf(layout);
+          expect(template?.axes.map((axis) => axis.id)).toEqual(
+            layout.kind === 'spectrum' ? [layout.id] : layout.axes.map((axis) => axis.id),
+          );
+        }
+      }
     }
-    expect(Object.keys(TEMPLATES).sort()).toEqual(Object.keys(BOARD_TEMPLATES).sort());
   });
 
-  it('draws exactly the axes every position artifact may name', () => {
-    // A definition's position axes are validated against AXIS_TEMPLATES; an axis without
-    // geometry would leave a person with nowhere to stand.
-    for (const [id, axes] of Object.entries(AXIS_TEMPLATES)) {
-      expect(AXES[id]?.axes.map((axis) => axis.id).sort()).toEqual([...axes].sort());
+  it("draws each scene's fixed zone ids from the layout", () => {
+    for (const [scene, zones] of Object.entries(SCENE_ZONES)) {
+      const layout: Layout = {
+        kind: 'scene',
+        scene: scene as 'ecocycle' | 'nested-corners' | 'spiral',
+        zones: zones.map((id) => ({ id, label: `label ${id}` })),
+      };
+      const template = boardTemplateOf(layout);
+      expect(template?.zones.map((zone) => zone.id).sort()).toEqual([...zones].sort());
+      for (const zone of template?.zones ?? []) expect(zone.label).toBe(`label ${zone.id}`);
     }
-    expect(Object.keys(AXES).sort()).toEqual(Object.keys(AXIS_TEMPLATES).sort());
+  });
+
+  it('turns a grid into column boxes and rows into lanes with <row>-<column> cells', () => {
+    const template = boardTemplateOf({
+      kind: 'grid',
+      columns: [
+        { id: 'now', label: 'Now' },
+        { id: 'next', label: 'Next' },
+      ],
+      rows: [
+        { id: 'ours', label: 'Ours' },
+        { id: 'theirs', label: 'Theirs' },
+      ],
+    });
+    expect(template?.zones.map((zone) => zone.id)).toEqual([
+      'ours-now',
+      'ours-next',
+      'theirs-now',
+      'theirs-next',
+    ]);
+    const first = template?.zones[0];
+    expect(first?.shape).toEqual({ kind: 'rect', x: 0, y: 0, w: 0.5, h: 0.5 });
+    expect(template?.texts?.map((text) => text.text)).toEqual([
+      'Ours',
+      'Theirs',
+      'Now',
+      'Next',
+    ]);
+  });
+
+  it('turns a grid without rows into its columns', () => {
+    const template = boardTemplateOf({
+      kind: 'grid',
+      columns: [
+        { id: 'todo', label: 'To discuss' },
+        { id: 'doing', label: 'Discussing' },
+        { id: 'done', label: 'Discussed' },
+      ],
+    });
+    expect(template?.zones.map((zone) => zone.id)).toEqual(['todo', 'doing', 'done']);
+    expect(template?.zones[1]?.shape).toEqual({
+      kind: 'rect',
+      x: 1 / 3,
+      y: 0,
+      w: 1 / 3,
+      h: 1,
+    });
+  });
+
+  it('draws a plane with quadrants, a centre spot and axis stops', () => {
+    const layout: Layout = {
+      kind: 'plane',
+      x: {
+        id: 'x',
+        low: 'Less',
+        high: 'More',
+        stops: ['Genesis', 'Custom', 'Product'],
+      },
+      y: {
+        id: 'y',
+        low: 'Low',
+        high: 'High',
+        stops: ['Invisible', 'Visible', 'Noticed'],
+      },
+      quadrants: [
+        { id: 'top-left', label: 'TL' },
+        { id: 'top-right', label: 'TR' },
+        { id: 'bottom-left', label: 'BL' },
+        { id: 'bottom-right', label: 'BR' },
+      ],
+      centre: { id: 'robust', label: 'Robust' },
+    };
+    const template = boardTemplateOf(layout);
+    expect(template?.zones.map((zone) => zone.id)).toEqual([
+      'top-left',
+      'top-right',
+      'bottom-left',
+      'bottom-right',
+      'robust',
+    ]);
+    expect(template?.zones.find((zone) => zone.id === 'robust')?.shape.kind).toBe('ellipse');
+    const texts = template?.texts?.map((text) => text.text) ?? [];
+    for (const word of [
+      'Less',
+      'More',
+      'Low',
+      'High',
+      'Genesis',
+      'Custom',
+      'Product',
+      'Invisible',
+      'Visible',
+      'Noticed',
+    ]) {
+      expect(texts).toContain(word);
+    }
+  });
+
+  it('leaves layouts with no board drawing to their axis generator', () => {
+    expect(boardTemplateOf(SPECTRUM_LAYOUT)).toBeUndefined();
+    expect(boardTemplateOf(STAR_LAYOUT)).toBeUndefined();
+    expect(boardTemplateOf({ kind: 'chain', direction: 'down' })).toBeUndefined();
+    expect(axisTemplateOf(SCENARIO_LAYOUT)).toBeUndefined();
+    expect(axisTemplateOf(undefined)).toBeUndefined();
+  });
+
+  it('places a spectrum stop list along its line and axis stops on the plane', () => {
+    const spectrum = axisTemplateOf({
+      kind: 'spectrum',
+      id: 'stance',
+      low: 'No',
+      high: 'Yes',
+      stops: ['No', 'Unsure', 'Yes'],
+    });
+    expect(spectrum?.axes.map((axis) => axis.id)).toEqual(['stance']);
+    expect(spectrum?.texts?.filter((text) => text.size === 'small').map((text) => text.text)).toEqual(
+      expect.arrayContaining(['No', 'Unsure', 'Yes']),
+    );
   });
 });
 

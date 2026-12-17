@@ -12,13 +12,24 @@
  * circled in the circle step, so uncircled cards never reach a partner.
  */
 import { structureDefinitionSchema } from './schema.js';
-import type { StructureInput } from './schema.js';
+import type { Layout, StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Spiral Journal. */
 export const SPIRAL_JOURNAL_URL = 'https://www.liberatingstructures.com/spiral-journal';
 
 /** The structure id used in sessions, strings and exports. */
 export const SPIRAL_JOURNAL_ID = 'spiral-journal';
+
+const SPIRAL_LAYOUT: Layout = {
+  kind: 'scene',
+  scene: 'spiral',
+  zones: [
+    { id: 'top-left', label: 'Protect' },
+    { id: 'top-right', label: 'Resist' },
+    { id: 'bottom-right', label: 'Invent' },
+    { id: 'bottom-left', label: 'Let go' },
+  ],
+};
 
 /**
  * Spiral Journal.
@@ -43,6 +54,8 @@ export const spiralJournal: StructureInput = {
     note: 'The pattern restated in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'Take one question you keep returning to, and spiral in on it.',
+  serves: ['divided'],
+  produces: ['insights'],
   totalDurationMs: 120_000 + 4 * 120_000 + 120_000 + 180_000 + 180_000,
   summaryScreen: {
     title: 'Before the next structure',
@@ -60,7 +73,7 @@ export const spiralJournal: StructureInput = {
       durationMs: 120_000,
       artifacts: [],
       visibility: 'group',
-      surface: { component: 'template-board', template: 'spiral-journal' },
+      surface: { component: 'template-board', layout: SPIRAL_LAYOUT },
     },
     {
       id: 'protect',
@@ -82,7 +95,7 @@ export const spiralJournal: StructureInput = {
       visibility: 'group',
       surface: {
         component: 'template-board',
-        template: 'spiral-journal',
+        layout: SPIRAL_LAYOUT,
         artifacts: ['journal'],
         activeZone: 'top-left',
       },
@@ -107,7 +120,7 @@ export const spiralJournal: StructureInput = {
       visibility: 'group',
       surface: {
         component: 'template-board',
-        template: 'spiral-journal',
+        layout: SPIRAL_LAYOUT,
         artifacts: ['journal'],
         activeZone: 'top-right',
       },
@@ -132,7 +145,7 @@ export const spiralJournal: StructureInput = {
       visibility: 'group',
       surface: {
         component: 'template-board',
-        template: 'spiral-journal',
+        layout: SPIRAL_LAYOUT,
         artifacts: ['journal'],
         activeZone: 'bottom-right',
       },
@@ -157,7 +170,7 @@ export const spiralJournal: StructureInput = {
       visibility: 'group',
       surface: {
         component: 'template-board',
-        template: 'spiral-journal',
+        layout: SPIRAL_LAYOUT,
         artifacts: ['journal'],
         activeZone: 'bottom-left',
       },
@@ -183,7 +196,7 @@ export const spiralJournal: StructureInput = {
       visibility: 'group',
       surface: {
         component: 'template-board',
-        template: 'spiral-journal',
+        layout: SPIRAL_LAYOUT,
         artifacts: ['journal'],
       },
     },
@@ -209,7 +222,7 @@ export const spiralJournal: StructureInput = {
       visibility: 'group',
       surface: {
         component: 'template-board',
-        template: 'spiral-journal',
+        layout: SPIRAL_LAYOUT,
         artifacts: ['journal'],
       },
     },

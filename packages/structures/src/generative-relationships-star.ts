@@ -13,7 +13,7 @@
  * with four axes: 0 at the centre of the compass, 1 at its rim.
  */
 import { structureDefinitionSchema } from './schema.js';
-import type { StepInput, StructureInput } from './schema.js';
+import type { Layout, StepInput, StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Generative Relationships STAR. */
 export const GENERATIVE_RELATIONSHIPS_STAR_URL =
@@ -23,6 +23,16 @@ export const GENERATIVE_RELATIONSHIPS_STAR_URL =
 export const GENERATIVE_RELATIONSHIPS_STAR_ID = 'generative-relationships-star';
 
 type ArtifactInput = NonNullable<StepInput['artifacts']>[number];
+
+const STAR_LAYOUT: Layout = {
+  kind: 'radial',
+  axes: [
+    { id: 'separateness', label: 'Separateness' },
+    { id: 'tuning', label: 'Tuning' },
+    { id: 'action', label: 'Action' },
+    { id: 'reason', label: 'Reason to\nwork together' },
+  ],
+};
 
 const STAR: ArtifactInput = {
   id: 'star',
@@ -66,6 +76,8 @@ export const generativeRelationshipsStar: StructureInput = {
     note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'What would make the way we work together produce more than any of us could alone?',
+  serves: ['purpose'],
+  produces: ['actions', 'patterns'],
   totalDurationMs: 240_000 + 300_000 + 300_000 + 300_000 + 300_000,
   steps: [
     {
@@ -80,7 +92,7 @@ export const generativeRelationshipsStar: StructureInput = {
       artifacts: [STAR],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'axis-board', template: 'star', artifacts: ['star'] },
+      surface: { component: 'axis-board', layout: STAR_LAYOUT, artifacts: ['star'] },
     },
     {
       id: 'compare',
@@ -93,7 +105,7 @@ export const generativeRelationshipsStar: StructureInput = {
       artifacts: [STAR],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'axis-board', template: 'star', artifacts: ['star'] },
+      surface: { component: 'axis-board', layout: STAR_LAYOUT, artifacts: ['star'] },
     },
     {
       id: 'patterns',
@@ -107,7 +119,7 @@ export const generativeRelationshipsStar: StructureInput = {
       artifacts: [STAR, PATTERNS],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'axis-board', template: 'star', artifacts: ['star', 'patterns'] },
+      surface: { component: 'axis-board', layout: STAR_LAYOUT, artifacts: ['star', 'patterns'] },
     },
     {
       id: 'actions',
@@ -122,7 +134,7 @@ export const generativeRelationshipsStar: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'axis-board',
-        template: 'star',
+        layout: STAR_LAYOUT,
         artifacts: ['star', 'patterns', 'actions'],
       },
     },
@@ -140,7 +152,7 @@ export const generativeRelationshipsStar: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'axis-board',
-        template: 'star',
+        layout: STAR_LAYOUT,
         artifacts: ['star', 'patterns', 'actions'],
       },
     },

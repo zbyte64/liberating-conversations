@@ -55,6 +55,18 @@ describe('the surface dispatcher', () => {
     expect(isSurfaceComponent('whiteboard')).toBe(false);
     expect(isSurfaceComponent('merge-ladder')).toBe(true);
   });
+
+  it('lists the wave-2 component names so the coverage test stays consistent', () => {
+    for (const name of [
+      'chain-ladder',
+      'placement-board',
+      'topic-queue',
+      'verdict-board',
+      'statement-builder',
+    ]) {
+      expect(isSurfaceComponent(name)).toBe(true);
+    }
+  });
 });
 
 describe('the sticky-note board helpers', () => {

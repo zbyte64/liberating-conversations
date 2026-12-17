@@ -28,6 +28,9 @@ type Draft = {
   -readonly [Key in keyof SessionState]: SessionState[Key];
 };
 
+/** The pseudo-step a string-level side board's notes live on (ADR 0035 §5). */
+export const BOARD_STEP_ID = '@board';
+
 /**
  * The string a session carries before `start` replaces it. It has no structures, so a command
  * that needs one answers `unknown-structure` until the session starts — the same path as a
@@ -68,6 +71,8 @@ export function createSession(options: {
     timer: null,
     summary: null,
     rotation: null,
+    joins: [],
+    openSeats: [],
     stopped: false,
     banned: [],
     settings: {},
@@ -101,6 +106,8 @@ export function cloneState(state: SessionState): SessionState {
         }
       : null,
     rotation: state.rotation ? cloneRotation(state.rotation) : null,
+    joins: state.joins.map((entry) => ({ ...entry, helpers: [...entry.helpers] })),
+    openSeats: state.openSeats.map((entry) => ({ ...entry, seated: [...entry.seated] })),
     banned: [...state.banned],
     settings: { ...state.settings },
     clusters: state.clusters.map((entry) => ({
@@ -140,6 +147,7 @@ function cloneRotation(rotation: RotationState): RotationState {
 function cloneString(string: LsStringPlan): LsStringPlan {
   return {
     ...string,
+    ...(string.boards ? { boards: string.boards.map((board) => ({ ...board })) } : {}),
     steps: string.steps.map((step) => ({
       ...step,
       carryOver: step.carryOver.map((carry) => ({ ...carry })),
@@ -199,7 +207,37 @@ function moveOwnership(state: Draft, from: string, to: string): Draft {
       ),
     };
   }
+  moveIdentityReferences(state, from, to);
   return state;
+}
+
+/** Carry open seats and commitment joins over to a person's new socket id. */
+function moveIdentityReferences(state: Draft, from: string, to: string): void {
+  state.openSeats = state.openSeats.map((entry) =>
+    entry.seated.includes(from)
+      ? { ...entry, seated: entry.seated.map((peer) => (peer === from ? to : peer)) }
+      : entry,
+  );
+  state.joins = state.joins.map((entry) => ({
+    ...entry,
+    owner: entry.owner === from ? to : entry.owner,
+    helpers: entry.helpers.map((helper) => (helper === from ? to : helper)),
+  }));
+}
+
+/** A departure frees any open seat the person held and removes them as a helper. */
+function releaseSeats(state: Draft, peer: string): void {
+  state.openSeats = state.openSeats.map((entry) =>
+    entry.seated.includes(peer)
+      ? { ...entry, seated: entry.seated.filter((seated) => seated !== peer) }
+      : entry,
+  );
+  state.joins = state.joins.flatMap((entry) => {
+    if (entry.owner === peer) return [];
+    const helpers = entry.helpers.filter((helper) => helper !== peer);
+    if (helpers.length === entry.helpers.length) return [entry];
+    return helpers.length === 0 ? [] : [{ ...entry, helpers }];
+  });
 }
 
 /** Apply one event at host time `at`; returns the new state (the input is not mutated). */
@@ -311,27 +349,36 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
           ),
         };
       }
+      moveIdentityReferences(next, event.from, event.peer);
       return next;
     }
     case 'memberLeft': {
       next.roster = next.roster.filter((member) => member.peer !== event.peer);
       next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);
       // A person's own notes leave with them; their group keeps its id so a re-admitted peer
-      // can be placed back among familiar faces.
+      // can be placed back among familiar faces. String-level board notes stay on the board.
       next.artifacts = next.artifacts.filter(
-        (artifact) => artifact.owner !== event.peer || artifact.scope !== 'participant',
+        (artifact) =>
+          artifact.stepId === BOARD_STEP_ID ||
+          artifact.owner !== event.peer ||
+          artifact.scope !== 'participant',
       );
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+      releaseSeats(next, event.peer);
       return next;
     }
     case 'kicked': {
       next.roster = next.roster.filter((member) => member.peer !== event.peer);
       next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);
       next.artifacts = next.artifacts.filter(
-        (artifact) => artifact.owner !== event.peer || artifact.scope !== 'participant',
+        (artifact) =>
+          artifact.stepId === BOARD_STEP_ID ||
+          artifact.owner !== event.peer ||
+          artifact.scope !== 'participant',
       );
       if (!next.banned.includes(event.peer)) next.banned = [...next.banned, event.peer];
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+      releaseSeats(next, event.peer);
       return next;
     }
     case 'roomHostActing': {
@@ -476,9 +523,77 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       return next;
     }
     case 'voted':
-    case 'rated': {
+    case 'rated':
+    case 'chose':
+    case 'placed': {
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
       next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
+      return next;
+    }
+    case 'commitmentJoined': {
+      // One record per (step, artifact, owner): helpers are a set, and an empty one disappears.
+      const existing = next.joins.find(
+        (entry) =>
+          entry.stepId === event.stepId &&
+          entry.artifactId === event.artifactId &&
+          entry.owner === event.owner,
+      );
+      const helpers = existing?.helpers ?? [];
+      const nextHelpers = event.joined
+        ? unique([...helpers, event.helper])
+        : helpers.filter((helper) => helper !== event.helper);
+      const others = next.joins.filter(
+        (entry) =>
+          !(
+            entry.stepId === event.stepId &&
+            entry.artifactId === event.artifactId &&
+            entry.owner === event.owner
+          ),
+      );
+      next.joins =
+        nextHelpers.length === 0
+          ? others
+          : [
+              ...others,
+              {
+                stepId: event.stepId,
+                artifactId: event.artifactId,
+                owner: event.owner,
+                helpers: nextHelpers,
+              },
+            ];
+      return next;
+    }
+    case 'seatTaken': {
+      // Keyed by (string entry, step id): a repeat take is a no-op, a new take appends.
+      const existing = next.openSeats.find(
+        (entry) =>
+          entry.stringIndex === event.stringIndex && entry.stepId === event.stepId,
+      );
+      if (existing) {
+        if (!existing.seated.includes(event.peer)) {
+          next.openSeats = next.openSeats.map((entry) =>
+            entry.stringIndex === event.stringIndex && entry.stepId === event.stepId
+              ? { ...entry, seated: [...entry.seated, event.peer] }
+              : entry,
+          );
+        }
+      } else {
+        next.openSeats = [
+          ...next.openSeats,
+          { stringIndex: event.stringIndex, stepId: event.stepId, seated: [event.peer] },
+        ];
+      }
+      return next;
+    }
+    case 'seatLeft': {
+      next.openSeats = next.openSeats.map((entry) =>
+        entry.stringIndex === event.stringIndex &&
+        entry.stepId === event.stepId &&
+        entry.seated.includes(event.peer)
+          ? { ...entry, seated: entry.seated.filter((peer) => peer !== event.peer) }
+          : entry,
+      );
       return next;
     }
     case 'artifactsClustered': {
@@ -598,9 +713,13 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
   }
 }
 
-/** The value as the session record keeps it: stamped with the string entry it was written in. */
+/**
+ * The value as the session record keeps it: stamped with the string entry it was written in.
+ * A string-level board note belongs to the whole string, not one entry, so it is never stamped.
+ */
 function recorded(artifact: Artifact, entry: number | null): Artifact {
-  return entry === null ? artifact : { ...artifact, entry };
+  if (entry === null || artifact.stepId === BOARD_STEP_ID) return artifact;
+  return { ...artifact, entry };
 }
 
 /**
@@ -621,6 +740,44 @@ function upsertArtifact(artifacts: readonly Artifact[], artifact: Artifact): Art
   );
   if (at < 0) return [...artifacts, copy];
   return artifacts.map((candidate, index) => (index === at ? copy : candidate));
+}
+
+/** The people seated in an open-seat step (ADR 0035 §13); empty when none have taken one. */
+export function seatsOf(
+  state: SessionState,
+  stringIndex: number,
+  stepId: string,
+): readonly string[] {
+  return (
+    state.openSeats.find(
+      (entry) => entry.stringIndex === stringIndex && entry.stepId === stepId,
+    )?.seated ?? []
+  );
+}
+
+/** The helpers who joined one commitment (ADR 0035 §11); empty when nobody has joined. */
+export function helpersOf(
+  state: SessionState,
+  stepId: string,
+  artifactId: string,
+  owner: string,
+): readonly string[] {
+  return (
+    state.joins.find(
+      (entry) =>
+        entry.stepId === stepId && entry.artifactId === artifactId && entry.owner === owner,
+    )?.helpers ?? []
+  );
+}
+
+/** The live notes on one string-level board (ADR 0035 §5), in the order they were written. */
+export function boardNotesOf(state: SessionState, boardId: string): Artifact[] {
+  return state.artifacts.filter(
+    (artifact) =>
+      artifact.stepId === BOARD_STEP_ID &&
+      artifact.artifactId === boardId &&
+      artifact.deleted !== true,
+  );
 }
 
 /** Members of a group, as the UI shows them. */
@@ -659,6 +816,8 @@ function declaredVisibility(
   stepId: string,
   artifactId: string,
 ): 'all' | 'group' | 'agents-excluded' | undefined {
+  // Board notes are visible to everyone, agents included (ADR 0035 §5).
+  if (stepId === BOARD_STEP_ID) return 'all';
   for (const structure of state.string.structures) {
     const step = structure.steps.find((candidate) => candidate.id === stepId);
     if (step?.artifacts.some((artifact) => artifact.id === artifactId)) {
@@ -684,9 +843,12 @@ export function redactForAgent(state: SessionState, agentPeer: string): SessionS
   const next: Draft = cloneState(state);
   next.lobby = [];
   next.banned = [];
+  // A held value is its author's until released (ADR 0035 §3): an agent's snapshot obeys the
+  // same boundary as its live view, including held ballots.
   const keep = (artifact: Artifact): boolean =>
-    declaredVisibility(state, artifact.stepId, artifact.artifactId) === 'all' ||
-    artifact.owner === agentPeer;
+    (declaredVisibility(state, artifact.stepId, artifact.artifactId) === 'all' ||
+      artifact.owner === agentPeer) &&
+    (artifact.held !== true || artifact.owner === agentPeer);
   next.artifacts = next.artifacts.filter(keep);
   next.outputs = next.outputs.filter(keep);
   if (next.summary) {

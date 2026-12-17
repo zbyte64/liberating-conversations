@@ -59,21 +59,31 @@ describe('carrying a status through a step artifact', () => {
 });
 
 describe('the active zone of a template board', () => {
-  it('names a zone of the template it is drawn on', () => {
+  const spiralLayout = {
+    kind: 'scene' as const,
+    scene: 'spiral' as const,
+    zones: [
+      { id: 'top-left', label: 'Protect' },
+      { id: 'top-right', label: 'Resist' },
+      { id: 'bottom-right', label: 'Invent' },
+      { id: 'bottom-left', label: 'Let go' },
+    ],
+  };
+  it('names a zone of the layout it is drawn on', () => {
     expect(
       surfaceSchema.safeParse({
         component: 'template-board',
-        template: 'spiral-journal',
+        layout: spiralLayout,
         activeZone: 'top-left',
       }).success,
     ).toBe(true);
   });
 
-  it('rejects a zone the template does not have', () => {
+  it('rejects a zone the layout does not have', () => {
     expect(
       surfaceSchema.safeParse({
         component: 'template-board',
-        template: 'spiral-journal',
+        layout: spiralLayout,
         activeZone: 'centre',
       }).success,
     ).toBe(false);

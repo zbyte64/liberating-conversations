@@ -6,15 +6,23 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CHOOSE_IDEAS_TEMPLATE_ID,
   CREATIVE_DESTRUCTION_ID,
   FIFTEEN_PERCENT_SOLUTIONS_ID,
+  GET_UNSTUCK_TEMPLATE_ID,
+  HEAR_THE_SPREAD_TEMPLATE_ID,
   IMPROMPTU_NETWORKING_ID,
   KICKOFF_TEMPLATE_ID,
   MIN_SPECS_ID,
   ONE_TWO_FOUR_ALL_ID,
+  PEER_HELP_TEMPLATE_ID,
   RETROSPECTIVE_TEMPLATE_ID,
+  RISK_CHECK_TEMPLATE_ID,
   SHIFT_AND_SHARE_ID,
+  SHOWCASE_TEMPLATE_ID,
   SPIRAL_JOURNAL_ID,
+  STRATEGY_CHECK_TEMPLATE_ID,
+  TEAM_AGREEMENTS_TEMPLATE_ID,
   TEMPLATES,
   WHAT_SO_WHAT_NOW_WHAT_ID,
   buildTemplate,
@@ -31,12 +39,22 @@ import {
 const resolve = findStructure;
 
 describe('starter templates', () => {
-  it('offers the two the roadmap names, by id', () => {
+  it('offers kickoff, retrospective and the eight situation recipes, by id', () => {
     expect(TEMPLATES.map((template) => template.id)).toEqual([
       KICKOFF_TEMPLATE_ID,
       RETROSPECTIVE_TEMPLATE_ID,
+      GET_UNSTUCK_TEMPLATE_ID,
+      RISK_CHECK_TEMPLATE_ID,
+      CHOOSE_IDEAS_TEMPLATE_ID,
+      TEAM_AGREEMENTS_TEMPLATE_ID,
+      HEAR_THE_SPREAD_TEMPLATE_ID,
+      PEER_HELP_TEMPLATE_ID,
+      STRATEGY_CHECK_TEMPLATE_ID,
+      SHOWCASE_TEMPLATE_ID,
     ]);
-    expect(findTemplate(RETROSPECTIVE_TEMPLATE_ID)).toBeDefined();
+    for (const id of [KICKOFF_TEMPLATE_ID, RETROSPECTIVE_TEMPLATE_ID, GET_UNSTUCK_TEMPLATE_ID]) {
+      expect(findTemplate(id), id).toBeDefined();
+    }
     expect(findTemplate('nope')).toBeUndefined();
   });
 
@@ -144,5 +162,52 @@ describe('starter templates', () => {
       const structure = findStructure(last?.structureId ?? '');
       expect(structure?.summaryScreen, string.id).toBeDefined();
     }
+  });
+
+  it('validates every situation recipe against the schema and the carry-over rules', () => {
+    for (const template of TEMPLATES) {
+      const string = buildTemplate(template);
+      expect(lsStringSchema.safeParse(string).success, template.id).toBe(true);
+      expect(checkCarryOvers(string, plansFor(string, resolve)), template.id).toEqual([]);
+      // Every recipe carries a title, a one-line situation and a session question.
+      expect(template.title.length, template.id).toBeGreaterThan(0);
+      expect(template.summary.length, template.id).toBeGreaterThan(0);
+      expect(string.invitation.length, template.id).toBeGreaterThan(0);
+      expect(string.summary.length, template.id).toBeLessThanOrEqual(400);
+      // Every step names the invitation the room hears for it.
+      for (const step of string.steps) {
+        expect(step.invitation, `${template.id}: ${step.structureId}`).toBeTruthy();
+      }
+      // Carry-overs only connect neighbouring structures, and none sits on the first step.
+      expect(string.steps[0]?.carryOver, template.id).toEqual([]);
+      for (const step of string.steps) {
+        for (const carry of step.carryOver) expect(carry.scope, template.id).toBe('own');
+      }
+    }
+  });
+
+  it('scales the two long strategy-check structures to 70%', () => {
+    const template = findTemplate(STRATEGY_CHECK_TEMPLATE_ID);
+    if (!template) throw new Error('strategy-check template missing');
+    const string = buildTemplate(template);
+    expect(string.steps.map((step) => step.durationMs)).toEqual([700, 700, undefined]);
+  });
+
+  it('wires the recipes’ carry-overs where the string hands work on', () => {
+    const getUnstuckTemplate = findTemplate(GET_UNSTUCK_TEMPLATE_ID);
+    if (!getUnstuckTemplate) throw new Error('get-unstuck template missing');
+    const getUnstuck = buildTemplate(getUnstuckTemplate);
+    expect(getUnstuck.steps[1]?.carryOver).toEqual([
+      { fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' },
+    ]);
+    expect(getUnstuck.steps[2]?.carryOver).toEqual([
+      { fromArtifact: 'my-next-step', toArtifact: 'my-next-step', scope: 'own' },
+    ]);
+    const chooseTemplate = findTemplate(CHOOSE_IDEAS_TEMPLATE_ID);
+    if (!chooseTemplate) throw new Error('choose-ideas template missing');
+    const choose = buildTemplate(chooseTemplate);
+    expect(choose.steps[1]?.carryOver).toEqual([
+      { fromArtifact: 'ideas', toArtifact: 'solo-notes', scope: 'own' },
+    ]);
   });
 });

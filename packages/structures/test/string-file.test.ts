@@ -6,6 +6,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CRITICAL_UNCERTAINTIES_ID,
+  ECOCYCLE_PLANNING_ID,
   FIFTEEN_PERCENT_SOLUTIONS_ID,
   SPIRAL_JOURNAL_ID,
   STRING_FILE_FORMAT,
@@ -243,6 +245,94 @@ describe('what a declared surface needs from the plan (Phase 7)', () => {
       label: 'Our idea',
       held: true,
     });
+  });
+});
+
+describe('stored templates migrate to layouts at read time (ADR 0035 §1)', () => {
+  const stringOf = (structureId: string, id: string) =>
+    parseLsString({
+      id,
+      title: 'Old saved string',
+      summary: 'Saved before layouts existed.',
+      invitation: 'What should we revisit?',
+      steps: [{ structureId }],
+    });
+
+  it('reads an old scene template as the equivalent scene layout with its labels', () => {
+    const file = toStringFile(
+      stringOf(ECOCYCLE_PLANNING_ID, 'old-ecocycle'),
+      resolve,
+    );
+    const stored = JSON.parse(JSON.stringify(file)) as {
+      structures: Array<{
+        steps: Array<{ surface?: Record<string, unknown> }>;
+      }>;
+    };
+    for (const structure of stored.structures) {
+      for (const step of structure.steps) {
+        if (step.surface === undefined) continue;
+        step.surface = {
+          component: 'template-board',
+          template: 'ecocycle',
+          artifacts: step.surface['artifacts'],
+          ...(step.surface['highlight'] !== undefined
+            ? { highlight: step.surface['highlight'] }
+            : {}),
+        };
+      }
+    }
+    const read = readStringFile(JSON.stringify(stored));
+    if (!read.ok) throw new Error(read.error);
+    const steps = read.file.structures[0]?.steps ?? [];
+    const layout = steps[0]?.surface?.layout;
+    expect(layout).toMatchObject({ kind: 'scene', scene: 'ecocycle' });
+    if (layout?.kind !== 'scene') throw new Error('the stored template became a scene layout');
+    expect(layout.zones.find((zone) => zone.id === 'rigidity-trap')?.label).toBe('Rigidity\ntrap');
+    expect(steps.find((step) => step.id === 'traps')?.surface).toMatchObject({
+      highlight: ['rigidity-trap', 'scarcity-trap'],
+    });
+    expect(steps.every((step) => !('template' in (step.surface ?? {})))).toBe(true);
+  });
+
+  it('moves an old scenario-matrix axesFrom into the migrated plane layout', () => {
+    const file = toStringFile(
+      stringOf(CRITICAL_UNCERTAINTIES_ID, 'old-critical'),
+      resolve,
+    );
+    const stored = JSON.parse(JSON.stringify(file)) as {
+      structures: Array<{
+        steps: Array<{ surface?: Record<string, unknown> }>;
+      }>;
+    };
+    for (const structure of stored.structures) {
+      for (const step of structure.steps) {
+        if (step.surface?.['component'] !== 'template-board') continue;
+        step.surface = {
+          component: 'template-board',
+          template: 'scenario-matrix',
+          artifacts: step.surface['artifacts'],
+          axesFrom: 'axis-dots',
+          ...(step.surface['highlight'] !== undefined
+            ? { highlight: step.surface['highlight'] }
+            : {}),
+        };
+      }
+    }
+    const read = readStringFile(JSON.stringify(stored));
+    if (!read.ok) throw new Error(read.error);
+    const layout = read.file.structures[0]?.steps[3]?.surface?.layout;
+    expect(layout).toMatchObject({
+      kind: 'plane',
+      axesFrom: 'axis-dots',
+      centre: { id: 'robust', label: 'Robust' },
+    });
+    if (layout?.kind !== 'plane') throw new Error('the stored template became a plane layout');
+    expect(layout.quadrants?.map((quadrant) => quadrant.id)).toEqual([
+      'top-left',
+      'top-right',
+      'bottom-left',
+      'bottom-right',
+    ]);
   });
 });
 

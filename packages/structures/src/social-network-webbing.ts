@@ -79,6 +79,8 @@ export const socialNetworkWebbing: StructureInput = {
     note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'Who is already connected to what we are trying to do, and who could be?',
+  serves: ['understand'],
+  produces: ['commitments', 'people'],
   totalDurationMs: (8 + 3 + 10 + 10 + 7 + 12 + 5) * 60_000,
   steps: [
     {

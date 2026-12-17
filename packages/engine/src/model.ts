@@ -79,25 +79,55 @@ export interface SkippedStep {
 /** What one artifact declares, as the engine needs it (never the whole definition). */
 export interface ArtifactPlan {
   readonly id: string;
-  /** `notes`, `list`, `votes`, `commitment`, `rating` or `none`. */
+  /** `notes`, `list`, `votes`, `choice`, `placement`, `commitment`, `rating` or `none`. */
   readonly kind: string;
   /** `participant` or `group`: who a value belongs to. */
   readonly scope: 'participant' | 'group';
   /** `none`, `own` or `group`: how it travels into later steps of the same structure. */
   readonly carry: 'none' | 'own' | 'group';
-  /** `votes`: how many dots each voter may place (the plan's count; 3 when absent). */
+  /** `votes`: how many points each voter may place (the plan's allocation; 3 when absent). */
   readonly jar?: number;
+  /** `votes`: the points one dot is worth (ADR 0035 §12); absent means 1. */
+  readonly step?: number;
+  /** `votes`: the points allowed on one entry, in points (ADR 0035 §12). */
+  readonly maxPerEntry?: number;
+  /** `votes`: apply the allocation to each slot separately (ADR 0035 §8). */
+  readonly perSlot?: boolean;
   /** The definition's label ("My 15%"); absent means the client shows the artifact id. */
   readonly label?: string;
   /** Values stay private to their author until a facilitator releases the artifact. */
   readonly held?: boolean;
+  /** When held values open (ADR 0035 §3): `step-end` also opens them when the step is left. */
+  readonly reveal?: 'release' | 'step-end';
+  /** `choice` / `placement`: the notes artifact of this step whose cards are chosen or placed. */
+  readonly of?: string;
+  /** `choice`: the options a card may take, in declaration order (ADR 0035 §12). */
+  readonly options?: readonly { readonly id: string; readonly label: string }[];
+  /** `choice`: the options are the fixed per-card consent set (ADR 0035 §7). */
+  readonly consent?: true;
+  /** `notes`: the sentence-composer starter (ADR 0035 §8). */
+  readonly prefix?: string;
+  /** `notes`: the columns a slot card fills (2–6, unique ids; ADR 0035 §8). */
+  readonly slots?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly prefix?: string;
+  }[];
+  /** `notes`: the assembled sentence template with `{slotId}` placeholders (ADR 0035 §8). */
+  readonly sentence?: string;
   /** A notes artifact whose cards each hang on a card of this artifact (the step's `attachTo`). */
   readonly attachTo?: string;
+  /** A self-attaching notes artifact's maximum chain depth, the root counting as 1 (ADR 0035 §4). */
+  readonly depth?: number;
+  /** A commitment that asks for a by-when date (ADR 0035 §11). */
+  readonly due?: boolean;
+  /** A commitment others may join as helpers (ADR 0035 §11). */
+  readonly joinable?: boolean;
   /** `facilitator`: only a peer with `facilitate` may write it (the step's `writer`). */
   readonly writer?: 'facilitator';
   /** `client`: the step's client (its `roles`) cannot see these values, and cannot write them. */
   readonly hiddenFrom?: 'client';
-  /** `position`: the axes a person places themself on, in declaration order. */
+  /** `position` / `placement`: the axes a value places on, in declaration order. */
   readonly axes?: readonly string[];
   /** `links`: the notes artifact whose cards a link joins, and the relations a link may name. */
   readonly between?: string;
@@ -172,10 +202,12 @@ export interface StepPlan {
   readonly surface?: {
     readonly component: string;
     readonly artifacts?: readonly string[];
-    readonly template?: string;
+    /**
+     * The board layout declaration (ADR 0035 §1), carried data the engine never reads: the
+     * client turns it into a drawing. Deliberately untyped here so the engine stays agnostic.
+     */
+    readonly layout?: unknown;
     readonly highlight?: readonly string[];
-    /** `template-board` (scenario matrix): the votes artifact whose top two cards label the axes. */
-    readonly axesFrom?: string;
     /** `drawing-board`: the drawing artifacts of earlier steps the board shows. */
     readonly drawingsFrom?: readonly string[];
     /** `network-map`: the step whose links the map weaves. */
@@ -190,12 +222,25 @@ export interface StepPlan {
    * that chooses every round's client, and any other `round` marks the step that runs that
    * round. Absent: the step has no client.
    */
-  readonly roles?: { readonly round: number; readonly pick: 'rotate' | 'chosen' };
+  readonly roles?: {
+    readonly round: number;
+    readonly pick: 'rotate' | 'chosen' | 'open';
+    /** `pick: 'open'`: how many seats the circle holds (3–8; ADR 0035 §13). */
+    readonly seats?: number;
+  };
   /**
-   * Blind routing (the card mill): the notes artifact `of` whose cards this step hands out
-   * to rate, and `round` (1 to 5), which sets the offset (see `routing.ts`). Absent: no routing.
+   * Blind routing (the card mill): the notes artifact `of` whose cards this step hands out,
+   * and `round` (1 to 5), which sets the offset (see `routing.ts`). `action` is `rate` (the
+   * default: 25/10 scores) or `build` (a notes artifact attaching to `of` must hang on the card
+   * routed to the writer). `deal` is `rotate` (the seat shift) or `shuffle` (a deterministic
+   * derangement per round; ADR 0035 §9). Absent: no routing.
    */
-  readonly routing?: { readonly of: string; readonly round: number };
+  readonly routing?: {
+    readonly of: string;
+    readonly round: number;
+    readonly action?: 'rate' | 'build';
+    readonly deal?: 'rotate' | 'shuffle';
+  };
   /**
    * A widening step (the next step's conversation in smaller groups): skipped when its groups
    * and the next step's would both seat the whole room. Absent: the step always runs.
@@ -230,6 +275,13 @@ export interface CarryOver {
   readonly scope: 'own' | 'group';
 }
 
+/** One string-level side board (ADR 0035 §5): a label and optional prompt; its notes live on `@board`. */
+export interface BoardPlan {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt?: string;
+}
+
 /** One entry of an LS string, as the session runs it. */
 export interface StringEntry {
   readonly structureId: string;
@@ -254,6 +306,8 @@ export interface LsStringPlan {
   readonly invitation: string;
   readonly steps: readonly StringEntry[];
   readonly structures: readonly StructurePlan[];
+  /** String-level side boards carried across every step and structure (ADR 0035 §5). */
+  readonly boards?: readonly BoardPlan[];
 }
 
 /**
@@ -324,6 +378,13 @@ export interface Artifact {
    * move and carry. Absent on every other value.
    */
   readonly attachedTo?: string;
+  /** A commitment's by-when date (`YYYY-MM-DD`), when its artifact asks for one (ADR 0035 §11). */
+  readonly due?: string;
+  /**
+   * The slot (id) this card fills on a slotted notes artifact (ADR 0035 §8); kept by every edit,
+   * move and carry. Absent on every other value.
+   */
+  readonly slot?: string;
   /** The status a card carries (a `statuses` artifact); absent on a card with none. */
   readonly status?: string;
   /** The peer who set `status`, so a marker's rule and the record both name them. */
@@ -444,6 +505,16 @@ export interface SessionState {
    */
   readonly rotation: RotationState | null;
   /**
+   * Helpers who joined a joinable commitment (ADR 0035 §11), keyed by (step, artifact, owner).
+   * One record per commitment somebody has joined.
+   */
+  readonly joins: readonly CommitmentJoin[];
+  /**
+   * Who sits in an open-seat step (ADR 0035 §13), keyed by (string entry, step id). Only steps
+   * created since the first seat was taken have a record here.
+   */
+  readonly openSeats: readonly OpenSeats[];
+  /**
    * True once the string's closing summary is up: the session has run out of structures. The
    * roster and the artifacts stay, so the room can still read what it produced.
    */
@@ -527,6 +598,21 @@ export interface RotationState {
   readonly seen: readonly (readonly [string, string])[];
 }
 
+/** The helpers of one joinable commitment (ADR 0035 §11). */
+export interface CommitmentJoin {
+  readonly stepId: string;
+  readonly artifactId: string;
+  readonly owner: string;
+  readonly helpers: readonly string[];
+}
+
+/** The seated people of one open-seat step (ADR 0035 §13). */
+export interface OpenSeats {
+  readonly stringIndex: number;
+  readonly stepId: string;
+  readonly seated: readonly string[];
+}
+
 /** The summary screen between two structures, as the session holds it. */
 export interface SummaryState {
   /** The entry that just finished. */
@@ -602,9 +688,9 @@ export type Command =
     }
   /**
    * A dot: round `side` votes for the artifact `forId` (owned by `forOwner`). The same command
-   * takes the dot back. `allocation` is the step's declared dot count. `noteFor` names one
-   * note card of a `notes` target: a board holds many cards per owner, so a dot lands on a
-   * card, not on the artifact as a whole.
+   * takes the dot back. `allocation` is the step's declared allocation in points (each dot is
+   * worth the artifact's `step`). `noteFor` names one note card of a `notes` target: a board
+   * holds many cards per owner, so a dot lands on a card, not on the artifact as a whole.
    */
   | {
       readonly type: 'vote';
@@ -616,6 +702,27 @@ export type Command =
       readonly allocation?: number;
     }
   /**
+   * Choose an option for one card of a `choice` artifact (ADR 0035 §12); `null` clears the
+   * card's choice. `noteId` must name a live card of the artifact's `of`.
+   */
+  | {
+      readonly type: 'choose';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly option: string | null;
+    }
+  /**
+   * Place one card of a `placement` artifact on some of its axes (fractions 0–1, rounded to
+   * three decimals); `null` takes the card off the owner's map (ADR 0035 §2). The given axes
+   * merge with the card's other axes.
+   */
+  | {
+      readonly type: 'placeCard';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly values: Readonly<Record<string, number>> | null;
+    }
+  /**
    * Write an entry. `artifact` is the receiving artifact, `artifactId` the alias some
    * structures use (a list built from another artifact); `text` wins over `list`.
    */
@@ -625,6 +732,10 @@ export type Command =
       readonly text?: string;
       /** The card of the `attachTo` artifact this note hangs on; required when the artifact declares one. */
       readonly attachedTo?: string;
+      /** A commitment's by-when date (`YYYY-MM-DD`); only when the commitment artifact asks for one. */
+      readonly due?: string;
+      /** The slot this card fills; required when the notes artifact declares `slots` (ADR 0035 §8). */
+      readonly slot?: string;
       readonly artifact?: string;
       readonly list?: readonly string[];
       /** Which entry a list replaces (a callout for a "call out the name" step). */
@@ -642,6 +753,44 @@ export type Command =
       readonly text: string;
       /** Re-hang the card on another live card of the step's `attachTo` artifact. */
       readonly attachedTo?: string;
+    }
+  /**
+   * Join or leave a joinable commitment as a helper (ADR 0035 §11). `owner` names the person
+   * whose commitment is joined (never the sender); `stepId` defaults to the current step.
+   */
+  | {
+      readonly type: 'joinCommitment';
+      readonly artifactId: string;
+      readonly owner: string;
+      readonly join: boolean;
+      readonly stepId?: string;
+    }
+  /**
+   * Take a free seat in an open-seat step (`roles.pick: 'open'`, ADR 0035 §13). Agents never sit.
+   */
+  | { readonly type: 'takeSeat' }
+  /**
+   * Leave an open seat (ADR 0035 §13). A facilitator may name `peer` to free a seat for somebody
+   * who is away; anybody else leaving their own seat names nobody.
+   */
+  | { readonly type: 'leaveSeat'; readonly peer?: string }
+  /** Write a note on one string-level side board (`@board`, ADR 0035 §5). */
+  | { readonly type: 'postBoardNote'; readonly boardId: string; readonly text: string }
+  /** Edit one of the sender's own board notes. */
+  | {
+      readonly type: 'editBoardNote';
+      readonly boardId: string;
+      readonly noteId: string;
+      readonly text: string;
+    }
+  /** Tear off one of the sender's own board notes. */
+  | { readonly type: 'deleteBoardNote'; readonly boardId: string; readonly noteId: string }
+  /** Mark a board note `addressed`, or clear it with `null` (anyone admitted may, ADR 0035 §5). */
+  | {
+      readonly type: 'markBoardNote';
+      readonly boardId: string;
+      readonly noteId: string;
+      readonly status: 'addressed' | null;
     }
   /** Join two cards of a `links` artifact with a relation (one link per unordered pair and relation). */
   | {
@@ -884,6 +1033,33 @@ export type Event =
     }
   /** A rating was written, or the same rater replaced it within the step. */
   | { readonly type: 'rated'; readonly artifact: Artifact }
+  /** A helper joined (`joined: true`) or left (`joined: false`) a commitment (ADR 0035 §11). */
+  | {
+      readonly type: 'commitmentJoined';
+      readonly stepId: string;
+      readonly artifactId: string;
+      readonly owner: string;
+      readonly helper: string;
+      readonly joined: boolean;
+    }
+  /** A person took a seat in an open-seat step (ADR 0035 §13). */
+  | {
+      readonly type: 'seatTaken';
+      readonly stringIndex: number;
+      readonly stepId: string;
+      readonly peer: string;
+    }
+  /** A person left a seat in an open-seat step (ADR 0035 §13). */
+  | {
+      readonly type: 'seatLeft';
+      readonly stringIndex: number;
+      readonly stepId: string;
+      readonly peer: string;
+    }
+  /** One person's choices for a `choice` artifact were written (`option` absent: cleared). */
+  | { readonly type: 'chose'; readonly artifact: Artifact }
+  /** One owner's placements for a `placement` artifact were written (`null`: a card removed). */
+  | { readonly type: 'placed'; readonly artifact: Artifact }
   /** A step's artifact values were gathered into labelled clusters (`organize`). */
   | {
       readonly type: 'artifactsClustered';

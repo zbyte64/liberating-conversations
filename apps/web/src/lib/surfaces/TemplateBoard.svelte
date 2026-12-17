@@ -33,6 +33,7 @@
   import { rungMark } from './ladder';
   import { autoList, reducedMotion } from './motion';
   import NoteBoard from './NoteBoard.svelte';
+  import { boardTemplateOf } from './layout';
   import { axisTitles, clampToQuadrant, quadrantsOf } from './scenario';
   import TemplateArt from './TemplateArt.svelte';
   import {
@@ -44,7 +45,6 @@
     clearOfTitles,
     freeSpot,
     occupiedZones,
-    TEMPLATES,
     zoneBox,
     type Place,
   } from './template';
@@ -59,10 +59,11 @@
     onDeleteNote,
   }: SurfaceProps = $props();
 
-  const template = $derived(TEMPLATES[view.surface?.template ?? '']);
+  const layout = $derived(view.surface?.layout);
+  const template = $derived(boardTemplateOf(layout));
   const highlight = $derived(new Set(view.surface?.highlight ?? []));
   /** The Spiral Journal: a journal of circled cards, not a diagram people fill (catalog §2.2). */
-  const journal = $derived(template?.id === 'spiral-journal');
+  const journal = $derived(layout?.kind === 'scene' && layout.scene === 'spiral');
   const undo = getUndoContext();
 
   /**
@@ -162,20 +163,27 @@
   );
 
   /** The two axis titles of a scenario matrix, from the votes the group cast. */
+  const axesFrom = $derived(layout?.kind === 'plane' ? layout.axesFrom : undefined);
   const titles = $derived(
-    view.surface?.axesFrom ? axisTitles(view.priorRungs, view.surface.axesFrom) : {},
+    axesFrom === undefined ? {} : axisTitles(view.priorRungs, axesFrom),
   );
 
   /**
-   * The scenario matrix's quadrants (scenario.ts). Only a step without a highlight places people
-   * in quadrants; the strategies' "robust" step highlights a zone and lets anyone move a card.
+   * The scenario matrix's quadrants (scenario.ts). Only a plane that takes its axis labels from
+   * earlier votes places people in quadrants; the strategies' "robust" step highlights a zone
+   * and lets anyone move a card.
    */
+  const scenario = $derived(
+    layout?.kind === 'plane' &&
+      layout.axesFrom !== undefined &&
+      layout.quadrants !== undefined,
+  );
   const agents = $derived(
     new Set(view.roster.filter((member) => member.agent).map((member) => member.peer)),
   );
   const quadrants = $derived(quadrantsOf(view.groups, (peer) => agents.has(peer)));
   const myQuadrant = $derived(
-    template?.id === 'scenario-matrix' && view.surface?.highlight === undefined
+    scenario && view.surface?.highlight === undefined
       ? quadrants.get(ownPeerId)
       : undefined,
   );
@@ -196,7 +204,9 @@
    */
   function placedAt(x: number, y: number): Place {
     if (activeZone !== undefined) return clampToZone({ x, y }, activeZone);
-    if (myQuadrant !== undefined) return clampToQuadrant({ x, y }, myQuadrant);
+    if (myQuadrant !== undefined && template !== undefined) {
+      return clampToQuadrant({ x, y }, myQuadrant, template);
+    }
     return template ? clearOfTitles(template, { x, y }) : { x, y };
   }
 

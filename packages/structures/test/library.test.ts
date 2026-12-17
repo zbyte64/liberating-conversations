@@ -76,6 +76,27 @@ describe('the shipped library', () => {
     }
   });
 
+  it('declares the rungs it serves and the artifacts it produces for every shipped definition', () => {
+    for (const structure of STRUCTURES) {
+      const serves = structure.serves;
+      expect(serves, structure.id).toBeDefined();
+      expect(serves?.length, structure.id).toBeGreaterThanOrEqual(1);
+      expect(serves?.length, structure.id).toBeLessThanOrEqual(3);
+      expect(new Set(serves).size, structure.id).toBe(serves?.length);
+      const produces = structure.produces;
+      expect(produces, structure.id).toBeDefined();
+      expect(produces?.length, structure.id).toBeGreaterThanOrEqual(1);
+      expect(produces?.length, structure.id).toBeLessThanOrEqual(6);
+      expect(new Set(produces).size, structure.id).toBe(produces?.length);
+      const declared = new Set(
+        structure.steps.flatMap((step) => step.artifacts.map((artifact) => artifact.id)),
+      );
+      for (const id of produces ?? []) {
+        expect(declared.has(id), `${structure.id} produces ${id}`).toBe(true);
+      }
+    }
+  });
+
   it('gives every structure a canonical Liberating Structures page and attribution', () => {
     const pages: Record<string, string> = {
       [IMPROMPTU_NETWORKING_ID]: IMPROMPTU_NETWORKING_URL,
@@ -230,7 +251,7 @@ describe('each structure declares the surface it is drawn with (Phase 7)', () =>
     const harvest = findStructure(ONE_TWO_FOUR_ALL_ID)?.steps[3]?.artifacts.find(
       (artifact) => artifact.id === 'harvest',
     );
-    expect(harvest?.held).toBe(false);
+    expect(harvest?.held).toBeUndefined();
   });
 
   it('gives Impromptu Networking a partner card for its rounds only', () => {
@@ -291,7 +312,11 @@ describe('artifact kinds (Phase 3)', () => {
       ordered: true,
       maxLength: 280,
     });
-    expect(artifactKindSchema.parse({ kind: 'votes' })).toEqual({ kind: 'votes', allocation: 3 });
+    expect(artifactKindSchema.parse({ kind: 'votes' })).toEqual({
+      kind: 'votes',
+      allocation: 3,
+      step: 1,
+    });
     expect(artifactKindSchema.parse({ kind: 'commitment' })).toEqual({
       kind: 'commitment',
       maxLength: 280,

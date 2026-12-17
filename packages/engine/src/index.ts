@@ -58,6 +58,7 @@ export {
   COMMAND_TYPES,
   beginRotation,
   carryArtifacts,
+  choicesOf,
   currentEntry,
   currentStep,
   currentStructure,
@@ -73,15 +74,19 @@ export {
   partnershipsOf,
   recordRound,
   rotationRound,
+  placementsOf,
   runningRound,
   skippedOnAdvance,
   seatRotation,
   stringFor,
   validateCommand,
+  votePointsOf,
   votesOf,
   type CommandContext,
+  type Placements,
   type RotationOptions,
   type VoteDot,
+  type VotePoint,
 } from './commands.js';
 export {
   all,
@@ -116,9 +121,11 @@ export {
 export type {
   Artifact,
   ArtifactPlan,
+  BoardPlan,
   Capability,
   CarryOver,
   Cluster,
+  CommitmentJoin,
   Command,
   CommandResult,
   Event,
@@ -126,6 +133,7 @@ export type {
   GroupingPlan,
   LsStringPlan,
   NoteOrigin,
+  OpenSeats,
   PendingKnock,
   RejectionReason,
   RotationState,
@@ -154,14 +162,18 @@ export {
   type Snapshot,
 } from './replica.js';
 export {
+  BOARD_STEP_ID,
   applyEvent,
+  boardNotesOf,
   cloneState,
   createSession,
   emptyString,
   groupOf,
+  helpersOf,
   lobbyEntryOf,
   memberOf,
   redactForAgent,
+  seatsOf,
   unique,
 } from './state.js';
 export {
@@ -169,8 +181,10 @@ export {
   routedTo,
   routeRound,
   routingOrder,
+  shuffleMapping,
   type Rating,
   type RoutedCard,
+  type RoutingDeal,
 } from './routing.js';
 export { linesOf, ownerLabel, stepArtifacts, structureOf, valuesAt } from './readable.js';
 export {

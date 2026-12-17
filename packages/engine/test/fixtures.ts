@@ -649,6 +649,55 @@ export const groupStatusFixture: StructurePlan = oneStep({
   ],
 });
 
+/** One step declaring a note board with a consent choice and a participant placement of it. */
+export const BALLOT_FIXTURE = 'ballot-fixture';
+
+export const ballotFixture: StructurePlan = oneStep({
+  id: BALLOT_FIXTURE,
+  steps: [
+    {
+      id: 'vote',
+      title: 'Vote',
+      prompt: 'Write, choose and place.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'notes',
+          kind: { kind: 'notes' },
+          label: 'Ideas',
+          scope: 'participant',
+          carry: 'none',
+        },
+        {
+          id: 'pick',
+          kind: {
+            kind: 'choice',
+            of: 'notes',
+            options: [
+              { id: 'agree', label: 'Agree' },
+              { id: 'not-yet', label: 'Not yet' },
+              { id: 'object', label: 'Object' },
+            ],
+            consent: true,
+          },
+          label: 'Consent',
+          scope: 'participant',
+          carry: 'none',
+        },
+        {
+          id: 'places',
+          kind: { kind: 'placement', of: 'notes', axes: ['x'] },
+          label: 'Place',
+          scope: 'participant',
+          carry: 'none',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 /** The id of the chosen-spotlight fixture below. */
 export const CHOSEN_FIXTURE = 'chosen-fixture';
 
@@ -696,6 +745,7 @@ export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   statusFixture,
   groupStatusFixture,
   routedFixture,
+  ballotFixture,
   ...STRUCTURES,
 ]);
 

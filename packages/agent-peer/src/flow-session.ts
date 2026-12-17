@@ -49,6 +49,7 @@ import {
   findStructure,
   lsStringSchema,
   plansFor,
+  type Layout,
   type LsString,
   type StructureDefinition,
 } from '@libcon/structures';
@@ -115,6 +116,9 @@ export function planForString(string: LsString): LsStringPlan {
     title: string.title,
     summary: string.summary,
     invitation: string.invitation,
+    ...(string.boards
+      ? { boards: string.boards.map((board) => ({ ...board })) }
+      : {}),
     steps: string.steps.map((step) => ({
       structureId: step.structureId,
       ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
@@ -454,17 +458,15 @@ export interface FlowView {
   readonly surface?: {
     readonly component: string;
     readonly artifacts?: readonly string[];
-    /** The board template a `template-board` surface draws (e.g. `ecocycle`). */
-    readonly template?: string;
-    /** The template's zones to light for this step (e.g. the trap zones). */
+    /** The board layout the client turns into a drawing (ADR 0035 §1). */
+    readonly layout?: Layout;
+    /** The layout's zone ids to light for this step (e.g. the trap zones). */
     readonly highlight?: readonly string[];
-    /** The earlier votes artifact a scenario matrix labels its axes from. */
-    readonly axesFrom?: string;
     /** The earlier drawing artifacts a drawing board shows, by id. */
     readonly drawingsFrom?: readonly string[];
     /** The step ids whose drawings this step weaves together (`drawing-board` only). */
     readonly weaveFrom?: string;
-    /** The template zone new cards of this step land in (`template-board` only). */
+    /** The layout zone new cards of this step land in (`template-board` only). */
     readonly activeZone?: string;
   };
   /**
@@ -1676,7 +1678,8 @@ export class FlowSession {
     // A scenario matrix's axes are the cards an earlier step dotted most: keep that step's
     // votes, and every rung of the artifacts it declares, since a carried card's text sits in
     // the record at the step it was last written in.
-    const axesFrom = step?.surface?.axesFrom;
+    const layout = step?.surface?.layout as Layout | undefined;
+    const axesFrom = layout?.kind === 'plane' ? layout.axesFrom : undefined;
     const axesIds = new Set(
       earlier
         .find((prior) => prior.artifacts.some((artifact) => artifact.id === axesFrom))
@@ -1879,9 +1882,10 @@ export class FlowSession {
             surface: {
               component: step.surface.component,
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
-              ...(step.surface.template !== undefined ? { template: step.surface.template } : {}),
+              ...(step.surface.layout !== undefined
+                ? { layout: step.surface.layout as Layout }
+                : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
-              ...(step.surface.axesFrom !== undefined ? { axesFrom: step.surface.axesFrom } : {}),
               ...(step.surface.drawingsFrom !== undefined
                 ? { drawingsFrom: [...step.surface.drawingsFrom] }
                 : {}),

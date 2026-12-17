@@ -17,6 +17,21 @@ import { z } from 'zod';
 
 import { structureDefinitionSchema } from './schema.js';
 
+/**
+ * One string-level side board (ADR 0035 §5): a free-standing note board that outlives every
+ * step and structure of the string (a parking lot, the agreements, the decisions). Its notes
+ * are ordinary note cards on the pseudo-step `@board` under the board's id.
+ */
+export const boardSchema = z
+  .object({
+    id: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,31}$/, 'board ids are lower-case kebab-case'),
+    label: z.string().min(1).max(48),
+    prompt: z.string().min(1).max(200).optional(),
+  })
+  .meta({ id: 'Board' });
+
 /** What one structure hands to the next. */
 export const carryOverSchema = z
   .object({
@@ -74,8 +89,21 @@ export const lsStringSchema = z
     /** The session-wide question this string works on. */
     invitation: z.string().min(1).max(600),
     steps: z.array(stringStepSchema).min(1).max(12),
+    /** Up to three side boards carried across the whole string (ADR 0035 §5). */
+    boards: z.array(boardSchema).max(3).optional(),
   })
   .superRefine((string, ctx) => {
+    const boardIds = new Set<string>();
+    for (const [index, board] of (string.boards ?? []).entries()) {
+      if (boardIds.has(board.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `duplicate board id ${board.id}`,
+          path: ['boards', index, 'id'],
+        });
+      }
+      boardIds.add(board.id);
+    }
     const first = string.steps[0];
     if (first && first.carryOver.length > 0) {
       ctx.addIssue({
@@ -108,6 +136,7 @@ export const expandedLsStringSchema = z
   })
   .meta({ id: 'ExpandedLsString' });
 
+export type Board = z.infer<typeof boardSchema>;
 export type CarryOver = z.infer<typeof carryOverSchema>;
 export type StringStep = z.infer<typeof stringStepSchema>;
 export type LsString = z.infer<typeof lsStringSchema>;

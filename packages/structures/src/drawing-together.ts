@@ -62,6 +62,8 @@ export const drawingTogether: StructureInput = {
     note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'What do we see when we draw what we cannot yet say?',
+  serves: ['ideas'],
+  produces: ['themes'],
   totalDurationMs: 480_000 + 600_000 + 600_000 + 300_000 + 420_000,
   steps: [
     {

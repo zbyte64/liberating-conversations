@@ -5,7 +5,9 @@
   import {
     DURATION_MAX,
     DURATION_MIN,
+    STUCK_LADDER,
     add,
+    addAfter,
     applyTemplate,
     artifactsOf,
     build,
@@ -19,6 +21,7 @@
     MAX_ENTRIES,
     move,
     newBuilder,
+    nextSuggestions,
     palette,
     remove,
     saveLocally,
@@ -33,6 +36,7 @@
     type BuilderDraft,
     type BuilderIssue,
     type BuilderStorage,
+    type StuckRung,
   } from '#lib/builder';
 
   // The LS string builder (ROADMAP Phase 3, bullet 3).
@@ -174,7 +178,9 @@
   }
 
   const templates = templateDrafts();
-  const choices = palette();
+  /** The rung of the "Where is the group stuck?" ladder filtering the picker, if any. */
+  let stuckRung = $state<StuckRung | null>(null);
+  const choices = $derived(palette(stuckRung));
 </script>
 
 <section
@@ -214,7 +220,7 @@
   <p class="px-2 text-sm opacity-75" role="status" data-testid="builder-status">{status}</p>
 
   <section aria-labelledby="templates-heading" class="flex flex-col gap-3 px-2">
-    <h3 id="templates-heading" class="label-caps opacity-75">Start from a template</h3>
+    <h3 id="templates-heading" class="label-caps opacity-75">Start from a situation</h3>
     <div
       class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3"
       data-testid="builder-templates"
@@ -222,12 +228,13 @@
       {#each templates as template (template.id)}
         <button
           type="button"
-          class="flex min-h-20 flex-col items-start justify-center gap-1 rounded-box border border-base-content/25 px-4 py-3 text-left transition-colors hover:border-base-content focus-visible:border-base-content"
+          class="flex flex-col items-start gap-1 rounded-box border border-base-content/25 px-4 py-3 text-left transition-colors hover:border-base-content focus-visible:border-base-content"
           data-testid="builder-template"
           data-template={template.id}
           onclick={() => update(applyTemplate(draft, draftFromTemplate(template.id) ?? draft))}
         >
           <span class="text-base leading-snug font-semibold">{template.title}</span>
+          <span class="text-sm leading-snug opacity-75">{template.summary}</span>
         </button>
       {/each}
     </div>
@@ -259,6 +266,7 @@
     >
       {#each draft.entries as entry, index (entry.key)}
         {@const structure = structureOf(entry.structureId)}
+        {@const nextChoices = nextSuggestions(entry.structureId)}
         <li
           class="flex flex-col gap-4 rounded-box bg-base-200 p-4 shadow-[var(--shadow-paper)]"
           data-testid="builder-entry"
@@ -459,6 +467,27 @@
             </fieldset>
           {/if}
 
+          {#if nextChoices.length > 0}
+            <div class="flex flex-col gap-1" data-testid="builder-next">
+              <span class="text-sm font-semibold">Goes well next</span>
+              <div class="flex flex-wrap gap-x-3 gap-y-1">
+                {#each nextChoices as choice (choice.id)}
+                  <button
+                    type="button"
+                    class="link text-left text-sm disabled:opacity-50 disabled:no-underline"
+                    data-testid="builder-next-pick"
+                    data-structure={choice.id}
+                    aria-label="Add {choice.title} next"
+                    disabled={!canAdd(draft)}
+                    onclick={() => update(addAfter(draft, index, choice.id))}
+                  >
+                    {choice.title}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
           <button
             type="button"
             class="btn btn-outline btn-error btn-sm mt-auto self-start"
@@ -503,6 +532,51 @@
         data-testid="builder-picker"
       >
         <h4 id="picker-heading" class="font-display text-2xl">Choose a structure to add</h4>
+        <div class="flex flex-col gap-2" data-testid="builder-ladder">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h5 class="label-caps opacity-75">Where is the group stuck?</h5>
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              data-testid="builder-show-all"
+              disabled={stuckRung === null}
+              onclick={() => (stuckRung = null)}
+            >
+              Show all structures
+            </button>
+          </div>
+          <p class="text-sm opacity-75">
+            Pick the first question the group cannot answer “yes” to. The structures that serve it
+            appear below.
+          </p>
+          <ol class="flex flex-col gap-1">
+            {#each STUCK_LADDER as item (item.rung)}
+              <li>
+                <button
+                  type="button"
+                  class="w-full rounded-field border px-3 py-1.5 text-left text-sm transition-colors focus-visible:border-base-content {stuckRung ===
+                  item.rung
+                    ? 'border-base-content bg-base-200 font-semibold'
+                    : 'border-transparent hover:border-base-300'}"
+                  data-testid="builder-rung"
+                  data-rung={item.rung}
+                  aria-pressed={stuckRung === item.rung}
+                  onclick={() => (stuckRung = stuckRung === item.rung ? null : item.rung)}
+                >
+                  {item.question}
+                </button>
+              </li>
+            {/each}
+          </ol>
+          <p class="text-sm opacity-75" role="status" data-testid="builder-rung-count">
+            {#if stuckRung === null}
+              Showing all {choices.length} structures.
+            {:else}
+              Showing {choices.length}
+              {choices.length === 1 ? 'structure' : 'structures'} for this question.
+            {/if}
+          </p>
+        </div>
         <ul class="flex flex-col divide-y divide-base-300">
           {#each choices as choice (choice.id)}
             <li class="flex flex-wrap items-start gap-3 py-3">

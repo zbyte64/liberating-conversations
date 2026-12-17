@@ -1,9 +1,9 @@
 import type { FlowView } from '@libcon/agent-peer';
 
 import { clamp01 } from './board';
-import { CARD_CENTRE, SCENARIO_MATRIX, type Place } from './template';
+import { CARD_CENTRE, type BoardTemplate, type Place } from './template';
 
-/** The four futures of the scenario matrix, by the zone ids `SCENARIO_MATRIX` names. */
+/** The four futures of the scenario matrix, by the standard plane quadrant zone ids. */
 export type Quadrant = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 /** The order groups take quadrants in (catalog: "quadrants are assigned in group order"). */
@@ -16,8 +16,8 @@ interface Rect {
   readonly h: number;
 }
 
-function quadrantRect(quadrant: Quadrant): Rect {
-  const zone = SCENARIO_MATRIX.zones.find((candidate) => candidate.id === quadrant);
+function quadrantRect(template: BoardTemplate, quadrant: Quadrant): Rect {
+  const zone = template.zones.find((candidate) => candidate.id === quadrant);
   if (zone?.shape.kind !== 'rect') throw new Error(`no rectangle for quadrant ${quadrant}`);
   return zone.shape;
 }
@@ -51,9 +51,9 @@ const within = (value: number, low: number, high: number): number =>
  * board. A card dragged across the centre lines lands at the nearest edge of its own future.
  * The quadrant's top and bottom label bands (`cardInset`) are kept clear of the card's edges.
  */
-export function clampToQuadrant(pos: Place, quadrant: Quadrant): Place {
-  const rect = quadrantRect(quadrant);
-  const zone = SCENARIO_MATRIX.zones.find((candidate) => candidate.id === quadrant);
+export function clampToQuadrant(pos: Place, quadrant: Quadrant, template: BoardTemplate): Place {
+  const rect = quadrantRect(template, quadrant);
+  const zone = template.zones.find((candidate) => candidate.id === quadrant);
   const topInset = zone?.cardInset?.top ?? 0;
   const bottomInset = zone?.cardInset?.bottom ?? 0;
   const top = rect.y + topInset;
@@ -85,7 +85,7 @@ function dotsIn(text: string): Dot[] {
 /**
  * The two axis titles of a scenario matrix: the two uncertainties with the most "yes" dots,
  * the most-dotted as the first axis and the next as the second. Ties keep the order the cards
- * were first dotted in. `dotsArtifactId` names the votes artifact the surface's `axesFrom`
+ * were first dotted in. `dotsArtifactId` names the votes artifact the plane layout's `axesFrom`
  * points at. A card's title is its latest text across the prior rungs, since a card carried
  * forward keeps the text of the step it was last written in.
  */

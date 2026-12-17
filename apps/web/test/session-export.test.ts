@@ -461,3 +461,53 @@ describe('session export: validation and votes', () => {
     expect(markdown).toContain('- Hosty’s Note: 2 dots');
   });
 });
+
+describe('session export: stored template layouts migrate on read', () => {
+  it('converts a saved plan whose surface still has template into the equivalent layout', () => {
+    const base = createSession({ sessionId: ROOM, stateHost: 'p0' });
+    const oldState = {
+      ...base,
+      string: {
+        id: 'old-session',
+        title: 'Old session',
+        summary: 'Saved before layouts.',
+        invitation: 'What did we save?',
+        steps: [{ structureId: 'ecocycle-planning', run: 'full', carryOver: [] }],
+        structures: [
+          {
+            id: 'ecocycle-planning',
+            title: 'Ecocycle Planning',
+            summary: '',
+            invitation: 'What is alive?',
+            attribution: { authors: 'Liberating Structures community', url: 'https://example.test' },
+            steps: [
+              {
+                id: 'solo',
+                title: '1 — My Ecocycle',
+                prompt: 'Place your activities.',
+                grouping: { kind: 'solo' },
+                durationMs: 60_000,
+                rounds: 1,
+                surface: { component: 'template-board', template: 'ecocycle' },
+                artifacts: [],
+              },
+            ],
+          },
+        ],
+      },
+    } as unknown as SessionState;
+    const json = JSON.stringify({
+      format: 'libcon.session',
+      version: '0.1',
+      roomId: ROOM,
+      exportedAt: 0,
+      snapshot: snapshotOf(oldState, 0),
+      events: [],
+    });
+    const imported = importSessionJson(json);
+    if (!imported.ok) throw new Error(imported.error);
+    const surface = imported.state.string.structures[0]?.steps[0]?.surface;
+    expect(surface?.layout).toMatchObject({ kind: 'scene', scene: 'ecocycle' });
+    expect(surface !== undefined && 'template' in surface).toBe(false);
+  });
+});

@@ -104,6 +104,8 @@ export const shiftAndShare: StructureInput = {
     note: 'The pattern restated in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'Which station will you visit first, and what will you leave there?',
+  serves: ['test'],
+  produces: ['inspired', 'feedback'],
   totalDurationMs: 180_000 + ROUNDS * (360_000 + 240_000) + 120_000,
   summaryScreen: {
     title: 'Before the next structure',

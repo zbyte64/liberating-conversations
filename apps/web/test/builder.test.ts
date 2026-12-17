@@ -17,6 +17,7 @@
  * 7. export → import round-trips to a deeply equal draft, and a foreign document is refused;
  * 8. the two starter templates load into the builder ready to build.
  */
+import { STUCK_RUNGS } from '@libcon/structures';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -25,12 +26,14 @@ import {
   canAdd,
   DURATION_MAX,
   MAX_ENTRIES,
+  STUCK_LADDER,
   stringTimeMs,
   structureOf,
   structureTimeMs,
   DURATION_MIN,
   FULL_DURATION,
   add,
+  addAfter,
   artifactsOf,
   build,
   clearLocally,
@@ -43,6 +46,7 @@ import {
   loadLocally,
   move,
   newBuilder,
+  nextSuggestions,
   palette,
   remove,
   saveLocally,
@@ -481,11 +485,95 @@ describe('builder: the picker', () => {
   });
 });
 
+describe('builder: where is the group stuck?', () => {
+  it('asks the nine rungs as plain questions in ladder order', () => {
+    expect(STUCK_LADDER.map((item) => item.rung)).toEqual([...STUCK_RUNGS]);
+    for (const item of STUCK_LADDER) {
+      expect(item.question.length, item.rung).toBeGreaterThan(0);
+      expect(item.question.endsWith('?'), item.rung).toBe(true);
+    }
+  });
+
+  it('filters the palette to structures serving the rung, the most direct answers first', () => {
+    expect(palette().length).toBeGreaterThan(0);
+    expect(palette(null).map((entry) => entry.id)).toEqual(palette().map((entry) => entry.id));
+    for (const rung of STUCK_RUNGS) {
+      const choices = palette(rung);
+      expect(choices.length, rung).toBeGreaterThan(0);
+      for (const choice of choices) expect(choice.serves, rung).toContain(rung);
+    }
+    expect(palette('choose').map((entry) => entry.id)).toEqual([
+      '25-10-crowdsourcing',
+      'min-specs',
+      '1-2-4-all',
+    ]);
+    expect(palette('divided').map((entry) => entry.id)).toEqual([
+      'folding-spectrogram',
+      'spiral-journal',
+    ]);
+  });
+
+  it('lists what goes well next by the structure’s produced kinds', () => {
+    expect(nextSuggestions('folding-spectrogram').map((entry) => entry.id)).toEqual([
+      'generative-relationships-star',
+    ]);
+    const next = nextSuggestions('fifteen-percent-solutions').map((entry) => entry.id);
+    expect(next[0]).toBe('next-step');
+    expect(next).not.toContain('fifteen-percent-solutions');
+    expect(nextSuggestions('no-such-structure')).toEqual([]);
+  });
+
+  it('inserts a next structure right after its anchor and pre-wires its carry-over', () => {
+    const draft = draftOf(ONE_TWO_FOUR_ALL, WHAT_SO_WHAT);
+    const next = addAfter(draft, 0, FIFTEEN);
+    expect(next.entries.map((entry) => entry.structureId)).toEqual([
+      ONE_TWO_FOUR_ALL,
+      FIFTEEN,
+      WHAT_SO_WHAT,
+    ]);
+    expect(next.entries[1]?.carryOver).toEqual([
+      { fromArtifact: 'ideas', toArtifact: 'solo-notes', scope: 'own' },
+    ]);
+    expect(build(next).ok).toBe(true);
+  });
+
+  it('leaves the new entry empty when the pair has no default carry-over', () => {
+    const next = addAfter(draftOf(ONE_TWO_FOUR_ALL), 0, 'creative-destruction');
+    expect(next.entries[1]?.carryOver).toEqual([]);
+  });
+
+  it('ignores an unknown structure, a missing anchor or a full string', () => {
+    const draft = draftOf(ONE_TWO_FOUR_ALL);
+    expect(addAfter(draft, 0, 'no-such-structure')).toBe(draft);
+    expect(addAfter(draft, 5, FIFTEEN)).toBe(draft);
+    let full = newBuilder();
+    for (let count = 0; count < MAX_ENTRIES; count += 1) full = add(full, IMPROMPTU);
+    expect(addAfter(full, 0, FIFTEEN)).toBe(full);
+  });
+});
+
 describe('builder: starter templates', () => {
-  it('offers the two templates the roadmap names', () => {
-    const titles = templateDrafts().map((template) => template.title);
+  it('offers the two roadmap templates and the situation recipes', () => {
+    const templates = templateDrafts();
+    const titles = templates.map((template) => template.title);
     expect(titles).toContain('Kickoff: Impromptu Networking → 1-2-4-All → 15% Solutions');
     expect(titles).toContain('Retrospective: What So What Now What → 15% Solutions');
+    for (const title of [
+      'Get unstuck',
+      'Risk check before launch',
+      'Choose among ideas',
+      "New team: how we'll work together",
+      'Divided group: hear the spread first',
+      'Peer help on real challenges',
+      'Strategy check',
+      'Showcase and feedback',
+    ]) {
+      expect(titles, title).toContain(title);
+    }
+    for (const template of templates) {
+      expect(template.summary.length, template.id).toBeGreaterThan(0);
+      expect(build(template.draft).ok, template.id).toBe(true);
+    }
   });
 
   it('opens the kickoff template as a draft that builds', () => {

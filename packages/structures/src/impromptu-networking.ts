@@ -44,6 +44,8 @@ export const impromptuNetworking: StructureInput = {
     note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'What is one thing you are hoping to get out of our time together?',
+  serves: ['connect'],
+  produces: ['harvest'],
   totalDurationMs: 60_000 + 3 * 120_000 + 120_000,
   summaryScreen: {
     title: 'What did the room just hear?',

@@ -47,6 +47,8 @@ export const fifteenPercentSolutions: StructureInput = {
     note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'What is something you care about that you could move forward this month?',
+  serves: ['commit'],
+  produces: ['my-next-step', 'solo-notes'],
   totalDurationMs: 180_000 + 240_000 + 120_000,
   summaryScreen: {
     title: 'Before the next structure',

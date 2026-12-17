@@ -17,10 +17,10 @@
   import { reducedMotion, settle as settleMotion } from './motion';
   import { getUndoContext } from '../ui/undo.svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import { axisTemplateOf } from './layout';
   import NoteBoard from './NoteBoard.svelte';
   import TemplateArt from './TemplateArt.svelte';
   import {
-    AXES,
     axisDirection,
     axisPoint,
     axisValue,
@@ -39,7 +39,7 @@
     onSetPosition,
   }: SurfaceProps = $props();
 
-  const template = $derived<AxisTemplate | undefined>(AXES[view.surface?.template ?? '']);
+  const template = $derived<AxisTemplate | undefined>(axisTemplateOf(view.surface?.layout));
   const height = $derived(template ? 1000 / template.aspect : 1000);
   /** Two values closer than this (of the whole axis) fan out across it. */
   const LANE_GAP = 0.05;

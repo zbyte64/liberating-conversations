@@ -11,7 +11,7 @@
  * meet; a challenge on the "chaotic" side has neither.
  */
 import { structureDefinitionSchema } from './schema.js';
-import type { StructureInput } from './schema.js';
+import type { Layout, StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Agreement & Certainty. */
 export const AGREEMENT_AND_CERTAINTY_URL =
@@ -19,6 +19,19 @@ export const AGREEMENT_AND_CERTAINTY_URL =
 
 /** The structure id used in sessions, strings and exports. */
 export const AGREEMENT_AND_CERTAINTY_ID = 'agreement-and-certainty';
+
+const AGREEMENT_LAYOUT: Layout = {
+  kind: 'scene',
+  scene: 'nested-corners',
+  zones: [
+    { id: 'simple', label: 'Simple' },
+    { id: 'complicated', label: 'Complicated' },
+    { id: 'complex', label: 'Complex' },
+    { id: 'chaotic', label: 'Chaotic' },
+  ],
+  x: { low: 'Close to certainty', high: 'Far from certainty →' },
+  y: { low: 'Close to agreement', high: 'Far from agreement →' },
+};
 
 /**
  * Agreement & Certainty.
@@ -38,6 +51,8 @@ export const agreementAndCertainty: StructureInput = {
   },
   invitation:
     'Which of the challenges we face do we agree about, and which are we sure how to meet?',
+  serves: ['understand'],
+  produces: ['approaches', 'challenges'],
   totalDurationMs: 300_000 + 600_000 + 900_000 + 600_000,
   steps: [
     {
@@ -63,7 +78,7 @@ export const agreementAndCertainty: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'agreement-certainty',
+        layout: AGREEMENT_LAYOUT,
         artifacts: ['challenges'],
       },
     },
@@ -89,7 +104,7 @@ export const agreementAndCertainty: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'agreement-certainty',
+        layout: AGREEMENT_LAYOUT,
         artifacts: ['challenges'],
       },
     },
@@ -123,7 +138,7 @@ export const agreementAndCertainty: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'agreement-certainty',
+        layout: AGREEMENT_LAYOUT,
         artifacts: ['challenges', 'approaches'],
       },
     },
@@ -157,7 +172,7 @@ export const agreementAndCertainty: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'agreement-certainty',
+        layout: AGREEMENT_LAYOUT,
         artifacts: ['challenges', 'approaches'],
       },
     },

@@ -599,10 +599,10 @@ describe('flow view: a step whose values wait for release (Phase 7)', () => {
 });
 
 describe('flow view: the Ecocycle board (template, zones and attached notes)', () => {
-  it('names the board template and the trap zones the traps step lights', () => {
+  it('names the board layout and the trap zones the traps step lights', () => {
     const { host } = room();
     host.startString(planForString(stringOf('ecocycle-planning')));
-    expect(host.view().surface?.template).toBe('ecocycle');
+    expect(host.view().surface?.layout).toMatchObject({ kind: 'scene', scene: 'ecocycle' });
     for (let step = 0; step < 3; step += 1) host.advance();
     expect(host.view().surface?.highlight).toEqual(['rigidity-trap', 'scarcity-trap']);
   });

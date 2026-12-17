@@ -7,7 +7,7 @@
  * in (`Artifact.entry`). A value without an entry (written before entries were recorded) is
  * matched by its step id alone.
  */
-import { listOf, votesOf } from './commands.js';
+import { choicesOf, listOf, placementsOf, votesOf } from './commands.js';
 import type {
   Artifact,
   ArtifactPlan,
@@ -120,7 +120,24 @@ export function linesOf(
     case 'list':
       return live.flatMap((artifact) => listOf(artifact));
     case 'votes':
-      return voteLines(state, live, instance, artifacts);
+      return voteLines(state, live, instance, artifacts, declared.step ?? 1);
+    case 'choice':
+      return live.flatMap((artifact) =>
+        Object.entries(choicesOf(artifact)).map(([noteId, option]) => {
+          const label =
+            (declared.options ?? []).find((candidate) => candidate.id === option)?.label ?? option;
+          return `“${cardText(instance, declared.of, noteId)}”: ${label}`;
+        }),
+      );
+    case 'placement':
+      return live.flatMap((artifact) =>
+        Object.entries(placementsOf(artifact)).flatMap(([noteId, values]) =>
+          Object.entries(values).map(
+            ([axis, value]) =>
+              `“${cardText(instance, declared.of, noteId)}” — ${labelOf(artifacts, axis)}: ${Math.round(value * 100)}%`,
+          ),
+        ),
+      );
     case 'links':
       return live.map((artifact) => {
         const link = JSON.parse(artifact.text) as LinkValue;
@@ -154,6 +171,7 @@ function voteLines(
   records: readonly Artifact[],
   instance: readonly Artifact[],
   artifacts: readonly ArtifactPlan[],
+  step: number,
 ): string[] {
   const totals = new Map<string, number>();
   for (const record of records) {
@@ -164,10 +182,14 @@ function voteLines(
         dot.note === undefined
           ? `${who}’s ${labelOf(artifacts, dot.entry)}`
           : `“${cardText(instance, dot.entry, dot.note)}” (${who})`;
-      totals.set(target, (totals.get(target) ?? 0) + 1);
+      totals.set(target, (totals.get(target) ?? 0) + step);
     }
   }
   return [...totals]
     .sort((first, second) => second[1] - first[1])
-    .map(([target, count]) => `${target}: ${count} ${count === 1 ? 'dot' : 'dots'}`);
+    .map(([target, count]) =>
+      step === 1
+        ? `${target}: ${count} ${count === 1 ? 'dot' : 'dots'}`
+        : `${target}: ${count} ${count === 1 ? 'point' : 'points'}`,
+    );
 }

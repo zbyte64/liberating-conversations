@@ -205,6 +205,8 @@ export const wiseCrowds: StructureInput = {
     note: 'The pattern restated in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'Bring a challenge, and be ready to ask the room for help.',
+  serves: ['test'],
+  produces: ['insights', 'takeaways'],
   totalDurationMs: MINUTE + 3 * MINUTE + ROUNDS * ROUND_MS + 4 * MINUTE,
   summaryScreen: {
     title: 'Before the next structure',

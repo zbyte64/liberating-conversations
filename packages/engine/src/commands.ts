@@ -37,10 +37,11 @@ import {
 } from './grouping.js';
 import { capacityRefusal, decodeMark, decodeMarks, inkAllowance, type Mark } from './drawing.js';
 import { clientOfGroup, roleInGroup, spotlightOfStep } from './roles.js';
-import { groupOf, memberOf, unique } from './state.js';
+import { BOARD_STEP_ID, groupOf, memberOf, unique } from './state.js';
 import type {
   Artifact,
   ArtifactPlan,
+  BoardPlan,
   Capability,
   CarryOver,
   Cluster,
@@ -61,7 +62,7 @@ import type {
   SummaryState,
   TimerState,
 } from './model.js';
-import { routedTo, routingOrder } from './routing.js';
+import { routedTo, routingOrder, type RoutedCard } from './routing.js';
 
 /** The capability each command requires. `null` means any admitted participant may send it. */
 export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | null>> = {
@@ -92,8 +93,17 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   acceptProposal: 'design',
   rejectProposal: 'design',
   vote: 'contribute',
+  choose: 'contribute',
+  placeCard: 'contribute',
   rate: 'contribute',
   postNote: 'contribute',
+  joinCommitment: 'contribute',
+  takeSeat: 'contribute',
+  leaveSeat: 'contribute',
+  postBoardNote: 'contribute',
+  editBoardNote: 'contribute',
+  deleteBoardNote: 'contribute',
+  markBoardNote: 'contribute',
   setPosition: 'contribute',
   link: 'contribute',
   draw: 'contribute',
@@ -165,10 +175,28 @@ export function validateCommand(
       return skipTimer(state);
     case 'vote':
       return vote(state, from, command, context);
+    case 'choose':
+      return choose(state, from, command, context);
+    case 'placeCard':
+      return placeCard(state, from, command, context);
     case 'rate':
       return rate(state, from, command, context);
     case 'postNote':
       return postNote(state, from, command, context);
+    case 'joinCommitment':
+      return joinCommitment(state, from, command);
+    case 'takeSeat':
+      return takeSeat(state, from);
+    case 'leaveSeat':
+      return leaveSeat(state, from, command);
+    case 'postBoardNote':
+      return postBoardNote(state, from, command, context);
+    case 'editBoardNote':
+      return editBoardNote(state, from, command, context);
+    case 'deleteBoardNote':
+      return deleteBoardNote(state, from, command);
+    case 'markBoardNote':
+      return markBoardNote(state, from, command, context);
     case 'setPosition':
       return setPosition(state, from, command, context);
     case 'link':
@@ -508,6 +536,16 @@ function structureOfPlan(state: SessionState, id: string): StructurePlan | undef
 }
 
 /**
+ * The live string-level side-board notes (ADR 0035 §5). They sit in `state.artifacts` beside
+ * the current step's values and are never swept by a step transition or the summary.
+ */
+function boardNotes(state: SessionState): Artifact[] {
+  return state.artifacts.filter(
+    (artifact) => artifact.stepId === BOARD_STEP_ID && artifact.deleted !== true,
+  );
+}
+
+/**
  * Structures a `start` may name with a bare `structureId`. The engine holds no library (that is
  * what keeps it structure-agnostic): a caller that wants to run a structure it has not started
  * yet sends the `string` form, and `structureId` names one the session already carries.
@@ -552,7 +590,7 @@ function start(
         structureId: structure.id,
         stepIndex,
         groups: groupsForStep(step, state.roster, [], stepIndex, rotation),
-        artifacts: [],
+        artifacts: boardNotes(state),
         timer: runningTimer(step, 1, context),
         rotation,
         skipped: landing.skipped,
@@ -583,6 +621,29 @@ function rotationAtStart(
       state.roster.filter((member) => !member.agent).map((member) => member.peer),
     ),
   });
+}
+
+/**
+ * The `released` events a step's end emits (ADR 0035 §3): one per held artifact that reveals
+ * at step end and still holds a value in the step being left.
+ */
+function stepEndReleases(
+  state: SessionState,
+  step: StepPlan,
+): Array<Extract<Event, { readonly type: 'released' }>> {
+  return step.artifacts
+    .filter((artifact) => artifact.held === true && artifact.reveal === 'step-end')
+    .filter((artifact) =>
+      state.artifacts.some(
+        (value) =>
+          value.stepId === step.id && value.artifactId === artifact.id && value.held === true,
+      ),
+    )
+    .map((artifact) => ({
+      type: 'released' as const,
+      stepId: step.id,
+      artifactId: artifact.id,
+    }));
 }
 
 function advanceStep(
@@ -638,14 +699,17 @@ function advanceStep(
           ),
           // A round is the same step again: its artifacts stay (with the same ids the step
           // declares, so a running list keeps growing) rather than starting over.
-          artifacts: carryArtifacts(
-            step,
-            state.artifacts,
-            [],
-            index,
-            state.outputs,
-            stepIdsOf(structure),
-          ),
+          artifacts: [
+            ...carryArtifacts(
+              step,
+              state.artifacts,
+              [],
+              index,
+              state.outputs,
+              stepIdsOf(structure),
+            ),
+            ...boardNotes(state),
+          ],
           timer: runningTimer(step, round + 1, context),
           rotation,
         },
@@ -662,9 +726,13 @@ function advanceStep(
   const nextIndex = landing.index;
   const next = structure.steps[nextIndex] as StepPlan;
   const rotation = rotationAtStart(next, state, index, structure.id, nextIndex);
+  // Leaving the step reveals the ballots that open at step end (ADR 0035 §3), before the
+  // next step's own values are carried in.
+  const releases = stepEndReleases(state, step);
   return {
     ok: true,
     events: [
+      ...releases,
       {
         type: 'stepStarted',
         structureId: structure.id,
@@ -684,14 +752,17 @@ function advanceStep(
           spotlightOfStep(next, state.spotlights, index),
           stationsOf(state, next, step),
         ),
-        artifacts: carryArtifacts(
-          next,
-          state.artifacts,
-          [],
-          index,
-          state.outputs,
-          stepIdsOf(structure),
-        ),
+        artifacts: [
+          ...carryArtifacts(
+            next,
+            state.artifacts,
+            [],
+            index,
+            state.outputs,
+            stepIdsOf(structure),
+          ),
+          ...boardNotes(state),
+        ],
         timer: runningTimer(next, 1, context),
         rotation,
       },
@@ -709,11 +780,15 @@ export function finishStructure(state: SessionState): CommandResult {
   if (state.summary) return reject('invalid', 'the summary is already showing');
   const index = state.stringIndex ?? 0;
   const structure = currentStructure(state);
+  const step = currentStep(state);
   const next = state.string.steps[index + 1];
   const nextStructure = next ? structureOfPlan(state, next.structureId) : undefined;
   const written = structure?.summaryScreen ?? DEFAULT_SUMMARY;
   // After the last structure there is no next one to build on: the closing prompt says so.
   const prompt = next === undefined ? CLOSING_SUMMARY_PROMPT : written.prompt;
+  // Finishing leaves the running step, so its step-end ballots reveal here too (ADR 0035 §3).
+  const releases = step ? stepEndReleases(state, step) : [];
+  const released = new Set(releases.map((event) => `${event.stepId}\u0000${event.artifactId}`));
   const summary: SummaryState = {
     stringIndex: index,
     structureId: structure?.id ?? state.current?.structureId ?? '',
@@ -723,10 +798,17 @@ export function finishStructure(state: SessionState): CommandResult {
       structure?.title ?? structure?.id ?? '',
       nextStructure?.title ?? 'the end of the string',
     ),
-    artifacts: state.artifacts.map((artifact) => ({ ...artifact })),
+    artifacts: state.artifacts
+      .filter((artifact) => artifact.stepId !== BOARD_STEP_ID)
+      .map((artifact) => ({
+        ...artifact,
+        ...(released.has(`${artifact.stepId}\u0000${artifact.artifactId}`) && artifact.held === true
+          ? { held: false }
+          : {}),
+      })),
     last: next === undefined,
   };
-  return { ok: true, events: [{ type: 'summarized', summary }] };
+  return { ok: true, events: [...releases, { type: 'summarized', summary }] };
 }
 
 /** Carry on after a summary: the next entry starts, with the string's carry-overs applied. */
@@ -752,15 +834,18 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
         from: 'next',
         skipped: landing.skipped,
         groups: groupsForStep(step, state.roster, [], stepIndex, rotation),
-        artifacts: carryArtifacts(
-          step,
-          state.artifacts,
-          entry.carryOver,
-          index,
-          state.outputs,
-          stepIdsOf(structure),
-          false,
-        ),
+        artifacts: [
+          ...carryArtifacts(
+            step,
+            state.artifacts,
+            entry.carryOver,
+            index,
+            state.outputs,
+            stepIdsOf(structure),
+            false,
+          ),
+          ...boardNotes(state),
+        ],
         timer: runningTimer(step, 1, context),
         rotation,
       },
@@ -1266,6 +1351,10 @@ export function carryArtifacts(
       ...(source.noteId !== undefined ? { noteId: source.noteId } : {}),
       // The card it hangs on keeps its place in the chain across the rung.
       ...(source.attachedTo !== undefined ? { attachedTo: source.attachedTo } : {}),
+      // A slot card keeps its column across the rung (ADR 0035 §8).
+      ...(source.slot !== undefined ? { slot: source.slot } : {}),
+      // A commitment's by-when date travels with the promise (ADR 0035 §11).
+      ...(source.due !== undefined ? { due: source.due } : {}),
       // A card brought up from an earlier rung still says where it came from.
       ...(source.broughtFrom !== undefined ? { broughtFrom: { ...source.broughtFrom } } : {}),
       bornStepId: source.bornStepId ?? source.stepId,
@@ -1294,6 +1383,8 @@ export function carryArtifacts(
       for (const value of [...ownOutputs, ...own]) {
         if (value.artifactId !== declared.id || value.noteId === undefined) continue;
         if (value.deleted === true) continue;
+        // String-level board notes are never carried into a step or structure.
+        if (value.stepId === BOARD_STEP_ID) continue;
         if (structureStepIds && !structureStepIds.has(value.stepId)) continue;
         cards.set(`${value.owner}\u0000${value.noteId}`, value);
       }
@@ -1324,6 +1415,7 @@ export function carryArtifacts(
       if (carry.toArtifact !== declared.id) continue;
       for (const artifact of previous) {
         if (artifact.artifactId !== carry.fromArtifact) continue;
+        if (artifact.stepId === BOARD_STEP_ID) continue;
         if (artifact.held === true) continue;
         if (carry.scope === 'own' && artifact.scope !== 'participant') continue;
         push(artifact, declared.id, carry.scope === 'group' ? 'group' : declared.scope);
@@ -1338,6 +1430,7 @@ function latestOf(previous: readonly Artifact[], artifactId: string): Artifact[]
   const newest = new Map<string, Artifact>();
   for (const artifact of previous) {
     if (artifact.artifactId !== artifactId) continue;
+    if (artifact.stepId === BOARD_STEP_ID) continue;
     const current = newest.get(artifact.owner);
     if (!current || artifact.updatedAt >= current.updatedAt) newest.set(artifact.owner, artifact);
   }
@@ -1427,6 +1520,12 @@ function postNote(
   if (declared.kind === 'votes') {
     return reject('invalid', 'votes are cast with the vote command');
   }
+  if (declared.kind === 'choice') {
+    return reject('invalid', `${declared.id} is written with choose`);
+  }
+  if (declared.kind === 'placement') {
+    return reject('invalid', `${declared.id} is written with placeCard`);
+  }
   if (declared.kind === 'links' || declared.kind === 'drawing') {
     return reject(
       'invalid',
@@ -1448,6 +1547,17 @@ function postNote(
   const owner = ownerOf(state, forOwner, declared.scope === 'group');
   if (owner === undefined) {
     return reject('no-core-group', `${forOwner} is not in a group this step writes to`);
+  }
+  if (command.due !== undefined) {
+    if (declared.kind !== 'commitment') {
+      return reject('invalid', `only a commitment takes a due date, not ${declared.id}`);
+    }
+    if (declared.due !== true) {
+      return reject('invalid', `the commitment ${declared.id} does not ask for a due date`);
+    }
+    if (!isIsoDate(command.due)) {
+      return reject('invalid', 'a due date is a calendar date in YYYY-MM-DD');
+    }
   }
   const entries = command.list?.map((entry) => entry.trim()).filter((entry) => entry !== '');
   const text = command.text?.trim();
@@ -1473,26 +1583,61 @@ function postNote(
       value = text;
     }
   }
+  if (declared.slots !== undefined) {
+    if (command.slot === undefined) {
+      return reject('invalid', `a card on ${declared.id} must name its slot`);
+    }
+    if (!declared.slots.some((slot) => slot.id === command.slot)) {
+      return reject('invalid', `${command.slot} is not a slot of ${declared.id}`);
+    }
+  } else if (command.slot !== undefined) {
+    return reject('invalid', `the artifact ${declared.id} declares no slots`);
+  }
   if (declared.attachTo === undefined && command.attachedTo !== undefined) {
     return reject('invalid', `the artifact ${declared.id} does not hang on another artifact`);
   }
   if (command.broughtFrom !== undefined && declared.kind !== 'notes') {
     return reject('invalid', `only a note card can be brought up into ${declared.id}`);
   }
+  const selfAttach = declared.kind === 'notes' && declared.attachTo === declared.id;
   if (declared.attachTo !== undefined) {
     if (command.attachedTo === undefined) {
-      return reject('invalid', `a note on ${declared.id} must name the card it hangs on`);
+      // A self-attaching board takes roots too (ADR 0035 §4); another artifact's cards all hang.
+      if (!selfAttach) {
+        return reject('invalid', `a note on ${declared.id} must name the card it hangs on`);
+      }
+    } else {
+      // Only a live card of this step can be hung on: a torn-off card is not a place to attach.
+      const target = state.artifacts.some(
+        (value) =>
+          value.stepId === step.id &&
+          value.artifactId === declared.attachTo &&
+          value.noteId === command.attachedTo &&
+          value.deleted !== true,
+      );
+      if (!target)
+        return reject('unknown-note', `no live card ${command.attachedTo} on ${declared.attachTo}`);
+      if (selfAttach && declared.depth !== undefined) {
+        const parentDepth = chainDepth(
+          liveNotes(state, step.id, declared.id),
+          command.attachedTo,
+        );
+        if (parentDepth + 1 > declared.depth) {
+          return reject('invalid', `this chain is already at its depth (${declared.depth})`);
+        }
+      }
     }
-    // Only a live card of this step can be hung on: a torn-off card is not a place to attach.
-    const target = state.artifacts.some(
-      (value) =>
-        value.stepId === step.id &&
-        value.artifactId === declared.attachTo &&
-        value.noteId === command.attachedTo &&
-        value.deleted !== true,
-    );
-    if (!target)
-      return reject('unknown-note', `no live card ${command.attachedTo} on ${declared.attachTo}`);
+  }
+  if (
+    step.routing?.action === 'build' &&
+    declared.kind === 'notes' &&
+    declared.attachTo === step.routing.of
+  ) {
+    const assigned = routedFor(state, step, from);
+    if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
+    if (command.attachedTo !== assigned.noteId) {
+      return reject('invalid', 'a note built in this round must hang on the card routed to you');
+    }
   }
   const artifact: Artifact = {
     stepId: step.id,
@@ -1501,6 +1646,8 @@ function postNote(
     scope: declared.scope,
     text: value,
     ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
+    ...(command.due !== undefined ? { due: command.due } : {}),
+    ...(command.slot !== undefined ? { slot: command.slot } : {}),
     ...(command.broughtFrom !== undefined ? { broughtFrom: { ...command.broughtFrom } } : {}),
     // A note card is born with its identity; the id is deterministic (the host's next seq),
     // so every replica agrees on it without another round trip.
@@ -1618,6 +1765,142 @@ function setPosition(
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
 }
 
+/**
+ * Choose one option for one card of a `choice` artifact (ADR 0035 §12), or clear it with
+ * `null`. The card must be a live card of the artifact's `of` in this step, the option one the
+ * artifact declares, and the choice belongs to the sender (a consent round is per person).
+ */
+function choose(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'choose' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'choice') {
+    return reject('unknown-artifact', `this step collects no choice under ${command.artifactId}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const of = declared.of ?? '';
+  if (!liveCard(state, step.id, of, command.noteId)) {
+    return reject('unknown-note', `no live card ${command.noteId} on ${of}`);
+  }
+  if (
+    command.option !== null &&
+    !(declared.options ?? []).some((option) => option.id === command.option)
+  ) {
+    return reject('invalid', `${command.option} is not an option of ${declared.id}`);
+  }
+  const owner = ownerOf(state, from, declared.scope === 'group');
+  if (owner === undefined) {
+    return reject('no-core-group', `${from} is not in a group this step writes to`);
+  }
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.owner === owner,
+  );
+  const choices: Record<string, string> = current ? { ...choicesOf(current) } : {};
+  if (command.option === null) delete choices[command.noteId];
+  else choices[command.noteId] = command.option;
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner,
+    scope: declared.scope,
+    text: JSON.stringify(choices),
+    ...(declared.held === true ? { held: true } : {}),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'chose', artifact }] };
+}
+
+/**
+ * Place one card of a `placement` artifact on its axes (ADR 0035 §2). The given axes merge
+ * with the card's other axes at three decimals; `null` takes the card off the sender's map.
+ * A group-scoped placement writes the group's value, so any member may move any card.
+ */
+function placeCard(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'placeCard' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'placement') {
+    return reject(
+      'unknown-artifact',
+      `this step collects no placement under ${command.artifactId}`,
+    );
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const of = declared.of ?? '';
+  if (!liveCard(state, step.id, of, command.noteId)) {
+    return reject('unknown-note', `no live card ${command.noteId} on ${of}`);
+  }
+  const axes = declared.axes ?? [];
+  let rounded: Record<string, number> | null = null;
+  if (command.values !== null) {
+    const entries = Object.entries(command.values);
+    if (entries.length === 0) {
+      return reject('invalid', 'a placement needs at least one axis value');
+    }
+    rounded = {};
+    for (const [axis, value] of entries) {
+      if (!axes.includes(axis)) {
+        return reject('invalid', `${axis} is not an axis of ${declared.id}`);
+      }
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+        return reject('invalid', 'a placement is a fraction of the axis, 0 to 1');
+      }
+      rounded[axis] = Math.round(value * 1000) / 1000;
+    }
+  }
+  const owner = ownerOf(state, from, declared.scope === 'group');
+  if (owner === undefined) {
+    return reject('no-core-group', `${from} is not in a group this step writes to`);
+  }
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.owner === owner,
+  );
+  const placements: Record<string, Record<string, number>> = {};
+  if (current) {
+    for (const [noteId, values] of Object.entries(placementsOf(current))) {
+      placements[noteId] = { ...values };
+    }
+  }
+  if (rounded === null) delete placements[command.noteId];
+  else placements[command.noteId] = { ...(placements[command.noteId] ?? {}), ...rounded };
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner,
+    scope: declared.scope,
+    text: JSON.stringify(placements),
+    ...(declared.held === true ? { held: true } : {}),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'placed', artifact }] };
+}
+
 /** Edit one of the sender's own cards in place; identity, place and provenance stay. */
 function editNote(
   state: SessionState,
@@ -1641,6 +1924,33 @@ function editNote(
     }
     if (!liveCard(state, step.id, declared.attachTo, command.attachedTo)) {
       return reject('unknown-note', `no live card ${command.attachedTo} on ${declared.attachTo}`);
+    }
+    if (declared.attachTo === declared.id) {
+      if (command.attachedTo === command.noteId) {
+        return reject('invalid', 'a card cannot hang on itself');
+      }
+      const cards = liveNotes(state, step.id, declared.id);
+      if (isDescendant(cards, command.noteId, command.attachedTo)) {
+        return reject('invalid', 'a card cannot hang on one of its own descendants');
+      }
+      if (declared.depth !== undefined) {
+        const newDepth = chainDepth(cards, command.attachedTo) + 1;
+        const height = subtreeHeight(cards, command.noteId);
+        if (newDepth + height - 1 > declared.depth) {
+          return reject('invalid', `this chain is already at its depth (${declared.depth})`);
+        }
+      }
+    }
+    if (
+      step.routing?.action === 'build' &&
+      declared.kind === 'notes' &&
+      declared.attachTo === step.routing.of
+    ) {
+      const assigned = routedFor(state, step, from);
+      if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
+      if (command.attachedTo !== assigned.noteId) {
+        return reject('invalid', 'a note built in this round must hang on the card routed to you');
+      }
     }
   }
   return {
@@ -1795,6 +2105,314 @@ function deleteNote(
       )
     : undefined;
   return { ok: true, events: [{ type: 'noteDeleted', artifact: live ?? found.artifact }] };
+}
+
+/**
+ * The live note cards of one notes artifact in one step: the nodes of a self-attaching chain.
+ */
+function liveNotes(state: SessionState, stepId: string, artifactId: string): Artifact[] {
+  return state.artifacts.filter(
+    (value) =>
+      value.stepId === stepId &&
+      value.artifactId === artifactId &&
+      value.noteId !== undefined &&
+      value.deleted !== true,
+  );
+}
+
+/** The length of the chain from its root to `noteId`, the root counting as 1 (ADR 0035 §4). */
+function chainDepth(cards: readonly Artifact[], noteId: string): number {
+  const byId = new Map(cards.flatMap((card) => (card.noteId ? [[card.noteId, card]] : [])));
+  const seen = new Set<string>();
+  let depth = 1;
+  let current = byId.get(noteId);
+  while (current !== undefined) {
+    seen.add(current.noteId as string);
+    const parent = current.attachedTo !== undefined ? byId.get(current.attachedTo) : undefined;
+    if (parent === undefined || seen.has(parent.noteId as string)) break;
+    depth += 1;
+    current = parent;
+  }
+  return depth;
+}
+
+/** How many cards deep the subtree rooted at `noteId` is, counting `noteId` itself as 1. */
+function subtreeHeight(cards: readonly Artifact[], noteId: string): number {
+  const children = new Map<string, string[]>();
+  for (const card of cards) {
+    if (card.noteId === undefined || card.attachedTo === undefined) continue;
+    const list = children.get(card.attachedTo) ?? [];
+    list.push(card.noteId);
+    children.set(card.attachedTo, list);
+  }
+  const walk = (id: string, seen: Set<string>): number => {
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    let deepest = 0;
+    for (const child of children.get(id) ?? []) deepest = Math.max(deepest, walk(child, seen));
+    return deepest + 1;
+  };
+  return walk(noteId, new Set());
+}
+
+/** Whether `candidateId` hangs anywhere below `ancestorId` in the same live chain. */
+function isDescendant(
+  cards: readonly Artifact[],
+  ancestorId: string,
+  candidateId: string,
+): boolean {
+  if (candidateId === ancestorId) return true;
+  const byId = new Map(cards.flatMap((card) => (card.noteId ? [[card.noteId, card]] : [])));
+  const seen = new Set<string>();
+  let current = byId.get(candidateId);
+  while (current !== undefined && current.noteId !== undefined) {
+    if (seen.has(current.noteId)) break;
+    seen.add(current.noteId);
+    if (current.attachedTo === ancestorId) return true;
+    current = current.attachedTo !== undefined ? byId.get(current.attachedTo) : undefined;
+  }
+  return false;
+}
+
+/** True for a real calendar date written `YYYY-MM-DD` (ADR 0035 §11). */
+function isIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (month < 1 || month > 12 || day < 1) return false;
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return day <= days;
+}
+
+/**
+ * The card the step's routing hands `peer` this round (ADR 0035 §9), or null when the step
+ * does not route cards, the peer wrote none of `of`, or their deal has no card for them.
+ */
+function routedFor(state: SessionState, step: StepPlan, peer: string): RoutedCard | null {
+  const routing = step.routing;
+  if (!routing) return null;
+  const cards = state.artifacts.flatMap((artifact) =>
+    artifact.stepId === step.id &&
+    artifact.artifactId === routing.of &&
+    artifact.noteId !== undefined &&
+    artifact.deleted !== true
+      ? [{ noteId: artifact.noteId, owner: artifact.owner }]
+      : [],
+  );
+  return routedTo(routingOrder(cards), routing.round, peer, routing.deal ?? 'rotate');
+}
+
+/** Join or leave a joinable commitment as a helper (ADR 0035 §11). */
+function joinCommitment(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'joinCommitment' }>,
+): CommandResult {
+  const step =
+    command.stepId === undefined ? currentStep(state) : targetedStep(state, command.stepId);
+  if (!step) {
+    return reject(
+      command.stepId === undefined ? 'no-session' : 'unknown-artifact',
+      command.stepId === undefined
+        ? 'the session has not started'
+        : `no step ${command.stepId} to join a commitment in`,
+    );
+  }
+  const declared = step.artifacts.find(
+    (artifact) => artifact.id === command.artifactId && artifact.kind === 'commitment',
+  );
+  if (!declared) {
+    return reject(
+      'unknown-artifact',
+      `step ${step.id} collects no commitment under ${command.artifactId}`,
+    );
+  }
+  if (declared.joinable !== true) {
+    return reject('invalid', `the commitment ${declared.id} is not joinable`);
+  }
+  if (command.owner === from) {
+    return reject('invalid', 'you cannot join your own commitment');
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const exists = [...state.artifacts, ...state.outputs].some(
+    (value) =>
+      value.stepId === step.id &&
+      value.artifactId === declared.id &&
+      value.owner === command.owner &&
+      value.deleted !== true,
+  );
+  if (!exists) {
+    return reject(
+      'unknown-artifact',
+      `${command.owner} has no commitment on ${declared.id} in step ${step.id}`,
+    );
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'commitmentJoined',
+        stepId: step.id,
+        artifactId: declared.id,
+        owner: command.owner,
+        helper: from,
+        joined: command.join,
+      },
+    ],
+  };
+}
+
+/** Take a free seat in an open-seat step (ADR 0035 §13); agents never sit. */
+function takeSeat(state: SessionState, from: string): CommandResult {
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  if (step.roles?.pick !== 'open') return reject('invalid', 'this step has no open seats');
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent) return reject('invalid', 'agents never sit');
+  const seats = step.roles.seats ?? 0;
+  if (seats <= 0) return reject('invalid', 'this step declares no seats');
+  const stringIndex = state.stringIndex ?? 0;
+  const seated =
+    state.openSeats.find(
+      (entry) => entry.stringIndex === stringIndex && entry.stepId === step.id,
+    )?.seated ?? [];
+  if (!seated.includes(from) && seated.length >= seats) {
+    return reject('invalid', 'all the seats are taken');
+  }
+  return { ok: true, events: [{ type: 'seatTaken', stringIndex, stepId: step.id, peer: from }] };
+}
+
+/** Leave an open seat; a facilitator may free one for somebody who is away (ADR 0035 §13). */
+function leaveSeat(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'leaveSeat' }>,
+): CommandResult {
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  if (step.roles?.pick !== 'open') return reject('invalid', 'this step has no open seats');
+  const sender = memberOf(state, from) as SessionMember;
+  const target = command.peer ?? from;
+  if (target !== from && !holds(sender, 'facilitate')) {
+    return reject('missing-capability', 'only a facilitator may free somebody else’s seat');
+  }
+  if (target !== from && !memberOf(state, target)) {
+    return reject('unknown-peer', `${target} is not in the room`);
+  }
+  const stringIndex = state.stringIndex ?? 0;
+  const seated =
+    state.openSeats.find(
+      (entry) => entry.stringIndex === stringIndex && entry.stepId === step.id,
+    )?.seated ?? [];
+  if (!seated.includes(target)) {
+    return reject(
+      'invalid',
+      target === from ? 'you do not have a seat' : `${target} does not have a seat`,
+    );
+  }
+  return { ok: true, events: [{ type: 'seatLeft', stringIndex, stepId: step.id, peer: target }] };
+}
+
+/** Look one declared string-level board up by id (ADR 0035 §5). */
+function boardOf(state: SessionState, boardId: string): BoardPlan | undefined {
+  return (state.string.boards ?? []).find((board) => board.id === boardId);
+}
+
+/** A live note card of one board, or undefined. */
+function boardNoteOf(state: SessionState, boardId: string, noteId: string): Artifact | undefined {
+  return state.artifacts.find(
+    (value) =>
+      value.stepId === BOARD_STEP_ID &&
+      value.artifactId === boardId &&
+      value.noteId === noteId &&
+      value.deleted !== true,
+  );
+}
+
+/** Write a note on a string-level side board (ADR 0035 §5), any time the room carries it. */
+function postBoardNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'postBoardNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  const text = command.text.trim();
+  if (text === '') return reject('empty-note', 'a note needs some text');
+  const artifact: Artifact = {
+    stepId: BOARD_STEP_ID,
+    artifactId: board.id,
+    owner: from,
+    scope: 'participant',
+    text,
+    noteId: `n${state.seq + 1}`,
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
+}
+
+/** Edit one of the sender's own board notes; another author's card is unknown to them. */
+function editBoardNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'editBoardNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card || card.owner !== from) {
+    return reject('unknown-note', `${command.noteId} is not your note on ${board.id}`);
+  }
+  const text = command.text.trim();
+  if (text === '') return reject('empty-note', 'a note needs some text');
+  if (text.length > 2000) return reject('invalid', 'a note is at most 2000 characters');
+  return {
+    ok: true,
+    events: [{ type: 'noteEdited', artifact: { ...card, text, updatedAt: context.now } }],
+  };
+}
+
+/** Tear off one of the sender's own board notes. */
+function deleteBoardNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'deleteBoardNote' }>,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card || card.owner !== from) {
+    return reject('unknown-note', `${command.noteId} is not your note on ${board.id}`);
+  }
+  return { ok: true, events: [{ type: 'noteDeleted', artifact: card }] };
+}
+
+/** Mark a board note `addressed`, or clear it: the group closes its own loops (ADR 0035 §5). */
+function markBoardNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'markBoardNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  if (command.status !== null && command.status !== 'addressed') {
+    return reject('invalid', 'a board note is addressed or open');
+  }
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  const { status: _status, statusBy: _statusBy, reason: _reason, ...plain } = card;
+  const artifact: Artifact =
+    command.status === null
+      ? { ...plain, updatedAt: context.now }
+      : { ...plain, status: 'addressed', statusBy: from, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'noteMarked', artifact }] };
 }
 
 /**
@@ -2060,13 +2678,69 @@ export function votesOf(artifact: Artifact): VoteDot[] {
   }
 }
 
+/** One dot and the points it is worth at the votes artifact's `step` (ADR 0035 §12). */
+export interface VotePoint extends VoteDot {
+  readonly points: number;
+}
+
+/**
+ * The sender's dots with their point values, so a client or the bridge can aggregate a budget
+ * vote without re-parsing (each dot is worth the declaration's `step`, 1 when absent).
+ */
+export function votePointsOf(artifact: Artifact, step = 1): VotePoint[] {
+  return votesOf(artifact).map((dot) => ({ ...dot, points: step }));
+}
+
+/** One owner's choices for a `choice` artifact: `{ [noteId]: optionId }` (ADR 0035 §12). */
+export function choicesOf(artifact: Artifact): Readonly<Record<string, string>> {
+  try {
+    const parsed = JSON.parse(artifact.text) as unknown;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string',
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** One owner's card placements: `{ [noteId]: { [axis]: number } }` (ADR 0035 §2). */
+export type Placements = Readonly<Record<string, Readonly<Record<string, number>>>>;
+
+/** The placements a value carries, parsed (absent or malformed: none). */
+export function placementsOf(artifact: Artifact): Placements {
+  try {
+    const parsed = JSON.parse(artifact.text) as unknown;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    const placements: Record<string, Record<string, number>> = {};
+    for (const [noteId, value] of Object.entries(parsed)) {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+      const axes: Record<string, number> = {};
+      for (const [axis, fraction] of Object.entries(value)) {
+        if (typeof fraction === 'number' && Number.isFinite(fraction)) {
+          axes[axis] = fraction;
+        }
+      }
+      placements[noteId] = axes;
+    }
+    return placements;
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Dot voting. A voter's dots live in one `votes` artifact they own (step-scoped, so it is
  * never carried): the artifact's text is a JSON array with one entry per dot.
  *
  * - A dot on an entry the voter already voted for, on the same side, takes the dot back — the
  *   same command, so a click and its undo are one rule.
- * - The step's `allocation` caps the dots a voter may have out at once.
+ * - The step's `allocation` is an amount of points; each dot is worth the declaration's
+ *   `step`, so the dots a voter may have out at once are `allocation / step` (ADR 0035 §12).
+ * - `maxPerEntry` caps the points on one target in the same units. When the artifact declares
+ *   `perSlot`, the allocation applies to each slot of a slotted notes target separately.
  * - A vote names what it is for by artifact id and owner, and the target must exist in the
  *   current step: nobody votes for a note that is not there.
  */
@@ -2110,13 +2784,54 @@ function vote(
       dot.note === command.noteFor &&
       dot.side === command.side,
   );
+  const pointsPerDot = declared.step ?? 1;
+  const allocationPoints = command.allocation ?? declared.jar ?? 3;
+  const maxDots = Math.floor(allocationPoints / pointsPerDot);
   let next: VoteDot[];
   if (existing >= 0) {
     next = dots.filter((_, index) => index !== existing);
   } else {
-    const allocation = command.allocation ?? declared.jar ?? 3;
-    if (dots.length >= allocation) {
-      return reject('invalid', `all ${allocation} dots are already placed`);
+    if (declared.perSlot !== true && dots.length >= maxDots) {
+      return reject('invalid', `all ${maxDots} dots are already placed`);
+    }
+    if (declared.maxPerEntry !== undefined) {
+      const maxOnEntry = Math.floor(declared.maxPerEntry / pointsPerDot);
+      const onEntry = dots.filter(
+        (dot) =>
+          dot.for === command.forOwner &&
+          dot.entry === command.forId &&
+          dot.note === command.noteFor,
+      ).length;
+      if (onEntry >= maxOnEntry) {
+        return reject(
+          'invalid',
+          `at most ${maxOnEntry} ${maxOnEntry === 1 ? 'dot' : 'dots'} on one entry`,
+        );
+      }
+    }
+    if (declared.perSlot === true) {
+      if (command.noteFor === undefined || target.slot === undefined) {
+        return reject('invalid', `a vote on ${declared.id} must target a card in a slot`);
+      }
+      const slot = target.slot;
+      const used = dots.filter((dot) => {
+        if (dot.note === undefined) return false;
+        const card = state.artifacts.find(
+          (value) =>
+            value.stepId === step.id &&
+            value.artifactId === dot.entry &&
+            value.owner === dot.for &&
+            value.noteId === dot.note &&
+            value.deleted !== true,
+        );
+        return card?.slot === slot;
+      }).length;
+      if (used >= maxDots) {
+        return reject(
+          'invalid',
+          `all ${maxDots} dots for slot ${slot} are already placed`,
+        );
+      }
     }
     next = [
       ...dots,
@@ -2134,6 +2849,7 @@ function vote(
     owner,
     scope: declared.scope,
     text: JSON.stringify(next),
+    ...(declared.held === true ? { held: true } : {}),
     updatedAt: context.now,
   };
   // Taking the last dot back leaves an empty jar: that is a posted artifact, not a vote.
@@ -2174,6 +2890,9 @@ function rate(
   if (!declared || declared.kind !== 'rating' || routing === undefined) {
     return reject('unknown-artifact', `this step collects no ratings under ${command.artifactId}`);
   }
+  if (routing.action === 'build') {
+    return reject('invalid', 'this step routes cards to build, not to rate');
+  }
   if (!Number.isInteger(command.score) || command.score < 1 || command.score > 5) {
     return reject('invalid', 'a rating is a whole number from 1 to 5');
   }
@@ -2181,15 +2900,7 @@ function rate(
   if (rater.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
-  const cards = state.artifacts.flatMap((artifact) =>
-    artifact.stepId === step.id &&
-    artifact.artifactId === routing.of &&
-    artifact.noteId !== undefined &&
-    artifact.deleted !== true
-      ? [{ noteId: artifact.noteId, owner: artifact.owner }]
-      : [],
-  );
-  const assigned = routedTo(routingOrder(cards), routing.round, rater.peer);
+  const assigned = routedFor(state, step, rater.peer);
   if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
   if (assigned.noteId !== command.noteId) {
     return reject('invalid', 'that card is not routed to you in this round');

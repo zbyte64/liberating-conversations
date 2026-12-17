@@ -12,7 +12,7 @@
  * rule; the engine does not know about quadrants.
  */
 import { structureDefinitionSchema } from './schema.js';
-import type { StructureInput } from './schema.js';
+import type { Layout, StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Critical Uncertainties. */
 export const CRITICAL_UNCERTAINTIES_URL =
@@ -20,6 +20,20 @@ export const CRITICAL_UNCERTAINTIES_URL =
 
 /** The structure id used in sessions, strings and exports. */
 export const CRITICAL_UNCERTAINTIES_ID = 'critical-uncertainties';
+
+const CRITICAL_LAYOUT: Layout = {
+  kind: 'plane',
+  x: { id: 'x', low: 'less', high: 'First axis' },
+  y: { id: 'y', low: 'less', high: 'Second axis' },
+  quadrants: [
+    { id: 'top-left', label: 'A' },
+    { id: 'top-right', label: 'B' },
+    { id: 'bottom-left', label: 'C' },
+    { id: 'bottom-right', label: 'D' },
+  ],
+  centre: { id: 'robust', label: 'Robust' },
+  axesFrom: 'axis-dots',
+};
 
 /**
  * Critical Uncertainties.
@@ -39,6 +53,8 @@ export const criticalUncertainties: StructureInput = {
     note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'What could change about our situation that would change what we should do?',
+  serves: ['problem'],
+  produces: ['strategies', 'first-steps', 'scenario'],
   totalDurationMs: 300_000 + 600_000 + 600_000 + 900_000 + 900_000 + 600_000 + 600_000,
   steps: [
     {
@@ -140,9 +156,8 @@ export const criticalUncertainties: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'scenario-matrix',
+        layout: CRITICAL_LAYOUT,
         artifacts: ['scenario'],
-        axesFrom: 'axis-dots',
       },
     },
     {
@@ -175,9 +190,8 @@ export const criticalUncertainties: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'scenario-matrix',
+        layout: CRITICAL_LAYOUT,
         artifacts: ['scenario', 'strategies'],
-        axesFrom: 'axis-dots',
       },
     },
     {
@@ -210,9 +224,8 @@ export const criticalUncertainties: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'scenario-matrix',
+        layout: CRITICAL_LAYOUT,
         artifacts: ['scenario', 'strategies'],
-        axesFrom: 'axis-dots',
         highlight: ['robust'],
       },
     },
@@ -252,9 +265,8 @@ export const criticalUncertainties: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        template: 'scenario-matrix',
+        layout: CRITICAL_LAYOUT,
         artifacts: ['scenario', 'strategies', 'first-steps'],
-        axesFrom: 'axis-dots',
       },
     },
   ],

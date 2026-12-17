@@ -31,10 +31,14 @@ import {
   parseLsString,
   plansFor,
   readStringFile,
+  suggestNext,
   toStringFile,
   type CarryOver,
+  type StuckRung,
   type StructureDefinition,
 } from '@libcon/structures';
+
+export type { StuckRung };
 
 /**
  * Where the builder keeps its work in the browser: one localStorage entry per room, the
@@ -171,7 +175,32 @@ export interface PaletteEntry {
   readonly timeMs: number;
   /** The canonical page of the structure, for "Read the original". */
   readonly originalUrl: string;
+  /** The rungs of the "Where is the group stuck?" ladder this structure serves. */
+  readonly serves: readonly StuckRung[];
 }
+
+/** One rung of the builder's question ladder: the rung id and the plain question asked. */
+export interface StuckQuestion {
+  readonly rung: StuckRung;
+  readonly question: string;
+}
+
+/**
+ * "Where is the group stuck?" as the builder asks it: the nine rungs in ladder order, each as
+ * one plain question. The first question the group cannot answer "yes" to is where to start;
+ * `divided` can be asked at any point.
+ */
+export const STUCK_LADDER: readonly StuckQuestion[] = Object.freeze([
+  { rung: 'connect', question: "Do people know each other and why they're here?" },
+  { rung: 'purpose', question: 'Do we share a purpose or goal?' },
+  { rung: 'understand', question: 'Do we understand the situation?' },
+  { rung: 'problem', question: 'Do we know the real problem?' },
+  { rung: 'ideas', question: 'Do we have enough ideas?' },
+  { rung: 'test', question: 'Have we tested the ideas?' },
+  { rung: 'choose', question: 'Have we chosen?' },
+  { rung: 'commit', question: "Does everyone know what they'll do?" },
+  { rung: 'divided', question: 'Are we divided?' },
+] as const);
 
 /** A problem the builder shows beside the controls. */
 export interface BuilderIssue {
@@ -237,16 +266,42 @@ export function groupSizeOf(structure: StructureDefinition): string {
   return words.join(', ');
 }
 
-/** The structures the palette offers: the shipped library, in its own order. */
-export function palette(): readonly PaletteEntry[] {
-  return STRUCTURES.map((structure) => ({
+/**
+ * The structures the palette offers. With no rung, the shipped library in its own order. With a
+ * rung, only the structures serving it, those that name it first before the rest, so the most
+ * direct answers lead the picker.
+ */
+export function palette(rung?: StuckRung | null): readonly PaletteEntry[] {
+  const entries = STRUCTURES.map((structure) => ({
     id: structure.id,
     title: structure.title,
     summary: structure.summary,
     groups: groupSizeOf(structure),
     timeMs: structureTimeMs(structure, FULL_DURATION),
     originalUrl: structure.attribution.url,
+    serves: structure.serves ?? [],
   }));
+  if (rung === undefined || rung === null) return entries;
+  return entries
+    .filter((entry) => entry.serves.includes(rung))
+    .map((entry, order) => ({
+      entry,
+      order,
+      rank: entry.serves.indexOf(rung),
+    }))
+    .sort((left, right) => left.rank - right.rank || left.order - right.order)
+    .map((ranked) => ranked.entry);
+}
+
+/**
+ * The structures that go well after `structureId` (from `suggestNext`), as palette entries so
+ * the builder can list them by title.
+ */
+export function nextSuggestions(structureId: string): readonly PaletteEntry[] {
+  const entries = new Map(palette().map((entry) => [entry.id, entry]));
+  return suggestNext(structureId)
+    .map((id) => entries.get(id))
+    .filter((entry): entry is PaletteEntry => entry !== undefined);
 }
 
 /** True when the string has room for one more structure. */
@@ -287,6 +342,26 @@ export function add(draft: BuilderDraft, structureId: string): BuilderDraft {
   };
   // The new entry is the last one, so only it can gain a suggestion.
   return suggestCarryOvers({ ...draft, entries: [...draft.entries, entry] });
+}
+
+/**
+ * Insert a structure right after the entry at `index`, pre-wiring its carry-over from that
+ * entry with `defaultCarryOver`. The rest of the string re-maps as it does after a move, so a
+ * mapping that pointed through the insertion point stays honest.
+ */
+export function addAfter(draft: BuilderDraft, index: number, structureId: string): BuilderDraft {
+  const anchor = draft.entries[index];
+  if (!anchor || !findStructure(structureId) || !canAdd(draft)) return draft;
+  const suggestion = defaultCarryOver(anchor.structureId, structureId);
+  const entry: DraftEntry = {
+    key: keyFor(draft, structureId),
+    structureId,
+    durationMs: FULL_DURATION,
+    carryOver: suggestion ? [suggestion] : [],
+  };
+  const entries = [...draft.entries];
+  entries.splice(index + 1, 0, entry);
+  return repairCarryOvers({ ...draft, entries });
 }
 
 /** Remove the entry at `index`; the entries after it shift up. */
@@ -672,11 +747,14 @@ export function draftFromPlan(plan: {
 export function templateDrafts(): readonly {
   readonly id: string;
   readonly title: string;
+  /** The one-line situation the recipe is for. */
+  readonly summary: string;
   readonly draft: BuilderDraft;
 }[] {
   return TEMPLATES.map((template) => ({
     id: template.id,
     title: template.title,
+    summary: template.summary,
     draft: draftOf(buildTemplate(template)),
   }));
 }

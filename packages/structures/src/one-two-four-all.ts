@@ -39,6 +39,8 @@ export const oneTwoFourAll: StructureInput = {
   },
   invitation:
     'What is one thing we could each do, starting this week, to make our meetings worth the time they take?',
+  serves: ['purpose', 'ideas', 'choose'],
+  produces: ['ideas', 'harvest'],
   totalDurationMs: 240_000 + 300_000 + 300_000 + 300_000,
   summaryScreen: {
     title: 'Before the next structure',

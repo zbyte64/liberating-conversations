@@ -35,6 +35,13 @@
           "items": {
             "$ref": "#/$defs/StringStep"
           }
+        },
+        "boards": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Board"
+          }
         }
       },
       "required": [
@@ -112,6 +119,29 @@
       "required": [
         "fromArtifact",
         "toArtifact"
+      ]
+    },
+    "Board": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id",
+        "label"
       ]
     }
   }

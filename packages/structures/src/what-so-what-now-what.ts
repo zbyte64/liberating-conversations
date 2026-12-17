@@ -54,6 +54,8 @@ export const whatSoWhatNowWhat: StructureInput = {
     note: 'Part of the Liberating Structures repertoire, drawing on the Foursquare/ORID tradition. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'Take our last stretch of work: what actually happened, and what do we do about it?',
+  serves: ['understand'],
+  produces: ['next-step', 'what-list', 'so-what-list'],
   totalDurationMs: 3 * (90_000 + 180_000 + 120_000),
   summaryScreen: {
     title: 'Before the next structure',
@@ -305,12 +307,14 @@ export const whatSoWhatNowWhat: StructureInput = {
           label: 'Next steps',
         },
         {
-          // A claim is a dot: one per person per card, taken back the same way.
+          // A claim is a dot: one per person per card, taken back the same way. It is a
+          // sign-up, not a ballot, so its dots are visible immediately (ADR 0035 §3).
           id: 'claims',
           kind: { kind: 'votes', allocation: 20, maxPerEntry: 1 },
           scope: 'participant',
           carry: 'none',
           label: 'Claims',
+          held: false,
         },
       ],
       visibility: 'all',

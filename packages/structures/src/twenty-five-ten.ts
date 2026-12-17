@@ -94,6 +94,8 @@ export const twentyFiveTen: StructureInput = {
     note: 'Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.',
   },
   invitation: 'What is the one challenge we are working on, and which bold ideas could meet it?',
+  serves: ['ideas', 'choose'],
+  produces: ['ideas', 'wildcards'],
   totalDurationMs: (3 + 5 + 5 + 5 + 2) * 60_000,
   steps: [
     {
