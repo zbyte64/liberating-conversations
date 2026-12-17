@@ -4,6 +4,6 @@ Run the whole string end to end. At every step every person contributes when ask
 - Reordering, voting or prioritizing items if the step suggests it.
 - Seeing earlier outputs when deciding next steps (e.g. while writing next steps, can you still see "what we saw"?).
 - Removing a card you added by mistake; toggles on cards and what they do.
-- Next / timer behaviour at every step boundary, including pressing Next twice quickly and Next after a timer expires.
+- Next / timer behaviour at every step boundary, including Next after a timer expires. Press Next twice quickly once, near the end of the string (at the last step boundary); if it misbehaves, log it and continue with the rest of the string.
 - Whether each step's on-screen description matches what the UI lets you do.
 - Whether participants (not only the host) can do what each step asks.

@@ -1,0 +1,7 @@
+A facilitator coming back to the app across several sessions on one device. Facilitator "Dana" (desktop), guests "Ana" (desktop) and "Ben" (phone 390x844 mobile), a late joiner "Kai" (phone).
+Test, logging the experience of every party:
+1. Theme: on the home page and inside a room (before and during the session, desktop and phone), find the Light / Dark / Auto switch. Is it findable and clearly a theme control? Switch it, reload, and judge both themes in screenshots (contrast, unreadable or invisible elements, anything left in the old theme).
+2. Dana runs a short session (Kickoff or a two-step custom string) with Ana and Ben. After the session has started, Dana needs to bring in Kai: can she find the invite link / room code again without hunting? Kai joins mid-step; judge how Kai catches up.
+3. During or after the session, Dana and one guest choose to save the session. Is it clear what saving means, what is kept and where (this device only?), and who else can see it?
+4. Dana goes back to the home page: find her saved sessions. Open one: does it lead to a useful review of the results (notes, outputs, decisions)? Delete one: is it clear and safe? What does the home page show when nothing is saved, and for a guest's device (Ana) that saved?
+5. Run a second room on the same device and check the saved-sessions list and the History page stay understandable with two entries (names, dates, which is which).

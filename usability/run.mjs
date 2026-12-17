@@ -20,10 +20,12 @@
  *   --max-time <dur>    per agent (omp --max-time); default 45m
  *   --port <n>          port for the served build; default 4175
  *   --base <url>        test this running instance instead of building and serving one
- *   --out <dir>         run directory; default .cache/usability/<timestamp>
+ *   --out <dir>         run directory; default .cache/usability/<timestamp>. An existing run
+ *                       directory keeps its results, so `--only` can add scenarios to it
  *   --aggregate <dir>   only rebuild findings.json and index.md for an existing run
  *
- * Never touches a tracked file. Exits non-zero when an agent fails or writes no report.
+ * Never touches a tracked file. Exits non-zero when an agent fails or writes no report. Do not run
+ * `pnpm test:e2e` while a run is serving: both build into the same output under the server.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import {
@@ -244,7 +246,7 @@ if (base) {
       },
     },
   );
-  const sink = createWriteStream(serverLog);
+  const sink = createWriteStream(serverLog, { flags: 'a' });
   server.stdout.pipe(sink);
   server.stderr.pipe(sink);
   const deadline = Date.now() + 120_000;
@@ -258,9 +260,10 @@ if (base) {
 }
 
 const brief = readFileSync(path.join(HERE, 'brief.md'), 'utf8');
-const status = {};
-const saveStatus = () =>
-  writeFileSync(path.join(out, 'status.json'), JSON.stringify(status, null, 2));
+// Reusing a run directory (`--out` an earlier run, `--only` new scenarios) keeps earlier status.
+const statusFile = path.join(out, 'status.json');
+const status = existsSync(statusFile) ? JSON.parse(readFileSync(statusFile, 'utf8')) : {};
+const saveStatus = () => writeFileSync(statusFile, JSON.stringify(status, null, 2));
 log(
   `${scenarios.length} scenario(s) on ${model}, ${concurrency} at a time, against ${base} → ${out}`,
 );
@@ -324,4 +327,4 @@ await Promise.all(
 );
 aggregate(out);
 stopServer();
-process.exit(Object.values(status).every((s) => s.state === 'done') ? 0 : 1);
+process.exit(scenarios.every((id) => status[id].state === 'done') ? 0 : 1);
