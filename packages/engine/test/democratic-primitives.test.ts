@@ -405,9 +405,9 @@ describe('commitment v2', () => {
     expect(promise?.text).toBe('I will book the room');
     expect(promise?.due).toBe('2026-12-31');
     for (const due of ['12/31/2026', '2026-02-30', '2026-13-01', '2026-1-1']) {
-      expect(
-        refused(host, 'bo', { type: 'postNote', artifactId: 'promise', text: 'x', due }),
-      ).toBe('invalid');
+      expect(refused(host, 'bo', { type: 'postNote', artifactId: 'promise', text: 'x', due })).toBe(
+        'invalid',
+      );
     }
     expect(
       refused(host, 'bo', { type: 'postNote', artifactId: 'plain', text: 'x', due: '2026-12-31' }),
@@ -605,9 +605,9 @@ describe('string-level side boards', () => {
   it('posts, edits, marks and deletes notes; refuses undeclared boards and non-authors', () => {
     const host = newHost({ agent: true });
     startPlan(host, boardPlan, [...boards]);
-    expect(
-      refused(host, 'ada', { type: 'postBoardNote', boardId: 'ghost', text: 'x' }),
-    ).toBe('unknown-artifact');
+    expect(refused(host, 'ada', { type: 'postBoardNote', boardId: 'ghost', text: 'x' })).toBe(
+      'unknown-artifact',
+    );
     expect(
       refused(host, 'ada', { type: 'postBoardNote', boardId: 'parking-lot', text: '   ' }),
     ).toBe('empty-note');
@@ -629,9 +629,9 @@ describe('string-level side boards', () => {
       noteId: card?.noteId as string,
       text: 'follow up on Monday',
     });
-    expect(
-      host.state.artifacts.find((value) => value.noteId === card?.noteId)?.text,
-    ).toBe('follow up on Monday');
+    expect(host.state.artifacts.find((value) => value.noteId === card?.noteId)?.text).toBe(
+      'follow up on Monday',
+    );
     expect(
       refused(host, 'bo', {
         type: 'editBoardNote',
@@ -684,12 +684,13 @@ describe('string-level side boards', () => {
       noteId: card?.noteId as string,
     });
     expect(
-      host.state.artifacts.some((value) => value.stepId === '@board' && value.noteId === card?.noteId),
+      host.state.artifacts.some(
+        (value) => value.stepId === '@board' && value.noteId === card?.noteId,
+      ),
     ).toBe(false);
     expect(
-      host.state.outputs.find(
-        (value) => value.stepId === '@board' && value.noteId === card?.noteId,
-      )?.deleted,
+      host.state.outputs.find((value) => value.stepId === '@board' && value.noteId === card?.noteId)
+        ?.deleted,
     ).toBe(true);
   });
 

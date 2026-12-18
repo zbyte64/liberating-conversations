@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Plus } from '@lucide/svelte';
-  import type { ArtifactView } from '@libcon/agent-peer';
+  import type { ArtifactView, FlowView } from '@libcon/agent-peer';
   import type { StepVisibility } from '@libcon/structures';
 
   /**
@@ -9,22 +9,29 @@
    * per `notes` or `commitment` artifact: saving again edits that answer in place, it never adds
    * a second one. A slotted notes artifact picks its column with a slot picker, shows the
    * declaration's prefix before the cursor (ADR 0035 §8), and a commitment that asks for a date
-   * offers an optional by-when input (ADR 0035 §11). The board shows what everybody wrote
-   * (`ArtifactPanels`).
+   * offers an optional by-when input (ADR 0035 §11). In a build route the card handed to the
+   * writer this round sits above the build composer and the new card hangs on it (ADR 0035 §9).
+   * The board shows what everybody wrote (`ArtifactPanels`).
    */
   interface Props {
     readonly artifacts: readonly ArtifactView[];
     readonly ownPeerId: string;
     readonly visibility: StepVisibility;
+    /** The step's routing, when it routes cards (`build` hangs new cards on the routed card). */
+    readonly routing?: FlowView['routing'];
+    /** The card dealt to this person in a routing round, or null when there were fewer cards. */
+    readonly myCard?: FlowView['myCard'];
     readonly onSaveNote: (
       artifactId: string,
       text: string,
+      attachedTo?: string,
       options?: { readonly slot?: string; readonly due?: string },
     ) => void;
     readonly onEditNote: (artifactId: string, noteId: string, text: string) => void;
   }
 
-  let { artifacts, ownPeerId, visibility, onSaveNote, onEditNote }: Props = $props();
+  let { artifacts, ownPeerId, visibility, routing, myCard, onSaveNote, onEditNote }: Props =
+    $props();
 
   const WRITABLE = new Set(['notes', 'commitment', 'list']);
 
@@ -128,6 +135,23 @@
     return slotId === undefined ? mineOf(artifact) : mineInSlot(artifact, slotId);
   }
 
+  /**
+   * The routed card a build artifact's composer hangs on: undefined for an ordinary artifact,
+   * null when this person was handed no card (fewer cards than writers this round).
+   */
+  function buildCardOf(
+    artifact: ArtifactView,
+  ): { readonly noteId: string; readonly text: string } | null | undefined {
+    if (
+      routing?.action !== 'build' ||
+      artifact.kind !== 'notes' ||
+      artifact.attachTo !== routing.of
+    ) {
+      return undefined;
+    }
+    return myCard ?? null;
+  }
+
   /** Enter posts, Shift+Enter makes a new line: the same composer gesture as every board. */
   function submitOnEnter(event: KeyboardEvent): void {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -164,6 +188,8 @@
 
   function save(event: SubmitEvent, artifact: ArtifactView): void {
     event.preventDefault();
+    const buildCard = buildCardOf(artifact);
+    if (buildCard === null) return;
     const slotId = slotIdOf(artifact);
     const key = draftKey(artifact, slotId);
     const typed = (drafts[key] ?? '').trim();
@@ -181,7 +207,7 @@
     }
     if (artifact.kind === 'commitment') {
       const due = (dueDrafts[artifact.artifactId] ?? '').trim();
-      onSaveNote(artifact.artifactId, text, due !== '' ? { due } : undefined);
+      onSaveNote(artifact.artifactId, text, undefined, due !== '' ? { due } : undefined);
       drafts[key] = '';
       return;
     }
@@ -191,7 +217,12 @@
     if (mine?.text === text) return;
     if (mine?.noteId !== undefined) onEditNote(artifact.artifactId, mine.noteId, text);
     else {
-      onSaveNote(artifact.artifactId, text, slotId !== undefined ? { slot: slotId } : undefined);
+      onSaveNote(
+        artifact.artifactId,
+        text,
+        buildCard?.noteId,
+        slotId !== undefined ? { slot: slotId } : undefined,
+      );
     }
   }
 </script>
@@ -202,6 +233,7 @@
   {@const prefix = prefixOf(artifact, slotId)}
   {@const mine = artifact.kind === 'notes' ? mineFor(artifact, slotId) : undefined}
   {@const isNote = artifact.kind === 'notes'}
+  {@const buildCard = buildCardOf(artifact)}
   <section class="flex min-w-0 flex-col gap-2" data-testid="step-composer">
     <h3 class="label-caps opacity-80">{artifact.label}</h3>
 
@@ -235,6 +267,21 @@
       </label>
     {/if}
 
+    {#if buildCard !== undefined}
+      <section class="rounded-box bg-base-200 p-3" data-testid="build-card">
+        <p class="label-caps opacity-80">The card handed to you this round</p>
+        {#if buildCard === null}
+          <p class="text-sm opacity-80" data-testid="build-card-empty">
+            No card was handed to you this round; there were fewer cards than writers.
+          </p>
+        {:else}
+          <p class="text-lg leading-snug font-semibold" data-testid="build-card-text">
+            {buildCard.text}
+          </p>
+        {/if}
+      </section>
+    {/if}
+
     <form onsubmit={(event) => save(event, artifact)} class="flex items-end gap-2">
       <label class="min-w-0 flex-1">
         <span class="sr-only">{artifact.label}</span>
@@ -263,9 +310,12 @@
               class:pl-1={prefix !== ''}
               data-testid={isNote ? 'note-input' : 'artifact-input'}
               data-artifact={artifact.artifactId}
-              placeholder={artifact.kind === 'commitment'
-                ? 'My next step… Enter to save'
-                : 'Write it… Enter to save'}
+              placeholder={buildCard !== undefined
+                ? 'Build on the card above… Enter to save'
+                : artifact.kind === 'commitment'
+                  ? 'My next step… Enter to save'
+                  : 'Write it… Enter to save'}
+              disabled={buildCard === null}
               bind:value={drafts[key]}
               onkeydown={(event) => submitOnEnter(event)}
               maxlength="2000"
@@ -278,6 +328,7 @@
         class="btn btn-primary btn-circle"
         aria-label={artifact.kind === 'list' ? 'Add' : 'Save'}
         data-testid={isNote ? 'save-note' : 'artifact-save'}
+        disabled={buildCard === null}
       >
         <Plus size={20} aria-hidden="true" />
       </button>

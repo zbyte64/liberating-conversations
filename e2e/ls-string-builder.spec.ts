@@ -147,7 +147,7 @@ test.describe('LS string builder', () => {
     test.setTimeout(120_000);
     await openHostRoom(page);
     await page.getByTestId('builder-template').filter({ hasText: 'Retrospective' }).click();
-    await expect(page.getByTestId('builder-entry')).toHaveCount(2);
+    await expect(page.getByTestId('builder-entry')).toHaveCount(3);
     await page.getByTestId('builder-title').fill('Saved across reloads');
 
     await page.reload();
@@ -155,9 +155,13 @@ test.describe('LS string builder', () => {
     // click, and the builder draft (this browser's) is still there.
     await expect(page.getByTestId('builder')).toBeVisible();
     await expect(page.getByTestId('start-button')).toHaveCount(0);
-    await expect(page.getByTestId('builder-entry')).toHaveCount(2);
+    await expect(page.getByTestId('builder-entry')).toHaveCount(3);
     await expect(page.getByTestId('builder-title')).toHaveValue('Saved across reloads');
-    expect(await entryIds(page)).toEqual(['what-so-what-now-what', 'fifteen-percent-solutions']);
+    expect(await entryIds(page)).toEqual([
+      'what-so-what-now-what',
+      'lean-coffee',
+      'fifteen-percent-solutions',
+    ]);
   });
 
   test('refuses a document that is not a string file', async ({ page }) => {

@@ -8,6 +8,14 @@
     SlotTally,
   } from '@libcon/agent-peer';
 
+  import {
+    budgetState,
+    canAddOn,
+    formatPoints,
+    pointsOn,
+    sameTarget,
+    type BudgetTarget,
+  } from '#lib/surfaces/budget';
   import { sealedSentence } from '#lib/surfaces/sealed';
 
   // What the current step collected, as cards on the board, by kind:
@@ -15,7 +23,8 @@
   // - `notes` — a sticky note: one line per person;
   // - `list` — a short list: entries in the order they were added, each one can take a dot;
   // - `votes` — dot voting: each entry can take a dot (and the same click takes it back, which
-  //   is the engine's own rule); the step's `allocation` is what limits a voter;
+  //   is the engine's own rule); the step's `allocation` is what limits a voter, and a `step`
+  //   above 1 turns the dots into points of a budget (ADR 0035 §12);
   // - `commitment` — "my next step": one line per person, shown back as a promise;
   // - `choice` — one option per card, with consent outcomes (ADR 0035 §7, §12);
   // - `placement` — one labelled slider per axis per card (ADR 0035 §2).
@@ -50,7 +59,12 @@
     }[];
     /** Resolves a peer id (a commitment helper) to a display name. */
     readonly nameOf?: (owner: string) => string;
-    readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
+    readonly onVote: (options: {
+      artifactId: string;
+      forOwner: string;
+      forId: string;
+      noteFor?: string;
+    }) => void;
     readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
     readonly onPlaceCard: (
       artifactId: string,
@@ -82,31 +96,43 @@
     onJoinCommitment,
   }: Props = $props();
 
+  /** The votes artifact of this step, when it declares one. */
+  const votesArtifact = $derived(artifacts.find((artifact) => artifact.kind === 'votes'));
+
   /** The votes artifact of this step, when it is still sealed. */
   const sealedVotesId = $derived(sealed.find((entry) => entry.kind === 'votes')?.artifactId);
 
+  /** The budget state of this step's votes: points spent and left by this person. */
+  const votesBudget = $derived(budgetState(votesArtifact, myDots));
+
+  /** The target of a dot on one entry: a note card also names its note. */
+  function voteTargetOf(candidate: ArtifactView): BudgetTarget {
+    return {
+      forOwner: candidate.owner,
+      forId: candidate.artifactId,
+      ...(candidate.noteId !== undefined ? { forNote: candidate.noteId } : {}),
+    };
+  }
+
   /** This person's own dots on one artifact value. */
   function myDotsOn(candidate: ArtifactView): number {
-    return myDots.filter(
-      (dot) =>
-        dot.forOwner === candidate.owner &&
-        dot.forId === candidate.artifactId &&
-        (candidate.noteId === undefined
-          ? dot.forNote === undefined
-          : dot.forNote === candidate.noteId),
-    ).length;
+    const target = voteTargetOf(candidate);
+    return myDots.filter((dot) => sameTarget(dot, target)).length;
   }
 
   /** The dot count on one entry: own dots while the ballot is sealed, everybody's once open. */
   function dotsOn(candidate: ArtifactView): number {
+    const target = voteTargetOf(candidate);
     if (sealedVotesId !== undefined) return myDotsOn(candidate);
-    const matching = dots.filter(
-      (count) =>
-        count.forOwner === candidate.owner &&
-        count.forId === candidate.artifactId &&
-        (candidate.noteId === undefined || count.forNote === candidate.noteId),
-    );
-    return matching.reduce((sum, count) => sum + count.dots, 0);
+    return dots
+      .filter((count) => sameTarget(count, target))
+      .reduce((sum, count) => sum + count.dots, 0);
+  }
+
+  /** The points on one entry: own while sealed, everybody's once open. */
+  function pointsOnEntry(candidate: ArtifactView): number {
+    const target = voteTargetOf(candidate);
+    return pointsOn(sealedVotesId !== undefined ? myDots : dots, target);
   }
 
   /** The entries a voting step offers: every list or note value of the step. */
@@ -150,7 +176,6 @@
 </script>
 
 {#each artifacts as artifact, index (artifact.artifactId + ':' + artifact.owner + ':' + index)}
-  {@const votesArtifact = artifacts.find((candidate) => candidate.kind === 'votes')}
   {#if artifact.kind !== 'votes' && artifact.kind !== 'choice' && artifact.kind !== 'placement' && !(artifact.scope === 'participant' && artifact.kind === 'notes' && !artifact.text)}
     <section
       class="artifact flex min-w-0 flex-col gap-4"
@@ -242,21 +267,27 @@
         {/if}
       {/if}
 
-      {#if votesArtifact && artifact.kind === 'list'}
+      {#if votesArtifact && (artifact.kind === 'list' || ((artifact.kind === 'notes' || artifact.kind === 'commitment') && artifact.text !== ''))}
+        {@const target = voteTargetOf(artifact)}
+        {@const dotted = myDotsOn(artifact) > 0}
         <p>
           <button
             type="button"
             class="btn btn-sm"
+            class:btn-primary={votesBudget.budget && dotted}
+            aria-pressed={dotted}
             data-testid="artifact-vote"
             data-artifact={artifact.artifactId}
+            disabled={votesBudget.budget && !dotted && !canAddOn(votesBudget, myDots, target)}
             onclick={() =>
               onVote({
                 artifactId: votesArtifact.artifactId,
-                forOwner: artifact.owner,
-                forId: artifact.artifactId,
+                forOwner: target.forOwner,
+                forId: target.forId,
+                ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
               })}
           >
-            Dot ({dotsOn(artifact)})
+            {votesBudget.budget ? votesBudget.chipLabel : `Dot (${dotsOn(artifact)})`}
           </button>
         </p>
       {/if}
@@ -437,13 +468,19 @@
   </section>
 {/each}
 
-{#if artifacts.some((artifact) => artifact.kind === 'votes')}
+{#if votesArtifact}
   <section
     class="flex flex-col gap-3 rounded-box bg-base-200 p-4"
     aria-labelledby="dots-heading"
     data-testid="dots-panel"
   >
     <h3 id="dots-heading" class="text-base font-semibold">Dots so far</h3>
+    {#if votesBudget.budget}
+      <p class="flex flex-wrap gap-x-3 text-sm" data-testid="budget-summary">
+        <span data-testid="budget-spent">{votesBudget.spentLabel}</span>
+        <span data-testid="budget-remaining">{votesBudget.remainingLabel}</span>
+      </p>
+    {/if}
     {#if sealedVotesId !== undefined}
       {@const heldVotes = sealed.find((entry) => entry.artifactId === sealedVotesId)}
       <p class="text-sm opacity-75" role="status" data-testid="votes-sealed">
@@ -454,11 +491,13 @@
       <p class="opacity-70" data-testid="dots-empty">Nothing to vote for yet.</p>
     {:else}
       <ul class="flex flex-col gap-1" data-testid="dots">
-        {#each votables() as candidate (candidate.owner + ':' + candidate.artifactId)}
+        {#each votables() as candidate (candidate.owner + ':' + candidate.artifactId + ':' + (candidate.noteId ?? ''))}
           <li class="flex items-baseline justify-between gap-3" data-testid="dot-entry">
             <span>{candidate.ownerName}: {candidate.text || candidate.entries.join(', ')}</span>
             {#if sealedVotesId === undefined || myDotsOn(candidate) > 0}
-              <strong data-testid="dot-count">{dotsOn(candidate)}</strong>
+              <strong data-testid="dot-count">
+                {votesBudget.budget ? formatPoints(pointsOnEntry(candidate)) : dotsOn(candidate)}
+              </strong>
             {/if}
           </li>
         {/each}

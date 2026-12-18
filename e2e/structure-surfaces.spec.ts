@@ -378,7 +378,8 @@ test.describe('structure surfaces in the browser', () => {
       await expect(adaBoard).toContainText('first idea');
 
       // Foursomes: the pick is dot voting on the cards themselves — no drag target. Ada
-      // spends a dot on her first card; the count is public and the same tap takes it back.
+      // spends a dot on her first card; the ballot is held until the step ends (ADR 0035 §3),
+      // so each person sees only their own dots, and the same tap takes one back.
       await expect(ada.page.getByTestId('dot-hint')).toBeVisible();
       const firstCard = adaBoard
         .locator('[data-testid="note-card"]')
@@ -388,18 +389,18 @@ test.describe('structure surfaces in the browser', () => {
       await firstDot.click();
       await expect(firstDot).toHaveAttribute('aria-pressed', 'true');
       await expect(firstCard.getByTestId('note-dot-count')).toHaveText('1');
-      // The dot is shared state: Bo reads the same count on the same card.
+      // The ballot is sealed: Bo reads no count on the card, only that someone has voted.
       const boFirstCard = bo.page
         .locator('[data-testid="note-card"]')
         .filter({ hasText: 'first idea' });
-      await expect(boFirstCard.getByTestId('note-dot-count')).toHaveText('1');
+      await expect(boFirstCard.getByTestId('note-dot-count')).toHaveCount(0);
       // Voting on a neighbour's card is the point of the feature: Bo adds a dot to Ada's
-      // card and both sides read two.
+      // card and reads his own dot; Ada still reads only hers.
       await boFirstCard.getByTestId('note-dot').click();
-      await expect(firstCard.getByTestId('note-dot-count')).toHaveText('2');
-      await expect(boFirstCard.getByTestId('note-dot-count')).toHaveText('2');
-      await boFirstCard.getByTestId('note-dot').click();
+      await expect(boFirstCard.getByTestId('note-dot-count')).toHaveText('1');
       await expect(firstCard.getByTestId('note-dot-count')).toHaveText('1');
+      await boFirstCard.getByTestId('note-dot').click();
+      await expect(boFirstCard.getByTestId('note-dot-count')).toHaveCount(0);
       // Taking it back is the same gesture, and the hint counts the dots left again.
       await firstDot.click();
       await expect(firstDot).toHaveAttribute('aria-pressed', 'false');

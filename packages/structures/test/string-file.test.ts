@@ -259,10 +259,7 @@ describe('stored templates migrate to layouts at read time (ADR 0035 §1)', () =
     });
 
   it('reads an old scene template as the equivalent scene layout with its labels', () => {
-    const file = toStringFile(
-      stringOf(ECOCYCLE_PLANNING_ID, 'old-ecocycle'),
-      resolve,
-    );
+    const file = toStringFile(stringOf(ECOCYCLE_PLANNING_ID, 'old-ecocycle'), resolve);
     const stored = JSON.parse(JSON.stringify(file)) as {
       structures: Array<{
         steps: Array<{ surface?: Record<string, unknown> }>;
@@ -295,10 +292,7 @@ describe('stored templates migrate to layouts at read time (ADR 0035 §1)', () =
   });
 
   it('moves an old scenario-matrix axesFrom into the migrated plane layout', () => {
-    const file = toStringFile(
-      stringOf(CRITICAL_UNCERTAINTIES_ID, 'old-critical'),
-      resolve,
-    );
+    const file = toStringFile(stringOf(CRITICAL_UNCERTAINTIES_ID, 'old-critical'), resolve);
     const stored = JSON.parse(JSON.stringify(file)) as {
       structures: Array<{
         steps: Array<{ surface?: Record<string, unknown> }>;

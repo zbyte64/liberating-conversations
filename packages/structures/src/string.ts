@@ -24,9 +24,7 @@ import { structureDefinitionSchema } from './schema.js';
  */
 export const boardSchema = z
   .object({
-    id: z
-      .string()
-      .regex(/^[a-z][a-z0-9-]{0,31}$/, 'board ids are lower-case kebab-case'),
+    id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'board ids are lower-case kebab-case'),
     label: z.string().min(1).max(48),
     prompt: z.string().min(1).max(200).optional(),
   })

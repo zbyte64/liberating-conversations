@@ -1574,8 +1574,10 @@
       artifacts={flowView.artifacts}
       ownPeerId={flow?.ownPeerId ?? ''}
       visibility={stepVisibility}
-      onSaveNote={(artifactId, text, options) =>
-        flow?.saveNote(artifactId, text, undefined, undefined, options)}
+      routing={flowView.routing}
+      myCard={flowView.myCard}
+      onSaveNote={(artifactId, text, attachedTo, options) =>
+        flow?.saveNote(artifactId, text, attachedTo, undefined, options)}
       onEditNote={(artifactId, noteId, text) => flow?.editNote(artifactId, noteId, text)}
     />
   {/if}

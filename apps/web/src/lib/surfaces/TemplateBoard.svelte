@@ -164,9 +164,7 @@
 
   /** The two axis titles of a scenario matrix, from the votes the group cast. */
   const axesFrom = $derived(layout?.kind === 'plane' ? layout.axesFrom : undefined);
-  const titles = $derived(
-    axesFrom === undefined ? {} : axisTitles(view.priorRungs, axesFrom),
-  );
+  const titles = $derived(axesFrom === undefined ? {} : axisTitles(view.priorRungs, axesFrom));
 
   /**
    * The scenario matrix's quadrants (scenario.ts). Only a plane that takes its axis labels from
@@ -174,18 +172,14 @@
    * and lets anyone move a card.
    */
   const scenario = $derived(
-    layout?.kind === 'plane' &&
-      layout.axesFrom !== undefined &&
-      layout.quadrants !== undefined,
+    layout?.kind === 'plane' && layout.axesFrom !== undefined && layout.quadrants !== undefined,
   );
   const agents = $derived(
     new Set(view.roster.filter((member) => member.agent).map((member) => member.peer)),
   );
   const quadrants = $derived(quadrantsOf(view.groups, (peer) => agents.has(peer)));
   const myQuadrant = $derived(
-    scenario && view.surface?.highlight === undefined
-      ? quadrants.get(ownPeerId)
-      : undefined,
+    scenario && view.surface?.highlight === undefined ? quadrants.get(ownPeerId) : undefined,
   );
 
   /** The names of the people writing in a quadrant, for the quiet label beside its letter. */

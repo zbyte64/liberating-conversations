@@ -92,10 +92,7 @@ function randomStep(state: number): readonly [number, number] {
  * fixed point when there are two or more cards. The seed comes from the card ids and the round,
  * so every replica deals the same way; a single author receives their own card, the only one.
  */
-export function shuffleMapping(
-  order: readonly RoutedCard[],
-  round: number,
-): readonly number[] {
+export function shuffleMapping(order: readonly RoutedCard[], round: number): readonly number[] {
   if (order.length <= 1) return order.map(() => 0);
   const base = dealSeed(order, round);
   for (let attempt = 0; attempt < 16; attempt += 1) {

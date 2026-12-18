@@ -479,7 +479,10 @@ describe('session export: stored template layouts migrate on read', () => {
             title: 'Ecocycle Planning',
             summary: '',
             invitation: 'What is alive?',
-            attribution: { authors: 'Liberating Structures community', url: 'https://example.test' },
+            attribution: {
+              authors: 'Liberating Structures community',
+              url: 'https://example.test',
+            },
             steps: [
               {
                 id: 'solo',

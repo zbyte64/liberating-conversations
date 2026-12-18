@@ -84,16 +84,21 @@
     );
   }
 
+  /** A sealed ballot shows a person only their own dots; everybody's once it opens. */
   function dotCount(card: BoardCard): number {
-    if (votesSealed !== undefined) return 0;
+    if (votesSealed !== undefined) return myDotCount(card);
     return voteOf(card)?.dots ?? 0;
   }
 
-  function myDot(card: BoardCard): boolean {
-    return view.myDots.some(
+  function myDotCount(card: BoardCard): number {
+    return view.myDots.filter(
       (dot) =>
         dot.forOwner === card.owner && dot.forId === card.artifactId && dot.forNote === card.noteId,
-    );
+    ).length;
+  }
+
+  function myDot(card: BoardCard): boolean {
+    return myDotCount(card) > 0;
   }
 
   /** A dot (or a claim) on a card: the same vote again takes it back. */

@@ -75,9 +75,9 @@ describe('votes budgets (ADR 0035 §12)', () => {
       artifactKindSchema.parse({ kind: 'votes', allocation: 100, step: 10, maxPerEntry: 30 }),
     ).toEqual({ kind: 'votes', allocation: 100, step: 10, maxPerEntry: 30 });
     expect(artifactKindSchema.safeParse({ kind: 'votes', allocation: 101 }).success).toBe(false);
-    expect(
-      artifactKindSchema.safeParse({ kind: 'votes', allocation: 25, step: 10 }).success,
-    ).toBe(false);
+    expect(artifactKindSchema.safeParse({ kind: 'votes', allocation: 25, step: 10 }).success).toBe(
+      false,
+    );
     expect(
       artifactKindSchema.safeParse({ kind: 'votes', allocation: 30, step: 10, maxPerEntry: 25 })
         .success,
@@ -197,10 +197,7 @@ describe('choice and consent (ADR 0035 §7, §12)', () => {
     expect(
       structureDefinitionSchema.safeParse(
         structureWith([
-          stepWith([
-            { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' },
-            choice,
-          ]),
+          stepWith([{ id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' }, choice]),
         ]),
       ).success,
     ).toBe(true);
@@ -208,10 +205,7 @@ describe('choice and consent (ADR 0035 §7, §12)', () => {
     expect(
       structureDefinitionSchema.safeParse(
         structureWith([
-          stepWith([
-            { id: 'ideas', kind: { kind: 'list' }, label: 'Ideas' },
-            choice,
-          ]),
+          stepWith([{ id: 'ideas', kind: { kind: 'list' }, label: 'Ideas' }, choice]),
         ]),
       ).success,
     ).toBe(false);
@@ -249,9 +243,9 @@ describe('placement (ADR 0035 §2)', () => {
     expect(
       artifactKindSchema.safeParse({ kind: 'placement', of: 'ideas', axes: ['x', 'y'] }).success,
     ).toBe(true);
-    expect(
-      artifactKindSchema.safeParse({ kind: 'placement', of: 'ideas', axes: [] }).success,
-    ).toBe(false);
+    expect(artifactKindSchema.safeParse({ kind: 'placement', of: 'ideas', axes: [] }).success).toBe(
+      false,
+    );
     expect(
       artifactKindSchema.safeParse({ kind: 'placement', of: 'ideas', axes: ['x', 'x'] }).success,
     ).toBe(false);
@@ -268,20 +262,14 @@ describe('placement (ADR 0035 §2)', () => {
     expect(
       structureDefinitionSchema.safeParse(
         structureWith([
-          stepWith([
-            { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' },
-            placement,
-          ]),
+          stepWith([{ id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' }, placement]),
         ]),
       ).success,
     ).toBe(true);
     expect(
       structureDefinitionSchema.safeParse(
         structureWith([
-          stepWith([
-            { id: 'ideas', kind: { kind: 'list' }, label: 'Ideas' },
-            placement,
-          ]),
+          stepWith([{ id: 'ideas', kind: { kind: 'list' }, label: 'Ideas' }, placement]),
         ]),
       ).success,
     ).toBe(false);

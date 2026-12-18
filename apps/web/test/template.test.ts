@@ -152,12 +152,7 @@ describe('layouts generate drawings', () => {
     ]);
     const first = template?.zones[0];
     expect(first?.shape).toEqual({ kind: 'rect', x: 0, y: 0, w: 0.5, h: 0.5 });
-    expect(template?.texts?.map((text) => text.text)).toEqual([
-      'Ours',
-      'Theirs',
-      'Now',
-      'Next',
-    ]);
+    expect(template?.texts?.map((text) => text.text)).toEqual(['Ours', 'Theirs', 'Now', 'Next']);
   });
 
   it('turns a grid without rows into its columns', () => {
@@ -245,9 +240,9 @@ describe('layouts generate drawings', () => {
       stops: ['No', 'Unsure', 'Yes'],
     });
     expect(spectrum?.axes.map((axis) => axis.id)).toEqual(['stance']);
-    expect(spectrum?.texts?.filter((text) => text.size === 'small').map((text) => text.text)).toEqual(
-      expect.arrayContaining(['No', 'Unsure', 'Yes']),
-    );
+    expect(
+      spectrum?.texts?.filter((text) => text.size === 'small').map((text) => text.text),
+    ).toEqual(expect.arrayContaining(['No', 'Unsure', 'Yes']));
   });
 });
 

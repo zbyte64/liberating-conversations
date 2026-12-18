@@ -523,9 +523,7 @@ function radialTemplate(layout: Extract<Layout, { kind: 'radial' }>): AxisTempla
     const horizontal = Math.abs(dx) >= Math.abs(dy);
     texts.push({
       text: zone.label,
-      at: horizontal
-        ? { x: dx >= 0 ? 0.99 : 0.01, y: 0.51 }
-        : { x: 0.5, y: dy < 0 ? 0.1 : 0.94 },
+      at: horizontal ? { x: dx >= 0 ? 0.99 : 0.01, y: 0.51 } : { x: 0.5, y: dy < 0 ? 0.1 : 0.94 },
       ...(horizontal ? { anchor: dx >= 0 ? ('end' as const) : ('start' as const) } : {}),
       ...(zone.label.length > 12 ? { size: 'small' as const } : {}),
     });
@@ -536,9 +534,7 @@ function radialTemplate(layout: Extract<Layout, { kind: 'radial' }>): AxisTempla
   );
   return {
     id: 'radial',
-    title: `The compass: ${layout.axes
-      .map((zone) => zone.label.replace(/\n/g, ' '))
-      .join(', ')}`,
+    title: `The compass: ${layout.axes.map((zone) => zone.label.replace(/\n/g, ' ')).join(', ')}`,
     aspect: 1,
     seed: 7,
     strokes,

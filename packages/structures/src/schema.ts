@@ -268,16 +268,18 @@ export const artifactKindSchema = z
         /** Per-card consent (ADR 0035 §7): fixes the options to `agree`, `not-yet` and `object`. */
         consent: z.literal(true).optional(),
       })
-      .refine((choice) => new Set(choice.options.map((option) => option.id)).size === choice.options.length, {
-        message: 'options must be unique',
-      })
+      .refine(
+        (choice) =>
+          new Set(choice.options.map((option) => option.id)).size === choice.options.length,
+        {
+          message: 'options must be unique',
+        },
+      )
       .refine(
         (choice) =>
           choice.consent !== true ||
           (choice.options.length === 3 &&
-            choice.options.every((option) =>
-              ['agree', 'not-yet', 'object'].includes(option.id),
-            ) &&
+            choice.options.every((option) => ['agree', 'not-yet', 'object'].includes(option.id)) &&
             ['agree', 'not-yet', 'object'].every((id) =>
               choice.options.some((option) => option.id === id),
             )),
@@ -392,9 +394,7 @@ export const artifactKindSchema = z
   )
   .refine(
     (artifact) =>
-      artifact.kind !== 'notes' ||
-      artifact.sentence === undefined ||
-      artifact.slots !== undefined,
+      artifact.kind !== 'notes' || artifact.sentence === undefined || artifact.slots !== undefined,
     {
       message: 'sentence needs slots',
     },
@@ -540,9 +540,7 @@ export const stepViewSchema = z
 /** A zone of a board layout (ADR 0035 §1): its stable id, its name and an optional prompt. */
 export const layoutZoneSchema = z
   .strictObject({
-    id: z
-      .string()
-      .regex(/^[a-z][a-z0-9-]{0,31}$/, 'zone ids are lower-case kebab-case'),
+    id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'zone ids are lower-case kebab-case'),
     label: z.string().min(1).max(48),
     prompt: z.string().min(1).max(160).optional(),
   })
@@ -680,7 +678,8 @@ export const layoutSchema = z
       return;
     }
     if (layout.kind === 'radial') {
-      if (!unique(layout.axes.map((axis) => axis.id))) add('radial axis ids must be unique', ['axes']);
+      if (!unique(layout.axes.map((axis) => axis.id)))
+        add('radial axis ids must be unique', ['axes']);
       return;
     }
     if (layout.kind === 'scene') {
@@ -690,10 +689,9 @@ export const layoutSchema = z
       const missing = expected.filter((id) => !ids.includes(id));
       const extra = ids.filter((id) => !expected.includes(id));
       if (missing.length > 0 || extra.length > 0) {
-        add(
-          `a ${layout.scene} scene must name exactly its own zones: ${expected.join(', ')}`,
-          ['zones'],
-        );
+        add(`a ${layout.scene} scene must name exactly its own zones: ${expected.join(', ')}`, [
+          'zones',
+        ]);
       }
     }
   })
@@ -709,9 +707,7 @@ export function layoutZoneIds(layout: Layout): string[] {
   switch (layout.kind) {
     case 'grid':
       return layout.rows
-        ? layout.rows.flatMap((row) =>
-            layout.columns.map((column) => `${row.id}-${column.id}`),
-          )
+        ? layout.rows.flatMap((row) => layout.columns.map((column) => `${row.id}-${column.id}`))
         : layout.columns.map((column) => column.id);
     case 'plane':
       return [
@@ -860,7 +856,10 @@ export const surfaceSchema = z
         issue('only a template-board surface takes highlight', 'highlight');
       return;
     }
-    if (layout === undefined || (layout.kind !== 'grid' && layout.kind !== 'plane' && layout.kind !== 'scene')) {
+    if (
+      layout === undefined ||
+      (layout.kind !== 'grid' && layout.kind !== 'plane' && layout.kind !== 'scene')
+    ) {
       issue('a template-board surface needs a grid, plane or scene layout', 'layout');
       return;
     }

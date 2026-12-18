@@ -293,10 +293,7 @@ export interface StringFile {
  * `spectrum`, `star`) and, for the scenario matrix, a surface-level `axesFrom`. A stored plan
  * is read once into the equivalent layout; new plans never write `template`.
  */
-export function layoutFromStoredTemplate(
-  template: string,
-  axesFrom?: string,
-): Layout | undefined {
+export function layoutFromStoredTemplate(template: string, axesFrom?: string): Layout | undefined {
   switch (template) {
     case 'ecocycle':
       return {
@@ -788,8 +785,7 @@ function readPlans(
             ...(typeof item['step'] === 'number' && Number.isFinite(item['step'])
               ? { step: item['step'] }
               : {}),
-            ...(typeof item['maxPerEntry'] === 'number' &&
-            Number.isFinite(item['maxPerEntry'])
+            ...(typeof item['maxPerEntry'] === 'number' && Number.isFinite(item['maxPerEntry'])
               ? { maxPerEntry: item['maxPerEntry'] }
               : {}),
             ...(item['perSlot'] === true ? { perSlot: true as const } : {}),
@@ -799,8 +795,7 @@ function readPlans(
                   options: (item['options'] as unknown[]).flatMap((entry) => {
                     if (typeof entry !== 'object' || entry === null) return [];
                     const option = entry as Record<string, unknown>;
-                    return typeof option['id'] === 'string' &&
-                      typeof option['label'] === 'string'
+                    return typeof option['id'] === 'string' && typeof option['label'] === 'string'
                       ? [{ id: option['id'], label: option['label'] }]
                       : [];
                   }),
@@ -818,7 +813,9 @@ function readPlans(
                           {
                             id: slot['id'],
                             label: slot['label'],
-                            ...(typeof slot['prefix'] === 'string' ? { prefix: slot['prefix'] } : {}),
+                            ...(typeof slot['prefix'] === 'string'
+                              ? { prefix: slot['prefix'] }
+                              : {}),
                           },
                         ]
                       : [];

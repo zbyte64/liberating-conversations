@@ -132,7 +132,13 @@ const ideasAndPlacement = (scope: 'participant' | 'group') =>
       grouping: { kind: 'all' },
       durationMs: 60_000,
       artifacts: [
-        { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas', scope: 'participant', carry: 'none' },
+        {
+          id: 'ideas',
+          kind: { kind: 'notes' },
+          label: 'Ideas',
+          scope: 'participant',
+          carry: 'none',
+        },
         {
           id: 'places',
           kind: { kind: 'placement', of: 'ideas', axes: ['impact', 'effort'] },
@@ -218,7 +224,7 @@ describe('placement (ADR 0035 §2)', () => {
     const values = host.state.artifacts.filter((artifact) => artifact.artifactId === 'places');
     expect(values).toHaveLength(1);
     expect(values[0]?.owner).toBe(group.id);
-    expect(placementsOf(values[0] as NonNullable<typeof values[0]>)).toEqual({
+    expect(placementsOf(values[0] as NonNullable<(typeof values)[0]>)).toEqual({
       [idea]: { impact: 0.9, effort: 0.8 },
     });
     // A group placement is not a ballot, so it is not held by default.
@@ -265,7 +271,13 @@ describe('choice and consent (ADR 0035 §7, §12)', () => {
       grouping: { kind: 'all' },
       durationMs: 60_000,
       artifacts: [
-        { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas', scope: 'participant', carry: 'none' },
+        {
+          id: 'ideas',
+          kind: { kind: 'notes' },
+          label: 'Ideas',
+          scope: 'participant',
+          carry: 'none',
+        },
         {
           id: 'verdict',
           kind: {
@@ -367,7 +379,13 @@ describe('held ballots reveal at step end (ADR 0035 §3)', () => {
         grouping: { kind: 'all' },
         durationMs: 60_000,
         artifacts: [
-          { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas', scope: 'participant', carry: 'none' },
+          {
+            id: 'ideas',
+            kind: { kind: 'notes' },
+            label: 'Ideas',
+            scope: 'participant',
+            carry: 'none',
+          },
           {
             id: 'dots',
             kind: { kind: 'votes', allocation: 2 },
@@ -385,7 +403,13 @@ describe('held ballots reveal at step end (ADR 0035 §3)', () => {
         grouping: { kind: 'all' },
         durationMs: 60_000,
         artifacts: [
-          { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas', scope: 'participant', carry: 'none' },
+          {
+            id: 'ideas',
+            kind: { kind: 'notes' },
+            label: 'Ideas',
+            scope: 'participant',
+            carry: 'none',
+          },
         ],
         visibility: 'all',
       },
@@ -402,7 +426,13 @@ describe('held ballots reveal at step end (ADR 0035 §3)', () => {
         grouping: { kind: 'all' },
         durationMs: 60_000,
         artifacts: [
-          { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas', scope: 'participant', carry: 'none' },
+          {
+            id: 'ideas',
+            kind: { kind: 'notes' },
+            label: 'Ideas',
+            scope: 'participant',
+            carry: 'none',
+          },
           {
             id: 'dots',
             kind: { kind: 'votes', allocation: 2 },
@@ -421,7 +451,13 @@ describe('held ballots reveal at step end (ADR 0035 §3)', () => {
         grouping: { kind: 'all' },
         durationMs: 60_000,
         artifacts: [
-          { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas', scope: 'participant', carry: 'none' },
+          {
+            id: 'ideas',
+            kind: { kind: 'notes' },
+            label: 'Ideas',
+            scope: 'participant',
+            carry: 'none',
+          },
         ],
         visibility: 'all',
       },
@@ -542,7 +578,13 @@ describe('budget votes (ADR 0035 §12)', () => {
         grouping: { kind: 'all' },
         durationMs: 60_000,
         artifacts: [
-          { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas', scope: 'participant', carry: 'none' },
+          {
+            id: 'ideas',
+            kind: { kind: 'notes' },
+            label: 'Ideas',
+            scope: 'participant',
+            carry: 'none',
+          },
           {
             id: 'chips',
             kind: { kind: 'votes', allocation: 30, step: 10 },
@@ -566,9 +608,7 @@ describe('budget votes (ADR 0035 §12)', () => {
 
   it('caps dots by allocation/step in total and reports points per dot', () => {
     const host = started(budgetPlan);
-    const cards = ['one', 'two', 'three', 'four'].map((text) =>
-      post(host, 'bob', 'ideas', text),
-    );
+    const cards = ['one', 'two', 'three', 'four'].map((text) => post(host, 'bob', 'ideas', text));
     const cast = (artifactId: string, noteFor: string, side: 'yes' | 'no' = 'yes') =>
       host.run('bob', {
         type: 'vote',
@@ -731,7 +771,13 @@ describe('agents on agents-excluded steps (ADR 0035 §3)', () => {
           grouping: { kind: 'all' },
           durationMs: 60_000,
           artifacts: [
-            { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas', scope: 'participant', carry: 'none' },
+            {
+              id: 'ideas',
+              kind: { kind: 'notes' },
+              label: 'Ideas',
+              scope: 'participant',
+              carry: 'none',
+            },
             {
               id: 'pick',
               kind: {

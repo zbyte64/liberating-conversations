@@ -181,24 +181,20 @@ describe('§13 open seats', () => {
       tiny({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'open', seats: 4 } }),
     );
     expect(parsed.steps[0]?.roles).toEqual({ round: 1, pick: 'open', seats: 4 });
-    expect(
-      valid({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'rotate' } }),
-    ).toBe(true);
-    expect(
-      valid({ grouping: { kind: 'all' }, roles: { round: 0, pick: 'chosen' } }),
-    ).toBe(true);
+    expect(valid({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'rotate' } })).toBe(true);
+    expect(valid({ grouping: { kind: 'all' }, roles: { round: 0, pick: 'chosen' } })).toBe(true);
   });
 
   it('refuses misses on seats, round, grouping and other picks', () => {
     expect(valid({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'open' } })).toBe(false);
     for (const seats of [2, 9]) {
-      expect(
-        valid({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'open', seats } }),
-      ).toBe(false);
+      expect(valid({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'open', seats } })).toBe(
+        false,
+      );
     }
-    expect(
-      valid({ grouping: { kind: 'all' }, roles: { round: 2, pick: 'open', seats: 3 } }),
-    ).toBe(false);
+    expect(valid({ grouping: { kind: 'all' }, roles: { round: 2, pick: 'open', seats: 3 } })).toBe(
+      false,
+    );
     expect(
       valid({
         grouping: { kind: 'groupsOf', min: 2, max: 3 },
@@ -208,9 +204,9 @@ describe('§13 open seats', () => {
     expect(
       valid({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'rotate', seats: 3 } }),
     ).toBe(false);
-    expect(valid({ grouping: { kind: 'all' }, roles: { round: 0, pick: 'chosen', seats: 3 } })).toBe(
-      false,
-    );
+    expect(
+      valid({ grouping: { kind: 'all' }, roles: { round: 0, pick: 'chosen', seats: 3 } }),
+    ).toBe(false);
   });
 });
 

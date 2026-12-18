@@ -567,8 +567,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
     case 'seatTaken': {
       // Keyed by (string entry, step id): a repeat take is a no-op, a new take appends.
       const existing = next.openSeats.find(
-        (entry) =>
-          entry.stringIndex === event.stringIndex && entry.stepId === event.stepId,
+        (entry) => entry.stringIndex === event.stringIndex && entry.stepId === event.stepId,
       );
       if (existing) {
         if (!existing.seated.includes(event.peer)) {
@@ -749,9 +748,8 @@ export function seatsOf(
   stepId: string,
 ): readonly string[] {
   return (
-    state.openSeats.find(
-      (entry) => entry.stringIndex === stringIndex && entry.stepId === stepId,
-    )?.seated ?? []
+    state.openSeats.find((entry) => entry.stringIndex === stringIndex && entry.stepId === stepId)
+      ?.seated ?? []
   );
 }
 

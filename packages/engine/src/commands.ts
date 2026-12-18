@@ -753,14 +753,7 @@ function advanceStep(
           stationsOf(state, next, step),
         ),
         artifacts: [
-          ...carryArtifacts(
-            next,
-            state.artifacts,
-            [],
-            index,
-            state.outputs,
-            stepIdsOf(structure),
-          ),
+          ...carryArtifacts(next, state.artifacts, [], index, state.outputs, stepIdsOf(structure)),
           ...boardNotes(state),
         ],
         timer: runningTimer(next, 1, context),
@@ -1618,10 +1611,7 @@ function postNote(
       if (!target)
         return reject('unknown-note', `no live card ${command.attachedTo} on ${declared.attachTo}`);
       if (selfAttach && declared.depth !== undefined) {
-        const parentDepth = chainDepth(
-          liveNotes(state, step.id, declared.id),
-          command.attachedTo,
-        );
+        const parentDepth = chainDepth(liveNotes(state, step.id, declared.id), command.attachedTo);
         if (parentDepth + 1 > declared.depth) {
           return reject('invalid', `this chain is already at its depth (${declared.depth})`);
         }
@@ -2277,9 +2267,8 @@ function takeSeat(state: SessionState, from: string): CommandResult {
   if (seats <= 0) return reject('invalid', 'this step declares no seats');
   const stringIndex = state.stringIndex ?? 0;
   const seated =
-    state.openSeats.find(
-      (entry) => entry.stringIndex === stringIndex && entry.stepId === step.id,
-    )?.seated ?? [];
+    state.openSeats.find((entry) => entry.stringIndex === stringIndex && entry.stepId === step.id)
+      ?.seated ?? [];
   if (!seated.includes(from) && seated.length >= seats) {
     return reject('invalid', 'all the seats are taken');
   }
@@ -2305,9 +2294,8 @@ function leaveSeat(
   }
   const stringIndex = state.stringIndex ?? 0;
   const seated =
-    state.openSeats.find(
-      (entry) => entry.stringIndex === stringIndex && entry.stepId === step.id,
-    )?.seated ?? [];
+    state.openSeats.find((entry) => entry.stringIndex === stringIndex && entry.stepId === step.id)
+      ?.seated ?? [];
   if (!seated.includes(target)) {
     return reject(
       'invalid',
@@ -2827,10 +2815,7 @@ function vote(
         return card?.slot === slot;
       }).length;
       if (used >= maxDots) {
-        return reject(
-          'invalid',
-          `all ${maxDots} dots for slot ${slot} are already placed`,
-        );
+        return reject('invalid', `all ${maxDots} dots for slot ${slot} are already placed`);
       }
     }
     next = [
