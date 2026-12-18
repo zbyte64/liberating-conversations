@@ -71,19 +71,20 @@ Everything is deploy-time configuration; the domain is not in the code.
 1. Create the API token (Workers Scripts: Edit, plus Durable Objects: Edit) and note your
    account ID. CI expects them as the secrets `CLOUDFLARE_API_TOKEN` and
    `CLOUDFLARE_ACCOUNT_ID`.
-2. Build, then deploy the app with **your** origin:
+2. Deploy the signaling Worker first, with **your** origin. The app binds to it by name
+   (`libcon-signaling`), so the app deploy fails with error 10143 until this Worker exists:
+
+   ```bash
+   pnpm --filter @libcon/signaling exec wrangler deploy --var PUBLIC_ORIGIN:https://your.domain
+   ```
+
+3. Build, then deploy the app with the same variable:
 
    ```bash
    pnpm install && pnpm build
    pnpm exec wrangler deploy \
      --config apps/web/.svelte-kit/cloudflare/worker/wrangler.json \
      --name libcon --var PUBLIC_ORIGIN:https://your.domain
-   ```
-
-3. Deploy the signaling Worker with the same variable:
-
-   ```bash
-   pnpm --filter @libcon/signaling exec wrangler deploy --var PUBLIC_ORIGIN:https://your.domain
    ```
 
 4. For local work, put the same value in `apps/web/.dev.vars` and/or
