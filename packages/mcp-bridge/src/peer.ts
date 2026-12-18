@@ -28,7 +28,7 @@ import {
   type FlowView,
   type ResilientFlowOptions,
 } from '@libcon/agent-peer';
-import type { Command, LsStringPlan, SessionState } from '@libcon/engine';
+import { seatHash, type Command, type LsStringPlan, type SessionState } from '@libcon/engine';
 import {
   Hub,
   nodeSocketFactory,
@@ -322,7 +322,8 @@ export class BridgePeer {
   }
 
   /** One app body on the sealed agent topic, addressed peer-to-peer (false when undelivered). */
-  async #sendAgent(peerId: string, payload: Record<string, unknown>): Promise<boolean> {
+  async #sendAgent(member: string, payload: Record<string, unknown>): Promise<boolean> {
+    const peerId = socketPeerOf(this.session, member);
     try {
       if (this.#hub !== null) {
         await this.#hub.appTo(peerId, AGENT_TOPIC, payload);
@@ -359,29 +360,55 @@ export class BridgePeer {
 }
 
 /**
+ * The roster ID a socket stands for, and the socket a roster ID is reached at.
+ *
+ * Every member moves its own roster entry to a new socket with a rejoin claim, except the state
+ * host: when its hub reconnects (a network drop under the host page), it comes back under a new
+ * relay ID while the state keeps naming it by the ID it opened the room with. The flow session
+ * follows the host's current socket (`hostPeerId`, learned from the host's own frames); the agent
+ * channel must follow it too. Without this, a facilitator's instruction from a host page that
+ * rode out a drop is refused as coming from a stranger, and replies and read receipts are
+ * addressed to a socket the room no longer has.
+ */
+function rosterPeerOf(session: ResilientFlow, socket: string): string {
+  const host = session.hostPeerId;
+  const stateHost = session.state.stateHost;
+  return socket !== '' && socket === host && stateHost !== '' ? stateHost : socket;
+}
+
+function socketPeerOf(session: ResilientFlow, member: string): string {
+  const host = session.hostPeerId;
+  return member === session.state.stateHost && host !== '' && host !== session.ownPeerId
+    ? host
+    : member;
+}
+
+/**
  * Handle one body on the sealed `agent` topic: a facilitator's instruction enters the queue;
  * anything else (a malformed body, a non-instruction, a sender who does not hold `facilitate`
  * and is not a person) is dropped. The receiver decides from its own replica, never the wire.
  */
 function receiveAgentBody(
   inbox: InstructionQueue,
-  state: SessionState | undefined,
-  from: string,
+  session: ResilientFlow | null,
+  socket: string,
   payload: Readonly<Record<string, unknown>>,
 ): void {
-  if (state === undefined) return;
+  if (session === null) return;
+  const state = session.state;
   const body = parseAgentBody(payload);
   if (body === null || body.type !== 'agent-instruction') {
-    trace('bridge-agent-dropped', { from, type: String(payload['type'] ?? '') });
+    trace('bridge-agent-dropped', { from: socket, type: String(payload['type'] ?? '') });
     return;
   }
+  const from = rosterPeerOf(session, socket);
   if (!canInstruct(state, from)) {
-    trace('bridge-agent-refused', { from, id: body.id });
+    trace('bridge-agent-refused', { from: socket, member: from, id: body.id });
     return;
   }
   const sender = state.roster.find((member) => member.peer === from);
   const fromName = sender?.name ?? body.name;
-  trace('bridge-agent-instruction', { from, id: body.id });
+  trace('bridge-agent-instruction', { from: socket, member: from, id: body.id });
   inbox.push({
     id: body.id,
     text: body.text,
@@ -470,12 +497,7 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
       },
       onApp: (from, topic, payload) => {
         if (topic === AGENT_TOPIC) {
-          receiveAgentBody(
-            inbox,
-            holder.current === null ? undefined : holder.current.state,
-            from,
-            payload,
-          );
+          receiveAgentBody(inbox, holder.current, from, payload);
           return;
         }
         if (topic !== FLOW_TOPIC || holder.current === null) {
@@ -541,6 +563,10 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
       hostOffset: () => participant.clockEstimate?.offset ?? 0,
     });
     holder.current = session;
+    // Knock with the seat this session's flow knock registered, as a reloading browser does:
+    // after an outage the state host recognises the seat and lets the bridge straight back in
+    // (no second Admit click), and the rejoin claim then moves its member to the new socket.
+    participant.setResume(seatHash(session.seatSecret));
     trace('bridge-session', { peer: ownPeerId, mode: 'guest' });
     return session;
   }
@@ -609,12 +635,7 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
       },
       onApp: (from, topic, payload) => {
         if (topic === AGENT_TOPIC) {
-          receiveAgentBody(
-            inbox,
-            holder.current === null ? undefined : holder.current.state,
-            from,
-            payload,
-          );
+          receiveAgentBody(inbox, holder.current, from, payload);
           return;
         }
         if (topic !== FLOW_TOPIC) return;

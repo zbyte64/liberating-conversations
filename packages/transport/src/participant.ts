@@ -600,6 +600,10 @@ export class Participant {
         // participant was admitted under, so the rest of this connection learns it from the
         // hub's answer (see the identity exchange in `#onSocketReady`).
         this.#hubPeerId = null;
+        // The peers already here hear this socket's own introduction (`#onSocketReady`);
+        // anyone who joins before the hub re-admits this participant hears it again.
+        this.#readmitPending = this.#admittedOnce;
+        this.#introducedTo = new Set(typed.peers ?? []);
         // This socket's address is now known; the sends waiting for it may proceed.
         this.#welcomeDelivered?.();
         this.#welcomeDelivered = null;
@@ -620,6 +624,7 @@ export class Participant {
       case 'presence':
         this.#door?.presence(typed.peers ?? []);
         this.#events.onPresence?.(typed.peers ?? []);
+        this.#reintroduce(typed.peers ?? []);
         return;
       case 'error':
         this.#events.onError?.(typed.code ?? 'error', typed.message ?? '');
@@ -663,16 +668,7 @@ export class Participant {
       // 2. the fresh knock (sent by the caller, or here when a reconnect started it).
       // The `welcome` of this socket comes before either: it names the address both must be
       // sealed with, and only a fresh `welcome` proves the relay accepted this socket.
-      const currentName = (this.#options as { displayName: string }).displayName.trim();
-      const announce = this.#welcomeOnCurrentSocket().then(async () => {
-        await this.#send({
-          type: 'identity',
-          seq: 0,
-          clock: this.#stamp(0),
-          peer: this.#peerId as string,
-          ...(currentName === '' ? {} : { name: currentName }),
-        });
-      });
+      const announce = this.#welcomeOnCurrentSocket().then(() => this.#sendIdentity());
       this.#announcing = announce.catch(() => undefined);
       if (this.#reconnecting) {
         await this.#announcing;
@@ -688,6 +684,51 @@ export class Participant {
 
   /** The identity body of the current socket (settled before a reconnect's knock). */
   #announcing: Promise<void> | null = null;
+
+  /** Tell the room who this participant is on its current socket (a broadcast; see `#send`). */
+  async #sendIdentity(): Promise<void> {
+    const currentName = (this.#options as { displayName: string }).displayName.trim();
+    await this.#send({
+      type: 'identity',
+      seq: 0,
+      clock: this.#stamp(0),
+      peer: this.#peerId as string,
+      ...(currentName === '' ? {} : { name: currentName }),
+    });
+  }
+
+  /**
+   * True from a new socket's `welcome` until the hub admits this participant on it, for a
+   * participant the room had admitted before (see `#reintroduce`).
+   */
+  #readmitPending = false;
+
+  /** The other peers this socket has introduced itself to (see `#reintroduce`). */
+  #introducedTo = new Set<string>();
+
+  /**
+   * Say who this participant is again when somebody new joins the room while it waits to be
+   * re-admitted.
+   *
+   * A reconnect introduces the participant once (`identity`, then `knock`), as broadcasts, the
+   * moment its new socket is welcomed. When the same outage took the hub too (a laptop's Wi-Fi
+   * dropped under both a host page and an agent bridge, or the relay restarted) and this
+   * participant is back first, those broadcasts reach a room without the hub, and the hub then
+   * returns to a room of its own: nobody would ever hear from this participant again. A peer
+   * that arrives may be the hub's new socket, so it hears both again: `identity` lets a hub that
+   * kept its members move this one to its new ID, and the knock reaches a hub that started over.
+   * A hub that has already re-admitted it ignores a repeat knock.
+   */
+  #reintroduce(peers: readonly string[]): void {
+    if (!this.#readmitPending || this.#door || this.#closed || this.#peerId === null) return;
+    const own = this.#peerId;
+    const arrived = peers.filter((peer) => peer !== own && !this.#introducedTo.has(peer));
+    if (arrived.length === 0) return;
+    for (const peer of arrived) this.#introducedTo.add(peer);
+    void this.#sendIdentity()
+      .then(() => (this.#closed ? undefined : this.knock()))
+      .catch(() => undefined);
+  }
 
   async #onEnvelope(raw: unknown): Promise<void> {
     const opened = await this.#box.open(raw);
@@ -739,6 +780,7 @@ export class Participant {
         // From now on, a send that finds itself without a hub address (a new socket whose
         // `welcome` cleared it) waits for this message rather than addressing a stale ID.
         this.#admittedOnce = true;
+        this.#readmitPending = false;
         this.#events.onAdmitted?.();
         // A re-admission on a new socket reuses the existing connection (`#startOffer`
         // returns early when one exists), so this never doubles the star.
