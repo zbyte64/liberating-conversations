@@ -46,6 +46,8 @@ const SERVER_INSTRUCTIONS = [
   'accepts or rejects it on the room board.',
   '',
   'During the session read libcon://step and libcon://artifacts, then act with the tools.',
+  'Keep the room’s parking lot, agreements and decisions on the side boards with the board_note',
+  'tools; agents never vote, place cards, choose, consent, take a seat or join a commitment.',
   'Agents-excluded steps refuse agent writes (agents-excluded) and hide their values.',
   'Every tool is enforced by the room engine; a refusal comes back as an error naming why.',
 ].join('\n');
@@ -165,6 +167,14 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         heldArtifacts: view.heldArtifacts,
         trail: view.trail,
         priorRungs: view.priorRungs,
+        // ADR 0035: side boards and open seats are always readable; a ballot's values appear
+        // only after its reveal, while the sealed view counts casts without showing them.
+        boards: view.boards,
+        sealed: view.sealed,
+        placements: view.placements.filter((placement) => placement.revealed),
+        choices: view.choices.filter((choice) => choice.revealed),
+        slotTallies: view.slotTallies,
+        ...(view.openSeats !== undefined ? { openSeats: view.openSeats } : {}),
       });
     },
   );
@@ -247,17 +257,90 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         text: z.string().optional(),
         list: z.array(z.string()).optional(),
         forOwner: z.string().optional(),
+        attachedTo: z.string().optional(),
+        slot: z.string().optional(),
+        due: z.string().optional(),
       },
     },
-    async ({ artifactId, text, list, forOwner }) => {
+    async ({ artifactId, text, list, forOwner, attachedTo, slot, due }) => {
       const result = await run({
         type: 'postNote',
         artifactId,
         ...(text !== undefined ? { text } : {}),
         ...(list !== undefined ? { list } : {}),
         ...(forOwner !== undefined ? { forOwner } : {}),
+        ...(attachedTo !== undefined ? { attachedTo } : {}),
+        ...(slot !== undefined ? { slot } : {}),
+        ...(due !== undefined ? { due } : {}),
       });
       return result.ok ? ok({ posted: artifactId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'post_board_note',
+    {
+      title: 'Post a side-board note',
+      description:
+        'Write on one of the string’s side boards (contribute): the parking lot, agreements or decisions. Board notes stay visible through every step.',
+      inputSchema: { boardId: z.string(), text: z.string() },
+    },
+    async ({ boardId, text }) => {
+      const known = new Set(
+        (peer.view.boards.find((board) => board.id === boardId)?.notes ?? []).map(
+          (note) => note.noteId,
+        ),
+      );
+      const result = await run({ type: 'postBoardNote', boardId, text });
+      if (!result.ok) return result.result;
+      const created = peer.view.boards
+        .find((board) => board.id === boardId)
+        ?.notes.find((note) => !known.has(note.noteId));
+      return ok({ posted: boardId, ...(created !== undefined ? { noteId: created.noteId } : {}) });
+    },
+  );
+
+  server.registerTool(
+    'edit_board_note',
+    {
+      title: 'Edit a side-board note',
+      description: 'Edit one of this agent’s own notes on a side board (contribute).',
+      inputSchema: { boardId: z.string(), noteId: z.string(), text: z.string() },
+    },
+    async ({ boardId, noteId, text }) => {
+      const result = await run({ type: 'editBoardNote', boardId, noteId, text });
+      return result.ok ? ok({ edited: boardId, noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'delete_board_note',
+    {
+      title: 'Delete a side-board note',
+      description: 'Tear one of this agent’s own notes off a side board (contribute).',
+      inputSchema: { boardId: z.string(), noteId: z.string() },
+    },
+    async ({ boardId, noteId }) => {
+      const result = await run({ type: 'deleteBoardNote', boardId, noteId });
+      return result.ok ? ok({ deleted: boardId, noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'mark_board_note',
+    {
+      title: 'Mark a side-board note addressed',
+      description:
+        'Mark a board note “addressed”, or clear its mark with null (contribute); the group closes its own loops.',
+      inputSchema: {
+        boardId: z.string(),
+        noteId: z.string(),
+        status: z.enum(['addressed']).nullable(),
+      },
+    },
+    async ({ boardId, noteId, status }) => {
+      const result = await run({ type: 'markBoardNote', boardId, noteId, status });
+      return result.ok ? ok({ marked: boardId, noteId, status }) : result.result;
     },
   );
 

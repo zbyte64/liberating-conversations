@@ -273,7 +273,7 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   Speech-first: no composer unless the facilitator opts in; the screen is the pair, not a
   form. Nothing else renders (§1.4).
 
-### 9 Whys
+### 9 Whys [Phase 8a]
 
 <https://www.liberatingstructures.com/nine-whys>
 
@@ -294,6 +294,10 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** grouping exists (`solo → pairs → merge → all`). Missing: role switch
   mid-step (interviewer/interviewee), a structured why-chain artifact (ordered list with a
   fixed prompt per rung), consent-to-share flag, anonymous posting.
+- **Built (ADR 0035):** ships as `nine-whys` (14 min): a purpose card, eight 1-minute
+  why-chain rounds, then a room share. Cards self-attach into a chain (`attachTo` itself,
+  `depth` 9) drawn as a downward `chain-ladder`; writing past the depth or off the chain is
+  refused (`invalid`/`unknown-note`). Share is optional by design — nobody must reach nine.
 
 ### Wicked Questions
 
@@ -632,8 +636,13 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   as a collapsible card. Optional group note space.
 - **Model fit:** `groupsOf(5,7)` exists. Missing: turn token state (who holds the floor,
   pass action), per-turn timers inside a step, agreements as pinned reference content.
+- **Built (ADR 0035, Lean Coffee variation):** ships as `lean-coffee` (37 min): everyone
+  writes topics, introduces them, then a held dot vote orders the queue (`topic-queue` with
+  a grid of To discuss / Discussing / Discussed). Each 6-minute round discusses the next
+  ranked topic and ends in a public keep-going / move-on `choice` poll the facilitator acts
+  on with `extendTimer` or `advanceStep`. The turn token and six agreements remain unbuilt.
 
-### User Experience Fishbowl
+### User Experience Fishbowl [Phase 8a]
 
 <https://www.liberatingstructures.com/user-experience-fishbowl>
 
@@ -652,6 +661,11 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Model fit:** missing: inner/outer partition of `all` (a spotlight variant where the
   outer group is everyone else), question queue artifact, phase-gated speaking rights.
   Shares the spotlight primitive with Wise Crowds/Improv/Celebrity Interview.
+- **Built (ADR 0035):** ships as `fishbowl` (18 min): a facilitator-framed question, an
+  open circle of five seats (`roles.pick: 'open'`, `takeSeat`/`leaveSeat`), and a harvest
+  of observations and insights. `spotlight-stage` draws the circle; agents never sit, and a
+  full circle refuses `takeSeat` until a seated person frees a chair. The question queue of
+  the full UX Fishbowl remains unbuilt.
 
 ### Heard, Seen, Respected (HSR)
 
@@ -1213,6 +1227,41 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   persistent board, section-targeted carry-over, multi-session resume. Build last; it
   composes the rest.
 
+### ADR 0035 structures (technique study, not on the LS site menu)
+
+These structures come from the workshop-technique study in ADR 0035; their methods are
+public and credited to their originators, and the copy is our own words. Each is a definition
+file plus shared surfaces (`layout`, `placement-board`, `verdict-board`, `chain-ladder`,
+`statement-builder`, `topic-queue`).
+
+- **Impact & Effort Map** (`impact-effort-map`, 15 min) — write options (3) → every person
+  places every option independently on effort × impact (5) → reveal (4) → dot pick (3). A
+  `plane` with four quadrants (quick wins, big bets, fill-ins, thankless) drawn by
+  `placement-board`; placement is participant-scoped and held until the step ends, then the
+  view shows each card's spread per axis, never only the mean.
+- **Consent Round** (`consent-round`, 13 min) — propose cards starting "We propose that …"
+  (4) → per-card consent (agree / not-yet / object, 4) → rework objected cards with attached
+  notes (5). A `choice` with the fixed `consent: true` options, drawn by `verdict-board`;
+  a card is agreed when nobody objects, `not-yet` asks to be heard first.
+- **Brainwriting Round** (`brainwriting-round`, 18 min) — each writes one idea (3) → three
+  4-minute routed build rounds → budget vote (3). Routing `action: 'build'` hands every
+  writer another person's card each round; their build card must hang on the routed card
+  (`attachTo`). The budget is `allocation: 100, step: 10` (100 points in ten 10-point chips,
+  at most 50 per card), held until the step ends.
+- **Statement Builder** (`statement-builder`, 12 min) — draft pieces into the who / what /
+  why columns (5) → per-slot dots (3 dots per slot, 5) → assemble (2). `notes` with `prefix`,
+  `slots` and a `sentence` template; a per-slot `votes` artifact picks the wording for each
+  column and the surface assembles the group's sentence.
+- **Value Chain Map** (`value-chain-map`, 30 min) — list components (5) → group placement on
+  evolution × visibility to the user (10) → `depends-on` links (10) → compare (5). A group-scoped
+  `placement` on a `plane` with four evolution stops, then `network-map`; adapted with
+  attribution from Simon Wardley's CC BY-SA 4.0 mapping material.
+- **Next Step (changed)** (`next-step`, 3 min) — still writes one `my-next-step` commitment per
+  person; the artifact is now `due` and `joinable`, and the step reviews the string's side
+  boards open items first.
+- **Lean Coffee** is described under Conversation Café above; **Nine Whys** and **Fishbowl**
+  under their catalog entries.
+
 ---
 
 ## 4. Design tools (not group structures)
@@ -1274,11 +1323,23 @@ Existing primitives that already cover most of the rest: grouping rules (all six
 rounds, summary screens. `notes` exists but is single-valued today; the priority-0 row is
 what turns it into a board.
 
+**Shipped since (ADR 0035):** the multi-note model and sticky-note board (Phase 7), the
+parameterised `surface.layout` drawings, `placement` artifacts with revealed spread,
+held-by-default ballots with step-end reveal, `choice`/consent, budget and per-slot votes,
+the sentence composer (`prefix`/`slots`/`sentence`), self-attaching chains with `depth`,
+build/shuffle routing, commitment helpers (`due`/`joinable`), open seats, string-level side
+boards (`@board`) and `depends-on` links. New structures built from them: Lean Coffee, Impact &
+Effort Map, Consent Round, Nine Whys, Fishbowl, Brainwriting Round, Statement Builder and
+Value Chain Map. Still open from §5: turn token, self-selected grouping (Options Place),
+drawing/section-targeted carry-over and multi-session resume for SKW.
+
 ## 6. Suggested build order
 
 This order is now scheduled in the roadmap: step 1 is **Phase 7** (structure-specific
 visuals for the v1 library), steps 2–4 are **Phase 8** (visual vocabulary and the next
-structures), and step 5 stays in the §5 backlog.
+structures), and step 5 stays in the §5 backlog. **Phase 8a** has since shipped the ADR 0035
+democratic primitives and their eight structures (see the catalog entries above and
+`docs/PROGRESS.md` 8a.1–8a.7).
 
 1. **Make the four shipped structures immersive** (Phase 7, reopened): first the multi-note
    model and the sticky-note board (§2.1–§2.3), then 1-2-4-All's widening board +

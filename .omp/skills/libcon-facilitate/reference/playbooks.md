@@ -141,7 +141,100 @@ Steps: `stations` (volunteer presenters write station cards) → per round `pres
   kind. Rotate on time, even mid-sentence: announce each rotation. At `plenary`, ask presenters
   what the feedback changed.
 
+## Lean Coffee · `lean-coffee` · ~37 min
+Steps: `topics` (write topics) → `introduce` (one line each) → `vote` (held dot vote) → `r1`…`r5`
+(one topic per round, 6 min each, ending in a keep-going / move-on poll).
+- **You see:** the topic queue, sealed vote counts before reveal, then the revealed dots and the
+  public poll.
+- **Moves:** keep `topics` silent and brief. The dot vote opens when you leave `vote`
+  (`reveal: 'step-end'`), so advance from `vote` to reveal the queue's order before `r1`; the
+  surface shows To discuss / Discussing / Discussed ordered by the revealed votes. Each round's
+  topic is that round's next-ranked card (a view rule). At the end of every round, read the
+  keep-going / move-on poll and act: `set_timer { action: "extend", byMs: 120000 }` when the
+  group wants more, or `advance_step` to move on. Never vote or choose the poll yourself.
+
+## Impact & Effort Map · `impact-effort-map` · ~15 min
+Steps: `options` (write options) → `place` (everyone places every option on effort × impact) →
+`reveal` → `choose` (dot pick).
+- **You see:** the quadrants (quick wins / big bets / fill-ins / thankless) and, after the
+  reveal, every card's spread per axis.
+- **Moves:** explain the axes once (effort grows right, impact grows up). Each person places
+  every option independently; the placement is held and opens when you leave `place`
+  (`reveal: 'step-end'`). After the reveal, describe the spread and outliers, not the mean:
+  which options are quick wins, which split the room, which sit high effort/low impact. Then
+  keep the dot pick short. Never place a card or dot the options.
+
+## Consent Round · `consent-round` · ~13 min
+Steps: `propose` (cards start "We propose that …") → `consent` (agree / not-yet / object per
+card) → `rework` (objected cards reworked with attached notes).
+- **You see:** each card's tally after the reveal and its outcome — `agreed` (nobody objects),
+  `objected` (at least one object), `pending` while the ballot is still held.
+- **Moves:** say the rule once: agreement means no objection, not everyone's favourite;
+  `not-yet` asks to be heard; `object` blocks until reworked. The consent ballot opens when you
+  leave `consent` (`reveal: 'step-end'`). Read the outcomes card by card; in `rework`, invite
+  the objector's concern and the author's revision, not a vote. Never choose agree/not-yet/object.
+
+## Nine Whys · `nine-whys` · ~14 min
+Steps: `purpose` → `why-chain` (eight 1-minute rounds) → `share`.
+- **You see:** the chain after each shared card; each card hangs on the previous one (`attachTo`
+  itself, depth 9) on a downward chain board.
+- **Moves:** explain the question once ("Why does that matter to you?") and stay quiet through
+  the rounds. Each round, people hang a card on their previous answer; a post deeper than the
+  chain or not hanging on a parent card is refused (`invalid`). Nobody has to reach nine levels;
+  say that explicitly and let people stop when the answer repeats. At `share`, ask which card
+  carried the most weight; never write into the chain for people.
+
+## Fishbowl · `fishbowl` · ~18 min
+Steps: `frame` (facilitator writes the question) → `circle` (open seats: 5 chairs, 10 min) →
+`harvest` (observations and insights).
+- **You see:** `openSeats { seats, seated, mine }` — the circle is visible to everyone; agents
+  never sit.
+- **Moves:** read the question once; people take and free seats themselves. When someone wants
+  in and the circle is full, ask a seated person to free a chair. The bridge has no seat tool,
+  so an agent driver never takes a seat and cannot free someone else's; ask the group. Keep the
+  outer room listening and writing observations; at `harvest`, release any held insights once
+  most are in, then read back themes without naming people.
+
+## Brainwriting Round · `brainwriting-round` · ~18 min
+Steps: `ideas` (each writes one idea) → `r1`…`r3` (routed build rounds: write on the card in
+hand) → `budget` (100 points in 10-point chips).
+- **You see:** the routed card only through the surface; `builds` cards hang on the routed
+  `ideas` card; the budget ballot is held until the step ends.
+- **Moves:** each round every person's card shifts on (rotate: write for your neighbour, pass the
+  next on). A build card that does not hang on the card routed to its writer is refused
+  (`invalid`). Keep each round silent: no discussion during `r1`–`r3`. At `budget`, each person
+  spends 100 points in 10-point chips, at most 50 on one card; the totals appear when you leave
+  `budget` (`reveal: 'step-end'`). Never vote or write a build for someone.
+
+## Statement Builder · `statement-builder` · ~12 min
+Steps: `draft` (pieces in the who / what / why columns) → `choose` (3 dots per slot, separately)
+→ `assemble` (the most-voted card in each slot fills the sentence).
+- **You see:** a column per slot, the per-slot dot tallies, and the sentence template
+  "{who} will {what} so that {why}".
+- **Moves:** the composer's prefix helps everyone write full pieces ("We will …"). In `choose`,
+  dots apply per slot separately (3 dots per slot), so a person can back different wording in
+  each column. At `assemble`, read the sentence from each slot's most-voted card; if a slot
+  ties, read both and let the group talk — never pick one yourself. Never cast dots.
+
+## Value Chain Map · `value-chain-map` · ~30 min
+Steps: `components` (list components) → `place` (group placement: evolution × visibility to
+the user) → `links` (`depends-on` links) → `compare`.
+- **You see:** the plane with four evolution stops on the x-axis and visibility to the user on
+  the y-axis; group placement shows one position per component per group; links join cards with
+  `depends-on`.
+- **Moves:** name the axes and four evolution stops once (for example Genesis custom-built,
+  product, commodity; our own words). In `place`, the group places together — any member moves
+  the group's card; it is a group-scoped placement, so it is revealed as it settles. In `links`,
+  dependencies point from what depends toward what it depends on; ask why before adding or
+  challenging one. In `compare`, ask what sits high and left (visible, not evolved/uncertain)
+  and what depends on it. Attribution: adapted from Simon Wardley's mapping material under
+  CC BY-SA 4.0; credit him when explaining the map. Never place or link cards yourself.
+
 ## Next Step · `next-step` · ~3 min
-One room step: each person writes one line — what they will do next and what would help.
-- **Moves:** read the commitments back. Nobody approves them; the room hears them so it can help.
-  Good place to read back the parking lot and agreements (SKILL.md §6).
+One room step: each person writes one line — what they will do next, what would help, and (when
+the commitment declares them) a by-when date or an offer to help on someone else's. Reviews the
+string's side boards, open items first.
+- **Moves:** read the commitments back. Nobody approves them; the room hears them so it can help;
+  people may join a `joinable` commitment themselves (an agent never joins). Read the side
+  boards back open items first — parking lot, agreements, decisions — and ask the group to mark
+  addressed what is closed (SKILL.md §6).

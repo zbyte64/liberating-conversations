@@ -18,17 +18,17 @@ badged, and it is excluded from steps the structure keeps away from agents.
 
 Nine names. A command names the scope it needs; a member may hold any subset.
 
-| Scope           | Gates                                                                                                                                                                                                                               |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `observe`       | Being in the room and reading what its view shows.                                                                                                                                                                                  |
-| `contribute`    | `postNote` (a note, list entry or commitment), `vote` (a dot) and `flagEntry` (one of the sender's own entries: a list entry, or on a notes artifact the `noteId` of one's own live card).                                          |
-| `organize`      | `cluster` and `tag`: reshaping how values are _read_, never rewriting them.                                                                                                                                                         |
-| `facilitate`    | `start`, `advanceStep`, `finishStructure`, `nextStructure`, `release` (revealing held values) and the five timer commands. A step's timer starts running when the step starts; `extendTimer` takes a negative `byMs` to shorten it. |
-| `design`        | `proposeString`, `acceptProposal`, `rejectProposal` (the string, before it runs).                                                                                                                                                   |
-| `host:admit`    | `admit` and `deny` — the lobby.                                                                                                                                                                                                     |
-| `host:grant`    | `grant` and `revoke` — other members' scopes.                                                                                                                                                                                       |
-| `host:kick`     | `kick` — removal, which also bans the peer for the rest of the session.                                                                                                                                                             |
-| `host:settings` | `settings` — session-wide choices such as `disableLocalSaving`.                                                                                                                                                                     |
+| Scope           | Gates                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `observe`       | Being in the room and reading what its view shows.                                                                                                                                                                                                                                                                                                                                                                                 |
+| `contribute`    | `postNote` (a note, list entry or commitment; a slotted card and a commitment's by-when date are fields on it), `vote` (a dot), `flagEntry` (one of the sender's own entries: a list entry, or on a notes artifact the `noteId` of one's own live card), `placeCard`, `choose`, `joinCommitment`, the four board-note commands (`postBoardNote`, `editBoardNote`, `deleteBoardNote`, `markBoardNote`), and `takeSeat`/`leaveSeat`. |
+| `organize`      | `cluster` and `tag`: reshaping how values are _read_, never rewriting them.                                                                                                                                                                                                                                                                                                                                                        |
+| `facilitate`    | `start`, `advanceStep`, `finishStructure`, `nextStructure`, `release` (revealing held values) and the five timer commands. A step's timer starts running when the step starts; `extendTimer` takes a negative `byMs` to shorten it.                                                                                                                                                                                                |
+| `design`        | `proposeString`, `acceptProposal`, `rejectProposal` (the string, before it runs).                                                                                                                                                                                                                                                                                                                                                  |
+| `host:admit`    | `admit` and `deny` — the lobby.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `host:grant`    | `grant` and `revoke` — other members' scopes.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `host:kick`     | `kick` — removal, which also bans the peer for the rest of the session.                                                                                                                                                                                                                                                                                                                                                            |
+| `host:settings` | `settings` — session-wide choices such as `disableLocalSaving`.                                                                                                                                                                                                                                                                                                                                                                    |
 
 **Defaults at admission.** The host decides. A knock that asks for nothing is admitted with
 `observe, contribute` if it is an agent, and `observe, contribute, organize, design` if it is a
@@ -97,10 +97,25 @@ the transport admit must come first.
 ## 3. Reading and acting
 
 **Agents-excluded steps.** A structure marks each step `all`, `group` (the default) or
-`agents-excluded`. An agent may not `postNote`/`vote` in an excluded step
-(`agents-excluded`), and the state it is served leaves those values out: an agent's live view,
-the snapshot the state host answers an agent's request with, and the MCP resources all carry
-its own values plus `all`-step values only.
+`agents-excluded`. An agent may not `postNote`/`vote`/`choose`/`placeCard`/`joinCommitment` in
+an excluded step (`agents-excluded`), and the state it is served leaves those values out: an
+agent's live view, the snapshot the state host answers an agent's request with, and the MCP
+resources all carry its own values plus `all`-step values only.
+
+**Democratic primitives (ADR 0035).** Side boards (`parking-lot`, `agreements`, `decisions`) are
+visible to every admitted peer including agents, at every point of the string, and are the
+agent's place to record the room's parking lot. Agents never sit in open seats: `takeSeat` is
+refused for an agent (`invalid`, "agents never sit"), and a departure from the open-seat circle
+frees the seat. Ballots and placements are held by default and reveal at the end of their step
+(`reveal: 'step-end'`) or on a facilitator's `release`; a sealed ballot shows only how many
+people cast something (and only for a room-shared step), never what was cast. Agents are kept
+off ballots, placements, consent choices and commitments managed for other people: the MCP
+bridge exposes no `vote`, `choose`, `placeCard`, `takeSeat`, `leaveSeat` or `joinCommitment`
+tool (the raw commands still exist for human peers, and `vote` remains an engine command that
+only `agents-excluded` refuses; the bridge's absence of a tool is what keeps an agent off it).
+Per-card consent uses fixed options `agree`, `not-yet` and `object`; a card is agreed when
+nobody objects. Boards, sealed counts, revealed placements/choices, per-slot tallies and the
+open-seat circle are carried in the MCP `libcon://step` resource (below).
 
 The **event stream is not per-peer encrypted.** Every peer receives the room's ciphertext, and
 the room key is the trust boundary: a hostile peer holding it can read the stream. The
@@ -154,40 +169,57 @@ served by the web app at `<origin>/agent/libcon-bridge.mjs` alongside the origin
 
 ### Resources
 
-| URI                  | Contents                                                                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `libcon://session`   | `{ roomId, peerId, isHost, state }` — the state as this agent may see it (redacted, §3).                                                                                                                |
-| `libcon://step`      | `{ structureId, structureTitle, stepId, stepTitle, prompt, round, rounds, timeLeft, remainingMs, timerRunning, timerPaused, groups, myGroup, visibility, surface?, heldArtifacts, trail, priorRungs }`. |
-| `libcon://artifacts` | `{ artifacts, clusters, tags, entryTags, harvest, dots }` for the current step.                                                                                                                         |
-| `libcon://activity`  | The room's decisions, newest first: `{ seq, at, actor, actorName, text, kind, agent }`.                                                                                                                 |
-| `libcon://catalog`   | `{ structures: [StructurePlan] }` — the library an agent designs from.                                                                                                                                  |
-| `libcon://schema`    | `{ structure, string, expandedString }` — the JSON Schemas a proposal must satisfy.                                                                                                                     |
-| `libcon://trace`     | The bridge's own bounded diagnostics trace, newest last.                                                                                                                                                |
+| URI                  | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `libcon://session`   | `{ roomId, peerId, isHost, state }` — the state as this agent may see it (redacted, §3).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `libcon://step`      | `{ structureId, structureTitle, stepId, stepTitle, prompt, round, rounds, timeLeft, remainingMs, timerRunning, timerPaused, groups, myGroup, visibility, surface?, heldArtifacts, trail, priorRungs, boards, sealed, placements, choices, slotTallies, openSeats? }`. `boards` lists the string's side boards and live notes (visible to agents); `sealed` gives each unrevealed held ballot's `cast` count and `reveal` timing; `placements` and `choices` appear only once their ballot is revealed; `slotTallies` gives per-slot dot/point totals; `openSeats` carries `{ seats, seated, mine }` when the step declares open seats. |
+| `libcon://artifacts` | `{ artifacts, clusters, tags, entryTags, harvest, dots }` for the current step.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `libcon://activity`  | The room's decisions, newest first: `{ seq, at, actor, actorName, text, kind, agent }`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `libcon://catalog`   | `{ structures: [StructurePlan] }` — the library an agent designs from: steps, groupings, routing, roles, layouts and artifacts (including `of`/`options`/`consent`/`slots`/`sentence`/`attachTo`/`depth`/`due`/`joinable`, resolved `held`/`reveal`, budget `step`/`perSlot`, and `depends-on` link relations).                                                                                                                                                                                                                                                                                                                        |
+| `libcon://schema`    | `{ structure, string, expandedString }` — the JSON Schemas a proposal must satisfy, including the ADR 0035 structure fields `serves`/`produces`, board declarations and every new layout, artifact and role shape.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `libcon://trace`     | The bridge's own bounded diagnostics trace, newest last.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+
+The string plan in `libcon://session` (and a snapshot) carries `boards`, and the live state lists
+`joins` (`{ stepId, artifactId, owner, helpers }`) and `openSeats` (`{ stringIndex, stepId,
+seated }`); board notes are artifacts with `stepId: '@board'`. New events on the flow stream are
+`placed`, `chose`, `commitmentJoined`, `seatTaken`, `seatLeft` and the shared `released` (now
+also emitted at step end for `reveal: 'step-end'` ballots), plus the reused board-note events
+`artifactPosted`, `noteEdited`, `noteDeleted` and `noteMarked`. See
+[`../protocol/README.md`](../protocol/README.md) for every field and command.
 
 ### Tools
 
-| Tool                   | Input                                                                                                                                       | Scope            |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `wait_for_instruction` | `{ timeoutSeconds? }` (1–300, default 50) — long-poll for facilitator instructions (§6); each is `{ id, from, fromName, text, at, draft? }` | admission        |
-| `reply_to_facilitator` | `{ text, inReplyTo? }` — answer the room's facilitators on the agent channel (§6); `text` 1–4000                                            | admission        |
-| `post_note`            | `{ artifactId, text?, list?, forOwner? }`                                                                                                   | `contribute`     |
-| `cluster_artifacts`    | `{ artifactId, stepId?, clusters: [{ label, members: [{owner, artifactId}] }] }`                                                            | `organize`       |
-| `tag_artifact`         | `{ artifactId, owner, stepId?, tags: string[] }`                                                                                            | `organize`       |
-| `release`              | `{ artifactId, stepId? }` — reveals every held value of that artifact                                                                       | `facilitate`     |
-| `flag_entry`           | `{ artifactId, entry, tags: string[] }` — flags one of this agent's own entries                                                             | `contribute`     |
-| `summarize_step`       | `{ text, artifactId? }` — posts the summary as this agent's note                                                                            | `contribute`     |
-| `advance_step`         | `{ action?: 'advance' \| 'finish' \| 'next' }` — auto by default                                                                            | `facilitate`     |
-| `set_timer`            | `{ action: 'start' \| 'pause' \| 'resume' \| 'extend' \| 'skip', byMs? }` (`byMs` may be negative, within an hour either way, never zero)   | `facilitate`     |
-| `start_session`        | `{ string? , structureId? }`                                                                                                                | `facilitate`     |
-| `propose_string`       | `{ string }` — an LS string document                                                                                                        | `design`         |
-| `accept_proposal`      | `{ proposalId }`                                                                                                                            | `design`         |
-| `reject_proposal`      | `{ proposalId }`                                                                                                                            | `design`         |
-| `ask_group`            | `{ text }` — a chat line, visible to everybody                                                                                              | none (admission) |
-| `admit_peer`           | `{ peer, capabilities? }`                                                                                                                   | `host:admit`     |
-| `deny_peer`            | `{ peer }`                                                                                                                                  | `host:admit`     |
-| `grant`                | `{ peer, capabilities }`                                                                                                                    | `host:grant`     |
-| `revoke`               | `{ peer, capabilities }`                                                                                                                    | `host:grant`     |
-| `kick`                 | `{ peer }`                                                                                                                                  | `host:kick`      |
+| Tool                   | Input                                                                                                                                                                                                                       | Scope            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `wait_for_instruction` | `{ timeoutSeconds? }` (1–300, default 50) — long-poll for facilitator instructions (§6); each is `{ id, from, fromName, text, at, draft? }`                                                                                 | admission        |
+| `reply_to_facilitator` | `{ text, inReplyTo? }` — answer the room's facilitators on the agent channel (§6); `text` 1–4000                                                                                                                            | admission        |
+| `post_note`            | `{ artifactId, text?, list?, forOwner?, attachedTo?, slot?, due? }` (`slot` fills a sentence-builder column; `due` is a commitment's `YYYY-MM-DD`; `attachedTo` hangs the card on a card of the step's `attachTo` artifact) | `contribute`     |
+| `cluster_artifacts`    | `{ artifactId, stepId?, clusters: [{ label, members: [{owner, artifactId}] }] }`                                                                                                                                            | `organize`       |
+| `tag_artifact`         | `{ artifactId, owner, stepId?, tags: string[] }`                                                                                                                                                                            | `organize`       |
+| `release`              | `{ artifactId, stepId? }` — reveals every held value of that artifact                                                                                                                                                       | `facilitate`     |
+| `flag_entry`           | `{ artifactId, entry, tags: string[] }` — flags one of this agent's own entries                                                                                                                                             | `contribute`     |
+| `post_board_note`      | `{ boardId, text }` — writes on a string-level side board (`parking-lot`, `agreements`, `decisions`) and returns `{ posted, noteId? }`                                                                                      | `contribute`     |
+| `edit_board_note`      | `{ boardId, noteId, text }` — edits this agent's own board note                                                                                                                                                             | `contribute`     |
+| `delete_board_note`    | `{ boardId, noteId }` — tears off this agent's own board note                                                                                                                                                               | `contribute`     |
+| `mark_board_note`      | `{ boardId, noteId, status: 'addressed' \| null }` — marks a board note addressed, or clears the mark (anyone admitted)                                                                                                     | `contribute`     |
+| `summarize_step`       | `{ text, artifactId? }` — posts the summary as this agent's note                                                                                                                                                            | `contribute`     |
+| `advance_step`         | `{ action?: 'advance' \| 'finish' \| 'next' }` — auto by default                                                                                                                                                            | `facilitate`     |
+| `set_timer`            | `{ action: 'start' \| 'pause' \| 'resume' \| 'extend' \| 'skip', byMs? }` (`byMs` may be negative, within an hour either way, never zero)                                                                                   | `facilitate`     |
+| `start_session`        | `{ string? , structureId? }`                                                                                                                                                                                                | `facilitate`     |
+| `propose_string`       | `{ string }` — an LS string document                                                                                                                                                                                        | `design`         |
+| `accept_proposal`      | `{ proposalId }`                                                                                                                                                                                                            | `design`         |
+| `reject_proposal`      | `{ proposalId }`                                                                                                                                                                                                            | `design`         |
+| `ask_group`            | `{ text }` — a chat line, visible to everybody                                                                                                                                                                              | none (admission) |
+| `admit_peer`           | `{ peer, capabilities? }`                                                                                                                                                                                                   | `host:admit`     |
+| `deny_peer`            | `{ peer }`                                                                                                                                                                                                                  | `host:admit`     |
+| `grant`                | `{ peer, capabilities }`                                                                                                                                                                                                    | `host:grant`     |
+| `revoke`               | `{ peer, capabilities }`                                                                                                                                                                                                    | `host:grant`     |
+| `kick`                 | `{ peer }`                                                                                                                                                                                                                  | `host:kick`      |
+
+There is deliberately **no tool** for `vote`, `choose`, `placeCard`, `takeSeat`, `leaveSeat`
+or `joinCommitment`: an agent never votes, places a card, consents, joins a commitment or takes
+a seat. The side boards are its own: the room's parking lot is an agent's job, and anyone
+admitted may mark a board note `addressed`.
 
 A refused command is a tool error (`isError: true`) whose text is
 `<command> refused: <reason>`; reasons are the engine's (`missing-capability`,
@@ -290,4 +322,7 @@ semantic changes are major. The capability names and the `agent`/`kind`/`name` f
 knock arrived in 0.2.0 (additive): a 0.1 peer ignores them, and the host treats such a peer as
 a person. The facilitator channel, its two MCP tools, the plain HTTP surface and the
 downloadable bridge are additive in the same way: unknown app topics and tool names are
-ignored and a peer that does not implement them keeps interoperating.
+ignored and a peer that does not implement them keeps interoperating. The ADR 0035 primitives
+(boards, held ballots, choices, placements, slots, open seats and the view fields in
+`libcon://step`) are additive without a version bump: every new command, event, state list and
+plan field rides the existing bodies and 0.2/0.3 peers ignore what they do not know.

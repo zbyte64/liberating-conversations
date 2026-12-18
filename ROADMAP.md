@@ -349,6 +349,52 @@ Grow the shared visual components and the schema primitives the catalog ranks hi
 - Shift & Share runs with presenter stations and scheduled audience rotation between rounds.
 - Every new structure ships as a definition file plus view components; the engine-agnostic guard and the fifth-structure fixture test still pass.
 
+### Phase 8a: Democratic primitives and the technique-study structures (ADR 0035)
+
+A study of workshop-technique decks produced fourteen declarative primitives and eight
+structures built from them (ADR 0035, `docs/adr/0035-democratic-primitives-from-technique-study.md`).
+Everything stays structure-as-data: the engine interprets the declarations, the shared surfaces
+draw them, and the bridge and spec expose them without special cases.
+
+- **Layouts**: `surface.layout` (`grid`, `plane`, `spectrum`, `radial`, `chain`, `scene`)
+  replaces the template enums; existing definitions keep their labels as data and stored
+  templates migrate on read.
+- **Placement**: a `placement` artifact places the cards of a notes artifact on one or two axes
+  (participant-independent or group-scoped), held until revealed, with the spread shown (min,
+  max, owners, outliers) rather than an average.
+- **Held by default**: ballot kinds (`votes`, `choice`, participant `placement`) are held and
+  reveal at step end (`reveal: 'step-end'`) unless a facilitator releases them sooner; other
+  kinds keep waiting for `release`, and a non-ballot sign-up declares `held: false`.
+- **Decisions**: `choice` (categorical, with the fixed `agree` / `not-yet` / `object` consent
+  preset), budget votes (`allocation` up to 100 in `step`-point chips), per-slot votes and the
+  sentence composer (`prefix`, `slots`, `sentence`).
+- **Chains, routing and commitments**: self-attaching `notes` with a depth cap, routing
+  `action: 'build'` and `deal: 'shuffle'`, commitment `due` and `joinable` helpers.
+- **String-level side boards**: up to three `boards` (`parking-lot`, `agreements`, `decisions`)
+  outliving every step, editable by author and addressable by anyone, visible to agents.
+- **Open seats**: `roles.pick: 'open'` with 3–8 seats people take and leave themselves; agents
+  never sit.
+- **Value-chain mapping**: `depends-on` links and group placement on an evolution × visibility
+  plane, adapted with attribution from Simon Wardley's CC BY-SA 4.0 material.
+- **Builder**: definitions declare `serves` (the stuck ladder) and `produces`; the builder asks
+  "Where is the group stuck?", suggests next structures and pre-wires carry-overs, and ships
+  the ten situation recipes.
+- **Structures**: Lean Coffee, Impact & Effort Map, Consent Round, Nine Whys, Fishbowl,
+  Brainwriting Round, Statement Builder, Value Chain Map; Next Step reviews the side boards.
+- **Agents**: the MCP bridge gets the four board-note tools and the new view fields, and no
+  ballot/seat/placement/choice/join tools; the spec, changelog and skills document the new
+  vocabulary and the playbooks.
+
+**Exit:**
+- Every primitive is additive on the wire: a 0.2/0.3 peer ignores unknown commands, events and
+  plan fields, and a string stored with the old `template` loads as the matching layout.
+- All eight structures run end to end from their definitions with their shared surfaces, and the
+  engine-agnostic guard still passes (the engine names no structure).
+- Side boards survive every step and structure, are visible to agents, appear in exports and
+  are reviewed in Next Step.
+- The bridge has tools for the side boards and none for voting, placing, choosing, consenting,
+  taking a seat or joining a commitment; `takeSeat` is refused for agents by the engine.
+
 ### Phase 9: Integrations and companion mode
 
 - **Companion mode**: a narrow (~360–420px) layout meant to sit beside a Zoom/Meet/Teams window. It shows the current step, my group, the timer, and a quick note input. It also offers picture-in-picture via the Document Picture-in-Picture API where supported.

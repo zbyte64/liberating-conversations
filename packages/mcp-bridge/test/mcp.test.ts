@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
 import { AGENT_TOPIC, FLOW_TOPIC, ResilientFlow, planForStructure } from '@libcon/agent-peer';
+import type { LsStringPlan } from '@libcon/engine';
 import { Hub } from '@libcon/transport';
 
 import { fakeRoom, type FakeRoom } from '../../transport/test/fake-relay.js';
@@ -76,6 +77,10 @@ describe('MCP tools over an agent-hosted room', () => {
           'reject_proposal',
           'ask_group',
           'start_session',
+          'post_board_note',
+          'edit_board_note',
+          'delete_board_note',
+          'mark_board_note',
         ]),
       );
 
@@ -150,6 +155,223 @@ describe('MCP tools over an agent-hosted room', () => {
     } finally {
       guest.close();
       host.close();
+    }
+  }, 20_000);
+});
+
+describe('MCP side boards and democratic primitives', () => {
+  it('keeps the parking lot on board tools and exposes ballots only after their reveal', async () => {
+    const peer = await BridgePeer.start({
+      host: true,
+      invite: inviteOf('rmcpgprim'),
+      name: 'Claude',
+      scope: [],
+      relay: true,
+      webSocket: fakeRoom().factory,
+    });
+    try {
+      const plan: LsStringPlan = {
+        id: 'mcp-primitives',
+        title: 'MCP primitives',
+        summary: 'A step with side boards, sealed ballots and open seats.',
+        invitation: 'What shall we try?',
+        boards: [{ id: 'parking-lot', label: 'Parking lot' }],
+        steps: [{ structureId: 'mcp-primitives', run: 'full', carryOver: [] }],
+        structures: [
+          {
+            id: 'mcp-primitives',
+            title: 'MCP primitives',
+            summary: 'A step with side boards, sealed ballots and open seats.',
+            invitation: 'What shall we try?',
+            attribution: { authors: 'Test', url: 'https://example.test' },
+            steps: [
+              {
+                id: 'board-and-ballots',
+                title: 'Board and ballots',
+                prompt: 'Write an item, then place it and choose an option.',
+                grouping: { kind: 'all' },
+                visibility: 'all',
+                durationMs: 60_000,
+                rounds: 1,
+                roles: { round: 1, pick: 'open', seats: 3 },
+                artifacts: [
+                  {
+                    id: 'items',
+                    kind: 'notes',
+                    scope: 'participant',
+                    carry: 'own',
+                    label: 'Items',
+                  },
+                  {
+                    id: 'places',
+                    kind: 'placement',
+                    scope: 'participant',
+                    carry: 'none',
+                    label: 'Places',
+                    of: 'items',
+                    axes: ['x', 'y'],
+                    held: true,
+                    reveal: 'step-end',
+                  },
+                  {
+                    id: 'picks',
+                    kind: 'choice',
+                    scope: 'participant',
+                    carry: 'none',
+                    label: 'Picks',
+                    of: 'items',
+                    options: [
+                      { id: 'yes', label: 'Yes' },
+                      { id: 'no', label: 'No' },
+                    ],
+                    held: true,
+                    reveal: 'step-end',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      peer.startString(plan);
+      await peer.waitFor(() => peer.view.stepId === 'board-and-ballots');
+      const client = await clientFor(peer);
+
+      const tools = (await client.listTools()).tools.map((tool) => tool.name);
+      for (const forbidden of [
+        'vote',
+        'choose',
+        'place_card',
+        'placeCard',
+        'take_seat',
+        'leave_seat',
+        'join_commitment',
+      ]) {
+        expect(tools).not.toContain(forbidden);
+      }
+
+      const posted = await client.callTool({
+        name: 'post_board_note',
+        arguments: { boardId: 'parking-lot', text: 'Revisit the scope' },
+      });
+      expect(posted.isError ?? false, textOf(posted)).toBe(false);
+      const postedPayload: unknown = JSON.parse(textOf(posted));
+      const noteId =
+        postedPayload !== null &&
+        typeof postedPayload === 'object' &&
+        'noteId' in postedPayload &&
+        typeof postedPayload.noteId === 'string'
+          ? postedPayload.noteId
+          : '';
+      expect(noteId).not.toBe('');
+
+      type StepResource = {
+        boards: Array<{
+          id: string;
+          notes: Array<{ noteId: string; text: string; status?: string }>;
+        }>;
+        sealed: Array<{ artifactId: string; kind: string; cast: number; reveal: string }>;
+        placements: Array<{ artifactId: string; revealed: boolean }>;
+        choices: Array<{ artifactId: string; revealed: boolean }>;
+        slotTallies: unknown[];
+        openSeats?: { seats: number; seated: string[]; mine: boolean };
+      };
+      const readStep = async (): Promise<StepResource> => {
+        const resource = await client.readResource({ uri: 'libcon://step' });
+        const parsed: unknown = JSON.parse(resourceText(resource.contents) || '{}');
+        const step = parsed as StepResource;
+        return step;
+      };
+
+      const postedNote = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'items', text: 'An idea for the map' },
+      });
+      expect(postedNote.isError ?? false, textOf(postedNote)).toBe(false);
+      const artifactsResource = await client.readResource({ uri: 'libcon://artifacts' });
+      const artifactsParsed: unknown = JSON.parse(resourceText(artifactsResource.contents) || '{}');
+      const artifacts = artifactsParsed as {
+        artifacts: Array<{ artifactId: string; noteId?: string }>;
+      };
+      const itemNoteId = artifacts.artifacts.find(
+        (artifact) => artifact.artifactId === 'items' && artifact.noteId !== undefined,
+      )?.noteId;
+      expect(typeof itemNoteId).toBe('string');
+      const noteIdForBallot = itemNoteId ?? '';
+      peer.session.command({
+        type: 'placeCard',
+        artifactId: 'places',
+        noteId: noteIdForBallot,
+        values: { x: 0.5, y: 0.5 },
+      });
+      peer.session.command({
+        type: 'choose',
+        artifactId: 'picks',
+        noteId: noteIdForBallot,
+        option: 'yes',
+      });
+
+      const before = await readStep();
+      expect(before.boards).toEqual([
+        expect.objectContaining({
+          id: 'parking-lot',
+          notes: [expect.objectContaining({ text: 'Revisit the scope' })],
+        }),
+      ]);
+      expect(before.sealed.map((entry) => entry.artifactId)).toEqual(['places', 'picks']);
+      expect(before.sealed.every((entry) => entry.cast === 1 && entry.reveal === 'step-end')).toBe(
+        true,
+      );
+      expect(before.placements).toEqual([]);
+      expect(before.choices).toEqual([]);
+      expect(before.slotTallies).toEqual([]);
+      expect(before.openSeats).toEqual({ seats: 3, seated: [], mine: false });
+
+      const edited = await client.callTool({
+        name: 'edit_board_note',
+        arguments: { boardId: 'parking-lot', noteId, text: 'Revisit scope next week' },
+      });
+      expect(edited.isError ?? false, textOf(edited)).toBe(false);
+      expect((await readStep()).boards[0]?.notes[0]?.text).toBe('Revisit scope next week');
+
+      const marked = await client.callTool({
+        name: 'mark_board_note',
+        arguments: { boardId: 'parking-lot', noteId, status: 'addressed' },
+      });
+      expect(marked.isError ?? false, textOf(marked)).toBe(false);
+      expect((await readStep()).boards[0]?.notes[0]?.status).toBe('addressed');
+
+      const cleared = await client.callTool({
+        name: 'mark_board_note',
+        arguments: { boardId: 'parking-lot', noteId, status: null },
+      });
+      expect(cleared.isError ?? false, textOf(cleared)).toBe(false);
+      expect((await readStep()).boards[0]?.notes[0]?.status).toBeUndefined();
+
+      const refused = await client.callTool({
+        name: 'edit_board_note',
+        arguments: { boardId: 'parking-lot', noteId: 'n999', text: 'not mine' },
+      });
+      expect(refused.isError).toBe(true);
+      expect(textOf(refused)).toContain('unknown-note');
+
+      for (const artifactId of ['places', 'picks']) {
+        const released = await client.callTool({ name: 'release', arguments: { artifactId } });
+        expect(released.isError ?? false, textOf(released)).toBe(false);
+      }
+      const released = await readStep();
+      expect(released.placements.map((placement) => placement.artifactId)).toEqual(['places']);
+      expect(released.choices.map((choice) => choice.artifactId)).toEqual(['picks']);
+      expect(released.sealed).toEqual([]);
+
+      const deleted = await client.callTool({
+        name: 'delete_board_note',
+        arguments: { boardId: 'parking-lot', noteId },
+      });
+      expect(deleted.isError ?? false, textOf(deleted)).toBe(false);
+      expect((await readStep()).boards[0]?.notes).toEqual([]);
+    } finally {
+      peer.close();
     }
   }, 20_000);
 });

@@ -5,16 +5,24 @@ Starting strings for common situations. Each is a valid LS string (checked again
 keep the shape: open → diverge → converge → commit. Times are the shipped defaults before
 scaling.
 
-The builder already offers two starter templates with the same shape:
-**Kickoff** (Impromptu Networking → 1-2-4-All → 15% Solutions) and **Retrospective**
-(What So What Now What → 15% Solutions). Start from them when they fit.
+The builder ships all ten situation recipes below as templates (`TEMPLATES` in
+`packages/structures/src/templates.ts`): **Kickoff**, **Retrospective**, **Get unstuck**,
+**Risk check**, **Choose among ideas**, **New team**, **Divided group**, **Peer help**,
+**Strategy check** and **Showcase**. The builder also offers string-level side boards
+(`parking-lot`, `agreements`, `decisions`), on by default in the recipes: they carry across
+every step and are reviewed in Next Step. Start from a template when it fits and adapt the
+invitations; pick the decision primitive deliberately (placement, held vote, consent, budget
+chips).
 
 ---
 
 ## Get unstuck · ~31 min
 
 The group keeps circling a problem. Find what is really in the way, then each person takes a
-first move within their reach.
+first move within their reach. Swap the opening for **Nine Whys** (`nine-whys`, 14 min) when
+the block is about purpose or a stuck why-chain, or for **Lean Coffee** (`lean-coffee`, 37 min)
+when the group should set the questions themselves (held dot vote, then a timed round per
+topic with a keep-going poll).
 
 ```json
 {
@@ -42,6 +50,9 @@ first move within their reach.
 
 ## Risk check before launch (premortem) · ~53 min
 
+For a purpose-level risk check, **Nine Whys** deepens what makes the failure matter before
+Creative Destruction runs; keep the worst result concrete.
+
 ```json
 {
   "id": "risk-check",
@@ -64,6 +75,12 @@ first move within their reach.
 
 Many possible directions; let the room surface and rank bold ideas, then act on the strongest.
 The facilitator writes the challenge (a how-might-we question works well) in 25/10's first step.
+Use **Brainwriting Round** (`brainwriting-round`, 18 min) instead when ideas should build on
+others silently: three routed build rounds, then 100 budget points in 10-point chips. Or use
+**Impact & Effort Map** (`impact-effort-map`, 15 min) to place options independently on effort
+× impact (held, revealed together) and dot-pick the quick wins. **Consent Round**
+(`consent-round`, 13 min) fits when the room must agree on one proposal rather than rank many.
+**Lean Coffee** (`lean-coffee`, 37 min) lets the group choose and timebox its own topics.
 
 ```json
 {
@@ -84,6 +101,10 @@ The facilitator writes the challenge (a how-might-we question works well) in 25/
 ```
 
 ## New team: how we'll work together · ~90 min
+
+**Statement Builder** (`statement-builder`, 12 min) turns the group's working agreement into
+one sentence (who will what so that why, per-slot dots); **Consent Round** (`consent-round`,
+13 min) checks that nobody objects to the resulting proposals (agree / not-yet / object).
 
 ```json
 {
@@ -111,6 +132,12 @@ The facilitator writes the challenge (a how-might-we question works well) in 25/
 ```
 
 ## Divided group: hear the spread first · ~46 min
+
+**Consent Round** (`consent-round`, 13 min) is the decision after hearing the spread: cards
+with `agree` / `not-yet` / `object`, where no objection means agreed, and objected cards are
+reworked with attached notes. **Fishbowl** (`fishbowl`, 18 min) works when a few people need
+to think aloud in an inner circle of open seats while the room observes and writes
+observations; people take and free seats themselves.
 
 For a contested question. Nobody argues for agreement until everyone has seen where people
 stand and talked with someone far from them.
@@ -156,6 +183,10 @@ stand and talked with someone far from them.
 
 ## Strategy check · ~114 min as scaled (159 at full length)
 
+**Value Chain Map** (`value-chain-map`, 30 min) is the strategy-map piece: components placed
+by group on evolution × visibility to the user, linked with `depends-on` (adapted with
+attribution from Simon Wardley's CC BY-SA 4.0 material).
+
 Portfolio first, then the uncertain future, then personal moves. Long, so the two big structures
 run at 70% (`durationMs: 700`); split across two sessions if the group needs the full time.
 
@@ -180,6 +211,9 @@ run at 70% (`durationMs: 700`); split across two sessions if the group needs the
 
 ## Showcase and feedback · ~78 min
 
+A **Fishbowl** (`fishbowl`, 18 min) can replace a plenary discussion after the station rounds:
+open seats for the presenters, outer room observing and contributing insights.
+
 ```json
 {
   "id": "showcase",
@@ -199,8 +233,14 @@ run at 70% (`durationMs: 700`); split across two sessions if the group needs the
 
 - **Shorter:** drop warm-ups before dropping solo steps; scale durations; end with `next-step`.
 - **Charged topic:** put `spiral-journal` first (private, share only what you circle), or keep
-  `1-2-4-all`'s solo step long.
+  `1-2-4-all`'s solo step long; a **Consent Round** lets the group object without voting people
+  down.
 - **Large room (20–30):** prefer structures that run in parallel groups (1-2-4-All, W3, 25/10,
-  Shift & Share) over ones that spotlight a few people (Wise Crowds).
+  Brainwriting Round, Shift & Share) over ones that spotlight a few people (Wise Crowds, a
+  Fishbowl with 3–8 seats).
 - **Agents in the room:** solo and pair steps of 1-2-4-All and Impromptu Networking are
   `agents-excluded` by design; an agent facilitator keeps time there and works at the harvests.
+  Agents never vote, place cards, choose, consent or take a seat; they may maintain the side
+  boards (`parking-lot`, `agreements`, `decisions`), which everyone including agents can read.
+- **Side boards:** turn on the ones the session needs; they persist across every step and
+  structure and are reviewed in `next-step` (open items first).

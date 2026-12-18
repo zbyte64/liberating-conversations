@@ -52,27 +52,37 @@ the plan; Troika or Wise Crowds for feedback the owner keeps).
 
 ## 3. Where is the group stuck?
 
-Ask in order; the first "no" is where to start.
+Ask in order; the first "no" is where to start. Every shipped structure declares the rungs it
+serves (`serves` in its definition) and produces (artifact ids, most important first); the
+builder uses the same ladder, suggests what goes next from what the last structure produces,
+and pre-wires the carry-over. `libcon://catalog` lists the structures with their steps and
+artifacts; `libcon://schema` has the definition schema.
 
 | # | Question | If no, the group needs to… | Shipped structures |
 |---|---|---|---|
-| 0 | Do people know each other and why they're here? | connect and voice expectations | Impromptu Networking |
-| 1 | Do we share a purpose or goal? | name what matters and agree a direction | 1-2-4-All, Min Specs (purpose step), Generative Relationships STAR |
-| 2 | Do we understand the situation? | see the facts and the whole portfolio | What So What Now What, Ecocycle Planning, Agreement & Certainty, Social Network Webbing |
-| 3 | Do we know the real problem? | find what is actually in the way | Creative Destruction, Critical Uncertainties, 1-2-4-All with a "what's stopping us" invitation |
-| 4 | Do we have enough ideas? | generate widely, from everyone | 1-2-4-All, 25/10 Crowdsourcing, Drawing Together |
-| 5 | Have we tested the ideas? | get help and challenge without defensiveness | Troika Consulting, Wise Crowds, Shift & Share |
-| 6 | Have we chosen? | prioritise visibly | 25/10 Crowdsourcing, dots in 1-2-4-All / W3, Min Specs (sieve) |
-| 7 | Does everyone know what they'll do? | commit, each within their own reach | 15% Solutions, Next Step |
-| — | Are we divided? (any time) | hear the spread before seeking agreement | Folding Spectrogram, Spiral Journal (private first) |
+| 0 | Do people know each other and why they're here? | connect and voice expectations | Impromptu Networking, Lean Coffee (for a talk-first round) |
+| 1 | Do we share a purpose or goal? | name what matters and agree a direction | 1-2-4-All, Nine Whys, Statement Builder, Min Specs (purpose step), Generative Relationships STAR |
+| 2 | Do we understand the situation? | see the facts and the whole portfolio | What So What Now What, Ecocycle Planning, Agreement & Certainty, Value Chain Map, Social Network Webbing, Fishbowl (hear an inner circle think aloud) |
+| 3 | Do we know the real problem? | find what is actually in the way | Creative Destruction, Critical Uncertainties, Nine Whys, 1-2-4-All with a "what's stopping us" invitation |
+| 4 | Do we have enough ideas? | generate widely, from everyone | 1-2-4-All, 25/10 Crowdsourcing, Brainwriting Round, Drawing Together, Lean Coffee |
+| 5 | Have we tested the ideas? | get help and challenge without defensiveness | Troika Consulting, Wise Crowds, Shift & Share, Impact & Effort Map (see where ideas land) |
+| 6 | Have we chosen? | prioritise visibly | 25/10 Crowdsourcing, Lean Coffee (held dot vote), Impact & Effort Map (placement), Consent Round, Brainwriting Round (budget chips), dots in 1-2-4-All / W3, Min Specs (sieve) |
+| 7 | Does everyone know what they'll do? | commit, each within their own reach | 15% Solutions, Next Step, Consent Round (what all can live with) |
+| — | Are we divided? (any time) | hear the spread before seeking agreement | Folding Spectrogram, Consent Round, Spiral Journal (private first) |
+
+Agents never vote, place cards, choose, consent or take a seat; a string that needs those moves
+leaves them to the group, and the agent keeps the side boards.
 
 ## 4. Shipped structures at a glance
 
-Ids are the `structureId`s. Minutes are shipped defaults. "Carry in" is the artifact the first
-step collects (a carry-over's `toArtifact`); "Leaves" are artifacts worth carrying out.
+Ids are the `structureId`s. Minutes are shipped defaults; confirm exact steps, minutes and
+artifact ids against `libcon://catalog`. "Carry in" is the artifact the first step collects
+(a carry-over's `toArtifact`); "Leaves" are artifacts worth carrying out. A structure's
+`produces` lists its outputs most important first; what it consumes is derived from its first
+step's carried, participant-writable artifacts.
 
 | structureId | Min | Best for | Carry in | Leaves |
-|---|---|---|---|---|
+|---|---|---|---|
 | `impromptu-networking` | 9 | warm-up, expectations | `notes` | `notes`, `harvest` |
 | `1-2-4-all` | 19 | any question, everyone's input → a few ideas | `notes` | `notes`, `ideas` |
 | `what-so-what-now-what` | 20 | debrief: facts → meaning → actions | `observations` | `next-step` (notes) |
@@ -91,9 +101,17 @@ step collects (a carry-over's `toArtifact`); "Leaves" are artifacts worth carryi
 | `min-specs` | 54 | must-dos / must-nevers; working agreements | `purpose` | `specs`, `my-first-step` |
 | `creative-destruction` | 50 | stop what makes failure likely | `worst` | `first-steps` |
 | `shift-and-share` | 75 | showcase several pieces of work, get feedback | `stations` | `feedback` |
-| `next-step` | 3 | closing commitments for any string | `my-next-step` | — |
+| `lean-coffee` | 37 | let the group set the agenda: topics, held dot vote, timed rounds with a keep-going poll | `topics` | `topics` |
+| `impact-effort-map` | 15 | sort options on effort × impact by independent placement, revealed together, then dot-pick | `options` | `placements`, `picks` |
+| `consent-round` | 13 | decide what everyone can live with: agree / not-yet / object, no objections = agreed | `proposals` | `proposals`, `verdict` |
+| `nine-whys` | 14 | deepen purpose or a problem with a self-attaching why-chain (depth 9, up to eight rounds) | `whys` | `whys` |
+| `fishbowl` | 18 | an inner circle of five talks while the room listens; people take and free open seats | `question` | `observations`, `insights` |
+| `brainwriting-round` | 18 | everyone builds silently on a routed card for three rounds, then spends budget chips (100 in 10-point steps) | `ideas` | `ideas`, `builds`, `budget` |
+| `statement-builder` | 12 | assemble one group sentence: columns for who / what / why, per-slot dots pick the wording | `pieces` | `pieces`, `slot-dots` |
+| `value-chain-map` | 30 | map components by evolution × visibility to users and link `depends-on` (Wardley, CC BY-SA) | `components` | `components`, `positions`, `dependencies` |
+| `next-step` | 3 | closing commitments for any string; reviews the side boards | `my-next-step` | — |
 
-Always confirm against `libcon://catalog`; the library grows.
+Always confirm ids, steps and default minutes against `libcon://catalog`; the library grows.
 
 ## 5. Invitations
 
@@ -127,6 +145,11 @@ structure into this one, keeping their identity (same card, same author, same co
 ## 7. Time
 
 - A string has 1–12 structures. Sum the minutes; leave ~10% slack for transitions.
+- A held ballot opens when its step ends (`reveal: 'step-end'`), so the next step always starts
+  from what the group saw. Do not design a string that relies on a sealed ballot staying hidden
+  after its step; `release` is for held non-ballots (or a ballot with `reveal: 'release'`).
+- Do not put a vote, placement or consent step in a slot where an agent is expected to decide;
+- the group decides, the agent only holds the process.
 - A step's `durationMs` is a **scale in tenths of a percent**: `1000` = as shipped, `500` = half,
   `1500` = one and a half times. Shorten long structures rather than dropping their solo steps.
 - Under 30 minutes: one or two structures plus Next Step. Over two hours: plan a break between
@@ -139,9 +162,55 @@ structure into this one, keeping their identity (same card, same author, same co
 Validated starting points with invitations and carry-overs:
 [`reference/recipes.md`](reference/recipes.md) — kickoff, retrospective, get unstuck,
 risk check, choose among ideas, new team agreements, divided group, peer help, strategy check,
-showcase. Adapt the invitations to the group; keep the shape.
+showcase. The same ten situation recipes ship as builder templates in
+`packages/structures/src/templates.ts` (`buildTemplate`, `TEMPLATES`), including the carried
+boards (`parking-lot`, `agreements`, `decisions`) the builder offers by default. Adapt the
+invitations to the group; keep the shape.
+
+## 8a. Primitives you can design with
+
+The definitions are data; these declarations are the choices available when adapting a string
+(or proposing a new structure):
+
+- **Layouts (`surface.layout`).** `grid` (columns, optional lanes), `plane` (two axes, optional
+  quadrants and centre; a Wardley-style map is a continuous `plane` with four evolution stops),
+  `spectrum`, `radial`, `chain` (`down`/`up`/`left`) and illustrated `scene`s (`ecocycle`,
+  `nested-corners`, `spiral`). `template-board` takes grid/plane/scene, `axis-board` takes a
+  spectrum/radial; `highlight` and `activeZone` name zone ids.
+- **Placement (`placement`).** Cards of a notes artifact placed on 1–2 axes: participant scope
+  means everyone places every card independently; group scope means the group places together.
+  Held by default and revealed together; the view shows spread (min/max, outliers), never just a
+  mean. Use it for judgments of position (impact × effort, evolution × visibility, agreement ×
+  certainty) instead of a single score.
+- **Categorical and budget decisions.** `choice` (2–5 options per card; `consent: true` fixes
+  `agree` / `not-yet` / `object`, where no objection = agreed). `votes` can spend a budget
+  (`allocation` up to 100 in `step`-point chips, `perSlot` for sentence columns) and is held
+  until the step end by default. Use consent when the bar is "can everyone live with this?",
+  not "who wins".
+- **Chains (`attachTo` self-reference, `depth`).** Cards hang on earlier cards of the same
+  artifact (Nine Whys, build-on rounds); cap the chain so the conversation cannot stall.
+- **Routing (`routing`).** `action: 'rate'` (25/10) or `'build'` (Brainwriting, where the new
+  card must hang on the card routed to the writer); `deal: 'rotate'` (seat shift) or `'shuffle'`
+  (deterministic derangement per round, never your own card).
+- **Sentence composer (`prefix`, `slots`, `sentence`, per-slot votes).** Each card fills one slot
+  column; votes pick the most-supported wording per slot and the surface assembles the sentence.
+- **Open seats (`roles.pick: 'open'`, `seats` 3–8).** A fishbowl circle people join and leave
+  themselves (a facilitator may free a seat for someone away); agents never sit.
+- **Side boards (`boards`).** 0–3 string-level boards (`parking-lot`, `agreements`, `decisions`
+  shipped) outlive every step and structure, are visible to agents too, and are reviewed in
+  Next Step. Offer `parking-lot` when the session will generate off-topic items.
+- **Commitment v2.** `due` asks for a by-when date; `joinable` lets others add themselves as
+  helpers (never to their own commitment).
+- **Chains of compatibility.** A structure declares `serves` (up to three stuck rungs) and
+  `produces` (outputs in priority order); the builder suggests next structures and pre-wires
+  carry-overs from the matching artifact kind.
 
 ## 9. The proposal
+
+A string document may also declare `boards: [{ id, label, prompt? }]` (up to three). Keep board
+ids kebab-case; shipped ids are `parking-lot`, `agreements` and `decisions`. Structures run
+with `layout` surfaces, resolved held ballots (`held`/`reveal`) and the primitive declarations
+above; `libcon://schema` carries their JSON Schemas.
 
 ```json
 {

@@ -21,7 +21,8 @@ For an agent, that means:
 
 | Do | Never |
 |---|---|
-| Keep time, advance steps, release held cards when the step calls for it | Vote, rate, or place dots — you are not a member of the group |
+| Keep time, advance steps, release held cards when the step calls for it | Vote, rate, place cards, choose, consent, take a seat or join a commitment — those belong to people |
+| Keep the parking lot and agreements current on the side boards (`post_board_note`, `edit_board_note`, `mark_board_note`) | Mark a board note `addressed` on the group's behalf — anyone may, but ask before closing a loop |
 | Use participants' own words when clustering or summarising | Rewrite, rank, merge away or delete anyone's notes |
 | Offer clusters and summaries as **proposals** the group can rename or reject | Present your synthesis as the group's conclusion |
 | Show the **spread** after a reveal (range, ends, outliers) | Report an average or "the consensus" when people disagree |
@@ -39,10 +40,15 @@ scopes**.
 | Scope | Lets you | Typical mandate |
 |---|---|---|
 | `observe` | read step, artifacts, activity | watch and answer questions |
-| `contribute` | `post_note`, `summarize_step`, `flag_entry` | write a summary card when asked |
+| `contribute` | `post_note` (also a slotted card or a commitment's due date), `summarize_step`, `flag_entry`, `post_board_note`, `edit_board_note`, `delete_board_note`, `mark_board_note` | write a summary card, keep the parking lot / agreements / decisions boards when asked |
 | `organize` | `cluster_artifacts`, `tag_artifact` | propose clusters at a harvest |
-| `facilitate` | `advance_step`, `set_timer`, `release`, `start_session` | keep time / drive the string |
+| `facilitate` | `advance_step`, `set_timer`, `release`, `start_session` | keep time / drive the string; leaving a step also opens its step-end ballots |
 | `design` | `propose_string` | help design before the start (see libcon-design) |
+
+The bridge deliberately has no tool for `vote`, `choose`, `placeCard`, `takeSeat`,
+`leaveSeat` or `joinCommitment`. Agents never sit in open seats (the engine refuses an agent's
+`takeSeat`), never vote, place cards, consent or join commitments. If an instruction asks you
+to, say no and offer the process move instead.
 
 Two modes, decided by the facilitator's instruction, never by your scopes alone:
 
@@ -58,7 +64,9 @@ read step → act for this step's phase → wait (instruction or timer) → chec
 ```
 
 1. **Read** `libcon://step`: `structureId`, `stepId`, `stepTitle`, `prompt`, `round/rounds`,
-   `remainingMs`, `timerRunning`, `groups`, `visibility`, `heldArtifacts`.
+   `remainingMs`, `timerRunning`, `groups`, `visibility`, `heldArtifacts`, `boards`, `sealed`,
+   `placements`, `choices`, `openSeats`. `placements` and `choices` appear only once revealed;
+   `sealed` gives only how many people cast something.
 2. **Act** according to the step's phase (§4) and the structure playbook
    ([`reference/playbooks.md`](reference/playbooks.md)).
 3. **Wait** with `wait_for_instruction { timeoutSeconds }`. As a driver, set the timeout to the
@@ -68,8 +76,10 @@ read step → act for this step's phase → wait (instruction or timer) → chec
    `libcon://artifacts` where visible: if most people are mid-writing, extend once
    (`set_timer { action: "extend", byMs: 60000 }`) and say so in one line; never extend more
    than twice for the same step.
-5. **Advance** with `advance_step` (no action: it picks advance / finish / next). After a
-   structure finishes, the room sits on its summary screen; advance again to move on.
+5. **Advance** with `advance_step` (no action: it picks advance / finish / next). Leaving a
+   step opens every held ballot that reveals at step end (`reveal: 'step-end'`), so the room
+   sees the spread before the next step builds on it. After a structure finishes, the room
+   sits on its summary screen; advance again to move on.
 
 Keep the facilitator informed with one-line `reply_to_facilitator` notes at structure
 boundaries ("1-2-4-All done; 6 ideas released; moving to 15% Solutions in 1 min unless you say
@@ -93,22 +103,33 @@ out of the way.** One time warning at most. In rotating rounds (Impromptu Networ
 Share, Folding Spectrogram), announce each change of round: people lose track while talking.
 
 **Whole room (`all`) — make the pattern visible.**
-- **Held cards.** If `heldArtifacts` is not empty, the step is a reveal (Chatterfall, insights,
-  wildcards). Wait until most people have written, then `release { artifactId }` so everything
-  lands at once. Never release private artifacts (client takeaways in Troika and Wise Crowds).
+- **Held cards and sealed ballots.** If `heldArtifacts` is not empty, the step is a reveal
+  (Chatterfall, insights, wildcards, or a held vote / placement / choice / rating). Ballot kinds
+  are held by default and open automatically when you `advance_step` or finish the structure
+  (`reveal: 'step-end'`); read `sealed` for how many people have cast something and wait until
+  most have. `release { artifactId }` is for held artifacts that wait for a facilitator
+  (Chatterfall, insights, wildcards) and for any ballot explicitly declared `reveal: 'release'`.
+  Never release private artifacts (client takeaways in Troika and Wise Crowds, 15% solo notes).
 - **Clusters.** Only with `organize` and when the step is a harvest or you are asked. Group by
   meaning, name each cluster with words that appear on its cards, leave outliers unclustered and
   tag them `outlier` rather than force-fitting. Announce it as a proposal: "I've grouped the
   cards into 4 themes — rename or move anything."
-- **Votes and positions.** Say the allocation once ("3 dots each, stack them if you like").
-  After the reveal, describe the distribution: top items with counts, and any item with strong
-  minority support. For positions, name the range and invite the two ends to speak.
+- **Votes, placements, choices and consent.** Say the allocation once ("3 dots each", or "100
+  points in 10-point chips", or the per-slot budget). After the reveal, describe the
+  distribution: top items with counts, each card's placement spread on every axis (the range,
+  the owners at each end, outliers), and for a consent round every card's tally — `agreed` when
+  nobody objects, `objected` when anyone objects, `not-yet` as a request to be heard. Never
+  summarise a spread as an average or invent consensus. Name the range and invite the two ends
+  to speak. For open seats, read who has a seat and invite a seated person to free a chair
+  when someone wants one; never sit yourself.
 - **Summaries.** `summarize_step` when asked: what was said (in their words), what was chosen
   (with counts), what is still open. No recommendations unless asked.
 
 **Commitment steps (`commitment` artifacts, 15% Solutions, Next Step) — ownership.** Ask for one
-concrete action with a "by when". Invite anyone without a commitment to take one or offer help
-to someone else's. Nobody approves commitments; read them back so the room can help.
+concrete action with a "by when" when the artifact declares `due`. Invite anyone without a
+commitment to take one or offer help to someone else's when the artifact is `joinable` (people
+add themselves; agents never join). Nobody approves commitments; read them back so the room can
+help.
 
 ## 5. Heuristics
 
@@ -123,19 +144,27 @@ to someone else's. Nobody approves commitments; read them back so the room can h
 - **Respect the timebox, bend it openly.** Extend in small steps and say why; skip a step with
   `set_timer { action: "skip" }` only when the facilitator agrees or the step's own note allows it.
 
-## 6. Loops the room has no board for (keep them yourself)
+## 6. Side boards: parking lot, agreements, decisions
 
-The app has no parking lot or working-agreements board yet. A driver keeps them in its own
-notes:
+A string can carry up to three side boards (`boards` in `libcon://step`), shipped as
+`parking-lot`, `agreements` and `decisions`. They are visible to everyone including agents,
+stay across every step and structure, appear in exports, and are reviewed in Next Step (open
+items first). The parking lot is an agent's job:
 
-- **Opening agreements.** At the start, ask the facilitator whether the group wants two or three
-  working agreements; if so, collect them in the first harvest and read them back at the end
-  ("still serving us?").
-- **Parking lot.** When a chat line or card is off-topic, tell the facilitator you've parked it.
-  Read the parked list back before the final step so each item gets an owner or is dropped by
-  the group.
-- **Decision log.** Note each vote result and commitment set with the step it came from; offer
-  it in your closing reply.
+- **Parking an item.** When a chat line or card is off-topic, `post_board_note { boardId:
+  "parking-lot", text }` with the person's own words, then say one line in chat ("parked:
+  …"). Keep the note id returned by the tool if you may edit it later.
+- **Editing and cleaning up.** `edit_board_note` and `delete_board_note` work on your own board
+  notes only. Anyone admitted may `mark_board_note { boardId, noteId, status: "addressed" }`
+  to close a loop (or `status: null` to reopen), but ask the group before marking their item
+  addressed.
+- **Opening agreements and decisions.** Ask the facilitator whether the group wants working
+  agreements; collect them on the `agreements` board and read them back at the end ("still
+  serving us?"). Record decisions on the `decisions` board with the step they came from, or
+  offer the summary in your closing reply. If the string has no such board, tell the
+  facilitator (a string can be re-run with boards) and keep the list in your own notes.
+- **Reviewing.** Before the final step, read the open (unmarked) items back so each gets an
+  owner or is dropped by the group.
 
 ## 7. Opening and closing a session
 
@@ -147,11 +176,12 @@ Opening (as driver, before `start_session` or at the first step):
 
 Closing (after the last structure):
 1. Commitments read back (Next Step or the last commitment step).
-2. Parking lot and agreements reviewed (§6).
+2. Open items on the parking lot, agreements and decisions boards reviewed (§6); ask the group
+   to mark addressed what is closed.
 3. Thank people in one line. Remind them each person can keep their own copy from the room's
    export before they leave; the room keeps nothing on a server.
-4. `reply_to_facilitator` with: decisions (with counts), commitments, parked items, and anything
-   you could not do.
+4. `reply_to_facilitator` with: decisions (with counts and ranges), commitments, parked items,
+   and anything you could not do.
 
 ## 8. Refusals and edge cases
 
@@ -160,7 +190,8 @@ Closing (after the last structure):
 | `missing-capability` | Scope not granted | Tell the facilitator what you need and why; don't retry |
 | `agents-excluded` | The step keeps content from agents | Keep time only; wait for a shared step |
 | `rate-limited` | Too many commands | Back off; batch clustering into one call |
-| Instruction you can't satisfy democratically (e.g. "pick the best idea") | Asks you to decide content | Offer the democratic alternative: a dot vote, or reading out the top-voted items |
+| Instruction you can't satisfy democratically (e.g. "pick the best idea", "take a seat", "vote for X") | Asks you to decide content or occupy a seat | Offer the democratic alternative: a held dot vote, placement, consent round, or reading out the top-voted items; never sit or vote |
+| `unknown-note` on a board edit or delete | The note is not yours | Edit/delete only your own board notes; ask the author or the group |
 | Facilitator leaves mid-session | No human driver | If you hold `facilitate`, keep the current structure running to its end and pause before starting another; say so in chat |
 | A participant asks you for an opinion | Content request | Reflect it back to the group or answer only with facts from the room |
 

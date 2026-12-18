@@ -3,6 +3,85 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-17 — democratic primitives from a technique study
+
+Additive, no version bump (ADR 0035). A 0.2 or 0.3 peer keeps interoperating: every new command,
+event, state list and plan field rides the existing `flow-command` / `flow-event` bodies, and a
+client that ignores them renders its generic panels. A string stored with the old `template`
+field loads as the matching layout.
+
+- **Board layouts.** `surface.template` and the hard-coded template enums are replaced by
+  `surface.layout`: `grid` (`columns` 1–6, optional `rows` 2–5; cell ids `<row>-<column>`),
+  `plane` (`x`/`y` axes, optional `quadrants`, `centre`, `axesFrom`), `spectrum`, `radial`,
+  `chain` (`down`/`up`/`left`), or `scene` (`ecocycle`, `nested-corners`, `spiral` with fixed
+  zone ids and data labels). `axis-board` takes a `spectrum`/`radial` layout,
+  `template-board` a `grid`/`plane`/`scene`. Zone ids are what `highlight` and `activeZone` name.
+- **Card placement.** New artifact kind `placement { of, axes: kebab[] /* 1–2 */ }`; a value is
+  one owner's map, text JSON `{ [noteId]: { [axis]: 0–1 } }` (three decimals). `scope:
+  'participant'` means everyone places independently; `scope: 'group'` means any member moves
+  any card. Command `placeCard { artifactId, noteId, values: { [axis]: number } | null }`
+  (`contribute`) merges the given axes or lifts the card with `null`; event `placed { artifact }`.
+  The view shows each card's spread per axis (count, min/max and owners at each end).
+- **Held ballots and reveal timing.** `held` is optional on step artifacts: absent, ballot kinds
+  (`votes`, `choice`, participant-scoped `placement`) resolve to held and every other kind to
+  unheld. `reveal: 'release' | 'step-end'` says when held values open; absent resolves to
+  `step-end` for ballots and `release` otherwise. Walking off a step (`advanceStep` or
+  `finishStructure`) emits one `released` per held `step-end` artifact of the step being left.
+  Resolved values are written into the plan (`held: true`, `reveal: 'step-end'`). Votes carry
+  `held` like every other kind; a non-ballot sign-up declares `held: false`.
+- **Same-artifact chaining.** A `notes` artifact may name itself in `attachTo`; each card hangs
+  on another card of the same artifact or on none (a root). `depth` (2–12, only with a
+  self-attach) caps chain length; self-attachment, descendant loops and exceeds-depth writes are
+  refused with `invalid`.
+- **String-level side boards.** `LsString.boards` (0–3 `{ id, label, prompt? }`) travels in the
+  plan as `LsStringPlan.boards`. A board note is an ordinary note `Artifact` with `stepId:
+  '@board'`, `artifactId: <board id>`, a `noteId` and optional `status: 'addressed'`. Four
+  `contribute` commands work at any time the room carries a string: `postBoardNote { boardId,
+  text }`, `editBoardNote { boardId, noteId, text }` (author only), `deleteBoardNote { boardId,
+  noteId }` (author only), `markBoardNote { boardId, noteId, status: 'addressed' | null }`
+  (anyone). Events reuse `artifactPosted`, `noteEdited`, `noteDeleted`, `noteMarked`. Boards
+  are visible to everyone including agents, never carried or swept, appear in exports and are
+  reviewed in Next Step. Shipped boards: `parking-lot`, `agreements`, `decisions`.
+- **Categorical and consent choices.** New artifact kind `choice { of, options: { id, label }[]
+  /* 2–5 */, consent?: true }`; a value is one owner's map, text JSON `{ [noteId]: optionId }`.
+  Command `choose { artifactId, noteId, option: string | null }` (`contribute`, participant
+  scope only); event `chose { artifact }`. `consent: true` fixes the options to `agree`,
+  `not-yet`, `object`; a card is agreed when nobody objects.
+- **Sentence composer and slots.** `notes` gains `prefix` (1–60), `slots` (2–6 `{ id, label,
+  prefix? }`) and `sentence` (1–300, `{slotId}` placeholders, every slot used once). `postNote`
+  takes `slot` (required on a slotted artifact) and the value carries it. A `votes` artifact may
+  declare `perSlot: true`, applying `allocation` per slot separately.
+- **Budget votes.** `votes.allocation` may reach 100 and gains `step` (1–100, default 1;
+  `allocation` and `maxPerEntry` are multiples of it): each dot is worth `step` points.
+- **Generalised routing.** `routing` gains `action: 'rate' | 'build'` (default `rate`) and
+  `deal: 'rotate' | 'shuffle'` (default `rotate`). `build` needs a notes artifact of the same
+  step attaching to `routing.of`, and a note there must hang on the card routed to its writer
+  (`invalid` otherwise); `shuffle` is a deterministic derangement per round seeded by the card
+  ids and the round.
+- **Commitment v2.** `commitment` gains `due` and `joinable`. `postNote` takes an optional `due:
+  'YYYY-MM-DD'` (refused when the artifact does not ask for one); the value carries `due`.
+  Command `joinCommitment { artifactId, owner, join, stepId? }` (`contribute`, not one's own
+  commitment); event `commitmentJoined { stepId, artifactId, owner, helper, joined }`; state
+  list `joins: { stepId, artifactId, owner, helpers }[]`.
+- **Open seats.** `roles` gains `pick: 'open'` with `seats` (3–8), `round: 1` and grouping
+  `all`. Commands `takeSeat {}` and `leaveSeat { peer? }` (`contribute`; a facilitator may free
+  another's seat); events `seatTaken`/`seatLeft { stringIndex, stepId, peer }`; state list
+  `openSeats: { stringIndex, stepId, seated: peer[] }[]`. A full circle refuses `takeSeat`,
+  agents never sit (`invalid`), and a roster departure frees the seat.
+- **Value-chain links.** `links` relations gain `depends-on`.
+- **Builder metadata and recipes.** Structure definitions declare `serves` (1–3 of `connect`,
+  `purpose`, `understand`, `problem`, `ideas`, `test`, `choose`, `commit`, `divided`) and
+  `produces` (artifact ids, most important first); consumes is derived from the first step's
+  participant-writable carried artifacts. Situation recipes ship in `templates.ts`.
+- **New structures.** `lean-coffee`, `impact-effort-map`, `consent-round`, `nine-whys`,
+  `fishbowl`, `brainwriting-round`, `statement-builder`, `value-chain-map` (plus the changed
+  `next-step`, which reviews side boards).
+- **Agent surface.** The MCP bridge adds `post_board_note`, `edit_board_note`,
+  `delete_board_note` and `mark_board_note`, extends `post_note` with `attachedTo`, `slot` and
+  `due`, and exposes `boards`, `sealed`, revealed-only `placements`/`choices`, `slotTallies`
+  and `openSeats` in `libcon://step`. It adds no tool for `vote`, `choose`, `placeCard`,
+  `takeSeat`, `leaveSeat` or `joinCommitment`: agents never sit, vote, place or consent.
+
 ## 2026-12-17 — a removed agent stops listening
 
 Additive behaviour, no version bump. Once the room removes an agent (its peer is in `banned`),
