@@ -6,24 +6,35 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  BRAINWRITING_ROUND_ID,
   CHOOSE_IDEAS_TEMPLATE_ID,
+  CONSENT_ROUND_ID,
   CREATIVE_DESTRUCTION_ID,
+  DECIDE_TEMPLATE_ID,
   FIFTEEN_PERCENT_SOLUTIONS_ID,
+  FISHBOWL_ID,
   GET_UNSTUCK_TEMPLATE_ID,
   HEAR_THE_SPREAD_TEMPLATE_ID,
+  IMPACT_EFFORT_MAP_ID,
   IMPROMPTU_NETWORKING_ID,
   KICKOFF_TEMPLATE_ID,
+  LEAN_COFFEE_ID,
   MIN_SPECS_ID,
+  NINE_WHYS_ID,
   ONE_TWO_FOUR_ALL_ID,
   PEER_HELP_TEMPLATE_ID,
+  PURPOSE_TEMPLATE_ID,
   RETROSPECTIVE_TEMPLATE_ID,
   RISK_CHECK_TEMPLATE_ID,
   SHIFT_AND_SHARE_ID,
+  SHIPPED_BOARDS,
   SHOWCASE_TEMPLATE_ID,
   SPIRAL_JOURNAL_ID,
+  STATEMENT_BUILDER_ID,
   STRATEGY_CHECK_TEMPLATE_ID,
   TEAM_AGREEMENTS_TEMPLATE_ID,
   TEMPLATES,
+  VALUE_CHAIN_MAP_ID,
   WHAT_SO_WHAT_NOW_WHAT_ID,
   buildTemplate,
   checkCarryOvers,
@@ -39,7 +50,7 @@ import {
 const resolve = findStructure;
 
 describe('starter templates', () => {
-  it('offers kickoff, retrospective and the eight situation recipes, by id', () => {
+  it('offers kickoff, retrospective and the ten situation recipes, by id', () => {
     expect(TEMPLATES.map((template) => template.id)).toEqual([
       KICKOFF_TEMPLATE_ID,
       RETROSPECTIVE_TEMPLATE_ID,
@@ -51,6 +62,8 @@ describe('starter templates', () => {
       PEER_HELP_TEMPLATE_ID,
       STRATEGY_CHECK_TEMPLATE_ID,
       SHOWCASE_TEMPLATE_ID,
+      DECIDE_TEMPLATE_ID,
+      PURPOSE_TEMPLATE_ID,
     ]);
     for (const id of [KICKOFF_TEMPLATE_ID, RETROSPECTIVE_TEMPLATE_ID, GET_UNSTUCK_TEMPLATE_ID]) {
       expect(findTemplate(id), id).toBeDefined();
@@ -73,11 +86,12 @@ describe('starter templates', () => {
     expect(string.steps[2]?.invitation).toMatch(/smallest first move/);
   });
 
-  it('builds "Retrospective: What So What Now What → 15% Solutions"', () => {
+  it('builds "Retrospective: What So What Now What → Lean Coffee → 15% Solutions"', () => {
     const string = retrospectiveString();
-    expect(string.title).toBe('Retrospective: What So What Now What → 15% Solutions');
+    expect(string.title).toBe('Retrospective: What So What Now What → Lean Coffee → 15% Solutions');
     expect(string.steps.map((step) => step.structureId)).toEqual([
       WHAT_SO_WHAT_NOW_WHAT_ID,
+      LEAN_COFFEE_ID,
       FIFTEEN_PERCENT_SOLUTIONS_ID,
     ]);
     expect(lsStringSchema.safeParse(string).success).toBe(true);
@@ -104,9 +118,13 @@ describe('starter templates', () => {
     expect(kickoff.steps[2]?.carryOver).toEqual([
       { fromArtifact: 'ideas', toArtifact: 'solo-notes', scope: 'own' },
     ]);
-    // Retrospective: the Now What commitments feed 15% Solutions' first cards.
+    // Retrospective: the Now What commitments seed Lean Coffee's topics, whose cards feed
+    // 15% Solutions' first cards.
     expect(retrospectiveString().steps[1]?.carryOver).toEqual([
-      { fromArtifact: 'next-step', toArtifact: 'solo-notes', scope: 'own' },
+      { fromArtifact: 'next-step', toArtifact: 'topics', scope: 'own' },
+    ]);
+    expect(retrospectiveString().steps[2]?.carryOver).toEqual([
+      { fromArtifact: 'topics', toArtifact: 'solo-notes', scope: 'own' },
     ]);
     // The same pair produces the same default mapping from the library helper.
     expect(defaultCarryOver(ONE_TWO_FOUR_ALL_ID, FIFTEEN_PERCENT_SOLUTIONS_ID)).toEqual({
@@ -190,7 +208,7 @@ describe('starter templates', () => {
     const template = findTemplate(STRATEGY_CHECK_TEMPLATE_ID);
     if (!template) throw new Error('strategy-check template missing');
     const string = buildTemplate(template);
-    expect(string.steps.map((step) => step.durationMs)).toEqual([700, 700, undefined]);
+    expect(string.steps.map((step) => step.durationMs)).toEqual([undefined, 700, 700, undefined]);
   });
 
   it('wires the recipes’ carry-overs where the string hands work on', () => {
@@ -198,16 +216,51 @@ describe('starter templates', () => {
     if (!getUnstuckTemplate) throw new Error('get-unstuck template missing');
     const getUnstuck = buildTemplate(getUnstuckTemplate);
     expect(getUnstuck.steps[1]?.carryOver).toEqual([
-      { fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' },
+      { fromArtifact: 'whys', toArtifact: 'notes', scope: 'own' },
     ]);
     expect(getUnstuck.steps[2]?.carryOver).toEqual([
+      { fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' },
+    ]);
+    expect(getUnstuck.steps[3]?.carryOver).toEqual([
       { fromArtifact: 'my-next-step', toArtifact: 'my-next-step', scope: 'own' },
     ]);
     const chooseTemplate = findTemplate(CHOOSE_IDEAS_TEMPLATE_ID);
     if (!chooseTemplate) throw new Error('choose-ideas template missing');
     const choose = buildTemplate(chooseTemplate);
     expect(choose.steps[1]?.carryOver).toEqual([
-      { fromArtifact: 'ideas', toArtifact: 'solo-notes', scope: 'own' },
+      { fromArtifact: 'builds', toArtifact: 'options', scope: 'own' },
     ]);
+    expect(choose.steps[2]?.carryOver).toEqual([
+      { fromArtifact: 'options', toArtifact: 'solo-notes', scope: 'own' },
+    ]);
+  });
+
+  it('offers the three shipped side boards in every recipe', () => {
+    expect(SHIPPED_BOARDS.map((board) => board.id)).toEqual([
+      'parking-lot',
+      'agreements',
+      'decisions',
+    ]);
+    for (const template of TEMPLATES) {
+      expect(buildTemplate(template).boards, template.id).toEqual(SHIPPED_BOARDS);
+    }
+  });
+
+  it('places the new structures in suitable recipes', () => {
+    const recipeStructures = (id: string): string[] => {
+      const template = findTemplate(id);
+      if (!template) throw new Error(`missing template ${id}`);
+      return buildTemplate(template).steps.map((step) => step.structureId);
+    };
+    expect(recipeStructures(RETROSPECTIVE_TEMPLATE_ID)).toContain(LEAN_COFFEE_ID);
+    expect(recipeStructures(HEAR_THE_SPREAD_TEMPLATE_ID)).toContain(LEAN_COFFEE_ID);
+    expect(recipeStructures(CHOOSE_IDEAS_TEMPLATE_ID)).toContain(BRAINWRITING_ROUND_ID);
+    expect(recipeStructures(CHOOSE_IDEAS_TEMPLATE_ID)).toContain(IMPACT_EFFORT_MAP_ID);
+    expect(recipeStructures(DECIDE_TEMPLATE_ID)).toContain(CONSENT_ROUND_ID);
+    expect(recipeStructures(GET_UNSTUCK_TEMPLATE_ID)).toContain(NINE_WHYS_ID);
+    expect(recipeStructures(PURPOSE_TEMPLATE_ID)).toContain(NINE_WHYS_ID);
+    expect(recipeStructures(PURPOSE_TEMPLATE_ID)).toContain(STATEMENT_BUILDER_ID);
+    expect(recipeStructures(STRATEGY_CHECK_TEMPLATE_ID)).toContain(VALUE_CHAIN_MAP_ID);
+    expect(recipeStructures(SHOWCASE_TEMPLATE_ID)).toContain(FISHBOWL_ID);
   });
 });

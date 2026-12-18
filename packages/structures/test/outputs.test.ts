@@ -42,9 +42,9 @@ describe('what a structure produces', () => {
       produces: undefined,
     });
     expect(withoutHints.success).toBe(true);
-    expect(
-      structureDefinitionSchema.safeParse({ ...oneTwoFourAll, serves: [] }).success,
-    ).toBe(false);
+    expect(structureDefinitionSchema.safeParse({ ...oneTwoFourAll, serves: [] }).success).toBe(
+      false,
+    );
     expect(
       structureDefinitionSchema.safeParse({
         ...oneTwoFourAll,
@@ -61,16 +61,15 @@ describe('what a structure produces', () => {
       structureDefinitionSchema.safeParse({ ...oneTwoFourAll, serves: ['nonsense'] }).success,
     ).toBe(false);
     expect(
-      structureDefinitionSchema.safeParse({ ...oneTwoFourAll, produces: ['not-declared'] })
-        .success,
+      structureDefinitionSchema.safeParse({ ...oneTwoFourAll, produces: ['not-declared'] }).success,
     ).toBe(false);
     expect(
       structureDefinitionSchema.safeParse({ ...oneTwoFourAll, produces: ['ideas', 'ideas'] })
         .success,
     ).toBe(false);
-    expect(
-      structureDefinitionSchema.safeParse({ ...oneTwoFourAll, produces: [] }).success,
-    ).toBe(false);
+    expect(structureDefinitionSchema.safeParse({ ...oneTwoFourAll, produces: [] }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -79,9 +78,9 @@ describe('what a structure consumes', () => {
     expect(consumedArtifacts(definitionOf('1-2-4-all')).map((artifact) => artifact.id)).toEqual([
       'notes',
     ]);
-    expect(consumedArtifacts(definitionOf('folding-spectrogram')).map((artifact) => artifact.id)).toEqual([
-      'stance',
-    ]);
+    expect(
+      consumedArtifacts(definitionOf('folding-spectrogram')).map((artifact) => artifact.id),
+    ).toEqual(['stance']);
     expect(consumedArtifacts(definitionOf('folding-spectrogram'))[0]?.kind.kind).toBe('position');
     expect(consumedArtifacts(definitionOf('troika-consulting'))[0]?.kind.kind).toBe('commitment');
   });
@@ -146,6 +145,13 @@ describe('what goes well next', () => {
       'critical-uncertainties',
       'social-network-webbing',
       'wise-crowds',
+      'lean-coffee',
+      'impact-effort-map',
+      'consent-round',
+      'nine-whys',
+      'brainwriting-round',
+      'statement-builder',
+      'value-chain-map',
     ]);
     expect(suggestNext('what-so-what-now-what')).toEqual([
       '1-2-4-all',
@@ -156,6 +162,13 @@ describe('what goes well next', () => {
       'critical-uncertainties',
       'social-network-webbing',
       'wise-crowds',
+      'lean-coffee',
+      'impact-effort-map',
+      'consent-round',
+      'nine-whys',
+      'brainwriting-round',
+      'statement-builder',
+      'value-chain-map',
     ]);
   });
 

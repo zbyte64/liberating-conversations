@@ -10,8 +10,16 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  BRAINWRITING_ROUND_ID,
+  CONSENT_ROUND_ID,
   DRAWING_TOGETHER_ID,
+  FISHBOWL_ID,
+  IMPACT_EFFORT_MAP_ID,
+  LEAN_COFFEE_ID,
   MIN_SPECS_ID,
+  NINE_WHYS_ID,
+  STATEMENT_BUILDER_ID,
+  VALUE_CHAIN_MAP_ID,
   CREATIVE_DESTRUCTION_ID,
   SHIFT_AND_SHARE_ID,
   SOCIAL_NETWORK_WEBBING_ID,
@@ -56,7 +64,7 @@ const V1 = [
 ];
 
 describe('the shipped library', () => {
-  it('ships the v1 structures, Ecocycle, the template-family four, the canvas pair, the follow-up, Spiral Journal, Troika Consulting, Wise Crowds, Min Specs, Creative Destruction and Shift & Share, each validating at load', () => {
+  it('ships the v1 structures, Ecocycle, the template-family four, the canvas pair, the follow-up, Spiral Journal, Troika Consulting, Wise Crowds, Min Specs, Creative Destruction, Shift & Share and the ADR 0035 structures, each validating at load', () => {
     expect(STRUCTURES.map((structure) => structure.id)).toEqual([
       ...V1,
       DRAWING_TOGETHER_ID,
@@ -69,6 +77,14 @@ describe('the shipped library', () => {
       MIN_SPECS_ID,
       CREATIVE_DESTRUCTION_ID,
       SHIFT_AND_SHARE_ID,
+      LEAN_COFFEE_ID,
+      IMPACT_EFFORT_MAP_ID,
+      CONSENT_ROUND_ID,
+      NINE_WHYS_ID,
+      FISHBOWL_ID,
+      BRAINWRITING_ROUND_ID,
+      STATEMENT_BUILDER_ID,
+      VALUE_CHAIN_MAP_ID,
     ]);
     for (const structure of STRUCTURES) {
       expect(structureDefinitionSchema.safeParse(structure).success, structure.id).toBe(true);

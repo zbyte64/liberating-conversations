@@ -11,22 +11,35 @@
  * - a carry-over is only created when the artifact id it moves exists in the earlier
  *   structure, so a template can never reference an artifact nobody collects.
  */
+import { BRAINWRITING_ROUND_ID } from './brainwriting-round.js';
+import { CONSENT_ROUND_ID } from './consent-round.js';
 import { CREATIVE_DESTRUCTION_ID } from './creative-destruction.js';
 import { CRITICAL_UNCERTAINTIES_ID } from './critical-uncertainties.js';
 import { ECOCYCLE_PLANNING_ID } from './ecocycle-planning.js';
 import { FIFTEEN_PERCENT_SOLUTIONS_ID } from './fifteen-percent-solutions.js';
+import { FISHBOWL_ID } from './fishbowl.js';
 import { FOLDING_SPECTROGRAM_ID } from './folding-spectrogram.js';
 import { GENERATIVE_RELATIONSHIPS_STAR_ID } from './generative-relationships-star.js';
+import { IMPACT_EFFORT_MAP_ID } from './impact-effort-map.js';
 import { IMPROMPTU_NETWORKING_ID } from './impromptu-networking.js';
+import { LEAN_COFFEE_ID } from './lean-coffee.js';
 import { findStructure } from './library.js';
 import { MIN_SPECS_ID } from './min-specs.js';
 import { NEXT_STEP_ID } from './next-step.js';
+import { NINE_WHYS_ID } from './nine-whys.js';
 import { ONE_TWO_FOUR_ALL_ID } from './one-two-four-all.js';
 import { SHIFT_AND_SHARE_ID } from './shift-and-share.js';
+import { STATEMENT_BUILDER_ID } from './statement-builder.js';
 import { TROIKA_CONSULTING_ID } from './troika-consulting.js';
-import { TWENTY_FIVE_TEN_ID } from './twenty-five-ten.js';
+import { VALUE_CHAIN_MAP_ID } from './value-chain-map.js';
 import { WHAT_SO_WHAT_NOW_WHAT_ID } from './what-so-what-now-what.js';
-import { parseLsString, type CarryOver, type LsString, type StringStep } from './string.js';
+import {
+  parseLsString,
+  type Board,
+  type CarryOver,
+  type LsString,
+  type StringStep,
+} from './string.js';
 
 /** One artifact a template moves from the previous structure into this one. */
 export interface TemplateCarry {
@@ -53,6 +66,8 @@ export interface TemplateSpec {
   readonly summary: string;
   /** The session-wide question; defaults to the first structure's own invitation. */
   readonly invitation?: string;
+  /** Side boards carried across the string; defaults to {@link SHIPPED_BOARDS}. */
+  readonly boards?: readonly Board[];
   readonly entries: readonly TemplateEntry[];
 }
 
@@ -67,6 +82,27 @@ export const HEAR_THE_SPREAD_TEMPLATE_ID = 'hear-the-spread';
 export const PEER_HELP_TEMPLATE_ID = 'peer-help';
 export const STRATEGY_CHECK_TEMPLATE_ID = 'strategy-check';
 export const SHOWCASE_TEMPLATE_ID = 'showcase';
+export const DECIDE_TEMPLATE_ID = 'decide';
+export const PURPOSE_TEMPLATE_ID = 'purpose';
+
+/** The side boards every recipe ships with (ADR 0035 §5); a planner can edit or remove them. */
+export const SHIPPED_BOARDS: readonly Board[] = Object.freeze([
+  {
+    id: 'parking-lot',
+    label: 'Parking lot',
+    prompt: 'Topics to come back to later — not lost, not now.',
+  },
+  {
+    id: 'agreements',
+    label: 'Agreements',
+    prompt: 'What the room has agreed to keep.',
+  },
+  {
+    id: 'decisions',
+    label: 'Decisions',
+    prompt: 'What the room has decided, and why.',
+  },
+]);
 
 /**
  * "Kickoff: Impromptu Networking → 1-2-4-All → 15% Solutions": meet everybody first, then choose
@@ -103,9 +139,9 @@ const kickoff: TemplateSpec = {
  */
 const retrospective: TemplateSpec = {
   id: RETROSPECTIVE_TEMPLATE_ID,
-  title: 'Retrospective: What So What Now What → 15% Solutions',
+  title: 'Retrospective: What So What Now What → Lean Coffee → 15% Solutions',
   summary:
-    'Close a stretch of work: collect the facts, agree what they mean, then decide what each person can do about it without waiting for permission.',
+    'Close a stretch of work: collect the facts, agree what they mean, talk through the topics the room cares about, then decide what each person can do about it without waiting for permission.',
   invitation: 'How did the last stretch of work actually go, and what do we do about it?',
   entries: [
     {
@@ -114,10 +150,16 @@ const retrospective: TemplateSpec = {
         'What actually happened in the last stretch of work? Start with the facts you observed.',
     },
     {
+      structureId: LEAN_COFFEE_ID,
+      invitation:
+        'Which of the things we named should we talk through, and what matters most to the room?',
+      carries: [{ from: 'next-step', to: 'topics', scope: 'own' }],
+    },
+    {
       structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
       invitation:
         'Given what we just worked out, what is one thing you could change yourself, starting next week?',
-      carries: [{ from: 'next-step', to: 'solo-notes', scope: 'own' }],
+      carries: [{ from: 'topics', to: 'solo-notes', scope: 'own' }],
     },
   ],
 };
@@ -127,14 +169,20 @@ const getUnstuck: TemplateSpec = {
   id: GET_UNSTUCK_TEMPLATE_ID,
   title: 'Get unstuck',
   summary:
-    'Find what is really in the way, then leave with a first move each person can make without waiting.',
+    'Find what is really in the way, ask why until the purpose behind it is clear, then leave with a first move each person can make without waiting.',
   invitation:
     'What is really stopping us from moving forward, and what can we do about it ourselves?',
   entries: [
     {
+      structureId: NINE_WHYS_ID,
+      invitation:
+        'Ask why the barrier is there, again and again, until the purpose behind the work shows.',
+    },
+    {
       structureId: ONE_TWO_FOUR_ALL_ID,
       invitation:
         'What is really stopping us from moving forward on this? Name the barrier, not the symptom.',
+      carries: [{ from: 'whys', to: 'notes', scope: 'own' }],
     },
     {
       structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
@@ -176,19 +224,25 @@ const chooseIdeas: TemplateSpec = {
   id: CHOOSE_IDEAS_TEMPLATE_ID,
   title: 'Choose among ideas',
   summary:
-    'Everyone writes one bold idea, the room scores them blind, and each person picks a first move on the ideas that rose to the top.',
+    'Everyone writes ideas and builds on each other’s cards, the room spends a budget on what rose, then maps impact against effort and picks a first move.',
   invitation: 'How might we meet this challenge, and which ideas does the room back?',
   entries: [
     {
-      structureId: TWENTY_FIVE_TEN_ID,
+      structureId: BRAINWRITING_ROUND_ID,
       invitation:
-        'How might we meet this challenge? Write one bold idea that could change something.',
+        'How might we meet this challenge? Write one idea, then build on the cards that reach you.',
+    },
+    {
+      structureId: IMPACT_EFFORT_MAP_ID,
+      invitation:
+        'Given the ideas the room budgeted highest, which give the most impact for the effort they ask?',
+      carries: [{ from: 'builds', to: 'options', scope: 'own' }],
     },
     {
       structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
       invitation:
-        'Your own idea is on your board. Given the ideas the room scored highest, what is one step you could take yourself this month?',
-      carries: [{ from: 'ideas', to: 'solo-notes', scope: 'own' }],
+        'Given the ideas the room backed, what is one step you could take yourself this month?',
+      carries: [{ from: 'options', to: 'solo-notes', scope: 'own' }],
     },
   ],
 };
@@ -227,7 +281,7 @@ const dividedGroup: TemplateSpec = {
   id: HEAR_THE_SPREAD_TEMPLATE_ID,
   title: 'Divided group: hear the spread first',
   summary:
-    'See where everyone stands on the questions that divide us, talk with someone far from us, then work out together what would let us move.',
+    'See where everyone stands on the questions that divide us, talk with someone far from us, work out together what would let us move, then Lean Coffee the topics in vote order.',
   invitation: 'Where do we stand, and what would let us move forward together?',
   entries: [
     {
@@ -239,6 +293,11 @@ const dividedGroup: TemplateSpec = {
       structureId: ONE_TWO_FOUR_ALL_ID,
       invitation:
         'Having heard people who stand far from you, what would let us move forward together?',
+    },
+    {
+      structureId: LEAN_COFFEE_ID,
+      invitation: 'What should we talk through together, and what matters most to the room?',
+      carries: [{ from: 'ideas', to: 'topics', scope: 'own' }],
     },
     {
       structureId: NEXT_STEP_ID,
@@ -257,8 +316,7 @@ const peerHelp: TemplateSpec = {
   entries: [
     {
       structureId: IMPROMPTU_NETWORKING_ID,
-      invitation:
-        'What is a challenge you are carrying right now that others might help with?',
+      invitation: 'What is a challenge you are carrying right now that others might help with?',
     },
     {
       structureId: TROIKA_CONSULTING_ID,
@@ -273,9 +331,14 @@ const strategyCheck: TemplateSpec = {
   id: STRATEGY_CHECK_TEMPLATE_ID,
   title: 'Strategy check',
   summary:
-    'Map everything we do on the Ecocycle, work out which futures we must be ready for, and each choose a first move.',
+    'Map our value chain, map everything we do on the Ecocycle, work out which futures we must be ready for, and each choose a first move.',
   invitation: 'What should we grow, keep, and let go of, given the futures we might face?',
   entries: [
+    {
+      structureId: VALUE_CHAIN_MAP_ID,
+      invitation:
+        'Map the components we depend on: how visible they are to our users and how evolved they are.',
+    },
     {
       structureId: ECOCYCLE_PLANNING_ID,
       durationMs: 700,
@@ -300,7 +363,7 @@ const showcase: TemplateSpec = {
   id: SHOWCASE_TEMPLATE_ID,
   title: 'Showcase and feedback',
   summary:
-    'Volunteers present their work at stations, small groups rotate through and leave feedback, and everyone names what they will take forward.',
+    'Volunteers present their work at stations, small groups rotate through and leave feedback, a fishbowl shares what was learned, and everyone names what they will take forward.',
   invitation: 'What are we working on, and what would make it better?',
   entries: [
     {
@@ -308,8 +371,55 @@ const showcase: TemplateSpec = {
       invitation: 'Set up your station, visit the others, and leave feedback that helps.',
     },
     {
+      structureId: FISHBOWL_ID,
+      invitation:
+        'Take a seat to share the know-how you heard, or listen from outside and take notes.',
+    },
+    {
       structureId: NEXT_STEP_ID,
       invitation: 'What will you take forward from what you saw, and what would help?',
+    },
+  ],
+};
+
+/** A contested proposal: compose proposals, test consent, rework objections, commit. */
+const decide: TemplateSpec = {
+  id: DECIDE_TEMPLATE_ID,
+  title: 'Decide together: Consent Round → Next Step',
+  summary:
+    'Write proposals in one sentence each, test every proposal for consent, rework anything that meets an objection, and leave with next steps.',
+  invitation: 'What are we proposing, and can everyone live with it?',
+  entries: [
+    {
+      structureId: CONSENT_ROUND_ID,
+      invitation: 'What are we proposing, and can everyone agree, or say not yet or object?',
+    },
+    {
+      structureId: NEXT_STEP_ID,
+      invitation: 'Given what we agreed, what will you do next, and what would help?',
+    },
+  ],
+};
+
+/** A shared purpose: ask why, assemble one sentence, then commit to next steps. */
+const purpose: TemplateSpec = {
+  id: PURPOSE_TEMPLATE_ID,
+  title: 'Find our purpose: Nine Whys → Statement Builder → Next Step',
+  summary:
+    'Ask why the work matters until each person reaches the purpose behind it, assemble one shared sentence from the room’s cards, and leave with next steps.',
+  invitation: 'What is the purpose behind this work, and how do we say it together?',
+  entries: [
+    {
+      structureId: NINE_WHYS_ID,
+      invitation: 'Ask why it matters, again and again, to reach the purpose behind what you do.',
+    },
+    {
+      structureId: STATEMENT_BUILDER_ID,
+      invitation: 'From what you found, write the who, what and why of a shared statement.',
+    },
+    {
+      structureId: NEXT_STEP_ID,
+      invitation: 'What will you do to bring that purpose to life, and what would help?',
     },
   ],
 };
@@ -326,6 +436,8 @@ export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([
   peerHelp,
   strategyCheck,
   showcase,
+  decide,
+  purpose,
 ]);
 
 /** Look a template up by id. */
@@ -378,6 +490,7 @@ export function buildTemplate(template: TemplateSpec): LsString {
       ...(entry.durationMs !== undefined ? { durationMs: entry.durationMs } : {}),
     };
   });
+  const boards = template.boards ?? SHIPPED_BOARDS;
   const string: LsString = {
     id: template.id,
     title: template.title,
@@ -387,6 +500,7 @@ export function buildTemplate(template: TemplateSpec): LsString {
       findStructure(first.structureId)?.invitation ??
       'What shall we work on?',
     steps,
+    ...(boards.length > 0 ? { boards: boards.map((board) => ({ ...board })) } : {}),
   };
   return parseLsString(string);
 }

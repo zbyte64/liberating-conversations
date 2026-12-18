@@ -1,0 +1,158 @@
+/**
+ * Impact & Effort Map, as data (ADR 0035 §1, §2, §3).
+ *
+ * **Our own words.** The impact-and-effort grid is a widely used prioritisation tool; we make
+ * no claim to have originated it. The shape here: everyone writes options, then places every
+ * option independently on a plane of effort against impact with four named quadrants. The
+ * placements stay held until the step ends, reveal as a spread rather than a mean, and the
+ * room talks through the map before choosing what to act on first.
+ */
+import { structureDefinitionSchema } from './schema.js';
+import type { Layout, StepInput, StructureInput } from './schema.js';
+
+/** Attribution link for our own adaptation. */
+export const IMPACT_EFFORT_MAP_URL = 'https://www.liberatingstructures.com/';
+
+/** The structure id used in sessions, strings and exports. */
+export const IMPACT_EFFORT_MAP_ID = 'impact-effort-map';
+
+const MINUTE = 60_000;
+
+type ArtifactInput = NonNullable<StepInput['artifacts']>[number];
+
+const MAP_LAYOUT: Layout = {
+  kind: 'plane',
+  x: { id: 'effort', low: 'Low effort', high: 'High effort', label: 'Effort' },
+  y: { id: 'impact', low: 'Low impact', high: 'High impact', label: 'Impact' },
+  quadrants: [
+    { id: 'quick-wins', label: 'Quick wins', prompt: 'High impact, low effort: do these first.' },
+    {
+      id: 'big-bets',
+      label: 'Big bets',
+      prompt: 'High impact, high effort: plan these carefully.',
+    },
+    { id: 'fill-ins', label: 'Fill-ins', prompt: 'Low impact, low effort: nice to have.' },
+    { id: 'thankless', label: 'Thankless', prompt: 'Low impact, high effort: drop these.' },
+  ],
+};
+
+const OPTIONS: ArtifactInput = {
+  id: 'options',
+  kind: { kind: 'notes' },
+  scope: 'participant',
+  carry: 'group',
+  label: 'Option',
+};
+
+const PLACEMENTS: ArtifactInput = {
+  id: 'placements',
+  kind: { kind: 'placement', of: 'options', axes: ['effort', 'impact'] },
+  scope: 'participant',
+  carry: 'own',
+  label: 'My placement',
+};
+
+const PICKS: ArtifactInput = {
+  id: 'picks',
+  kind: { kind: 'votes', allocation: 3 },
+  scope: 'participant',
+  carry: 'none',
+  label: 'Priority dots',
+};
+
+/**
+ * Impact & Effort Map.
+ *
+ * Steps: write options → place every card independently and hold the placements → reveal the
+ * spread at step end → discuss and dot the options the room will act on first.
+ */
+export const impactEffortMap: StructureInput = {
+  id: IMPACT_EFFORT_MAP_ID,
+  title: 'Impact & Effort Map',
+  summary:
+    'Write the options on the table, place each one independently on a map of effort against impact, then see every person’s spread before the room discusses and chooses what to act on first.',
+  attribution: {
+    authors: 'Liberating Conversations',
+    url: IMPACT_EFFORT_MAP_URL,
+    note: 'Our own pattern for this app; the impact-and-effort grid is a widely used prioritisation tool and we make no claim to have originated it.',
+  },
+  invitation: 'Which options give the most impact for the effort they ask of us?',
+  serves: ['ideas', 'choose'],
+  produces: ['options', 'picks'],
+  totalDurationMs: 3 * MINUTE + 5 * MINUTE + 4 * MINUTE + 3 * MINUTE,
+  steps: [
+    {
+      id: 'options',
+      title: 'Write options',
+      prompt:
+        'Write each option the room could pursue on its own card. Keep it short enough to place on a map and clear enough to compare with the others.',
+      facilitatorNote: 'Work alone first; every person’s options go on the map.',
+      grouping: { kind: 'solo', source: 'own' },
+      durationMs: 3 * MINUTE,
+      rounds: 1,
+      artifacts: [OPTIONS],
+      visibility: 'group',
+      views: ['participant', 'facilitator'],
+      surface: { component: 'placement-board', layout: MAP_LAYOUT, artifacts: ['options'] },
+    },
+    {
+      id: 'place',
+      title: 'Place every option',
+      prompt:
+        'Place every option yourself: effort on the horizontal axis (easy to hard) and impact on the vertical axis (low to high). There is no group answer here; each person’s placement matters.',
+      facilitatorNote:
+        'Every person places every card independently. The placements stay held until the step ends.',
+      grouping: { kind: 'all' },
+      durationMs: 5 * MINUTE,
+      rounds: 1,
+      artifacts: [OPTIONS, PLACEMENTS],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface: {
+        component: 'placement-board',
+        layout: MAP_LAYOUT,
+        artifacts: ['options', 'placements'],
+      },
+    },
+    {
+      id: 'reveal',
+      title: 'See the spread',
+      prompt:
+        'The placements are open. Look at each card’s spread: every person’s dot and the range on each axis. Where do we agree, and which cards are the outliers?',
+      facilitatorNote:
+        'Read the spread, not the average. Ask about the cards people placed furthest apart.',
+      grouping: { kind: 'all' },
+      durationMs: 4 * MINUTE,
+      rounds: 1,
+      artifacts: [OPTIONS, PLACEMENTS],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface: {
+        component: 'placement-board',
+        layout: MAP_LAYOUT,
+        artifacts: ['options', 'placements'],
+      },
+    },
+    {
+      id: 'choose',
+      title: 'Discuss and choose',
+      prompt:
+        'Talk through what the map says, then dot the options the group should act on first. Spend your dots on the ones the room can really start.',
+      facilitatorNote: 'Close by naming the first option the room will take forward.',
+      grouping: { kind: 'all' },
+      durationMs: 3 * MINUTE,
+      rounds: 1,
+      artifacts: [OPTIONS, PLACEMENTS, PICKS],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface: {
+        component: 'placement-board',
+        layout: MAP_LAYOUT,
+        artifacts: ['options', 'placements', 'picks'],
+      },
+    },
+  ],
+};
+
+/** The definition, validated once at load (a schema mismatch throws here, not in a session). */
+export const impactEffortMapDefinition = structureDefinitionSchema.parse(impactEffortMap);

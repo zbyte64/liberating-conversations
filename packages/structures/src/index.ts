@@ -134,16 +134,58 @@ export {
   creativeDestruction,
 } from './creative-destruction.js';
 export { SHIFT_AND_SHARE_ID, SHIFT_AND_SHARE_URL, shiftAndShare } from './shift-and-share.js';
+export {
+  LEAN_COFFEE_ID,
+  LEAN_COFFEE_ROUNDS,
+  LEAN_COFFEE_URL,
+  leanCoffee,
+  leanCoffeeDefinition,
+} from './lean-coffee.js';
+export {
+  IMPACT_EFFORT_MAP_ID,
+  IMPACT_EFFORT_MAP_URL,
+  impactEffortMap,
+  impactEffortMapDefinition,
+} from './impact-effort-map.js';
+export {
+  CONSENT_ROUND_ID,
+  CONSENT_ROUND_URL,
+  consentRound,
+  consentRoundDefinition,
+} from './consent-round.js';
+export { NINE_WHYS_ID, NINE_WHYS_URL, nineWhys, nineWhysDefinition } from './nine-whys.js';
+export { FISHBOWL_ID, FISHBOWL_URL, fishbowl, fishbowlDefinition } from './fishbowl.js';
+export {
+  BRAINWRITING_ROUND_ID,
+  BRAINWRITING_ROUND_URL,
+  brainwritingRound,
+  brainwritingRoundDefinition,
+} from './brainwriting-round.js';
+export {
+  STATEMENT_BUILDER_ID,
+  STATEMENT_BUILDER_URL,
+  statementBuilder,
+  statementBuilderDefinition,
+} from './statement-builder.js';
+export {
+  VALUE_CHAIN_MAP_ID,
+  VALUE_CHAIN_MAP_URL,
+  valueChainMap,
+  valueChainMapDefinition,
+} from './value-chain-map.js';
 export { STRUCTURES, findStructure } from './library.js';
 export { consumedArtifacts, defaultCarryOver, harvestOutputIds, suggestNext } from './outputs.js';
 export {
   CHOOSE_IDEAS_TEMPLATE_ID,
+  DECIDE_TEMPLATE_ID,
   GET_UNSTUCK_TEMPLATE_ID,
   HEAR_THE_SPREAD_TEMPLATE_ID,
   KICKOFF_TEMPLATE_ID,
   PEER_HELP_TEMPLATE_ID,
+  PURPOSE_TEMPLATE_ID,
   RETROSPECTIVE_TEMPLATE_ID,
   RISK_CHECK_TEMPLATE_ID,
+  SHIPPED_BOARDS,
   SHOWCASE_TEMPLATE_ID,
   STRATEGY_CHECK_TEMPLATE_ID,
   TEAM_AGREEMENTS_TEMPLATE_ID,

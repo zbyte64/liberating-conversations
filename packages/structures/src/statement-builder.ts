@@ -1,0 +1,113 @@
+/**
+ * Statement Builder, as data (ADR 0035 §8).
+ *
+ * **Our own words.** A shared sentence is assembled from the room's cards: write one card for
+ * each slot of a sentence template, then vote in each slot separately. The assembled sentence
+ * takes each slot's most-voted card.
+ */
+import { structureDefinitionSchema } from './schema.js';
+import type { StepInput, StructureInput } from './schema.js';
+
+/** Reference link for our own adaptation. */
+export const STATEMENT_BUILDER_URL = 'https://www.liberatingstructures.com/';
+
+/** The structure id used in sessions, strings and exports. */
+export const STATEMENT_BUILDER_ID = 'statement-builder';
+
+const MINUTE = 60_000;
+
+type ArtifactInput = NonNullable<StepInput['artifacts']>[number];
+
+const PIECES: ArtifactInput = {
+  id: 'pieces',
+  kind: {
+    kind: 'notes',
+    slots: [
+      { id: 'who', label: 'Who', prefix: 'Who: ' },
+      { id: 'what', label: 'What', prefix: 'Will do: ' },
+      { id: 'why', label: 'Why', prefix: 'So that: ' },
+    ],
+    sentence: '{who} will {what} so that {why}',
+  },
+  scope: 'participant',
+  carry: 'own',
+  label: 'Statement piece',
+};
+
+const SLOT_DOTS: ArtifactInput = {
+  id: 'slot-dots',
+  kind: { kind: 'votes', allocation: 3, perSlot: true },
+  scope: 'participant',
+  carry: 'none',
+  label: 'Slot votes',
+};
+
+/**
+ * Statement Builder.
+ *
+ * Steps: write a card for each slot → vote in each slot separately, held until step end →
+ * read the assembled statement.
+ */
+export const statementBuilder: StructureInput = {
+  id: STATEMENT_BUILDER_ID,
+  title: 'Statement Builder',
+  summary:
+    'Write cards for the who, what and why of a shared sentence, then vote in each slot separately. The assembled statement takes the most-voted card in every slot.',
+  attribution: {
+    authors: 'Liberating Conversations',
+    url: STATEMENT_BUILDER_URL,
+    note: 'Our own sentence-composer pattern for this app; it borrows the fill-in-the-blank structure of a shared statement and claims no earlier origin.',
+  },
+  invitation: 'What is the one sentence that says who we are, what we will do and why?',
+  serves: ['purpose', 'choose'],
+  produces: ['pieces'],
+  totalDurationMs: 5 * MINUTE + 5 * MINUTE + 2 * MINUTE,
+  steps: [
+    {
+      id: 'draft',
+      title: 'Write the pieces',
+      prompt:
+        'Write one card for each part of the shared statement: who, what and why. Choose the slot for each card before you write.',
+      facilitatorNote: 'Each column collects the cards for that slot; keep cards short.',
+      grouping: { kind: 'solo', source: 'own' },
+      durationMs: 5 * MINUTE,
+      rounds: 1,
+      artifacts: [PIECES],
+      visibility: 'group',
+      views: ['participant', 'facilitator'],
+      surface: { component: 'statement-builder', artifacts: ['pieces'] },
+    },
+    {
+      id: 'choose',
+      title: 'Vote in each slot',
+      prompt:
+        'Read the columns together, then vote in each slot separately: which who, what and why should compose our statement? Votes stay hidden until the step ends.',
+      facilitatorNote: 'Each slot gets its own allocation of votes; the tally opens at step end.',
+      grouping: { kind: 'all' },
+      durationMs: 5 * MINUTE,
+      rounds: 1,
+      artifacts: [PIECES, SLOT_DOTS],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface: { component: 'statement-builder', artifacts: ['pieces', 'slot-dots'] },
+    },
+    {
+      id: 'assemble',
+      title: 'Read the statement',
+      prompt:
+        'The assembled statement is ready: every slot shows its most-voted card. Read it aloud and check that it says what the room means.',
+      facilitatorNote:
+        'If a slot is empty or unsatisfying, say so; the room can choose to rework it.',
+      grouping: { kind: 'all' },
+      durationMs: 2 * MINUTE,
+      rounds: 1,
+      artifacts: [PIECES],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface: { component: 'statement-builder', artifacts: ['pieces', 'slot-dots'] },
+    },
+  ],
+};
+
+/** The definition, validated once at load (a schema mismatch throws here, not in a session). */
+export const statementBuilderDefinition = structureDefinitionSchema.parse(statementBuilder);

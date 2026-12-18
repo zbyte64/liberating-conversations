@@ -8,17 +8,25 @@
  * true (see `packages/engine/test/agnostic.test.ts`).
  */
 import { agreementAndCertaintyDefinition } from './agreement-and-certainty.js';
+import { brainwritingRoundDefinition } from './brainwriting-round.js';
+import { consentRoundDefinition } from './consent-round.js';
 import { criticalUncertaintiesDefinition } from './critical-uncertainties.js';
 import { drawingTogetherDefinition } from './drawing-together.js';
 import { ecocyclePlanningDefinition } from './ecocycle-planning.js';
 import { foldingSpectrogramDefinition } from './folding-spectrogram.js';
 import { generativeRelationshipsStarDefinition } from './generative-relationships-star.js';
 import { fifteenPercentSolutionsDefinition } from './fifteen-percent-solutions.js';
+import { fishbowlDefinition } from './fishbowl.js';
+import { impactEffortMapDefinition } from './impact-effort-map.js';
 import { impromptuNetworkingDefinition } from './impromptu-networking.js';
+import { leanCoffeeDefinition } from './lean-coffee.js';
 import { nextStepDefinition } from './next-step.js';
+import { nineWhysDefinition } from './nine-whys.js';
 import { oneTwoFourAllDefinition } from './one-two-four-all.js';
 import { socialNetworkWebbingDefinition } from './social-network-webbing.js';
+import { statementBuilderDefinition } from './statement-builder.js';
 import { twentyFiveTenDefinition } from './twenty-five-ten.js';
+import { valueChainMapDefinition } from './value-chain-map.js';
 import { minSpecsDefinition } from './min-specs.js';
 import { creativeDestructionDefinition } from './creative-destruction.js';
 import { shiftAndShareDefinition } from './shift-and-share.js';
@@ -49,6 +57,14 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
   minSpecsDefinition,
   creativeDestructionDefinition,
   shiftAndShareDefinition,
+  leanCoffeeDefinition,
+  impactEffortMapDefinition,
+  consentRoundDefinition,
+  nineWhysDefinition,
+  fishbowlDefinition,
+  brainwritingRoundDefinition,
+  statementBuilderDefinition,
+  valueChainMapDefinition,
 ]);
 
 /** Look a structure up by id. */

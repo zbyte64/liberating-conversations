@@ -503,13 +503,19 @@ describe('builder: where is the group stuck?', () => {
       for (const choice of choices) expect(choice.serves, rung).toContain(rung);
     }
     expect(palette('choose').map((entry) => entry.id)).toEqual([
+      'consent-round',
       '25-10-crowdsourcing',
       'min-specs',
+      'impact-effort-map',
+      'brainwriting-round',
+      'statement-builder',
       '1-2-4-all',
     ]);
     expect(palette('divided').map((entry) => entry.id)).toEqual([
       'folding-spectrogram',
       'spiral-journal',
+      'lean-coffee',
+      'fishbowl',
     ]);
   });
 
@@ -557,7 +563,7 @@ describe('builder: starter templates', () => {
     const templates = templateDrafts();
     const titles = templates.map((template) => template.title);
     expect(titles).toContain('Kickoff: Impromptu Networking → 1-2-4-All → 15% Solutions');
-    expect(titles).toContain('Retrospective: What So What Now What → 15% Solutions');
+    expect(titles).toContain('Retrospective: What So What Now What → Lean Coffee → 15% Solutions');
     for (const title of [
       'Get unstuck',
       'Risk check before launch',
@@ -592,7 +598,11 @@ describe('builder: starter templates', () => {
     const draft = draftFromTemplate('retrospective');
     expect(draft).toBeDefined();
     if (!draft) return;
-    expect(draft.entries.map((entry) => entry.structureId)).toEqual([WHAT_SO_WHAT, FIFTEEN]);
+    expect(draft.entries.map((entry) => entry.structureId)).toEqual([
+      WHAT_SO_WHAT,
+      'lean-coffee',
+      FIFTEEN,
+    ]);
     expect(build(draft).ok).toBe(true);
   });
 
