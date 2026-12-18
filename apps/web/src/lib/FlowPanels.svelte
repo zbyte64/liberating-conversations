@@ -35,6 +35,7 @@
       forOwner: string;
       forId: string;
       noteFor?: string;
+      remove?: boolean;
     }) => void;
     /** Reveal a held artifact's values to the room (a facilitator's action). */
     readonly onRelease: (artifactId: string, stepId?: string) => void;

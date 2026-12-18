@@ -688,9 +688,11 @@ export type Command =
     }
   /**
    * A dot: round `side` votes for the artifact `forId` (owned by `forOwner`). The same command
-   * takes the dot back. `allocation` is the step's declared allocation in points (each dot is
-   * worth the artifact's `step`). `noteFor` names one note card of a `notes` target: a board
-   * holds many cards per owner, so a dot lands on a card, not on the artifact as a whole.
+   * takes the dot back. In a budget vote (`step` above 1) each dot is one chip and chips stack
+   * on a card up to `maxPerEntry`, so `remove: true` takes one chip back instead of toggling.
+   * `allocation` is the step's declared allocation in points (each dot is worth the artifact's
+   * `step`). `noteFor` names one note card of a `notes` target: a board holds many cards per
+   * owner, so a dot lands on a card, not on the artifact as a whole.
    */
   | {
       readonly type: 'vote';
@@ -700,6 +702,8 @@ export type Command =
       readonly noteFor?: string;
       readonly side: 'yes' | 'no';
       readonly allocation?: number;
+      /** Budget votes: take one chip back from the card instead of adding one. */
+      readonly remove?: boolean;
     }
   /**
    * Choose an option for one card of a `choice` artifact (ADR 0035 §12); `null` clears the

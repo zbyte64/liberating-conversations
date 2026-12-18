@@ -73,11 +73,30 @@
     return found;
   });
 
+  /**
+   * The dots a card won in an earlier step of the structure, when the step that holds the
+   * votes is behind us (the assembled statement reads the reveal from the prior rungs).
+   */
+  function priorDotsOf(artifactId: string, noteId: string): number {
+    let dots = 0;
+    for (const rung of view.priorRungs) {
+      if (rung.artifactId !== artifactId) continue;
+      for (const entry of rung.entries) {
+        if (entry.noteId === noteId && entry.dots !== undefined) dots = entry.dots;
+      }
+    }
+    return dots;
+  }
+
   /** The cards with the dot count this person may see now. */
   const statementCards = $derived.by((): StatementCardInput[] =>
     cards.map((card) => ({
       ...card,
-      dots: revealed ? cardDotCount(card, view.dots) : myCardDots(card, view.myDots),
+      dots: revealed
+        ? votesDecl === undefined
+          ? priorDotsOf(card.artifactId, card.noteId)
+          : cardDotCount(card, view.dots)
+        : myCardDots(card, view.myDots),
     })),
   );
   const assembled = $derived(assembleStatement(notesDecl?.sentence, slots, statementCards));

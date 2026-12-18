@@ -610,6 +610,21 @@ describe('builder: starter templates', () => {
     expect(draftFromTemplate('no-such-template')).toBeUndefined();
   });
 
+  it('keeps a recipe’s side boards through build, export and import', () => {
+    const draft = draftFromTemplate('kickoff');
+    if (!draft) throw new Error('the kickoff template should exist');
+    const boardIds = ['parking-lot', 'agreements', 'decisions'];
+    expect(draft.boards?.map((board) => board.id)).toEqual(boardIds);
+    const built = build(draft);
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.string.boards?.map((board) => board.id)).toEqual(boardIds);
+    const imported = importDraft(exportDraft(draft));
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+    expect(imported.draft.boards?.map((board) => board.id)).toEqual(boardIds);
+  });
+
   it('keeps a title and invitation the planner typed when applying a template', () => {
     const typed = setStringField(
       setStringField(newBuilder(), 'title', 'Friday retro'),

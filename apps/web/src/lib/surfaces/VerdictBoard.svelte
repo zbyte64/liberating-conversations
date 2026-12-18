@@ -9,6 +9,7 @@
   import { tiltOf } from './board';
   import type { SurfaceProps } from './props';
   import { inkOf } from './template';
+  import StepComposer from '../room/StepComposer.svelte';
   import {
     consentOptionLabel,
     consentOptions,
@@ -18,9 +19,20 @@
     type ReworkArtifact,
   } from './verdict';
 
-  let { view, onChoose, onSaveNote }: SurfaceProps = $props();
+  let { view, onChoose, onSaveNote, onEditNote, ownPeerId }: SurfaceProps = $props();
 
   const consentChoices = $derived(view.choices.filter((choice) => choice.consent));
+
+  /** The proposal cards written before the consent round starts. */
+  const writeArtifacts = $derived(
+    view.artifacts.filter(
+      (artifact) =>
+        artifact.kind === 'notes' &&
+        artifact.attachTo === undefined &&
+        (view.surface?.artifacts === undefined ||
+          view.surface.artifacts.includes(artifact.artifactId)),
+    ),
+  );
 
   /** What a held consent ballot says before the reveal: how many answered, never what. */
   function sealedText(cast: number, reveal: 'release' | 'step-end' | undefined): string {
@@ -81,9 +93,24 @@
   <h2 id="verdict-heading" class="sr-only">Verdicts</h2>
 
   {#if consentChoices.length === 0}
-    <p class="text-base-content/70" data-testid="verdict-empty">
-      Nothing to decide yet. Proposals appear here when someone writes one.
-    </p>
+    {#if writeArtifacts.length > 0}
+      <div class="verdict-write">
+        <StepComposer
+          artifacts={writeArtifacts}
+          {ownPeerId}
+          visibility={view.visibility}
+          routing={view.routing}
+          myCard={view.myCard}
+          onSaveNote={(artifactId, text, attachedTo, options) =>
+            onSaveNote(artifactId, text, attachedTo, undefined, options)}
+          {onEditNote}
+        />
+      </div>
+    {:else}
+      <p class="text-base-content/70" data-testid="verdict-empty">
+        Nothing to decide yet. Proposals appear here when someone writes one.
+      </p>
+    {/if}
   {/if}
 
   {#each consentChoices as choice (choice.artifactId)}
@@ -232,6 +259,12 @@
 </section>
 
 <style>
+  .verdict-write {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    width: min(100%, 40rem);
+  }
   .verdict-list {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));

@@ -52,7 +52,8 @@ field loads as the matching layout.
   takes `slot` (required on a slotted artifact) and the value carries it. A `votes` artifact may
   declare `perSlot: true`, applying `allocation` per slot separately.
 - **Budget votes.** `votes.allocation` may reach 100 and gains `step` (1–100, default 1;
-  `allocation` and `maxPerEntry` are multiples of it): each dot is worth `step` points.
+  `allocation` and `maxPerEntry` are multiples of it): each dot is worth `step` points. On a
+  budget a repeated `vote` stacks another chip; `vote { …, remove: true }` takes one back.
 - **Generalised routing.** `routing` gains `action: 'rate' | 'build'` (default `rate`) and
   `deal: 'rotate' | 'shuffle'` (default `rotate`). `build` needs a notes artifact of the same
   step attaching to `routing.of`, and a note there must hang on the card routed to its writer

@@ -912,6 +912,7 @@ export class FlowSession {
     readonly noteFor?: string;
     readonly side?: 'yes' | 'no';
     readonly allocation?: number;
+    readonly remove?: boolean;
   }): void {
     this.command({ type: 'vote', side: 'yes', ...options });
   }

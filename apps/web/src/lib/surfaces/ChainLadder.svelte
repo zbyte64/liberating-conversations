@@ -7,7 +7,7 @@
 
   import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
   import { buildChainTree, canAttachAt, chainDirection, type ChainNode } from './chain';
-  import { asCard, type SurfaceProps } from './props';
+  import { asPlacedCard, type SurfaceProps } from './props';
   import { briefly } from './template';
 
   let { view, onSaveNote }: SurfaceProps = $props();
@@ -28,7 +28,7 @@
       ? []
       : view.artifacts
           .filter((artifact) => artifact.artifactId === artifactId && artifact.kind === 'notes')
-          .map(asCard)
+          .map(asPlacedCard)
           .filter((card): card is BoardCard => card !== null),
   );
   const tree = $derived(buildChainTree(cards, maxDepth));
@@ -175,8 +175,7 @@
     <header class="chain-head">
       <h2 class="chain-title">{declaration?.label ?? 'Why chain'}</h2>
       <p class="chain-depth" data-testid="chain-depth">
-        Depth {tree.deepest}{#if maxDepth !== undefined}
-          of {maxDepth}{/if}
+        {maxDepth === undefined ? `Depth ${tree.deepest}` : `Depth ${tree.deepest} of ${maxDepth}`}
       </p>
     </header>
 

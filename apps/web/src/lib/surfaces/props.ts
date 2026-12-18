@@ -67,6 +67,7 @@ export interface SurfaceProps {
     forOwner: string;
     forId: string;
     noteFor?: string;
+    remove?: boolean;
   }) => void;
   readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
   /** Score one routed card in a rating round, 1–5 (`rate`). */

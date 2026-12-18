@@ -1578,7 +1578,8 @@
       myCard={flowView.myCard}
       onSaveNote={(artifactId, text, attachedTo, options) =>
         flow?.saveNote(artifactId, text, attachedTo, undefined, options)}
-      onEditNote={(artifactId, noteId, text) => flow?.editNote(artifactId, noteId, text)}
+      onEditNote={(artifactId, noteId, text, attachedTo) =>
+        flow?.editNote(artifactId, noteId, text, attachedTo)}
     />
   {/if}
 {/snippet}

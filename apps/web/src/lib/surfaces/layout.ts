@@ -205,15 +205,15 @@ function planeTemplate(layout: Extract<Layout, { kind: 'plane' }>): BoardTemplat
     });
   }
   const texts: TemplateText[] = [
-    { text: layout.x.low, at: { x: 0.02, y: 0.55 }, anchor: 'start', size: 'small' },
+    { text: layout.x.low, at: { x: 0.075, y: 0.56 }, anchor: 'start', size: 'small' },
     {
       text: layout.x.high,
       ...(layout.axesFrom !== undefined ? { slot: 'x-title' } : {}),
-      at: { x: 0.98, y: 0.55 },
+      at: { x: 0.98, y: 0.56 },
       anchor: 'end',
       wrap: 360,
     },
-    { text: layout.y.low, at: { x: 0.5, y: 0.955 }, anchor: 'middle', size: 'small' },
+    { text: layout.y.low, at: { x: 0.5, y: 0.96 }, anchor: 'middle', size: 'small' },
     {
       text: layout.y.high,
       ...(layout.axesFrom !== undefined ? { slot: 'y-title' } : {}),
@@ -222,10 +222,24 @@ function planeTemplate(layout: Extract<Layout, { kind: 'plane' }>): BoardTemplat
       wrap: 360,
     },
   ];
+  const xStops = layout.x.stops;
+  if (xStops !== undefined) {
+    xStops.forEach((stop, index) => {
+      // A stop that repeats an end word is already written there.
+      if (stop === layout.x.low || stop === layout.x.high) return;
+      const fraction = xStops.length === 1 ? 0.5 : index / (xStops.length - 1);
+      texts.push({
+        text: stop,
+        at: { x: 0.075 + 0.905 * fraction, y: 0.56 },
+        anchor: index === 0 ? 'start' : index === xStops.length - 1 ? 'end' : 'middle',
+        size: 'small',
+      });
+    });
+  }
   if (layout.x.label !== undefined) {
     texts.push({
       text: layout.x.label,
-      at: { x: 0.5, y: 0.6 },
+      at: { x: 0.5, y: 0.65 },
       anchor: 'middle',
       size: 'small',
     });
@@ -233,22 +247,10 @@ function planeTemplate(layout: Extract<Layout, { kind: 'plane' }>): BoardTemplat
   if (layout.y.label !== undefined) {
     texts.push({
       text: layout.y.label,
-      at: { x: 0.06, y: 0.5 },
+      at: { x: 0.025, y: 0.5 },
       anchor: 'middle',
       rotate: -90,
       size: 'small',
-    });
-  }
-  const xStops = layout.x.stops;
-  if (xStops !== undefined) {
-    xStops.forEach((stop, index) => {
-      const fraction = xStops.length === 1 ? 0.5 : index / (xStops.length - 1);
-      texts.push({
-        text: stop,
-        at: { x: 0.02 + 0.96 * fraction, y: 0.45 },
-        anchor: index === 0 ? 'start' : index === xStops.length - 1 ? 'end' : 'middle',
-        size: 'small',
-      });
     });
   }
   const yStops = layout.y.stops;

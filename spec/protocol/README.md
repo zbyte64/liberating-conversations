@@ -238,7 +238,9 @@ null }` (anyone: the group closes its own loops). Events reuse `artifactPosted`,
   A `votes` artifact may declare `perSlot: true`, applying `allocation` to each slot separately.
   `votes.allocation` may reach 100 and gains `step` (1–100, default 1; `allocation` and
   `maxPerEntry` are multiples of it): each dot is worth `step` points, so `{ allocation: 100,
-step: 10 }` is ten $10 chips.
+step: 10 }` is ten $10 chips. On a budget (`step > 1`) a repeated `vote` on the same card adds
+  another chip (up to `maxPerEntry` and the allocation) instead of taking the dot back;
+  `vote { …, remove: true }` takes one chip back (`invalid` when none is placed there).
 - **Routing actions and deals.** `routing` gains `action: 'rate' | 'build'` (default `rate`) and
   `deal: 'rotate' | 'shuffle'` (default `rotate`). `build` needs a notes artifact of the same step
   whose `attachTo` is `routing.of`; a note written there must hang on the card routed to the

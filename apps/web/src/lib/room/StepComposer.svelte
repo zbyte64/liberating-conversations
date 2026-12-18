@@ -27,7 +27,12 @@
       attachedTo?: string,
       options?: { readonly slot?: string; readonly due?: string },
     ) => void;
-    readonly onEditNote: (artifactId: string, noteId: string, text: string) => void;
+    readonly onEditNote: (
+      artifactId: string,
+      noteId: string,
+      text: string,
+      attachedTo?: string,
+    ) => void;
   }
 
   let { artifacts, ownPeerId, visibility, routing, myCard, onSaveNote, onEditNote }: Props =
@@ -40,6 +45,9 @@
     artifacts.filter(
       (artifact, index) =>
         WRITABLE.has(artifact.kind) &&
+        // In a build round the routed board is read-only: the handed card sits above the
+        // build composer and the new card hangs on it.
+        !(routing?.action === 'build' && artifact.artifactId === routing.of) &&
         artifacts.findIndex((candidate) => candidate.artifactId === artifact.artifactId) === index,
     ),
   );
@@ -130,11 +138,6 @@
     );
   }
 
-  /** The card this composer edits for a notes artifact, following the selected slot. */
-  function mineFor(artifact: ArtifactView, slotId: string | undefined): ArtifactView | undefined {
-    return slotId === undefined ? mineOf(artifact) : mineInSlot(artifact, slotId);
-  }
-
   /**
    * The routed card a build artifact's composer hangs on: undefined for an ordinary artifact,
    * null when this person was handed no card (fewer cards than writers this round).
@@ -150,6 +153,33 @@
       return undefined;
     }
     return myCard ?? null;
+  }
+
+  /**
+   * The build this person wrote in this round, hanging on the card handed to them. A build
+   * carried in from an earlier round keeps that round's card and is never edited here.
+   */
+  function roundBuildOf(
+    artifact: ArtifactView,
+    buildCard: { readonly noteId: string; readonly text: string } | null,
+  ): ArtifactView | undefined {
+    if (buildCard === null) return undefined;
+    return artifacts.findLast(
+      (candidate) =>
+        candidate.artifactId === artifact.artifactId &&
+        candidate.owner === ownPeerId &&
+        candidate.kind === 'notes' &&
+        candidate.text !== '' &&
+        candidate.attachedTo === buildCard.noteId &&
+        (candidate.bornStepId ?? candidate.stepId) === candidate.stepId,
+    );
+  }
+
+  /** The card this composer edits for a notes artifact, following the selected slot. */
+  function mineFor(artifact: ArtifactView, slotId: string | undefined): ArtifactView | undefined {
+    const buildCard = buildCardOf(artifact);
+    if (buildCard !== undefined) return roundBuildOf(artifact, buildCard);
+    return slotId === undefined ? mineOf(artifact) : mineInSlot(artifact, slotId);
   }
 
   /** Enter posts, Shift+Enter makes a new line: the same composer gesture as every board. */
@@ -215,8 +245,9 @@
     drafts[key] = typed;
     const mine = mineFor(artifact, slotId);
     if (mine?.text === text) return;
-    if (mine?.noteId !== undefined) onEditNote(artifact.artifactId, mine.noteId, text);
-    else {
+    if (mine?.noteId !== undefined) {
+      onEditNote(artifact.artifactId, mine.noteId, text, buildCard?.noteId);
+    } else {
       onSaveNote(
         artifact.artifactId,
         text,

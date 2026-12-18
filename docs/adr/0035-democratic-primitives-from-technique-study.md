@@ -175,7 +175,9 @@ state `joins: { stepId, artifactId, owner, helpers }[]`. Next Step declares both
 
 `votes.allocation` may go to 100 and gains `step` (1–100, default 1; `allocation` and
 `maxPerEntry` are multiples of it): each dot is worth `step` points, so `{ allocation: 100,
-step: 10 }` is a $100 budget spent in $10 chips. New kind:
+step: 10 }` is a $100 budget spent in $10 chips. On a budget a repeated `vote` on the same card
+stacks another chip (up to `maxPerEntry` and the allocation) rather than toggling, and
+`vote { …, remove: true }` takes one chip back. New kind:
 
 ```ts
 { kind: 'choice'; of: artifactId /* notes of the same step */; options: { id: kebab; label: string }[] /* 2–5 */; consent?: true }

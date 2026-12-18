@@ -599,6 +599,13 @@ describe('budget votes (ADR 0035 §12)', () => {
             scope: 'participant',
             carry: 'none',
           },
+          {
+            id: 'stack',
+            kind: { kind: 'votes', allocation: 50, step: 10, maxPerEntry: 20 },
+            label: 'Two chips each',
+            scope: 'participant',
+            carry: 'none',
+          },
         ],
         visibility: 'all',
       },
@@ -649,6 +656,33 @@ describe('budget votes (ADR 0035 §12)', () => {
     // The first dot spends 10 points; a second dot on the same card would make 20 > 10.
     expect(cast('yes').accepted).toBe(true);
     expect(cast('no')).toMatchObject({ accepted: false, reason: 'invalid' });
+  });
+
+  it('stacks chips on one card up to maxPerEntry and takes one back on request', () => {
+    const host = started(budgetPlan);
+    const card = post(host, 'bob', 'ideas', 'one');
+    const cast = (extra: { readonly remove?: boolean } = {}) =>
+      host.run('bob', {
+        type: 'vote',
+        artifactId: 'stack',
+        forOwner: 'bob',
+        forId: 'ideas',
+        noteFor: card,
+        side: 'yes',
+        ...(extra.remove === true ? { remove: true } : {}),
+      });
+    expect(cast().accepted).toBe(true);
+    expect(cast().accepted).toBe(true);
+    expect(cast()).toMatchObject({ accepted: false, reason: 'invalid' });
+    const jar = artifactOf(host, 'stack', 'bob');
+    if (!jar) throw new Error('missing jar');
+    expect(votePointsOf(jar, 10)).toHaveLength(2);
+    expect(cast({ remove: true }).accepted).toBe(true);
+    const after = artifactOf(host, 'stack', 'bob');
+    if (!after) throw new Error('missing jar');
+    expect(votesOf(after)).toHaveLength(1);
+    expect(cast({ remove: true }).accepted).toBe(true);
+    expect(cast({ remove: true })).toMatchObject({ accepted: false, reason: 'invalid' });
   });
 });
 

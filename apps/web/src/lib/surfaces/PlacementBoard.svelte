@@ -10,6 +10,7 @@
 
   import type { SurfaceProps } from './props';
   import { boardTemplateOf } from './layout';
+  import StepComposer from '../room/StepComposer.svelte';
   import { getUndoContext } from '../ui/undo.svelte';
   import { briefly, inkOf, type BoardTemplate, type Place } from './template';
   import TemplateArt from './TemplateArt.svelte';
@@ -24,11 +25,21 @@
     type SpreadSummary,
   } from './placement';
 
-  let { view, ownPeerId, onPlaceCard }: SurfaceProps = $props();
+  let { view, ownPeerId, onPlaceCard, onSaveNote, onEditNote }: SurfaceProps = $props();
 
   const layout = $derived(view.surface?.layout?.kind === 'plane' ? view.surface.layout : undefined);
   const template = $derived(boardTemplateOf(layout));
   const stack = getUndoContext();
+
+  /** The notes a step writes before anything is placed (the options of Impact & Effort Map). */
+  const writeArtifacts = $derived(
+    view.artifacts.filter(
+      (artifact) =>
+        artifact.kind === 'notes' &&
+        (view.surface?.artifacts === undefined ||
+          view.surface.artifacts.includes(artifact.artifactId)),
+    ),
+  );
 
   interface PendingMove {
     readonly artifactId: string;
@@ -384,7 +395,22 @@
       This build cannot draw this step's plane.
     </p>
   {:else if view.placements.length === 0}
-    <p class="text-base-content/70" data-testid="placement-empty">Nothing to place yet.</p>
+    {#if writeArtifacts.length > 0}
+      <div class="placement-write">
+        <StepComposer
+          artifacts={writeArtifacts}
+          {ownPeerId}
+          visibility={view.visibility}
+          routing={view.routing}
+          myCard={view.myCard}
+          onSaveNote={(artifactId, text, attachedTo, options) =>
+            onSaveNote(artifactId, text, attachedTo, undefined, options)}
+          {onEditNote}
+        />
+      </div>
+    {:else}
+      <p class="text-base-content/70" data-testid="placement-empty">Nothing to place yet.</p>
+    {/if}
   {:else}
     {#each view.placements as placement (placement.artifactId)}
       {@const plane = layout}
@@ -622,6 +648,12 @@
       padding: 1.5rem 2rem;
     }
   }
+  .placement-write {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    width: min(100%, 40rem);
+  }
   .placement-panel {
     display: flex;
     flex: 1 1 auto;
@@ -717,16 +749,20 @@
     flex: 1 1 0;
     align-content: center;
     min-height: 0;
+    padding: 0.9rem;
     overflow: auto;
   }
   .placement-frame {
     position: relative;
-    width: min(100cqw, calc(100cqh * var(--board-aspect, 1.6)));
+    width: min(calc(100cqw - 1.8rem), calc((100cqh - 1.8rem) * var(--board-aspect, 1.6)));
     margin-inline: auto;
     aspect-ratio: var(--board-aspect, 8 / 5);
   }
   .placement-field.zoomed .placement-frame {
-    width: max(40rem, min(100cqw, calc(100cqh * var(--board-aspect, 1.6))));
+    width: max(
+      40rem,
+      min(calc(100cqw - 1.8rem), calc((100cqh - 1.8rem) * var(--board-aspect, 1.6)))
+    );
   }
   .placement-cards {
     min-width: 0;

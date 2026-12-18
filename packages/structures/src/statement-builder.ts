@@ -23,9 +23,9 @@ const PIECES: ArtifactInput = {
   kind: {
     kind: 'notes',
     slots: [
-      { id: 'who', label: 'Who', prefix: 'Who: ' },
-      { id: 'what', label: 'What', prefix: 'Will do: ' },
-      { id: 'why', label: 'Why', prefix: 'So that: ' },
+      { id: 'who', label: 'Who' },
+      { id: 'what', label: 'What' },
+      { id: 'why', label: 'Why' },
     ],
     sentence: '{who} will {what} so that {why}',
   },

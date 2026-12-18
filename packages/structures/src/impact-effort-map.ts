@@ -124,7 +124,7 @@ export const impactEffortMap: StructureInput = {
       grouping: { kind: 'all' },
       durationMs: 4 * MINUTE,
       rounds: 1,
-      artifacts: [OPTIONS, PLACEMENTS],
+      artifacts: [OPTIONS, { ...PLACEMENTS, held: false }],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
       surface: {
@@ -142,7 +142,7 @@ export const impactEffortMap: StructureInput = {
       grouping: { kind: 'all' },
       durationMs: 3 * MINUTE,
       rounds: 1,
-      artifacts: [OPTIONS, PLACEMENTS, PICKS],
+      artifacts: [OPTIONS, { ...PLACEMENTS, held: false }, PICKS],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
       surface: {

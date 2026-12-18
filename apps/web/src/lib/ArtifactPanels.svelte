@@ -64,6 +64,7 @@
       forOwner: string;
       forId: string;
       noteFor?: string;
+      remove?: boolean;
     }) => void;
     readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
     readonly onPlaceCard: (
@@ -270,7 +271,8 @@
       {#if votesArtifact && (artifact.kind === 'list' || ((artifact.kind === 'notes' || artifact.kind === 'commitment') && artifact.text !== ''))}
         {@const target = voteTargetOf(artifact)}
         {@const dotted = myDotsOn(artifact) > 0}
-        <p>
+        {@const mine = pointsOnEntry(artifact)}
+        <p class="flex flex-wrap items-center gap-2">
           <button
             type="button"
             class="btn btn-sm"
@@ -278,7 +280,7 @@
             aria-pressed={dotted}
             data-testid="artifact-vote"
             data-artifact={artifact.artifactId}
-            disabled={votesBudget.budget && !dotted && !canAddOn(votesBudget, myDots, target)}
+            disabled={votesBudget.budget && !canAddOn(votesBudget, myDots, target)}
             onclick={() =>
               onVote({
                 artifactId: votesArtifact.artifactId,
@@ -288,7 +290,28 @@
               })}
           >
             {votesBudget.budget ? votesBudget.chipLabel : `Dot (${dotsOn(artifact)})`}
+            {#if votesBudget.budget && mine > 0}
+              <span data-testid="entry-points">· {formatPoints(mine)} on this card</span>
+            {/if}
           </button>
+          {#if votesBudget.budget && dotted}
+            <button
+              type="button"
+              class="btn btn-sm btn-ghost"
+              data-testid="artifact-unvote"
+              data-artifact={artifact.artifactId}
+              onclick={() =>
+                onVote({
+                  artifactId: votesArtifact.artifactId,
+                  forOwner: target.forOwner,
+                  forId: target.forId,
+                  ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
+                  remove: true,
+                })}
+            >
+              Take back one chip
+            </button>
+          {/if}
         </p>
       {/if}
     </section>

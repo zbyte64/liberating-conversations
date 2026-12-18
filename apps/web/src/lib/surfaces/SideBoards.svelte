@@ -98,7 +98,7 @@
         <p class="board-prompt">{board.prompt}</p>
       {/if}
       {#if ordered.length === 0}
-        <p class="board-empty" data-testid="board-empty">Nothing on this board yet.</p>
+        <p class="side-board-empty" data-testid="board-empty">Nothing on this board yet.</p>
       {:else}
         <ul class="board-notes" data-testid="board-notes">
           {#each ordered as note (note.noteId)}
@@ -243,7 +243,7 @@
     font-size: 0.85rem;
     opacity: 0.75;
   }
-  .board-empty {
+  .side-board-empty {
     margin: 0;
     font-size: 0.85rem;
     opacity: 0.65;

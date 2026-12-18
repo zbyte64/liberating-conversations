@@ -33,6 +33,7 @@ import {
   readStringFile,
   suggestNext,
   toStringFile,
+  type Board,
   type CarryOver,
   type StuckRung,
   type StructureDefinition,
@@ -161,6 +162,8 @@ export interface BuilderDraft {
   readonly title: string;
   readonly summary: string;
   readonly invitation: string;
+  /** String-level side boards carried across every step (ADR 0035 §5). */
+  readonly boards?: readonly Board[];
   readonly entries: readonly DraftEntry[];
 }
 
@@ -547,6 +550,9 @@ export function toStringInput(draft: BuilderDraft): unknown {
     title: draft.title,
     summary: draft.summary,
     invitation: draft.invitation,
+    ...(draft.boards !== undefined && draft.boards.length > 0
+      ? { boards: draft.boards.map((board) => ({ ...board })) }
+      : {}),
     steps: draft.entries.map((entry) => ({
       structureId: entry.structureId,
       ...(entry.invitation !== undefined ? { invitation: entry.invitation } : {}),
@@ -653,6 +659,7 @@ export function draftOf(string: {
   readonly title: string;
   readonly summary: string;
   readonly invitation: string;
+  readonly boards?: readonly Board[];
   readonly steps: readonly {
     readonly structureId: string;
     readonly invitation?: string;
@@ -665,6 +672,9 @@ export function draftOf(string: {
     title: string.title,
     summary: string.summary,
     invitation: string.invitation,
+    ...(string.boards !== undefined && string.boards.length > 0
+      ? { boards: string.boards.map((board) => ({ ...board })) }
+      : {}),
     entries: string.steps.map((step, index) => ({
       key: `${step.structureId}-${index + 1}`,
       structureId: step.structureId,
@@ -709,6 +719,7 @@ export function draftFromPlan(plan: {
   readonly title: string;
   readonly summary: string;
   readonly invitation: string;
+  readonly boards?: readonly Board[];
   readonly steps: readonly {
     readonly structureId: string;
     readonly invitation?: string;
@@ -724,6 +735,7 @@ export function draftFromPlan(plan: {
     title: plan.title,
     summary: plan.summary,
     invitation: plan.invitation,
+    ...(plan.boards !== undefined ? { boards: plan.boards } : {}),
     steps: plan.steps.map((step, index) => {
       const planned =
         plan.structures?.[index] ??

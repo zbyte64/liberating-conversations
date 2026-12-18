@@ -678,6 +678,15 @@ function advanceStep(
       current && step.grouping.kind === 'rotatePairs'
         ? recordRound(current, state.groups)
         : current;
+    const groups = groupsForStep(
+      step,
+      state.roster,
+      state.groups,
+      currentIndex,
+      rotation,
+      undefined,
+      spotlightOfStep(step, state.spotlights, index),
+    );
     return {
       ok: true,
       events: [
@@ -688,15 +697,7 @@ function advanceStep(
           stringIndex: index,
           from: 'round',
           skipped: [],
-          groups: groupsForStep(
-            step,
-            state.roster,
-            state.groups,
-            currentIndex,
-            rotation,
-            undefined,
-            spotlightOfStep(step, state.spotlights, index),
-          ),
+          groups,
           // A round is the same step again: its artifacts stay (with the same ids the step
           // declares, so a running list keeps growing) rather than starting over.
           artifacts: [
@@ -707,6 +708,8 @@ function advanceStep(
               index,
               state.outputs,
               stepIdsOf(structure),
+              true,
+              remapGroupOwners(state.groups, groups),
             ),
             ...boardNotes(state),
           ],
@@ -729,6 +732,18 @@ function advanceStep(
   // Leaving the step reveals the ballots that open at step end (ADR 0035 §3), before the
   // next step's own values are carried in.
   const releases = stepEndReleases(state, step);
+  // The step just finished supplies the units an `exact`/`merge` rule folds (a pair step's
+  // pairs into foursomes); every other rule ignores them and works from the roster.
+  const groups = groupsForStep(
+    next,
+    state.roster,
+    state.groups,
+    nextIndex,
+    rotation,
+    foldPositions(state, next, step),
+    spotlightOfStep(next, state.spotlights, index),
+    stationsOf(state, next, step),
+  );
   return {
     ok: true,
     events: [
@@ -740,20 +755,18 @@ function advanceStep(
         stringIndex: index,
         from: 'step',
         skipped: landing.skipped,
-        // The step just finished supplies the units an `exact`/`merge` rule folds (a pair step's
-        // pairs into foursomes); every other rule ignores them and works from the roster.
-        groups: groupsForStep(
-          next,
-          state.roster,
-          state.groups,
-          nextIndex,
-          rotation,
-          foldPositions(state, next, step),
-          spotlightOfStep(next, state.spotlights, index),
-          stationsOf(state, next, step),
-        ),
+        groups,
         artifacts: [
-          ...carryArtifacts(next, state.artifacts, [], index, state.outputs, stepIdsOf(structure)),
+          ...carryArtifacts(
+            next,
+            state.artifacts,
+            [],
+            index,
+            state.outputs,
+            stepIdsOf(structure),
+            true,
+            remapGroupOwners(state.groups, groups),
+          ),
           ...boardNotes(state),
         ],
         timer: runningTimer(next, 1, context),
@@ -816,6 +829,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
   const stepIndex = landing.index;
   const step = structure.steps[stepIndex] as StepPlan;
   const rotation = rotationAtStart(step, state, index, structure.id, stepIndex);
+  const groups = groupsForStep(step, state.roster, [], stepIndex, rotation);
   return {
     ok: true,
     events: [
@@ -826,7 +840,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
         stringIndex: index,
         from: 'next',
         skipped: landing.skipped,
-        groups: groupsForStep(step, state.roster, [], stepIndex, rotation),
+        groups,
         artifacts: [
           ...carryArtifacts(
             step,
@@ -836,6 +850,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
             state.outputs,
             stepIdsOf(structure),
             false,
+            remapGroupOwners(state.groups, groups),
           ),
           ...boardNotes(state),
         ],
@@ -1322,6 +1337,11 @@ export function carryArtifacts(
    * or an artifact id happens to repeat (Ecocycle's `actions` is not STAR's `actions`).
    */
   previousIsThisStructure = true,
+  /**
+   * Old group ids remapped to the group of the new step with the same members, so a
+   * group-scoped value stays its group's after the step changes (ADR 0035 §2, §14).
+   */
+  groupOwners?: ReadonlyMap<string, string>,
 ): Artifact[] {
   const carried: Artifact[] = [];
   const own = previousIsThisStructure ? previous : [];
@@ -1331,14 +1351,17 @@ export function carryArtifacts(
   );
   const seen = new Set<string>();
   const push = (source: Artifact, declaredId: string, scope: Artifact['scope']): void => {
-    const key = `${declaredId}\u0000${source.owner}\u0000${source.noteId ?? ''}`;
+    const carriedScope = source.scope === 'participant' ? 'participant' : scope;
+    const owner =
+      carriedScope === 'group' ? (groupOwners?.get(source.owner) ?? source.owner) : source.owner;
+    const key = `${declaredId}\u0000${owner}\u0000${source.noteId ?? ''}`;
     if (seen.has(key)) return;
     seen.add(key);
     carried.push({
       stepId: step.id,
       artifactId: declaredId,
-      owner: source.owner,
-      scope: source.scope === 'participant' ? 'participant' : scope,
+      owner,
+      scope: carriedScope,
       text: source.text,
       // Identity travels: the card is the same card at the next rung.
       ...(source.noteId !== undefined ? { noteId: source.noteId } : {}),
@@ -1433,6 +1456,26 @@ function latestOf(previous: readonly Artifact[], artifactId: string): Artifact[]
 /** The step ids of one structure: the boundary a notes board carries within. */
 function stepIdsOf(structure: StructurePlan): ReadonlySet<string> {
   return new Set(structure.steps.map((step) => step.id));
+}
+
+/**
+ * The old group id -> the new step's group with the exact same members, when there is one.
+ * A group id is named by step (`g2-1`), so without this a group-scoped value carried to the
+ * next step would stop being its group's (and be hidden from everyone but facilitators).
+ */
+function remapGroupOwners(
+  previous: readonly Group[],
+  next: readonly Group[],
+): ReadonlyMap<string, string> {
+  const nextByKey = new Map(
+    next.map((group) => [[...group.members].sort().join('\u0000'), group.id] as const),
+  );
+  const remap = new Map<string, string>();
+  for (const group of previous) {
+    const target = nextByKey.get([...group.members].sort().join('\u0000'));
+    if (target !== undefined && target !== group.id) remap.set(group.id, target);
+  }
+  return remap;
 }
 
 /** Read the entries a list (or note) artifact holds. */
@@ -2773,10 +2816,21 @@ function vote(
       dot.side === command.side,
   );
   const pointsPerDot = declared.step ?? 1;
+  const budget = pointsPerDot > 1;
   const allocationPoints = command.allocation ?? declared.jar ?? 3;
   const maxDots = Math.floor(allocationPoints / pointsPerDot);
   let next: VoteDot[];
-  if (existing >= 0) {
+  if (budget && command.remove === true) {
+    const index = dots.findLastIndex(
+      (dot) =>
+        dot.for === command.forOwner &&
+        dot.entry === command.forId &&
+        dot.note === command.noteFor &&
+        dot.side === 'yes',
+    );
+    if (index < 0) return reject('invalid', 'no chip is placed on that card to take back');
+    next = dots.filter((_, at) => at !== index);
+  } else if (!budget && existing >= 0) {
     next = dots.filter((_, index) => index !== existing);
   } else {
     if (declared.perSlot !== true && dots.length >= maxDots) {
