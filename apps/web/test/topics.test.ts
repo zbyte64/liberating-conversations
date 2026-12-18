@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+
+import type { Layout } from '@libcon/structures';
+
+import type { BoardCard } from '#lib/surfaces/board';
+import { sealedSentence, sealedOf } from '#lib/surfaces/sealed';
+import {
+  rankTopics,
+  topicColumns,
+  topicQueue,
+  topicRoundOf,
+  topicStatusAt,
+  topicVotesFromRungs,
+} from '#lib/surfaces/topics';
+
+function card(noteId: string): BoardCard {
+  return {
+    artifactId: 'topics',
+    noteId,
+    owner: 'ada',
+    ownerName: 'Ada',
+    text: noteId,
+    stepId: 'vote',
+    bornStepId: 'topics',
+    held: false,
+  };
+}
+
+const cards = [card('a'), card('b'), card('c'), card('d')];
+
+describe('the topic queue helper', () => {
+  it('keeps write order and reports no current topic while votes are sealed', () => {
+    const queue = topicQueue({
+      cards,
+      votesByNote: { a: 3, b: 1, c: 2 },
+      revealed: false,
+      round: 2,
+    });
+    expect(queue.sealed).toBe(true);
+    expect(queue.round).toBe(0);
+    expect(queue.currentNoteId).toBeUndefined();
+    expect(queue.topics.map((entry) => entry.card.noteId)).toEqual(['a', 'b', 'c', 'd']);
+    expect(queue.topics.every((entry) => entry.status === 'to-discuss')).toBe(true);
+  });
+
+  it('orders topics by revealed votes, most first', () => {
+    const ranked = rankTopics(cards, { a: 1, b: 3, c: 2, d: 4 });
+    expect(ranked.map((entry) => entry.card.noteId)).toEqual(['d', 'b', 'c', 'a']);
+    expect(ranked.map((entry) => entry.rank)).toEqual([1, 2, 3, 4]);
+    expect(ranked.map((entry) => entry.votes)).toEqual([4, 3, 2, 1]);
+  });
+
+  it('keeps write order on ties', () => {
+    expect(rankTopics(cards, { a: 2, b: 2, c: 1, d: 2 }).map((entry) => entry.card.noteId)).toEqual(
+      ['a', 'b', 'd', 'c'],
+    );
+    expect(rankTopics(cards, { a: 0, b: 0, c: 0, d: 0 }).map((entry) => entry.card.noteId)).toEqual(
+      ['a', 'b', 'c', 'd'],
+    );
+  });
+
+  it('keeps write order when nobody voted at all', () => {
+    expect(rankTopics(cards, {}).map((entry) => entry.card.noteId)).toEqual(['a', 'b', 'c', 'd']);
+    const queue = topicQueue({ cards, votesByNote: {}, revealed: true, round: 0 });
+    expect(queue.sealed).toBe(false);
+    expect(queue.topics.map((entry) => entry.card.noteId)).toEqual(['a', 'b', 'c', 'd']);
+    expect(queue.topics.every((entry) => entry.status === 'to-discuss')).toBe(true);
+  });
+
+  it('marks earlier ranks discussed and round k’s k-th ranked card as discussing', () => {
+    const votes = { a: 1, b: 4, c: 2, d: 3 };
+    const first = topicQueue({ cards, votesByNote: votes, revealed: true, round: 1 });
+    expect(first.topics.map((entry) => entry.card.noteId)).toEqual(['b', 'd', 'c', 'a']);
+    expect(first.topics.map((entry) => entry.status)).toEqual([
+      'discussing',
+      'to-discuss',
+      'to-discuss',
+      'to-discuss',
+    ]);
+    expect(first.currentNoteId).toBe('b');
+
+    const second = topicQueue({ cards, votesByNote: votes, revealed: true, round: 2 });
+    expect(second.currentNoteId).toBe('d');
+    expect(second.topics.map((entry) => entry.status)).toEqual([
+      'discussed',
+      'discussing',
+      'to-discuss',
+      'to-discuss',
+    ]);
+
+    const fourth = topicQueue({ cards, votesByNote: votes, revealed: true, round: 4 });
+    expect(fourth.currentNoteId).toBe('a');
+    expect(fourth.topics.map((entry) => entry.status)).toEqual([
+      'discussed',
+      'discussed',
+      'discussed',
+      'discussing',
+    ]);
+  });
+
+  it('marks every topic discussed and names no current topic past the last rank', () => {
+    const queue = topicQueue({
+      cards,
+      votesByNote: { a: 4, b: 3, c: 2, d: 1 },
+      revealed: true,
+      round: 6,
+    });
+    expect(queue.currentNoteId).toBeUndefined();
+    expect(queue.topics.every((entry) => entry.status === 'discussed')).toBe(true);
+    expect(topicStatusAt(1, 6)).toBe('discussed');
+  });
+
+  it('derives round k from multi-round steps and rN step ids, and 0 outside discussion', () => {
+    expect(topicRoundOf({ round: 2, rounds: 4, stepId: 'discuss' }, true)).toBe(2);
+    expect(topicRoundOf({ round: 1, rounds: 1, stepId: 'r3' }, true)).toBe(3);
+    expect(topicRoundOf({ round: 1, rounds: 1, stepId: 'r5' }, true)).toBe(5);
+    expect(topicRoundOf({ round: 1, rounds: 1, stepId: 'r2-debate' }, true)).toBe(2);
+    expect(topicRoundOf({ round: 1, rounds: 1, stepId: 'poll' }, true)).toBe(1);
+    expect(topicRoundOf({ round: 1, rounds: 1, stepId: 'vote' }, false)).toBe(0);
+    expect(topicRoundOf({ round: 1, rounds: 1, stepId: 'r3' }, false)).toBe(0);
+  });
+
+  it('reads dot counts from an earlier vote rung, never from unrelated rungs', () => {
+    const notes = new Set(['a', 'b', 'c']);
+    const votes = topicVotesFromRungs(
+      [
+        { artifactId: 'topics', entries: [{ noteId: 'a' }, { noteId: 'b' }] },
+        {
+          artifactId: 'topics',
+          entries: [
+            { noteId: 'a', dots: 2 },
+            { noteId: 'b', dots: 1 },
+          ],
+        },
+        { artifactId: 'other', entries: [{ noteId: 'c', dots: 9 }] },
+      ],
+      notes,
+      'topics',
+    );
+    expect(votes).toEqual({ a: 2, b: 1 });
+  });
+
+  it('maps grid columns to queue roles by id, label, then position', () => {
+    const layout: Layout = {
+      kind: 'grid',
+      columns: [
+        { id: 'discussed', label: 'Done' },
+        { id: 'to-discuss', label: 'Queue' },
+        { id: 'discussing', label: 'Now' },
+      ],
+    };
+    expect(topicColumns(layout).map((column) => column.role)).toEqual([
+      'discussed',
+      'to-discuss',
+      'discussing',
+    ]);
+    const labels: Layout = {
+      kind: 'grid',
+      columns: [
+        { id: 'first', label: 'To discuss' },
+        { id: 'second', label: 'Discussing' },
+        { id: 'third', label: 'Discussed' },
+      ],
+    };
+    expect(topicColumns(labels).map((column) => column.role)).toEqual([
+      'to-discuss',
+      'discussing',
+      'discussed',
+    ]);
+    const positional: Layout = {
+      kind: 'grid',
+      columns: [
+        { id: 'one', label: 'One' },
+        { id: 'two', label: 'Two' },
+        { id: 'three', label: 'Three' },
+      ],
+    };
+    expect(topicColumns(positional).map((column) => column.role)).toEqual([
+      'to-discuss',
+      'discussing',
+      'discussed',
+    ]);
+    expect(topicColumns(undefined).map((column) => column.role)).toEqual([
+      'to-discuss',
+      'discussing',
+      'discussed',
+    ]);
+  });
+});
+
+describe('the sealed ballot sentence', () => {
+  it('names the vote count and when the ballot opens, never a tally', () => {
+    expect(sealedSentence({ cast: 2, reveal: 'step-end' })).toBe(
+      '2 have voted · opens when this step ends',
+    );
+    expect(sealedSentence({ cast: 1, reveal: 'step-end' })).toBe(
+      '1 has voted · opens when this step ends',
+    );
+    expect(sealedSentence({ cast: 3, reveal: 'release' })).toBe(
+      '3 have voted · opens when the facilitator releases it',
+    );
+    expect(sealedOf([], 'votes')).toBeUndefined();
+    expect(
+      sealedOf([{ artifactId: 'votes', kind: 'votes', cast: 2, reveal: 'step-end' }], 'votes')
+        ?.cast,
+    ).toBe(2);
+  });
+});

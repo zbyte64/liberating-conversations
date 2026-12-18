@@ -21,6 +21,7 @@
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { paper } from '#lib/surfaces/motion';
+  import { sealedOf, sealedSentence } from '#lib/surfaces/sealed';
   import {
     canBringUp,
     CLAIMS_ARTIFACT,
@@ -47,6 +48,7 @@
   const board = $derived(active?.kind === 'notes' ? active : undefined);
   /** The step's dots (its votes artifact): ranking the cards, or claiming them. */
   const votes = $derived(view.artifacts.find((artifact) => artifact.kind === 'votes'));
+  const votesSealed = $derived(sealedOf(view.sealed, votes?.artifactId));
   const claiming = $derived(votes?.artifactId === CLAIMS_ARTIFACT);
   const ranking = $derived(votes !== undefined && !claiming && board !== undefined);
   const dotsLeft = $derived(Math.max(0, (votes?.jar ?? 0) - view.myDots.length));
@@ -83,6 +85,7 @@
   }
 
   function dotCount(card: BoardCard): number {
+    if (votesSealed !== undefined) return 0;
     return voteOf(card)?.dots ?? 0;
   }
 
@@ -237,6 +240,11 @@
             cardAttachments={claiming ? claimers : undefined}
           />
           {#if ranking}
+            {#if votesSealed}
+              <p class="dot-hint" role="status" data-testid="votes-sealed">
+                {sealedSentence(votesSealed)}
+              </p>
+            {/if}
             <p class="dot-hint" data-testid="dot-hint">
               {dotsLeft > 0
                 ? `${dotsLeft} ${dotsLeft === 1 ? 'dot' : 'dots'} left to place on the cards.`

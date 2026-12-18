@@ -11,7 +11,14 @@
   import NoteBoard from './NoteBoard.svelte';
   import { paper, reducedMotion } from './motion';
   import { asCard, type SurfaceProps } from './props';
-  import { arcSeats, clientQueue, roundCount, stageOf } from './spotlight';
+  import {
+    arcSeats,
+    clientQueue,
+    openSeatsState,
+    roundCount,
+    seatCircle,
+    stageOf,
+  } from './spotlight';
   import { getUndoContext } from '#lib/ui/undo.svelte';
 
   let {
@@ -23,6 +30,8 @@
     onDeleteNote,
     onMarkNote,
     onSpotlight,
+    onTakeSeat,
+    onLeaveSeat,
   }: SurfaceProps = $props();
 
   const undo = getUndoContext();
@@ -63,6 +72,67 @@
   const invitable = $derived(
     view.roster.filter((entry) => !entry.agent && entry.peer !== client).map((entry) => entry.peer),
   );
+
+  /** The open-seat circle (Fishbowl, ADR 0035 §13): shown whenever the step declares it. */
+  const openSeats = $derived(view.openSeats);
+  const agentPeers = $derived(
+    view.roster.filter((entry) => entry.agent).map((entry) => entry.peer),
+  );
+  const seatState = $derived(
+    openSeats === undefined
+      ? undefined
+      : openSeatsState({
+          seats: openSeats.seats,
+          seated: openSeats.seated,
+          ownPeerId,
+          agent: view.agent,
+          canFacilitate: view.canFacilitate,
+          agentPeers,
+          nameOf: (peer) => nameOf(peer) || 'Someone',
+        }),
+  );
+  const seatPoints = $derived(seatState === undefined ? [] : seatCircle(seatState.seats));
+
+  /** The question card a Fishbowl frame or circle shows, when the step declares one. */
+  const questionId = $derived(
+    view.artifacts.find((value) => value.artifactId === 'question' && value.kind === 'notes')
+      ?.artifactId ??
+      view.artifacts.find((value) => value.kind === 'notes' && value.artifactId !== 'observations')
+        ?.artifactId,
+  );
+  const questionCards = $derived(questionId === undefined ? [] : cardsOf(questionId));
+  const observationId = $derived(
+    view.artifacts.find((value) => value.artifactId === 'observations' && value.kind === 'notes')
+      ?.artifactId,
+  );
+  const ownQuestion = $derived(
+    questionCards.find((card) => card.owner === ownPeerId) ?? questionCards[0],
+  );
+  let questionDraft = $state('');
+  let questionTouched = $state(false);
+  $effect(() => {
+    if (questionTouched) return;
+    if (ownQuestion === undefined) return;
+    questionDraft = ownQuestion.text;
+    questionTouched = true;
+  });
+
+  function saveQuestion(event: SubmitEvent): void {
+    event.preventDefault();
+    const text = questionDraft.trim();
+    if (text === '' || questionId === undefined || !view.canFacilitate) return;
+    if (ownQuestion?.noteId !== undefined) {
+      if (ownQuestion.text !== text) onEditNote(questionId, ownQuestion.noteId, text);
+    } else {
+      onSaveNote(questionId, text);
+    }
+  }
+
+  function questionKey(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+  }
 
   let draft = $state<string | null>(null);
   /** The volunteer card the facilitator has picked, waiting for a client slot. */
@@ -224,8 +294,101 @@
   </div>
 {/snippet}
 
-<div class="spot" data-testid="spotlight-stage" data-stage={stage.kind}>
-  {#if stage.kind === 'reflect'}
+<div class="spot" data-testid="spotlight-stage" data-stage={seatState ? 'open-seats' : stage.kind}>
+  {#if seatState}
+    <section class="seat-mode" data-testid="seat-mode" aria-label="Open circle">
+      {#if questionCards.length > 0}
+        <div class="seat-question" data-testid="seat-question">
+          {#each questionCards as card (card.noteId)}
+            <p>{card.text}</p>
+          {/each}
+        </div>
+      {:else}
+        <p class="spot-line" data-testid="seat-question-empty">
+          The facilitator is framing the question.
+        </p>
+      {/if}
+      <p class="spot-line" data-testid="seat-count">
+        {seatState.filled} of {seatState.seats} seated
+      </p>
+      {#if seatState.promptFree}
+        <p class="seat-prompt" role="status" data-testid="seat-full-prompt">
+          The circle is full. If you are seated, please free a chair when it is your turn to step
+          out, so someone else can join.
+        </p>
+      {/if}
+      <div class="seat-ring" data-testid="seat-circle">
+        {#each seatState.chairs as chair, index (index)}
+          {@const point = seatPoints[index] ?? { x: 0.5, y: 0.5 }}
+          {#if chair.peer !== undefined}
+            <div
+              class="seat-chair"
+              class:mine={chair.mine}
+              data-testid="seat-chair"
+              data-peer={chair.peer}
+              data-mine={chair.mine ? 'true' : undefined}
+              style:left="{point.x * 100}%"
+              style:top="{point.y * 100}%"
+            >
+              <span class="seat-name" data-testid="seat-name">{chair.name}</span>
+              {#if chair.mine}<span class="seat-you">you</span>{/if}
+              {#if seatState.canFree && !chair.mine}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs"
+                  data-testid="free-seat"
+                  data-peer={chair.peer}
+                  onclick={() => onLeaveSeat(chair.peer)}
+                >
+                  Free seat
+                </button>
+              {/if}
+            </div>
+          {:else}
+            <span
+              class="seat-empty"
+              data-testid="seat-empty"
+              style:left="{point.x * 100}%"
+              style:top="{point.y * 100}%"
+            >
+              Open seat
+            </span>
+          {/if}
+        {/each}
+      </div>
+      {#if view.agent}
+        <p class="spot-line" data-testid="seat-agent-note">Agents observe and never take a seat.</p>
+      {:else if seatState.mine}
+        <button
+          type="button"
+          class="btn btn-sm self-center"
+          data-testid="leave-seat"
+          onclick={() => onLeaveSeat()}
+        >
+          Leave seat
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="btn btn-primary btn-sm self-center"
+          data-testid="take-seat"
+          disabled={!seatState.canTake}
+          onclick={() => onTakeSeat()}
+        >
+          Take seat
+        </button>
+      {/if}
+      {#if observationId !== undefined}
+        {@render pad(
+          observationId,
+          observations,
+          'spotlight-observations',
+          false,
+          'Write what you observe…',
+        )}
+      {/if}
+    </section>
+  {:else if stage.kind === 'reflect'}
     <section class="spot-reflect" data-testid="spotlight-reflect">
       <form class="spot-form" onsubmit={saveChallenge}>
         <label class="spot-field">
@@ -448,6 +611,43 @@
         {/each}
       </div>
     {/if}
+  {:else if stage.kind === 'other'}
+    <section class="seat-frame" data-testid="spotlight-question-frame">
+      {#if questionCards.length > 0}
+        <div class="seat-question" data-testid="spotlight-question">
+          {#each questionCards as card (card.noteId)}
+            <p>{card.text}</p>
+          {/each}
+        </div>
+      {/if}
+      {#if view.canFacilitate}
+        <form class="seat-question-form" onsubmit={saveQuestion}>
+          <label class="spot-field">
+            <span class="label-caps opacity-75">The question for the circle</span>
+            <textarea
+              class="textarea w-full text-base"
+              data-testid="spotlight-question-input"
+              rows="2"
+              maxlength="2000"
+              placeholder="What do we want to understand about lived experience?"
+              bind:value={questionDraft}
+              oninput={() => (questionTouched = true)}
+              onkeydown={questionKey}></textarea>
+          </label>
+          <button
+            type="submit"
+            class="btn btn-primary btn-sm"
+            data-testid="spotlight-question-save"
+          >
+            {ownQuestion?.noteId === undefined ? 'Set question' : 'Save question'}
+          </button>
+        </form>
+      {:else if questionCards.length === 0}
+        <p class="spot-line" data-testid="spotlight-question-waiting">
+          The facilitator is framing the question.
+        </p>
+      {/if}
+    </section>
   {:else if stage.kind === 'satellites'}
     {#if view.role === 'observer' && view.myGroup !== null}
       <p class="spot-line">Share what you noticed in your small group.</p>
@@ -633,5 +833,95 @@
     align-items: center;
     justify-content: center;
     gap: 0.4rem;
+  }
+  .seat-mode,
+  .seat-frame {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+  }
+  .seat-question {
+    align-self: center;
+    max-width: 34rem;
+    padding: 0.7rem 1rem;
+    border-radius: 0.9rem;
+    background: var(--color-base-200);
+    box-shadow: var(--shadow-paper);
+    font-family: var(--font-display);
+    font-size: clamp(1.1rem, 2.2cqw, 1.5rem);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .seat-question p {
+    margin: 0;
+  }
+  .seat-prompt {
+    margin: 0;
+    align-self: center;
+    max-width: 42rem;
+    padding: 0.4rem 0.8rem;
+    border-radius: 0.7rem;
+    background: color-mix(in oklab, var(--color-accent) 18%, var(--color-base-200));
+    text-align: center;
+    font-size: 0.9rem;
+  }
+  .seat-ring {
+    position: relative;
+    flex: 1 1 16rem;
+    width: min(100%, 44rem);
+    min-height: 15rem;
+    margin-inline: auto;
+  }
+  .seat-chair,
+  .seat-empty {
+    position: absolute;
+    translate: -50% -50%;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+    max-width: 11rem;
+    padding: 0.45rem 0.7rem;
+    border-radius: 0.8rem;
+    text-align: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  .seat-chair {
+    border: 1.5px solid var(--color-base-content);
+    background: var(--color-base-200);
+  }
+  .seat-chair.mine {
+    background: var(--color-base-content);
+    color: var(--color-base-100);
+  }
+  .seat-chair.mine .btn {
+    color: var(--color-base-100);
+  }
+  .seat-empty {
+    border: 1.5px dashed color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    color: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+    font-weight: 400;
+  }
+  .seat-name {
+    overflow-wrap: anywhere;
+  }
+  .seat-you {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    opacity: 0.8;
+  }
+  .seat-question-form {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+    width: min(100%, 40rem);
+    margin-inline: auto;
   }
 </style>

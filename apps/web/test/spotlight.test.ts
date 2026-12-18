@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { arcSeats, clientQueue, roundCount, stageOf } from '#lib/surfaces/spotlight';
+import {
+  arcSeats,
+  clientQueue,
+  openSeatsState,
+  roundCount,
+  seatCircle,
+  stageOf,
+} from '#lib/surfaces/spotlight';
 
 describe('the Wise Crowds stage helpers', () => {
   it('reads the part of the structure a step is from its id', () => {
@@ -50,5 +57,113 @@ describe('the Wise Crowds stage helpers', () => {
     expect(three[0]?.x).toBeCloseTo(1 - (three[2]?.x ?? 0));
     expect(three[0]?.y).toBeCloseTo(three[2]?.y ?? 0);
     expect(new Set(three.map((seat) => `${seat.x}:${seat.y}`)).size).toBe(3);
+  });
+
+  it('spaces open seats around a ring inside the stage', () => {
+    for (const count of [3, 5, 8]) {
+      const seats = seatCircle(count);
+      expect(seats).toHaveLength(count);
+      for (const seat of seats) {
+        expect(seat.x).toBeGreaterThanOrEqual(0);
+        expect(seat.x).toBeLessThanOrEqual(1);
+        expect(seat.y).toBeGreaterThanOrEqual(0);
+        expect(seat.y).toBeLessThanOrEqual(1);
+      }
+      expect(new Set(seats.map((seat) => `${seat.x.toFixed(4)}:${seat.y.toFixed(4)}`)).size).toBe(
+        count,
+      );
+    }
+    expect(seatCircle(0)).toEqual([]);
+  });
+});
+
+describe('the open-seat circle helper', () => {
+  const names: Record<string, string> = { ada: 'Ada', bo: 'Bo', cy: 'Cy', bot: 'Bot' };
+  const nameOf = (peer: string) => names[peer] ?? peer;
+
+  it('places the seated in the chairs and reports my seat and the free controls', () => {
+    const state = openSeatsState({
+      seats: 3,
+      seated: ['ada', 'bo'],
+      ownPeerId: 'cy',
+      agent: false,
+      canFacilitate: false,
+      agentPeers: ['bot'],
+      nameOf,
+    });
+    expect(state.seats).toBe(3);
+    expect(state.filled).toBe(2);
+    expect(state.full).toBe(false);
+    expect(state.promptFree).toBe(false);
+    expect(state.mine).toBe(false);
+    expect(state.canTake).toBe(true);
+    expect(state.canLeave).toBe(false);
+    expect(state.canFree).toBe(false);
+    expect(state.chairs.map((chair) => chair.name)).toEqual(['Ada', 'Bo', undefined]);
+    expect(state.chairs[0]?.mine).toBe(false);
+  });
+
+  it('refuses to take a seat when the circle is full and asks the seated to free one', () => {
+    const waiting = openSeatsState({
+      seats: 3,
+      seated: ['ada', 'bo', 'cy'],
+      ownPeerId: 'dee',
+      agent: false,
+      canFacilitate: false,
+      agentPeers: [],
+      nameOf,
+    });
+    expect(waiting.full).toBe(true);
+    expect(waiting.promptFree).toBe(true);
+    expect(waiting.canTake).toBe(false);
+    expect(waiting.chairs.map((chair) => chair.name)).toEqual(['Ada', 'Bo', 'Cy']);
+
+    const seated = openSeatsState({
+      seats: 3,
+      seated: ['ada', 'bo', 'cy'],
+      ownPeerId: 'ada',
+      agent: false,
+      canFacilitate: true,
+      agentPeers: [],
+      nameOf,
+    });
+    expect(seated.mine).toBe(true);
+    expect(seated.canLeave).toBe(true);
+    expect(seated.canTake).toBe(false);
+    expect(seated.canFree).toBe(true);
+    expect(seated.promptFree).toBe(true);
+  });
+
+  it('never seats an agent, and agents cannot take or free a seat', () => {
+    const state = openSeatsState({
+      seats: 3,
+      seated: ['ada', 'bot'],
+      ownPeerId: 'bot',
+      agent: true,
+      canFacilitate: true,
+      agentPeers: ['bot'],
+      nameOf,
+    });
+    expect(state.filled).toBe(1);
+    expect(state.mine).toBe(false);
+    expect(state.canTake).toBe(false);
+    expect(state.canLeave).toBe(false);
+    expect(state.canFree).toBe(false);
+    expect(state.chairs.map((chair) => chair.name)).toEqual(['Ada', undefined, undefined]);
+  });
+
+  it('lets a human facilitator free a seated person’s chair', () => {
+    const state = openSeatsState({
+      seats: 3,
+      seated: ['ada', 'bo'],
+      ownPeerId: 'host',
+      agent: false,
+      canFacilitate: true,
+      agentPeers: [],
+      nameOf,
+    });
+    expect(state.canFree).toBe(true);
+    expect(state.canTake).toBe(true);
+    expect(state.mine).toBe(false);
   });
 });

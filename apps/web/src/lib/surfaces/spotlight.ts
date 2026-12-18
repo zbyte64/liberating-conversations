@@ -71,3 +71,85 @@ export function arcSeats(count: number): Seat[] {
     return { x: 0.5 + 0.36 * u, y: 0.72 + 0.1 * (1 - u * u) };
   });
 }
+
+/**
+ * The seats of an open circle (ADR 0035 §13): evenly spaced around a ring, starting at the top,
+ * so a full circle reads as a room and a missing chair is visible from its gap.
+ */
+export function seatCircle(count: number): Seat[] {
+  if (count <= 0) return [];
+  return Array.from({ length: count }, (_, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / count;
+    return {
+      x: 0.5 + 0.36 * Math.cos(angle),
+      y: 0.5 + 0.36 * Math.sin(angle),
+    };
+  });
+}
+
+/** One chair around an open circle: filled by a person or empty. */
+export interface SeatChair {
+  readonly index: number;
+  readonly peer?: string;
+  readonly name?: string;
+  readonly mine: boolean;
+}
+
+/** The open-seat circle's state, derived from the view and the viewer's standing. */
+export interface OpenSeatsState {
+  readonly seats: number;
+  readonly chairs: readonly SeatChair[];
+  readonly filled: number;
+  readonly full: boolean;
+  readonly mine: boolean;
+  /** True when the circle is full: the seated are asked to free a chair for a waiting person. */
+  readonly promptFree: boolean;
+  readonly canTake: boolean;
+  readonly canLeave: boolean;
+  /** A facilitator may free a seated person's chair (for somebody who is away). */
+  readonly canFree: boolean;
+}
+
+/** The inputs the open-seat state needs from a `FlowView` (pure, so it is unit-tested). */
+export interface OpenSeatsInput {
+  readonly seats: number;
+  readonly seated: readonly string[];
+  readonly ownPeerId: string;
+  /** True when the viewer is an agent: agents observe and never sit (ADR 0035 §13). */
+  readonly agent: boolean;
+  readonly canFacilitate: boolean;
+  /** Peers known to be agents, filtered out even if a stale state named them. */
+  readonly agentPeers: readonly string[];
+  readonly nameOf: (peer: string) => string;
+}
+
+/** Derive the chair circle, controls and full-circle prompt from the open-seat view. */
+export function openSeatsState(input: OpenSeatsInput): OpenSeatsState {
+  const agents = new Set(input.agentPeers);
+  const seated = input.seated.filter((peer) => !agents.has(peer));
+  const seats = Math.max(0, input.seats);
+  const filled = Math.min(seated.length, seats);
+  const mine = !input.agent && seated.includes(input.ownPeerId);
+  const full = seats > 0 && seated.length >= seats;
+  const chairs: SeatChair[] = Array.from({ length: seats }, (_, index) => {
+    const peer = seated[index];
+    if (peer === undefined) return { index, mine: false };
+    return {
+      index,
+      peer,
+      name: input.nameOf(peer),
+      mine: !input.agent && peer === input.ownPeerId,
+    };
+  });
+  return {
+    seats,
+    chairs,
+    filled,
+    full,
+    mine,
+    promptFree: full,
+    canTake: !input.agent && !mine && !full && seats > 0,
+    canLeave: !input.agent && mine,
+    canFree: !input.agent && input.canFacilitate && seated.length > 0,
+  };
+}

@@ -8,6 +8,8 @@
     SlotTally,
   } from '@libcon/agent-peer';
 
+  import { sealedSentence } from '#lib/surfaces/sealed';
+
   // What the current step collected, as cards on the board, by kind:
   //
   // - `notes` — a sticky note: one line per person;
@@ -39,6 +41,15 @@
       }[];
     }[];
     readonly ownPeerId: string;
+    /** The dots this person has cast this step: the only tallies a sealed ballot shows them. */
+    readonly myDots?: readonly {
+      readonly forOwner: string;
+      readonly forId: string;
+      readonly forNote?: string;
+      readonly points: number;
+    }[];
+    /** Resolves a peer id (a commitment helper) to a display name. */
+    readonly nameOf?: (owner: string) => string;
     readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
     readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
     readonly onPlaceCard: (
@@ -63,15 +74,39 @@
     slotTallies,
     clusters,
     ownPeerId,
+    myDots = [],
+    nameOf = (owner) => owner,
     onVote,
     onChoose,
     onPlaceCard,
     onJoinCommitment,
   }: Props = $props();
 
-  /** The dot count on one entry, for everybody. */
-  function dotsOn(owner: string, artifactId: string): number {
-    return dots.find((count) => count.forOwner === owner && count.forId === artifactId)?.dots ?? 0;
+  /** The votes artifact of this step, when it is still sealed. */
+  const sealedVotesId = $derived(sealed.find((entry) => entry.kind === 'votes')?.artifactId);
+
+  /** This person's own dots on one artifact value. */
+  function myDotsOn(candidate: ArtifactView): number {
+    return myDots.filter(
+      (dot) =>
+        dot.forOwner === candidate.owner &&
+        dot.forId === candidate.artifactId &&
+        (candidate.noteId === undefined
+          ? dot.forNote === undefined
+          : dot.forNote === candidate.noteId),
+    ).length;
+  }
+
+  /** The dot count on one entry: own dots while the ballot is sealed, everybody's once open. */
+  function dotsOn(candidate: ArtifactView): number {
+    if (sealedVotesId !== undefined) return myDotsOn(candidate);
+    const matching = dots.filter(
+      (count) =>
+        count.forOwner === candidate.owner &&
+        count.forId === candidate.artifactId &&
+        (candidate.noteId === undefined || count.forNote === candidate.noteId),
+    );
+    return matching.reduce((sum, count) => sum + count.dots, 0);
   }
 
   /** The entries a voting step offers: every list or note value of the step. */
@@ -93,11 +128,6 @@
             artifact.kind === 'votes'),
       )?.label ?? artifactId
     );
-  }
-
-  /** How many people have cast something in a still-sealed ballot. */
-  function castCount(artifactId: string): number | undefined {
-    return sealed.find((entry) => entry.artifactId === artifactId)?.cast;
   }
 
   /** The button label for a consent option keeps the fixed Agree / Not yet / Object wording. */
@@ -163,9 +193,9 @@
         {#if artifact.kind === 'commitment' && artifact.dueDate !== undefined}
           <p class="text-sm opacity-75" data-testid="commitment-due">By {artifact.dueDate}</p>
         {/if}
-        {#if artifact.kind === 'commitment' && artifact.text !== '' && artifact.joinable === true}
+        {#if artifact.kind === 'commitment' && artifact.text !== '' && (artifact.joinable === true || (artifact.helpers?.length ?? 0) > 0)}
           <div class="flex flex-wrap items-center gap-2">
-            {#if artifact.owner !== ownPeerId}
+            {#if artifact.joinable === true && artifact.owner !== ownPeerId}
               <button
                 type="button"
                 class="btn btn-sm"
@@ -181,10 +211,16 @@
                 {artifact.joined ? 'Leave' : 'Join'}
               </button>
             {/if}
+            {#if artifact.joined}
+              <span class="text-sm font-semibold" data-testid="commitment-joined">
+                You are helping
+              </span>
+            {/if}
             {#if (artifact.helpers?.length ?? 0) > 0}
               <span class="text-sm opacity-75" data-testid="commitment-helpers">
                 {artifact.helpers?.length}
-                {artifact.helpers?.length === 1 ? 'helper' : 'helpers'}
+                {artifact.helpers?.length === 1 ? 'helper' : 'helpers'}:
+                {(artifact.helpers ?? []).map((peer) => nameOf(peer)).join(', ')}
               </span>
             {/if}
           </div>
@@ -220,7 +256,7 @@
                 forId: artifact.artifactId,
               })}
           >
-            Dot ({dotsOn(artifact.owner, artifact.artifactId)})
+            Dot ({dotsOn(artifact)})
           </button>
         </p>
       {/if}
@@ -239,10 +275,9 @@
       {labelOf(choice.artifactId)}
     </h3>
     {#if !choice.revealed}
+      {@const heldChoice = sealed.find((entry) => entry.artifactId === choice.artifactId)}
       <p class="text-sm opacity-75" role="status" data-testid="choice-sealed">
-        {castCount(choice.artifactId) ?? 0}
-        {(castCount(choice.artifactId) ?? 0) === 1 ? ' person has chosen.' : ' people have chosen.'}
-        The choices open when this step ends.
+        {sealedSentence(heldChoice ?? { cast: 0, reveal: 'step-end' })}
       </p>
     {/if}
     {#if choice.cards.length === 0}
@@ -313,12 +348,9 @@
       {labelOf(placement.artifactId)}
     </h3>
     {#if !placement.revealed}
+      {@const heldPlacement = sealed.find((entry) => entry.artifactId === placement.artifactId)}
       <p class="text-sm opacity-75" role="status" data-testid="placement-sealed">
-        {castCount(placement.artifactId) ?? 0}
-        {(castCount(placement.artifactId) ?? 0) === 1
-          ? ' person has placed.'
-          : ' people have placed.'}
-        The placements open when this step ends.
+        {sealedSentence(heldPlacement ?? { cast: 0, reveal: 'step-end' })}
       </p>
     {/if}
     {#if placement.cards.length === 0}
@@ -412,6 +444,12 @@
     data-testid="dots-panel"
   >
     <h3 id="dots-heading" class="text-base font-semibold">Dots so far</h3>
+    {#if sealedVotesId !== undefined}
+      {@const heldVotes = sealed.find((entry) => entry.artifactId === sealedVotesId)}
+      <p class="text-sm opacity-75" role="status" data-testid="votes-sealed">
+        {sealedSentence(heldVotes ?? { cast: 0, reveal: 'step-end' })}
+      </p>
+    {/if}
     {#if votables().length === 0}
       <p class="opacity-70" data-testid="dots-empty">Nothing to vote for yet.</p>
     {:else}
@@ -419,12 +457,14 @@
         {#each votables() as candidate (candidate.owner + ':' + candidate.artifactId)}
           <li class="flex items-baseline justify-between gap-3" data-testid="dot-entry">
             <span>{candidate.ownerName}: {candidate.text || candidate.entries.join(', ')}</span>
-            <strong data-testid="dot-count">{dotsOn(candidate.owner, candidate.artifactId)}</strong>
+            {#if sealedVotesId === undefined || myDotsOn(candidate) > 0}
+              <strong data-testid="dot-count">{dotsOn(candidate)}</strong>
+            {/if}
           </li>
         {/each}
       </ul>
     {/if}
-    {#if slotTallies.length > 0}
+    {#if slotTallies.length > 0 && sealedVotesId === undefined}
       <ul class="flex flex-col gap-1" data-testid="slot-tallies">
         {#each slotTallies as tally (tally.artifactId + ':' + tally.slot)}
           <li class="flex items-baseline justify-between gap-3" data-testid="slot-tally">

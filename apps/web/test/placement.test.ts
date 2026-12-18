@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  axisName,
+  axisPairOf,
+  dotPoint,
+  nudgeValues,
+  roundAxis,
+  spreadOf,
+  summarizeSpread,
+  valuesAt,
+  type PlacementValue,
+  type PlaneLayout,
+} from '#lib/surfaces/placement';
+
+const PLANE: PlaneLayout = {
+  kind: 'plane',
+  x: { id: 'impact', low: 'Low impact', high: 'High impact' },
+  y: { id: 'effort', low: 'Easy', high: 'Hard' },
+};
+
+const LABELLED: PlaneLayout = {
+  kind: 'plane',
+  x: { id: 'x', low: 'Low', high: 'High', label: 'Value' },
+  y: { id: 'y', low: 'Down', high: 'Up', label: 'Reach' },
+};
+
+describe('placement axes and geometry', () => {
+  it('matches the placement axes to the plane by id, in either order', () => {
+    expect(axisPairOf(PLANE, ['impact', 'effort'])).toEqual({ x: 'impact', y: 'effort' });
+    expect(axisPairOf(PLANE, ['effort', 'impact'])).toEqual({ x: 'impact', y: 'effort' });
+    expect(axisPairOf(PLANE, ['impact'])).toEqual({ x: 'impact', y: null });
+  });
+
+  it('names an axis by its label, else by its two end words', () => {
+    expect(axisName(PLANE, 'impact')).toBe('Low impact → High impact');
+    expect(axisName(LABELLED, 'x')).toBe('Value');
+    expect(axisName(LABELLED, 'y')).toBe('Reach');
+    expect(axisName(PLANE, 'other')).toBe('other');
+  });
+
+  it('puts a value on the plane with y flipped, and an unplaced axis in the middle', () => {
+    const axes = axisPairOf(PLANE, ['impact', 'effort']);
+    expect(dotPoint({ impact: 0.25, effort: 0.75 }, axes)).toEqual({ x: 0.25, y: 0.25 });
+    expect(dotPoint({ impact: 0, effort: 0 }, axes)).toEqual({ x: 0, y: 1 });
+    expect(dotPoint(null, axes)).toEqual({ x: 0.5, y: 0.5 });
+    expect(dotPoint({ impact: 0.9 }, axes)).toEqual({ x: 0.9, y: 0.5 });
+  });
+
+  it('reads a drop back to values at three decimals, clamping to the plane', () => {
+    const axes = axisPairOf(PLANE, ['impact', 'effort']);
+    expect(valuesAt({ x: 0.1234, y: 0.8766 }, axes)).toEqual({ impact: 0.123, effort: 0.123 });
+    expect(valuesAt({ x: 1.4, y: -0.2 }, axes)).toEqual({ impact: 1, effort: 1 });
+    const oneAxis = axisPairOf(PLANE, ['impact']);
+    expect(valuesAt({ x: 0.5, y: 0.2 }, oneAxis)).toEqual({ impact: 0.5 });
+  });
+
+  it('clamps and rounds a stored fraction', () => {
+    expect(roundAxis(0.1234)).toBe(0.123);
+    expect(roundAxis(-2)).toBe(0);
+    expect(roundAxis(2)).toBe(1);
+    expect(roundAxis(1 / 3)).toBe(0.333);
+  });
+
+  it('moves with the arrow keys, anchors unplaced cards and honours Shift', () => {
+    const axes = axisPairOf(PLANE, ['impact', 'effort']);
+    const current = { impact: 0.5, effort: 0.5 };
+    expect(nudgeValues(current, axes, 'ArrowRight')).toEqual({
+      axis: 'impact',
+      values: { impact: 0.55, effort: 0.5 },
+    });
+    expect(nudgeValues(current, axes, 'ArrowLeft', true)).toEqual({
+      axis: 'impact',
+      values: { impact: 0.3, effort: 0.5 },
+    });
+    expect(nudgeValues(current, axes, 'ArrowUp')).toEqual({
+      axis: 'effort',
+      values: { impact: 0.5, effort: 0.55 },
+    });
+    expect(nudgeValues(current, axes, 'ArrowDown')).toEqual({
+      axis: 'effort',
+      values: { impact: 0.5, effort: 0.45 },
+    });
+    expect(nudgeValues(current, axes, 'Home')).toEqual({
+      axis: 'impact',
+      values: { impact: 0, effort: 0.5 },
+    });
+    expect(nudgeValues(current, axes, 'End')).toEqual({
+      axis: 'impact',
+      values: { impact: 1, effort: 0.5 },
+    });
+    expect(nudgeValues(null, axes, 'ArrowUp')).toEqual({
+      axis: 'effort',
+      values: { impact: 0.5, effort: 0.55 },
+    });
+    expect(nudgeValues(null, axes, 'ArrowLeft')).toEqual({
+      axis: 'impact',
+      values: { impact: 0.45, effort: 0.5 },
+    });
+    expect(nudgeValues(current, axes, 'Enter')).toBeNull();
+  });
+
+  it('leaves vertical keys unused on a one-axis placement', () => {
+    const axes = axisPairOf(PLANE, ['impact']);
+    expect(nudgeValues({ impact: 0.5 }, axes, 'ArrowUp')).toBeNull();
+    expect(nudgeValues({ impact: 0.5 }, axes, 'ArrowRight')?.values).toEqual({ impact: 0.55 });
+  });
+});
+
+describe('placement spread and outliers', () => {
+  const entries: PlacementValue[] = [
+    { owner: 'ada', values: { x: 0.1 } },
+    { owner: 'bo', values: { x: 0.9 } },
+    { owner: 'cy', values: {} },
+    { owner: 'dee', values: { x: 0.1 } },
+  ];
+
+  it('computes the count, extremes and owners at each extreme', () => {
+    expect(spreadOf(entries, 'x')).toEqual({
+      count: 3,
+      min: 0.1,
+      max: 0.9,
+      minOwners: ['ada', 'dee'],
+      maxOwners: ['bo'],
+    });
+    expect(spreadOf(entries, 'y')).toEqual({
+      count: 0,
+      min: null,
+      max: null,
+      minOwners: [],
+      maxOwners: [],
+    });
+  });
+
+  it('names the owners at the extremes as outliers when placements disagree', () => {
+    const summary = summarizeSpread(spreadOf(entries, 'x'));
+    expect(summary.spread).toBe(true);
+    expect(summary.low).toBe(0.1);
+    expect(summary.high).toBe(0.9);
+    expect(summary.lowOwners).toEqual(['ada', 'dee']);
+    expect(summary.highOwners).toEqual(['bo']);
+    expect(summary.outliers).toEqual([
+      { owner: 'ada', value: 0.1, side: 'low' },
+      { owner: 'dee', value: 0.1, side: 'low' },
+      { owner: 'bo', value: 0.9, side: 'high' },
+    ]);
+  });
+
+  it('reports an agreement without outliers', () => {
+    const summary = summarizeSpread({
+      count: 3,
+      min: 0.5,
+      max: 0.5,
+      minOwners: ['ada', 'bo', 'cy'],
+      maxOwners: ['ada', 'bo', 'cy'],
+    });
+    expect(summary.spread).toBe(false);
+    expect(summary.low).toBe(0.5);
+    expect(summary.high).toBe(0.5);
+    expect(summary.outliers).toEqual([]);
+  });
+
+  it('treats a single placement as a range without outliers, and an empty axis as no range', () => {
+    const single = summarizeSpread({
+      count: 1,
+      min: 0.4,
+      max: 0.4,
+      minOwners: ['ada'],
+      maxOwners: ['ada'],
+    });
+    expect(single.spread).toBe(false);
+    expect(single.outliers).toEqual([]);
+    expect(summarizeSpread(undefined)).toEqual({
+      count: 0,
+      low: null,
+      high: null,
+      lowOwners: [],
+      highOwners: [],
+      outliers: [],
+      spread: false,
+    });
+  });
+});

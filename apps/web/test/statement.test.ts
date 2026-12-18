@@ -1,0 +1,197 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  assembleStatement,
+  assembleSentence,
+  canAddDot,
+  cardDotCount,
+  cardVoters,
+  dotsUsedInSlot,
+  myCardDots,
+  rankSlotCards,
+  slotAllocation,
+  slotFullText,
+  slotPicks,
+  slotPrefix,
+  slotTail,
+  type DotCountLike,
+  type DotLike,
+  type SlotLike,
+  type StatementCardInput,
+} from '#lib/surfaces/statement';
+
+const SLOTS: SlotLike[] = [
+  { id: 'who', label: 'Who', prefix: 'will ' },
+  { id: 'what', label: 'What', prefix: 'do ' },
+];
+
+const card = (
+  noteId: string,
+  slot: string,
+  text: string,
+  dots = 0,
+  owner = 'ada',
+  ownerName = 'Ada',
+): StatementCardInput => ({
+  artifactId: 'lines',
+  noteId,
+  owner,
+  ownerName,
+  text,
+  slot,
+  dots,
+});
+
+describe('sentence composer prefixes and tails', () => {
+  it('joins the artifact prefix and the slot prefix in order', () => {
+    expect(slotPrefix({ prefix: 'We ', slots: SLOTS }, 'who')).toBe('We will ');
+    expect(slotPrefix({ slots: SLOTS }, 'what')).toBe('do ');
+    expect(slotPrefix({ prefix: 'We ' }, 'who')).toBe('We ');
+    expect(slotPrefix({}, 'who')).toBe('');
+  });
+
+  it('shows only the tail in the field and stores the full sentence once', () => {
+    expect(slotTail('We will Ada', 'We will ')).toBe('Ada');
+    expect(slotTail('Ada', 'We will ')).toBe('Ada');
+    expect(slotTail('We will Ada', '')).toBe('We will Ada');
+    expect(slotFullText(' Ada ', 'We will ')).toBe('We will Ada');
+    expect(slotFullText('We will Ada', 'We will ')).toBe('We will Ada');
+    expect(slotFullText('   ', 'We will ')).toBe('');
+    expect(slotFullText(' Ada ', '')).toBe('Ada');
+  });
+});
+
+const TARGET = { artifactId: 'lines', noteId: 'n1', owner: 'ada' };
+
+describe('per-slot dots', () => {
+  const totals: DotCountLike[] = [
+    { forOwner: 'ada', forId: 'lines', forNote: 'n1', dots: 2, voters: ['ada', 'bo'] },
+    { forOwner: 'bo', forId: 'lines', forNote: 'n2', dots: 1, voters: ['bo'] },
+  ];
+  const mine: DotLike[] = [
+    { forOwner: 'ada', forId: 'lines', forNote: 'n1' },
+    { forOwner: 'ada', forId: 'lines', forNote: 'n1' },
+  ];
+
+  it('reads a card dot total and its voters', () => {
+    expect(cardDotCount(TARGET, totals)).toBe(2);
+    expect(cardVoters(TARGET, totals)).toEqual(['ada', 'bo']);
+    expect(cardDotCount({ artifactId: 'lines', noteId: 'n9', owner: 'ada' }, totals)).toBe(0);
+    expect(cardVoters({ artifactId: 'lines', noteId: 'n9', owner: 'ada' }, totals)).toEqual([]);
+  });
+
+  it('counts only my dots on a card and within a slot', () => {
+    expect(myCardDots(TARGET, mine)).toBe(2);
+    expect(myCardDots({ artifactId: 'lines', noteId: 'n2', owner: 'ada' }, mine)).toBe(0);
+    const cards = [
+      { artifactId: 'lines', noteId: 'n1', owner: 'ada', slot: 'who' },
+      { artifactId: 'lines', noteId: 'n2', owner: 'bo', slot: 'what' },
+    ];
+    expect(dotsUsedInSlot('who', cards, mine)).toBe(2);
+    expect(dotsUsedInSlot('what', cards, mine)).toBe(0);
+  });
+
+  it('turns a votes declaration into dots per slot and per card', () => {
+    expect(slotAllocation({})).toEqual({ dots: 3, perCard: null });
+    expect(slotAllocation({ jar: 10, step: 5 })).toEqual({ dots: 2, perCard: null });
+    expect(slotAllocation({ jar: 7, step: 2, maxPerEntry: 5 })).toEqual({
+      dots: 3,
+      perCard: 2,
+    });
+    expect(slotAllocation({ jar: 4, step: 2, maxPerEntry: 2 })).toEqual({
+      dots: 2,
+      perCard: 1,
+    });
+  });
+
+  it('refuses another dot when the slot allocation or the card cap is spent', () => {
+    expect(canAddDot({ usedInSlot: 2, allowedInSlot: 2, myOnCard: 0, perCard: null })).toBe(false);
+    expect(canAddDot({ usedInSlot: 1, allowedInSlot: 2, myOnCard: 1, perCard: 1 })).toBe(false);
+    expect(canAddDot({ usedInSlot: 1, allowedInSlot: 2, myOnCard: 1, perCard: 2 })).toBe(true);
+    expect(canAddDot({ usedInSlot: 0, allowedInSlot: 0, myOnCard: 0, perCard: null })).toBe(false);
+  });
+});
+
+describe('ranking cards within a slot', () => {
+  it('puts the most dotted first and keeps write order on ties', () => {
+    const cards = [
+      card('a', 'who', 'Ada', 1),
+      card('b', 'who', 'Bo', 3),
+      card('c', 'who', 'Cy', 1),
+    ];
+    expect(rankSlotCards(cards).map((entry) => entry.noteId)).toEqual(['b', 'a', 'c']);
+    expect(rankSlotCards(cards).map((entry) => entry.order)).toEqual([1, 0, 2]);
+  });
+});
+
+describe('assembling the sentence', () => {
+  it('fills every placeholder with its slot most-voted card', () => {
+    const cards = [
+      card('a', 'who', 'Ada', 1),
+      card('b', 'who', 'Bo', 2),
+      card('c', 'what', 'run', 3),
+      card('d', 'what', 'rest', 1),
+    ];
+    const result = assembleStatement('We will {who} do {what}', SLOTS, cards);
+    expect(result.complete).toBe(true);
+    expect(result.sentence).toBe('We will Bo do run');
+    expect(result.missing).toEqual([]);
+    expect(result.tiedSlots).toEqual([]);
+    expect(result.slots.map((pick) => pick.winner?.noteId)).toEqual(['b', 'c']);
+  });
+
+  it('breaks a tie at the top by write order, and says which slots tied', () => {
+    const cards = [
+      card('first', 'who', 'Ada', 2),
+      card('second', 'who', 'Bo', 2),
+      card('third', 'what', 'run', 2),
+      card('fourth', 'what', 'rest', 3),
+    ];
+    const result = assembleStatement('We will {who} do {what}', SLOTS, cards);
+    expect(result.sentence).toBe('We will Ada do rest');
+    expect(result.tiedSlots).toEqual(['who']);
+    const who = result.slots[0];
+    expect(who?.winner?.noteId).toBe('first');
+    expect(who?.tied.map((entry) => entry.noteId)).toEqual(['first', 'second']);
+  });
+
+  it('settles a tie with no votes yet by write order too', () => {
+    const cards = [card('first', 'who', 'Ada'), card('second', 'who', 'Bo')];
+    const result = assembleStatement('{who} do {what}', SLOTS, cards);
+    expect(result.slots[0]?.winner?.noteId).toBe('first');
+    expect(result.tiedSlots).toEqual(['who']);
+    expect(result.sentence).toBe('Ada do {what}');
+  });
+
+  it('keeps the placeholder for an empty slot and marks the statement incomplete', () => {
+    const cards = [card('b', 'who', 'Bo', 2)];
+    const result = assembleStatement('We will {who} do {what}', SLOTS, cards);
+    expect(result.complete).toBe(false);
+    expect(result.missing).toEqual(['what']);
+    expect(result.sentence).toBe('We will Bo do {what}');
+    expect(result.slots[1]?.winner).toBeNull();
+    expect(result.slots[1]?.cards).toEqual([]);
+  });
+
+  it('leaves the template untouched when every slot is empty', () => {
+    const result = assembleStatement('We will {who} do {what}', SLOTS, []);
+    expect(result.complete).toBe(false);
+    expect(result.missing).toEqual(['who', 'what']);
+    expect(result.tiedSlots).toEqual([]);
+    expect(result.sentence).toBe('We will {who} do {what}');
+  });
+
+  it('ignores cards in slots the statement does not declare', () => {
+    const cards = [card('a', 'who', 'Ada', 2), card('b', 'when', 'Ignored', 99)];
+    const picks = slotPicks(SLOTS, cards);
+    expect(picks[0]?.winner?.noteId).toBe('a');
+    expect(picks[1]?.winner).toBeNull();
+    expect(picks.flatMap((pick) => pick.cards).map((entry) => entry.noteId)).toEqual(['a']);
+  });
+
+  it('falls back to joining the winners when there is no sentence template', () => {
+    const pick = slotPicks(SLOTS, [card('a', 'who', 'Ada', 1), card('b', 'what', 'run', 1)]);
+    expect(assembleSentence(undefined, pick)).toBe('Ada run');
+    expect(assembleSentence('  ', pick)).toBe('Ada run');
+  });
+});

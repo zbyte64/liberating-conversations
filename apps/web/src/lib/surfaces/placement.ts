@@ -1,0 +1,216 @@
+/**
+ * The pure geometry and spread arithmetic of the placement board (`PlacementBoard.svelte`,
+ * ADR 0035 §2). A placement stores fractions on one or two axes; the board draws them on a
+ * `plane` layout, where x runs low to high from left to right and y runs low to high from the
+ * bottom up. Keeping the conversion here lets the pointer and keyboard paths share one rule
+ * and lets the node tests check it without a DOM.
+ */
+import type { Layout } from '@libcon/structures';
+
+import type { Place } from './template';
+
+export type PlaneLayout = Extract<Layout, { kind: 'plane' }>;
+
+/** The placement axes the plane draws, matched to the layout's x and y axis ids. */
+export interface AxisPair {
+  /** The axis that runs horizontally, low at the left. */
+  readonly x: string;
+  /** The axis that runs vertically, low at the bottom; null on a one-axis placement. */
+  readonly y: string | null;
+}
+
+/** One placement value as the view reports it. */
+export interface PlacementValue {
+  readonly owner: string;
+  readonly values: Readonly<Record<string, number>>;
+}
+
+/** One axis's spread, with the same shape as the view's `PlacementSpread`. */
+export interface SpreadLike {
+  readonly count: number;
+  readonly min: number | null;
+  readonly max: number | null;
+  readonly minOwners: readonly string[];
+  readonly maxOwners: readonly string[];
+}
+
+/** One owner at an extreme of an axis that actually spread. */
+export interface Outlier {
+  readonly owner: string;
+  readonly value: number;
+  readonly side: 'low' | 'high';
+}
+
+/** How an axis's placements spread, including who sits at each extreme. */
+export interface SpreadSummary {
+  readonly count: number;
+  readonly low: number | null;
+  readonly high: number | null;
+  readonly lowOwners: readonly string[];
+  readonly highOwners: readonly string[];
+  /** The owners at either extreme once the placements disagree; empty on agreement. */
+  readonly outliers: readonly Outlier[];
+  /** True when at least two placements disagree on the axis. */
+  readonly spread: boolean;
+}
+
+/** The engine's placement precision: three decimals on a 0–1 fraction. */
+export function roundAxis(value: number): number {
+  const clamped = Math.min(1, Math.max(0, value));
+  return Math.round(clamped * 1000) / 1000;
+}
+
+/** The plane's x and y axis ids, matching the placement's declared axes to the layout. */
+export function axisPairOf(layout: PlaneLayout, axes: readonly string[]): AxisPair {
+  const x = axes.includes(layout.x.id) ? layout.x.id : (axes[0] ?? layout.x.id);
+  const y =
+    layout.y.id !== x && axes.includes(layout.y.id)
+      ? layout.y.id
+      : (axes.find((axis) => axis !== x) ?? null);
+  return { x, y };
+}
+
+/** The name an axis shows beside its range: its label, else its two end words. */
+export function axisName(layout: PlaneLayout, axisId: string): string {
+  if (axisId === layout.x.id) {
+    return layout.x.label ?? `${layout.x.low} → ${layout.x.high}`;
+  }
+  if (axisId === layout.y.id) {
+    return layout.y.label ?? `${layout.y.low} → ${layout.y.high}`;
+  }
+  return axisId;
+}
+
+/**
+ * The screen position of a card's dot, as fractions from the plane's top-left. An axis not yet
+ * placed sits in the middle; y is flipped because 0 is the bottom of the axis and the top of
+ * the drawing.
+ */
+export function dotPoint(
+  values: Readonly<Record<string, number>> | null | undefined,
+  axes: AxisPair,
+): Place {
+  const x = values?.[axes.x];
+  const y = axes.y === null ? undefined : values?.[axes.y];
+  return {
+    x: Math.min(1, Math.max(0, x ?? 0.5)),
+    y: Math.min(1, Math.max(0, 1 - (y ?? 0.5))),
+  };
+}
+
+/**
+ * The placement values a drop at a screen point stands for, rounded to the engine's precision.
+ * A point beyond an edge clamps to it.
+ */
+export function valuesAt(point: Place, axes: AxisPair): Record<string, number> {
+  const values: Record<string, number> = { [axes.x]: roundAxis(point.x) };
+  if (axes.y !== null) values[axes.y] = roundAxis(1 - point.y);
+  return values;
+}
+
+/**
+ * The values after one arrow-key move. Left and Right move x, Up and Down move y; Home and
+ * End take x to its ends. Shift steps further. An unplaced card anchors at the middle of both
+ * axes before moving, so a keyboard placement means the same on every axis. Null for a key
+ * this plane does not use (including Up/Down on a one-axis placement).
+ */
+export function nudgeValues(
+  current: Readonly<Record<string, number>> | null | undefined,
+  axes: AxisPair,
+  key: string,
+  coarse = false,
+): { readonly axis: string; readonly values: Record<string, number> } | null {
+  const step = coarse ? 0.2 : 0.05;
+  const baseX = current?.[axes.x] ?? 0.5;
+  const baseY = axes.y === null ? undefined : (current?.[axes.y] ?? 0.5);
+  let x = baseX;
+  let y = baseY;
+  let axis: string;
+  switch (key) {
+    case 'ArrowLeft':
+      x = baseX - step;
+      axis = axes.x;
+      break;
+    case 'ArrowRight':
+      x = baseX + step;
+      axis = axes.x;
+      break;
+    case 'Home':
+      x = 0;
+      axis = axes.x;
+      break;
+    case 'End':
+      x = 1;
+      axis = axes.x;
+      break;
+    case 'ArrowUp':
+      if (axes.y === null || baseY === undefined) return null;
+      y = baseY + step;
+      axis = axes.y;
+      break;
+    case 'ArrowDown':
+      if (axes.y === null || baseY === undefined) return null;
+      y = baseY - step;
+      axis = axes.y;
+      break;
+    default:
+      return null;
+  }
+  const values: Record<string, number> = { [axes.x]: roundAxis(x) };
+  if (axes.y !== null && y !== undefined) values[axes.y] = roundAxis(y);
+  return { axis, values };
+}
+
+/** The min, max and extreme owners on one axis of a set of placements. */
+export function spreadOf(entries: readonly PlacementValue[], axis: string): SpreadLike {
+  const placed = entries.filter((entry) => typeof entry.values[axis] === 'number');
+  if (placed.length === 0) {
+    return { count: 0, min: null, max: null, minOwners: [], maxOwners: [] };
+  }
+  const numbers = placed.map((entry) => entry.values[axis] as number);
+  const min = Math.min(...numbers);
+  const max = Math.max(...numbers);
+  return {
+    count: placed.length,
+    min,
+    max,
+    minOwners: placed.filter((entry) => entry.values[axis] === min).map((entry) => entry.owner),
+    maxOwners: placed.filter((entry) => entry.values[axis] === max).map((entry) => entry.owner),
+  };
+}
+
+/**
+ * A spread's range and outliers. Owners at the low and high extremes are the outliers whenever
+ * the values disagree; when everyone placed the same value there are none. The range is always
+ * reported, so a single outlier is never hidden behind an average.
+ */
+export function summarizeSpread(spread: SpreadLike | undefined): SpreadSummary {
+  if (spread === undefined || spread.count === 0 || spread.min === null || spread.max === null) {
+    return {
+      count: spread?.count ?? 0,
+      low: null,
+      high: null,
+      lowOwners: [],
+      highOwners: [],
+      outliers: [],
+      spread: false,
+    };
+  }
+  const lowOwners = [...spread.minOwners];
+  const highOwners = [...spread.maxOwners];
+  const spreadApart = spread.max > spread.min;
+  const outliers: Outlier[] = [];
+  if (spreadApart) {
+    for (const owner of lowOwners) outliers.push({ owner, value: spread.min, side: 'low' });
+    for (const owner of highOwners) outliers.push({ owner, value: spread.max, side: 'high' });
+  }
+  return {
+    count: spread.count,
+    low: spread.min,
+    high: spread.max,
+    lowOwners,
+    highOwners,
+    outliers,
+    spread: spreadApart,
+  };
+}

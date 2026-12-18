@@ -12,6 +12,7 @@
   import type { BoardCard } from '#lib/surfaces/board';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { rungMark, rungStates } from '#lib/surfaces/ladder';
+  import { sealedOf, sealedSentence } from '#lib/surfaces/sealed';
 
   type Props = SurfaceProps;
 
@@ -50,6 +51,7 @@
   const votesId = $derived(
     view.artifacts.find((artifact) => artifact.kind === 'votes')?.artifactId,
   );
+  const votesSealed = $derived(sealedOf(view.sealed, votesId));
   /** The step's dot allocation (the plan's jar), so the board knows when dots run out. */
   const allocation = $derived(
     view.artifacts.find((artifact) => artifact.kind === 'votes')?.jar ?? 2,
@@ -57,6 +59,7 @@
   const dotsLeft = $derived(Math.max(0, allocation - view.myDots.length));
 
   function dotCount(card: BoardCard): number {
+    if (votesSealed !== undefined) return 0;
     return (
       view.dots.find(
         (count) =>
@@ -119,6 +122,11 @@
   {/if}
 
   {#if votesId}
+    {#if votesSealed}
+      <p class="dot-hint" role="status" data-testid="votes-sealed">
+        {sealedSentence(votesSealed)}
+      </p>
+    {/if}
     <p class="dot-hint" data-testid="dot-hint">
       {dotsLeft > 0
         ? `Our pick: put your ${dotsLeft === 1 ? 'last dot' : `${dotsLeft} dots`} on the ideas you would bring to the room.`

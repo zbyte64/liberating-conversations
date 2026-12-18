@@ -1,0 +1,569 @@
+<script lang="ts">
+  // The topic queue (ADR 0035 §6, Lean Coffee): the grid of To discuss / Discussing / Discussed
+  // ordered by the revealed dot vote. The round's topic is round k's k-th ranked card — a view
+  // rule, not engine state. Before the vote opens the topics stay in write order and only the
+  // sealed count is shown; each round's keep-going / move-on poll sits under the current topic.
+  import type { BoardCard } from './board';
+  import { colorIndexOf, NOTE_COLORS, tiltOf } from './board';
+  import { asCard, type SurfaceProps } from './props';
+  import { sealedOf, sealedSentence } from './sealed';
+  import {
+    topicColumns,
+    topicQueue,
+    topicRoundOf,
+    topicVotesFromRungs,
+    topicsInStatus,
+  } from './topics';
+
+  let { view, onSaveNote, onVote, onChoose }: SurfaceProps = $props();
+
+  const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
+
+  /** The notes artifact holding the topics this step draws. */
+  const topicArtifactId = $derived(
+    (
+      view.artifacts.find(
+        (artifact) =>
+          artifact.kind === 'notes' &&
+          (surfaceArtifacts.length === 0 || surfaceArtifacts.includes(artifact.artifactId)),
+      ) ?? view.artifacts.find((artifact) => artifact.kind === 'notes')
+    )?.artifactId,
+  );
+
+  /** The topics in write order: the step's cards, or the carried cards from an earlier rung. */
+  const cards = $derived.by((): BoardCard[] => {
+    const current = view.artifacts
+      .filter((artifact) => artifact.artifactId === topicArtifactId && artifact.kind === 'notes')
+      .map(asCard)
+      .filter((card): card is BoardCard => card !== null);
+    if (current.length > 0) return current;
+    for (let index = view.priorRungs.length - 1; index >= 0; index -= 1) {
+      const rung = view.priorRungs[index];
+      if (
+        rung === undefined ||
+        (topicArtifactId !== undefined && rung.artifactId !== topicArtifactId)
+      ) {
+        continue;
+      }
+      const carried = rung.entries.flatMap((entry): BoardCard[] => {
+        if (entry.noteId === undefined || entry.text.trim() === '') return [];
+        return [
+          {
+            artifactId: rung.artifactId,
+            noteId: entry.noteId,
+            owner: entry.owner,
+            ownerName: entry.ownerName,
+            text: entry.text,
+            stepId: rung.stepId,
+            bornStepId: rung.stepId,
+            held: false,
+          },
+        ];
+      });
+      if (carried.length > 0) return carried;
+    }
+    return [];
+  });
+
+  const votesArtifact = $derived(
+    view.artifacts.find(
+      (artifact) =>
+        artifact.kind === 'votes' &&
+        (surfaceArtifacts.length === 0 || surfaceArtifacts.includes(artifact.artifactId)),
+    ) ?? view.artifacts.find((artifact) => artifact.kind === 'votes'),
+  );
+  const votesId = $derived(votesArtifact?.artifactId);
+  const sealedVotes = $derived(sealedOf(view.sealed, votesId));
+  const revealed = $derived(sealedVotes === undefined);
+  const topicIds = $derived(new Set(cards.map((card) => card.noteId)));
+
+  /** The revealed dot count on each topic: the current step's dots, else the vote rung's. */
+  const votesByNote = $derived.by((): Record<string, number> => {
+    if (!revealed) return {};
+    if (votesId !== undefined) {
+      const current: Record<string, number> = {};
+      for (const count of view.dots) {
+        if (count.forId !== topicArtifactId) continue;
+        if (count.forNote === undefined || !topicIds.has(count.forNote)) continue;
+        current[count.forNote] = (current[count.forNote] ?? 0) + count.dots;
+      }
+      if (Object.keys(current).length > 0) return current;
+    }
+    return topicVotesFromRungs(view.priorRungs, topicIds, topicArtifactId);
+  });
+
+  const choice = $derived(
+    view.choices.find(
+      (candidate) =>
+        surfaceArtifacts.length === 0 || surfaceArtifacts.includes(candidate.artifactId),
+    ) ?? view.choices[0],
+  );
+  /** A step with a poll is a discussion round: only there does round k name a topic. */
+  const discussion = $derived(choice !== undefined);
+  const round = $derived(
+    topicRoundOf({ round: view.round, rounds: view.rounds, stepId: view.stepId }, discussion),
+  );
+  const queue = $derived(topicQueue({ cards, votesByNote, revealed, round }));
+  const columns = $derived(topicColumns(view.surface?.layout));
+
+  const current = $derived(
+    queue.currentNoteId === undefined
+      ? undefined
+      : queue.topics.find((entry) => entry.card.noteId === queue.currentNoteId),
+  );
+  const pollCard = $derived(
+    choice === undefined || queue.currentNoteId === undefined
+      ? undefined
+      : choice.cards.find((card) => card.noteId === queue.currentNoteId),
+  );
+  const sealedPoll = $derived(sealedOf(view.sealed, choice?.artifactId));
+  const pollRevealed = $derived(choice?.revealed ?? false);
+  const showVotes = $derived(
+    revealed && (votesId !== undefined || Object.values(votesByNote).some((votes) => votes > 0)),
+  );
+  const queueDone = $derived(
+    discussion && queue.currentNoteId === undefined && queue.topics.length > 0,
+  );
+
+  /** The writing this step asks for: topics before the vote, dots during it. */
+  const canWriteTopics = $derived(
+    topicArtifactId !== undefined && votesArtifact === undefined && choice === undefined,
+  );
+  const canVote = $derived(votesId !== undefined && votesArtifact !== undefined);
+  const dotsLeft = $derived(Math.max(0, (votesArtifact?.jar ?? 0) - view.myDots.length));
+  let topicDraft = $state('');
+
+  function addTopic(event: SubmitEvent): void {
+    event.preventDefault();
+    const text = topicDraft.trim();
+    if (text === '' || topicArtifactId === undefined) return;
+    onSaveNote(topicArtifactId, text);
+    topicDraft = '';
+  }
+
+  function topicKey(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+  }
+
+  function myDotOn(card: BoardCard): boolean {
+    return view.myDots.some(
+      (dot) =>
+        dot.forOwner === card.owner && dot.forId === card.artifactId && dot.forNote === card.noteId,
+    );
+  }
+
+  function castDot(card: BoardCard): void {
+    if (votesId === undefined) return;
+    onVote({
+      artifactId: votesId,
+      forOwner: card.owner,
+      forId: card.artifactId,
+      noteFor: card.noteId,
+    });
+  }
+
+  function tallyOf(optionId: string): number {
+    return pollCard?.tallies.find((tally) => tally.option === optionId)?.count ?? 0;
+  }
+</script>
+
+<section class="topic-queue" data-testid="topic-queue" aria-label="Topic queue">
+  <header class="topic-head">
+    <h2 class="topic-title">Topics</h2>
+    {#if sealedVotes}
+      <p class="topic-sealed" role="status" data-testid="topic-queue-sealed">
+        {sealedSentence(sealedVotes)}
+        <span class="topic-sealed-note">Topics stay in the order they were written.</span>
+      </p>
+    {:else if discussion}
+      <p class="topic-round" data-testid="topic-round">
+        Round {queue.round}{#if current}: now discussing “{current.card.text}”{:else}: the queue is
+          clear{/if}
+      </p>
+    {/if}
+  </header>
+
+  {#if canWriteTopics}
+    <form class="topic-composer" onsubmit={addTopic} data-testid="topic-composer">
+      <label class="sr-only" for="topic-composer-input">Write a topic</label>
+      <textarea
+        id="topic-composer-input"
+        class="textarea w-full text-base"
+        data-testid="topic-input"
+        rows="2"
+        maxlength="2000"
+        placeholder="Write a topic you want to talk about… Enter to add"
+        bind:value={topicDraft}
+        onkeydown={topicKey}></textarea>
+      <button
+        type="submit"
+        class="btn btn-primary btn-sm"
+        data-testid="topic-add"
+        disabled={topicDraft.trim() === ''}
+      >
+        Add topic
+      </button>
+    </form>
+  {/if}
+
+  {#if canVote}
+    <p class="topic-dot-hint" data-testid="topic-dot-hint">
+      {dotsLeft > 0
+        ? `You have ${dotsLeft} ${dotsLeft === 1 ? 'dot' : 'dots'} to spend on the topics you most want to talk about.`
+        : 'Your dots are placed. Tap a dotted topic to take one back.'}
+    </p>
+  {/if}
+
+  {#if cards.length === 0}
+    <p class="topic-empty" data-testid="topic-queue-empty">No topics yet.</p>
+  {/if}
+
+  <div class="topic-grid" style:--topic-cols={columns.length}>
+    {#each columns as column (column.id)}
+      {@const entries = topicsInStatus(queue, column.role)}
+      <section
+        class="topic-column"
+        data-testid="topic-column"
+        data-column={column.id}
+        data-role={column.role}
+        aria-labelledby={`topic-column-${column.id}`}
+      >
+        <h3 id={`topic-column-${column.id}`} class="topic-column-title">
+          {column.label}
+          <span class="topic-column-count" data-testid="topic-column-count">{entries.length}</span>
+        </h3>
+        {#if entries.length === 0}
+          <p class="topic-column-empty" data-testid="topic-column-empty">Nothing here.</p>
+        {:else}
+          <ul class="topic-list">
+            {#each entries as entry (entry.card.noteId)}
+              {@const isCurrent = entry.card.noteId === queue.currentNoteId}
+              <li>
+                <article
+                  class="topic-card"
+                  class:current={isCurrent}
+                  data-testid="topic-card"
+                  data-note={entry.card.noteId}
+                  data-owner={entry.card.owner}
+                  data-status={entry.status}
+                  data-rank={revealed ? entry.rank : undefined}
+                  data-current={isCurrent ? 'true' : undefined}
+                  style:background={NOTE_COLORS[colorIndexOf(entry.card.owner)]}
+                  style:--tilt="{tiltOf(entry.card.noteId)}deg"
+                >
+                  {#if isCurrent}
+                    <span class="topic-now" data-testid="topic-now">Now</span>
+                  {/if}
+                  <p class="topic-card-text" data-testid="topic-card-text">{entry.card.text}</p>
+                  <footer class="topic-card-foot">
+                    <span class="topic-author">{entry.card.ownerName}</span>
+                    {#if showVotes}
+                      <span class="topic-votes" data-testid="topic-votes">
+                        {entry.votes}
+                        {entry.votes === 1 ? 'vote' : 'votes'}
+                      </span>
+                    {/if}
+                    {#if canVote}
+                      {@const dotted = myDotOn(entry.card)}
+                      <button
+                        type="button"
+                        class="topic-dot"
+                        class:on={dotted}
+                        data-testid="topic-dot"
+                        data-note={entry.card.noteId}
+                        aria-pressed={dotted}
+                        aria-label={dotted
+                          ? 'Take your dot back'
+                          : `Give a dot to ${entry.card.text}`}
+                        disabled={!dotted && dotsLeft <= 0}
+                        onclick={(event) => {
+                          event.stopPropagation();
+                          castDot(entry.card);
+                        }}
+                      >
+                        <span class="dot-mark" aria-hidden="true"></span>
+                        {#if dotted}
+                          <span class="sr-only">Your dot</span>
+                        {/if}
+                      </button>
+                    {/if}
+                  </footer>
+                </article>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/each}
+  </div>
+
+  {#if queueDone}
+    <p class="topic-done" data-testid="topic-queue-done">
+      Every topic has had its turn. The queue is clear.
+    </p>
+  {/if}
+
+  {#if choice !== undefined && pollCard !== undefined && current !== undefined}
+    <section
+      class="topic-poll"
+      data-testid="topic-poll"
+      data-artifact={choice.artifactId}
+      aria-labelledby="topic-poll-title"
+    >
+      <h3 id="topic-poll-title" class="label-caps opacity-80">Keep going or move on?</h3>
+      <p class="topic-poll-question" data-testid="topic-poll-topic">{current.card.text}</p>
+      {#if !pollRevealed}
+        <p class="topic-poll-sealed" role="status" data-testid="topic-poll-sealed">
+          {sealedSentence(sealedPoll ?? { cast: 0, reveal: 'step-end' })}
+        </p>
+      {/if}
+      <div class="topic-poll-options" role="group" aria-label="Poll for this topic">
+        {#each choice.options as option (option.id)}
+          {@const mine = pollCard.mine === option.id}
+          <button
+            type="button"
+            class="btn btn-sm topic-poll-option"
+            class:btn-primary={mine}
+            aria-pressed={mine}
+            data-testid="topic-poll-option"
+            data-option={option.id}
+            onclick={() => onChoose(choice.artifactId, pollCard.noteId, mine ? null : option.id)}
+          >
+            <span>{option.label}</span>
+            {#if pollRevealed}
+              <span class="topic-poll-count" data-testid="topic-poll-count">
+                {tallyOf(option.id)}
+              </span>
+            {/if}
+          </button>
+        {/each}
+      </div>
+      {#if pollRevealed}
+        <p class="topic-poll-summary" data-testid="topic-poll-summary">
+          {choice.options.map((option) => `${option.label}: ${tallyOf(option.id)}`).join(' · ')}
+        </p>
+      {/if}
+      {#if pollCard.mine !== null}
+        <p class="topic-poll-mine" data-testid="topic-poll-mine">
+          You chose {choice.options.find((option) => option.id === pollCard.mine)?.label ??
+            pollCard.mine}.
+        </p>
+      {/if}
+    </section>
+  {/if}
+</section>
+
+<style>
+  .topic-queue {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
+    padding: 0.5rem;
+  }
+  .topic-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .topic-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(1.4rem, 2.4vw, 2rem);
+  }
+  .topic-round,
+  .topic-sealed {
+    margin: 0;
+    font-size: 0.9rem;
+    opacity: 0.8;
+  }
+  .topic-sealed {
+    font-weight: 600;
+    opacity: 1;
+  }
+  .topic-sealed-note {
+    margin-left: 0.5rem;
+    font-weight: 400;
+    opacity: 0.75;
+  }
+  .topic-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--topic-cols, 3), minmax(0, 1fr));
+    gap: 0.75rem;
+    align-items: start;
+  }
+  .topic-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.75rem;
+    border-radius: 1rem;
+    background: color-mix(in oklab, var(--color-base-200) 80%, transparent);
+    min-width: 0;
+  }
+  .topic-column[data-role='discussing'] {
+    background: color-mix(in oklab, var(--color-accent) 12%, var(--color-base-200));
+  }
+  .topic-column-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0;
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.85;
+  }
+  .topic-column-count {
+    font-variant-numeric: tabular-nums;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 0 0.4rem;
+    font-size: 0.72rem;
+  }
+  .topic-column-empty {
+    margin: 0;
+    font-size: 0.85rem;
+    opacity: 0.6;
+  }
+  .topic-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .topic-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.7rem 0.8rem 0.5rem;
+    border-radius: 0.85rem;
+    color: var(--color-ink-text);
+    rotate: var(--tilt, 0deg);
+    box-shadow: var(--shadow-paper);
+    overflow-wrap: anywhere;
+  }
+  .topic-card.current {
+    outline: 3px solid var(--color-base-content);
+    outline-offset: 2px;
+  }
+  .topic-now {
+    align-self: flex-start;
+    padding: 0 0.45rem;
+    border-radius: 999px;
+    background: var(--color-base-content);
+    color: var(--color-base-100);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .topic-card-text {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.35;
+    font-weight: 600;
+  }
+  .topic-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-size: 0.75rem;
+    opacity: 0.85;
+  }
+  .topic-votes {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+  .topic-done,
+  .topic-empty {
+    margin: 0;
+    font-size: 0.9rem;
+    opacity: 0.75;
+  }
+  .topic-poll {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.85rem 1rem;
+    border-radius: 1rem;
+    background: var(--color-base-200);
+  }
+  .topic-poll-question {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+  }
+  .topic-poll-sealed,
+  .topic-poll-summary,
+  .topic-poll-mine {
+    margin: 0;
+    font-size: 0.85rem;
+    opacity: 0.8;
+  }
+  .topic-poll-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .topic-poll-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .topic-poll-count {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+  .topic-composer {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+    width: min(100%, 40rem);
+  }
+  .topic-dot-hint {
+    margin: 0;
+    font-size: 0.85rem;
+    opacity: 0.75;
+  }
+  .topic-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.9rem;
+    min-height: 1.6rem;
+    padding: 0 0.4rem;
+    border: 1.5px solid color-mix(in oklab, var(--color-ink-text) 55%, transparent);
+    border-radius: 999px;
+    background: color-mix(in oklab, white 30%, transparent);
+    color: var(--color-ink-text);
+    cursor: pointer;
+  }
+  .topic-dot:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .topic-dot .dot-mark {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 999px;
+    border: 1.5px solid currentColor;
+  }
+  .topic-dot.on .dot-mark {
+    background: var(--color-ink-text);
+  }
+  @media (max-width: 48rem) {
+    .topic-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

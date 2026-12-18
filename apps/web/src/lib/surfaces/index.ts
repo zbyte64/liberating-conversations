@@ -13,18 +13,23 @@ import type { Component } from 'svelte';
 
 import AxisBoard from './AxisBoard.svelte';
 import CardMill from './CardMill.svelte';
+import ChainLadder from './ChainLadder.svelte';
 import Chatterfall from './Chatterfall.svelte';
 import DrawingBoard from './DrawingBoard.svelte';
 import FifteenCard from './FifteenCard.svelte';
 import MergeLadder from './MergeLadder.svelte';
 import NetworkMap from './NetworkMap.svelte';
 import PartnerCard from './PartnerCard.svelte';
+import PlacementBoard from './PlacementBoard.svelte';
 import ReckoningBoard from './ReckoningBoard.svelte';
+import StatementBuilder from './StatementBuilder.svelte';
 import TroikaSeats from './TroikaSeats.svelte';
 import SpecSieve from './SpecSieve.svelte';
 import SpotlightStage from './SpotlightStage.svelte';
 import StationMap from './StationMap.svelte';
 import TemplateBoard from './TemplateBoard.svelte';
+import TopicQueue from './TopicQueue.svelte';
+import VerdictBoard from './VerdictBoard.svelte';
 import W3Ladder from './W3Ladder.svelte';
 import { isSurfaceComponent, type SurfaceComponentName } from './registry';
 import type { SurfaceProps } from './props';
@@ -34,8 +39,8 @@ export type SurfaceComponent = Component<SurfaceProps>;
 
 /**
  * Exhaustive by type: a name added to the registry fails to compile until it is listed here.
- * A `null` entry is declared by the schema but not yet drawn (wave 2's five new surfaces), so
- * the dispatcher falls back to the generic panels until its component lands.
+ * A `null` entry is declared by the schema but not yet drawn, so the dispatcher falls back to
+ * the generic panels until its component lands.
  */
 const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent | null>> = {
   'merge-ladder': MergeLadder,
@@ -53,11 +58,11 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent | null>> 
   'spotlight-stage': SpotlightStage,
   'station-map': StationMap,
   'card-mill': CardMill,
-  'chain-ladder': null,
-  'placement-board': null,
-  'topic-queue': null,
-  'verdict-board': null,
-  'statement-builder': null,
+  'chain-ladder': ChainLadder,
+  'placement-board': PlacementBoard,
+  'topic-queue': TopicQueue,
+  'verdict-board': VerdictBoard,
+  'statement-builder': StatementBuilder,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */

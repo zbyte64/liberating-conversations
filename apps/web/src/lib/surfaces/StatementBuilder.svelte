@@ -1,0 +1,493 @@
+<script lang="ts">
+  // The statement builder (ADR 0035 §8). A slotted notes artifact is shown as one column per
+  // slot: each column holds its cards, a composer that shows the slot's prefix before the cursor
+  // and stores the full sentence, and a dot button on every card. A per-slot votes artifact gives
+  // each slot its own dots. The sentence at the top is assembled from the most-voted card in each
+  // slot; a tie goes to the card written first, and an empty slot leaves its placeholder visible.
+  import type { SlotTally } from '@libcon/agent-peer';
+
+  import { tiltOf } from './board';
+  import type { SurfaceProps } from './props';
+  import { inkOf } from './template';
+  import {
+    assembleStatement,
+    canAddDot,
+    cardDotCount,
+    dotsUsedInSlot,
+    myCardDots,
+    slotAllocation,
+    slotFullText,
+    slotPrefix,
+    slotTail,
+    type SlotLike,
+    type SlotPick,
+    type StatementCardInput,
+  } from './statement';
+
+  let { view, ownPeerId, onSaveNote, onEditNote, onVote }: SurfaceProps = $props();
+
+  const notesDecl = $derived(
+    view.artifacts.find(
+      (artifact) => artifact.kind === 'notes' && (artifact.slots?.length ?? 0) > 0,
+    ),
+  );
+  const notesId = $derived(notesDecl?.artifactId);
+  const slots = $derived<readonly SlotLike[]>(notesDecl?.slots ?? []);
+  const slotIds = $derived(new Set(slots.map((slot) => slot.id)));
+  const votesDecl = $derived(
+    view.artifacts.find((artifact) => artifact.kind === 'votes' && artifact.perSlot === true) ??
+      view.artifacts.find((artifact) => artifact.kind === 'votes'),
+  );
+  const votesId = $derived(votesDecl?.artifactId);
+  const sealed = $derived(
+    votesId === undefined ? undefined : view.sealed.find((entry) => entry.artifactId === votesId),
+  );
+  /** A dot total is visible once the sealed ballot opens (or at once when it is not held). */
+  const revealed = $derived(sealed === undefined);
+  const allocation = $derived(slotAllocation(votesDecl ?? {}));
+
+  const cards = $derived.by((): StatementCardInput[] => {
+    if (notesId === undefined) return [];
+    const found: StatementCardInput[] = [];
+    for (const artifact of view.artifacts) {
+      if (
+        artifact.kind !== 'notes' ||
+        artifact.artifactId !== notesId ||
+        artifact.noteId === undefined ||
+        artifact.text === '' ||
+        artifact.slot === undefined ||
+        !slotIds.has(artifact.slot)
+      ) {
+        continue;
+      }
+      found.push({
+        artifactId: artifact.artifactId,
+        noteId: artifact.noteId,
+        owner: artifact.owner,
+        ownerName: artifact.ownerName,
+        text: artifact.text,
+        slot: artifact.slot,
+        dots: 0,
+      });
+    }
+    return found;
+  });
+
+  /** The cards with the dot count this person may see now. */
+  const statementCards = $derived.by((): StatementCardInput[] =>
+    cards.map((card) => ({
+      ...card,
+      dots: revealed ? cardDotCount(card, view.dots) : myCardDots(card, view.myDots),
+    })),
+  );
+  const assembled = $derived(assembleStatement(notesDecl?.sentence, slots, statementCards));
+  const missingLabels = $derived(
+    assembled.missing.map((id) => slots.find((slot) => slot.id === id)?.label ?? id),
+  );
+
+  /** What each slot's composer holds, keyed by slot id. */
+  let drafts = $state<Record<string, string>>({});
+
+  $effect(() => {
+    void view.stepId;
+    void notesId;
+    drafts = {};
+  });
+
+  $effect(() => {
+    for (const slot of slots) {
+      if (drafts[slot.id] !== undefined) continue;
+      const mine = cards.findLast((card) => card.owner === ownPeerId && card.slot === slot.id);
+      if (mine !== undefined) drafts[slot.id] = slotTail(mine.text, prefixFor(slot.id));
+    }
+  });
+
+  function prefixFor(slotId: string): string {
+    return notesDecl === undefined ? '' : slotPrefix(notesDecl, slotId);
+  }
+
+  function tallyFor(slotId: string): SlotTally | undefined {
+    if (votesId === undefined) return undefined;
+    return view.slotTallies.find((tally) => tally.artifactId === votesId && tally.slot === slotId);
+  }
+
+  /** Whether this person may add another dot to one card (removing their dot always works). */
+  function canDot(card: StatementCardInput): boolean {
+    if (votesDecl === undefined) return false;
+    return canAddDot({
+      usedInSlot: dotsUsedInSlot(card.slot, cards, view.myDots),
+      allowedInSlot: allocation.dots,
+      myOnCard: myCardDots(card, view.myDots),
+      perCard: allocation.perCard,
+    });
+  }
+
+  /** A dot on a card: the same command again takes it back (the engine's own rule). */
+  function cast(card: StatementCardInput): void {
+    if (votesId === undefined) return;
+    onVote({
+      artifactId: votesId,
+      forOwner: card.owner,
+      forId: card.artifactId,
+      noteFor: card.noteId,
+    });
+  }
+
+  /** Enter saves, Shift+Enter makes a new line: the same composer gesture as every board. */
+  function submitOnEnter(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+  }
+
+  function saveSlot(event: SubmitEvent, slot: SlotLike): void {
+    event.preventDefault();
+    if (notesId === undefined) return;
+    const prefix = prefixFor(slot.id);
+    const typed = (drafts[slot.id] ?? '').trim();
+    if (typed === '') return;
+    const full = slotFullText(typed, prefix);
+    drafts[slot.id] = slotTail(full, prefix);
+    const mine = cards.findLast((card) => card.owner === ownPeerId && card.slot === slot.id);
+    if (mine !== undefined) {
+      if (mine.text !== full) onEditNote(notesId, mine.noteId, full);
+    } else {
+      onSaveNote(notesId, full, undefined, undefined, { slot: slot.id });
+    }
+  }
+
+  function sealedText(cast: number, reveal: 'release' | 'step-end' | undefined): string {
+    const who =
+      cast === 0
+        ? 'No one has voted yet.'
+        : `${cast} ${cast === 1 ? 'person has' : 'people have'} voted so far.`;
+    return `${who} The dot totals open ${
+      reveal === 'release' ? 'when the facilitator releases them' : 'when this step ends'
+    }; until then, only your own dots show.`;
+  }
+
+  function leaderLine(pick: SlotPick): string {
+    if (pick.winner === null) return '';
+    if (pick.winner.dots === 0) return 'No votes yet — showing the first card written.';
+    return `Leading: “${pick.winner.text}” (${pick.winner.dots} ${
+      pick.winner.dots === 1 ? 'dot' : 'dots'
+    })`;
+  }
+
+  function tieLine(pick: SlotPick): string {
+    if (pick.tied.length === 0) return '';
+    if (pick.winner?.dots === 0) return 'The card written first leads.';
+    const others = pick.tied
+      .slice(1)
+      .map((card) => `“${card.text}”`)
+      .join(', ');
+    return `Tied with ${others}. The card written first leads.`;
+  }
+</script>
+
+<section
+  class="spec-sieve statement-builder"
+  data-testid="statement-builder"
+  aria-labelledby="statement-heading"
+>
+  <h2 id="statement-heading" class="sr-only">Build the statement</h2>
+
+  {#if notesDecl === undefined || slots.length === 0}
+    <p class="text-base-content/70" data-testid="statement-missing">
+      This step has no sentence slots yet.
+    </p>
+  {:else}
+    <header class="flex flex-col gap-1">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 class="label-caps opacity-80">{notesDecl.label}</h3>
+        {#if sealed}
+          <p class="text-sm opacity-75" role="status" data-testid="statement-sealed">
+            {sealedText(sealed.cast, sealed.reveal)}
+          </p>
+        {/if}
+      </div>
+      {#if votesDecl}
+        <p class="text-sm opacity-75" data-testid="statement-hint">
+          {allocation.dots}
+          {allocation.dots === 1 ? 'dot' : 'dots'} in each slot{#if allocation.perCard !== null}, at
+            most {allocation.perCard} on one card{/if}.
+        </p>
+      {/if}
+    </header>
+
+    <div
+      class="statement-assembled"
+      data-testid="statement-assembled"
+      data-complete={assembled.complete}
+      aria-live="polite"
+    >
+      <p class="statement-sentence">
+        {assembled.sentence || 'The sentence appears here as cards fill each slot.'}
+      </p>
+      {#if !assembled.complete}
+        <p class="text-sm opacity-75" data-testid="statement-missing">
+          Still missing: {missingLabels.join(', ')}.
+        </p>
+      {/if}
+      {#if sealed}
+        <p class="text-xs opacity-70" data-testid="statement-preview-note">
+          Until the dots open, this preview counts only your own dots.
+        </p>
+      {/if}
+    </div>
+
+    <div class="statement-columns" style:--slots={slots.length}>
+      {#each slots as slot (slot.id)}
+        {@const pick = assembled.slots.find((candidate) => candidate.slot === slot.id)}
+        {@const mine = cards.findLast((card) => card.owner === ownPeerId && card.slot === slot.id)}
+        {@const prefix = prefixFor(slot.id)}
+        {@const tally = tallyFor(slot.id)}
+        <section
+          class="statement-column"
+          data-testid="slot-column"
+          data-slot={slot.id}
+          aria-labelledby="slot-{slot.id}-heading"
+        >
+          <header class="statement-column-head">
+            <h4 id="slot-{slot.id}-heading" class="column-title">{slot.label}</h4>
+            {#if tally !== undefined}
+              <p class="text-xs opacity-75" data-testid="slot-tally" data-slot={slot.id}>
+                {#if revealed}
+                  {tally.dots}
+                  {tally.dots === 1 ? 'dot' : 'dots'} · {tally.points}
+                  {tally.points === 1 ? 'point' : 'points'}
+                {:else}
+                  Your dots: {tally.dots} · {tally.points}
+                  {tally.points === 1 ? 'point' : 'points'}
+                {/if}
+              </p>
+            {/if}
+            {#if pick !== undefined && pick.winner !== null}
+              <p
+                class="text-xs opacity-75"
+                data-testid="slot-leader"
+                data-note={pick.winner.noteId}
+              >
+                {leaderLine(pick)}
+                {#if pick.tied.length > 0}
+                  <span data-testid="slot-tie">{tieLine(pick)}</span>
+                {/if}
+              </p>
+            {/if}
+          </header>
+
+          {#if pick === undefined || pick.cards.length === 0}
+            <p class="text-sm opacity-70" data-testid="slot-empty">No cards in this column yet.</p>
+          {:else}
+            <ol class="statement-cards" data-testid="slot-cards">
+              {#each pick.cards as card (card.noteId)}
+                {@const myOnCard = myCardDots(card, view.myDots)}
+                {@const myDot = myOnCard > 0}
+                {@const total = revealed ? cardDotCount(card, view.dots) : myOnCard}
+                <li
+                  class="statement-card"
+                  data-testid="slot-card"
+                  data-note={card.noteId}
+                  data-slot={slot.id}
+                >
+                  <article
+                    class="statement-note"
+                    style:background={inkOf(card.owner)}
+                    style:--tilt="{tiltOf(card.noteId)}deg"
+                  >
+                    <p class="statement-text">{card.text}</p>
+                    <footer class="statement-foot">
+                      <span class="note-author">
+                        {card.ownerName}{#if card.owner === ownPeerId}
+                          (you){/if}
+                      </span>
+                      {#if pick.winner?.noteId === card.noteId}
+                        <span class="note-tag" data-testid="slot-leading">
+                          {pick.tied.length > 0 ? 'Tied for lead' : 'Leading'}
+                        </span>
+                      {/if}
+                      {#if votesDecl !== undefined}
+                        <button
+                          type="button"
+                          class="btn btn-xs"
+                          class:btn-primary={myDot}
+                          aria-pressed={myDot}
+                          aria-label={myDot
+                            ? `Take your dot off “${card.text}”`
+                            : `Dot “${card.text}”`}
+                          disabled={!myDot && !canDot(card)}
+                          data-testid="slot-dot"
+                          data-note={card.noteId}
+                          onclick={() => cast(card)}
+                        >
+                          <span aria-hidden="true">●</span>
+                          {total}
+                        </button>
+                      {/if}
+                    </footer>
+                  </article>
+                </li>
+              {/each}
+            </ol>
+          {/if}
+
+          <form
+            class="slot-composer"
+            data-testid="slot-composer"
+            data-slot={slot.id}
+            onsubmit={(event) => saveSlot(event, slot)}
+          >
+            <label class="flex min-w-0 flex-1 flex-col gap-1">
+              <span class="sr-only">Write a card for {slot.label}</span>
+              <span class="slot-composer-row">
+                {#if prefix !== ''}
+                  <span class="slot-prefix" data-testid="slot-prefix">{prefix}</span>
+                {/if}
+                <textarea
+                  class="textarea textarea-sm max-h-32 min-h-10 w-full grow text-base [field-sizing:content]"
+                  rows="1"
+                  maxlength="2000"
+                  placeholder="Write it… Enter to save"
+                  data-testid="slot-input"
+                  data-slot={slot.id}
+                  bind:value={drafts[slot.id]}
+                  onkeydown={submitOnEnter}></textarea>
+              </span>
+            </label>
+            <button
+              type="submit"
+              class="btn btn-primary btn-sm"
+              data-testid="slot-save"
+              data-slot={slot.id}
+              disabled={(drafts[slot.id] ?? '').trim() === ''}
+            >
+              Save
+            </button>
+          </form>
+          {#if mine !== undefined}
+            <p class="text-xs opacity-70" data-testid="slot-saved">
+              {mine.text === slotFullText(drafts[slot.id] ?? '', prefix)
+                ? 'Saved.'
+                : 'Enter saves the change.'}
+            </p>
+          {/if}
+        </section>
+      {/each}
+    </div>
+  {/if}
+</section>
+
+<style>
+  .statement-assembled {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.9rem 1rem;
+    border-radius: var(--radius-box);
+    background: var(--color-base-200);
+  }
+  .statement-sentence {
+    margin: 0;
+    font-size: clamp(1.1rem, 2.2vw, 1.5rem);
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .statement-columns {
+    display: grid;
+    grid-template-columns: repeat(var(--slots, 2), minmax(12rem, 1fr));
+    align-items: start;
+    gap: 1rem;
+    min-height: 0;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+  }
+  @media (width < 40rem) {
+    .statement-columns {
+      grid-template-columns: minmax(0, 1fr);
+      overflow-x: visible;
+    }
+  }
+  .statement-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    min-width: 0;
+  }
+  .statement-column-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding-bottom: 0.25rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 25%, transparent);
+  }
+  .column-title {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+  .statement-cards {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .statement-card {
+    min-width: 0;
+  }
+  .statement-note {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.7rem 0.8rem;
+    border-radius: 0.25rem;
+    color: var(--color-ink-text);
+    box-shadow: var(--shadow-paper);
+    transform: rotate(var(--tilt, 0deg));
+  }
+  .statement-text {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  .statement-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+  }
+  .note-author {
+    opacity: 0.75;
+  }
+  .note-tag {
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .slot-composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+  }
+  .slot-composer-row {
+    display: flex;
+    align-items: flex-start;
+    min-width: 0;
+  }
+  .slot-prefix {
+    align-self: flex-start;
+    padding-top: 0.45rem;
+    padding-right: 0.25rem;
+    font-size: 0.95rem;
+    line-height: 1.3;
+    white-space: pre;
+    opacity: 0.75;
+    user-select: none;
+  }
+</style>

@@ -33,7 +33,9 @@
   import { resolveRoomKey, roomSessionFor, stripKeyFromAddress } from '#lib/room-client';
   import { RoomSession, type KnockEntry, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
+  import { isNextStepStep, openBoardCount } from '#lib/surfaces/boards';
   import { reducedMotion, transition } from '#lib/surfaces/motion';
+  import SideBoards from '#lib/surfaces/SideBoards.svelte';
   import { surfaceFor } from '#lib/surfaces/index';
   import { kindOf } from '#lib/surfaces/motion-kind';
   import SessionExport from '#lib/SessionExport.svelte';
@@ -64,6 +66,7 @@
     Bot,
     Check,
     ChevronRight,
+    ClipboardList,
     Clock,
     Copy,
     DoorOpen,
@@ -151,6 +154,7 @@
   let historyOpen = $state(false);
   let agentOpen = $state(false);
   let instructionsOpen = $state(false);
+  let boardsOpen = $state(false);
   /** The facilitator's console is collapsed by default to the timer and "Next step". */
   let consoleOpen = $state(false);
   /** Facilitator ↔ agent threads, keyed by the agent's display name (a reconnect keeps its name). */
@@ -163,7 +167,7 @@
   let seenAgentReplies = $state(0);
   /** Opens one sheet and closes the others: Chat and Controls are never open together. */
   function openSheet(
-    name: 'instructions' | 'chat' | 'history' | 'lobby' | 'console' | 'agent' | null,
+    name: 'instructions' | 'chat' | 'history' | 'lobby' | 'console' | 'agent' | 'boards' | null,
   ): void {
     instructionsOpen = name === 'instructions';
     chatOpen = name === 'chat';
@@ -171,6 +175,7 @@
     lobbyOpen = name === 'lobby';
     consoleOpen = name === 'console';
     agentOpen = name === 'agent';
+    boardsOpen = name === 'boards';
   }
   /** The LS builder reads localStorage, which a prerender-free page can only touch on mount. */
   let builderReady = $state(false);
@@ -1300,6 +1305,10 @@
   /** An agent is in the room: participants get the Agent desk too, read-only. */
   const hasAgents = $derived(agentPeers.some((agent) => agent.removed !== true));
 
+  /** Open (unaddressed) side-board items: the drawer's badge. */
+  const boardOpenCount = $derived(flowView ? openBoardCount(flowView.boards) : 0);
+  const hasBoards = $derived((flowView?.boards.length ?? 0) > 0);
+
   const railItems = $derived<RailItem[]>([
     {
       id: 'instructions',
@@ -1333,6 +1342,21 @@
             badge: agentOpen ? 0 : unreadAgentReplies,
             testid: 'rail-agent',
             onclick: () => openSheet('agent'),
+          },
+        ]
+      : []),
+    ...(hasBoards
+      ? [
+          {
+            id: 'boards',
+            label: 'Boards',
+            icon: ClipboardList,
+            active: boardsOpen,
+            controls: 'sheet-boards',
+            badge: boardsOpen ? 0 : boardOpenCount,
+            hint: boardOpenCount > 0 ? `${boardOpenCount} open` : 'Side boards',
+            testid: 'rail-boards',
+            onclick: () => openSheet('boards'),
           },
         ]
       : []),
@@ -1685,6 +1709,20 @@
 {/snippet}
 
 {#snippet overlayNode()}
+  {#if flowView && flowView.boards.length > 0}
+    <Sheet bind:open={boardsOpen} id="sheet-boards" title="Side boards" testid="sheet-boards" wide>
+      <SideBoards
+        boards={flowView.boards}
+        ownPeerId={flow?.ownPeerId ?? ''}
+        openFirst={isNextStepStep(flowView)}
+        onPostBoardNote={(boardId, text) => flow?.postBoardNote(boardId, text)}
+        onEditBoardNote={(boardId, noteId, text) => flow?.editBoardNote(boardId, noteId, text)}
+        onDeleteBoardNote={(boardId, noteId) => flow?.deleteBoardNote(boardId, noteId)}
+        onMarkBoardNote={(boardId, noteId, status) => flow?.markBoardNote(boardId, noteId, status)}
+      />
+    </Sheet>
+  {/if}
+
   <Sheet bind:open={chatOpen} id="sheet-chat" title="Chat" testid="sheet-chat">
     <Chat
       messages={view?.messages ?? []}
@@ -2077,6 +2115,7 @@
             view={flowView}
             timeLeft={liveTimeLeft}
             ownPeerId={flow?.ownPeerId ?? ''}
+            {boardsOpen}
             onNextStructure={() => flow?.nextStructure()}
             onSaveNote={(artifact, text, attachedTo, broughtFrom, options) =>
               flow?.saveNote(artifact, text, attachedTo, broughtFrom, options)}
