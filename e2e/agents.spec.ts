@@ -520,6 +520,65 @@ test.describe('Phase 6 agents', () => {
     }
   });
 
+  test('6.4b: a new agent under the name of one that dropped takes over its desk', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const room = await newRoom(browser);
+    const pageErrors: string[] = [];
+    room.page.on('pageerror', (error) => pageErrors.push(error.message));
+    let first: ScriptedAgent | null = null;
+    let second: ScriptedAgent | null = null;
+    try {
+      await room.page.getByTestId('open-agent-sheet').click();
+      const sheet = room.page.getByTestId('sheet-agent');
+      const knockRow = sheet
+        .getByTestId('lobby-list')
+        .getByRole('listitem')
+        .filter({ hasText: 'Claude' });
+
+      // --- The first bridge is admitted, then drops without a rejoin claim (a new process
+      // has a new seat). The room keeps its roster entry: nothing removes a departed member.
+      first = await joinAgent(room.invite, { name: 'Claude', scope: ['observe', 'design'] });
+      await expect(knockRow).toBeVisible({ timeout: 30_000 });
+      await knockRow.getByTestId('admit').click();
+      const firstPeer = first.peer.peerId;
+      await expect
+        .poll(() => first?.peer.state.roster.some((member) => member.peer === firstPeer), {
+          timeout: 30_000,
+        })
+        .toBe(true);
+      await first.close();
+      first = null;
+
+      // --- A second bridge with the same name: two roster members share it. The page must
+      // settle on the newer one instead of looping (effect_update_depth_exceeded → 500 page).
+      second = await joinAgent(room.invite, { name: 'Claude', scope: ['observe', 'design'] });
+      await expect(knockRow).toBeVisible({ timeout: 30_000 });
+      await knockRow.getByTestId('admit').click();
+      const secondPeer = second.peer.peerId;
+      await expect
+        .poll(() => second?.peer.state.roster.some((member) => member.peer === secondPeer), {
+          timeout: 30_000,
+        })
+        .toBe(true);
+      await expect(room.page.getByTestId('error-status')).toHaveCount(0);
+
+      // --- The desk addresses the newer socket: an instruction reaches the second bridge.
+      await sheet.getByTestId('agent-instruction-input').fill('Still there?');
+      await sheet.getByTestId('agent-instruction-send').click();
+      const waited = await second.tool('wait_for_instruction', { timeoutSeconds: 30 });
+      expect(waited.isError, waited.text).toBe(false);
+      const received = JSON.parse(waited.text) as { instructions: Array<{ text: string }> };
+      expect(received.instructions.map((entry) => entry.text)).toEqual(['Still there?']);
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await first?.close();
+      await second?.close();
+      await room.context.close();
+    }
+  });
+
   test('6.2: an agent without facilitate cannot advance the step', async ({ browser }) => {
     test.setTimeout(240_000);
     const room = await newRoom(browser);

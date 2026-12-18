@@ -1130,12 +1130,19 @@
     const roster = flowView?.roster ?? [];
     if (!flowView) return;
     const own = flow?.ownPeerId ?? '';
+    // One member per display name before comparing: a bridge that dropped stays in the roster
+    // (nothing removes a departed member), so a new bridge under the same name is a second
+    // member with that name. The later one is the newer socket, and it wins. Comparing every
+    // member instead would write each in turn and never settle, and Svelte would abort the
+    // page with `effect_update_depth_exceeded`.
+    const agents = roster.filter((member) => member.agent && member.peer !== own);
+    const latest = agents.filter(
+      (member, index) => !agents.slice(index + 1).some((later) => later.name === member.name),
+    );
     let changed = false;
     const next = { ...knownAgents };
-    const present: string[] = [];
-    for (const member of roster) {
-      if (!member.agent || member.peer === own) continue;
-      present.push(member.name);
+    const present = latest.map((member) => member.name);
+    for (const member of latest) {
       const known = knownAgents[member.name];
       const unchanged =
         known !== undefined &&
