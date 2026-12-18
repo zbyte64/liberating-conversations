@@ -1550,7 +1550,8 @@
       artifacts={flowView.artifacts}
       ownPeerId={flow?.ownPeerId ?? ''}
       visibility={stepVisibility}
-      onSaveNote={(artifactId, text) => flow?.saveNote(artifactId, text)}
+      onSaveNote={(artifactId, text, options) =>
+        flow?.saveNote(artifactId, text, undefined, undefined, options)}
       onEditNote={(artifactId, noteId, text) => flow?.editNote(artifactId, noteId, text)}
     />
   {/if}
@@ -2077,11 +2078,22 @@
             timeLeft={liveTimeLeft}
             ownPeerId={flow?.ownPeerId ?? ''}
             onNextStructure={() => flow?.nextStructure()}
-            onSaveNote={(artifact, text, attachedTo, broughtFrom) =>
-              flow?.saveNote(artifact, text, attachedTo, broughtFrom)}
+            onSaveNote={(artifact, text, attachedTo, broughtFrom, options) =>
+              flow?.saveNote(artifact, text, attachedTo, broughtFrom, options)}
             onVote={(options) => flow?.vote(options)}
             onRelease={(artifactId, stepId) => flow?.release(artifactId, stepId)}
             onRate={(artifactId, noteId, score) => flow?.rate({ artifactId, noteId, score })}
+            onChoose={(artifactId, noteId, option) => flow?.choose(artifactId, noteId, option)}
+            onPlaceCard={(artifactId, noteId, values) =>
+              flow?.placeCard(artifactId, noteId, values)}
+            onJoinCommitment={(options) => flow?.joinCommitment(options)}
+            onTakeSeat={() => flow?.takeSeat()}
+            onLeaveSeat={(peer) => flow?.leaveSeat(peer)}
+            onPostBoardNote={(boardId, text) => flow?.postBoardNote(boardId, text)}
+            onEditBoardNote={(boardId, noteId, text) => flow?.editBoardNote(boardId, noteId, text)}
+            onDeleteBoardNote={(boardId, noteId) => flow?.deleteBoardNote(boardId, noteId)}
+            onMarkBoardNote={(boardId, noteId, status) =>
+              flow?.markBoardNote(boardId, noteId, status)}
             onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
             onEditNote={(artifactId, noteId, text, attachedTo) =>
               flow?.editNote(artifactId, noteId, text, attachedTo)}

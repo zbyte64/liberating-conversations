@@ -30,6 +30,7 @@ import {
   spotlightOfStep,
   votesOf,
   linesOf,
+  helpersOf,
   ownerLabel,
   type RoutedCard,
   type StepRole,
@@ -55,7 +56,39 @@ import {
 } from '@libcon/structures';
 
 import { activityOf, type ActivityEntry } from './activity.js';
+import {
+  boardViews,
+  choiceViews,
+  openSeatsView,
+  placementViews,
+  resolvedRevealOf,
+  sealedViews,
+  slotTallies,
+  type BoardView,
+  type ChoiceView,
+  type OpenSeatsView,
+  type PlacementView,
+  type PrimitiveContext,
+  type SealedView,
+  type SlotTally,
+} from './flow-primitives.js';
 import { rankCards, type RatedCard, type RatingView, type ReleasedScore } from './ratings.js';
+
+export type {
+  BoardNoteView,
+  BoardView,
+  ChoiceCardView,
+  ChoiceOptionTally,
+  ChoiceView,
+  ConsentOutcome,
+  OpenSeatsView,
+  PlacementCardView,
+  PlacementEntry,
+  PlacementSpread,
+  PlacementView,
+  SealedView,
+  SlotTally,
+} from './flow-primitives.js';
 
 /** The rating artifacts a step declares (25/10 Crowdsourcing): a facilitator releases them. */
 function ratedIdsOf(step: {
@@ -116,9 +149,7 @@ export function planForString(string: LsString): LsStringPlan {
     title: string.title,
     summary: string.summary,
     invitation: string.invitation,
-    ...(string.boards
-      ? { boards: string.boards.map((board) => ({ ...board })) }
-      : {}),
+    ...(string.boards ? { boards: string.boards.map((board) => ({ ...board })) } : {}),
     steps: string.steps.map((step) => ({
       structureId: step.structureId,
       ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
@@ -215,6 +246,8 @@ export interface NoteCardView {
   readonly held: boolean;
   /** The card (noteId) of the step's `attachTo` artifact this note hangs on; absent otherwise. */
   readonly attachedTo?: string;
+  /** The slot (id) a slotted card fills (ADR 0035 §8); absent on other cards. */
+  readonly slot?: string;
   /** The status the card carries (`markNote`); absent when unmarked. */
   readonly status?: string;
   /** The peer who set the status. */
@@ -278,6 +311,44 @@ export interface ArtifactView {
   readonly ends?: readonly [string, string];
   /** A link card's relation; absent on other kinds. */
   readonly relation?: string;
+  /** `choice` / `placement`: the target notes artifact of this step (ADR 0035 §2, §12). */
+  readonly of?: string;
+  /** `choice`: the options a card may take, in declaration order. */
+  readonly options?: readonly { readonly id: string; readonly label: string }[];
+  /** `choice`: the options are the fixed per-card consent set (ADR 0035 §7). */
+  readonly consent?: true;
+  /** `notes`: the sentence-composer starter shown before the cursor (ADR 0035 §8). */
+  readonly prefix?: string;
+  /** `notes`: the columns a slotted card fills (ADR 0035 §8). */
+  readonly slots?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly prefix?: string;
+  }[];
+  /** `notes`: the assembled sentence template with `{slotId}` placeholders. */
+  readonly sentence?: string;
+  /** A self-attaching chain's maximum length, the root counting as 1 (ADR 0035 §4). */
+  readonly depth?: number;
+  /** `votes`: the points one dot is worth (ADR 0035 §12); absent means 1. */
+  readonly step?: number;
+  /** `votes`: the points allowed on one entry (ADR 0035 §12). */
+  readonly maxPerEntry?: number;
+  /** `votes`: the allocation applies to each slot separately (ADR 0035 §8). */
+  readonly perSlot?: boolean;
+  /** When a held artifact's values open (ADR 0035 §3), resolved for the declaration. */
+  readonly reveal?: 'release' | 'step-end';
+  /** A commitment that asks for a by-when date (ADR 0035 §11). */
+  readonly due?: boolean;
+  /** A commitment others may join as helpers (ADR 0035 §11). */
+  readonly joinable?: boolean;
+  /** A card's own slot on a slotted notes artifact (ADR 0035 §8). */
+  readonly slot?: string;
+  /** A commitment's by-when date, when the writer gave one (ADR 0035 §11). */
+  readonly dueDate?: string;
+  /** A commitment's helpers, by peer id (ADR 0035 §11). */
+  readonly helpers?: readonly string[];
+  /** True when this person is one of the commitment's helpers. */
+  readonly joined?: boolean;
 }
 
 /** A dot count on one entry in a voting step; `forNote` names one card of a notes target. */
@@ -286,6 +357,8 @@ export interface DotCount {
   readonly forId: string;
   readonly forNote?: string;
   readonly dots: number;
+  /** What those dots are worth at the artifact's `step` (dots × step, ADR 0035 §12). */
+  readonly points: number;
   /** Who placed the dots (each voter once, in the order they first voted): a claim's names. */
   readonly voters: readonly string[];
 }
@@ -390,14 +463,36 @@ export interface FlowView {
     readonly forOwner: string;
     readonly forId: string;
     readonly forNote?: string;
+    /** What this dot is worth at the votes artifact's `step`. */
+    readonly points: number;
   }[];
+  /** Visible card placements of the current step's `placement` artifacts (ADR 0035 §2). */
+  readonly placements: readonly PlacementView[];
+  /** Visible card tallies of the current step's `choice` artifacts (ADR 0035 §7, §12). */
+  readonly choices: readonly ChoiceView[];
+  /** Held ballots of the current step, with cast counts only (ADR 0035 §3). */
+  readonly sealed: readonly SealedView[];
+  /** Per-slot dot and point tallies for per-slot votes (ADR 0035 §8). */
+  readonly slotTallies: readonly SlotTally[];
+  /** The string's side boards and their live notes, visible to everyone (ADR 0035 §5). */
+  readonly boards: readonly BoardView[];
+  /** The open-seat circle of the current step, when it declares `roles.pick: 'open'`. */
+  readonly openSeats?: OpenSeatsView;
   /**
    * 25/10 Crowdsourcing. The card the routing hands me this round (never one I wrote), and the
    * score I gave it; `routing` names the round and how many rating rounds the structure runs.
    */
   readonly myCard?: { readonly noteId: string; readonly text: string } | null;
   readonly myScore?: number | null;
-  readonly routing?: { readonly round: number; readonly rounds: number } | null;
+  readonly routing?: {
+    readonly round: number;
+    readonly rounds: number;
+    /** The artifact whose cards are routed (the step's `routing.of`). */
+    readonly of: string;
+    /** Whether routed cards are scored or built on (ADR 0035 §9). */
+    readonly action: 'rate' | 'build';
+    readonly deal: 'rotate' | 'shuffle';
+  } | null;
   /** The cards with released scores, ranked: totals, counts and ties (the countdown). */
   readonly ratings?: readonly RatingView[];
   /** The current step is the countdown: a routing-free step that follows a rated step. */
@@ -830,6 +925,65 @@ export class FlowSession {
     this.command({ type: 'rate', ...options });
   }
 
+  /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
+  choose(artifactId: string, noteId: string, option: string | null): void {
+    this.command({ type: 'choose', artifactId, noteId, option });
+  }
+
+  /** Place one card on some of a `placement` artifact's axes, or lift it with `null`. */
+  placeCard(
+    artifactId: string,
+    noteId: string,
+    values: Readonly<Record<string, number>> | null,
+  ): void {
+    this.command({
+      type: 'placeCard',
+      artifactId,
+      noteId,
+      values: values === null ? null : { ...values },
+    });
+  }
+
+  /** Join or leave a joinable commitment as a helper; `owner` names whose promise it is. */
+  joinCommitment(options: {
+    readonly artifactId: string;
+    readonly owner: string;
+    readonly join: boolean;
+    readonly stepId?: string;
+  }): void {
+    this.command({ type: 'joinCommitment', ...options });
+  }
+
+  /** Take a free seat in an open-seat step (`roles.pick: 'open'`). */
+  takeSeat(): void {
+    this.command({ type: 'takeSeat' });
+  }
+
+  /** Leave an open seat; a facilitator may name `peer` to free somebody else's seat. */
+  leaveSeat(peer?: string): void {
+    this.command(peer === undefined ? { type: 'leaveSeat' } : { type: 'leaveSeat', peer });
+  }
+
+  /** Write a note on one string-level side board. */
+  postBoardNote(boardId: string, text: string): void {
+    this.command({ type: 'postBoardNote', boardId, text });
+  }
+
+  /** Edit one of this person's own notes on a side board. */
+  editBoardNote(boardId: string, noteId: string, text: string): void {
+    this.command({ type: 'editBoardNote', boardId, noteId, text });
+  }
+
+  /** Tear off one of this person's own notes on a side board. */
+  deleteBoardNote(boardId: string, noteId: string): void {
+    this.command({ type: 'deleteBoardNote', boardId, noteId });
+  }
+
+  /** Mark a side-board note `addressed`, or clear the mark with `null` (anyone admitted). */
+  markBoardNote(boardId: string, noteId: string, status: 'addressed' | null): void {
+    this.command({ type: 'markBoardNote', boardId, noteId, status });
+  }
+
   /** This person's place on one axis of a position artifact (`setPosition`), 0–1. */
   setPosition(artifactId: string, axis: string, value: number): void {
     this.command({ type: 'setPosition', artifactId, axis, value });
@@ -875,14 +1029,26 @@ export class FlowSession {
     this.command({ type: 'skipTimer' });
   }
 
-  /** Add one note card to the current step's board; `attachedTo` hangs it on an `attachTo` card. */
-  saveNote(artifactId: string, text: string, attachedTo?: string, broughtFrom?: NoteOrigin): void {
+  /**
+   * Add one note card to the current step's board; `attachedTo` hangs it on an `attachTo` card.
+   * The optional trailing options carry a slotted card's `slot` (ADR 0035 §8) and a
+   * commitment's `due` date (ADR 0035 §11), leaving existing call sites unchanged.
+   */
+  saveNote(
+    artifactId: string,
+    text: string,
+    attachedTo?: string,
+    broughtFrom?: NoteOrigin,
+    options: { readonly slot?: string; readonly due?: string } = {},
+  ): void {
     this.command({
       type: 'postNote',
       artifactId,
       text,
       ...(attachedTo !== undefined ? { attachedTo } : {}),
       ...(broughtFrom !== undefined ? { broughtFrom } : {}),
+      ...(options.slot !== undefined ? { slot: options.slot } : {}),
+      ...(options.due !== undefined && options.due !== '' ? { due: options.due } : {}),
     });
   }
 
@@ -1130,6 +1296,7 @@ export class FlowSession {
       ...(value.pos ? { pos: { ...value.pos } } : {}),
       held: value.held === true,
       ...(value.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
+      ...(value.slot !== undefined ? { slot: value.slot } : {}),
       ...(value.status !== undefined ? { status: value.status } : {}),
       ...(value.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
       ...(value.reason !== undefined ? { reason: value.reason } : {}),
@@ -1161,7 +1328,12 @@ export class FlowSession {
     const dealt =
       routing === undefined
         ? null
-        : routedTo(routingOrder(routedCards), routing.round, this.#ownPeerId);
+        : routedTo(
+            routingOrder(routedCards),
+            routing.round,
+            this.#ownPeerId,
+            routing.deal ?? 'rotate',
+          );
     const myCard =
       dealt === null ? null : { noteId: dealt.noteId, text: cardText.get(dealt.noteId) ?? '' };
     const myRating = state.artifacts.find(
@@ -1178,6 +1350,9 @@ export class FlowSession {
             round: routing.round,
             rounds: structure.steps.filter((candidate) => candidate.routing?.of === routing.of)
               .length,
+            of: routing.of,
+            action: routing.action ?? 'rate',
+            deal: routing.deal ?? 'rotate',
           };
     const noteIds = new Set(
       step?.artifacts
@@ -1549,6 +1724,10 @@ export class FlowSession {
                 ? rawLabel.slice(4)
                 : '';
         const label = rest === '' ? rawLabel : `${rest[0]?.toUpperCase()}${rest.slice(1)}`;
+        const helpers =
+          artifact.kind === 'commitment' && step !== undefined
+            ? helpersOf(state, step.id, artifact.id, owner)
+            : undefined;
         artifacts.push({
           artifactId: artifact.id,
           kind: artifact.kind,
@@ -1566,8 +1745,34 @@ export class FlowSession {
           ...(value !== undefined ? { bornStepId: value.bornStepId ?? value.stepId } : {}),
           ...(value?.pos ? { pos: { ...value.pos } } : {}),
           ...(artifact.jar !== undefined ? { jar: artifact.jar } : {}),
+          ...(artifact.step !== undefined ? { step: artifact.step } : {}),
+          ...(artifact.maxPerEntry !== undefined ? { maxPerEntry: artifact.maxPerEntry } : {}),
+          ...(artifact.perSlot === true ? { perSlot: true } : {}),
+          ...(artifact.of !== undefined ? { of: artifact.of } : {}),
+          ...(artifact.options !== undefined
+            ? { options: artifact.options.map((option) => ({ ...option })) }
+            : {}),
+          ...(artifact.consent === true ? { consent: true as const } : {}),
+          ...(artifact.prefix !== undefined ? { prefix: artifact.prefix } : {}),
+          ...(artifact.slots !== undefined
+            ? { slots: artifact.slots.map((slot) => ({ ...slot })) }
+            : {}),
+          ...(artifact.sentence !== undefined ? { sentence: artifact.sentence } : {}),
+          ...(artifact.depth !== undefined ? { depth: artifact.depth } : {}),
+          ...(artifact.held === true
+            ? { reveal: resolvedRevealOf(artifact) }
+            : artifact.reveal !== undefined
+              ? { reveal: artifact.reveal }
+              : {}),
+          ...(artifact.due === true ? { due: true } : {}),
+          ...(artifact.joinable === true ? { joinable: true } : {}),
           ...(artifact.attachTo !== undefined ? { attachTo: artifact.attachTo } : {}),
           ...(value?.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
+          ...(value?.slot !== undefined ? { slot: value.slot } : {}),
+          ...(value?.due !== undefined ? { dueDate: value.due } : {}),
+          ...(helpers !== undefined
+            ? { helpers: [...helpers], joined: helpers.includes(this.#ownPeerId) }
+            : {}),
           ...(value?.status !== undefined ? { status: value.status } : {}),
           ...(value?.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
           ...(value?.reason !== undefined ? { reason: value.reason } : {}),
@@ -1585,11 +1790,13 @@ export class FlowSession {
       }
     }
     const votes = declared.find((artifact) => artifact.kind === 'votes');
+    const votesStep = votes?.step ?? 1;
     const dots: DotCount[] = votes
       ? countDots(
           state.artifacts.filter(
             (value) => value.artifactId === votes.id && value.stepId === step?.id,
           ),
+          votesStep,
         )
       : [];
     // The dots this person cast in the running step: their own votes value, read as targets.
@@ -1609,7 +1816,27 @@ export class FlowSession {
         forOwner: dot.for,
         forId: dot.entry,
         ...(dot.note !== undefined ? { forNote: dot.note } : {}),
+        points: votesStep,
       }));
+    const primitiveContext: PrimitiveContext | null =
+      step === undefined
+        ? null
+        : {
+            state,
+            step,
+            ownPeerId: this.#ownPeerId,
+            ownGroupId: ownGroup?.id,
+            nameOfOwner,
+            visible,
+            agent: meAgent,
+            visibilityOf,
+          };
+    const placements = primitiveContext === null ? [] : placementViews(primitiveContext);
+    const choices = primitiveContext === null ? [] : choiceViews(primitiveContext);
+    const sealed = primitiveContext === null ? [] : sealedViews(primitiveContext);
+    const slotTallyViews = primitiveContext === null ? [] : slotTallies(primitiveContext);
+    const boards = boardViews(state, nameOfOwner);
+    const openSeats = step === undefined ? undefined : openSeatsView(state, step, this.#ownPeerId);
     const timer = step?.timer;
     const clusters = state.clusters
       .filter((entry) => step !== undefined && entry.stepId === step.id)
@@ -1750,6 +1977,7 @@ export class FlowSession {
                 state.outputs.filter(
                   (value) => value.stepId === prior.id && value.artifactId === priorVotes.id,
                 ),
+                priorVotes.step ?? 1,
               );
         const entries = values.flatMap((value) =>
           (kindIsList(artifact.kind) ? listOf(value) : [value.text])
@@ -1849,6 +2077,12 @@ export class FlowSession {
       artifacts,
       dots,
       myDots,
+      placements,
+      choices,
+      sealed,
+      slotTallies: slotTallyViews,
+      boards,
+      ...(openSeats !== undefined ? { openSeats } : {}),
       timerPolicy: {
         pausable: timer?.pausable ?? true,
         extendable: timer?.extendable ?? true,
@@ -2025,6 +2259,7 @@ function positionOfText(text: string): Record<string, number> {
 /** How many dots each entry of a voting step has drawn. */
 function countDots(
   artifacts: readonly { readonly text: string; readonly owner: string }[],
+  step = 1,
 ): DotCount[] {
   const counts = new Map<string, DotCount>();
   for (const artifact of artifacts) {
@@ -2043,11 +2278,13 @@ function countDots(
       const key = `${record['for']}\u0000${record['entry']}\u0000${note ?? ''}`;
       const current = counts.get(key);
       const voters = current?.voters ?? [];
+      const dots = (current?.dots ?? 0) + 1;
       counts.set(key, {
         forOwner: record['for'],
         forId: record['entry'],
         ...(note !== undefined ? { forNote: note } : {}),
-        dots: (current?.dots ?? 0) + 1,
+        dots,
+        points: dots * step,
         voters: voters.includes(artifact.owner) ? voters : [...voters, artifact.owner],
       });
     }

@@ -4,6 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import type { LsStringPlan } from '@libcon/engine';
+import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
+
 import { FlowSession, planForStructure, type FlowView } from '../src/flow-session.js';
 
 /** One session per peer; the host is the state host, the rest are participants. */
@@ -471,5 +474,593 @@ describe('carry-over defaults and transition screens', () => {
     expect(solo?.label).toBe('Answer');
     const heard = raw.find((artifact) => artifact.items.includes('heard in the rounds'));
     expect(heard?.label).toBe('What partners told me');
+  });
+});
+
+/**
+ * One structure exercising every ADR 0035 primitive through the generic view layer: consent
+ * and placement ballots, a budget vote, a sentence composer with per-slot votes, joinable
+ * commitments with a due date, open seats, build routing and string-level side boards.
+ */
+function primitivePlan(): LsStringPlan {
+  const structure = summarizeStructure(
+    structureDefinitionSchema.parse({
+      id: 'primitives',
+      title: 'Primitives',
+      summary: 'A structure that exercises the democratic primitives.',
+      attribution: { authors: 'Tests', url: 'https://example.test/primitives' },
+      invitation: 'Try the primitives.',
+      steps: [
+        {
+          id: 'ballots',
+          title: 'Ballots',
+          prompt: 'Choose among ideas and place them on the axes.',
+          grouping: { kind: 'solo' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'ideas',
+              kind: { kind: 'notes' },
+              scope: 'participant',
+              carry: 'own',
+              label: 'Ideas',
+            },
+            {
+              id: 'verdict',
+              kind: {
+                kind: 'choice',
+                of: 'ideas',
+                options: [
+                  { id: 'agree', label: 'Agree' },
+                  { id: 'not-yet', label: 'Not yet' },
+                  { id: 'object', label: 'Object' },
+                ],
+                consent: true,
+              },
+              scope: 'participant',
+              carry: 'none',
+              label: 'Verdict',
+            },
+            {
+              id: 'map',
+              kind: { kind: 'placement', of: 'ideas', axes: ['impact', 'effort'] },
+              scope: 'participant',
+              carry: 'none',
+              label: 'Map',
+            },
+            {
+              id: 'budget',
+              kind: { kind: 'votes', allocation: 10, step: 5 },
+              scope: 'participant',
+              carry: 'none',
+              label: 'Budget',
+            },
+            {
+              id: 'whys',
+              kind: { kind: 'notes', attachTo: 'whys', depth: 3 },
+              scope: 'participant',
+              carry: 'none',
+              label: 'Why',
+            },
+          ],
+          visibility: 'agents-excluded',
+        },
+        {
+          id: 'assemble',
+          title: 'Assemble',
+          prompt: 'Write a sentence in columns.',
+          grouping: { kind: 'solo' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'parts',
+              kind: {
+                kind: 'notes',
+                prefix: 'We ',
+                slots: [
+                  { id: 'who', label: 'Who', prefix: 'will ' },
+                  { id: 'what', label: 'What', prefix: 'do ' },
+                ],
+                sentence: 'We will {who} do {what}',
+              },
+              scope: 'participant',
+              carry: 'own',
+              label: 'Parts',
+            },
+            {
+              id: 'slot-votes',
+              kind: { kind: 'votes', allocation: 4, step: 2, perSlot: true },
+              scope: 'participant',
+              carry: 'none',
+              label: 'Slot votes',
+            },
+          ],
+          visibility: 'all',
+        },
+        {
+          id: 'commit',
+          title: 'Commit',
+          prompt: 'Name your next step and when it is due.',
+          grouping: { kind: 'solo' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'promises',
+              kind: { kind: 'commitment', due: true, joinable: true },
+              scope: 'participant',
+              carry: 'own',
+              label: 'Promises',
+            },
+          ],
+          visibility: 'all',
+        },
+        {
+          id: 'seats',
+          title: 'Seats',
+          prompt: 'Take a seat in the circle.',
+          grouping: { kind: 'all' },
+          durationMs: 60_000,
+          roles: { round: 1, pick: 'open', seats: 3 },
+          artifacts: [],
+          visibility: 'all',
+        },
+        {
+          id: 'build',
+          title: 'Build',
+          prompt: 'Build on the card you were handed.',
+          grouping: { kind: 'solo' },
+          durationMs: 60_000,
+          routing: { of: 'pieces', round: 1, action: 'build', deal: 'shuffle' },
+          artifacts: [
+            {
+              id: 'pieces',
+              kind: { kind: 'notes' },
+              scope: 'participant',
+              carry: 'own',
+              label: 'Pieces',
+            },
+            {
+              id: 'extensions',
+              kind: { kind: 'notes', attachTo: 'pieces' },
+              scope: 'participant',
+              carry: 'none',
+              label: 'Extensions',
+            },
+          ],
+          visibility: 'all',
+        },
+      ],
+    }),
+  );
+  return {
+    id: 'primitives-string',
+    title: 'Primitives',
+    summary: 'A string that exercises the democratic primitives.',
+    invitation: 'Try the primitives.',
+    boards: [{ id: 'parking', label: 'Parking lot', prompt: 'Leave it for later.' }],
+    steps: [{ structureId: 'primitives', run: 'full', carryOver: [] }],
+    structures: [structure],
+  };
+}
+
+describe('democratic primitives in the agent-peer view', () => {
+  it('seals consent choices until the reveal, then reports the outcome rule and tallies', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const p2 = session(sessions, 'p2');
+    host.startString(primitivePlan());
+    p1.saveNote('ideas', 'First idea');
+    p2.saveNote('ideas', 'Second idea');
+    host.saveNote('ideas', 'Third idea');
+    const cards = host
+      .view()
+      .artifacts.filter((artifact) => artifact.kind === 'notes' && artifact.text !== '');
+    const first = cards.find((card) => card.text === 'First idea')?.noteId;
+    const second = cards.find((card) => card.text === 'Second idea')?.noteId;
+    if (first === undefined || second === undefined) throw new Error('the idea cards are visible');
+
+    const verdict = p1.view().artifacts.find((artifact) => artifact.artifactId === 'verdict');
+    expect(verdict).toMatchObject({
+      kind: 'choice',
+      of: 'ideas',
+      consent: true,
+      reveal: 'step-end',
+    });
+    expect(verdict?.options?.map((option) => option.id)).toEqual(['agree', 'not-yet', 'object']);
+    expect(p1.view().artifacts.find((artifact) => artifact.artifactId === 'whys')).toMatchObject({
+      attachTo: 'whys',
+      depth: 3,
+    });
+
+    p1.choose('verdict', first, 'agree');
+    p2.choose('verdict', first, 'object');
+    host.choose('verdict', second, 'not-yet');
+
+    const before = p1.view().choices.find((choice) => choice.artifactId === 'verdict');
+    expect(before?.revealed).toBe(false);
+    const firstBefore = before?.cards.find((card) => card.noteId === first);
+    expect(firstBefore?.mine).toBe('agree');
+    expect(firstBefore?.outcome).toBe('pending');
+    expect(firstBefore?.tallies.find((tally) => tally.option === 'agree')?.count).toBe(1);
+    expect(firstBefore?.tallies.find((tally) => tally.option === 'object')?.count).toBe(0);
+    expect(host.view().sealed).toContainEqual({
+      artifactId: 'verdict',
+      kind: 'choice',
+      cast: 3,
+      reveal: 'step-end',
+    });
+
+    host.release('verdict');
+    const after = p1.view().choices.find((choice) => choice.artifactId === 'verdict');
+    expect(after?.revealed).toBe(true);
+    const firstAfter = after?.cards.find((card) => card.noteId === first);
+    expect(firstAfter?.outcome).toBe('objected');
+    expect(firstAfter?.tallies).toEqual([
+      { option: 'agree', label: 'Agree', count: 1, voters: ['p1'] },
+      { option: 'not-yet', label: 'Not yet', count: 0, voters: [] },
+      { option: 'object', label: 'Object', count: 1, voters: ['p2'] },
+    ]);
+    const secondAfter = after?.cards.find((card) => card.noteId === second);
+    expect(secondAfter?.mine).toBeNull();
+    expect(secondAfter?.outcome).toBe('agreed');
+    expect(secondAfter?.tallies.find((tally) => tally.option === 'not-yet')?.count).toBe(1);
+    expect(p1.view().sealed.some((entry) => entry.artifactId === 'verdict')).toBe(false);
+  });
+
+  it('hides held placements, then reports the spread extremes across everyone', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const p2 = session(sessions, 'p2');
+    host.startString(primitivePlan());
+    p1.saveNote('ideas', 'Place me');
+    const noteId = p1.view().artifacts.find((artifact) => artifact.text === 'Place me')?.noteId;
+    if (noteId === undefined) throw new Error('the card to place is visible');
+
+    const mapDecl = p1.view().artifacts.find((artifact) => artifact.artifactId === 'map');
+    expect(mapDecl).toMatchObject({
+      kind: 'placement',
+      of: 'ideas',
+      axes: ['impact', 'effort'],
+      reveal: 'step-end',
+    });
+    const budgetDecl = p1.view().artifacts.find((artifact) => artifact.artifactId === 'budget');
+    expect(budgetDecl).toMatchObject({ jar: 10, step: 5 });
+
+    p1.placeCard('map', noteId, { impact: 0.1, effort: 0.5 });
+    p2.placeCard('map', noteId, { impact: 0.5, effort: 0.2 });
+    host.placeCard('map', noteId, { impact: 0.9, effort: 0.8 });
+
+    const before = p1.view().placements.find((placement) => placement.artifactId === 'map');
+    expect(before?.revealed).toBe(false);
+    const cardBefore = before?.cards.find((card) => card.noteId === noteId);
+    expect(cardBefore?.mine).toEqual({ impact: 0.1, effort: 0.5 });
+    expect(cardBefore?.placements).toHaveLength(1);
+    expect(cardBefore?.placements[0]).toMatchObject({
+      owner: 'p1',
+      values: { impact: 0.1, effort: 0.5 },
+    });
+    expect(cardBefore?.spread.impact).toEqual({
+      count: 1,
+      min: 0.1,
+      max: 0.1,
+      minOwners: ['p1'],
+      maxOwners: ['p1'],
+    });
+    expect(host.view().sealed).toContainEqual(
+      expect.objectContaining({ artifactId: 'map', cast: 3 }),
+    );
+
+    host.release('map');
+    const after = p1.view().placements.find((placement) => placement.artifactId === 'map');
+    expect(after?.revealed).toBe(true);
+    const cardAfter = after?.cards.find((card) => card.noteId === noteId);
+    expect(cardAfter?.placements.map((entry) => entry.owner).sort()).toEqual(['host', 'p1', 'p2']);
+    expect(cardAfter?.spread.impact).toEqual({
+      count: 3,
+      min: 0.1,
+      max: 0.9,
+      minOwners: ['p1'],
+      maxOwners: ['host'],
+    });
+    expect(cardAfter?.spread.effort).toEqual({
+      count: 3,
+      min: 0.2,
+      max: 0.8,
+      minOwners: ['p2'],
+      maxOwners: ['host'],
+    });
+    expect(cardAfter?.mine).toEqual({ impact: 0.1, effort: 0.5 });
+    expect(after?.mine[noteId]).toEqual({ impact: 0.1, effort: 0.5 });
+  });
+
+  it('counts per-slot votes in points and keeps the tallies sealed until release', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const p2 = session(sessions, 'p2');
+    host.startString(primitivePlan());
+    advanceTo(sessions, 'assemble');
+
+    const partsDecl = p1.view().artifacts.find((artifact) => artifact.artifactId === 'parts');
+    expect(partsDecl).toMatchObject({
+      prefix: 'We ',
+      sentence: 'We will {who} do {what}',
+      slots: [
+        { id: 'who', label: 'Who', prefix: 'will ' },
+        { id: 'what', label: 'What', prefix: 'do ' },
+      ],
+    });
+    const votesDecl = p1.view().artifacts.find((artifact) => artifact.artifactId === 'slot-votes');
+    expect(votesDecl).toMatchObject({
+      jar: 4,
+      step: 2,
+      perSlot: true,
+      reveal: 'step-end',
+    });
+
+    p1.saveNote('parts', 'Ada', undefined, undefined, { slot: 'who' });
+    p2.saveNote('parts', 'run', undefined, undefined, { slot: 'who' });
+    p1.saveNote('parts', 'the meeting', undefined, undefined, { slot: 'what' });
+    const cards = p1
+      .view()
+      .artifacts.filter((artifact) => artifact.artifactId === 'parts' && artifact.text !== '');
+    const p1Who = cards.find((card) => card.text === 'Ada');
+    const p2Who = cards.find((card) => card.text === 'run');
+    const p1What = cards.find((card) => card.text === 'the meeting');
+    if (
+      p1Who?.noteId === undefined ||
+      p2Who?.noteId === undefined ||
+      p1What?.noteId === undefined
+    ) {
+      throw new Error('the slotted cards are visible');
+    }
+    expect(p2Who.slot).toBe('who');
+    expect(p1What.slot).toBe('what');
+
+    p1.vote({
+      artifactId: 'slot-votes',
+      forOwner: 'p2',
+      forId: 'parts',
+      noteFor: p2Who.noteId,
+    });
+    p1.vote({
+      artifactId: 'slot-votes',
+      forOwner: 'p1',
+      forId: 'parts',
+      noteFor: p1What.noteId,
+    });
+    p2.vote({
+      artifactId: 'slot-votes',
+      forOwner: 'p1',
+      forId: 'parts',
+      noteFor: p1Who.noteId,
+    });
+
+    // Before release, each voter sees only their own dots; the sealed count names how many
+    // people have voted, not what they cast.
+    expect(host.view().sealed).toContainEqual(
+      expect.objectContaining({ artifactId: 'slot-votes', cast: 2 }),
+    );
+    const p1Slots = p1.view().slotTallies;
+    expect(p1Slots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ slot: 'who', dots: 1, points: 2, voters: ['p1'] }),
+        expect.objectContaining({ slot: 'what', dots: 1, points: 2, voters: ['p1'] }),
+      ]),
+    );
+    expect(p1.view().myDots).toHaveLength(2);
+    expect(p1.view().myDots.every((dot) => dot.points === 2)).toBe(true);
+
+    host.release('slot-votes');
+    const slots = host.view().slotTallies;
+    expect(slots).toEqual([
+      {
+        artifactId: 'slot-votes',
+        slot: 'who',
+        label: 'Who',
+        dots: 2,
+        points: 4,
+        voters: ['p1', 'p2'],
+      },
+      {
+        artifactId: 'slot-votes',
+        slot: 'what',
+        label: 'What',
+        dots: 1,
+        points: 2,
+        voters: ['p1'],
+      },
+    ]);
+    expect(host.view().dots).toContainEqual(
+      expect.objectContaining({
+        forOwner: 'p2',
+        forId: 'parts',
+        forNote: p2Who.noteId,
+        dots: 1,
+        points: 2,
+        voters: ['p1'],
+      }),
+    );
+    expect(host.view().sealed.some((entry) => entry.artifactId === 'slot-votes')).toBe(false);
+  });
+
+  it('tracks open seats: taking, leaving and a facilitator freeing a seat', () => {
+    const sessions = roomOf(3);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const p2 = session(sessions, 'p2');
+    const p3 = session(sessions, 'p3');
+    host.startString(primitivePlan());
+    expect(p1.view().openSeats).toBeUndefined();
+    advanceTo(sessions, 'seats');
+    expect(p1.view().openSeats).toEqual({ seats: 3, seated: [], mine: false });
+
+    p1.takeSeat();
+    p2.takeSeat();
+    p3.takeSeat();
+    expect(p1.view().openSeats).toEqual({ seats: 3, seated: ['p1', 'p2', 'p3'], mine: true });
+    host.takeSeat();
+    expect(host.view().refusal).toBe('invalid');
+    expect(host.view().openSeats?.mine).toBe(false);
+
+    p1.leaveSeat();
+    expect(host.view().openSeats).toEqual({ seats: 3, seated: ['p2', 'p3'], mine: false });
+    host.takeSeat();
+    expect(host.view().openSeats).toEqual({
+      seats: 3,
+      seated: ['p2', 'p3', 'host'],
+      mine: true,
+    });
+    host.leaveSeat('p2');
+    expect(host.view().openSeats).toEqual({ seats: 3, seated: ['p3', 'host'], mine: true });
+  });
+
+  it('keeps string-level boards in write order, visible even to an excluded agent', () => {
+    const sessions = hub(['host', 'p1', 'bot']);
+    const host = session(sessions, 'host');
+    host.admitPeer('p1', 'Ada', ['contribute']);
+    session(sessions, 'p1').resync();
+    host.admitPeer('bot', 'Bot', ['observe', 'contribute'], { agent: true });
+    const bot = session(sessions, 'bot');
+    bot.resync();
+    host.startString(primitivePlan());
+    const p1 = session(sessions, 'p1');
+    expect(p1.view().boards).toEqual([
+      { id: 'parking', label: 'Parking lot', prompt: 'Leave it for later.', notes: [] },
+    ]);
+
+    p1.postBoardNote('parking', 'First later topic');
+    host.postBoardNote('parking', 'Second later topic');
+    const board = p1.view().boards[0];
+    expect(board?.notes.map((note) => note.text)).toEqual([
+      'First later topic',
+      'Second later topic',
+    ]);
+    expect(board?.notes[0]).toMatchObject({ boardId: 'parking', owner: 'p1', ownerName: 'Ada' });
+    const firstId = board?.notes[0]?.noteId;
+    if (firstId === undefined) throw new Error('the board note has an id');
+
+    p1.editBoardNote('parking', firstId, 'First later topic, edited');
+    expect(p1.view().boards[0]?.notes[0]?.text).toBe('First later topic, edited');
+    host.markBoardNote('parking', firstId, 'addressed');
+    expect(p1.view().boards[0]?.notes[0]).toMatchObject({
+      status: 'addressed',
+      statusBy: 'host',
+    });
+    expect(bot.view().boards[0]?.notes[0]?.status).toBe('addressed');
+
+    // The agents-excluded ballots step hides its values from the agent, but not the side board.
+    expect(bot.view().agent).toBe(true);
+    expect(bot.view().choices[0]?.cards).toEqual([]);
+    expect(bot.view().sealed).toEqual([]);
+    expect(bot.view().boards[0]?.notes).toHaveLength(2);
+
+    host.markBoardNote('parking', firstId, null);
+    expect(p1.view().boards[0]?.notes[0]?.status).toBeUndefined();
+    host.deleteBoardNote('parking', firstId);
+    expect(host.view().refusal).toBe('unknown-note');
+    p1.deleteBoardNote('parking', firstId);
+    expect(p1.view().boards[0]?.notes.map((note) => note.text)).toEqual(['Second later topic']);
+    host.advance();
+    expect(p1.view().stepId).toBe('assemble');
+    expect(p1.view().boards[0]?.notes).toHaveLength(1);
+  });
+
+  it('shows commitment due dates and helpers, and whether I joined', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const p2 = session(sessions, 'p2');
+    host.startString(primitivePlan());
+    advanceTo(sessions, 'commit');
+    expect(
+      p1.view().artifacts.find((artifact) => artifact.artifactId === 'promises'),
+    ).toMatchObject({ due: true, joinable: true });
+
+    p1.saveNote('promises', 'I will run the retro', undefined, undefined, { due: '2026-12-30' });
+    const seen = p2
+      .view()
+      .artifacts.find((artifact) => artifact.artifactId === 'promises' && artifact.owner === 'p1');
+    expect(seen).toMatchObject({
+      text: 'I will run the retro',
+      dueDate: '2026-12-30',
+      helpers: [],
+      joined: false,
+    });
+
+    p2.joinCommitment({ artifactId: 'promises', owner: 'p1', join: true });
+    expect(
+      p2
+        .view()
+        .artifacts.find(
+          (artifact) => artifact.artifactId === 'promises' && artifact.owner === 'p1',
+        ),
+    ).toMatchObject({ helpers: ['p2'], joined: true });
+    expect(
+      p1
+        .view()
+        .artifacts.find(
+          (artifact) => artifact.artifactId === 'promises' && artifact.owner === 'p1',
+        ),
+    ).toMatchObject({ helpers: ['p2'], joined: false });
+
+    host.joinCommitment({ artifactId: 'promises', owner: 'p1', join: true });
+    expect(
+      p1
+        .view()
+        .artifacts.find(
+          (artifact) => artifact.artifactId === 'promises' && artifact.owner === 'p1',
+        ),
+    ).toMatchObject({ helpers: ['p2', 'host'], joined: false });
+    p2.joinCommitment({ artifactId: 'promises', owner: 'p1', join: false });
+    expect(
+      p1
+        .view()
+        .artifacts.find(
+          (artifact) => artifact.artifactId === 'promises' && artifact.owner === 'p1',
+        ),
+    ).toMatchObject({ helpers: ['host'] });
+
+    p1.joinCommitment({ artifactId: 'promises', owner: 'p1', join: true });
+    expect(p1.view().refusal).toBe('invalid');
+  });
+
+  it('generalises routing to a build step with a shuffle deal', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const p2 = session(sessions, 'p2');
+    host.startString(primitivePlan());
+    advanceTo(sessions, 'build');
+    p1.saveNote('pieces', 'Piece one');
+    p2.saveNote('pieces', 'Piece two');
+    host.saveNote('pieces', 'Piece three');
+
+    const view = p1.view();
+    expect(view.routing).toEqual({
+      round: 1,
+      rounds: 1,
+      of: 'pieces',
+      action: 'build',
+      deal: 'shuffle',
+    });
+    const myCard = view.myCard;
+    if (!myCard) throw new Error('a card is routed to p1');
+    const ownPiece = view.artifacts.find(
+      (artifact) => artifact.artifactId === 'pieces' && artifact.text === 'Piece one',
+    );
+    expect(myCard.noteId).not.toBe(ownPiece?.noteId);
+    p1.saveNote('extensions', 'Build on it', myCard.noteId);
+    const extension = p2
+      .view()
+      .artifacts.find(
+        (artifact) => artifact.artifactId === 'extensions' && artifact.text === 'Build on it',
+      );
+    expect(extension?.attachedTo).toBe(myCard.noteId);
+    expect(
+      p2.view().artifacts.find((artifact) => artifact.artifactId === 'extensions')?.attachTo,
+    ).toBe('pieces');
   });
 });

@@ -7,13 +7,20 @@
    * The writing a running step asks for, set in the anchor under the prompt: one composer per
    * declared artifact that takes words (`notes`, `commitment`, `list`). A person has one answer
    * per `notes` or `commitment` artifact: saving again edits that answer in place, it never adds
-   * a second one. The board shows what everybody wrote (`ArtifactPanels`).
+   * a second one. A slotted notes artifact picks its column with a slot picker, shows the
+   * declaration's prefix before the cursor (ADR 0035 §8), and a commitment that asks for a date
+   * offers an optional by-when input (ADR 0035 §11). The board shows what everybody wrote
+   * (`ArtifactPanels`).
    */
   interface Props {
     readonly artifacts: readonly ArtifactView[];
     readonly ownPeerId: string;
     readonly visibility: StepVisibility;
-    readonly onSaveNote: (artifactId: string, text: string) => void;
+    readonly onSaveNote: (
+      artifactId: string,
+      text: string,
+      options?: { readonly slot?: string; readonly due?: string },
+    ) => void;
     readonly onEditNote: (artifactId: string, noteId: string, text: string) => void;
   }
 
@@ -30,8 +37,12 @@
     ),
   );
 
-  /** What the person is typing, keyed by artifact id. */
+  /** What the person is typing, keyed by artifact and (for slotted notes) slot. */
   let drafts = $state<Record<string, string>>({});
+  /** The optional by-when date a commitment composer carries, keyed by artifact id. */
+  let dueDrafts = $state<Record<string, string>>({});
+  /** The slot selected in each slotted notes composer, keyed by artifact id. */
+  let chosenSlots = $state<Record<string, string>>({});
   /** The artifact whose last submit was empty: say why nothing was saved. */
   let emptyFor = $state<string | null>(null);
 
@@ -41,8 +52,68 @@
     'agents-excluded': 'Shared with the room. Agents do not see it.',
   };
 
-  /** This person's own answer to a participant-scoped `notes` or `commitment` artifact, if any. */
+  /** The selected slot of a slotted notes artifact, or undefined for any other artifact. */
+  function slotIdOf(artifact: ArtifactView): string | undefined {
+    if (artifact.kind !== 'notes' || artifact.slots === undefined || artifact.slots.length === 0) {
+      return undefined;
+    }
+    return chosenSlots[artifact.artifactId] ?? artifact.slots[0]?.id;
+  }
+
+  /** The draft key: one draft per artifact, or per slot when the artifact is slotted. */
+  function draftKey(artifact: ArtifactView, slotId: string | undefined): string {
+    return `${artifact.artifactId}\u0000${slotId ?? ''}`;
+  }
+
+  /** The starter text shown before the cursor and stored at the front of the full sentence. */
+  function prefixOf(artifact: ArtifactView, slotId: string | undefined): string {
+    if (artifact.prefix === undefined && (artifact.slots === undefined || slotId === undefined)) {
+      return '';
+    }
+    const slot = artifact.slots?.find((candidate) => candidate.id === slotId);
+    return `${artifact.prefix ?? ''}${slot?.prefix ?? ''}`;
+  }
+
+  /** What the field holds when an existing saved sentence already starts with the prefix. */
+  function tailOf(text: string, prefix: string): string {
+    return prefix !== '' && text.startsWith(prefix) ? text.slice(prefix.length) : text;
+  }
+
+  /** The full sentence stored for what is currently typed, prefix included once. */
+  function fullText(artifact: ArtifactView, tail: string): string {
+    const slotId = slotIdOf(artifact);
+    const prefix = prefixOf(artifact, slotId);
+    const trimmed = tail.trim();
+    if (prefix === '' || trimmed.startsWith(prefix)) return trimmed;
+    return `${prefix}${trimmed}`;
+  }
+
+  /** This person's own answer to a participant-scoped `notes` artifact (not slotted), if any. */
   function mineOf(artifact: ArtifactView): ArtifactView | undefined {
+    if (artifact.scope !== 'participant') return undefined;
+    return artifacts.findLast(
+      (candidate) =>
+        candidate.artifactId === artifact.artifactId &&
+        candidate.owner === ownPeerId &&
+        candidate.text !== '' &&
+        candidate.slot === undefined,
+    );
+  }
+
+  /** This person's own card in one slot of a slotted notes artifact, if they wrote one. */
+  function mineInSlot(artifact: ArtifactView, slotId: string): ArtifactView | undefined {
+    if (artifact.scope !== 'participant') return undefined;
+    return artifacts.findLast(
+      (candidate) =>
+        candidate.artifactId === artifact.artifactId &&
+        candidate.owner === ownPeerId &&
+        candidate.text !== '' &&
+        candidate.slot === slotId,
+    );
+  }
+
+  /** This person's own answer to a participant-scoped commitment, if any. */
+  function myCommitmentOf(artifact: ArtifactView): ArtifactView | undefined {
     if (artifact.scope !== 'participant') return undefined;
     return artifacts.findLast(
       (candidate) =>
@@ -52,6 +123,11 @@
     );
   }
 
+  /** The card this composer edits for a notes artifact, following the selected slot. */
+  function mineFor(artifact: ArtifactView, slotId: string | undefined): ArtifactView | undefined {
+    return slotId === undefined ? mineOf(artifact) : mineInSlot(artifact, slotId);
+  }
+
   /** Enter posts, Shift+Enter makes a new line: the same composer gesture as every board. */
   function submitOnEnter(event: KeyboardEvent): void {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -59,42 +135,105 @@
     (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
   }
 
+  /** Switching slots loads this person's card for that slot into its own draft. */
+  function changeSlot(artifact: ArtifactView, event: Event): void {
+    const slotId = (event.currentTarget as HTMLSelectElement).value;
+    chosenSlots[artifact.artifactId] = slotId;
+    const key = draftKey(artifact, slotId);
+    if (drafts[key] !== undefined) return;
+    const mine = mineInSlot(artifact, slotId);
+    drafts[key] = mine === undefined ? '' : tailOf(mine.text, prefixOf(artifact, slotId));
+  }
+
   /** An answer is edited where it is written: its field holds the saved text until it changes. */
   $effect(() => {
     for (const artifact of declared) {
-      const mine = artifact.kind === 'notes' ? mineOf(artifact) : undefined;
-      if (mine && drafts[artifact.artifactId] === undefined)
-        drafts[artifact.artifactId] = mine.text;
+      const slotId = slotIdOf(artifact);
+      const key = draftKey(artifact, slotId);
+      if (artifact.kind === 'notes') {
+        if (drafts[key] !== undefined) continue;
+        const mine = mineFor(artifact, slotId);
+        if (mine) drafts[key] = tailOf(mine.text, prefixOf(artifact, slotId));
+      } else if (artifact.kind === 'commitment') {
+        if (dueDrafts[artifact.artifactId] !== undefined) continue;
+        const mine = myCommitmentOf(artifact);
+        if (mine?.dueDate !== undefined) dueDrafts[artifact.artifactId] = mine.dueDate;
+      }
     }
   });
 
   function save(event: SubmitEvent, artifact: ArtifactView): void {
     event.preventDefault();
-    const text = (drafts[artifact.artifactId] ?? '').trim();
-    if (text === '') {
+    const slotId = slotIdOf(artifact);
+    const key = draftKey(artifact, slotId);
+    const typed = (drafts[key] ?? '').trim();
+    if (typed === '') {
       emptyFor = artifact.artifactId;
       return;
     }
     emptyFor = null;
-    if (artifact.kind !== 'notes') {
-      onSaveNote(artifact.artifactId, text);
-      drafts[artifact.artifactId] = '';
+    const prefix = prefixOf(artifact, slotId);
+    const text = prefix !== '' && !typed.startsWith(prefix) ? `${prefix}${typed}` : typed;
+    if (artifact.kind === 'list') {
+      onSaveNote(artifact.artifactId, typed);
+      drafts[key] = '';
+      return;
+    }
+    if (artifact.kind === 'commitment') {
+      const due = (dueDrafts[artifact.artifactId] ?? '').trim();
+      onSaveNote(artifact.artifactId, text, due !== '' ? { due } : undefined);
+      drafts[key] = '';
       return;
     }
     // A note answer stays in its field: the field is the answer, and saving again changes it.
-    drafts[artifact.artifactId] = text;
-    const mine = mineOf(artifact);
+    drafts[key] = typed;
+    const mine = mineFor(artifact, slotId);
     if (mine?.text === text) return;
     if (mine?.noteId !== undefined) onEditNote(artifact.artifactId, mine.noteId, text);
-    else onSaveNote(artifact.artifactId, text);
+    else {
+      onSaveNote(artifact.artifactId, text, slotId !== undefined ? { slot: slotId } : undefined);
+    }
   }
 </script>
 
 {#each declared as artifact (artifact.artifactId)}
-  {@const mine = artifact.kind === 'notes' ? mineOf(artifact) : undefined}
+  {@const slotId = slotIdOf(artifact)}
+  {@const key = draftKey(artifact, slotId)}
+  {@const prefix = prefixOf(artifact, slotId)}
+  {@const mine = artifact.kind === 'notes' ? mineFor(artifact, slotId) : undefined}
   {@const isNote = artifact.kind === 'notes'}
   <section class="flex min-w-0 flex-col gap-2" data-testid="step-composer">
     <h3 class="label-caps opacity-80">{artifact.label}</h3>
+
+    {#if artifact.kind === 'notes' && artifact.slots !== undefined && artifact.slots.length > 0}
+      <label class="flex min-w-0 flex-col gap-1">
+        <span class="label-caps opacity-70">Slot</span>
+        <select
+          class="select select-sm max-w-full"
+          data-testid="note-slot"
+          data-artifact={artifact.artifactId}
+          value={slotId}
+          onchange={(event) => changeSlot(artifact, event)}
+        >
+          {#each artifact.slots as slot (slot.id)}
+            <option value={slot.id}>{slot.label}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+
+    {#if artifact.kind === 'commitment' && artifact.due === true}
+      <label class="flex flex-col gap-1">
+        <span class="label-caps opacity-70">By when (optional)</span>
+        <input
+          type="date"
+          class="input input-sm w-auto self-start"
+          data-testid="commitment-due-input"
+          data-artifact={artifact.artifactId}
+          bind:value={dueDrafts[artifact.artifactId]}
+        />
+      </label>
+    {/if}
 
     <form onsubmit={(event) => save(event, artifact)} class="flex items-end gap-2">
       <label class="min-w-0 flex-1">
@@ -106,21 +245,32 @@
             placeholder="Add to the list… Enter to add"
             data-testid="artifact-input"
             data-artifact={artifact.artifactId}
-            bind:value={drafts[artifact.artifactId]}
+            bind:value={drafts[key]}
             maxlength="280"
           />
         {:else}
-          <textarea
-            class="textarea max-h-40 min-h-12 w-full [field-sizing:content] text-base"
-            data-testid={isNote ? 'note-input' : 'artifact-input'}
-            data-artifact={artifact.artifactId}
-            placeholder={artifact.kind === 'commitment'
-              ? 'My next step… Enter to save'
-              : 'Write it… Enter to save'}
-            bind:value={drafts[artifact.artifactId]}
-            onkeydown={(event) => submitOnEnter(event)}
-            maxlength="2000"
-            rows="1"></textarea>
+          <span class="flex items-start gap-0">
+            {#if prefix !== ''}
+              <span
+                class="self-start pt-3 pl-3 text-base leading-snug opacity-75 select-none"
+                data-testid="composer-prefix"
+              >
+                {prefix}
+              </span>
+            {/if}
+            <textarea
+              class="textarea max-h-40 min-h-12 w-full grow [field-sizing:content] text-base"
+              class:pl-1={prefix !== ''}
+              data-testid={isNote ? 'note-input' : 'artifact-input'}
+              data-artifact={artifact.artifactId}
+              placeholder={artifact.kind === 'commitment'
+                ? 'My next step… Enter to save'
+                : 'Write it… Enter to save'}
+              bind:value={drafts[key]}
+              onkeydown={(event) => submitOnEnter(event)}
+              maxlength="2000"
+              rows="1"></textarea>
+          </span>
         {/if}
       </label>
       <button
@@ -139,7 +289,7 @@
     {/if}
 
     <p class="text-sm opacity-70" data-testid="step-audience">
-      {#if mine && (drafts[artifact.artifactId] ?? '').trim() === mine.text}
+      {#if mine && fullText(artifact, drafts[key] ?? '') === mine.text}
         <span data-testid="answer-saved">Saved.</span>
       {:else if mine}
         <span>Enter saves the change.</span>

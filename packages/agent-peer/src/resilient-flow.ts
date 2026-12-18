@@ -961,13 +961,21 @@ export class ResilientFlow {
   }
 
   /** Add one note card to the current step's board; `attachedTo` hangs it on an `attachTo` card. */
-  saveNote(artifactId: string, text: string, attachedTo?: string, broughtFrom?: NoteOrigin): void {
+  saveNote(
+    artifactId: string,
+    text: string,
+    attachedTo?: string,
+    broughtFrom?: NoteOrigin,
+    options: { readonly slot?: string; readonly due?: string } = {},
+  ): void {
     this.command({
       type: 'postNote',
       artifactId,
       text,
       ...(attachedTo !== undefined ? { attachedTo } : {}),
       ...(broughtFrom !== undefined ? { broughtFrom } : {}),
+      ...(options.slot !== undefined ? { slot: options.slot } : {}),
+      ...(options.due !== undefined && options.due !== '' ? { due: options.due } : {}),
     });
   }
 
@@ -1064,6 +1072,65 @@ export class ResilientFlow {
     readonly score: number;
   }): void {
     this.command({ type: 'rate', ...options });
+  }
+
+  /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
+  choose(artifactId: string, noteId: string, option: string | null): void {
+    this.command({ type: 'choose', artifactId, noteId, option });
+  }
+
+  /** Place one card on some of a `placement` artifact's axes, or lift it with `null`. */
+  placeCard(
+    artifactId: string,
+    noteId: string,
+    values: Readonly<Record<string, number>> | null,
+  ): void {
+    this.command({
+      type: 'placeCard',
+      artifactId,
+      noteId,
+      values: values === null ? null : { ...values },
+    });
+  }
+
+  /** Join or leave a joinable commitment as a helper; `owner` names whose promise it is. */
+  joinCommitment(options: {
+    readonly artifactId: string;
+    readonly owner: string;
+    readonly join: boolean;
+    readonly stepId?: string;
+  }): void {
+    this.command({ type: 'joinCommitment', ...options });
+  }
+
+  /** Take a free seat in an open-seat step (`roles.pick: 'open'`). */
+  takeSeat(): void {
+    this.command({ type: 'takeSeat' });
+  }
+
+  /** Leave an open seat; a facilitator may name `peer` to free somebody else's seat. */
+  leaveSeat(peer?: string): void {
+    this.command(peer === undefined ? { type: 'leaveSeat' } : { type: 'leaveSeat', peer });
+  }
+
+  /** Write a note on one string-level side board. */
+  postBoardNote(boardId: string, text: string): void {
+    this.command({ type: 'postBoardNote', boardId, text });
+  }
+
+  /** Edit one of this person's own notes on a side board. */
+  editBoardNote(boardId: string, noteId: string, text: string): void {
+    this.command({ type: 'editBoardNote', boardId, noteId, text });
+  }
+
+  /** Tear off one of this person's own notes on a side board. */
+  deleteBoardNote(boardId: string, noteId: string): void {
+    this.command({ type: 'deleteBoardNote', boardId, noteId });
+  }
+
+  /** Mark a side-board note `addressed`, or clear the mark with `null` (anyone admitted). */
+  markBoardNote(boardId: string, noteId: string, status: 'addressed' | null): void {
+    this.command({ type: 'markBoardNote', boardId, noteId, status });
   }
 
   /** This person's place on one axis of a position artifact (`setPosition`), 0–1. */

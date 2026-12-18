@@ -18,13 +18,16 @@ export interface SurfaceProps {
   readonly ownPeerId: string;
   /**
    * Add one note card to the step's board (appends; never overwrites). `attachedTo` hangs it
-   * on a card of the artifact the declaration's `attachTo` names.
+   * on a card of the artifact the declaration's `attachTo` names. The optional trailing
+   * options carry a slotted card's `slot` (ADR 0035 §8) and a commitment's `due` date
+   * (ADR 0035 §11), keeping earlier call sites unchanged.
    */
   readonly onSaveNote: (
     artifactId: string,
     text: string,
     attachedTo?: string,
     broughtFrom?: NoteOrigin,
+    options?: { readonly slot?: string; readonly due?: string },
   ) => void;
   /** Edit one of this person's own cards in place; `attachedTo` re-hangs it on an `attachTo` card. */
   readonly onEditNote: (
@@ -70,6 +73,33 @@ export interface SurfaceProps {
   readonly onRate: (artifactId: string, noteId: string, score: number) => void;
   /** Reveal a held artifact's values, by the step that holds it (the countdown's release). */
   readonly onRelease: (artifactId: string, stepId?: string) => void;
+  /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
+  readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
+  /** Place one card on some of a `placement` artifact's axes, or lift it with `null`. */
+  readonly onPlaceCard: (
+    artifactId: string,
+    noteId: string,
+    values: Readonly<Record<string, number>> | null,
+  ) => void;
+  /** Join or leave a joinable commitment as a helper; `owner` names whose promise it is. */
+  readonly onJoinCommitment: (options: {
+    readonly artifactId: string;
+    readonly owner: string;
+    readonly join: boolean;
+    readonly stepId?: string;
+  }) => void;
+  /** Take a free seat in an open-seat step (`roles.pick: 'open'`). */
+  readonly onTakeSeat: () => void;
+  /** Leave an open seat; a facilitator may name `peer` to free somebody else's seat. */
+  readonly onLeaveSeat: (peer?: string) => void;
+  /** Write a note on one string-level side board. */
+  readonly onPostBoardNote: (boardId: string, text: string) => void;
+  /** Edit one of this person's own notes on a side board. */
+  readonly onEditBoardNote: (boardId: string, noteId: string, text: string) => void;
+  /** Tear off one of this person's own notes on a side board. */
+  readonly onDeleteBoardNote: (boardId: string, noteId: string) => void;
+  /** Mark a side-board note `addressed`, or clear the mark with `null` (anyone admitted). */
+  readonly onMarkBoardNote: (boardId: string, noteId: string, status: 'addressed' | null) => void;
 }
 
 /** An artifact value of the current step as a board card (notes values only). */

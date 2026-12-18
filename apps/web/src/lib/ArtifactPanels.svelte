@@ -1,5 +1,12 @@
 <script lang="ts">
-  import type { ArtifactView, DotCount } from '@libcon/agent-peer';
+  import type {
+    ArtifactView,
+    ChoiceView,
+    DotCount,
+    PlacementView,
+    SealedView,
+    SlotTally,
+  } from '@libcon/agent-peer';
 
   // What the current step collected, as cards on the board, by kind:
   //
@@ -7,16 +14,22 @@
   // - `list` — a short list: entries in the order they were added, each one can take a dot;
   // - `votes` — dot voting: each entry can take a dot (and the same click takes it back, which
   //   is the engine's own rule); the step's `allocation` is what limits a voter;
-  // - `commitment` — "my next step": one line per person, shown back as a promise.
+  // - `commitment` — "my next step": one line per person, shown back as a promise;
+  // - `choice` — one option per card, with consent outcomes (ADR 0035 §7, §12);
+  // - `placement` — one labelled slider per axis per card (ADR 0035 §2).
   //
-  // Writing is not here: the step's composer sits in the anchor (`room/StepComposer.svelte`).
-  // The component is dumb: it renders `FlowView.artifacts`/`dots` and calls the hooks the page
-  // passes. A value owned by a group is labelled by the group, so nobody writes into another
-  // group's list by accident.
+  // Writing prose is not here: the step's composer sits in the anchor
+  // (`room/StepComposer.svelte`). The component is dumb: it renders `FlowView` data and calls
+  // the hooks the page passes. A value owned by a group is labelled by the group, so nobody
+  // writes into another group's list by accident.
 
   interface Props {
     readonly artifacts: readonly ArtifactView[];
     readonly dots: readonly DotCount[];
+    readonly placements: readonly PlacementView[];
+    readonly choices: readonly ChoiceView[];
+    readonly sealed: readonly SealedView[];
+    readonly slotTallies: readonly SlotTally[];
     /** Clusters an organizer (an agent, typically) built over this step's values. */
     readonly clusters: readonly {
       readonly artifactId: string;
@@ -27,9 +40,34 @@
     }[];
     readonly ownPeerId: string;
     readonly onVote: (options: { artifactId: string; forOwner: string; forId: string }) => void;
+    readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
+    readonly onPlaceCard: (
+      artifactId: string,
+      noteId: string,
+      values: Readonly<Record<string, number>> | null,
+    ) => void;
+    readonly onJoinCommitment: (options: {
+      readonly artifactId: string;
+      readonly owner: string;
+      readonly join: boolean;
+      readonly stepId?: string;
+    }) => void;
   }
 
-  let { artifacts, dots, clusters, ownPeerId, onVote }: Props = $props();
+  let {
+    artifacts,
+    dots,
+    placements,
+    choices,
+    sealed,
+    slotTallies,
+    clusters,
+    ownPeerId,
+    onVote,
+    onChoose,
+    onPlaceCard,
+    onJoinCommitment,
+  }: Props = $props();
 
   /** The dot count on one entry, for everybody. */
   function dotsOn(owner: string, artifactId: string): number {
@@ -43,11 +81,47 @@
         artifact.kind === 'list' || artifact.kind === 'notes' || artifact.kind === 'commitment',
     );
   }
+
+  /** The label a step declared for one artifact id. */
+  function labelOf(artifactId: string): string {
+    return (
+      artifacts.find(
+        (artifact) =>
+          artifact.artifactId === artifactId &&
+          (artifact.kind === 'choice' ||
+            artifact.kind === 'placement' ||
+            artifact.kind === 'votes'),
+      )?.label ?? artifactId
+    );
+  }
+
+  /** How many people have cast something in a still-sealed ballot. */
+  function castCount(artifactId: string): number | undefined {
+    return sealed.find((entry) => entry.artifactId === artifactId)?.cast;
+  }
+
+  /** The button label for a consent option keeps the fixed Agree / Not yet / Object wording. */
+  function optionLabel(
+    choice: ChoiceView,
+    option: { readonly id: string; readonly label: string },
+  ): string {
+    if (choice.consent) {
+      if (option.id === 'agree') return 'Agree';
+      if (option.id === 'not-yet') return 'Not yet';
+      if (option.id === 'object') return 'Object';
+    }
+    return option.label;
+  }
+
+  /** A percentage for a 0–1 placement axis on a slider's visible readout. */
+  function percent(value: number | undefined): string {
+    return value === undefined ? 'not placed' : `${Math.round(value * 100)}%`;
+  }
 </script>
 
 {#each artifacts as artifact, index (artifact.artifactId + ':' + artifact.owner + ':' + index)}
   {@const votesArtifact = artifacts.find((candidate) => candidate.kind === 'votes')}
-  {#if artifact.kind !== 'votes' && !(artifact.scope === 'participant' && artifact.kind === 'notes' && !artifact.text)}
+  {#if artifact.kind !== 'votes' && artifact.kind !== 'choice' && artifact.kind !== 'placement' && !(artifact.scope === 'participant' && artifact.kind === 'notes' && !artifact.text)}
     <section
       class="artifact flex min-w-0 flex-col gap-4"
       aria-labelledby={`artifact-${index}-heading`}
@@ -82,6 +156,38 @@
           </p>
         {:else}
           <p class="sr-only" data-testid="artifact-empty">Nothing yet.</p>
+        {/if}
+        {#if artifact.kind === 'notes' && artifact.slot !== undefined}
+          <p class="text-sm opacity-70" data-testid="artifact-slot">Slot: {artifact.slot}</p>
+        {/if}
+        {#if artifact.kind === 'commitment' && artifact.dueDate !== undefined}
+          <p class="text-sm opacity-75" data-testid="commitment-due">By {artifact.dueDate}</p>
+        {/if}
+        {#if artifact.kind === 'commitment' && artifact.text !== '' && artifact.joinable === true}
+          <div class="flex flex-wrap items-center gap-2">
+            {#if artifact.owner !== ownPeerId}
+              <button
+                type="button"
+                class="btn btn-sm"
+                aria-pressed={artifact.joined ?? false}
+                data-testid="commitment-join"
+                onclick={() =>
+                  onJoinCommitment({
+                    artifactId: artifact.artifactId,
+                    owner: artifact.owner,
+                    join: !(artifact.joined ?? false),
+                  })}
+              >
+                {artifact.joined ? 'Leave' : 'Join'}
+              </button>
+            {/if}
+            {#if (artifact.helpers?.length ?? 0) > 0}
+              <span class="text-sm opacity-75" data-testid="commitment-helpers">
+                {artifact.helpers?.length}
+                {artifact.helpers?.length === 1 ? 'helper' : 'helpers'}
+              </span>
+            {/if}
+          </div>
         {/if}
       {:else if artifact.kind === 'list'}
         {#if artifact.entries.length > 0}
@@ -122,6 +228,163 @@
   {/if}
 {/each}
 
+{#each choices as choice (choice.artifactId)}
+  <section
+    class="artifact flex min-w-0 flex-col gap-4"
+    aria-labelledby={`choice-${choice.artifactId}-heading`}
+    data-testid="choice-panel"
+    data-artifact={choice.artifactId}
+  >
+    <h3 id={`choice-${choice.artifactId}-heading`} class="label-caps opacity-80">
+      {labelOf(choice.artifactId)}
+    </h3>
+    {#if !choice.revealed}
+      <p class="text-sm opacity-75" role="status" data-testid="choice-sealed">
+        {castCount(choice.artifactId) ?? 0}
+        {(castCount(choice.artifactId) ?? 0) === 1 ? ' person has chosen.' : ' people have chosen.'}
+        The choices open when this step ends.
+      </p>
+    {/if}
+    {#if choice.cards.length === 0}
+      <p class="opacity-70" data-testid="choice-empty">Nothing to choose yet.</p>
+    {:else}
+      {#each choice.cards as card (card.noteId)}
+        <div
+          class="flex min-w-0 flex-col gap-2 rounded-box bg-base-200 p-4"
+          data-testid="choice-card"
+          data-note={card.noteId}
+        >
+          <p class="text-lg leading-snug font-semibold" data-testid="choice-card-text">
+            {card.text}
+          </p>
+          <div class="flex flex-wrap gap-2" role="group" aria-label={`Choose for ${card.text}`}>
+            {#each choice.options as option (option.id)}
+              <button
+                type="button"
+                class="btn btn-sm"
+                class:btn-primary={card.mine === option.id}
+                aria-pressed={card.mine === option.id}
+                data-testid="choice-option"
+                data-option={option.id}
+                onclick={() =>
+                  onChoose(
+                    choice.artifactId,
+                    card.noteId,
+                    card.mine === option.id ? null : option.id,
+                  )}
+              >
+                {optionLabel(choice, option)}
+              </button>
+            {/each}
+          </div>
+          {#if choice.consent && card.outcome !== undefined}
+            <p class="text-sm font-semibold" data-testid="consent-outcome">
+              {card.outcome === 'agreed'
+                ? 'Agreed'
+                : card.outcome === 'objected'
+                  ? 'Objected'
+                  : 'Waiting for the reveal'}
+            </p>
+          {/if}
+          {#if choice.revealed}
+            <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="choice-tallies">
+              {#each card.tallies as tally (tally.option)}
+                <li data-testid="choice-tally" data-option={tally.option}>
+                  {optionLabel(choice, { id: tally.option, label: tally.label })}:
+                  <strong>{tally.count}</strong>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/each}
+    {/if}
+  </section>
+{/each}
+
+{#each placements as placement (placement.artifactId)}
+  <section
+    class="artifact flex min-w-0 flex-col gap-4"
+    aria-labelledby={`placement-${placement.artifactId}-heading`}
+    data-testid="placement-panel"
+    data-artifact={placement.artifactId}
+  >
+    <h3 id={`placement-${placement.artifactId}-heading`} class="label-caps opacity-80">
+      {labelOf(placement.artifactId)}
+    </h3>
+    {#if !placement.revealed}
+      <p class="text-sm opacity-75" role="status" data-testid="placement-sealed">
+        {castCount(placement.artifactId) ?? 0}
+        {(castCount(placement.artifactId) ?? 0) === 1
+          ? ' person has placed.'
+          : ' people have placed.'}
+        The placements open when this step ends.
+      </p>
+    {/if}
+    {#if placement.cards.length === 0}
+      <p class="opacity-70" data-testid="placement-empty">Nothing to place yet.</p>
+    {:else}
+      {#each placement.cards as card (card.noteId)}
+        <div
+          class="flex min-w-0 flex-col gap-3 rounded-box bg-base-200 p-4"
+          data-testid="placement-card"
+          data-note={card.noteId}
+        >
+          <p class="text-lg leading-snug font-semibold" data-testid="placement-card-text">
+            {card.text}
+          </p>
+          {#each placement.axes as axis (axis)}
+            {@const spread = card.spread[axis]}
+            <label class="flex min-w-0 flex-col gap-1">
+              <span class="text-sm font-semibold">
+                {axis}
+                <span class="opacity-70" data-testid="placement-value">
+                  {percent(card.mine?.[axis])}
+                </span>
+              </span>
+              <input
+                type="range"
+                class="range range-sm w-full"
+                min="0"
+                max="1"
+                step="0.01"
+                value={card.mine?.[axis] ?? 0.5}
+                aria-label={`${card.text}: ${axis}`}
+                aria-valuetext={percent(card.mine?.[axis])}
+                data-testid="placement-slider"
+                data-axis={axis}
+                onchange={(event) =>
+                  onPlaceCard(placement.artifactId, card.noteId, {
+                    [axis]: Number(event.currentTarget.value),
+                  })}
+              />
+              {#if placement.revealed && spread !== undefined && spread.count > 0}
+                <span class="text-xs opacity-75" data-testid="placement-spread">
+                  {spread.count} placed, {Math.round((spread.min ?? 0) * 100)}%–{Math.round(
+                    (spread.max ?? 0) * 100,
+                  )}%
+                </span>
+              {/if}
+            </label>
+          {/each}
+          {#if card.mine !== null}
+            <p>
+              <button
+                type="button"
+                class="btn btn-sm btn-ghost"
+                data-testid="placement-clear"
+                onclick={() => onPlaceCard(placement.artifactId, card.noteId, null)}
+              >
+                Take my placement off
+              </button>
+            </p>
+          {/if}
+        </div>
+      {/each}
+    {/if}
+  </section>
+{/each}
+
 {#each clusters as grouping (grouping.artifactId)}
   <section
     class="flex flex-col gap-3 rounded-box bg-base-200 p-4"
@@ -157,6 +420,16 @@
           <li class="flex items-baseline justify-between gap-3" data-testid="dot-entry">
             <span>{candidate.ownerName}: {candidate.text || candidate.entries.join(', ')}</span>
             <strong data-testid="dot-count">{dotsOn(candidate.owner, candidate.artifactId)}</strong>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if slotTallies.length > 0}
+      <ul class="flex flex-col gap-1" data-testid="slot-tallies">
+        {#each slotTallies as tally (tally.artifactId + ':' + tally.slot)}
+          <li class="flex items-baseline justify-between gap-3" data-testid="slot-tally">
+            <span>{tally.label}</span>
+            <strong>{tally.dots} {tally.dots === 1 ? 'dot' : 'dots'} · {tally.points} pts</strong>
           </li>
         {/each}
       </ul>

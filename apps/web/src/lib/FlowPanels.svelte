@@ -26,6 +26,7 @@
       text: string,
       attachedTo?: string,
       broughtFrom?: NoteOrigin,
+      options?: { readonly slot?: string; readonly due?: string },
     ) => void;
     readonly onVote: (options: {
       artifactId: string;
@@ -67,6 +68,33 @@
     readonly onLink: (artifactId: string, from: string, to: string, relation: string) => void;
     readonly onDraw: (artifactId: string, mark: string) => void;
     readonly onUndoMark: (artifactId: string) => void;
+    /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
+    readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
+    /** Place one card on some of a `placement` artifact's axes, or lift it with `null`. */
+    readonly onPlaceCard: (
+      artifactId: string,
+      noteId: string,
+      values: Readonly<Record<string, number>> | null,
+    ) => void;
+    /** Join or leave a joinable commitment as a helper. */
+    readonly onJoinCommitment: (options: {
+      readonly artifactId: string;
+      readonly owner: string;
+      readonly join: boolean;
+      readonly stepId?: string;
+    }) => void;
+    /** Take a free seat in an open-seat step. */
+    readonly onTakeSeat: () => void;
+    /** Leave an open seat; a facilitator may name `peer` to free somebody else's seat. */
+    readonly onLeaveSeat: (peer?: string) => void;
+    /** Write a note on one string-level side board. */
+    readonly onPostBoardNote: (boardId: string, text: string) => void;
+    /** Edit one of this person's own notes on a side board. */
+    readonly onEditBoardNote: (boardId: string, noteId: string, text: string) => void;
+    /** Tear off one of this person's own notes on a side board. */
+    readonly onDeleteBoardNote: (boardId: string, noteId: string) => void;
+    /** Mark a side-board note `addressed`, or clear the mark with `null`. */
+    readonly onMarkBoardNote: (boardId: string, noteId: string, status: 'addressed' | null) => void;
   }
 
   let {
@@ -89,10 +117,36 @@
     onLink,
     onDraw,
     onUndoMark,
+    onChoose,
+    onPlaceCard,
+    onJoinCommitment,
+    onTakeSeat,
+    onLeaveSeat,
+    onPostBoardNote,
+    onEditBoardNote,
+    onDeleteBoardNote,
+    onMarkBoardNote,
   }: Props = $props();
 
   /** The purpose-built surface this step declares, when this build can draw it. */
   const surface = $derived(surfaceFor(view.surface?.component));
+
+  /** What a person is typing on each side board, keyed by board id. */
+  let boardDrafts = $state<Record<string, string>>({});
+
+  /** The display name of a peer in the roster. */
+  function nameOf(peer: string): string {
+    return view.roster.find((member) => member.peer === peer)?.name ?? peer;
+  }
+
+  /** Post a side-board note and clear its field. */
+  function addBoardNote(event: SubmitEvent, boardId: string): void {
+    event.preventDefault();
+    const text = (boardDrafts[boardId] ?? '').trim();
+    if (text === '') return;
+    onPostBoardNote(boardId, text);
+    boardDrafts[boardId] = '';
+  }
 </script>
 
 {#if view.summary}
@@ -140,9 +194,59 @@
           {onFlagEntry}
           {onRate}
           {onRelease}
+          {onChoose}
+          {onPlaceCard}
+          {onJoinCommitment}
+          {onTakeSeat}
+          {onLeaveSeat}
+          {onPostBoardNote}
+          {onEditBoardNote}
+          {onDeleteBoardNote}
+          {onMarkBoardNote}
         />
       </div>
     {:else}
+      {#if view.openSeats}
+        <section
+          class="flex flex-col gap-2 rounded-box bg-base-200 p-4"
+          aria-labelledby="open-seats-heading"
+          data-testid="open-seats"
+        >
+          <h3 id="open-seats-heading" class="label-caps opacity-80">Seats</h3>
+          <p class="text-sm" data-testid="open-seats-count">
+            {view.openSeats.seated.length} of {view.openSeats.seats} seated
+          </p>
+          {#if view.openSeats.seated.length > 0}
+            <p class="text-sm opacity-80" data-testid="open-seats-names">
+              {view.openSeats.seated.map(nameOf).join(', ')}
+            </p>
+          {/if}
+          {#if view.openSeats.mine}
+            <p>
+              <button
+                type="button"
+                class="btn btn-sm"
+                data-testid="leave-seat"
+                onclick={() => onLeaveSeat()}
+              >
+                Leave seat
+              </button>
+            </p>
+          {:else}
+            <p>
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                data-testid="take-seat"
+                disabled={view.openSeats.seated.length >= view.openSeats.seats}
+                onclick={() => onTakeSeat()}
+              >
+                Take seat
+              </button>
+            </p>
+          {/if}
+        </section>
+      {/if}
       <!-- A step with no surface of its own: what it collected, laid out across the board in as
            many columns as the width holds. -->
       <div
@@ -151,9 +255,16 @@
         <ArtifactPanels
           artifacts={view.artifacts}
           dots={view.dots}
+          placements={view.placements}
+          choices={view.choices}
+          sealed={view.sealed}
+          slotTallies={view.slotTallies}
           clusters={view.clusters}
           {ownPeerId}
           {onVote}
+          {onChoose}
+          {onPlaceCard}
+          {onJoinCommitment}
         />
       </div>
     {/if}
@@ -163,5 +274,86 @@
         {refusalSentence(view.refusal)}
       </p>
     {/if}
+  </section>
+{/if}
+
+{#if view.boards.length > 0}
+  <section
+    class="flex flex-col gap-4 px-4 pb-8 md:px-8"
+    aria-label="Side boards"
+    data-testid="side-boards"
+  >
+    {#each view.boards as board (board.id)}
+      <section
+        class="flex flex-col gap-2 rounded-box bg-base-200 p-4"
+        aria-labelledby={`board-${board.id}-heading`}
+        data-testid="board"
+        data-board={board.id}
+      >
+        <h2 id={`board-${board.id}-heading`} class="label-caps opacity-80">{board.label}</h2>
+        {#if board.prompt}
+          <p class="text-sm opacity-75">{board.prompt}</p>
+        {/if}
+        {#if board.notes.length === 0}
+          <p class="text-sm opacity-70" data-testid="board-empty">Nothing on this board yet.</p>
+        {:else}
+          <ul class="flex flex-col gap-2" data-testid="board-notes">
+            {#each board.notes as note (note.noteId)}
+              <li
+                class="flex flex-col gap-1 rounded-[0.9rem] bg-base-100 px-4 py-3"
+                data-testid="board-note"
+                data-note={note.noteId}
+              >
+                <p class="leading-snug font-semibold">{note.text}</p>
+                <p class="text-sm opacity-75">
+                  {note.ownerName}{#if note.status}
+                    <span data-testid="board-note-status"> · {note.status}</span>{/if}
+                </p>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    class="btn btn-xs"
+                    data-testid="board-mark"
+                    onclick={() =>
+                      onMarkBoardNote(
+                        board.id,
+                        note.noteId,
+                        note.status === 'addressed' ? null : 'addressed',
+                      )}
+                  >
+                    {note.status === 'addressed' ? 'Reopen' : 'Mark addressed'}
+                  </button>
+                  {#if note.owner === ownPeerId}
+                    <button
+                      type="button"
+                      class="btn btn-xs btn-ghost"
+                      data-testid="board-delete"
+                      onclick={() => onDeleteBoardNote(board.id, note.noteId)}
+                    >
+                      Delete
+                    </button>
+                  {/if}
+                </div>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <form class="flex items-end gap-2" onsubmit={(event) => addBoardNote(event, board.id)}>
+          <label class="min-w-0 flex-1">
+            <span class="sr-only">Add to {board.label}</span>
+            <input
+              class="input input-sm w-full text-base"
+              type="text"
+              placeholder="Add a note…"
+              data-testid="board-input"
+              data-board={board.id}
+              bind:value={boardDrafts[board.id]}
+              maxlength="2000"
+            />
+          </label>
+          <button type="submit" class="btn btn-sm" data-testid="board-add">Add</button>
+        </form>
+      </section>
+    {/each}
   </section>
 {/if}
