@@ -84,8 +84,15 @@ Everything is deploy-time configuration; the domain is not in the code.
    pnpm install && pnpm build
    pnpm exec wrangler deploy \
      --config apps/web/.svelte-kit/cloudflare/worker/wrangler.json \
-     --name libcon --var PUBLIC_ORIGIN:https://your.domain
+     --name libcon --var PUBLIC_ORIGIN:https://your.domain \
+     --domain your.domain
    ```
+
+   `--domain` attaches the hostname as a Workers Custom Domain (Cloudflare creates the DNS
+   record and certificate; the zone must be in the same account). It is a deploy flag rather
+   than a `routes` entry in `apps/web/wrangler.toml` on purpose: preview deploys share that
+   config, and `pnpm check:origin` forbids a hostname in it. The public instance uses
+   `--domain libcon.zbyte64.com`.
 
 4. For local work, put the same value in `apps/web/.dev.vars` and/or
    `workers/signaling/.dev.vars` (gitignored); see the `*.example` files next to them.
