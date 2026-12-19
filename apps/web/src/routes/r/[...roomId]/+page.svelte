@@ -34,6 +34,7 @@
   import { RoomSession, type KnockEntry, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
   import { isNextStepStep, openBoardCount } from '#lib/surfaces/boards';
+  import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { reducedMotion, transition } from '#lib/surfaces/motion';
   import SideBoards from '#lib/surfaces/SideBoards.svelte';
   import { surfaceFor } from '#lib/surfaces/index';
@@ -155,6 +156,8 @@
   let agentOpen = $state(false);
   let instructionsOpen = $state(false);
   let boardsOpen = $state(false);
+  /** The compact identity sheet: name, role, how the room runs and the theme. */
+  let youOpen = $state(false);
   /** The facilitator's console is collapsed by default to the timer and "Next step". */
   let consoleOpen = $state(false);
   /** Facilitator ↔ agent threads, keyed by the agent's display name (a reconnect keeps its name). */
@@ -167,7 +170,8 @@
   let seenAgentReplies = $state(0);
   /** Opens one sheet and closes the others: Chat and Controls are never open together. */
   function openSheet(
-    name: 'instructions' | 'chat' | 'history' | 'lobby' | 'console' | 'agent' | 'boards' | null,
+    name:
+      'instructions' | 'chat' | 'history' | 'lobby' | 'console' | 'agent' | 'boards' | 'you' | null,
   ): void {
     instructionsOpen = name === 'instructions';
     chatOpen = name === 'chat';
@@ -176,6 +180,7 @@
     consoleOpen = name === 'console';
     agentOpen = name === 'agent';
     boardsOpen = name === 'boards';
+    youOpen = name === 'you';
   }
   /** The LS builder reads localStorage, which a prerender-free page can only touch on mount. */
   let builderReady = $state(false);
@@ -332,6 +337,17 @@
       return;
     }
     const timer = window.setTimeout(() => (lobbyPatience = true), LOBBY_PATIENCE_MS);
+    return () => window.clearTimeout(timer);
+  });
+  /** The rejoin confirmation is a toast: it clears itself after a few seconds. */
+  let rejoinToast = $state(false);
+  $effect(() => {
+    if (!rejoinClaimed) {
+      rejoinToast = false;
+      return;
+    }
+    rejoinToast = true;
+    const timer = window.setTimeout(() => (rejoinToast = false), ANNOUNCEMENT_MS);
     return () => window.clearTimeout(timer);
   });
   /**
@@ -1330,6 +1346,7 @@
     {
       id: 'instructions',
       label: 'Instructions',
+      compactLabel: 'Guide',
       icon: BookOpen,
       active: instructionsOpen,
       controls: 'sheet-instructions',
@@ -1355,6 +1372,7 @@
             label: 'Agent',
             icon: Bot,
             active: agentOpen,
+            narrowHidden: running,
             controls: 'sheet-agent',
             badge: agentOpen ? 0 : unreadAgentReplies,
             testid: 'rail-agent',
@@ -1403,6 +1421,7 @@
             icon: DoorOpen,
             badge: doorKnocks.length,
             active: lobbyOpen,
+            narrowHidden: running,
             controls: 'sheet-lobby',
             testid: 'rail-lobby',
             onclick: () => openSheet('lobby'),
@@ -1423,15 +1442,17 @@
 
 <svelte:window onkeydown={onUndoKey} />
 
-{#snippet identity()}
+{#snippet identity(withOwnName = true)}
   {#if view?.phase === 'admitted'}
-    {#if view.ownPeerId}<code hidden data-testid="own-peer-id">{view.ownPeerId}</code>{/if}
-    You are in as <strong data-testid="own-name">{view.name}</strong>
-    {#if hostIsAgent}
-      <span class="badge badge-outline badge-sm ml-1" data-testid="state-host-agent-badge">
-        session run by an agent
-      </span>
-    {/if}
+    <p>
+      You are in as
+      <strong data-testid={withOwnName ? 'own-name' : undefined}>{view.name}</strong>
+      {#if hostIsAgent}
+        <span class="badge badge-outline badge-sm ml-1" data-testid="state-host-agent-badge">
+          session run by an agent
+        </span>
+      {/if}
+    </p>
     {#if roles}
       <!-- What this person may do, from their capabilities and any acting role — never from
            which device happens to hold the session state (ADR 0033). -->
@@ -1450,6 +1471,31 @@
   {/if}
 {/snippet}
 
+{#snippet identityChip()}
+  {#if view?.phase === 'admitted'}
+    {@const ownPeer = flow?.ownPeerId ?? view.ownPeerId ?? ''}
+    <button
+      type="button"
+      class="flex min-w-0 max-w-[7rem] shrink items-center gap-1.5 rounded-full border border-base-content/25 py-1 pr-2.5 pl-1.5 text-sm font-semibold text-base-content"
+      aria-label="You: {view.name}. Your details and theme"
+      aria-haspopup="dialog"
+      aria-expanded={youOpen}
+      aria-controls="sheet-you"
+      data-testid="identity-chip"
+      onclick={() => openSheet(youOpen ? null : 'you')}
+    >
+      <span
+        class="size-3 shrink-0 rounded-full"
+        style:background-color={NOTE_COLORS[colorIndexOf(ownPeer, flowView?.roster)] ??
+          NOTE_COLORS[0]}
+        data-ink-owner={ownPeer}
+        aria-hidden="true"
+      ></span>
+      <span class="truncate" data-testid="own-name">{view.name}</span>
+    </button>
+  {/if}
+{/snippet}
+
 {#snippet roleFacts()}
   The session runs on
   <strong data-testid="state-host-name">
@@ -1461,6 +1507,9 @@
 {/snippet}
 
 {#snippet topNode()}
+  {#if view?.phase === 'admitted' && view.ownPeerId}
+    <code hidden data-testid="own-peer-id">{view.ownPeerId}</code>
+  {/if}
   {#if running && flowView}
     <ProgressLine
       view={flowView}
@@ -1470,18 +1519,12 @@
       timeTestId={showConsole ? 'time-left' : 'my-time-left'}
       {structureTitles}
       actions={showConsole ? timerActions : undefined}
+      identity={identityChip}
     />
     <p class="sr-only">
       Room <code data-testid="room-id">{data.roomId}</code> on
       <code data-testid="room-origin">{origin}</code>.
     </p>
-    <!-- The theme stays in the page's top line while the session runs, beside who you are. -->
-    <div class="mt-1 flex items-start justify-between gap-3">
-      <div class="min-w-0 text-sm">
-        {#if admitted}{@render identity()}{/if}
-      </div>
-      <ThemeSwitch />
-    </div>
   {:else}
     <div class="flex items-start justify-between gap-3">
       <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
@@ -1495,25 +1538,12 @@
       <ThemeSwitch />
     </div>
     {#if admitted}
-      <div class="mt-1 text-sm">{@render identity()}</div>
+      <div class="mt-1 text-sm">{@render identity(true)}</div>
     {/if}
   {/if}
 
   <!-- Persistent live regions: a region must already exist to announce what is put in it. -->
   <p class="sr-only" role="status" data-testid="room-status">{statusNote}</p>
-  <!-- The announcement floats: it comes and goes on its own, so it must never move the board
-       under someone's finger or pointer mid-drag. -->
-  <div role="status" class="relative h-0">
-    {#if announcementShown && announcementText !== ''}
-      <p
-        class="pointer-events-none absolute top-2 left-0 z-10 inline-flex items-center gap-2 rounded-full border border-base-300 bg-base-200 py-1 pr-3 pl-2 text-sm"
-        data-testid="announcement"
-      >
-        <span class="size-2 rounded-full bg-accent" aria-hidden="true"></span>
-        {announcementText}
-      </p>
-    {/if}
-  </div>
 
   {#if ownerAway}
     <!-- It floats over the board, like the announcement: a host leaving must not move cards
@@ -1563,11 +1593,28 @@
         : ''}
     </p>
   {/if}
-  {#if rejoinClaimed}
-    <p class="mt-1 text-sm opacity-75" data-testid="rejoin-note">
-      Welcome back: this tab rejoined as the person it was, with their group and notes.
-    </p>
-  {/if}
+{/snippet}
+
+{#snippet toastNode()}
+  <div role="status" class="flex flex-col items-center gap-2">
+    {#if rejoinToast}
+      <p
+        class="rounded-full border border-base-300 bg-base-200 px-3 py-1 text-center text-sm"
+        data-testid="rejoin-note"
+      >
+        Welcome back: this tab rejoined as the person it was, with their group and notes.
+      </p>
+    {/if}
+    {#if announcementShown && announcementText !== ''}
+      <p
+        class="inline-flex items-center gap-2 rounded-full border border-base-300 bg-base-200 py-1 pr-3 pl-2 text-sm"
+        data-testid="announcement"
+      >
+        <span class="size-2 rounded-full bg-accent" aria-hidden="true"></span>
+        {announcementText}
+      </p>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet consolePill()}
@@ -1793,6 +1840,42 @@
     </div>
   </Sheet>
 
+  <Sheet bind:open={youOpen} id="sheet-you" title="You" testid="sheet-you">
+    <div class="flex flex-col gap-6 text-sm">
+      {@render identity(false)}
+      <section class="flex flex-col gap-2" aria-labelledby="you-theme-heading">
+        <h3 id="you-theme-heading" class="label-caps opacity-75">Theme</h3>
+        <ThemeSwitch />
+      </section>
+      {#if hasAgents && !showConsole}
+        <section class="flex flex-col gap-2 md:hidden" aria-labelledby="you-agent-heading">
+          <h3 id="you-agent-heading" class="label-caps opacity-75">AI agent</h3>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm self-start"
+            data-testid="you-agent"
+            onclick={() => openSheet('agent')}
+          >
+            Open the AI agent desk
+          </button>
+        </section>
+      {/if}
+      {#if canAdmit && started && !showConsole}
+        <section class="flex flex-col gap-2 md:hidden" aria-labelledby="you-lobby-heading">
+          <h3 id="you-lobby-heading" class="label-caps opacity-75">People at the door</h3>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm self-start"
+            data-testid="you-lobby"
+            onclick={() => openSheet('lobby')}
+          >
+            Open the Lobby
+          </button>
+        </section>
+      {/if}
+    </div>
+  </Sheet>
+
   {#if showConsole && flowView}
     <Sheet
       bind:open={consoleOpen}
@@ -1809,6 +1892,10 @@
         onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
         onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
         onKick={(peer) => flow?.kick(peer)}
+        onOpenAgent={() => openSheet('agent')}
+        agentUnread={unreadAgentReplies}
+        onOpenLobby={canAdmit && started ? () => openSheet('lobby') : undefined}
+        lobbyKnocks={doorKnocks.length}
       />
     </Sheet>
   {/if}
@@ -1984,6 +2071,7 @@
   anchor={!removed && !displaced && showAnchor ? anchorNode : undefined}
   rail={removed || displaced ? undefined : railNode}
   overlay={removed || displaced ? undefined : overlayNode}
+  toast={removed || displaced ? undefined : toastNode}
   composer={!removed && !displaced && running && showComposer ? composerNode : undefined}
   controls={!removed && !displaced && showConsole ? consolePill : undefined}
 >

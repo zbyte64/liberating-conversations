@@ -370,7 +370,7 @@
   {@const mine = artifact.kind === 'notes' ? editableOf(artifact, slotId) : undefined}
   {@const isNote = artifact.kind === 'notes'}
   {@const buildCard = buildCardOf(artifact)}
-  <section class="flex min-w-0 flex-col gap-2" data-testid="step-composer">
+  <section class="step-composer flex min-w-0 flex-col gap-2" data-testid="step-composer">
     <h3 class="label-caps opacity-80">{artifact.label}</h3>
 
     {#if artifact.kind === 'notes' && artifact.slots !== undefined && artifact.slots.length > 0}
@@ -405,8 +405,12 @@
       </section>
     {/if}
 
-    <form onsubmit={(event) => save(event, artifact)} class="flex flex-wrap items-end gap-2">
-      <label class="min-w-0 flex-1">
+    <form
+      onsubmit={(event) => save(event, artifact)}
+      class="composer-form flex flex-wrap items-end gap-2"
+      class:has-due={artifact.kind === 'commitment' && artifact.due === true}
+    >
+      <label class="composer-field min-w-0 flex-1">
         <span class="sr-only">{artifact.label}</span>
         {#if artifact.kind === 'list'}
           <input
@@ -449,7 +453,7 @@
         {/if}
       </label>
       {#if artifact.kind === 'commitment' && artifact.due === true}
-        <label class="flex min-w-0 flex-col gap-1">
+        <label class="composer-due flex min-w-0 flex-col gap-1">
           <span class="label-caps opacity-70">By when (optional)</span>
           <input
             type="date"
@@ -566,6 +570,17 @@
 {/each}
 
 <style>
+  .step-composer {
+    container-type: inline-size;
+    container-name: composer;
+  }
+  /* In a narrow column the date and + leave the promise field a few characters: give the
+     field its own row and let the date and + sit beneath it. */
+  @container composer (max-width: 24rem) {
+    .composer-form.has-due .composer-field {
+      flex: 1 1 100%;
+    }
+  }
   /* A long list never squeezes the step words above or fills a phone: it scrolls inside. */
   .composer-cards-list {
     max-height: min(14rem, 30dvh);

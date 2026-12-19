@@ -19,6 +19,10 @@
     readonly testid?: string;
     /** `aria-controls` for an item that opens a sheet. */
     readonly controls?: string;
+    /** Hidden in the phone dock; the facilitator's Controls sheet carries it there instead. */
+    readonly narrowHidden?: boolean;
+    /** Shorter label for the phone dock when the full one cannot fit. */
+    readonly compactLabel?: string;
   }
 </script>
 
@@ -39,6 +43,7 @@
     <button
       type="button"
       class="rail-item group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-box px-1 text-base-content transition-colors duration-150 disabled:opacity-40 md:flex-none md:px-0"
+      class:narrow-hidden={item.narrowHidden}
       aria-pressed={item.controls ? (item.active ?? false) : undefined}
       aria-expanded={item.controls ? (item.active ?? false) : undefined}
       aria-controls={item.controls}
@@ -61,8 +66,11 @@
           </span>
         {/if}
       </span>
-      <span class="label-caps max-w-full truncate text-[0.625rem] tracking-[0.06em]">
-        {item.label}
+      <span
+        class="label-caps max-w-full text-center text-[0.625rem] tracking-[0.06em] whitespace-nowrap"
+      >
+        <span class="md:hidden">{item.compactLabel ?? item.label}</span>
+        <span class="hidden md:inline">{item.label}</span>
       </span>
     </button>
   {/each}
@@ -73,5 +81,15 @@
     background: var(--color-base-content);
     color: var(--color-base-100);
     border-color: var(--color-base-content);
+  }
+
+  /* Phone-only removal from the dock: the wide rail still carries the glyph. */
+  .narrow-hidden {
+    display: none;
+  }
+  @media (min-width: 48rem) {
+    .narrow-hidden {
+      display: flex;
+    }
   }
 </style>

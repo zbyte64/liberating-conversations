@@ -30,6 +30,7 @@
     anchor,
     rail,
     overlay,
+    toast,
     composer,
     controls,
     children,
@@ -40,6 +41,8 @@
     anchor?: Snippet;
     rail?: Snippet;
     overlay?: Snippet;
+    /** Floating notices (announcements, a rejoin). */
+    toast?: Snippet;
     composer?: Snippet;
     controls?: Snippet;
     children: Snippet;
@@ -145,6 +148,11 @@
     <div class="stage-board-pad" aria-hidden="true" style:height={`${dockPad}px`}></div>
   </main>
 
+  {#if toast}
+    <!-- Over the board's lower edge, above the dock: a toast never covers the step title. -->
+    <div class="stage-toast">{@render toast()}</div>
+  {/if}
+
   {#if composer || controls}
     <div class="stage-dock z-10 min-w-0">
       {#if composer}
@@ -201,6 +209,18 @@
     overscroll-behavior: contain;
   }
   .stage-board-pad {
+    pointer-events: none;
+  }
+  .stage-toast {
+    grid-area: board;
+    align-self: end;
+    justify-self: stretch;
+    z-index: 26;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 1rem 0.75rem;
     pointer-events: none;
   }
   /* A surface's own composer docks at the board's lower edge on a phone; its rule and shadow

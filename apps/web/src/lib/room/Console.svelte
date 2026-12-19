@@ -121,14 +121,14 @@
 </script>
 
 <section
-  class="flex flex-wrap items-center gap-2"
+  class="flex flex-wrap items-center gap-2 max-md:gap-1.5"
   aria-label="Facilitator controls"
   data-testid="facilitator-console"
 >
   {#if noTimer && !timeUp}
     <button
       type="button"
-      class="btn btn-outline btn-sm"
+      class="btn btn-outline btn-sm max-md:hidden"
       data-testid="start-timer"
       title="Start the timer"
       onclick={onStartTimer}
@@ -206,7 +206,7 @@
   {:else if lastStep}
     <button
       type="button"
-      class="btn btn-primary"
+      class="btn btn-primary shrink-0 whitespace-nowrap"
       class:ring-2={timeUp}
       class:ring-accent={timeUp}
       class:ring-offset-2={timeUp}
@@ -242,7 +242,7 @@
   {:else}
     <button
       type="button"
-      class="btn btn-primary"
+      class="btn btn-primary shrink-0 whitespace-nowrap"
       class:ring-2={timeUp}
       class:ring-accent={timeUp}
       class:ring-offset-2={timeUp}
@@ -259,7 +259,7 @@
 
   <button
     type="button"
-    class="btn btn-ghost"
+    class="btn btn-ghost shrink-0 whitespace-nowrap"
     class:btn-active={expanded}
     data-testid="console-toggle"
     aria-expanded={expanded}

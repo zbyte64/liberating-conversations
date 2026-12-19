@@ -99,7 +99,7 @@ test.describe('rooms, lobby and messaging', () => {
     }
   });
 
-  test('the invite link stays in the Lobby sheet once the session runs, and the theme switch stays on the page', async ({
+  test('the invite link stays in the Lobby sheet once the session runs, and the theme lives in the name sheet', async ({
     browser,
   }) => {
     test.setTimeout(90_000);
@@ -115,12 +115,12 @@ test.describe('rooms, lobby and messaging', () => {
       const lobby = await openSheet(page, 'lobby');
       await expect(lobby.getByTestId('invite-url')).toHaveText(invite);
 
-      // The theme is set from the page's top line, not from inside a sheet.
+      // The step's top line is progress and time; the theme sits in the name sheet.
       await page.keyboard.press('Escape');
-      const header = page.locator('header').first();
-      await header.getByTestId('theme-night').check();
+      const you = await openSheet(page, 'you');
+      await you.getByTestId('theme-night').check();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'libcon-night');
-      await header.getByTestId('theme-system').check();
+      await you.getByTestId('theme-system').check();
       await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
       await expect(page.getByTestId('theme-switch')).toHaveCount(1);
     } finally {

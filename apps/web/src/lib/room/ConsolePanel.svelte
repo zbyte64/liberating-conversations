@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { FlowView } from '@libcon/agent-peer';
+  import { Bot, DoorOpen } from '@lucide/svelte';
   import { releaseState } from '#lib/room/release-state';
   import Roster from '#lib/room/Roster.svelte';
 
@@ -16,10 +17,27 @@
     readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
     readonly onRevoke: (peer: string, capabilities: readonly string[]) => void;
     readonly onKick: (peer: string) => void;
+    /** The facilitator's phone entry to the agent desk (the dock stays at five glyphs). */
+    readonly onOpenAgent?: () => void;
+    readonly agentUnread?: number;
+    /** The facilitator's phone entry to the door (the dock stays at five glyphs). */
+    readonly onOpenLobby?: () => void;
+    readonly lobbyKnocks?: number;
   }
 
-  let { view, ownPeerId, onFinishStructure, onRelease, onGrant, onRevoke, onKick }: Props =
-    $props();
+  let {
+    view,
+    ownPeerId,
+    onFinishStructure,
+    onRelease,
+    onGrant,
+    onRevoke,
+    onKick,
+    onOpenAgent,
+    agentUnread = 0,
+    onOpenLobby,
+    lobbyKnocks = 0,
+  }: Props = $props();
 
   const lastStructure = $derived(view.structureIndex >= view.structureCount - 1);
   /** True while "Finish this structure" waits for a second press. */
@@ -38,6 +56,42 @@
 </script>
 
 <div class="flex flex-col gap-8">
+  {#if onOpenAgent || onOpenLobby}
+    <section class="flex flex-col gap-3 md:hidden" aria-labelledby="console-room-heading">
+      <h3 id="console-room-heading" class="label-caps opacity-75">Room</h3>
+      <div class="flex flex-wrap gap-2">
+        {#if onOpenAgent}
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            data-testid="panel-agent"
+            onclick={onOpenAgent}
+          >
+            <Bot size={16} strokeWidth={1.5} aria-hidden="true" />
+            AI agent
+            {#if agentUnread > 0}
+              <span class="badge badge-sm" aria-label="{agentUnread} unread">{agentUnread}</span>
+            {/if}
+          </button>
+        {/if}
+        {#if onOpenLobby}
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            data-testid="panel-lobby"
+            onclick={onOpenLobby}
+          >
+            <DoorOpen size={16} strokeWidth={1.5} aria-hidden="true" />
+            Lobby
+            {#if lobbyKnocks > 0}
+              <span class="badge badge-sm" aria-label="{lobbyKnocks} waiting">{lobbyKnocks}</span>
+            {/if}
+          </button>
+        {/if}
+      </div>
+    </section>
+  {/if}
+
   {#if view.heldArtifacts.length > 0}
     <section class="flex flex-col gap-3" aria-labelledby="console-timer-heading">
       <h3 id="console-timer-heading" class="label-caps opacity-75">This step</h3>

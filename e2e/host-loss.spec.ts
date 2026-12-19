@@ -108,6 +108,26 @@ function lineOf(page: Page, text: string) {
   return page.getByTestId('message-text').filter({ hasText: text });
 }
 
+/**
+ * Name and role live behind the identity chip during a step: open the name sheet, assert
+ * the role or state-host fact, and close it again.
+ */
+async function expectInYouSheet(
+  page: Page,
+  testId: 'own-role' | 'state-host-name',
+  text: string,
+  options: { readonly message?: string; readonly timeout?: number } = {},
+): Promise<void> {
+  const sheet = await openSheet(page, 'you');
+  try {
+    await expect(sheet.getByTestId(testId), options.message).toHaveText(text, {
+      timeout: options.timeout,
+    });
+  } finally {
+    if (await sheet.isVisible().catch(() => false)) await page.keyboard.press('Escape');
+  }
+}
+
 /** Post a note card in the current step and see it on the poster's own board. */
 async function postNote(page: Page, text: string): Promise<void> {
   await page.getByTestId('note-input').first().fill(text);
@@ -142,11 +162,11 @@ test.describe('host loss in the browser', () => {
       // The roles compose as the runtime says: the person holding the host duties is the host
       // (the device running the session is only named in "How this room runs"), and the
       // first-admitted guest is a participant until the room has to appoint an acting host.
-      await expect(host.page.getByTestId('own-role')).toHaveText('host');
+      await expectInYouSheet(host.page, 'own-role', 'host');
       const deputy = guests[0] as Logged;
       const survivor = guests[1] as Logged;
-      await expect(deputy.page.getByTestId('own-role')).toHaveText('participant');
-      await expect(survivor.page.getByTestId('own-role')).toHaveText('participant');
+      await expectInYouSheet(deputy.page, 'own-role', 'participant');
+      await expectInYouSheet(survivor.page, 'own-role', 'participant');
 
       // --- Ada writes the note that must survive the loss.
       await postNote(deputy.page, 'a note posted before the host left');
@@ -165,20 +185,20 @@ test.describe('host loss in the browser', () => {
       // --- The deputy promotes itself to state host: the surviving pages show the new device
       // holding the state, while Ada keeps only her own participant scopes. Running the state
       // is not owning the room (ADR 0033).
-      await expect(
-        survivor.page.getByTestId('state-host-name'),
-        `survivor console: ${survivor.logs.join(' | ')}`,
-      ).toHaveText('Ada', { timeout: RESUME_BUDGET_MS });
-      await expect(
-        deputy.page.getByTestId('own-role'),
-        `deputy console: ${deputy.logs.join(' | ')}`,
-      ).toHaveText('participant', { timeout: RESUME_BUDGET_MS });
+      await expectInYouSheet(survivor.page, 'state-host-name', 'Ada', {
+        message: `survivor console: ${survivor.logs.join(' | ')}`,
+        timeout: RESUME_BUDGET_MS,
+      });
+      await expectInYouSheet(deputy.page, 'own-role', 'participant', {
+        message: `deputy console: ${deputy.logs.join(' | ')}`,
+        timeout: RESUME_BUDGET_MS,
+      });
       // Once the owner-away grace elapses the room appoints Ada acting host, and she has the
       // controls; from here the room carries on.
-      await expect(
-        deputy.page.getByTestId('own-role'),
-        `deputy console: ${deputy.logs.join(' | ')}`,
-      ).toHaveText('hosting while Hosty is away', { timeout: ACTING_BUDGET_MS });
+      await expectInYouSheet(deputy.page, 'own-role', 'hosting while Hosty is away', {
+        message: `deputy console: ${deputy.logs.join(' | ')}`,
+        timeout: ACTING_BUDGET_MS,
+      });
       // The promoted host's own trace is the evidence for who won and what it sent; snapshot it
       // while the page is still alive.
       await captureTraces();
@@ -254,7 +274,9 @@ test.describe('refresh rejoin', () => {
         ada.page.getByTestId('own-name'),
         `rejoin console: ${ada.logs.join(' | ')}`,
       ).toHaveText('Ada', { timeout: RESUME_BUDGET_MS * 4 });
-      await expect(ada.page.getByTestId('rejoin-note')).toBeVisible();
+      await expect(ada.page.getByTestId('rejoin-note')).toBeVisible({
+        timeout: RESUME_BUDGET_MS * 2,
+      });
       const peerAfter = (await ada.page.getByTestId('own-peer-id').textContent()) ?? '';
       expect(peerAfter).not.toBe(peerBefore);
       // The "with" strip names the same partner after the rejoin as before it.
@@ -534,14 +556,14 @@ test.describe('three kills in one string', () => {
       // owner-away grace makes her acting host (ADR 0033: promotion alone grants no scopes).
       let killedAt = Date.now();
       await host.context.close();
-      await expect(
-        bo.page.getByTestId('state-host-name'),
-        `Bo console: ${bo.logs.join(' | ')}`,
-      ).toHaveText('Ada', { timeout: RESUME_BUDGET_MS });
-      await expect(
-        ada.page.getByTestId('own-role'),
-        `Ada console: ${ada.logs.join(' | ')}`,
-      ).toHaveText('hosting while Hosty is away', { timeout: ACTING_BUDGET_MS });
+      await expectInYouSheet(bo.page, 'state-host-name', 'Ada', {
+        message: `Bo console: ${bo.logs.join(' | ')}`,
+        timeout: RESUME_BUDGET_MS,
+      });
+      await expectInYouSheet(ada.page, 'own-role', 'hosting while Hosty is away', {
+        message: `Ada console: ${ada.logs.join(' | ')}`,
+        timeout: ACTING_BUDGET_MS,
+      });
       const firstResume = Date.now() - killedAt;
       expect(firstResume, `resume took ${firstResume} ms`).toBeLessThan(ACTING_BUDGET_MS);
       // Ada's page is the promoted host from here on; snapshot it while it lives.
@@ -559,24 +581,24 @@ test.describe('three kills in one string', () => {
       // --- Kill 2: Ada. Bo is next in admission order and promotes, then acts as host.
       killedAt = Date.now();
       await ada.context.close();
-      await expect(
-        cy.page.getByTestId('state-host-name'),
-        `Cy console: ${cy.logs.join(' | ')}`,
-      ).toHaveText('Bo', { timeout: RESUME_BUDGET_MS });
-      await expect(
-        bo.page.getByTestId('own-role'),
-        `Bo console: ${bo.logs.join(' | ')}`,
-      ).toHaveText('hosting while Hosty is away', { timeout: ACTING_BUDGET_MS });
+      await expectInYouSheet(cy.page, 'state-host-name', 'Bo', {
+        message: `Cy console: ${cy.logs.join(' | ')}`,
+        timeout: RESUME_BUDGET_MS,
+      });
+      await expectInYouSheet(bo.page, 'own-role', 'hosting while Hosty is away', {
+        message: `Bo console: ${bo.logs.join(' | ')}`,
+        timeout: ACTING_BUDGET_MS,
+      });
       const secondResume = Date.now() - killedAt;
       expect(secondResume, `resume took ${secondResume} ms`).toBeLessThan(ACTING_BUDGET_MS);
       // --- Kill 3: Bo. Cy is the only survivor left, so the promoted host has no deputy and
       // commits on append (a host alone needs no acknowledgement) once Cy acts as host.
       killedAt = Date.now();
       await bo.context.close();
-      await expect(
-        cy.page.getByTestId('own-role'),
-        `Cy console: ${cy.logs.join(' | ')}`,
-      ).toHaveText('hosting while Hosty is away', { timeout: ACTING_BUDGET_MS });
+      await expectInYouSheet(cy.page, 'own-role', 'hosting while Hosty is away', {
+        message: `Cy console: ${cy.logs.join(' | ')}`,
+        timeout: ACTING_BUDGET_MS,
+      });
       const thirdResume = Date.now() - killedAt;
       expect(thirdResume, `resume took ${thirdResume} ms`).toBeLessThan(ACTING_BUDGET_MS);
       await finishStructure(cy.page);

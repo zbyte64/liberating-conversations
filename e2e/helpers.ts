@@ -49,12 +49,34 @@ export async function endTimer(page: Page): Promise<void> {
   if (await popover.isVisible()) await page.keyboard.press('Escape');
 }
 
-export type SheetName = 'chat' | 'lobby' | 'history' | 'instructions' | 'agent';
+export type SheetName = 'chat' | 'lobby' | 'history' | 'instructions' | 'agent' | 'you';
 
-/** Opens a room sheet from the rail, the same gesture a person makes; returns the sheet. */
+/** Opens a room sheet from the rail (or, on a phone, the Controls or name sheet). */
 export async function openSheet(page: Page, name: SheetName): Promise<Locator> {
   const sheet = page.getByTestId(`sheet-${name}`);
-  if (!(await sheet.isVisible())) await page.getByTestId(`rail-${name}`).click();
+  if (await sheet.isVisible()) return sheet;
+  if (name === 'you') {
+    await page.getByTestId('identity-chip').click();
+  } else {
+    const rail = page.getByTestId(`rail-${name}`);
+    if ((await rail.count()) > 0 && (await rail.isVisible())) {
+      await rail.click();
+    } else if (name === 'agent' || name === 'lobby') {
+      // On a phone the dock stays at five glyphs: Agent and Lobby live in Controls.
+      const toggle = page.getByTestId('console-toggle');
+      if ((await toggle.count()) > 0 && (await toggle.isVisible())) {
+        if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+        await expect(page.getByTestId('facilitator-panel')).toBeVisible();
+        await page.getByTestId(`panel-${name}`).click();
+      } else {
+        // A person without Controls reaches Agent or Lobby from the name sheet on a phone.
+        await page.getByTestId('identity-chip').click();
+        const you = page.getByTestId('sheet-you');
+        await expect(you).toBeVisible();
+        await you.getByTestId(`you-${name}`).click();
+      }
+    }
+  }
   await expect(sheet).toBeVisible();
   return sheet;
 }

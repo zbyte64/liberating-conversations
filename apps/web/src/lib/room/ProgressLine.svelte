@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { FlowView } from '@libcon/agent-peer';
   import TimerControl from '#lib/room/TimerControl.svelte';
   import type { TimerActions } from '#lib/room/timer-control';
@@ -26,9 +27,12 @@
     readonly structureTitles: readonly string[];
     /** Present for the facilitator only. */
     readonly actions?: TimerActions;
+    /** The compact identity control, beside the time. */
+    readonly identity?: Snippet;
   }
 
-  let { view, timeLeft, liveMs, timeUp, timeTestId, structureTitles, actions }: Props = $props();
+  let { view, timeLeft, liveMs, timeUp, timeTestId, structureTitles, actions, identity }: Props =
+    $props();
 
   // A step's full length is not in the view; the most remaining time seen for this step is.
   let longest = $state(0);
@@ -159,7 +163,10 @@
       {/each}
     </ol>
 
-    <TimerControl {view} {timeLeft} {liveMs} {timeUp} {timeTestId} {actions} />
+    <div class="flex shrink-0 items-center gap-2">
+      <TimerControl {view} {timeLeft} {liveMs} {timeUp} {timeTestId} {actions} />
+      {#if identity}{@render identity()}{/if}
+    </div>
   </div>
 
   <p class="line-clamp-2 text-sm leading-snug font-semibold sm:hidden" aria-hidden="true">
