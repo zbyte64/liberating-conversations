@@ -10,6 +10,7 @@ pnpm install
 pnpm dev            # web app on http://localhost:5173, signaling Worker on :8787
 pnpm test           # Vitest across the workspace
 pnpm test:e2e       # Playwright (multiple browser contexts)
+pnpm fuzz           # random LS strings walked end to end (see e2e/fuzz/random.spec.ts)
 pnpm lint           # ESLint + Prettier
 pnpm typecheck      # tsc + svelte-check
 pnpm build          # SvelteKit (Cloudflare adapter) + Worker dry-run
