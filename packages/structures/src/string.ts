@@ -15,7 +15,7 @@
  */
 import { z } from 'zod';
 
-import { structureDefinitionSchema } from './schema.js';
+import { structureDefinitionSchema, tempoSchema } from './schema.js';
 
 /**
  * One string-level side board (ADR 0035 §5): a free-standing note board that outlives every
@@ -67,6 +67,17 @@ export const stringStepSchema = z
      * least five seconds; the engine never sees the scale.
      */
     durationMs: z.number().int().min(250).max(3_600_000).optional(),
+    /**
+     * Per-use tempo overrides, keyed by the step id of the structure this entry runs. The
+     * builder writes these for a run that overrides a step's tempo; the planner applies them
+     * into the step plan and checks each key names a step of that structure.
+     */
+    tempo: z
+      .record(
+        z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'step ids are lower-case kebab-case'),
+        tempoSchema,
+      )
+      .optional(),
     /** `full`: every step; `next-step`: the entry's own next-step screen only. */
     run: z.enum(['full', 'next-step']).default('full'),
     /** Carries from the previous entry. Empty for the first. */

@@ -75,6 +75,16 @@
           "minimum": 250,
           "maximum": 3600000
         },
+        "tempo": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Tempo"
+          }
+        },
         "run": {
           "default": "full",
           "type": "string",
@@ -95,6 +105,98 @@
       "required": [
         "structureId"
       ]
+    },
+    "Tempo": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sync"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "async"
+            },
+            "gate": {
+              "$ref": "#/$defs/Gate"
+            },
+            "personalTimerMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 3600000
+            }
+          },
+          "required": [
+            "kind",
+            "gate"
+          ]
+        }
+      ]
+    },
+    "Gate": {
+      "type": "object",
+      "properties": {
+        "deadline": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "afterMs": {
+          "type": "integer",
+          "minimum": 60000,
+          "maximum": 2592000000
+        },
+        "quorum": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            {
+              "type": "string",
+              "const": "all"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "allBut": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 500
+                }
+              },
+              "required": [
+                "allBut"
+              ]
+            }
+          ]
+        },
+        "whenAllDone": {
+          "type": "boolean"
+        },
+        "hand": {
+          "type": "boolean"
+        },
+        "silence": {
+          "default": "abstain",
+          "type": "string",
+          "enum": [
+            "abstain",
+            "not-yet"
+          ]
+        }
+      }
     },
     "CarryOver": {
       "type": "object",

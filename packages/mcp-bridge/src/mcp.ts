@@ -192,6 +192,9 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         rounds: view.rounds,
         timeLeft: view.timeLeft,
         remainingMs: view.remainingMs,
+        tempo: view.tempo,
+        gate: view.gate,
+        personalTimerMs: view.personalTimerMs,
         timerRunning: view.timerRunning,
         timerPaused: view.timerPaused,
         groups: view.groups,
@@ -447,6 +450,34 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         ...(stepId !== undefined ? { stepId } : {}),
       });
       return result.ok ? ok({ released: artifactId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'markDone',
+    {
+      title: 'Mark done',
+      description:
+        'Mark yourself done with the current async step’s gate, or clear the mark with false (any admitted participant).',
+      inputSchema: { done: z.boolean() },
+    },
+    async ({ done }) => {
+      const result = await run({ type: 'markDone', done });
+      return result.ok ? ok({ markedDone: done }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'closeGate',
+    {
+      title: 'Close the gate',
+      description:
+        'Close the current async step’s gate by hand (facilitate); the step stays until advanced.',
+      inputSchema: {},
+    },
+    async () => {
+      const result = await run({ type: 'closeGate' });
+      return result.ok ? ok({ closedGate: true }) : result.result;
     },
   );
 

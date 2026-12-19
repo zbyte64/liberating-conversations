@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   fixedClock,
+  FlowHost,
   isVisibleTo,
   redactEventForViewer,
   redactStateForViewer,
@@ -15,6 +16,7 @@ import {
   visibleOutputs,
   type Command,
   type LsStringPlan,
+  type ManualClock,
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
@@ -38,7 +40,11 @@ const HOST: SessionMember = {
   joinedAt: 0,
 };
 
-function step(id: string, artifacts: NonNullable<StepInputLike['artifacts']>): StepInputLike {
+function step(
+  id: string,
+  artifacts: NonNullable<StepInputLike['artifacts']>,
+  tempo?: StepInputLike['tempo'],
+): StepInputLike {
   return {
     id,
     title: id,
@@ -47,6 +53,7 @@ function step(id: string, artifacts: NonNullable<StepInputLike['artifacts']>): S
     durationMs: 60_000,
     artifacts,
     visibility: 'all',
+    ...(tempo !== undefined ? { tempo } : {}),
   };
 }
 
@@ -322,5 +329,336 @@ describe('the privacy helper', () => {
     expect(visibleOutputs(host.state, 'alice').map((output) => output.text)).toContain(
       'kept for now',
     );
+  });
+});
+
+describe('per-step tempo and reveal gate', () => {
+  function gateHost(plan: StructurePlan): { host: SessionHost; clock: ManualClock } {
+    const clock = fixedClock(10_000);
+    const host = new SessionHost({
+      sessionId: `gate-${plan.id}`,
+      stateHost: 'alice',
+      clock,
+      rateLimit: { burst: 1000, perSecond: 1000 },
+    });
+    host.addMember(HOST);
+    host.knock({ peer: 'bob', name: 'Bob' });
+    accept(host, 'alice', { type: 'admit', peer: 'bob', capabilities: ['contribute'] });
+    host.knock({ peer: 'carol', name: 'Carol' });
+    accept(host, 'alice', { type: 'admit', peer: 'carol', capabilities: ['contribute'] });
+    const string: LsStringPlan = {
+      id: `${plan.id}-string`,
+      title: plan.title,
+      summary: plan.summary,
+      invitation: plan.invitation,
+      steps: [{ structureId: plan.id, run: 'full', carryOver: [] }],
+      structures: [plan],
+    };
+    accept(host, 'alice', { type: 'start', string });
+    return { host, clock };
+  }
+
+  const note = (held = false): NonNullable<StepInputLike['artifacts']>[number] => ({
+    id: 'ideas',
+    kind: { kind: 'notes' },
+    label: 'Ideas',
+    scope: 'participant',
+    carry: 'none',
+    ...(held ? { held: true, reveal: 'gate' as const } : {}),
+  });
+
+  it('closes at quorum and auto-advances in the same write command', () => {
+    const plan = oneStep({
+      id: 'gate-quorum',
+      steps: [
+        step('solo', [note()], {
+          kind: 'async',
+          gate: { quorum: 2, silence: 'abstain' },
+        }),
+        step('next', [note()]),
+      ],
+    });
+    const { host } = gateHost(plan);
+    expect(host.state.gate).toMatchObject({ stepId: 'solo', entry: 0, closed: null });
+    expect(host.state.timer).toBeNull();
+    const first = accept(host, 'bob', { type: 'postNote', artifactId: 'ideas', text: 'first' });
+    expect(first.map((entry) => entry.event.type)).toEqual(['artifactPosted']);
+    expect(host.state.gate?.closed).toBeNull();
+    const second = accept(host, 'carol', {
+      type: 'postNote',
+      artifactId: 'ideas',
+      text: 'second',
+    });
+    expect(second.map((entry) => entry.event.type)).toEqual([
+      'artifactPosted',
+      'gateClosed',
+      'stepStarted',
+    ]);
+    expect(second[1]?.event).toEqual({
+      type: 'gateClosed',
+      stepId: 'solo',
+      reason: 'quorum',
+      abstained: ['alice'],
+    });
+    expect(host.state.current?.stepIndex).toBe(1);
+    expect(host.state.gate).toBeNull();
+  });
+
+  it('keeps a closed gate on its step when hand is true, and closeGate does not advance', () => {
+    const plan = oneStep({
+      id: 'gate-hand',
+      steps: [
+        step('solo', [note()], { kind: 'async', gate: { quorum: 1, hand: true } }),
+        step('next', [note()]),
+      ],
+    });
+    const { host } = gateHost(plan);
+    const events = accept(host, 'bob', { type: 'postNote', artifactId: 'ideas', text: 'done' });
+    expect(events.map((entry) => entry.event.type)).toEqual(['artifactPosted', 'gateClosed']);
+    expect(host.state.current?.stepIndex).toBe(0);
+    expect(host.state.gate?.closed?.reason).toBe('quorum');
+    const advanced = accept(host, 'alice', { type: 'advanceStep' });
+    expect(advanced.map((entry) => entry.event.type)).toEqual(['stepStarted']);
+    expect(host.state.current?.stepIndex).toBe(1);
+    // A second fixture checks closeGate itself: it closes with reason hand and stays put.
+    const second = oneStep({
+      id: 'gate-close-hand',
+      steps: [
+        step('solo', [note()], { kind: 'async', gate: { hand: true } }),
+        step('next', [note()]),
+      ],
+    });
+    const { host: other } = gateHost(second);
+    const closed = accept(other, 'alice', { type: 'closeGate' });
+    expect(closed.map((entry) => entry.event.type)).toEqual(['gateClosed']);
+    expect(other.state.gate?.closed?.reason).toBe('hand');
+    expect(other.state.current?.stepIndex).toBe(0);
+  });
+
+  it('closes at the deadline through host.tick on the injected clock', () => {
+    const plan = oneStep({
+      id: 'gate-deadline',
+      steps: [
+        step('solo', [note()], { kind: 'async', gate: { afterMs: 60_000 } }),
+        step('next', [note()]),
+      ],
+    });
+    const { host, clock } = gateHost(plan);
+    expect(host.state.gate?.deadlineAt).toBe(70_000);
+    expect(host.tick()).toEqual([]);
+    clock.advance(60_000);
+    const events = host.tick();
+    expect(events.map((entry) => entry.event.type)).toEqual(['gateClosed', 'stepStarted']);
+    expect(events[0]?.event).toEqual({
+      type: 'gateClosed',
+      stepId: 'solo',
+      reason: 'deadline',
+      abstained: ['alice', 'bob', 'carol'],
+    });
+    expect(host.state.current?.stepIndex).toBe(1);
+    expect(host.tick()).toEqual([]);
+  });
+
+  it('keeps a not-yet gate open past the deadline until a quorum contributes', () => {
+    const plan = oneStep({
+      id: 'gate-not-yet',
+      steps: [
+        step('solo', [note()], {
+          kind: 'async',
+          gate: { afterMs: 60_000, quorum: 2, silence: 'not-yet' },
+        }),
+        step('next', [note()]),
+      ],
+    });
+    const { host, clock } = gateHost(plan);
+    clock.advance(120_000);
+    expect(host.tick()).toEqual([]);
+    expect(host.state.gate?.closed).toBeNull();
+    const first = accept(host, 'bob', { type: 'postNote', artifactId: 'ideas', text: 'one' });
+    expect(first.map((entry) => entry.event.type)).toEqual(['artifactPosted']);
+    expect(host.state.gate?.closed).toBeNull();
+    const second = accept(host, 'carol', {
+      type: 'postNote',
+      artifactId: 'ideas',
+      text: 'two',
+    });
+    expect(second.map((entry) => entry.event.type)).toEqual([
+      'artifactPosted',
+      'gateClosed',
+      'stepStarted',
+    ]);
+    expect(second[1]?.event).toEqual({
+      type: 'gateClosed',
+      stepId: 'solo',
+      reason: 'quorum',
+      abstained: [],
+    });
+    expect(host.state.current?.stepIndex).toBe(1);
+  });
+
+  it('closes when every eligible member marked done', () => {
+    const plan = oneStep({
+      id: 'gate-all-done',
+      steps: [
+        step('solo', [note()], { kind: 'async', gate: { whenAllDone: true } }),
+        step('next', [note()]),
+      ],
+    });
+    const { host } = gateHost(plan);
+    accept(host, 'bob', { type: 'markDone', done: true });
+    accept(host, 'bob', { type: 'markDone', done: false });
+    expect(host.state.gate?.done).toEqual([]);
+    accept(host, 'bob', { type: 'markDone', done: true });
+    const refused = host.run('bob', { type: 'markDone', done: true, stepId: 'stale' });
+    expect(refused.accepted).toBe(false);
+    if (!refused.accepted) expect(refused.reason).toBe('stale-step');
+    accept(host, 'carol', { type: 'markDone', done: true });
+    expect(host.state.gate?.closed).toBeNull();
+    const last = accept(host, 'alice', { type: 'markDone', done: true });
+    expect(last.map((entry) => entry.event.type)).toEqual([
+      'doneMarked',
+      'gateClosed',
+      'stepStarted',
+    ]);
+    expect(last[1]?.event).toEqual({
+      type: 'gateClosed',
+      stepId: 'solo',
+      reason: 'all-done',
+      abstained: ['alice', 'bob', 'carol'],
+    });
+    expect(host.state.current?.stepIndex).toBe(1);
+  });
+
+  it('hides reveal-gate values from others until close, then releases them', () => {
+    const plan = oneStep({
+      id: 'gate-reveal',
+      steps: [
+        step('solo', [note(true)], { kind: 'async', gate: { hand: true } }),
+        step('next', [note()]),
+      ],
+    });
+    const { host } = gateHost(plan);
+    accept(host, 'bob', { type: 'postNote', artifactId: 'ideas', text: 'secret idea' });
+    const held = host.state.outputs.find((value) => value.text === 'secret idea');
+    if (held === undefined) throw new Error('the held value is in the outputs');
+    expect(held.held).toBe(true);
+    expect(isVisibleTo(host.state, held, 'alice')).toBe(false);
+    expect(isVisibleTo(host.state, held, 'bob')).toBe(true);
+    const early = host.run('alice', { type: 'release', artifactId: 'ideas' });
+    expect(early.accepted).toBe(false);
+    if (!early.accepted) expect(early.reason).toBe('invalid');
+    const events = accept(host, 'alice', { type: 'closeGate' });
+    expect(events.map((entry) => entry.event.type)).toEqual(['gateClosed', 'released']);
+    expect(events[1]?.event).toEqual({ type: 'released', stepId: 'solo', artifactId: 'ideas' });
+    const revealed = host.state.outputs.find((value) => value.text === 'secret idea');
+    expect(revealed?.held).toBe(false);
+    expect(isVisibleTo(host.state, revealed!, 'alice')).toBe(true);
+  });
+
+  it('refuses writes to the step after its gate closed', () => {
+    const plan = oneStep({
+      id: 'gate-writes',
+      steps: [
+        step('solo', [note()], { kind: 'async', gate: { hand: true } }),
+        step('next', [note()]),
+      ],
+    });
+    const { host } = gateHost(plan);
+    accept(host, 'bob', { type: 'postNote', artifactId: 'ideas', text: 'before' });
+    accept(host, 'alice', { type: 'closeGate' });
+    const refused = host.run('bob', {
+      type: 'postNote',
+      artifactId: 'ideas',
+      text: 'after',
+    });
+    expect(refused.accepted).toBe(false);
+    if (!refused.accepted) expect(refused.reason).toBe('gate-closed');
+    const done = host.run('bob', { type: 'markDone', done: true });
+    expect(done.accepted).toBe(false);
+    if (!done.accepted) expect(done.reason).toBe('invalid');
+  });
+
+  it('advanceStep closes an open gate then advances in one command', () => {
+    const plan = oneStep({
+      id: 'gate-advance',
+      steps: [
+        step('solo', [note(true)], { kind: 'async', gate: { hand: true } }),
+        step('next', [note()]),
+      ],
+    });
+    const { host } = gateHost(plan);
+    accept(host, 'bob', { type: 'postNote', artifactId: 'ideas', text: 'held line' });
+    const events = accept(host, 'alice', { type: 'advanceStep' });
+    expect(events.map((entry) => entry.event.type)).toEqual([
+      'gateClosed',
+      'released',
+      'stepStarted',
+    ]);
+    expect(events[0]?.event).toEqual({
+      type: 'gateClosed',
+      stepId: 'solo',
+      reason: 'hand',
+      abstained: ['alice', 'carol'],
+    });
+    expect(host.state.current?.stepIndex).toBe(1);
+    expect(host.state.gate).toBeNull();
+  });
+
+  it('treats a gate-reveal artifact on a sync step as step-end', () => {
+    const plan = oneStep({
+      id: 'gate-sync',
+      steps: [step('solo', [note(true)]), step('next', [note()])],
+    });
+    const { host, clock } = gateHost(plan);
+    expect(host.state.gate).toBeNull();
+    accept(host, 'bob', { type: 'postNote', artifactId: 'ideas', text: 'sync secret' });
+    const early = host.run('alice', { type: 'release', artifactId: 'ideas' });
+    expect(early.accepted).toBe(false);
+    if (!early.accepted) expect(early.reason).toBe('invalid');
+    clock.advance(1_000);
+    const events = accept(host, 'alice', { type: 'advanceStep' });
+    expect(events.map((entry) => entry.event.type)).toEqual(['released', 'stepStarted']);
+    expect(events[0]?.event).toEqual({ type: 'released', stepId: 'solo', artifactId: 'ideas' });
+    const carried = host.state.outputs.find((value) => value.text === 'sync secret');
+    expect(carried?.held).toBe(false);
+  });
+
+  it('broadcasts the events FlowHost.tick numbers', () => {
+    const plan = oneStep({
+      id: 'gate-flow-tick',
+      steps: [
+        step('solo', [note()], { kind: 'async', gate: { afterMs: 60_000 } }),
+        step('next', [note()]),
+      ],
+    });
+    const clock = fixedClock(10_000);
+    const broadcasts: Array<Record<string, unknown>> = [];
+    const flow = new FlowHost({
+      sessionId: 'flow-gate',
+      stateHost: 'alice',
+      clock,
+      transport: {
+        send: () => undefined,
+        broadcast: (body) => {
+          broadcasts.push(body);
+        },
+      },
+    });
+    const string: LsStringPlan = {
+      id: 'flow-gate-string',
+      title: plan.title,
+      summary: plan.summary,
+      invitation: plan.invitation,
+      steps: [{ structureId: plan.id, run: 'full', carryOver: [] }],
+      structures: [plan],
+    };
+    expect(flow.run('alice', { type: 'start', string }).accepted).toBe(true);
+    expect(flow.tick()).toEqual([]);
+    clock.advance(60_000);
+    const events = flow.tick();
+    expect(events.map((entry) => entry.event.type)).toEqual(['gateClosed', 'stepStarted']);
+    expect(flow.log.slice(-events.length)).toEqual(events);
+    expect(broadcasts.at(-1)).toEqual({ type: 'flow-event', events });
+    expect(flow.state.current?.stepIndex).toBe(1);
   });
 });

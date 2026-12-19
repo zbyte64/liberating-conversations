@@ -199,6 +199,9 @@ describe('the sealed ballot sentence', () => {
     expect(sealedSentence({ cast: 3, reveal: 'release' })).toBe(
       '3 have voted · opens when the facilitator releases it',
     );
+    expect(sealedSentence({ cast: 3, reveal: 'gate' })).toBe(
+      '3 have voted · opens when the gate closes',
+    );
     expect(sealedOf([], 'votes')).toBeUndefined();
     expect(
       sealedOf([{ artifactId: 'votes', kind: 'votes', cast: 2, reveal: 'step-end' }], 'votes')

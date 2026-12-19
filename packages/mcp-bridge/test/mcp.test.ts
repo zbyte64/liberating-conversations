@@ -68,6 +68,8 @@ describe('MCP tools over an agent-hosted room', () => {
           'cluster_artifacts',
           'tag_artifact',
           'release',
+          'markDone',
+          'closeGate',
           'flag_entry',
           'summarize_step',
           'advance_step',
@@ -374,6 +376,138 @@ describe('MCP side boards and democratic primitives', () => {
       });
       expect(deleted.isError ?? false, textOf(deleted)).toBe(false);
       expect((await readStep()).boards[0]?.notes).toEqual([]);
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
+  it('reports tempo and gate on libcon://step and drives markDone and closeGate', async () => {
+    const peer = await BridgePeer.start({
+      host: true,
+      invite: inviteOf('rmcpgate'),
+      name: 'Claude',
+      scope: [],
+      relay: true,
+      webSocket: fakeRoom().factory,
+    });
+    try {
+      const plan: LsStringPlan = {
+        id: 'mcp-gate',
+        title: 'MCP gate',
+        summary: 'An async step, then a sync step.',
+        invitation: 'What waits for the gate?',
+        steps: [{ structureId: 'mcp-gate', run: 'full', carryOver: [] }],
+        structures: [
+          {
+            id: 'mcp-gate',
+            title: 'MCP gate',
+            summary: 'An async step, then a sync step.',
+            invitation: 'What waits for the gate?',
+            attribution: { authors: 'Test', url: 'https://example.test/mcp-gate' },
+            steps: [
+              {
+                id: 'write',
+                title: 'Write in your own time',
+                prompt: 'Write an idea.',
+                grouping: { kind: 'solo' },
+                visibility: 'all',
+                durationMs: 60_000,
+                rounds: 1,
+                tempo: {
+                  kind: 'async',
+                  gate: { afterMs: 60_000, quorum: 2, hand: true, silence: 'abstain' },
+                  personalTimerMs: 30_000,
+                },
+                artifacts: [
+                  {
+                    id: 'ideas',
+                    kind: 'notes',
+                    scope: 'participant',
+                    carry: 'none',
+                    label: 'Ideas',
+                    held: true,
+                    reveal: 'gate',
+                  },
+                ],
+              },
+              {
+                id: 'talk',
+                title: 'Talk it through',
+                prompt: 'Share.',
+                grouping: { kind: 'all' },
+                visibility: 'all',
+                durationMs: 60_000,
+                rounds: 1,
+                artifacts: [],
+              },
+            ],
+          },
+        ],
+      };
+      peer.startString(plan);
+      await peer.waitFor(() => peer.view.stepId === 'write');
+      const client = await clientFor(peer);
+      type StepResource = {
+        stepId: string;
+        tempo: string;
+        personalTimerMs: number | null;
+        gate: null | {
+          open: boolean;
+          closedReason: string | null;
+          deadlineAt: number | null;
+          remainingMs: number | null;
+          quorum: { needed: number; have: number } | null;
+          done: { count: number; total: number; mine: boolean };
+          hand: boolean;
+          abstained: string[];
+        };
+        heldArtifacts: string[];
+      };
+      const readStep = async (): Promise<StepResource> => {
+        const resource = await client.readResource({ uri: 'libcon://step' });
+        return JSON.parse(resourceText(resource.contents) || '{}') as StepResource;
+      };
+
+      const before = await readStep();
+      expect(before.stepId).toBe('write');
+      expect(before.tempo).toBe('async');
+      expect(before.personalTimerMs).toBe(30_000);
+      expect(before.heldArtifacts).not.toContain('ideas');
+      expect(before.gate).toMatchObject({
+        open: true,
+        closedReason: null,
+        quorum: { needed: 2, have: 0 },
+        done: { count: 0, total: 1, mine: false },
+        hand: true,
+      });
+      expect(before.gate?.deadlineAt).not.toBeNull();
+      expect(before.gate?.remainingMs).not.toBeNull();
+
+      const marked = await client.callTool({
+        name: 'markDone',
+        arguments: { done: true },
+      });
+      expect(marked.isError ?? false, textOf(marked)).toBe(false);
+      const afterMark = await readStep();
+      expect(afterMark.gate?.done).toEqual({ count: 1, total: 1, mine: true });
+
+      const closed = await client.callTool({ name: 'closeGate', arguments: {} });
+      expect(closed.isError ?? false, textOf(closed)).toBe(false);
+      const afterClose = await readStep();
+      expect(afterClose.stepId).toBe('write');
+      expect(afterClose.gate).toMatchObject({
+        open: false,
+        closedReason: 'hand',
+        abstained: ['Claude'],
+      });
+
+      const moved = await client.callTool({ name: 'advance_step', arguments: {} });
+      expect(moved.isError ?? false, textOf(moved)).toBe(false);
+      const afterAdvance = await readStep();
+      expect(afterAdvance.stepId).toBe('talk');
+      expect(afterAdvance.tempo).toBe('sync');
+      expect(afterAdvance.gate).toBeNull();
+      expect(afterAdvance.personalTimerMs).toBeNull();
     } finally {
       peer.close();
     }

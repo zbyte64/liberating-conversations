@@ -15,8 +15,8 @@
  *
  * Everything here is pure; the builder UI and the room both call it.
  */
-import { layoutSchema, resolvedHold, resolvedReveal } from './schema.js';
-import type { Layout, LayoutZone } from './schema.js';
+import { layoutSchema, resolvedHold, resolvedReveal, tempoSchema } from './schema.js';
+import type { Layout, LayoutZone, Tempo } from './schema.js';
 import { deepFreeze, expandedLsStringSchema, lsStringSchema } from './string.js';
 import type { LsString, StringStep } from './string.js';
 
@@ -70,6 +70,8 @@ export interface StructureStepSummary {
     readonly extendable: boolean;
     readonly skippable: boolean;
   };
+  /** How the step runs; absent means sync. Written only when the definition declares one. */
+  readonly tempo?: Tempo;
   /** Who may see what this step writes; written explicitly by the summariser. */
   readonly visibility?: 'all' | 'group' | 'agents-excluded';
   /** The client role this step runs (rotate, chosen spotlight, or open seats); absent for none. */
@@ -104,7 +106,7 @@ export interface StructureStepSummary {
     /** Held until released; always written resolved by the summariser (ADR 0035 §3). */
     readonly held?: boolean;
     /** When a held artifact's values open; always written resolved by the summariser. */
-    readonly reveal?: 'release' | 'step-end' | 'never';
+    readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
     /** A votes artifact's dot allocation in points (the engine's `jar`). */
     readonly jar?: number;
     /** A votes artifact's points per dot (ADR 0035 §12). */
@@ -208,6 +210,8 @@ export interface ResolvableStructure {
     };
     readonly durationMs: number;
     readonly rounds: number;
+    /** How the step runs; absent means sync. */
+    readonly tempo?: Tempo;
     /** Which timer actions the step allows; absent means every action is allowed. */
     readonly timer?: {
       readonly pausable: boolean;
@@ -275,7 +279,7 @@ export interface ResolvableStructure {
       /** Values stay private to their author until a facilitator releases them. */
       readonly held?: boolean;
       /** When a held artifact's values open (ADR 0035 §3). */
-      readonly reveal?: 'release' | 'step-end' | 'never';
+      readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
     }>;
   }>;
 }
@@ -486,6 +490,8 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       grouping: groupingOf(step.grouping),
       durationMs: step.durationMs,
       rounds: step.rounds ?? 1,
+      // Written only when declared: a step with no tempo runs sync, as it always has.
+      ...(step.tempo !== undefined ? { tempo: copyTempo(step.tempo) } : {}),
       // Written only when declared: the client role a step runs (rotate, chosen or open seats).
       ...(step.roles
         ? {
@@ -620,6 +626,33 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
   };
 }
 
+/** A tempo with its own gate and quorum objects, normalized for storage. */
+function copyTempo(tempo: Tempo): Tempo {
+  if (tempo.kind === 'sync') return { kind: 'sync' };
+  const { gate } = tempo;
+  return {
+    kind: 'async',
+    gate: {
+      ...(gate.deadline !== undefined ? { deadline: gate.deadline } : {}),
+      ...(gate.afterMs !== undefined ? { afterMs: gate.afterMs } : {}),
+      ...(gate.quorum !== undefined
+        ? { quorum: typeof gate.quorum === 'object' ? { allBut: gate.quorum.allBut } : gate.quorum }
+        : {}),
+      ...(gate.whenAllDone !== undefined ? { whenAllDone: gate.whenAllDone } : {}),
+      ...(gate.hand !== undefined ? { hand: gate.hand } : {}),
+      silence: gate.silence ?? 'abstain',
+    },
+    ...(tempo.personalTimerMs !== undefined ? { personalTimerMs: tempo.personalTimerMs } : {}),
+  };
+}
+
+/** Read a stored step tempo; absent or unreadable means sync. */
+function readTempo(raw: unknown): Tempo | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = tempoSchema.safeParse(raw);
+  return parsed.success ? copyTempo(parsed.data) : undefined;
+}
+
 /** The numbers of a grouping rule, without the rule's own descriptive fields. */
 function groupingOf(rule: {
   readonly kind: string;
@@ -751,6 +784,7 @@ function readPlans(
       // surface, so the reader falls back to the generic panels rather than drawing a blank.
       // A stored `template` from before ADR 0035 §1 is migrated to its layout here.
       const surface = migrateStoredSurface(value['surface']);
+      const tempo = readTempo(value['tempo']);
       return {
         id: String(value['id'] ?? `${id}-${index}`),
         title: String(value['title'] ?? ''),
@@ -768,6 +802,7 @@ function readPlans(
         },
         durationMs: Number(value['durationMs'] ?? 0),
         rounds: Number(value['rounds'] ?? 1),
+        ...(tempo !== undefined ? { tempo } : {}),
         // A step that records no timer policy allows every action, which is what the writer
         // means when it omits the field.
         timer: readTimer(value['timer']),
@@ -781,11 +816,12 @@ function readPlans(
           const carry: 'none' | 'own' | 'group' =
             item['carry'] === 'none' ? 'none' : item['carry'] === 'group' ? 'group' : 'own';
           const label = item['label'];
-          const reveal: 'release' | 'step-end' | 'never' | undefined =
+          const reveal: 'release' | 'step-end' | 'gate' | 'never' | undefined =
             item['reveal'] === 'release' ||
             item['reveal'] === 'step-end' ||
+            item['reveal'] === 'gate' ||
             item['reveal'] === 'never'
-              ? (item['reveal'] as 'release' | 'step-end' | 'never')
+              ? (item['reveal'] as 'release' | 'step-end' | 'gate' | 'never')
               : undefined;
           return {
             id: String(item['id'] ?? ''),

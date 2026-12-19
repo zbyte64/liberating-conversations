@@ -13,6 +13,7 @@
 import type {
   Artifact,
   Event,
+  GateState,
   Group,
   LsStringPlan,
   PendingKnock,
@@ -22,8 +23,9 @@ import type {
   SessionState,
   StationWalk,
   StepPosition,
+  Tempo,
 } from './model.js';
-import { HOST_CAPABILITIES } from './capabilities.js';
+import { holds, HOST_CAPABILITIES } from './capabilities.js';
 
 /** The mutable working shape the reducer fills in before freezing the result. */
 type Draft = {
@@ -72,6 +74,7 @@ export function createSession(options: {
     artifacts: [],
     outputs: [],
     timer: null,
+    gate: null,
     summary: null,
     rotation: null,
     roleRound: null,
@@ -106,6 +109,7 @@ export function cloneState(state: SessionState): SessionState {
     artifacts: state.artifacts.map((artifact) => ({ ...artifact })),
     outputs: state.outputs.map((artifact) => ({ ...artifact })),
     timer: state.timer ? { ...state.timer } : null,
+    gate: cloneGate(state.gate),
     summary: state.summary
       ? {
           ...state.summary,
@@ -145,6 +149,17 @@ function cloneGroups(groups: readonly Group[]): Group[] {
   return groups.map((group) => ({ ...group, members: [...group.members] }));
 }
 
+/** A gate state with its own lists, so no two states share mutable data. */
+function cloneGate(gate: GateState | null): GateState | null {
+  if (gate === null) return null;
+  return {
+    ...gate,
+    closed: gate.closed ? { ...gate.closed } : null,
+    done: [...gate.done],
+    abstained: [...gate.abstained],
+  };
+}
+
 /** A rotation state with its own arrays, so no two states share mutable data. */
 function cloneRotation(rotation: RotationState): RotationState {
   return {
@@ -168,12 +183,34 @@ function cloneStationWalk(walk: StationWalk): StationWalk {
   };
 }
 
+function cloneTempo(tempo: Tempo): Tempo {
+  if (tempo.kind === 'sync') return { kind: 'sync' };
+  const { gate } = tempo;
+  return {
+    kind: 'async',
+    gate: {
+      ...gate,
+      ...(gate.quorum !== undefined && typeof gate.quorum === 'object'
+        ? { quorum: { ...gate.quorum } }
+        : {}),
+    },
+    ...(tempo.personalTimerMs !== undefined ? { personalTimerMs: tempo.personalTimerMs } : {}),
+  };
+}
+
 function cloneString(string: LsStringPlan): LsStringPlan {
   return {
     ...string,
     ...(string.boards ? { boards: string.boards.map((board) => ({ ...board })) } : {}),
     steps: string.steps.map((step) => ({
       ...step,
+      ...(step.tempo
+        ? {
+            tempo: Object.fromEntries(
+              Object.entries(step.tempo).map(([id, tempo]) => [id, cloneTempo(tempo)]),
+            ),
+          }
+        : {}),
       carryOver: step.carryOver.map((carry) => ({ ...carry })),
     })),
     structures: string.structures.map((structure) => ({
@@ -181,6 +218,7 @@ function cloneString(string: LsStringPlan): LsStringPlan {
       attribution: { ...structure.attribution },
       steps: structure.steps.map((step) => ({
         ...step,
+        ...(step.tempo ? { tempo: cloneTempo(step.tempo) } : {}),
         grouping: { ...step.grouping },
         artifacts: step.artifacts.map((artifact) => ({ ...artifact })),
       })),
@@ -266,6 +304,23 @@ function moveIdentityReferences(state: Draft, from: string, to: string): void {
     owner: entry.owner === from ? to : entry.owner,
     helpers: entry.helpers.map((helper) => (helper === from ? to : helper)),
   }));
+  if (state.gate) {
+    state.gate = {
+      ...state.gate,
+      done: state.gate.done.map((peer) => (peer === from ? to : peer)),
+      abstained: state.gate.abstained.map((peer) => (peer === from ? to : peer)),
+    };
+  }
+}
+
+/** A departure drops the person from an open gate's done and abstained lists. */
+function dropFromGate(state: Draft, peer: string): void {
+  if (!state.gate) return;
+  state.gate = {
+    ...state.gate,
+    done: state.gate.done.filter((candidate) => candidate !== peer),
+    abstained: state.gate.abstained.filter((candidate) => candidate !== peer),
+  };
 }
 
 /** A departure frees any open seat the person held and removes them as a helper. */
@@ -407,6 +462,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       );
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       releaseSeats(next, event.peer);
+      dropFromGate(next, event.peer);
       return next;
     }
     case 'kicked': {
@@ -421,6 +477,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       if (!next.banned.includes(event.peer)) next.banned = [...next.banned, event.peer];
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       releaseSeats(next, event.peer);
+      dropFromGate(next, event.peer);
       return next;
     }
     case 'roomHostActing': {
@@ -479,6 +536,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
       next.timer = event.timer ? { ...event.timer } : null;
       next.summary = null;
+      next.gate = null;
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       next.roleRound = event.roleRound ? cloneRoleRound(event.roleRound) : null;
       next.stationWalk = event.stationWalk ? cloneStationWalk(event.stationWalk) : null;
@@ -510,6 +568,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         }
       }
       next.summary = null;
+      next.gate = null;
       // A rotation's seats and rounds travel with the event, so every replica computes the
       // same next round without keeping any history of other steps.
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
@@ -521,6 +580,35 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       return next;
     }
+    case 'gateOpened': {
+      next.gate = {
+        stepId: event.stepId,
+        entry: event.entry,
+        openedAt: at,
+        deadlineAt: event.deadlineAt,
+        closed: null,
+        done: [],
+        abstained: [],
+      };
+      return next;
+    }
+    case 'doneMarked': {
+      if (!next.gate || next.gate.stepId !== event.stepId || next.gate.closed !== null) return next;
+      const done = event.done
+        ? unique([...next.gate.done, event.peer])
+        : next.gate.done.filter((peer) => peer !== event.peer);
+      next.gate = { ...next.gate, done };
+      return next;
+    }
+    case 'gateClosed': {
+      if (!next.gate || next.gate.stepId !== event.stepId || next.gate.closed !== null) return next;
+      next.gate = {
+        ...next.gate,
+        closed: { at, reason: event.reason },
+        abstained: [...event.abstained],
+      };
+      return next;
+    }
     case 'summarized': {
       next.summary = {
         ...event.summary,
@@ -530,6 +618,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.current = null;
       next.groups = [];
       next.timer = null;
+      next.gate = null;
       if (event.summary.last) next.stopped = true;
       next.roleRound = null;
       next.stationWalk = null;
@@ -874,6 +963,16 @@ export function groupOf(state: SessionState, peer: string): Group | undefined {
 /** The member with this peer id, if admitted. */
 export function memberOf(state: SessionState, peer: string): SessionMember | undefined {
   return state.roster.find((member) => member.peer === peer);
+}
+
+/**
+ * Who takes part in an async step's gate: admitted, not banned, holding `contribute`. Agents
+ * that contribute count like anybody else.
+ */
+export function gateEligible(state: SessionState): SessionMember[] {
+  return state.roster.filter(
+    (member) => !state.banned.includes(member.peer) && holds(member, 'contribute'),
+  );
 }
 
 /** Whether a facilitator has released this (step, artifact) while it ran (ADR 0035 §3). */

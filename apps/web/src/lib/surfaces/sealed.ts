@@ -1,14 +1,25 @@
 import type { SealedView } from '@libcon/agent-peer';
 
+/** When a held ballot's values open, as a phrase that follows "open" or "opens". */
+export function revealOpenPhrase(
+  reveal: SealedView['reveal'] | 'gate' | undefined,
+  pronoun: 'it' | 'them' = 'it',
+): string {
+  if (reveal === 'release') return `when the facilitator releases ${pronoun}`;
+  if (reveal === 'gate') return 'when the gate closes';
+  return 'when this step ends';
+}
+
 /**
  * The line a held ballot shows while its tallies are hidden (ADR 0035 §3): how many people cast
  * something, never what they cast, and when the values open.
  */
-export function sealedSentence(entry: Pick<SealedView, 'cast' | 'reveal'>): string {
+export function sealedSentence(entry: {
+  readonly cast: number;
+  readonly reveal: SealedView['reveal'] | 'gate';
+}): string {
   const count = `${entry.cast} ${entry.cast === 1 ? 'has' : 'have'} voted`;
-  return entry.reveal === 'step-end'
-    ? `${count} · opens when this step ends`
-    : `${count} · opens when the facilitator releases it`;
+  return `${count} · opens ${revealOpenPhrase(entry.reveal)}`;
 }
 
 /** The sealed status of one artifact id, when it is still held. */

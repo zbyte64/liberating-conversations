@@ -17,6 +17,7 @@ import {
   RESILIENCE_TIMING,
   seatHash,
   type FlowHost,
+  type Gate,
   type LsStringPlan,
   type SessionState,
 } from '@libcon/engine';
@@ -1314,6 +1315,170 @@ describe('a removed person', () => {
       expect(p3.isHost).toBe(true);
     } finally {
       b.close();
+    }
+  });
+});
+
+/** A two-step string whose opening step runs async with the given gate. */
+function gatePlan(
+  gate: Omit<Gate, 'silence'> & { readonly silence?: Gate['silence'] },
+): LsStringPlan {
+  return {
+    id: 'resilient-gate',
+    title: 'Resilient gate',
+    summary: 'An async step, then a sync step.',
+    invitation: 'What waits for the gate?',
+    steps: [{ structureId: 'resilient-gate', run: 'full', carryOver: [] }],
+    structures: [
+      {
+        id: 'resilient-gate',
+        title: 'Resilient gate',
+        summary: 'An async step, then a sync step.',
+        invitation: 'What waits for the gate?',
+        attribution: { authors: 'Tests', url: 'https://example.test/gate' },
+        steps: [
+          {
+            id: 'write',
+            title: 'Write in your own time',
+            prompt: 'Write an idea.',
+            grouping: { kind: 'solo' },
+            visibility: 'all',
+            durationMs: 60_000,
+            rounds: 1,
+            tempo: { kind: 'async', gate: { ...gate, silence: gate.silence ?? 'abstain' } },
+            artifacts: [
+              {
+                id: 'ideas',
+                kind: 'notes',
+                scope: 'participant',
+                carry: 'none',
+                label: 'Ideas',
+                held: true,
+                reveal: 'gate',
+              },
+            ],
+          },
+          {
+            id: 'talk',
+            title: 'Talk it through',
+            prompt: 'Share what you wrote.',
+            grouping: { kind: 'all' },
+            visibility: 'all',
+            durationMs: 60_000,
+            rounds: 1,
+            artifacts: [],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** A resilient room hosting `plan`: one state host and one participant on the test bus. */
+function gateRoom(plan: LsStringPlan): {
+  readonly bus: Bus;
+  readonly clock: FakeClock;
+  readonly host: ResilientFlow;
+  readonly participant: ResilientFlow;
+  close(): void;
+} {
+  const bus = new Bus();
+  const clock = new FakeClock();
+  const make = (peer: string, role: 'state-host' | 'participant'): ResilientFlow => {
+    const session = new ResilientFlow({
+      role,
+      ownPeerId: peer,
+      sessionId: 'session-gate',
+      transport: bus.link(peer),
+      ownName: peer === 'p1' ? 'Host' : 'Bo',
+      ...(role === 'participant' ? { hostPeerId: 'p1' } : {}),
+      presence: () => [],
+      present: (candidate) => candidate === peer || candidate === 'p1' || candidate === 'p2',
+      now: () => clock.now,
+    });
+    bus.sessions.set(peer, session);
+    return session;
+  };
+  const host = make('p1', 'state-host');
+  const participant = make('p2', 'participant');
+  host.admitPeer('p1', 'Host', ['facilitate', 'host:settings']);
+  host.admitPeer('p2', 'Bo', ['contribute'], {
+    seat: seatHash(participant.seatSecret),
+  });
+  host.startString(plan);
+  settle(bus);
+  return {
+    bus,
+    clock,
+    host,
+    participant,
+    close: () => {
+      host.close();
+      participant.close();
+    },
+  };
+}
+
+/** Deliver queued bodies across asynchronous commits (deputy acknowledgement then broadcast). */
+async function settleAsync(bus: Bus): Promise<void> {
+  for (let pass = 0; pass < 10; pass += 1) {
+    settle(bus);
+    await tick();
+  }
+}
+
+describe('per-step tempo and the reveal gate through the resilience layer', () => {
+  it('closes an async step at quorum and auto-advances host and participant', async () => {
+    const room = gateRoom(gatePlan({ quorum: 2, silence: 'abstain' }));
+    try {
+      expect(room.host.view().stepId).toBe('write');
+      expect(room.host.view().gate).toMatchObject({
+        open: true,
+        quorum: { needed: 2, have: 0 },
+      });
+
+      room.participant.saveNote('ideas', 'Bo’s held idea');
+      await settleAsync(room.bus);
+      expect(room.host.view().stepId).toBe('write');
+      expect(room.host.view().gate?.quorum).toEqual({ needed: 2, have: 1 });
+      expect(room.participant.view().gate?.quorum).toEqual({ needed: 2, have: 1 });
+
+      room.host.saveNote('ideas', 'Host’s idea');
+      await settleAsync(room.bus);
+      expect(room.host.view().stepId).toBe('talk');
+      expect(room.participant.view().stepId).toBe('talk');
+      expect(room.host.view().gate).toBeNull();
+      expect(room.host.view().tempo).toBe('sync');
+      // The closed gate released the held idea to the room.
+      const released = room.host.state.outputs.find((value) => value.text === 'Bo’s held idea');
+      expect(released?.held).toBe(false);
+      expect(room.participant.state.outputs.some((value) => value.text === 'Host’s idea')).toBe(
+        true,
+      );
+    } finally {
+      room.close();
+    }
+  });
+
+  it('closes an async step at its deadline from the host heartbeat tick', () => {
+    vi.useFakeTimers();
+    const room = gateRoom(gatePlan({ afterMs: 60_000 }));
+    try {
+      expect(room.host.view().gate?.remainingMs).toBe(60_000);
+      room.clock.advance(60_000);
+      vi.advanceTimersByTime(RESILIENCE_TIMING.heartbeatMs);
+      settle(room.bus);
+      expect(room.host.view().stepId).toBe('talk');
+      expect(room.participant.view().stepId).toBe('talk');
+      expect(room.host.view().gate).toBeNull();
+      expect(
+        room.host.log.some(
+          (entry) => entry.event.type === 'gateClosed' && entry.event.reason === 'deadline',
+        ),
+      ).toBe(true);
+    } finally {
+      room.close();
+      vi.useRealTimers();
     }
   });
 });

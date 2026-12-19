@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { FlowView } from '@libcon/agent-peer';
+  import GatePanel from '#lib/room/GatePanel.svelte';
   import TimerControl from '#lib/room/TimerControl.svelte';
   import type { TimerActions } from '#lib/room/timer-control';
 
@@ -30,10 +31,27 @@
     readonly actions?: TimerActions;
     /** The compact identity control, beside the time. */
     readonly identity?: Snippet;
+    /** The room whose step a personal timebox belongs to. */
+    readonly roomId: string;
+    /** The local time when the view was measured, for the gate countdown. */
+    readonly measuredAt: number;
+    /** A participant toggling "I'm done" on an async step's gate. */
+    readonly onMarkDone: (done: boolean) => void;
   }
 
-  let { view, timeLeft, liveMs, timeUp, timeTestId, structureTitles, actions, identity }: Props =
-    $props();
+  let {
+    view,
+    timeLeft,
+    liveMs,
+    timeUp,
+    timeTestId,
+    structureTitles,
+    actions,
+    identity,
+    roomId,
+    measuredAt,
+    onMarkDone,
+  }: Props = $props();
 
   // A step's full length is not in the view; the most remaining time seen for this step is.
   let longest = $state(0);
@@ -175,12 +193,16 @@
     </ol>
 
     <div class="flex shrink-0 items-center gap-2">
-      {#if !summaryUp}
+      {#if !summaryUp && view.tempo !== 'async'}
         <TimerControl {view} {timeLeft} {liveMs} {timeUp} {timeTestId} {actions} />
       {/if}
       {#if identity}{@render identity()}{/if}
     </div>
   </div>
+
+  {#if !summaryUp && view.tempo === 'async' && view.gate}
+    <GatePanel {view} {roomId} {measuredAt} {onMarkDone} />
+  {/if}
 
   {#if !summaryUp}
     <p class="line-clamp-2 text-sm leading-snug font-semibold sm:hidden" aria-hidden="true">

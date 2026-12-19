@@ -97,8 +97,8 @@ export interface ArtifactPlan {
   readonly label?: string;
   /** Values stay private to their author until a facilitator releases the artifact. */
   readonly held?: boolean;
-  /** When held values open (ADR 0035 §3): `step-end` also opens them when the step is left; `never` keeps them private to their author. */
-  readonly reveal?: 'release' | 'step-end' | 'never';
+  /** When held values open (ADR 0035 §3): `step-end` also opens them when the step is left; `gate` opens them when an async step's gate closes; `never` keeps them private to their author. */
+  readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
   /** `choice` / `placement`: the notes artifact of this step whose cards are chosen or placed. */
   readonly of?: string;
   /** `choice`: the options a card may take, in declaration order (ADR 0035 §12). */
@@ -176,6 +176,48 @@ export interface TimerPlan {
   readonly skippable: boolean;
 }
 
+/** What an asynchronous step's gate waits for (the plan's own copy; the engine names no structure). */
+export interface Gate {
+  /** An absolute instant (ISO-8601) the gate closes at; per run in practice. */
+  readonly deadline?: string;
+  /** A deadline relative to the step's start, from one minute to thirty days. */
+  readonly afterMs?: number;
+  /** How many contributors close the gate: a count, everyone, or everyone but a few. */
+  readonly quorum?: number | 'all' | { readonly allBut: number };
+  /** Close when every eligible member has marked themself done. */
+  readonly whenAllDone?: boolean;
+  /** True: a closed gate stays on its step until a facilitator advances it. */
+  readonly hand?: boolean;
+  /** What a deadline means for a member who has not contributed. */
+  readonly silence: 'abstain' | 'not-yet';
+}
+
+/** How a step runs: `sync` (a running step timer) or `async` (a gate that closes the step). */
+export type Tempo =
+  | { readonly kind: 'sync' }
+  | { readonly kind: 'async'; readonly gate: Gate; readonly personalTimerMs?: number };
+
+/** Why a step's gate closed. */
+export type GateCloseReason = 'deadline' | 'quorum' | 'all-done' | 'hand';
+
+/** The open or closed gate of the current async step. */
+export interface GateState {
+  /** The step the gate belongs to. */
+  readonly stepId: string;
+  /** The string entry (index into `string.steps`) the step belongs to. */
+  readonly entry: number;
+  /** Host-clock timestamp the gate opened. */
+  readonly openedAt: number;
+  /** Resolved host-clock deadline: the earlier of `deadline` and `openedAt + afterMs`; null for none. */
+  readonly deadlineAt: number | null;
+  /** Null while the gate is open; the close time and reason once closed. */
+  readonly closed: null | { readonly at: number; readonly reason: GateCloseReason };
+  /** Peers who marked themself done in this step. */
+  readonly done: readonly string[];
+  /** Set at close when silence is `abstain`: eligible members who contributed nothing. */
+  readonly abstained: readonly string[];
+}
+
 /**
  * One step of a structure, as the engine interprets it: a summary the caller supplies, so the
  * engine can run any structure without importing a definition.
@@ -191,6 +233,8 @@ export interface StepPlan {
   readonly rounds: number;
   /** Which timer actions the step allows; absent means every action is allowed. */
   readonly timer?: TimerPlan;
+  /** How the step runs; absent means `{ kind: 'sync' }`. An async step has no running timer. */
+  readonly tempo?: Tempo;
   /**
    * Who may see what this step writes: everybody (`all`), each group its own values
    * (`group`, the default), or everybody human (`agents-excluded`: an agent sees only its
@@ -293,6 +337,8 @@ export interface StringEntry {
   readonly invitation?: string;
   /** Override of the structure's own prompt for this use. */
   readonly prompt?: string;
+  /** Per-use tempo overrides by step id of this structure. */
+  readonly tempo?: Readonly<Record<string, Tempo>>;
   /** Run every step (`full`), or this entry's next-step screen only (`next-step`). */
   readonly run: 'full' | 'next-step';
   readonly carryOver: readonly CarryOver[];
@@ -502,6 +548,8 @@ export interface SessionState {
    */
   readonly outputs: readonly Artifact[];
   readonly timer: TimerState | null;
+  /** The gate of the current async step; null on a sync step, before start and on a summary. */
+  readonly gate: GateState | null;
   /**
    * The summary shown between the current structure and the next one, once the facilitator
    * has finished the structure. Null while a structure is running and after the last one.
@@ -726,6 +774,10 @@ export type Command =
    */
   | { readonly type: 'start'; readonly structureId?: string; readonly string?: LsStringPlan }
   | { readonly type: 'advanceStep'; readonly from?: StepRef }
+  /** Mark the sender done with the current async step's gate (any admitted participant). */
+  | { readonly type: 'markDone'; readonly done: boolean; readonly stepId?: string }
+  /** Close the current async step's gate by hand without advancing (`facilitate`). */
+  | { readonly type: 'closeGate'; readonly stepId?: string }
   /** End the current structure and show its summary screen (or finish the string). */
   | { readonly type: 'finishStructure' }
   /** Leave the summary screen: start the next entry, or the current entry's next step. */
@@ -1081,6 +1133,27 @@ export type Event =
       readonly skipped: readonly SkippedStep[];
     }
   | { readonly type: 'rosterChanged'; readonly rotation: RotationState | null }
+  /** The current step's async gate opened (emitted alongside `stepStarted`, rounds included). */
+  | {
+      readonly type: 'gateOpened';
+      readonly stepId: string;
+      readonly entry: number;
+      readonly deadlineAt: number | null;
+    }
+  /** A participant marked themself done (`true`) or no longer done (`false`) in the step. */
+  | {
+      readonly type: 'doneMarked';
+      readonly peer: string;
+      readonly stepId: string;
+      readonly done: boolean;
+    }
+  /** The current step's gate closed; `abstained` is set when silence is `abstain`. */
+  | {
+      readonly type: 'gateClosed';
+      readonly stepId: string;
+      readonly reason: GateCloseReason;
+      readonly abstained: readonly string[];
+    }
   /** The structure ended: its summary screen is now showing. */
   | { readonly type: 'summarized'; readonly summary: SummaryState }
   | { readonly type: 'timerChanged'; readonly timer: TimerState | null }
@@ -1207,7 +1280,8 @@ export type RejectionReason =
   | 'agents-excluded'
   | 'rate-limited'
   | 'unknown-proposal'
-  | 'stations-unseated';
+  | 'stations-unseated'
+  | 'gate-closed';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

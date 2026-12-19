@@ -216,10 +216,10 @@ left out), `libcon://step`, `libcon://artifacts`, `libcon://activity`, `libcon:/
 `libcon://schema`, and `libcon://trace` (the bridge's own diagnostics).
 
 Tools: `wait_for_instruction`, `reply_to_facilitator`, `post_note`, `cluster_artifacts`,
-`tag_artifact`, `release`, `flag_entry`, `summarize_step`, `advance_step`, `set_timer`,
-`propose_string`, `accept_proposal`, `reject_proposal`, `ask_group`, `start_session`,
-`admit_peer`, `deny_peer`, `grant`, `revoke`, `kick`. Capability enforcement is the engine's: a
-refusal is a tool error whose text names the reason.
+`tag_artifact`, `release`, `markDone`, `closeGate`, `flag_entry`, `summarize_step`,
+`advance_step`, `set_timer`, `propose_string`, `accept_proposal`, `reject_proposal`,
+`ask_group`, `start_session`, `admit_peer`, `deny_peer`, `grant`, `revoke`, `kick`.
+Capability enforcement is the engine's: a refusal is a tool error whose text names why.
 
 ## Verification
 

@@ -25,6 +25,7 @@ const CODES = [
   'agents-excluded',
   'rate-limited',
   'unknown-proposal',
+  'gate-closed',
 ];
 
 describe('refusal sentences', () => {

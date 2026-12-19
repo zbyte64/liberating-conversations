@@ -254,7 +254,7 @@
   /** The scope Motion measures when a view change moves cards (motion.ts `transition`). */
   let surfaceRoot = $state<HTMLDivElement | null>(null);
   /** When that view's countdown was measured, and the local clock the page renders it with. */
-  let viewAt = Date.now();
+  let viewAt = $state(Date.now());
   let clockNow = $state(Date.now());
   /** The engine's session state as a $state so the export panel is reactive. */
   let sessionState = $state<SessionState | null>(null);
@@ -1524,6 +1524,9 @@
       {structureTitles}
       actions={showConsole ? timerActions : undefined}
       identity={identityChip}
+      roomId={data.roomId}
+      measuredAt={viewAt}
+      onMarkDone={(done) => flow?.markDone(done)}
     />
     <p class="sr-only">
       Room <code data-testid="room-id">{data.roomId}</code> on
@@ -1632,6 +1635,7 @@
       onFinish={() => flow?.finishStructure()}
       onRelease={(artifactId) => flow?.release(artifactId)}
       onStartTimer={() => flow?.startTimer()}
+      onCloseGate={() => flow?.closeGate()}
     />
   {/if}
 {/snippet}
@@ -1899,6 +1903,7 @@
         ownPeerId={flow?.ownPeerId ?? ''}
         onFinishStructure={() => flow?.finishStructure()}
         onRelease={(artifactId) => flow?.release(artifactId)}
+        onCloseGate={() => flow?.closeGate()}
         onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
         onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
         onKick={(peer) => flow?.kick(peer)}

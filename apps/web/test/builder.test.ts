@@ -17,10 +17,12 @@
  * 7. export → import round-trips to a deeply equal draft, and a foreign document is refused;
  * 8. the two starter templates load into the builder ready to build.
  */
-import { SHIPPED_BOARDS, STUCK_RUNGS } from '@libcon/structures';
+import { SHIPPED_BOARDS, STUCK_RUNGS, type Tempo } from '@libcon/structures';
 import { describe, expect, it } from 'vitest';
 
 import {
+  afterFromParts,
+  afterParts,
   applyTemplate,
   builderStorageKey,
   canAdd,
@@ -44,13 +46,16 @@ import {
   exportDraft,
   formatDuration,
   importDraft,
+  isoToLocalInput,
   loadLocally,
+  localInputToIso,
   move,
   newBuilder,
   newMapping,
   nextSuggestions,
   noCarryTargetsReason,
   palette,
+  patchStepGate,
   remove,
   renameBoard,
   saveLocally,
@@ -59,11 +64,13 @@ import {
   setCarryOver,
   setDuration,
   setInvitation,
+  setStepTempoMode,
   setStringField,
   startFresh,
   suggestCarryOvers,
   suggestionFor,
   templateDrafts,
+  tempoOfStep,
   type BuilderStorage,
 } from '#lib/builder';
 
@@ -351,6 +358,138 @@ describe('builder: building', () => {
     if (!result.ok) return;
     expect(result.string.steps[0]?.durationMs).toBe(1500);
     expect(result.string.steps[0]?.invitation).toBe('What matters now?');
+  });
+});
+
+describe('builder: per-step tempo', () => {
+  const SOLO = 'solo';
+
+  it('defaults every step to sync and writes an override only when it differs', () => {
+    let draft = draftOf(ONE_TWO_FOUR_ALL);
+    const entry = draft.entries[0];
+    if (!entry) throw new Error('the draft should have an entry');
+    expect(tempoOfStep(entry, ONE_TWO_FOUR_ALL, SOLO)).toEqual({ kind: 'sync' });
+    let result = build(draft);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.string.steps[0]?.tempo).toBeUndefined();
+
+    draft = setStepTempoMode(draft, 0, SOLO, 'async');
+    expect(draft.entries[0]?.tempo?.[SOLO]?.kind).toBe('async');
+    result = build(draft);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.string.steps[0]?.tempo?.[SOLO]?.kind).toBe('async');
+
+    draft = setStepTempoMode(draft, 0, SOLO, 'sync');
+    expect(draft.entries[0]?.tempo).toBeUndefined();
+    result = build(draft);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.string.steps[0]?.tempo).toBeUndefined();
+  });
+
+  it('edits gate fields and writes them into the string', () => {
+    let draft = setStepTempoMode(draftOf(ONE_TWO_FOUR_ALL), 0, SOLO, 'async');
+    draft = patchStepGate(draft, 0, SOLO, {
+      whenAllDone: false,
+      afterMs: 2 * 86_400_000,
+      quorum: { allBut: 1 },
+      hand: true,
+      silence: 'not-yet',
+      personalTimerMs: 600_000,
+    });
+    const result = build(draft);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.string.steps[0]?.tempo).toEqual({
+      solo: {
+        kind: 'async',
+        gate: {
+          afterMs: 172_800_000,
+          quorum: { allBut: 1 },
+          hand: true,
+          silence: 'not-yet',
+        },
+        personalTimerMs: 600_000,
+      },
+    });
+  });
+
+  it('round-trips a tempo override through export and import', () => {
+    let draft = setStepTempoMode(draftOf(ONE_TWO_FOUR_ALL), 0, SOLO, 'async');
+    draft = patchStepGate(draft, 0, SOLO, {
+      whenAllDone: false,
+      deadline: '2026-12-20T14:30:00.000Z',
+      quorum: 2,
+      hand: true,
+    });
+    const text = exportDraft(draft);
+    const read = importDraft(text);
+    expect(read.ok, read.ok ? '' : read.error).toBe(true);
+    if (!read.ok) return;
+    expect(read.draft.entries[0]?.tempo).toEqual(draft.entries[0]?.tempo);
+    expect(exportDraft(read.draft)).toBe(text);
+  });
+
+  it('keeps a tempo override when a draft is rebuilt from a plan', () => {
+    const tempo: Tempo = { kind: 'async', gate: { quorum: 2, silence: 'abstain' } };
+    const draft = draftFromPlan({
+      id: 'plan',
+      title: 'Plan',
+      summary: 'A plan',
+      invitation: 'What is next?',
+      steps: [{ structureId: ONE_TWO_FOUR_ALL, tempo: { solo: tempo }, carryOver: [] }],
+    });
+    expect(draft.entries[0]?.tempo).toEqual({ solo: tempo });
+  });
+
+  it('reports an async gate with nothing to wait for inline on the entry', () => {
+    let draft = setStepTempoMode(draftOf(ONE_TWO_FOUR_ALL), 0, SOLO, 'async');
+    draft = patchStepGate(draft, 0, SOLO, { whenAllDone: false });
+    const result = build(draft);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues[0]?.index).toBe(0);
+      expect(result.issues[0]?.message).toMatch(/gate/);
+    }
+  });
+
+  it('reports not-yet silence with a deadline and no quorum inline on the entry', () => {
+    let draft = setStepTempoMode(draftOf(ONE_TWO_FOUR_ALL), 0, SOLO, 'async');
+    draft = patchStepGate(draft, 0, SOLO, {
+      whenAllDone: false,
+      afterMs: 3_600_000,
+      silence: 'not-yet',
+    });
+    const result = build(draft);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues[0]?.index).toBe(0);
+      expect(result.issues[0]?.message).toMatch(/quorum/);
+    }
+  });
+
+  it('reports a tempo key that is not a step of the structure', () => {
+    const base = draftOf(ONE_TWO_FOUR_ALL);
+    const entry = base.entries[0];
+    if (!entry) throw new Error('the draft should have an entry');
+    const draft = { ...base, entries: [{ ...entry, tempo: { nope: { kind: 'sync' as const } } }] };
+    const result = build(draft);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues[0]?.index).toBe(0);
+      expect(result.issues[0]?.message).toContain('nope');
+    }
+  });
+
+  it('converts local deadline inputs and after-delay amounts', () => {
+    const iso = localInputToIso('2026-12-19T14:30');
+    expect(iso).not.toBeNull();
+    expect(isoToLocalInput(iso ?? '')).toBe('2026-12-19T14:30');
+    expect(localInputToIso('')).toBeNull();
+    expect(afterParts(86_400_000)).toEqual({ amount: 1, unit: 'days' });
+    expect(afterParts(36 * 3_600_000)).toEqual({ amount: 1.5, unit: 'days' });
+    expect(afterParts(90 * 60_000)).toEqual({ amount: 1.5, unit: 'hours' });
+    expect(afterFromParts(1.5, 'days')).toBe(129_600_000);
+    expect(afterFromParts(2, 'hours')).toBe(7_200_000);
   });
 });
 

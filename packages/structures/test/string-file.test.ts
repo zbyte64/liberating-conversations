@@ -381,3 +381,61 @@ describe('the Spiral Journal status and zone fields survive a file round-trip', 
     });
   });
 });
+
+describe('per-step tempo and reveal gate survive a file round-trip', () => {
+  const definition = structureDefinitionSchema.parse({
+    id: 'tempo-source',
+    title: 'Tempo source',
+    summary: 'One async step.',
+    attribution: { authors: 'Tests', url: 'https://example.test/tempo-source' },
+    invitation: 'What waits for the gate?',
+    steps: [
+      {
+        id: 'solo',
+        title: 'Solo',
+        prompt: 'Write.',
+        grouping: { kind: 'solo' },
+        durationMs: 60_000,
+        tempo: { kind: 'async', gate: { quorum: 2 } },
+        artifacts: [
+          {
+            id: 'ideas',
+            kind: { kind: 'notes' },
+            label: 'Ideas',
+            held: true,
+            reveal: 'gate',
+          },
+        ],
+      },
+    ],
+  });
+  const string = parseLsString({
+    id: 'tempo-string',
+    title: 'Tempo string',
+    summary: 'One entry with a tempo override.',
+    invitation: 'What closes it?',
+    steps: [
+      {
+        structureId: 'tempo-source',
+        tempo: { solo: { kind: 'async', gate: { hand: true } } },
+      },
+    ],
+  });
+  const resolver = (id: string) => (id === definition.id ? definition : undefined);
+
+  it('writes and reads the step tempo, the gate reveal and the entry override', () => {
+    const file = toStringFile(string, resolver);
+    const read = readStringFile(JSON.stringify(file));
+    if (!read.ok) throw new Error(read.error);
+    expect(read.file).toEqual(file);
+    const planStep = read.file.structures[0]?.steps[0];
+    expect(planStep?.tempo).toEqual({
+      kind: 'async',
+      gate: { quorum: 2, silence: 'abstain' },
+    });
+    expect(planStep?.artifacts[0]).toMatchObject({ held: true, reveal: 'gate' });
+    expect(read.file.string.steps[0]?.tempo).toEqual({
+      solo: { kind: 'async', gate: { hand: true, silence: 'abstain' } },
+    });
+  });
+});

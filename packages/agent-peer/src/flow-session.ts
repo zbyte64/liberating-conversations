@@ -16,6 +16,7 @@ import {
   FlowHost,
   FlowPeer,
   formatRemaining,
+  gateEligible,
   isCapability,
   clientOfGroup,
   remainingForClient,
@@ -44,6 +45,8 @@ import {
   type ArtifactPlan,
   type Command,
   type FlowTransport,
+  type Gate,
+  type GateCloseReason,
   type LsStringPlan,
   type NoteOrigin,
   type SequencedEvent,
@@ -51,6 +54,7 @@ import {
   type SkippedStep,
   type StepPlan,
   type StepRef,
+  type Tempo,
 } from '@libcon/engine';
 import {
   findStructure,
@@ -146,13 +150,28 @@ function resolve(id: string): StructureDefinition | undefined {
  */
 export function planForString(string: LsString): LsStringPlan {
   const plans = plansFor(string, resolve);
+  const byId = new Map(plans.map((plan) => [plan.id, plan]));
+  for (const entry of string.steps) {
+    const plan = byId.get(entry.structureId);
+    if (!plan) continue;
+    for (const stepId of Object.keys(entry.tempo ?? {})) {
+      if (!plan.steps.some((step) => step.id === stepId)) {
+        throw new Error(`unknown step ${stepId} in ${entry.structureId}`);
+      }
+    }
+  }
   const structures = plans.map((plan) => {
     const entry = string.steps.find((step) => step.structureId === plan.id);
     const scale = entry?.durationMs ?? 1000;
-    const steps = plan.steps.map((step) => ({
-      ...step,
-      durationMs: Math.max(5_000, Math.round((step.durationMs * scale) / 1000)),
-    }));
+    const overrides = entry?.tempo ?? {};
+    const steps = plan.steps.map((step) => {
+      const tempo = overrides[step.id] ?? step.tempo;
+      return {
+        ...step,
+        durationMs: Math.max(5_000, Math.round((step.durationMs * scale) / 1000)),
+        ...(tempo !== undefined ? { tempo: copyTempo(tempo) } : {}),
+      };
+    });
     return {
       id: plan.id,
       title: plan.title,
@@ -172,10 +191,37 @@ export function planForString(string: LsString): LsStringPlan {
       structureId: step.structureId,
       ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
       ...(step.prompt !== undefined ? { prompt: step.prompt } : {}),
+      ...(step.tempo !== undefined
+        ? {
+            tempo: Object.fromEntries(
+              Object.entries(step.tempo).map(([id, tempo]) => [id, copyTempo(tempo)]),
+            ),
+          }
+        : {}),
       run: step.run,
       carryOver: step.carryOver.map((carry) => ({ ...carry })),
     })),
     structures,
+  };
+}
+
+/** A tempo with its own gate and quorum objects, so a plan shares nothing with its string. */
+function copyTempo(tempo: Tempo): Tempo {
+  if (tempo.kind === 'sync') return { kind: 'sync' };
+  const { gate } = tempo;
+  return {
+    kind: 'async',
+    gate: {
+      ...(gate.deadline !== undefined ? { deadline: gate.deadline } : {}),
+      ...(gate.afterMs !== undefined ? { afterMs: gate.afterMs } : {}),
+      ...(gate.quorum !== undefined
+        ? { quorum: typeof gate.quorum === 'object' ? { allBut: gate.quorum.allBut } : gate.quorum }
+        : {}),
+      ...(gate.whenAllDone !== undefined ? { whenAllDone: gate.whenAllDone } : {}),
+      ...(gate.hand !== undefined ? { hand: gate.hand } : {}),
+      silence: gate.silence ?? 'abstain',
+    },
+    ...(tempo.personalTimerMs !== undefined ? { personalTimerMs: tempo.personalTimerMs } : {}),
   };
 }
 
@@ -369,7 +415,7 @@ export interface ArtifactView {
   /** `votes`: the allocation applies to each slot separately (ADR 0035 §8). */
   readonly perSlot?: boolean;
   /** When a held artifact's values open (ADR 0035 §3), resolved for the declaration. */
-  readonly reveal?: 'release' | 'step-end' | 'never';
+  readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
   /** A commitment that asks for a by-when date (ADR 0035 §11). */
   readonly due?: boolean;
   /** A commitment others may join as helpers (ADR 0035 §11). */
@@ -403,6 +449,22 @@ export interface TimerPolicyView {
   readonly pausable: boolean;
   readonly extendable: boolean;
   readonly skippable: boolean;
+}
+
+/** The current async step's gate, as the view shows it (ADR 0036). */
+export interface GateView {
+  readonly open: boolean;
+  readonly closedReason: GateCloseReason | null;
+  /** The deadline on the host clock; clients convert it with the host offset like timers. */
+  readonly deadlineAt: number | null;
+  readonly remainingMs: number | null;
+  readonly quorum: { readonly needed: number; readonly have: number } | null;
+  readonly done: { readonly count: number; readonly total: number; readonly mine: boolean };
+  readonly whenAllDone: boolean;
+  readonly hand: boolean;
+  readonly silence: 'abstain' | 'not-yet';
+  /** Display names of members who wrote nothing when the gate closed with `abstain`. */
+  readonly abstained: readonly string[];
 }
 
 /** One card of the summary screen: a structure output and its lines in plain words. */
@@ -551,6 +613,12 @@ export interface FlowView {
   readonly releasable?: readonly { readonly stepId: string; readonly artifactId: string }[];
   /** Timer actions the current step allows. */
   readonly timerPolicy: TimerPolicyView;
+  /** The current step's tempo: `async` runs a gate instead of the step timer. */
+  readonly tempo: 'sync' | 'async';
+  /** The current async step's gate, or null on a sync step. */
+  readonly gate: GateView | null;
+  /** A personal timebox the step suggests (ms), or null; no engine state, per person. */
+  readonly personalTimerMs: number | null;
   /** The summary screen, when one is showing. */
   readonly summary: SummaryView | null;
   readonly timeLeft: string;
@@ -622,8 +690,8 @@ export interface FlowView {
    * The current step's artifacts whose values wait for a facilitator's release (Phase 7), by
    * id. Declaration data, not state: every peer holds the plan, so a facilitator can offer the
    * release before anybody has written — and without learning who has. Author-only artifacts
-   * (`reveal: 'never'`) and ballots that open at step end (`reveal: 'step-end'`) are left out:
-   * neither is the facilitator's to release while the step runs.
+   * (`reveal: 'never'`), ballots that open at step end (`reveal: 'step-end'`) and gate artifacts
+   * (`reveal: 'gate'`) are left out: none is the facilitator's to release by hand.
    */
   readonly heldArtifacts: readonly string[];
   /**
@@ -739,6 +807,47 @@ function stepIdentityOf(state: SessionState): string {
   return `${state.stringIndex ?? ''}\u0000${state.current?.structureId ?? ''}\u0000${
     state.current?.stepIndex ?? ''
   }`;
+}
+
+/** True when a value carries a submission (a cleared ballot is not one). */
+function artifactContributes(declared: ArtifactPlan, value: Artifact): boolean {
+  switch (declared.kind) {
+    case 'votes':
+      return votesOf(value).length > 0;
+    case 'choice':
+      return Object.keys(choicesOf(value)).length > 0;
+    case 'placement':
+      return Object.keys(placementsOf(value)).length > 0;
+    default:
+      return value.text.trim() !== '';
+  }
+}
+
+/** The peers who contributed at least one live value to a step's artifacts. */
+function gateContributorsOf(state: SessionState, step: StepPlan): Set<string> {
+  const declared = new Map(step.artifacts.map((artifact) => [artifact.id, artifact]));
+  const peers = new Set<string>();
+  for (const value of state.artifacts) {
+    if (value.stepId !== step.id || value.deleted === true) continue;
+    const artifact = declared.get(value.artifactId);
+    if (!artifact || !artifactContributes(artifact, value)) continue;
+    if (value.scope === 'group') {
+      const group = state.groups.find((candidate) => candidate.id === value.owner);
+      if (group) {
+        for (const member of group.members) peers.add(member);
+        continue;
+      }
+    }
+    peers.add(value.owner);
+  }
+  return peers;
+}
+
+/** How many contributors a quorum asks for among the eligible members. */
+function gateQuorumNeeded(quorum: NonNullable<Gate['quorum']>, eligible: number): number {
+  if (quorum === 'all') return eligible;
+  if (typeof quorum === 'number') return quorum;
+  return Math.max(0, eligible - quorum.allBut);
 }
 
 /** The flow session behind one room page. */
@@ -1206,6 +1315,16 @@ export class FlowSession {
   /** Reveal a held artifact's values to the room (a facilitator's action). */
   release(artifactId: string, stepId?: string): void {
     this.command({ type: 'release', artifactId, ...(stepId !== undefined ? { stepId } : {}) });
+  }
+
+  /** Mark this person done with the current async step's gate (or no longer done). */
+  markDone(done: boolean, stepId?: string): void {
+    this.command({ type: 'markDone', done, ...(stepId !== undefined ? { stepId } : {}) });
+  }
+
+  /** Close the current async step's gate by hand; the step stays until advanced. */
+  closeGate(stepId?: string): void {
+    this.command({ type: 'closeGate', ...(stepId !== undefined ? { stepId } : {}) });
   }
 
   /** Flag one entry of this person's own list ("control", "share"). */
@@ -2284,6 +2403,41 @@ export class FlowSession {
     const boards = boardViews(state, nameOfOwner);
     const openSeats = step === undefined ? undefined : openSeatsView(state, step, this.#ownPeerId);
     const timer = step?.timer;
+    const gateConfig = step?.tempo?.kind === 'async' ? step.tempo.gate : undefined;
+    const gateState =
+      step !== undefined && state.gate !== null && state.gate.stepId === step.id
+        ? state.gate
+        : null;
+    const gate: GateView | null = (() => {
+      if (step === undefined || gateState === null || gateConfig === undefined) return null;
+      const eligible = gateEligible(state);
+      const contributors = gateContributorsOf(state, step);
+      const have = eligible.filter((member) => contributors.has(member.peer)).length;
+      const deadlineAt = gateState.deadlineAt;
+      return {
+        open: gateState.closed === null,
+        closedReason: gateState.closed?.reason ?? null,
+        deadlineAt,
+        remainingMs:
+          deadlineAt === null ? null : Math.max(0, deadlineAt - this.#hostOffset() - this.#now()),
+        quorum:
+          gateConfig.quorum === undefined
+            ? null
+            : { needed: gateQuorumNeeded(gateConfig.quorum, eligible.length), have },
+        done: {
+          count: gateState.done.length,
+          total: eligible.length,
+          mine: gateState.done.includes(this.#ownPeerId),
+        },
+        whenAllDone: gateConfig.whenAllDone === true,
+        hand: gateConfig.hand === true,
+        silence: gateConfig.silence,
+        abstained: gateState.abstained.map(nameOf),
+      };
+    })();
+    const tempo: 'sync' | 'async' = step?.tempo?.kind === 'async' ? 'async' : 'sync';
+    const personalTimerMs =
+      step?.tempo?.kind === 'async' ? (step.tempo.personalTimerMs ?? null) : null;
     const clusters = state.clusters
       .filter((entry) => step !== undefined && entry.stepId === step.id)
       .map((entry) => ({
@@ -2548,6 +2702,9 @@ export class FlowSession {
       summary,
       timeLeft: formatRemaining(remainingMs),
       remainingMs,
+      tempo,
+      gate,
+      personalTimerMs,
       timerRunning: state.timer?.endsAt !== undefined,
       timerPaused: state.timer !== null && state.timer.remainingMs !== undefined,
       canFacilitate: me?.capabilities.includes('facilitate') ?? false,

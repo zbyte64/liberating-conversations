@@ -26,6 +26,7 @@ const SENTENCES: Record<RejectionReason, string> = {
   'rate-limited': 'Too many changes at once. Wait a moment and try again.',
   'unknown-proposal': 'That proposal is no longer open.',
   'stations-unseated': 'The stations cannot be seated yet. Check the station cards and try again.',
+  'gate-closed': 'The gate for this step has closed, so it no longer takes changes.',
 };
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';

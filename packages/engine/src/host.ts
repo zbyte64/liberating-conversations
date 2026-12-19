@@ -13,7 +13,7 @@
  * the next number, and the composed snapshot carries the last number. A peer that receives a
  * number it did not expect knows it missed something and asks for a snapshot.
  */
-import { extendedRotation, validateCommand } from './commands.js';
+import { extendedRotation, tickGate, validateCommand } from './commands.js';
 import { applyEvent, cloneState, createSession } from './state.js';
 import { holds } from './capabilities.js';
 import type {
@@ -163,6 +163,28 @@ export class SessionHost {
     }
     this.#state = state;
     return { accepted: true, events, state };
+  }
+
+  /**
+   * Evaluate the current async step's gate on the host clock: close it and release its gate
+   * artifacts (and advance when the gate does not wait for a facilitator's hand) when something
+   * is due. Nothing is numbered when no gate is open or none of its rules is met.
+   */
+  tick(): SequencedEvent[] {
+    const now = this.#clock.now();
+    const events = tickGate(this.#state, { now });
+    if (events.length === 0) return [];
+    const sequenced: SequencedEvent[] = [];
+    let state = this.#state;
+    for (const event of events) {
+      const seq = state.seq + 1;
+      state = { ...applyEvent(state, event, now), seq };
+      const item: SequencedEvent = { seq, at: now, by: this.#state.stateHost, event };
+      sequenced.push(item);
+      this.#onNumbered?.(item);
+    }
+    this.#state = state;
+    return sequenced;
   }
 
   /**

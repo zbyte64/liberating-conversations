@@ -40,6 +40,7 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 | Distribution | Public instance at `libcon.zbyte64.com`; self-hosting fully supported | The origin comes from one deploy-time variable; invite links carry the origin, so clients and the bridge work against any instance |
 | Public spec | A public, versioned spec of the wire protocol, structure schema, and agent peer interface, MIT licensed | Third parties can build agents and clients without the bridge; schemas are generated from `packages/protocol`, so the spec and the code can't drift, which means `packages/protocol` contributions must also be offered under MIT |
 | Roadmap format | Phases with exit criteria, no dates | — |
+| Step tempo | Each step is `sync` (default) or `async` with a gate (deadline, quorum, all done, facilitator's hand); a run may override it; `reveal: 'gate'` releases held values when the gate closes | Structures can run as a sitting or spread over days; gates are evaluated by the state host, never by the relay (ADR 0036) |
 
 ## 3. Architecture
 

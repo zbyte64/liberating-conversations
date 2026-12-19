@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { FlowTransport } from '@libcon/engine';
+import type { FlowTransport, Gate, LsStringPlan } from '@libcon/engine';
+import { parseLsString } from '@libcon/structures';
 
-import { FlowSession } from '../src/flow-session.js';
+import { FlowSession, planForString, planForStructure } from '../src/flow-session.js';
 
 /**
  * The room page's flow state, driven by a **fake transport**.
@@ -478,5 +479,207 @@ describe('flow session: 15% help is shared with the group and facilitators, not 
           (artifact) => artifact.artifactId === 'solo-notes' && artifact.text === 'ADA KEPT',
         ),
     ).toEqual([]);
+  });
+});
+
+/** A two-step string whose opening step runs async with the given gate. */
+function asyncGatePlan(gate: Gate, personalTimerMs = 120_000): LsStringPlan {
+  return {
+    id: 'gate-string',
+    title: 'Gate string',
+    summary: 'An async step, then a sync step.',
+    invitation: 'What waits for the gate?',
+    steps: [{ structureId: 'gate-structure', run: 'full', carryOver: [] }],
+    structures: [
+      {
+        id: 'gate-structure',
+        title: 'Gate structure',
+        summary: 'An async step, then a sync step.',
+        invitation: 'What waits for the gate?',
+        attribution: { authors: 'Tests', url: 'https://example.test/gate' },
+        steps: [
+          {
+            id: 'write',
+            title: 'Write in your own time',
+            prompt: 'Write an idea.',
+            grouping: { kind: 'solo' },
+            visibility: 'all',
+            durationMs: 60_000,
+            rounds: 1,
+            tempo: {
+              kind: 'async',
+              gate: { ...gate, silence: gate.silence ?? 'abstain' },
+              personalTimerMs,
+            },
+            artifacts: [
+              {
+                id: 'ideas',
+                kind: 'notes',
+                scope: 'participant',
+                carry: 'own',
+                label: 'Ideas',
+                held: true,
+                reveal: 'gate',
+              },
+            ],
+          },
+          {
+            id: 'talk',
+            title: 'Talk it through',
+            prompt: 'Share what you wrote.',
+            grouping: { kind: 'all' },
+            visibility: 'all',
+            durationMs: 60_000,
+            rounds: 1,
+            artifacts: [],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** A host and a participant on a loopback transport whose clocks differ by five seconds. */
+function gateRoom(): {
+  readonly host: FlowSession;
+  readonly participant: FlowSession;
+  readonly clocks: { host: number; participant: number };
+} {
+  const clocks = { host: 10_000, participant: 15_000 };
+  let hostSession: FlowSession | null = null;
+  let participantSession: FlowSession | null = null;
+  const toParticipant: FlowTransport = {
+    send: (_to, body) => participantSession?.receive('host', body),
+    broadcast: (body) => participantSession?.receive('host', body),
+  };
+  const toHost: FlowTransport = {
+    send: (_to, body) => hostSession?.receive('p1', body),
+    broadcast: (body) => hostSession?.receive('p1', body),
+  };
+  const host = new FlowSession({
+    role: 'state-host',
+    ownPeerId: 'host',
+    sessionId: 'gate_room_00000001',
+    transport: toParticipant,
+    now: () => clocks.host,
+  });
+  const participant = new FlowSession({
+    role: 'participant',
+    ownPeerId: 'p1',
+    sessionId: 'gate_room_00000001',
+    transport: toHost,
+    now: () => clocks.participant,
+    // The participant's clock is five seconds ahead of the host's.
+    hostOffset: () => -5_000,
+  });
+  hostSession = host;
+  participantSession = participant;
+  host.admitPeer('p1', 'Ada', ['facilitate', 'contribute']);
+  return { host, participant, clocks };
+}
+
+describe('flow session: per-step tempo and the reveal gate', () => {
+  it('applies entry tempo overrides as step plans and rejects unknown step ids', () => {
+    const string = parseLsString({
+      id: 'tempo-string',
+      title: 'Tempo string',
+      summary: 'One structure with a step tempo override.',
+      invitation: 'What closes it?',
+      steps: [
+        {
+          structureId: '1-2-4-all',
+          tempo: { solo: { kind: 'async', gate: { hand: true } } },
+        },
+      ],
+    });
+    const plan = planForString(string);
+    const solo = plan.structures[0]?.steps.find((step) => step.id === 'solo');
+    expect(solo?.tempo).toEqual({
+      kind: 'async',
+      gate: { hand: true, silence: 'abstain' },
+    });
+    expect(plan.steps[0]?.tempo?.['solo']).toEqual({
+      kind: 'async',
+      gate: { hand: true, silence: 'abstain' },
+    });
+    expect(plan.structures[0]?.steps.find((step) => step.id === 'pairs')?.tempo).toBeUndefined();
+    expect(planForStructure('1-2-4-all').structures[0]?.steps[0]?.tempo).toBeUndefined();
+
+    const unknown = parseLsString({
+      id: 'tempo-unknown',
+      title: 'Unknown step',
+      summary: 'An override naming no step.',
+      invitation: 'What closes it?',
+      steps: [
+        {
+          structureId: '1-2-4-all',
+          tempo: { 'no-such-step': { kind: 'sync' } },
+        },
+      ],
+    });
+    expect(() => planForString(unknown)).toThrow(/unknown step no-such-step/);
+  });
+
+  it('shows the gate, quorum, done count and deadline offset, then releases on close', () => {
+    const { host, participant, clocks } = gateRoom();
+    host.startString(asyncGatePlan({ afterMs: 60_000, quorum: 2, hand: true, silence: 'abstain' }));
+    const hostView = host.view();
+    expect(hostView.tempo).toBe('async');
+    expect(hostView.personalTimerMs).toBe(120_000);
+    expect(hostView.gate).toEqual({
+      open: true,
+      closedReason: null,
+      deadlineAt: 70_000,
+      remainingMs: 60_000,
+      quorum: { needed: 2, have: 0 },
+      done: { count: 0, total: 2, mine: false },
+      whenAllDone: false,
+      hand: true,
+      silence: 'abstain',
+      abstained: [],
+    });
+    // The participant's clock is five seconds ahead; the offset keeps its countdown aligned.
+    expect(participant.view().gate?.deadlineAt).toBe(70_000);
+    expect(participant.view().gate?.remainingMs).toBe(60_000);
+    // A gate-reveal artifact is not a facilitator release button.
+    expect(hostView.artifacts.find((artifact) => artifact.artifactId === 'ideas')?.reveal).toBe(
+      'gate',
+    );
+    expect(hostView.heldArtifacts).toEqual([]);
+
+    participant.saveNote('ideas', 'Ada’s held idea');
+    expect(participant.view().gate?.quorum).toEqual({ needed: 2, have: 1 });
+    expect(host.view().gate?.quorum).toEqual({ needed: 2, have: 1 });
+    // The held value stays its author's until the gate closes.
+    expect(host.view().artifacts.some((artifact) => artifact.text === 'Ada’s held idea')).toBe(
+      false,
+    );
+    expect(host.view().heldCounts['ideas']).toBe(1);
+
+    participant.markDone(true);
+    expect(participant.view().gate?.done).toEqual({ count: 1, total: 2, mine: true });
+    expect(host.view().gate?.done).toEqual({ count: 1, total: 2, mine: false });
+
+    clocks.participant += 5_000;
+    expect(participant.view().gate?.remainingMs).toBe(55_000);
+
+    host.closeGate();
+    expect(host.view().gate).toMatchObject({
+      open: false,
+      closedReason: 'hand',
+      abstained: ['host'],
+    });
+    expect(host.view().artifacts.some((artifact) => artifact.text === 'Ada’s held idea')).toBe(
+      true,
+    );
+    expect(host.view().stepId).toBe('write');
+
+    host.advance();
+    expect(host.view().stepId).toBe('talk');
+    expect(host.view().tempo).toBe('sync');
+    expect(host.view().gate).toBeNull();
+    expect(host.view().personalTimerMs).toBeNull();
+    expect(participant.view().stepId).toBe('talk');
+    expect(participant.view().gate).toBeNull();
   });
 });

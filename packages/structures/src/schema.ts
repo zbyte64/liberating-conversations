@@ -56,6 +56,78 @@ const durationMsSchema = z.number().int().min(1_000).max(3_600_000);
 const totalDurationMsSchema = z.number().int().min(1_000).max(7_200_000);
 
 /**
+ * What an asynchronous step's gate waits for. A gate closes when any of its conditions is met
+ * (quorum, everyone done) or when a facilitator closes or advances it; the deadline closes it
+ * unless the step's `silence` is `not-yet` and a quorum is still unmet.
+ */
+export const gateSchema = z
+  .object({
+    /** An absolute instant (ISO-8601) the gate closes at; per run in practice. */
+    deadline: z.iso.datetime({ offset: true }).optional(),
+    /** A deadline relative to the step's start, from one minute to thirty days. */
+    afterMs: z
+      .number()
+      .int()
+      .min(60_000)
+      .max(30 * 24 * 60 * 60 * 1_000)
+      .optional(),
+    /** How many contributors close the gate: a count, everyone, or everyone but a few. */
+    quorum: z
+      .union([
+        z.number().int().min(1).max(500),
+        z.literal('all'),
+        z.object({ allBut: z.number().int().min(0).max(500) }),
+      ])
+      .optional(),
+    /** Close when every eligible member has marked themself done. */
+    whenAllDone: z.boolean().optional(),
+    /** True: a closed gate stays on its step until a facilitator advances it. */
+    hand: z.boolean().optional(),
+    /** What a deadline means for a member who has not contributed: abstained or still pending. */
+    silence: z.enum(['abstain', 'not-yet']).default('abstain'),
+  })
+  .superRefine((gate, ctx) => {
+    const waits =
+      gate.deadline !== undefined ||
+      gate.afterMs !== undefined ||
+      gate.quorum !== undefined ||
+      gate.whenAllDone === true ||
+      gate.hand === true;
+    if (!waits) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'an async gate needs a deadline, a quorum, whenAllDone or hand',
+        path: [],
+      });
+    }
+    if (
+      gate.silence === 'not-yet' &&
+      (gate.deadline !== undefined || gate.afterMs !== undefined) &&
+      gate.quorum === undefined
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'silence not-yet with a deadline needs a quorum to wait for',
+        path: ['silence'],
+      });
+    }
+  })
+  .meta({ id: 'Gate' });
+
+/** How a step runs: `sync` (a running step timer) or `async` (a gate that closes the step). */
+export const tempoSchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('sync') }),
+    z.object({
+      kind: z.literal('async'),
+      gate: gateSchema,
+      /** A personal timebox a participant may start themselves, 1 second to 1 hour. */
+      personalTimerMs: z.number().int().min(1_000).max(3_600_000).optional(),
+    }),
+  ])
+  .meta({ id: 'Tempo' });
+
+/**
  * How a step divides the participants into groups.
  *
  * - `solo`: one group per participant.
@@ -463,11 +535,12 @@ export const stepArtifactSchema = z
     held: z.boolean().optional(),
     /**
      * When a held artifact's values open (ADR 0035 §3): `release` waits for a facilitator's
-     * `release`; `step-end` also opens them when the step is left; `never` keeps them the
-     * author's alone (the artifact can never be released). Absent, it resolves through
+     * `release`; `step-end` also opens them when the step is left; `gate` opens them when an
+     * async step's gate closes and behaves like `step-end` in a sync step; `never` keeps them
+     * the author's alone (the artifact can never be released). Absent, it resolves through
      * {@link resolvedReveal}: ballot kinds reveal at step end, every other kind on release.
      */
-    reveal: z.enum(['release', 'step-end', 'never']).optional(),
+    reveal: z.enum(['release', 'step-end', 'gate', 'never']).optional(),
     /** `facilitator`: only a facilitator may write it (cards, moves, tear-offs and positions). */
     writer: z.enum(['facilitator']).optional(),
     /**
@@ -483,6 +556,13 @@ export const stepArtifactSchema = z
       ctx.addIssue({
         code: 'custom',
         message: 'an artifact whose reveal is never cannot be unheld',
+        path: ['reveal'],
+      });
+    }
+    if (artifact.reveal === 'gate' && !resolvedHold(artifact)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'an artifact whose reveal is gate must be held',
         path: ['reveal'],
       });
     }
@@ -911,6 +991,8 @@ export const structureStepSchema = z
     grouping: groupingRuleSchema,
     /** Per-round duration before the facilitator starts the first round. */
     durationMs: durationMsSchema,
+    /** How this step runs; absent means `{ kind: 'sync' }` (a step timer). */
+    tempo: tempoSchema.optional(),
     /** How many rounds `durationMs` each lasts; a merge rounds a pair round up to foursomes. */
     rounds: z.number().int().min(1).max(20).default(1),
     /** What the facilitator may do with the timer of a round. */
@@ -1370,11 +1452,11 @@ export interface HoldableArtifact {
   readonly kind: { readonly kind: string };
   readonly scope?: string;
   readonly held?: boolean;
-  readonly reveal?: 'release' | 'step-end' | 'never';
+  readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
 }
 
 /** When a held artifact's values open (ADR 0035 §3). `never` keeps them the author's alone. */
-export type ArtifactReveal = 'release' | 'step-end' | 'never';
+export type ArtifactReveal = 'release' | 'step-end' | 'gate' | 'never';
 
 /** True for the ballot kinds: votes, choice and a participant-scoped placement. */
 export function isBallotArtifact(artifact: HoldableArtifact): boolean {
@@ -1410,6 +1492,8 @@ function sameAxes(left: readonly string[], right: readonly string[]): boolean {
 }
 
 export type GroupingRule = z.infer<typeof groupingRuleSchema>;
+export type Gate = z.infer<typeof gateSchema>;
+export type Tempo = z.infer<typeof tempoSchema>;
 /** One rung of the "Where is the group stuck?" ladder. */
 export type StuckRung = z.infer<typeof stuckRungSchema>;
 export type ArtifactKind = z.infer<typeof artifactKindSchema>;

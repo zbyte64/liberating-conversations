@@ -64,6 +64,7 @@ export {
   type SlotTally,
   type FlowSessionOptions,
   type FlowView,
+  type GateView,
   type GroupView,
   type HarvestEntry,
   type NoteCardView,

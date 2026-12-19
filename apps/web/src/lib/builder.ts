@@ -38,8 +38,10 @@ import {
   toStringFile,
   type Board,
   type CarryOver,
+  type Gate,
   type StuckRung,
   type StructureDefinition,
+  type Tempo,
 } from '@libcon/structures';
 
 export type { StuckRung };
@@ -158,6 +160,11 @@ export interface DraftEntry {
   readonly invitation?: string;
   /** A per-use scale of the structure's step durations, in percent. */
   readonly durationMs: number;
+  /**
+   * Per-step tempo overrides by step id of this structure. A step keeps the definition's
+   * tempo unless the planner changed it, so this record holds only the steps that differ.
+   */
+  readonly tempo?: Readonly<Record<string, Tempo>>;
   /** What the previous entry hands to this one. */
   readonly carryOver: readonly CarryOver[];
 }
@@ -426,14 +433,232 @@ export function setDuration(draft: BuilderDraft, index: number, percent: number)
   return replace(draft, index, { ...entry, durationMs });
 }
 
-/** Replace an entry, dropping the now-undefined `invitation` key so drafts stay comparable. */
+/** Replace an entry, dropping empty `invitation` and `tempo` keys so drafts stay comparable. */
 function replace(draft: BuilderDraft, index: number, entry: DraftEntry): BuilderDraft {
   const entries = draft.entries.map((candidate, position) => {
     if (position !== index) return candidate;
-    const { invitation, ...rest } = entry;
-    return invitation === undefined ? rest : { ...rest, invitation };
+    const { invitation, tempo, ...rest } = entry;
+    return {
+      ...rest,
+      ...(invitation === undefined ? {} : { invitation }),
+      ...(tempo === undefined || Object.keys(tempo).length === 0 ? {} : { tempo }),
+    };
   });
   return { ...draft, entries };
+}
+
+/** A tempo's gate and quorum copied into fresh plain objects. */
+function copyTempo(tempo: Tempo): Tempo {
+  if (tempo.kind === 'sync') return { kind: 'sync' };
+  const { gate } = tempo;
+  return {
+    kind: 'async',
+    gate: {
+      ...(gate.deadline !== undefined ? { deadline: gate.deadline } : {}),
+      ...(gate.afterMs !== undefined ? { afterMs: gate.afterMs } : {}),
+      ...(gate.quorum !== undefined
+        ? { quorum: typeof gate.quorum === 'object' ? { allBut: gate.quorum.allBut } : gate.quorum }
+        : {}),
+      ...(gate.whenAllDone !== undefined ? { whenAllDone: gate.whenAllDone } : {}),
+      ...(gate.hand !== undefined ? { hand: gate.hand } : {}),
+      silence: gate.silence ?? 'abstain',
+    },
+    ...(tempo.personalTimerMs !== undefined ? { personalTimerMs: tempo.personalTimerMs } : {}),
+  };
+}
+
+/** A tempo record with every value copied. */
+function copyTempoRecord(record: Readonly<Record<string, Tempo>>): Record<string, Tempo> {
+  return Object.fromEntries(
+    Object.entries(record).map(([stepId, tempo]) => [stepId, copyTempo(tempo)]),
+  );
+}
+
+/** Keep only the overrides that differ from the structure step's own tempo. */
+function overrideTempoRecord(
+  record: Readonly<Record<string, Tempo>>,
+  structureId: string,
+): Record<string, Tempo> | undefined {
+  const kept: Record<string, Tempo> = {};
+  for (const [stepId, tempo] of Object.entries(record)) {
+    if (!tempoEquals(tempo, definitionTempo(structureId, stepId))) kept[stepId] = copyTempo(tempo);
+  }
+  return Object.keys(kept).length === 0 ? undefined : kept;
+}
+
+/** The tempo a structure's step declares; absent means sync. */
+function definitionTempo(structureId: string, stepId: string): Tempo {
+  const step = findStructure(structureId)?.steps.find((candidate) => candidate.id === stepId);
+  return step?.tempo ?? { kind: 'sync' };
+}
+
+/** A canonical key for a tempo, so equality ignores omitted defaults and key order. */
+function tempoKey(tempo: Tempo): string {
+  const copy = copyTempo(tempo);
+  if (copy.kind === 'sync') return 'sync';
+  const { gate } = copy;
+  return JSON.stringify({
+    deadline: gate.deadline ?? null,
+    afterMs: gate.afterMs ?? null,
+    quorum: gate.quorum ?? null,
+    whenAllDone: gate.whenAllDone === true,
+    hand: gate.hand === true,
+    silence: gate.silence ?? 'abstain',
+    personalTimerMs: copy.personalTimerMs ?? null,
+  });
+}
+
+/** True when two tempos mean the same thing (a gate's omitted defaults match its explicit ones). */
+export function tempoEquals(left: Tempo, right: Tempo): boolean {
+  if (left.kind !== right.kind) return false;
+  if (left.kind === 'sync') return true;
+  return tempoKey(left) === tempoKey(right);
+}
+
+/** The start of a new async step's gate: it closes once everyone has marked done. */
+export function defaultAsyncTempo(): Tempo {
+  return { kind: 'async', gate: { whenAllDone: true, silence: 'abstain' } };
+}
+
+/** The tempo a draft entry runs a step at: its override, else the structure's own tempo. */
+export function tempoOfStep(
+  entry: Pick<DraftEntry, 'tempo'>,
+  structureId: string,
+  stepId: string,
+): Tempo {
+  const override = entry.tempo?.[stepId];
+  return copyTempo(override ?? definitionTempo(structureId, stepId));
+}
+
+/**
+ * Set one entry's tempo for one of its steps. A tempo matching the structure step's own tempo
+ * removes the override, so the entry only records what the planner changed.
+ */
+export function setStepTempo(
+  draft: BuilderDraft,
+  index: number,
+  stepId: string,
+  tempo: Tempo,
+): BuilderDraft {
+  const entry = draft.entries[index];
+  if (!entry || !findStructure(entry.structureId)?.steps.some((step) => step.id === stepId)) {
+    return draft;
+  }
+  const next: Record<string, Tempo> = { ...(entry.tempo ?? {}) };
+  if (tempoEquals(tempo, definitionTempo(entry.structureId, stepId))) delete next[stepId];
+  else next[stepId] = copyTempo(tempo);
+  return replace(draft, index, {
+    ...entry,
+    tempo: Object.keys(next).length === 0 ? undefined : next,
+  });
+}
+
+/** Switch one step between the sitting timer (sync) and the gate (async). */
+export function setStepTempoMode(
+  draft: BuilderDraft,
+  index: number,
+  stepId: string,
+  mode: 'sync' | 'async',
+): BuilderDraft {
+  const entry = draft.entries[index];
+  if (!entry) return draft;
+  const current = tempoOfStep(entry, entry.structureId, stepId);
+  if (mode === 'sync') return setStepTempo(draft, index, stepId, { kind: 'sync' });
+  return setStepTempo(
+    draft,
+    index,
+    stepId,
+    current.kind === 'async' ? current : defaultAsyncTempo(),
+  );
+}
+
+/** A change to one async step's gate; `null` clears an optional field. */
+export interface GatePatch {
+  readonly deadline?: string | null;
+  readonly afterMs?: number | null;
+  readonly quorum?: Gate['quorum'] | null;
+  readonly whenAllDone?: boolean;
+  readonly hand?: boolean;
+  readonly silence?: Gate['silence'];
+  readonly personalTimerMs?: number | null;
+}
+
+/** Change fields of an async step's gate, keeping the rest as they were. */
+export function patchStepGate(
+  draft: BuilderDraft,
+  index: number,
+  stepId: string,
+  patch: GatePatch,
+): BuilderDraft {
+  const entry = draft.entries[index];
+  if (!entry) return draft;
+  const current = tempoOfStep(entry, entry.structureId, stepId);
+  if (current.kind !== 'async') return draft;
+  const deadline = patch.deadline !== undefined ? patch.deadline : (current.gate.deadline ?? null);
+  const afterMs = patch.afterMs !== undefined ? patch.afterMs : (current.gate.afterMs ?? null);
+  const quorum = patch.quorum !== undefined ? patch.quorum : (current.gate.quorum ?? null);
+  const whenAllDone =
+    patch.whenAllDone !== undefined ? patch.whenAllDone : current.gate.whenAllDone === true;
+  const hand = patch.hand !== undefined ? patch.hand : current.gate.hand === true;
+  const silence = patch.silence ?? current.gate.silence ?? 'abstain';
+  const personalTimerMs =
+    patch.personalTimerMs !== undefined ? patch.personalTimerMs : (current.personalTimerMs ?? null);
+  const gate: Gate = {
+    ...(deadline !== null ? { deadline } : {}),
+    ...(afterMs !== null ? { afterMs } : {}),
+    ...(quorum !== null ? { quorum } : {}),
+    ...(whenAllDone ? { whenAllDone: true } : {}),
+    ...(hand ? { hand: true } : {}),
+    silence,
+  };
+  return setStepTempo(draft, index, stepId, {
+    kind: 'async',
+    gate,
+    ...(personalTimerMs !== null ? { personalTimerMs } : {}),
+  });
+}
+
+/** A `datetime-local` input value as the ISO instant the schema stores; null when empty or bad. */
+export function localInputToIso(value: string): string | null {
+  if (value.trim() === '') return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
+}
+
+/** An ISO instant as the local `datetime-local` input value (YYYY-MM-DDTHH:mm). */
+export function isoToLocalInput(iso: string | undefined): string {
+  if (iso === undefined) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+/** A default deadline input value: a day from now, to the minute. */
+export function defaultDeadlineInput(now: number = Date.now()): string {
+  const date = new Date(now + 86_400_000);
+  date.setSeconds(0, 0);
+  return isoToLocalInput(date.toISOString());
+}
+
+/** The unit the "after" deadline control edits in. */
+export type DeadlineUnit = 'hours' | 'days';
+
+/** An `afterMs` delay as the amount and unit the builder shows ("1.5 days", "36 hours"). */
+export function afterParts(ms: number): { readonly amount: number; readonly unit: DeadlineUnit } {
+  if (ms >= 86_400_000) {
+    return { amount: Math.round((ms / 86_400_000) * 100) / 100, unit: 'days' };
+  }
+  return { amount: Math.round((ms / 3_600_000) * 100) / 100, unit: 'hours' };
+}
+
+/** An amount in hours or days as milliseconds, matching the schema's `afterMs`. */
+export function afterFromParts(amount: number, unit: DeadlineUnit): number {
+  const ms = unit === 'days' ? amount * 86_400_000 : amount * 3_600_000;
+  return Number.isFinite(ms) ? Math.round(ms) : 0;
 }
 
 /** Change the string's own title, summary or invitation. */
@@ -671,6 +896,9 @@ export function toStringInput(draft: BuilderDraft): unknown {
       // The schema's `durationMs` is a per-use *scale*; 100 is the identity and is omitted so
       // an untouched entry round-trips exactly as the plain structure.
       ...(entry.durationMs !== FULL_DURATION ? { durationMs: entry.durationMs } : {}),
+      ...(entry.tempo !== undefined && Object.keys(entry.tempo).length > 0
+        ? { tempo: copyTempoRecord(entry.tempo) }
+        : {}),
       run: 'full' as const,
       carryOver: entry.carryOver.map((carry) => ({ ...carry })),
     })),
@@ -702,6 +930,19 @@ export function build(draft: BuilderDraft): BuildResult {
   for (const step of string.steps) {
     if (!findStructure(step.structureId)) {
       issues.push({ index: -1, message: `no structure ${step.structureId}` });
+    }
+  }
+  for (const [index, step] of string.steps.entries()) {
+    const structure = findStructure(step.structureId);
+    if (!structure || step.tempo === undefined) continue;
+    const stepIds = new Set(structure.steps.map((candidate) => candidate.id));
+    for (const stepId of Object.keys(step.tempo)) {
+      if (!stepIds.has(stepId)) {
+        issues.push({
+          index,
+          message: `There is no step "${stepId}" in ${structure.title}.`,
+        });
+      }
     }
   }
   if (issues.length > 0) return { ok: false, issues };
@@ -776,6 +1017,7 @@ export function draftOf(string: {
     readonly structureId: string;
     readonly invitation?: string;
     readonly durationMs?: number;
+    readonly tempo?: Readonly<Record<string, Tempo>>;
     readonly carryOver: readonly CarryOver[];
   }[];
 }): BuilderDraft {
@@ -792,6 +1034,12 @@ export function draftOf(string: {
       structureId: step.structureId,
       ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
       durationMs: step.durationMs ?? FULL_DURATION,
+      ...(step.tempo !== undefined
+        ? (() => {
+            const tempo = overrideTempoRecord(step.tempo, step.structureId);
+            return tempo === undefined ? {} : { tempo };
+          })()
+        : {}),
       carryOver: step.carryOver.map((carry) => ({ ...carry })),
     })),
   };
@@ -835,6 +1083,7 @@ export function draftFromPlan(plan: {
   readonly steps: readonly {
     readonly structureId: string;
     readonly invitation?: string;
+    readonly tempo?: Readonly<Record<string, Tempo>>;
     readonly carryOver: readonly CarryOver[];
   }[];
   readonly structures?: readonly {
@@ -857,6 +1106,9 @@ export function draftFromPlan(plan: {
         structureId: step.structureId,
         ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
         durationMs: definition && planned ? durationScaleOf(definition, planned) : FULL_DURATION,
+        ...(step.tempo !== undefined && Object.keys(step.tempo).length > 0
+          ? { tempo: copyTempoRecord(step.tempo) }
+          : {}),
         carryOver: step.carryOver.map((carry) => ({ ...carry })),
       };
     }),

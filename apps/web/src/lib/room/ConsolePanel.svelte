@@ -1,6 +1,12 @@
 <script lang="ts">
   import type { FlowView } from '@libcon/agent-peer';
   import { Bot, DoorOpen } from '@lucide/svelte';
+  import {
+    gateDoneText,
+    gateQuorumText,
+    gateReasonLabel,
+    gateWaitText,
+  } from '#lib/room/gate-state';
   import { releaseState } from '#lib/room/release-state';
   import Roster from '#lib/room/Roster.svelte';
 
@@ -14,6 +20,7 @@
     readonly ownPeerId: string;
     readonly onFinishStructure: () => void;
     readonly onRelease: (artifactId: string) => void;
+    readonly onCloseGate: () => void;
     readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
     readonly onRevoke: (peer: string, capabilities: readonly string[]) => void;
     readonly onKick: (peer: string) => void;
@@ -30,6 +37,7 @@
     ownPeerId,
     onFinishStructure,
     onRelease,
+    onCloseGate,
     onGrant,
     onRevoke,
     onKick,
@@ -40,6 +48,7 @@
   }: Props = $props();
 
   const lastStructure = $derived(view.structureIndex >= view.structureCount - 1);
+  const gate = $derived(view.gate);
   /** True while "Finish this structure" waits for a second press. */
   let confirmingFinish = $state(false);
   const positionKey = $derived(`${view.structureIndex}:${view.stepId}:${view.round}`);
@@ -89,6 +98,37 @@
           </button>
         {/if}
       </div>
+    </section>
+  {/if}
+
+  {#if gate}
+    <section class="flex flex-col gap-3" aria-labelledby="console-gate-heading">
+      <h3 id="console-gate-heading" class="label-caps opacity-75">Gate</h3>
+      <p class="text-sm" data-testid="panel-gate-state">
+        {#if gate.open}
+          Gate open · {gateDoneText(gate)}{#if gate.quorum !== null}
+            · {gateQuorumText(gate)}{/if}
+        {:else}
+          Gate closed{#if gateReasonLabel(gate.closedReason)}
+            · {gateReasonLabel(gate.closedReason)}{/if}
+        {/if}
+      </p>
+      {#if gate.open}
+        <button
+          type="button"
+          class="btn btn-outline btn-sm self-start"
+          data-testid="panel-close-gate"
+          onclick={(event) => {
+            if (event.detail > 1) return;
+            onCloseGate();
+          }}
+        >
+          Close gate
+        </button>
+      {/if}
+      {#if gateWaitText(gate)}
+        <p class="text-sm opacity-75" data-testid="panel-gate-wait">{gateWaitText(gate)}</p>
+      {/if}
     </section>
   {/if}
 

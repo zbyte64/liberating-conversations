@@ -4,10 +4,11 @@
   // shows only how many people have answered and each person's own answer; after the reveal it
   // shows the tally and the outcome per card (agreed when nobody objects, objected when someone
   // does). Objected cards open for rework notes attached to the proposal.
-  import type { ChoiceView } from '@libcon/agent-peer';
+  import type { ChoiceView, SealedView } from '@libcon/agent-peer';
 
   import { tiltOf } from './board';
   import type { SurfaceProps } from './props';
+  import { revealOpenPhrase } from './sealed';
   import { inkOf } from './template';
   import StepComposer from '../room/StepComposer.svelte';
   import {
@@ -35,14 +36,12 @@
   );
 
   /** What a held consent ballot says before the reveal: how many answered, never what. */
-  function sealedText(cast: number, reveal: 'release' | 'step-end' | undefined): string {
+  function sealedText(cast: number, reveal: SealedView['reveal'] | undefined): string {
     const who =
       cast === 0
         ? 'No one has responded yet.'
         : `${cast} ${cast === 1 ? 'person has' : 'people have'} responded.`;
-    return `${who} The tallies open ${
-      reveal === 'release' ? 'when the facilitator releases them' : 'when this step ends'
-    }.`;
+    return `${who} The tallies open ${revealOpenPhrase(reveal, 'them')}.`;
   }
 
   /** The live rework notes hanging on one proposal. */

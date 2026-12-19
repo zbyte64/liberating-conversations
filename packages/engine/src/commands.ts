@@ -37,7 +37,15 @@ import {
 } from './grouping.js';
 import { capacityRefusal, decodeMark, decodeMarks, inkAllowance, type Mark } from './drawing.js';
 import { clientOfGroup, roleInGroup, spotlightOfStep } from './roles.js';
-import { BOARD_STEP_ID, groupOf, memberOf, releasedAt, unique } from './state.js';
+import {
+  applyEvent,
+  BOARD_STEP_ID,
+  gateEligible,
+  groupOf,
+  memberOf,
+  releasedAt,
+  unique,
+} from './state.js';
 import type {
   Artifact,
   ArtifactPlan,
@@ -48,6 +56,8 @@ import type {
   Command,
   CommandResult,
   Event,
+  Gate,
+  GateCloseReason,
   Group,
   LsStringPlan,
   RejectionReason,
@@ -76,6 +86,8 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   settings: 'host:settings',
   start: 'facilitate',
   advanceStep: 'facilitate',
+  markDone: null,
+  closeGate: 'facilitate',
   finishStructure: 'facilitate',
   nextStructure: 'facilitate',
   startTimer: 'facilitate',
@@ -144,96 +156,103 @@ export function validateCommand(
     return reject('missing-capability', `${from} lacks ${required}`);
   }
 
-  switch (command.type) {
-    case 'admit':
-      return admit(state, sender, command);
-    case 'deny':
-      return deny(state, command);
-    case 'grant':
-      return grant(state, sender, command);
-    case 'revoke':
-      return revoke(state, sender, command);
-    case 'kick':
-      return kick(state, sender, command);
-    case 'settings':
-      return settings(command);
-    case 'start':
-      return start(state, command, context);
-    case 'advanceStep':
-      return advanceStep(state, command, context);
-    case 'finishStructure':
-      return finishStructure(state);
-    case 'nextStructure':
-      return nextStructure(state, context);
-    case 'startTimer':
-      return startTimer(state, context);
-    case 'pauseTimer':
-      return pauseTimer(state, context);
-    case 'resumeTimer':
-      return resumeTimer(state, context);
-    case 'extendTimer':
-      return extendTimer(state, command, context);
-    case 'skipTimer':
-      return skipTimer(state);
-    case 'vote':
-      return vote(state, from, command, context);
-    case 'choose':
-      return choose(state, from, command, context);
-    case 'placeCard':
-      return placeCard(state, from, command, context);
-    case 'rate':
-      return rate(state, from, command, context);
-    case 'postNote':
-      return postNote(state, from, command, context);
-    case 'joinCommitment':
-      return joinCommitment(state, from, command);
-    case 'takeSeat':
-      return takeSeat(state, from);
-    case 'leaveSeat':
-      return leaveSeat(state, from, command);
-    case 'postBoardNote':
-      return postBoardNote(state, from, command, context);
-    case 'editBoardNote':
-      return editBoardNote(state, from, command, context);
-    case 'deleteBoardNote':
-      return deleteBoardNote(state, from, command);
-    case 'markBoardNote':
-      return markBoardNote(state, from, command, context);
-    case 'setPosition':
-      return setPosition(state, from, command, context);
-    case 'link':
-      return link(state, from, command, context);
-    case 'draw':
-      return draw(state, from, command, context);
-    case 'undoMark':
-      return undoMark(state, from, command, context);
-    case 'editNote':
-      return editNote(state, from, command, context);
-    case 'moveNote':
-      return moveNote(state, from, command, context);
-    case 'deleteNote':
-      return deleteNote(state, from, command);
-    case 'makeListener':
-      return makeListener(state, command);
-    case 'markNote':
-      return markNote(state, from, command, context);
-    case 'spotlight':
-      return spotlight(state, from, command);
-    case 'cluster':
-      return cluster(state, command);
-    case 'tag':
-      return tag(state, command);
-    case 'release':
-      return release(state, command);
-    case 'flagEntry':
-      return flagEntry(state, from, command);
-    case 'proposeString':
-      return proposeString(state, from, command, context);
-    case 'acceptProposal':
-      return acceptProposal(state, command);
-    case 'rejectProposal':
-      return rejectProposal(state, command);
-  }
+  const result = ((): CommandResult => {
+    switch (command.type) {
+      case 'admit':
+        return admit(state, sender, command);
+      case 'deny':
+        return deny(state, command);
+      case 'grant':
+        return grant(state, sender, command);
+      case 'revoke':
+        return revoke(state, sender, command);
+      case 'kick':
+        return kick(state, sender, command);
+      case 'settings':
+        return settings(command);
+      case 'start':
+        return start(state, command, context);
+      case 'advanceStep':
+        return advanceStep(state, command, context);
+      case 'markDone':
+        return markDone(state, from, command);
+      case 'closeGate':
+        return closeGate(state, command);
+      case 'finishStructure':
+        return finishStructure(state);
+      case 'nextStructure':
+        return nextStructure(state, context);
+      case 'startTimer':
+        return startTimer(state, context);
+      case 'pauseTimer':
+        return pauseTimer(state, context);
+      case 'resumeTimer':
+        return resumeTimer(state, context);
+      case 'extendTimer':
+        return extendTimer(state, command, context);
+      case 'skipTimer':
+        return skipTimer(state);
+      case 'vote':
+        return vote(state, from, command, context);
+      case 'choose':
+        return choose(state, from, command, context);
+      case 'placeCard':
+        return placeCard(state, from, command, context);
+      case 'rate':
+        return rate(state, from, command, context);
+      case 'postNote':
+        return postNote(state, from, command, context);
+      case 'joinCommitment':
+        return joinCommitment(state, from, command);
+      case 'takeSeat':
+        return takeSeat(state, from);
+      case 'leaveSeat':
+        return leaveSeat(state, from, command);
+      case 'postBoardNote':
+        return postBoardNote(state, from, command, context);
+      case 'editBoardNote':
+        return editBoardNote(state, from, command, context);
+      case 'deleteBoardNote':
+        return deleteBoardNote(state, from, command);
+      case 'markBoardNote':
+        return markBoardNote(state, from, command, context);
+      case 'setPosition':
+        return setPosition(state, from, command, context);
+      case 'link':
+        return link(state, from, command, context);
+      case 'draw':
+        return draw(state, from, command, context);
+      case 'undoMark':
+        return undoMark(state, from, command, context);
+      case 'editNote':
+        return editNote(state, from, command, context);
+      case 'moveNote':
+        return moveNote(state, from, command, context);
+      case 'deleteNote':
+        return deleteNote(state, from, command);
+      case 'makeListener':
+        return makeListener(state, command);
+      case 'markNote':
+        return markNote(state, from, command, context);
+      case 'spotlight':
+        return spotlight(state, from, command);
+      case 'cluster':
+        return cluster(state, command);
+      case 'tag':
+        return tag(state, command);
+      case 'release':
+        return release(state, command);
+      case 'flagEntry':
+        return flagEntry(state, from, command);
+      case 'proposeString':
+        return proposeString(state, from, command, context);
+      case 'acceptProposal':
+        return acceptProposal(state, command);
+      case 'rejectProposal':
+        return rejectProposal(state, command);
+    }
+  })();
+  return closeGateAfterCommand(state, command.type, result, context);
 }
 
 // ------------------------------------------------------------------ admission
@@ -724,6 +743,7 @@ function start(
         stationWalk: seats.stationWalk,
         skipped: landing.skipped,
       },
+      ...gateOpenEvents(step, 0, context.now),
     ],
   };
 }
@@ -752,16 +772,130 @@ function rotationAtStart(
   });
 }
 
-/**
- * The `released` events a step's end emits (ADR 0035 §3): one per held artifact that reveals
- * at step end and still holds a value in the step being left.
- */
-function stepEndReleases(
+/** The async gate config of a step, or undefined when the step runs sync. */
+function gateOfStep(step: StepPlan | undefined): Gate | undefined {
+  return step?.tempo?.kind === 'async' ? step.tempo.gate : undefined;
+}
+
+/** Resolve a gate's deadline from its start: the earlier of its deadline and afterMs. */
+export function gateDeadlineAt(gate: Gate, openedAt: number): number | null {
+  const instants: number[] = [];
+  if (gate.deadline !== undefined) {
+    const parsed = Date.parse(gate.deadline);
+    if (Number.isFinite(parsed)) instants.push(parsed);
+  }
+  if (gate.afterMs !== undefined) instants.push(openedAt + gate.afterMs);
+  return instants.length === 0 ? null : Math.min(...instants);
+}
+
+/** The `gateOpened` event(s) for a step starting now: one for async, none for sync. */
+function gateOpenEvents(step: StepPlan, entry: number, openedAt: number): Event[] {
+  if (step.tempo?.kind !== 'async') return [];
+  return [
+    {
+      type: 'gateOpened',
+      stepId: step.id,
+      entry,
+      deadlineAt: gateDeadlineAt(step.tempo.gate, openedAt),
+    },
+  ];
+}
+
+/** How many contributors a quorum asks for among the eligible members. */
+function quorumNeeded(quorum: NonNullable<Gate['quorum']>, eligible: number): number {
+  if (quorum === 'all') return eligible;
+  if (typeof quorum === 'number') return quorum;
+  return Math.max(0, eligible - quorum.allBut);
+}
+
+/** True when a value carries a submission (a cleared ballot is not one). */
+function contributesValue(declared: ArtifactPlan, value: Artifact): boolean {
+  switch (declared.kind) {
+    case 'votes':
+      return votesOf(value).length > 0;
+    case 'choice':
+      return Object.keys(choicesOf(value)).length > 0;
+    case 'placement':
+      return Object.keys(placementsOf(value)).length > 0;
+    default:
+      return value.text.trim() !== '';
+  }
+}
+
+/** The peers who contributed at least one live value to a step's artifacts. */
+function gateContributors(state: SessionState, step: StepPlan): Set<string> {
+  const declared = new Map(step.artifacts.map((artifact) => [artifact.id, artifact]));
+  const peers = new Set<string>();
+  for (const value of state.artifacts) {
+    if (value.stepId !== step.id || value.deleted === true) continue;
+    const artifact = declared.get(value.artifactId);
+    if (!artifact || !contributesValue(artifact, value)) continue;
+    if (value.scope === 'group') {
+      const group = state.groups.find((candidate) => candidate.id === value.owner);
+      if (group) {
+        for (const member of group.members) peers.add(member);
+        continue;
+      }
+    }
+    peers.add(value.owner);
+  }
+  return peers;
+}
+
+/** The contributor count and eligible members of a step's async gate. */
+function gateTally(
+  state: SessionState,
+  step: StepPlan,
+): { readonly eligible: readonly SessionMember[]; readonly have: number } {
+  const eligible = gateEligible(state);
+  const contributors = gateContributors(state, step);
+  return { eligible, have: eligible.filter((member) => contributors.has(member.peer)).length };
+}
+
+/** The closing rule the current gate meets on the host clock, or null while it stays open. */
+export function evaluateGate(state: SessionState, now: number): GateCloseReason | null {
+  const gate = state.gate;
+  const step = currentStep(state);
+  if (!gate || gate.closed !== null || !step || gate.stepId !== step.id) return null;
+  const config = gateOfStep(step);
+  if (!config) return null;
+  const { eligible, have } = gateTally(state, step);
+  if (config.quorum !== undefined && have >= quorumNeeded(config.quorum, eligible.length)) {
+    return 'quorum';
+  }
+  if (config.whenAllDone === true) {
+    const done = new Set(gate.done);
+    if (eligible.every((member) => done.has(member.peer))) return 'all-done';
+  }
+  if (gate.deadlineAt !== null && now >= gate.deadlineAt) {
+    if (
+      config.silence === 'not-yet' &&
+      config.quorum !== undefined &&
+      have < quorumNeeded(config.quorum, eligible.length)
+    ) {
+      return null;
+    }
+    return 'deadline';
+  }
+  return null;
+}
+
+/** Eligible members who contributed nothing, when silence is `abstain`; empty otherwise. */
+function abstainedOf(state: SessionState, step: StepPlan, config: Gate): string[] {
+  if (config.silence !== 'abstain') return [];
+  const contributors = gateContributors(state, step);
+  return gateEligible(state)
+    .filter((member) => !contributors.has(member.peer))
+    .map((member) => member.peer);
+}
+
+/** The `released` events for a step's held gate artifacts that still hold a value. */
+function gateReleaseEvents(
   state: SessionState,
   step: StepPlan,
 ): Array<Extract<Event, { readonly type: 'released' }>> {
   return step.artifacts
-    .filter((artifact) => artifact.held === true && artifact.reveal === 'step-end')
+    .filter((artifact) => artifact.held === true && artifact.reveal === 'gate')
     .filter((artifact) =>
       state.artifacts.some(
         (value) =>
@@ -775,33 +909,132 @@ function stepEndReleases(
     }));
 }
 
-function advanceStep(
+/** Close the current gate: `gateClosed` then one `released` for each held gate artifact. */
+function gateClosedEvents(state: SessionState, reason: GateCloseReason): Event[] {
+  const gate = state.gate;
+  const step = currentStep(state);
+  if (!gate || gate.closed !== null || !step || gate.stepId !== step.id) return [];
+  const config = gateOfStep(step);
+  if (!config) return [];
+  return [
+    {
+      type: 'gateClosed',
+      stepId: gate.stepId,
+      reason,
+      abstained: abstainedOf(state, step, config),
+    },
+    ...gateReleaseEvents(state, step),
+  ];
+}
+
+/** Apply a list of events to a state, the way the host would number and apply them. */
+function applyEvents(state: SessionState, events: readonly Event[], now: number): SessionState {
+  return events.reduce((current, event) => applyEvent(current, event, now), state);
+}
+
+/** Close the gate and, unless the step waits for a facilitator's hand, advance as advanceStep would. */
+function gateClosingEvents(
   state: SessionState,
-  command: Extract<Command, { type: 'advanceStep' }>,
+  reason: GateCloseReason,
+  context: CommandContext,
+  advance: boolean,
+): Event[] {
+  const close = gateClosedEvents(state, reason);
+  if (close.length === 0) return [];
+  const config = gateOfStep(currentStep(state));
+  if (!advance || config?.hand === true) return close;
+  const afterClose = applyEvents(state, close, context.now);
+  const transition = transitionFromStep(afterClose, context);
+  return transition.ok ? [...close, ...transition.events] : close;
+}
+
+/** Commands that write a step's artifacts or mark done, so the gate closes in the same command. */
+const GATE_REACTIVE: Readonly<Partial<Record<Command['type'], true>>> = {
+  postNote: true,
+  editNote: true,
+  moveNote: true,
+  deleteNote: true,
+  markNote: true,
+  vote: true,
+  choose: true,
+  placeCard: true,
+  rate: true,
+  setPosition: true,
+  link: true,
+  draw: true,
+  undoMark: true,
+  joinCommitment: true,
+  makeListener: true,
+  markDone: true,
+};
+
+/** Evaluate the gate after a command's own events; close and auto-advance when due. */
+function closeGateAfterCommand(
+  state: SessionState,
+  type: Command['type'],
+  result: CommandResult,
   context: CommandContext,
 ): CommandResult {
-  if (!state.current) return reject('no-session', 'the session has not started');
-  if (state.summary) return reject('invalid', 'the structure is finished; leave the summary first');
+  if (!result.ok || GATE_REACTIVE[type] !== true) return result;
+  const afterCommand = applyEvents(state, result.events, context.now);
+  const reason = evaluateGate(afterCommand, context.now);
+  if (reason === null) return result;
+  return {
+    ok: true,
+    events: [...result.events, ...gateClosingEvents(afterCommand, reason, context, true)],
+  };
+}
+
+/** The events a host tick produces for the current gate: nothing unless something is due. */
+export function tickGate(state: SessionState, context: CommandContext): readonly Event[] {
+  const reason = evaluateGate(state, context.now);
+  if (reason === null) return [];
+  return gateClosingEvents(state, reason, context, true);
+}
+
+/**
+ * The `released` events a step's end emits (ADR 0035 §3): one per held artifact that reveals
+ * at step end (or a gate artifact on a sync step, where it behaves as step-end) and still
+ * holds a value in the step being left.
+ */
+function stepEndReleases(
+  state: SessionState,
+  step: StepPlan,
+): Array<Extract<Event, { readonly type: 'released' }>> {
+  const async = step.tempo?.kind === 'async';
+  return step.artifacts
+    .filter(
+      (artifact) =>
+        artifact.held === true &&
+        (artifact.reveal === 'step-end' || (artifact.reveal === 'gate' && !async)),
+    )
+    .filter((artifact) =>
+      state.artifacts.some(
+        (value) =>
+          value.stepId === step.id && value.artifactId === artifact.id && value.held === true,
+      ),
+    )
+    .map((artifact) => ({
+      type: 'released' as const,
+      stepId: step.id,
+      artifactId: artifact.id,
+    }));
+}
+
+/** The normal transition out of the current step, without gate or stale-step checks. */
+function transitionFromStep(state: SessionState, context: CommandContext): CommandResult {
   const index = state.stringIndex ?? 0;
   const entry = state.string.steps[index];
   const structure = currentStructure(state);
   const step = currentStep(state);
-  if (!entry || !structure || !step) return reject('invalid', 'the current step is gone');
-  const round = runningRound(state);
-  const seen = command.from;
-  if (
-    seen &&
-    (seen.stringIndex !== index ||
-      seen.structureId !== structure.id ||
-      seen.stepIndex !== state.current.stepIndex ||
-      seen.round !== round)
-  ) {
-    return reject('stale-step', 'the session has moved on; the step is not the one you saw');
+  if (!state.current || !entry || !structure || !step) {
+    return reject('invalid', 'the current step is gone');
   }
+  const round = runningRound(state);
   if (entry.run !== 'next-step' && round < step.rounds) {
     // The next round of the same step: nothing carried, and for a rotation the next turn of
     // the circle over the seats the step fixed at its start.
-    const currentIndex = state.current?.stepIndex ?? 0;
+    const currentIndex = state.current.stepIndex;
     const current = state.rotation ?? null;
     const rotation =
       current && step.grouping.kind === 'rotatePairs'
@@ -850,10 +1083,11 @@ function advanceStep(
           roleRound: seats.roleRound,
           stationWalk: seats.stationWalk,
         },
+        ...gateOpenEvents(step, index, context.now),
       ],
     };
   }
-  const following = (state.current?.stepIndex ?? 0) + 1;
+  const following = state.current.stepIndex + 1;
   if (entry.run === 'next-step' || following >= structure.steps.length) {
     return reject('not-last-step', 'the structure is finished; use finishStructure');
   }
@@ -912,8 +1146,40 @@ function advanceStep(
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
       },
+      ...gateOpenEvents(next, index, context.now),
     ],
   };
+}
+
+function advanceStep(
+  state: SessionState,
+  command: Extract<Command, { type: 'advanceStep' }>,
+  context: CommandContext,
+): CommandResult {
+  if (!state.current) return reject('no-session', 'the session has not started');
+  if (state.summary) return reject('invalid', 'the structure is finished; leave the summary first');
+  const index = state.stringIndex ?? 0;
+  const entry = state.string.steps[index];
+  const structure = currentStructure(state);
+  const step = currentStep(state);
+  if (!entry || !structure || !step) return reject('invalid', 'the current step is gone');
+  const round = runningRound(state);
+  const seen = command.from;
+  if (
+    seen &&
+    (seen.stringIndex !== index ||
+      seen.structureId !== structure.id ||
+      seen.stepIndex !== state.current.stepIndex ||
+      seen.round !== round)
+  ) {
+    return reject('stale-step', 'the session has moved on; the step is not the one you saw');
+  }
+  // An open gate closes by hand before the advance, in one command.
+  const close = state.gate && state.gate.closed === null ? gateClosedEvents(state, 'hand') : [];
+  const effective = close.length > 0 ? applyEvents(state, close, context.now) : state;
+  const transition = transitionFromStep(effective, context);
+  if (!transition.ok) return transition;
+  return { ok: true, events: [...close, ...transition.events] };
 }
 
 /**
@@ -932,9 +1198,18 @@ export function finishStructure(state: SessionState): CommandResult {
   const written = structure?.summaryScreen ?? DEFAULT_SUMMARY;
   // After the last structure there is no next one to build on: the closing prompt says so.
   const prompt = next === undefined ? CLOSING_SUMMARY_PROMPT : written.prompt;
-  // Finishing leaves the running step, so its step-end ballots reveal here too (ADR 0035 §3).
+  // Finishing closes an open gate and leaves the running step, so its gate and step-end
+  // ballots reveal here too (ADR 0035 §3).
+  const gateClose = state.gate && state.gate.closed === null ? gateClosedEvents(state, 'hand') : [];
   const releases = step ? stepEndReleases(state, step) : [];
-  const released = new Set(releases.map((event) => `${event.stepId}\u0000${event.artifactId}`));
+  const released = new Set(
+    [...gateClose, ...releases]
+      .filter(
+        (event): event is Extract<Event, { readonly type: 'released' }> =>
+          event.type === 'released',
+      )
+      .map((event) => `${event.stepId}\u0000${event.artifactId}`),
+  );
   const summary: SummaryState = {
     stringIndex: index,
     structureId: structure?.id ?? state.current?.structureId ?? '',
@@ -954,7 +1229,7 @@ export function finishStructure(state: SessionState): CommandResult {
       })),
     last: next === undefined,
   };
-  return { ok: true, events: [...releases, { type: 'summarized', summary }] };
+  return { ok: true, events: [...gateClose, ...releases, { type: 'summarized', summary }] };
 }
 
 /** Carry on after a summary: the next entry starts, with the string's carry-overs applied. */
@@ -1007,6 +1282,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
       },
+      ...gateOpenEvents(step, index, context.now),
     ],
   };
 }
@@ -1657,8 +1933,9 @@ function timerOf(step: StepPlan, round: number): TimerState {
   return { round, rounds: step.rounds, durationMs: step.durationMs };
 }
 
-/** A step's timer as a round begins: already running, so nobody has to find a start button. */
-function runningTimer(step: StepPlan, round: number, context: CommandContext): TimerState {
+/** A step's timer as a round begins: already running; an async step has no step timer. */
+function runningTimer(step: StepPlan, round: number, context: CommandContext): TimerState | null {
+  if (step.tempo?.kind === 'async') return null;
   return { ...timerOf(step, round), endsAt: context.now + step.durationMs };
 }
 
@@ -1931,9 +2208,11 @@ function writerRefusal(
   from: string,
 ): {
   readonly ok: false;
-  readonly reason: 'missing-capability' | 'invalid';
+  readonly reason: 'missing-capability' | 'invalid' | 'gate-closed';
   readonly detail: string;
 } | null {
+  const closed = gateClosedRefusal(state, step?.id);
+  if (closed) return closed;
   if (statementReadOnly(state, declared)) {
     return {
       ok: false,
@@ -1966,6 +2245,17 @@ function writerRefusal(
     }
   }
   return null;
+}
+
+/** A refusal for writes to a step whose gate has already closed; null while it is open. */
+function gateClosedRefusal(
+  state: SessionState,
+  stepId?: string,
+): { readonly ok: false; readonly reason: 'gate-closed'; readonly detail: string } | null {
+  const gate = state.gate;
+  if (!gate || gate.closed === null) return null;
+  if (stepId !== undefined && gate.stepId !== stepId) return null;
+  return { ok: false, reason: 'gate-closed', detail: 'this step is closed for submissions' };
 }
 
 /**
@@ -2755,6 +3045,8 @@ function joinCommitment(
         : `no step ${command.stepId} to join a commitment in`,
     );
   }
+  const closed = gateClosedRefusal(state, step.id);
+  if (closed) return closed;
   const declared = step.artifacts.find(
     (artifact) => artifact.id === command.artifactId && artifact.kind === 'commitment',
   );
@@ -2961,6 +3253,8 @@ function makeListener(
   const step = currentStep(state);
   const structure = currentStructure(state);
   if (!step || !structure) return reject('no-session', 'the session has not started');
+  const closed = gateClosedRefusal(state, step.id);
+  if (closed) return closed;
   const walks = structure.steps
     .slice((state.current?.stepIndex ?? 0) + 1)
     .some(
@@ -3286,6 +3580,8 @@ function vote(
 ): CommandResult {
   const step = currentStep(state);
   if (!step) return reject('no-session', 'the session has not started');
+  const closed = gateClosedRefusal(state, step.id);
+  if (closed) return closed;
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'votes') {
     return reject('unknown-artifact', `this step collects no votes under ${command.artifactId}`);
@@ -3427,6 +3723,8 @@ function rate(
 ): CommandResult {
   const step = currentStep(state);
   if (!step) return reject('no-session', 'the session has not started');
+  const closed = gateClosedRefusal(state, step.id);
+  if (closed) return closed;
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   const routing = step.routing;
   if (!declared || declared.kind !== 'rating' || routing === undefined) {
@@ -3589,8 +3887,16 @@ function release(
   if (declared.reveal === 'never') {
     return reject('invalid', `${declared.id} is private to its author and cannot be released`);
   }
-  if (declared.reveal === 'step-end' && step === currentStep(state)) {
-    return reject('invalid', `${declared.id} opens when its step ends, not mid-step`);
+  if (step === currentStep(state)) {
+    if (declared.reveal === 'step-end') {
+      return reject('invalid', `${declared.id} opens when its step ends, not mid-step`);
+    }
+    if (declared.reveal === 'gate') {
+      const gate = state.gate;
+      if (gate === null || gate.closed === null) {
+        return reject('invalid', `${declared.id} opens when its gate closes, not mid-step`);
+      }
+    }
   }
   return {
     ok: true,
@@ -3868,6 +4174,7 @@ function startTimer(state: SessionState, context: CommandContext): CommandResult
   if (!state.current) return reject('no-session', 'the session has not started');
   const step = currentStep(state);
   if (!step) return reject('unknown-structure', 'the current step is gone');
+  if (step.tempo?.kind === 'async') return reject('no-timer', 'this step has no step timer');
   const timer = state.timer;
   if (timer) {
     // A paused timer restarts where it stopped; a stopped one starts the round over.
@@ -4004,6 +4311,38 @@ function skipTimer(state: SessionState): CommandResult {
     return reject('invalid', 'this step does not allow skipping');
   }
   return { ok: true, events: [{ type: 'timerChanged', timer: null }] };
+}
+
+// ------------------------------------------------------------------ gates
+
+/** Mark the sender done with the open gate of the current async step. */
+function markDone(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'markDone' }>,
+): CommandResult {
+  const gate = state.gate;
+  if (!gate || gate.closed !== null) return reject('invalid', 'no gate is open');
+  if (command.stepId !== undefined && command.stepId !== gate.stepId) {
+    return reject('stale-step', `the current step is ${gate.stepId}, not ${command.stepId}`);
+  }
+  return {
+    ok: true,
+    events: [{ type: 'doneMarked', peer: from, stepId: gate.stepId, done: command.done }],
+  };
+}
+
+/** Close the current async step's gate by hand; the step stays until advanced. */
+function closeGate(
+  state: SessionState,
+  command: Extract<Command, { type: 'closeGate' }>,
+): CommandResult {
+  const gate = state.gate;
+  if (!gate || gate.closed !== null) return reject('invalid', 'no gate is open');
+  if (command.stepId !== undefined && command.stepId !== gate.stepId) {
+    return reject('stale-step', `the current step is ${gate.stepId}, not ${command.stepId}`);
+  }
+  return { ok: true, events: gateClosedEvents(state, 'hand') };
 }
 
 /** The capabilities a host may hand out: everything they hold. */

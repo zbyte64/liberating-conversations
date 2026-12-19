@@ -14,6 +14,7 @@ export {
   artifactScopeSchema,
   attributionSchema,
   carrySchema,
+  gateSchema,
   groupingRuleSchema,
   isBallotArtifact,
   LINK_RELATIONS,
@@ -32,12 +33,14 @@ export {
   structureStepSchema,
   stuckRungSchema,
   surfaceSchema,
+  tempoSchema,
   type ArtifactCarry,
   type ArtifactKind,
   type ArtifactKindName,
   type ArtifactReveal,
   type ArtifactScope,
   type Attribution,
+  type Gate,
   type GroupingRule,
   type HoldableArtifact,
   type Layout,
@@ -52,6 +55,7 @@ export {
   type StructureStep,
   type StuckRung,
   type SummaryScreen,
+  type Tempo,
 } from './schema.js';
 export { ONE_TWO_FOUR_ALL_ID, ONE_TWO_FOUR_ALL_URL, oneTwoFourAll } from './one-two-four-all.js';
 export {

@@ -4,11 +4,12 @@
   // and stores the full sentence, and a dot button on every card. A per-slot votes artifact gives
   // each slot its own dots. The sentence at the top is assembled from the most-voted card in each
   // slot; a tie goes to the card written first, and an empty slot leaves its placeholder visible.
-  import type { SlotTally } from '@libcon/agent-peer';
+  import type { SealedView, SlotTally } from '@libcon/agent-peer';
 
   import { tiltOf } from './board';
   import type { SurfaceProps } from './props';
   import { inkOf } from './template';
+  import { revealOpenPhrase } from './sealed';
   import {
     assembleStatement,
     canAddDot,
@@ -180,14 +181,12 @@
     }
   }
 
-  function sealedText(cast: number, reveal: 'release' | 'step-end' | undefined): string {
+  function sealedText(cast: number, reveal: SealedView['reveal'] | undefined): string {
     const who =
       cast === 0
         ? 'No one has voted yet.'
         : `${cast} ${cast === 1 ? 'person has' : 'people have'} voted so far.`;
-    return `${who} The dot totals open ${
-      reveal === 'release' ? 'when the facilitator releases them' : 'when this step ends'
-    }; until then, only your own dots show.`;
+    return `${who} The dot totals open ${revealOpenPhrase(reveal, 'them')}; until then, only your own dots show.`;
   }
 
   function leaderLine(pick: SlotPick): string {

@@ -3,6 +3,25 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-19 — per-step tempo and the reveal gate
+
+Additive, no version bump (ADR 0036).
+
+- **Step `tempo`** (optional): `{ kind: 'sync' }` (default) or `{ kind: 'async', gate,
+  personalTimerMs? }`. A **gate** closes on `deadline` (ISO instant) or `afterMs` (from the
+  step's start), `quorum` (contributors: a number, `'all'` or `{ allBut }`), `whenAllDone`, or
+  a facilitator's `hand`; `silence: 'abstain' | 'not-yet'` decides whether a deadline closes a
+  gate whose quorum is unmet. A string entry may override any step's tempo through
+  `tempo: Record<stepId, Tempo>`.
+- **Artifact `reveal: 'gate'`**: held until the step's gate closes; in a sync step it behaves as
+  `'step-end'`.
+- **Commands** `markDone { done, stepId? }` (any participant) and `closeGate { stepId? }`
+  (`facilitate`); `advanceStep` on an open gate closes it first. **Events** `gateOpened`,
+  `doneMarked`, `gateClosed { stepId, reason, abstained }`. State `gate`; rejection reason
+  `gate-closed` for writes after the gate closed.
+- **Agent view**: `libcon://step` adds `tempo`, `gate` and `personalTimerMs`; tools `markDone`
+  and `closeGate`.
+
 ## 2026-12-19 — adaptive heartbeat
 
 Additive, no version bump.

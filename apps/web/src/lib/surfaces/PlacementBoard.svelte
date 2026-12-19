@@ -12,7 +12,7 @@
   import { budgetState, type BudgetVotes } from './budget';
   import { boardTemplateOf } from './layout';
   import { cardVoteState, placementVoteTarget, rankPicks } from './placement-votes';
-  import { sealedOf, sealedSentence } from './sealed';
+  import { revealOpenPhrase, sealedOf, sealedSentence } from './sealed';
   import StepComposer from '../room/StepComposer.svelte';
   import { getUndoContext } from '../ui/undo.svelte';
   import { briefly, inkOf, type BoardTemplate, type Place } from './template';
@@ -359,9 +359,7 @@
       cast === 0
         ? 'No one has placed yet.'
         : `${cast} ${cast === 1 ? 'person has' : 'people have'} placed so far.`;
-    return `${who} Everyone's dots open ${
-      sealed?.reveal === 'release' ? 'when the facilitator releases them' : 'when this step ends'
-    }.`;
+    return `${who} Everyone's dots open ${revealOpenPhrase(sealed?.reveal, 'them')}.`;
   }
 
   function frameFor(artifactId: string): HTMLElement | null {

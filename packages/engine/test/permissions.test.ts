@@ -64,6 +64,31 @@ const commitmentFixture: StructurePlan = oneStep({
   ],
 });
 
+/** An async one-step fixture whose gate waits for a facilitator's hand. */
+const gateFixture: StructurePlan = oneStep({
+  id: 'gate-fixture',
+  steps: [
+    {
+      id: 'solo',
+      title: 'Gate',
+      prompt: 'Write before the gate closes.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      tempo: { kind: 'async', gate: { hand: true, silence: 'abstain' } },
+      artifacts: [
+        {
+          id: 'notes',
+          kind: { kind: 'notes' },
+          label: 'Notes',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 const openSeatsFixture: StructurePlan = oneStep({
   id: 'open-seats-fixture',
   steps: [
@@ -105,6 +130,8 @@ const SAMPLE: Record<Command['type'], Command> = {
   // The engine holds no library, so `start` carries the plan it runs (see `startOf`).
   start: startOf('engine-fixture'),
   advanceStep: { type: 'advanceStep' },
+  markDone: { type: 'markDone', done: true },
+  closeGate: { type: 'closeGate' },
   // Phase 3: the summary screen between two structures, and leaving it. Both start from the
   // fixture's solo step, which `finishStructure` may end and whose summary `nextStructure`
   // has nothing to leave — so the matrix seeds each one for the state it needs below.
@@ -349,15 +376,17 @@ describe('permission matrix: every command needs its capability', () => {
   });
 
   for (const type of COMMAND_TYPES) {
-    const capability = COMMAND_CAPABILITY[type] as string;
+    const capability = COMMAND_CAPABILITY[type];
 
-    it(`${type}: refused from an admitted participant without ${capability}`, () => {
-      const host = seeded();
-      bystander(host);
-      const result = host.run('plain', SAMPLE[type]);
-      expect(result.accepted, `${type} must need ${capability}`).toBe(false);
-      if (!result.accepted) expect(result.reason).toBe('missing-capability');
-    });
+    if (capability !== null) {
+      it(`${type}: refused from an admitted participant without ${capability}`, () => {
+        const host = seeded();
+        bystander(host);
+        const result = host.run('plain', SAMPLE[type]);
+        expect(result.accepted, `${type} must need ${capability}`).toBe(false);
+        if (!result.accepted) expect(result.reason).toBe('missing-capability');
+      });
+    }
 
     // `rate` is accepted only for a card routed to the rater; its accepted path is in the
     // routed block below, where the seed gives it such a card. `makeListener` needs a Shift &
@@ -373,14 +402,16 @@ describe('permission matrix: every command needs its capability', () => {
         const host = seeded({
           started: design ? false : true,
           running: type === 'pauseTimer',
-          // A joinable commitment or an open-seat step needs its own one-step fixture.
+          // A joinable commitment, an open-seat step or a gate needs its own one-step fixture.
           custom:
             type === 'joinCommitment'
               ? commitmentFixture
               : type === 'takeSeat' || type === 'leaveSeat'
                 ? openSeatsFixture
-                : undefined,
-          // The two Phase 7 commands act on a held artifact and a list: run that structure.
+                : type === 'markDone' || type === 'closeGate'
+                  ? gateFixture
+                  : undefined,
+          // The Phase 7 commands act on a held artifact and a list: run that structure.
           plan:
             type === 'spotlight'
               ? CHOSEN_FIXTURE
@@ -408,11 +439,13 @@ describe('permission matrix: every command needs its capability', () => {
           host.run('alice', { type: 'pauseTimer' });
         }
         // `grant`/`revoke` need `host:grant` to send *and* the capability being handed out;
-        // the others need exactly the one capability the command asks for.
+        // the others need exactly the one capability the command asks for; a null capability
+        // (`markDone`) needs none.
         const handed = 'capabilities' in SAMPLE[type] ? (SAMPLE[type].capabilities ?? []) : [];
-        const needed = [
-          ...new Set(capability === 'host:grant' ? [capability, ...handed] : [capability]),
-        ];
+        const needed =
+          capability === null
+            ? []
+            : [...new Set(capability === 'host:grant' ? [capability, ...handed] : [capability])];
         host.run('alice', { type: 'grant', peer: 'waiting', capabilities: needed });
         // A proposal's id is born from the seed's seq; the sample only knows its shape. The
         // note gestures name the sender's own card, whose id the seed just produced.

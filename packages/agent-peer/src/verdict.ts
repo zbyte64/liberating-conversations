@@ -99,7 +99,7 @@ export function tallyOf(
 export function verdictOf(
   card: ConsentCardLike,
   revealed: boolean,
-  reveal: 'release' | 'step-end' = 'step-end',
+  reveal: 'release' | 'step-end' | 'gate' = 'step-end',
 ): ConsentVerdict {
   if (!revealed) {
     return {
@@ -108,7 +108,9 @@ export function verdictOf(
       detail:
         reveal === 'release'
           ? 'The verdict opens when the facilitator releases it.'
-          : 'The verdict opens when this step ends.',
+          : reveal === 'gate'
+            ? 'The verdict opens when the gate closes.'
+            : 'The verdict opens when this step ends.',
       rework: false,
     };
   }

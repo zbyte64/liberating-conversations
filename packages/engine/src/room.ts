@@ -432,6 +432,18 @@ export class FlowHost {
   }
 
   /**
+   * Evaluate the current async step's gate on the host clock. Nothing when nothing is due;
+   * otherwise the close (and release/advance) events are numbered, logged and broadcast like
+   * any other host-originated events.
+   */
+  tick(): SequencedEvent[] {
+    const events = this.#host.tick();
+    if (events.length === 0) return [];
+    this.publish(events);
+    return events;
+  }
+
+  /**
    * Broadcast events to every peer.
    *
    * Every path that numbers events goes through {@link publish} or {@link runRemote}, so a

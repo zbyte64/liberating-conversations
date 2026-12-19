@@ -33,12 +33,22 @@
     readonly onFinish: () => void;
     readonly onRelease: (artifactId: string) => void;
     readonly onStartTimer: () => void;
+    readonly onCloseGate: () => void;
   }
 
-  let { view, timeUp, expanded, onToggle, onAdvance, onFinish, onRelease, onStartTimer }: Props =
-    $props();
+  let {
+    view,
+    timeUp,
+    expanded,
+    onToggle,
+    onAdvance,
+    onFinish,
+    onRelease,
+    onStartTimer,
+    onCloseGate,
+  }: Props = $props();
 
-  const noTimer = $derived(!view.timerRunning && !view.timerPaused);
+  const noTimer = $derived(!view.timerRunning && !view.timerPaused && view.tempo !== 'async');
   const lastStep = $derived(view.stepIndex >= view.stepCount - 1 && view.round >= view.rounds);
   /** Finishing the last structure ends the whole session. */
   const lastStructure = $derived(view.structureIndex >= view.structureCount - 1);
@@ -177,6 +187,20 @@
       </span>
     {/if}
   {/each}
+
+  {#if view.gate?.open}
+    <button
+      type="button"
+      class="btn btn-outline btn-sm"
+      data-testid="close-gate"
+      onclick={(event) => {
+        if (event.detail > 1) return;
+        onCloseGate();
+      }}
+    >
+      Close gate
+    </button>
+  {/if}
 
   {#if confirmingFinish}
     <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm finishing">

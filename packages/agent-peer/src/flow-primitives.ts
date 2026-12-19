@@ -113,7 +113,7 @@ export interface SealedView {
   readonly kind: string;
   /** How many distinct owners have submitted a value, including empty clears as no submission. */
   readonly cast: number;
-  readonly reveal: 'release' | 'step-end';
+  readonly reveal: 'release' | 'step-end' | 'gate';
 }
 
 /** The visible dots and points of one slot in a per-slot vote (ADR 0035 §8). */
@@ -179,8 +179,18 @@ export function isBallotPlan(artifact: Pick<ArtifactPlan, 'kind' | 'scope'>): bo
 /** The reveal timing a held artifact resolves to when the plan leaves it implicit. */
 export function resolvedRevealOf(
   artifact: Pick<ArtifactPlan, 'kind' | 'scope' | 'reveal'>,
-): 'release' | 'step-end' | 'never' {
+): 'release' | 'step-end' | 'gate' | 'never' {
   return artifact.reveal ?? (isBallotPlan(artifact) ? 'step-end' : 'release');
+}
+
+/** When a sealed ballot opens, as people are told: a `'gate'` reveal in a sync step is step end. */
+function sealedRevealOf(
+  step: Pick<StepPlan, 'tempo'>,
+  reveal: 'release' | 'step-end' | 'gate' | 'never',
+): 'release' | 'step-end' | 'gate' {
+  if (reveal === 'release') return 'release';
+  if (reveal === 'gate' && step.tempo?.kind === 'async') return 'gate';
+  return 'step-end';
 }
 
 /** The live values of one artifact in the current step (deleted cards excluded). */
@@ -387,7 +397,7 @@ export function sealedViews(ctx: PrimitiveContext): SealedView[] {
           artifactId: artifact.id,
           kind: artifact.kind,
           cast: owners.size,
-          reveal: resolvedRevealOf(artifact) === 'release' ? 'release' : 'step-end',
+          reveal: sealedRevealOf(ctx.step, resolvedRevealOf(artifact)),
         },
       ];
     });

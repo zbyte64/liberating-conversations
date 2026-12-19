@@ -511,6 +511,10 @@ export class ResilientFlow {
     this.#stopHeartbeat();
     this.#beatMs = null;
     this.#heartbeat = setInterval(() => {
+      // Evaluate the current async step's gate on the host clock: cheap when nothing is due,
+      // and the events it numbers are published and replicated like any host command.
+      const events = host.tick();
+      if (events.length > 0) this.#announce();
       this.#beat();
       this.#trackDuty();
       this.#dropIneligibleDeputy();
@@ -1202,6 +1206,16 @@ export class ResilientFlow {
   /** Reveal a held artifact's values to the room (a facilitator's action). */
   release(artifactId: string, stepId?: string): void {
     this.command({ type: 'release', artifactId, ...(stepId !== undefined ? { stepId } : {}) });
+  }
+
+  /** Mark this person done with the current async step's gate (or no longer done). */
+  markDone(done: boolean, stepId?: string): void {
+    this.command({ type: 'markDone', done, ...(stepId !== undefined ? { stepId } : {}) });
+  }
+
+  /** Close the current async step's gate by hand; the step stays until advanced. */
+  closeGate(stepId?: string): void {
+    this.command({ type: 'closeGate', ...(stepId !== undefined ? { stepId } : {}) });
   }
 
   /** Flag one entry of this person's own list ("control", "share"). */
