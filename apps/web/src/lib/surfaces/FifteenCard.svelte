@@ -592,7 +592,6 @@
     align-items: center;
     gap: 0.25rem;
     font-size: 0.72rem;
-    opacity: 0.8;
   }
 
   .fifteen-help-form {

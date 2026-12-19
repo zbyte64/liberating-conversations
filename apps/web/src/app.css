@@ -238,6 +238,128 @@
   .select:focus {
     outline-offset: -1px;
   }
+
+  /* Controls on a note card belong to the card, not the page theme: dark ink text on the
+   * participant's ink (or a tint of it) in both themes, never the theme's inverted text. One
+   * rule covers every surface's card. */
+  :is(
+      .sticky-note,
+      .spec-card,
+      .reckoning-slip,
+      .chain-card,
+      .statement-note,
+      .topic-card,
+      .station-slip,
+      .station-plenary-card
+    )
+    :is(
+      .btn,
+      .input,
+      .textarea,
+      .select,
+      :where(input:not([type='checkbox']):not([type='radio']), textarea, select)
+    ) {
+    color: var(--color-ink-text);
+    background-color: color-mix(in oklab, var(--color-ink-text) 6%, transparent);
+    border-color: color-mix(in oklab, var(--color-ink-text) 70%, transparent);
+    outline-color: var(--color-ink-text);
+  }
+
+  :is(
+      .sticky-note,
+      .spec-card,
+      .reckoning-slip,
+      .chain-card,
+      .statement-note,
+      .topic-card,
+      .station-slip,
+      .station-plenary-card
+    )
+    :is(
+      .btn,
+      .input,
+      .textarea,
+      .select,
+      :where(input:not([type='checkbox']):not([type='radio']), textarea, select)
+    ):hover {
+    background-color: color-mix(in oklab, var(--color-ink-text) 14%, transparent);
+  }
+
+  /* Chosen and primary controls fill with ink: the same inverted pill as the card's tags. */
+  :is(
+      .sticky-note,
+      .spec-card,
+      .reckoning-slip,
+      .chain-card,
+      .statement-note,
+      .topic-card,
+      .station-slip,
+      .station-plenary-card
+    )
+    :is(.btn):is(
+      .btn-primary,
+      .btn-neutral,
+      .btn-active,
+      [aria-pressed='true'],
+      [aria-checked='true']
+    ) {
+    color: var(--color-ink-1);
+    background-color: var(--color-ink-text);
+    border-color: var(--color-ink-text);
+  }
+
+  :is(
+      .sticky-note,
+      .spec-card,
+      .reckoning-slip,
+      .chain-card,
+      .statement-note,
+      .topic-card,
+      .station-slip,
+      .station-plenary-card
+    )
+    :is(
+      .btn,
+      .input,
+      .textarea,
+      .select,
+      :where(input:not([type='checkbox']):not([type='radio']), textarea, select)
+    ):is(:disabled, [aria-disabled='true']) {
+    color: color-mix(in oklab, var(--color-ink-text) 55%, transparent);
+    background-color: color-mix(in oklab, var(--color-ink-text) 3%, transparent);
+    border-color: color-mix(in oklab, var(--color-ink-text) 35%, transparent);
+    opacity: 1;
+  }
+
+  :is(
+      .sticky-note,
+      .spec-card,
+      .reckoning-slip,
+      .chain-card,
+      .statement-note,
+      .topic-card,
+      .station-slip,
+      .station-plenary-card
+    )
+    :is(.input, .textarea, .select, input, textarea)::placeholder {
+    color: color-mix(in oklab, var(--color-ink-text) 72%, transparent);
+    opacity: 1;
+  }
+
+  /* Focus inside a card rings in the card's ink; the page theme's ring would vanish on pastel. */
+  :is(
+      .sticky-note,
+      .spec-card,
+      .reckoning-slip,
+      .chain-card,
+      .statement-note,
+      .topic-card,
+      .station-slip,
+      .station-plenary-card
+    )
+    :focus-visible {
+    outline-color: var(--color-ink-text);
+  }
 }
 
 @import './styles/surfaces-core.css' layer(components);

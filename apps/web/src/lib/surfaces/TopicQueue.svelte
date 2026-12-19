@@ -461,8 +461,8 @@
     align-self: flex-start;
     padding: 0 0.45rem;
     border-radius: 999px;
-    background: var(--color-base-content);
-    color: var(--color-base-100);
+    background: var(--color-ink-text);
+    color: var(--color-ink-1);
     font-size: 0.68rem;
     font-weight: 700;
     letter-spacing: 0.05em;
@@ -480,11 +480,14 @@
     justify-content: space-between;
     gap: 0.4rem;
     font-size: 0.75rem;
+  }
+  .topic-author {
     opacity: 0.85;
   }
   .topic-votes {
     font-variant-numeric: tabular-nums;
     font-weight: 700;
+    opacity: 0.85;
   }
   .topic-done,
   .topic-empty {
@@ -545,9 +548,9 @@
     min-width: 1.9rem;
     min-height: 1.6rem;
     padding: 0 0.4rem;
-    border: 1.5px solid color-mix(in oklab, var(--color-ink-text) 55%, transparent);
+    border: 1.5px solid color-mix(in oklab, var(--color-ink-text) 70%, transparent);
     border-radius: 999px;
-    background: color-mix(in oklab, white 30%, transparent);
+    background: color-mix(in oklab, var(--color-ink-text) 6%, transparent);
     color: var(--color-ink-text);
     cursor: pointer;
   }

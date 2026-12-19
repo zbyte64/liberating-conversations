@@ -361,7 +361,7 @@
 
 .note-body:focus-visible,
 .note-more:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-ink-text);
   outline-offset: 3px;
 }
 
@@ -400,9 +400,7 @@
 .note-edit-field {
   width: 100%;
   font: inherit;
-  color: inherit;
-  background: transparent;
-  border: 1px dashed currentColor;
+  border: 1px dashed color-mix(in oklab, var(--color-ink-text) 70%, transparent);
   border-radius: 0.5rem;
   padding: 0.25rem 0.3rem;
   resize: vertical;
@@ -427,6 +425,8 @@
 }
 
 .note-tag {
+  align-self: flex-start;
+  width: max-content;
   max-width: 100%;
   overflow: hidden;
   padding: 0.05rem 0.4rem;

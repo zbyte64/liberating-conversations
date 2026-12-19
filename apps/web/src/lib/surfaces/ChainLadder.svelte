@@ -358,9 +358,9 @@
   .chain-why-btn {
     align-self: flex-start;
     padding: 0.15rem 0.55rem;
-    border: 1px solid color-mix(in oklab, var(--color-ink-text) 45%, transparent);
+    border: 1px solid color-mix(in oklab, var(--color-ink-text) 70%, transparent);
     border-radius: 999px;
-    background: color-mix(in oklab, white 30%, transparent);
+    background: color-mix(in oklab, var(--color-ink-text) 6%, transparent);
     color: var(--color-ink-text);
     font-size: 0.78rem;
     font-weight: 700;
@@ -368,16 +368,12 @@
   }
   .chain-why-btn:hover,
   .chain-why-btn:focus-visible {
-    background: color-mix(in oklab, white 55%, transparent);
+    background: color-mix(in oklab, var(--color-ink-text) 14%, transparent);
   }
   .chain-form {
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
-  }
-  .chain-form .textarea {
-    background: color-mix(in oklab, white 80%, transparent);
-    color: var(--color-ink-text);
   }
   .chain-form-row {
     display: flex;

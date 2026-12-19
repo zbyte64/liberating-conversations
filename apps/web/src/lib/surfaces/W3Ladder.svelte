@@ -351,7 +351,7 @@
   }
 
   .rung-note :global(.grip) {
-    color: var(--color-base-content);
+    color: var(--color-ink-text);
     opacity: 0.6;
   }
 

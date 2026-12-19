@@ -603,10 +603,6 @@
     overflow-wrap: anywhere;
     font-size: 0.9rem;
   }
-  .station-slip-tear {
-    color: inherit;
-    opacity: 0.7;
-  }
   .station-make-listener {
     justify-self: start;
   }
@@ -653,9 +649,9 @@
   .station-edit {
     width: 100%;
     font: inherit;
-    color: inherit;
-    background: transparent;
-    border: 0;
+    border: 1px solid color-mix(in oklab, var(--color-ink-text) 70%, transparent);
+    border-radius: 0.35rem;
+    padding: 0.2rem 0.3rem;
     resize: vertical;
   }
 </style>
