@@ -106,6 +106,12 @@
     stationDraft = '';
   }
 
+  function onStationKey(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' || event.shiftKey) return;
+    event.preventDefault();
+    saveStation();
+  }
+
   function saveFeedback(): void {
     const text = feedbackDraft.trim();
     if (text === '' || myStationId === null) return;
@@ -200,6 +206,10 @@
         <p class="station-topic">{myStation.text}</p>
       </article>
       {@render slips(myStation.noteId)}
+    {:else}
+      <p class="station-line" role="status" data-testid="station-waiting">
+        You'll be seated at a station at the next step.
+      </p>
     {/if}
 
     <ol class="station-rail" data-testid="station-rail" aria-label="Stations this round">
@@ -371,7 +381,7 @@
           maxlength="280"
           placeholder="Your topic, and one line on what you will show"
           bind:value={stationDraft}
-          onblur={saveStation}></textarea>
+          onkeydown={onStationKey}></textarea>
         <button
           type="submit"
           class="btn btn-primary"

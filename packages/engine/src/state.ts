@@ -16,9 +16,11 @@ import type {
   Group,
   LsStringPlan,
   PendingKnock,
+  RoleRound,
   RotationState,
   SessionMember,
   SessionState,
+  StationWalk,
   StepPosition,
 } from './model.js';
 import { HOST_CAPABILITIES } from './capabilities.js';
@@ -72,6 +74,8 @@ export function createSession(options: {
     timer: null,
     summary: null,
     rotation: null,
+    roleRound: null,
+    stationWalk: null,
     joins: [],
     openSeats: [],
     releases: [],
@@ -109,6 +113,8 @@ export function cloneState(state: SessionState): SessionState {
         }
       : null,
     rotation: state.rotation ? cloneRotation(state.rotation) : null,
+    roleRound: state.roleRound ? cloneRoleRound(state.roleRound) : null,
+    stationWalk: state.stationWalk ? cloneStationWalk(state.stationWalk) : null,
     joins: state.joins.map((entry) => ({ ...entry, helpers: [...entry.helpers] })),
     openSeats: state.openSeats.map((entry) => ({ ...entry, seated: [...entry.seated] })),
     releases: state.releases.map((entry) => ({ ...entry })),
@@ -145,6 +151,20 @@ function cloneRotation(rotation: RotationState): RotationState {
     ...rotation,
     seats: [...rotation.seats],
     seen: rotation.seen.map(([first, second]) => [first, second] as [string, string]),
+  };
+}
+
+/** A rotating-roles round with its own group arrays. */
+function cloneRoleRound(round: RoleRound): RoleRound {
+  return { ...round, groups: round.groups.map((group) => [...group]) };
+}
+
+/** A stations walk with its own station and audience arrays. */
+function cloneStationWalk(walk: StationWalk): StationWalk {
+  return {
+    ...walk,
+    stations: walk.stations.map((station) => ({ ...station })),
+    audiences: walk.audiences.map((group) => [...group]),
   };
 }
 
@@ -215,8 +235,27 @@ function moveOwnership(state: Draft, from: string, to: string): Draft {
   return state;
 }
 
-/** Carry open seats and commitment joins over to a person's new socket id. */
+/** Carry open seats, round seats and commitment joins over to a person's new socket id. */
 function moveIdentityReferences(state: Draft, from: string, to: string): void {
+  if (state.roleRound) {
+    state.roleRound = cloneRoleRound({
+      ...state.roleRound,
+      groups: state.roleRound.groups.map((group) =>
+        group.map((peer) => (peer === from ? to : peer)),
+      ),
+    });
+  }
+  if (state.stationWalk) {
+    state.stationWalk = cloneStationWalk({
+      ...state.stationWalk,
+      stations: state.stationWalk.stations.map((station) =>
+        station.presenter === from ? { ...station, presenter: to } : station,
+      ),
+      audiences: state.stationWalk.audiences.map((group) =>
+        group.map((peer) => (peer === from ? to : peer)),
+      ),
+    });
+  }
   state.openSeats = state.openSeats.map((entry) =>
     entry.seated.includes(from)
       ? { ...entry, seated: entry.seated.map((peer) => (peer === from ? to : peer)) }
@@ -441,6 +480,8 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.timer = event.timer ? { ...event.timer } : null;
       next.summary = null;
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+      next.roleRound = event.roleRound ? cloneRoleRound(event.roleRound) : null;
+      next.stationWalk = event.stationWalk ? cloneStationWalk(event.stationWalk) : null;
       next.stopped = false;
       return next;
     }
@@ -472,6 +513,8 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       // A rotation's seats and rounds travel with the event, so every replica computes the
       // same next round without keeping any history of other steps.
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+      next.roleRound = event.roleRound ? cloneRoleRound(event.roleRound) : null;
+      next.stationWalk = event.stationWalk ? cloneStationWalk(event.stationWalk) : null;
       return next;
     }
     case 'rosterChanged': {
@@ -488,6 +531,8 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.groups = [];
       next.timer = null;
       if (event.summary.last) next.stopped = true;
+      next.roleRound = null;
+      next.stationWalk = null;
       return next;
     }
     case 'timerChanged': {

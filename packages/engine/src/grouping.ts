@@ -15,6 +15,9 @@
  * The invariants are property-tested with fast-check in `test/grouping.property.test.ts` for
  * every roster size from 2 to 30.
  */
+import type { Station } from './model.js';
+
+export type { Station };
 
 /** One unit of input: a person (as a one-person group), or a whole previous group. */
 export type Unit = readonly string[];
@@ -384,12 +387,6 @@ function seededOrder(people: readonly string[], seed: string): string[] {
     .map((person, index) => ({ person, index, key: hashSeed(`${seed}\u0000${person}`) }))
     .sort((a, b) => a.key - b.key || a.index - b.index)
     .map((entry) => entry.person);
-}
-
-/** A station of a `stations` step: the card that names it, and the presenter who wrote it. */
-export interface Station {
-  readonly id: string;
-  readonly presenter: string;
 }
 
 /**

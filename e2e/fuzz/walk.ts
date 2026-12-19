@@ -1166,7 +1166,10 @@ class Run {
     }
   }
 
-  /** Everyone sees the same placeholder on the same visible composer test id. */
+  /**
+   * Everyone who sees a composer sees it labelled the same. A role (a Troika client, a
+   * presenter) may show a composer others do not have, so only shared test ids are compared.
+   */
   async #checkComposerLabels(at: string): Promise<void> {
     const read = (page: Page): Promise<string[]> =>
       page.evaluate(() => {
@@ -1183,11 +1186,17 @@ class Run {
             return `${id}\u0000${element.getAttribute('placeholder') ?? ''}`;
           });
       });
+    const byId = (entries: string[]): Map<string, string> =>
+      new Map(entries.map((entry) => entry.split('\u0000') as [string, string]));
     const host = await read(this.#host);
+    const hostIds = byId(host);
     for (const { who, page } of this.#present) {
       if (who === 0) continue;
       const got = await read(page);
-      if (got.join('\u0001') !== host.join('\u0001')) {
+      const mismatch = [...byId(got)].some(
+        ([id, placeholder]) => hostIds.has(id) && hostIds.get(id) !== placeholder,
+      );
+      if (mismatch) {
         throw new InvariantError(
           `${this.#name(who)} sees composer placeholders [${got.map((entry) => entry.replace('\u0000', ': ')).join(' | ')}] while the facilitator sees [${host.map((entry) => entry.replace('\u0000', ': ')).join(' | ')}] at ${at}`,
         );

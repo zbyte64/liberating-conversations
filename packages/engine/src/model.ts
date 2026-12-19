@@ -514,6 +514,17 @@ export interface SessionState {
    */
   readonly rotation: RotationState | null;
   /**
+   * The running rotating-roles round's fixed seats (`roles.pick: 'rotate'`), set when the
+   * round's first step starts and reused by its later steps; null outside such a round.
+   */
+  readonly roleRound: RoleRound | null;
+  /**
+   * A `stations` walk's snapshot, taken when the setup step ended: the station cards and the
+   * audience groups dealt once, reused by every station round. A card created after setup
+   * never seats anyone.
+   */
+  readonly stationWalk: StationWalk | null;
+  /**
    * Helpers who joined a joinable commitment (ADR 0035 §11), keyed by (step, artifact, owner).
    * One record per commitment somebody has joined.
    */
@@ -586,6 +597,40 @@ export interface Spotlight {
   readonly round: number;
   readonly client?: string;
   readonly consultants: readonly string[];
+}
+
+/** A station of a `stations` step: the card that names it, and the presenter who wrote it. */
+export interface Station {
+  readonly id: string;
+  readonly presenter: string;
+}
+
+/**
+ * The fixed seats of one rotating-roles round (a consulting trio): the groups in seat order,
+ * fixed when the round's first step starts. Later steps of the same round reuse them, and the
+ * round's client is member `round - 1` of each group, so a rejoin or a late arrival mid-round
+ * cannot hand the client's chair to somebody else.
+ */
+export interface RoleRound {
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly round: number;
+  /** The human groups in seat order (agents are seated apart by `groupsForStep`). */
+  readonly groups: readonly (readonly string[])[];
+}
+
+/**
+ * A `stations` walk's snapshot, taken when the setup step ended. The station cards are fixed
+ * for the whole walk (a card created afterwards seats nobody) and the audience groups are
+ * dealt once, so the same people travel together from round to round.
+ */
+export interface StationWalk {
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly from: string;
+  readonly stations: readonly Station[];
+  /** The audience groups by base station index, without the presenter. */
+  readonly audiences: readonly (readonly string[])[];
 }
 
 /**
@@ -1001,6 +1046,10 @@ export type Event =
       readonly timer: TimerState | null;
       /** The rotation state when entry 0 starts on a `rotatePairs` step; null otherwise. */
       readonly rotation?: RotationState | null;
+      /** A rotating-roles round's fixed seats when entry 0 starts on one; null otherwise. */
+      readonly roleRound?: RoleRound | null;
+      /** A stations walk's snapshot when entry 0 starts on a station walk; null otherwise. */
+      readonly stationWalk?: StationWalk | null;
       /** The widening steps the start went past, if the room was too small for them. */
       readonly skipped: readonly SkippedStep[];
     }
@@ -1021,6 +1070,10 @@ export type Event =
       readonly timer: TimerState | null;
       /** The rotation state of the step being entered, or null when it is not a rotation. */
       readonly rotation: RotationState | null;
+      /** The rotating-roles round's fixed seats, or null outside such a round. */
+      readonly roleRound?: RoleRound | null;
+      /** A stations walk's snapshot, or null outside a station walk. */
+      readonly stationWalk?: StationWalk | null;
       /**
        * The widening steps this transition went past. Empty for a new round; a `next` entry starts
        * a fresh list (see `SessionState.skipped`).

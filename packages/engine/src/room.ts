@@ -264,7 +264,7 @@ export class FlowHost {
           capabilities,
           agent: held?.agent ?? false,
           ...(held?.seat !== undefined ? { seat: held.seat } : {}),
-          joinedAt: state.roster.length,
+          joinedAt: state.roster.reduce((next, entry) => Math.max(next, entry.joinedAt + 1), 0),
         });
       } catch (error) {
         // A node that adopted a state it did not reach by replication (a promotion with no
@@ -295,7 +295,13 @@ export class FlowHost {
     readonly kind?: string;
     readonly seat?: string;
   }): void {
-    const joined = this.#host.admitMember({ ...member, joinedAt: this.#host.state.roster.length });
+    const joined = this.#host.admitMember({
+      ...member,
+      joinedAt: this.#host.state.roster.reduce(
+        (next, entry) => Math.max(next, entry.joinedAt + 1),
+        0,
+      ),
+    });
     if (joined) this.#publishNumbered([joined]);
   }
 
