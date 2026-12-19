@@ -1,0 +1,8 @@
+Exercise the dialogue and mapping structures, the builder's guidance, and the side boards with 4 people: host "Pat" (desktop 1440x900) + "Ana" (desktop 1280x800), "Ben" (phone 390x844 mobile), "Kim" (desktop). Topic: "why do our releases slip?"
+1. In the string builder, before picking anything: use "Where is the group stuck?" and "Start from a situation". Does a newcomer understand what each rung or situation means, what it filters or fills in, and why the suggested structures follow each other? Add side boards (parking lot, agreements, decisions) if the builder offers them; judge how they are explained.
+2. Build and run a string containing: Nine Whys, Fishbowl, Value Chain Map (plus any short structure needed to feed them). For each: run all steps with everybody contributing; screenshot the first and the most complex step for host and for Ben.
+   - Nine Whys: is the why-chain built on the previous answer, and whose answer is asked "why" next?
+   - Fishbowl: open seats; how does someone take or leave a seat, who sees who is in the bowl, can Ben do it on the phone?
+   - Value Chain Map: placing components by evolution and visibility, linking dependencies (mouse and keyboard/touch alternative); is the map legible at phone width and is the attribution visible?
+3. Side boards: before the session starts, during several different steps, and after the end, every person posts to the parking lot at least once; edit and delete your own note, try to edit someone else's, mark an item addressed. Do side boards stay reachable on the phone without losing the current step? Do the items show in Next Step (if present) and in the Markdown/JSON export?
+Note which structures felt complete vs. half-built.

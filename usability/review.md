@@ -24,6 +24,13 @@ Input: a run directory, `.cache/usability/<timestamp>/` (the newest unless told 
    - **Tester error**: the agent misused the UI, misread it, or hit a harness limit. Drop it, but
      keep it as friction when a first-time user could plausibly make the same mistake.
    - **Unverified**: neither; keep it, marked as such.
+
+   The run stops its server when the last tester finishes. To reproduce against the same build,
+   serve it again without rebuilding:
+   `PUBLIC_ORIGIN=http://localhost:4175 node scripts/test-server.mjs --port 4175 --ip 127.0.0.1`.
+   Triage can be split by area (room authority, flow, layout, agents, one slice per structure
+   scenario) across parallel read-only reviewer agents; keep their notes in `<run>/triage/` and
+   cite them from the review.
 4. Deduplicate across scenarios: one issue, every scenario and person that hit it. An issue
    several testers hit independently ranks higher.
 5. Compare against `docs/ISSUES.md` (hand-collected feedback) and the previous run's `review.md`:
@@ -32,7 +39,9 @@ Input: a run directory, `.cache/usability/<timestamp>/` (the newest unless told 
    console carry equal weight), against `DESIGN.md` and the binding behaviour in
    `docs/STRUCTURE_VISUAL_CATALOG.md` §1–§2. Use the impeccable critique rubric
    (`.omp/skills/impeccable/reference/critique-rubric.md`): Nielsen heuristics scored 0–4,
-   cognitive load, personas from PRODUCT.md `## Users`, findings at P0–P3.
+   cognitive load, personas from PRODUCT.md `## Users`, findings at P0–P3. Check every
+   structure against the democratic test of ADR 0035 (D1–D6): a facilitator who can write
+   into, reveal or decide what the group owns is a finding, whatever the tester thought of it.
 7. Write `<run>/review.md`:
    - coverage: scenarios run, structures and viewports reached, what was not reached;
    - heuristic scores per product with the findings that would earn the next point;
