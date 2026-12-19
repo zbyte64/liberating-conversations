@@ -19,9 +19,10 @@
    * "Next step" names the step it leaves, so the engine ignores a press that arrives after the
    * room has moved on. A press holds the button until the room answers, and a double-click
    * (its second click has `detail` 2) is one press, not two. Once the room reaches a step, Next
-   * is dimmed and marked `data-settling` for `NEXT_SETTLE_MS`, and drops presses, so a double-tap
+   * is marked `data-settling` for `NEXT_SETTLE_MS`, and drops presses, so a double-tap
    * cannot step past the step the room just reached. It is not `aria-disabled`: a press waits on
-   * that attribute, and would fire after the window had closed.
+   * that attribute, and would fire after the window had closed. Only a hard hold (the advance
+   * cannot run) dims Next; a soft warning keeps the primary look and asks to confirm.
    */
   interface Props {
     readonly view: FlowView;
@@ -246,7 +247,7 @@
       class:ring-2={timeUp}
       class:ring-accent={timeUp}
       class:ring-offset-2={timeUp}
-      class:opacity-60={waiting || held || cooling}
+      class:opacity-60={held}
       aria-disabled={waiting || held}
       data-settling={cooling ? '' : undefined}
       data-testid="advance-step"

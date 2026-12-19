@@ -111,30 +111,40 @@
 </script>
 
 <section
-  class="flex flex-col gap-4 rounded-box border border-base-300 bg-base-200 p-4 md:p-6"
+  class="flex flex-col gap-3"
   aria-labelledby="session-export-heading"
   data-testid="session-export"
 >
-  <h2 id="session-export-heading" class="text-lg font-semibold">Export this session</h2>
+  <h2 id="session-export-heading" class="label-caps opacity-75">Export this session</h2>
 
-  <div class="flex flex-wrap items-center gap-2">
+  <div class="flex flex-wrap items-center gap-x-1 gap-y-1">
     <button
       type="button"
-      class="btn btn-sm"
+      class="btn btn-ghost btn-sm"
       data-testid="export-markdown"
       onclick={downloadMarkdown}
     >
       Download Markdown
     </button>
-    <button type="button" class="btn btn-sm" data-testid="export-json" onclick={downloadJson}>
+    <button
+      type="button"
+      class="btn btn-ghost btn-sm"
+      data-testid="export-json"
+      onclick={downloadJson}
+    >
       Download JSON
     </button>
-    <button type="button" class="btn btn-sm" data-testid="copy-summary" onclick={copySummary}>
+    <button
+      type="button"
+      class="btn btn-ghost btn-sm"
+      data-testid="copy-summary"
+      onclick={copySummary}
+    >
       Copy summary
     </button>
     <button
       type="button"
-      class="btn btn-sm"
+      class="btn btn-ghost btn-sm"
       data-testid="save-history"
       disabled={!savingAllowed}
       onclick={saveToHistory}

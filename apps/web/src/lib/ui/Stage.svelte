@@ -53,6 +53,8 @@
   let boardEl = $state<HTMLElement | null>(null);
   /** Bottom space the board's scrollable content needs so a docked composer covers nothing. */
   let dockPad = $state(0);
+  /** Lift from the board bottom to clear a docked surface composer, so the toast misses the input. */
+  let toastLift = $state(0);
 
   // A surface's composer is sticky on a phone. When the board's content is taller than the
   // region, space equal to the composer's height is added after it so the last card can scroll
@@ -81,12 +83,23 @@
 
     function measure(): void {
       let height = 0;
+      let stickyHeight = 0;
+      const boardRect = board.getBoundingClientRect();
       for (const element of board.querySelectorAll<HTMLElement>(
         '.board-composer, .spec-composer',
       )) {
-        height = Math.max(height, element.getBoundingClientRect().height);
+        const elementRect = element.getBoundingClientRect();
+        const elementHeight = elementRect.height;
+        height = Math.max(height, elementHeight);
+        // Only a composer docked near the board's lower edge needs the toast lifted over it;
+        // the surface's own padding leaves the composer a little above the board's bottom.
+        const bottomGap = boardRect.bottom - elementRect.bottom;
+        if (getComputedStyle(element).position === 'sticky' && bottomGap >= -2 && bottomGap <= 48) {
+          stickyHeight = Math.max(stickyHeight, boardRect.bottom - elementRect.top);
+        }
       }
       composerHeight = height;
+      if (stickyHeight !== toastLift) toastLift = stickyHeight;
       // Measure the content without the pad, so adding the pad never feeds back into whether
       // the content overflows.
       const pad = board.querySelector<HTMLElement>('.stage-board-pad');
@@ -149,8 +162,9 @@
   </main>
 
   {#if toast}
-    <!-- Over the board's lower edge, above the dock: a toast never covers the step title. -->
-    <div class="stage-toast">{@render toast()}</div>
+    <!-- Over the board's lower edge, above the dock and any docked composer: a toast never covers
+         the step title or the writing field. -->
+    <div class="stage-toast" style={`--toast-lift: ${toastLift}px`}>{@render toast()}</div>
   {/if}
 
   {#if composer || controls}
@@ -220,7 +234,7 @@
     flex-direction: column;
     align-items: center;
     gap: 0.5rem;
-    padding: 0 1rem 0.75rem;
+    padding: 0 1rem calc(0.75rem + var(--toast-lift, 0px));
     pointer-events: none;
   }
   /* A surface's own composer docks at the board's lower edge on a phone; its rule and shadow

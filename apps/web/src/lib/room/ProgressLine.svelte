@@ -13,7 +13,8 @@
    * only the current and the next. A phone also names the current structure and step in words
    * under the bars (the bars alone do not say where the room is). A step the room skipped is a
    * dashed outline, not a filled bar, and says "skipped" to assistive tech. The time sits at the
-   * right (`TimerControl`).
+   * right (`TimerControl`); a summary screen keeps the line with the ended structure complete,
+   * and drops the time because no step is running.
    */
   interface Props {
     readonly view: FlowView;
@@ -50,11 +51,17 @@
   const elapsed = $derived(
     longest > 0 ? Math.min(1, Math.max(0, 1 - view.remainingMs / longest)) : 0,
   );
+  /** The summary screen sits between structures: the ended structure is complete, no timer. */
+  const summaryUp = $derived(view.summary !== null);
+  /** The structure named beside the bars; a summary carries it because no step is current. */
+  const structureTitleText = $derived(
+    summaryUp ? (view.summary?.structureTitle ?? '') : view.structureTitle,
+  );
   const structures = $derived(Array.from({ length: view.structureCount }, (_, index) => index));
   const steps = $derived(Array.from({ length: view.stepCount }, (_, index) => index));
 
   function stepFill(step: number): string {
-    if (step < view.stepIndex) return '100%';
+    if (summaryUp || step < view.stepIndex) return '100%';
     if (step === view.stepIndex) return `${Math.round(elapsed * 1000) / 10}%`;
     return '0%';
   }
@@ -63,7 +70,7 @@
   function isSkipped(step: number): boolean {
     const id = view.structureSteps[step]?.id;
     return (
-      step !== view.stepIndex &&
+      (summaryUp || step !== view.stepIndex) &&
       id !== undefined &&
       view.skippedSteps.some((skip) => skip.stepId === id)
     );
@@ -76,7 +83,7 @@
       class="font-display hidden max-w-[16rem] shrink-0 line-clamp-2 leading-tight text-xl sm:block md:max-w-[22rem] md:text-2xl"
       aria-hidden="true"
     >
-      {view.structureTitle}
+      {structureTitleText}
     </p>
 
     <ol
@@ -84,17 +91,20 @@
       aria-label="Where the room is in the string"
     >
       {#each structures as structure (structure)}
-        {@const current = structure === view.structureIndex}
-        {@const done = structure < view.structureIndex}
+        {@const active = structure === view.structureIndex}
+        {@const current = active && !summaryUp}
+        {@const done = summaryUp
+          ? active || structure < view.structureIndex
+          : structure < view.structureIndex}
         {@const title = structureTitles[structure] ?? ''}
         <li
           class="flex min-w-0 flex-col gap-1"
-          style:flex-grow={current ? Math.max(2, view.stepCount) : 1}
+          style:flex-grow={active && !summaryUp ? Math.max(2, view.stepCount) : 1}
           aria-current={current ? 'step' : undefined}
           {title}
         >
           <span class="flex gap-0.5">
-            {#if current}
+            {#if active && !summaryUp}
               {#each steps as step (step)}
                 {@const stepTitle = view.structureSteps[step]?.title ?? ''}
                 {@const skipped = isSkipped(step)}
@@ -113,7 +123,7 @@
                   <span class="sr-only">
                     {stepTitle}{skipped
                       ? ', skipped'
-                      : step < view.stepIndex
+                      : summaryUp || step < view.stepIndex
                         ? ', done'
                         : step === view.stepIndex
                           ? ', now'
@@ -134,14 +144,15 @@
 
           {#if actions}
             <span aria-hidden="true" class="flex min-w-0 gap-0.5 text-xs leading-tight">
-              {#if current}
+              {#if active}
                 {#each steps as step (step)}
-                  {@const near = step === view.stepIndex || step === view.stepIndex + 1}
+                  {@const near =
+                    !summaryUp && (step === view.stepIndex || step === view.stepIndex + 1)}
                   <span
                     class="min-w-0 flex-1 truncate {near ? '' : 'hidden sm:block'} {step ===
-                    view.stepIndex
+                      view.stepIndex && !summaryUp
                       ? 'font-semibold'
-                      : step < view.stepIndex
+                      : summaryUp || step < view.stepIndex
                         ? 'opacity-60'
                         : 'opacity-50'}"
                   >
@@ -164,12 +175,16 @@
     </ol>
 
     <div class="flex shrink-0 items-center gap-2">
-      <TimerControl {view} {timeLeft} {liveMs} {timeUp} {timeTestId} {actions} />
+      {#if !summaryUp}
+        <TimerControl {view} {timeLeft} {liveMs} {timeUp} {timeTestId} {actions} />
+      {/if}
       {#if identity}{@render identity()}{/if}
     </div>
   </div>
 
-  <p class="line-clamp-2 text-sm leading-snug font-semibold sm:hidden" aria-hidden="true">
-    {view.structureTitle} · {view.stepTitle}
-  </p>
+  {#if !summaryUp}
+    <p class="line-clamp-2 text-sm leading-snug font-semibold sm:hidden" aria-hidden="true">
+      {view.structureTitle} · {view.stepTitle}
+    </p>
+  {/if}
 </div>

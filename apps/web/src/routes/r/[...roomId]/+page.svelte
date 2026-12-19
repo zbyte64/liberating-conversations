@@ -1105,6 +1105,10 @@
   /** A running step's anchor, or the pre-start one. A finished structure has none. */
   /** A step is running: the board is the surface, the anchor holds the step's words. */
   const running = $derived(admitted && started);
+  /** A summary screen is up between structures (or after the last): it shares the step's stage line. */
+  const showingSummary = $derived(admitted && flowView !== null && flowView.summary !== null);
+  /** A running step or a summary: the compact top line with progress and the name chip. */
+  const sessionStage = $derived(running || showingSummary);
   /** Admitted, before the first structure starts (a summary or the end is not "before"). */
   const preStart = $derived(
     admitted &&
@@ -1372,7 +1376,7 @@
             label: 'Agent',
             icon: Bot,
             active: agentOpen,
-            narrowHidden: running,
+            narrowHidden: sessionStage,
             controls: 'sheet-agent',
             badge: agentOpen ? 0 : unreadAgentReplies,
             testid: 'rail-agent',
@@ -1413,7 +1417,7 @@
       testid: 'rail-history',
       onclick: () => openSheet('history'),
     },
-    ...(canAdmit && started
+    ...(canAdmit && sessionStage
       ? [
           {
             id: 'lobby',
@@ -1421,7 +1425,7 @@
             icon: DoorOpen,
             badge: doorKnocks.length,
             active: lobbyOpen,
-            narrowHidden: running,
+            narrowHidden: sessionStage,
             controls: 'sheet-lobby',
             testid: 'rail-lobby',
             onclick: () => openSheet('lobby'),
@@ -1510,7 +1514,7 @@
   {#if view?.phase === 'admitted' && view.ownPeerId}
     <code hidden data-testid="own-peer-id">{view.ownPeerId}</code>
   {/if}
-  {#if running && flowView}
+  {#if sessionStage && flowView}
     <ProgressLine
       view={flowView}
       timeLeft={liveTimeLeft}
@@ -1843,6 +1847,12 @@
   <Sheet bind:open={youOpen} id="sheet-you" title="You" testid="sheet-you">
     <div class="flex flex-col gap-6 text-sm">
       {@render identity(false)}
+      <section class="flex flex-col gap-1.5" aria-labelledby="you-room-heading">
+        <h3 id="you-room-heading" class="label-caps opacity-75">Room</h3>
+        <p class="flex min-w-0 items-baseline gap-2">
+          <code data-testid="you-room-id">{data.roomId}</code>
+        </p>
+      </section>
       <section class="flex flex-col gap-2" aria-labelledby="you-theme-heading">
         <h3 id="you-theme-heading" class="label-caps opacity-75">Theme</h3>
         <ThemeSwitch />
@@ -1860,7 +1870,7 @@
           </button>
         </section>
       {/if}
-      {#if canAdmit && started && !showConsole}
+      {#if canAdmit && sessionStage && !showConsole}
         <section class="flex flex-col gap-2 md:hidden" aria-labelledby="you-lobby-heading">
           <h3 id="you-lobby-heading" class="label-caps opacity-75">People at the door</h3>
           <button

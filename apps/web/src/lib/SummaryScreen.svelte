@@ -40,7 +40,7 @@
     <h1
       bind:this={heading}
       id="summary-heading"
-      class="font-display text-[clamp(2.5rem,6vw,5.5rem)] text-balance"
+      class="summary-title font-display text-[clamp(2.5rem,6vw,5.5rem)] text-balance"
       data-testid="summary-title"
       tabindex="-1"
     >
@@ -80,9 +80,7 @@
             </strong>
             <span class="opacity-75">{artifact.label}</span>
             {#if artifact.onlyYou}
-              <span class="badge badge-outline badge-sm" data-testid="summary-private">
-                Only you see this
-              </span>
+              <span class="note-tag" data-testid="summary-private">Only you see this</span>
             {/if}
           </span>
         </li>
@@ -139,3 +137,10 @@
     {/if}
   </footer>
 </section>
+
+<style>
+  /* The summary takes focus so screen readers land on it; it is not a control, so no box. */
+  .summary-title:focus {
+    outline: none;
+  }
+</style>
