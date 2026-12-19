@@ -34,6 +34,8 @@
   const notesId = $derived(notesDecl?.artifactId);
   const slots = $derived<readonly SlotLike[]>(notesDecl?.slots ?? []);
   const slotIds = $derived(new Set(slots.map((slot) => slot.id)));
+  /** After the slot vote the pieces are settled: read-only for everyone (ADR 0035 §8). */
+  const readOnly = $derived(notesDecl?.readOnly === true);
   const votesDecl = $derived(
     view.artifacts.find((artifact) => artifact.kind === 'votes' && artifact.perSlot === true) ??
       view.artifacts.find((artifact) => artifact.kind === 'votes'),
@@ -164,7 +166,7 @@
 
   function saveSlot(event: SubmitEvent, slot: SlotLike): void {
     event.preventDefault();
-    if (notesId === undefined) return;
+    if (readOnly || notesId === undefined) return;
     const prefix = prefixFor(slot.id);
     const typed = (drafts[slot.id] ?? '').trim();
     if (typed === '') return;
@@ -353,45 +355,47 @@
             </ol>
           {/if}
 
-          <form
-            class="slot-composer"
-            data-testid="slot-composer"
-            data-slot={slot.id}
-            onsubmit={(event) => saveSlot(event, slot)}
-          >
-            <label class="flex min-w-0 flex-1 flex-col gap-1">
-              <span class="sr-only">Write a card for {slot.label}</span>
-              <span class="slot-composer-row">
-                {#if prefix !== ''}
-                  <span class="slot-prefix" data-testid="slot-prefix">{prefix}</span>
-                {/if}
-                <textarea
-                  class="textarea textarea-sm max-h-32 min-h-10 w-full grow text-base [field-sizing:content]"
-                  rows="1"
-                  maxlength="2000"
-                  placeholder="Write it… Enter to save"
-                  data-testid="slot-input"
-                  data-slot={slot.id}
-                  bind:value={drafts[slot.id]}
-                  onkeydown={submitOnEnter}></textarea>
-              </span>
-            </label>
-            <button
-              type="submit"
-              class="btn btn-primary btn-sm"
-              data-testid="slot-save"
+          {#if !readOnly}
+            <form
+              class="slot-composer"
+              data-testid="slot-composer"
               data-slot={slot.id}
-              disabled={(drafts[slot.id] ?? '').trim() === ''}
+              onsubmit={(event) => saveSlot(event, slot)}
             >
-              Save
-            </button>
-          </form>
-          {#if mine !== undefined}
-            <p class="text-xs opacity-70" data-testid="slot-saved">
-              {mine.text === slotFullText(drafts[slot.id] ?? '', prefix)
-                ? 'Saved.'
-                : 'Enter saves the change.'}
-            </p>
+              <label class="flex min-w-0 flex-1 flex-col gap-1">
+                <span class="sr-only">Write a card for {slot.label}</span>
+                <span class="slot-composer-row">
+                  {#if prefix !== ''}
+                    <span class="slot-prefix" data-testid="slot-prefix">{prefix}</span>
+                  {/if}
+                  <textarea
+                    class="textarea textarea-sm max-h-32 min-h-10 w-full grow text-base [field-sizing:content]"
+                    rows="1"
+                    maxlength="2000"
+                    placeholder="Write it… Enter to save"
+                    data-testid="slot-input"
+                    data-slot={slot.id}
+                    bind:value={drafts[slot.id]}
+                    onkeydown={submitOnEnter}></textarea>
+                </span>
+              </label>
+              <button
+                type="submit"
+                class="btn btn-primary btn-sm"
+                data-testid="slot-save"
+                data-slot={slot.id}
+                disabled={(drafts[slot.id] ?? '').trim() === ''}
+              >
+                Save
+              </button>
+            </form>
+            {#if mine !== undefined}
+              <p class="text-xs opacity-70" data-testid="slot-saved">
+                {mine.text === slotFullText(drafts[slot.id] ?? '', prefix)
+                  ? 'Saved.'
+                  : 'Enter saves the change.'}
+              </p>
+            {/if}
           {/if}
         </section>
       {/each}

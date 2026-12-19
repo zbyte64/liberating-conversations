@@ -78,22 +78,22 @@ function joinNames(names: readonly string[]): string {
 }
 
 /**
- * The text of a live card: `noteId` among the instance's values (of `artifactId`, if given),
- * falling back to any output the session recorded so a card carried from another structure or
- * step still reads by its words rather than "a card". Held cards stay unreadable.
+ * The text of a live card: `noteId` alone, because a card keeps one id across every step and
+ * structure it is carried into (a carried copy may sit under another artifact id). The newest
+ * copy wins, so an edit made after the carry reads by its new words; held and torn-off cards
+ * stay unreadable.
  */
 function cardText(
   instance: readonly Artifact[],
   outputs: readonly Artifact[],
-  artifactId: string | undefined,
   noteId: string,
 ): string {
-  const matches = (artifact: Artifact): boolean =>
-    artifact.deleted !== true &&
-    artifact.held !== true &&
-    artifact.noteId === noteId &&
-    (artifactId === undefined || artifact.artifactId === artifactId);
-  return (instance.find(matches) ?? outputs.find(matches))?.text ?? 'a card';
+  let best: Artifact | undefined;
+  for (const artifact of [...instance, ...outputs]) {
+    if (artifact.deleted === true || artifact.held === true || artifact.noteId !== noteId) continue;
+    if (best === undefined || artifact.updatedAt >= best.updatedAt) best = artifact;
+  }
+  return best?.text ?? 'a card';
 }
 
 function labelOf(artifacts: readonly ArtifactPlan[], id: string): string {
@@ -136,7 +136,7 @@ export function linesOf(
         Object.entries(choicesOf(artifact)).map(([noteId, option]) => {
           const label =
             (declared.options ?? []).find((candidate) => candidate.id === option)?.label ?? option;
-          return `“${cardText(instance, outputs, declared.of, noteId)}”: ${label}`;
+          return `“${cardText(instance, outputs, noteId)}”: ${label}`;
         }),
       );
     case 'placement':
@@ -144,21 +144,21 @@ export function linesOf(
         Object.entries(placementsOf(artifact)).flatMap(([noteId, values]) =>
           Object.entries(values).map(
             ([axis, value]) =>
-              `“${cardText(instance, outputs, declared.of, noteId)}” — ${labelOf(artifacts, axis)}: ${Math.round(value * 100)}%`,
+              `“${cardText(instance, outputs, noteId)}” — ${labelOf(artifacts, axis)}: ${Math.round(value * 100)}%`,
           ),
         ),
       );
     case 'links':
       return live.map((artifact) => {
         const link = JSON.parse(artifact.text) as LinkValue;
-        const from = cardText(instance, outputs, declared.between, link.from);
-        const to = cardText(instance, outputs, declared.between, link.to);
+        const from = cardText(instance, outputs, link.from);
+        const to = cardText(instance, outputs, link.to);
         return `“${from}” ${link.relation} “${to}”`;
       });
     case 'rating':
       return live.map((artifact) => {
         const rating = ratingOf(artifact);
-        return `“${cardText(instance, outputs, undefined, rating.noteId)}”: score ${rating.score}`;
+        return `“${cardText(instance, outputs, rating.noteId)}”: score ${rating.score}`;
       });
     case 'position':
       return live.flatMap((artifact) => {
@@ -289,7 +289,7 @@ function voteLines(
       const target =
         dot.note === undefined
           ? `${who}’s ${labelOf(artifacts, dot.entry)}`
-          : `“${cardText(instance, outputs, dot.entry, dot.note)}” (${who})`;
+          : `“${cardText(instance, outputs, dot.note)}” (${who})`;
       totals.set(target, (totals.get(target) ?? 0) + step);
     }
   }

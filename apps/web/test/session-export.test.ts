@@ -16,6 +16,7 @@ import {
   SessionHost,
   createSession,
   fixedClock,
+  redactStateForViewer,
   replay,
   snapshotOf,
   type Command,
@@ -27,7 +28,7 @@ import {
 import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
 
 import { add, build, newBuilder, setCarryOver, suggestionFor } from '../src/lib/builder.js';
-import { planForString } from '@libcon/agent-peer';
+import { planForString, planForStructure } from '@libcon/agent-peer';
 import {
   exportSessionJson,
   exportSessionMarkdown,
@@ -205,7 +206,7 @@ describe('session export: the scripted golden session', () => {
       state: host.state,
       events: log,
       exportedAt: EXPORTED_AT,
-      // Bo's uncircled 15% card is his own: Bo's export keeps it, so the round trip is whole.
+      // Bo's export keeps his own uncircled 15% card and leaves everybody else's behind.
       viewer: 'p2',
     });
     golden(JSON_GOLDEN, json);
@@ -215,7 +216,7 @@ describe('session export: the scripted golden session', () => {
     expect(imported.file.events.map((event) => event.seq)).toEqual(
       log.map((event) => event.seq).sort((first, second) => first - second),
     );
-    expect(imported.state).toEqual(host.state);
+    expect(imported.state).toEqual(redactStateForViewer(host.state, 'p2'));
   });
 
   it('replays the recorded log onto an empty session into the live state', () => {
@@ -802,6 +803,116 @@ describe('session export: where cards sat, what was promised and why chains', ()
     expect(sessionSummaryText(state)).toContain(
       '- Ada: Ship the report — by 2026-01-15 · helpers: Bo',
     );
+  });
+});
+
+describe('session export: the assembled statement', () => {
+  it('prints the assembled sentence once under the final statement step, and JSON keeps the pieces', () => {
+    const clock = fixedClock(1_700_000_000_000);
+    const host = new SessionHost({ sessionId: 'room-statement', stateHost: 'p0', clock });
+    const events: SequencedEvent[] = [];
+    const act = (from: string, command: Command): void => {
+      clock.advance(1_000);
+      const result = host.run(from, command);
+      if (!result.accepted) throw new Error(`${command.type}: ${result.reason} — ${result.detail}`);
+      events.push(...result.events);
+    };
+    host.addMember({
+      peer: 'p0',
+      name: 'Hosty',
+      capabilities: [...HOST_CAPS],
+      agent: false,
+      joinedAt: 0,
+    });
+    host.knock({ peer: 'p1', name: 'Ada' });
+    act('p0', { type: 'admit', peer: 'p1' });
+    host.knock({ peer: 'p2', name: 'Bo' });
+    act('p0', { type: 'admit', peer: 'p2' });
+    act('p0', { type: 'start', string: planForStructure('statement-builder') });
+
+    const piece = (from: string, text: string, slot: string): string => {
+      act(from, { type: 'postNote', artifactId: 'pieces', text, slot });
+      const card = host.state.artifacts.find(
+        (artifact) => artifact.artifactId === 'pieces' && artifact.text === text,
+      );
+      if (card?.noteId === undefined) throw new Error(`no card for ${text}`);
+      return card.noteId;
+    };
+    const adaWho = piece('p1', 'every team', 'who');
+    const hostWho = piece('p0', 'the product team', 'who');
+    const adaWhat = piece('p1', 'ship a weekly changelog', 'what');
+    const adaWhy = piece('p1', 'customers stay informed', 'why');
+    const hostWhy = piece('p0', 'docs help', 'why');
+
+    act('p0', { type: 'advanceStep' });
+    const vote = (from: string, owner: string, noteFor: string): void => {
+      act(from, {
+        type: 'vote',
+        artifactId: 'slot-dots',
+        forOwner: owner,
+        forId: 'pieces',
+        noteFor,
+        side: 'yes',
+      });
+    };
+    vote('p1', 'p1', adaWho);
+    vote('p2', 'p1', adaWho);
+    vote('p0', 'p0', hostWho);
+    vote('p1', 'p1', adaWhat);
+    vote('p2', 'p1', adaWhat);
+    vote('p1', 'p1', adaWhy);
+    vote('p2', 'p1', adaWhy);
+    vote('p0', 'p0', hostWhy);
+    act('p0', { type: 'advanceStep' });
+
+    const state = host.state;
+    const markdown = exportSessionMarkdown({
+      roomId: 'room-statement',
+      state,
+      exportedAt: EXPORTED_AT,
+    });
+    expect(markdown.split('#### Assembled statement')).toHaveLength(2);
+    const readSection = markdown.slice(
+      markdown.indexOf('### Read the statement'),
+      markdown.indexOf('## Commitments'),
+    );
+    expect(readSection).toContain(
+      '#### Assembled statement\n\nevery team will ship a weekly changelog so that customers stay informed',
+    );
+    const draftSection = markdown.slice(
+      markdown.indexOf('### Write the pieces'),
+      markdown.indexOf('### Vote in each slot'),
+    );
+    expect(draftSection).toContain('- Ada: every team');
+    expect(draftSection).not.toContain('#### Assembled statement');
+
+    // The JSON export carries the same slot pieces and the structure's sentence template.
+    const json = exportSessionJson({
+      roomId: 'room-statement',
+      state,
+      events,
+      exportedAt: EXPORTED_AT,
+    });
+    const parsed = JSON.parse(json) as {
+      snapshot: { state: SessionState };
+    };
+    const saved = parsed.snapshot.state;
+    expect(
+      saved.outputs
+        .filter((value) => value.artifactId === 'pieces' && value.deleted !== true)
+        .map((value) => ({ text: value.text, slot: value.slot })),
+    ).toEqual(
+      expect.arrayContaining([
+        { text: 'every team', slot: 'who' },
+        { text: 'ship a weekly changelog', slot: 'what' },
+        { text: 'customers stay informed', slot: 'why' },
+      ]),
+    );
+    expect(
+      saved.string.structures[0]?.steps.flatMap((step) =>
+        step.artifacts.filter((artifact) => artifact.id === 'pieces').map((a) => a.sentence),
+      ),
+    ).toContain('{who} will {what} so that {why}');
   });
 });
 

@@ -285,4 +285,42 @@ describe('the privacy helper', () => {
       'uncircled secret',
     );
   });
+
+  it('does not apply a carry filter from a step the structure never reached', () => {
+    const host = started(
+      oneStep({
+        id: 'early-finish-fixture',
+        steps: [
+          step('solo', [
+            {
+              id: 'journal',
+              kind: { kind: 'notes', statuses: ['circled'], marker: 'author' },
+              label: 'My journal',
+              scope: 'participant',
+              carry: 'own',
+            },
+          ]),
+          step('share', [
+            {
+              id: 'journal',
+              kind: { kind: 'notes' },
+              label: 'My circled ideas',
+              scope: 'participant',
+              carry: 'own',
+              carryStatus: ['circled'],
+            },
+          ]),
+        ],
+      }),
+    );
+    accept(host, 'bob', { type: 'postNote', artifactId: 'journal', text: 'kept for now' });
+    accept(host, 'alice', { type: 'finishStructure' });
+    const value = host.state.outputs.find((output) => output.text === 'kept for now');
+    if (value === undefined) throw new Error('the journal card is in the outputs');
+    expect(isVisibleTo(host.state, value, 'bob')).toBe(true);
+    expect(isVisibleTo(host.state, value, 'alice')).toBe(true);
+    expect(visibleOutputs(host.state, 'alice').map((output) => output.text)).toContain(
+      'kept for now',
+    );
+  });
 });

@@ -766,6 +766,60 @@ describe('sentence slots and per-slot votes (ADR 0035 §8)', () => {
     expect(carried?.slot).toBe('what');
   });
 
+  it('keeps slotted cards read-only after a later step once the room voted per slot', () => {
+    const host = started(slotPlan);
+    const card = post(host, 'bob', 'lines', 'ship it', 'what');
+    // While the voting step runs, the author may still fix their own card.
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'lines',
+      noteId: card,
+      text: 'ship it now',
+    });
+    accept(host, 'carol', {
+      type: 'vote',
+      artifactId: 'slot-dots',
+      forOwner: 'bob',
+      forId: 'lines',
+      noteFor: card,
+      side: 'yes',
+    });
+    accept(host, 'alice', { type: 'advanceStep' });
+    const carried = host.state.artifacts.find(
+      (artifact) =>
+        artifact.artifactId === 'lines' && artifact.noteId === card && artifact.stepId === 'next',
+    );
+    expect(carried?.text).toBe('ship it now');
+
+    // The vote is settled: the author and the facilitator can no longer rewrite, add or tear
+    // off a piece, so the assembled sentence cannot be changed behind the room's back.
+    refuse(
+      host,
+      'bob',
+      { type: 'editNote', artifactId: 'lines', noteId: card, text: 'only senior engineers' },
+      'invalid',
+    );
+    refuse(
+      host,
+      'alice',
+      { type: 'editNote', artifactId: 'lines', noteId: card, text: 'only senior engineers' },
+      'invalid',
+    );
+    refuse(
+      host,
+      'bob',
+      { type: 'postNote', artifactId: 'lines', text: 'a new piece', slot: 'why' },
+      'invalid',
+    );
+    refuse(host, 'bob', { type: 'deleteNote', artifactId: 'lines', noteId: card }, 'invalid');
+    expect(
+      host.state.artifacts.find(
+        (artifact) =>
+          artifact.artifactId === 'lines' && artifact.noteId === card && artifact.stepId === 'next',
+      )?.text,
+    ).toBe('ship it now');
+  });
+
   it('caps per-slot votes per slot, not across the whole board', () => {
     const host = started(slotPlan);
     const first = post(host, 'bob', 'lines', 'one', 'what');

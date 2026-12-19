@@ -47,6 +47,8 @@
 
   /** The share step is the one that collects a commitment. */
   const sharing = $derived(view.artifacts.some((value) => value.artifactId === NEXT));
+  /** The consultation step declares the help notes; the solo step does not. */
+  const consulting = $derived(view.artifacts.some((value) => value.artifactId === HELP));
   /** More than one person in my group: the consultation moment, not the solo one. */
   const together = $derived((view.myGroup?.members.length ?? 0) > 1);
   const facilitating = $derived(view.canFacilitate);
@@ -85,7 +87,7 @@
     helpCards.filter((card) => card.attachedTo === cardId);
 
   /** The cards I kept back from the group; they stayed with me and show in a read-only strip. */
-  const kept = $derived(keptBackCards(view.myNotesBoard, NOTES, ownPeerId));
+  const kept = $derived(keptBackCards(view.myNotesBoard, NOTES, ownPeerId, view.stepId));
 
   let helpFor = $state<string | null>(null);
   let helpDraft = $state('');
@@ -142,9 +144,9 @@
   });
 
   const guide = $derived(
-    together
+    consulting || together
       ? 'The cards you and your group brought. Cards you kept back stay with you in “Kept with you”; ask what would make each card easier and offer help under it.'
-      : 'Write what is in your reach. "No permission needed" marks a card you can start without asking anyone; "Bring to my group" sends it to your group for help.',
+      : 'Write what is in your reach. "No permission needed" marks a card you can start without asking anyone. Only cards you bring reach your group in the next step; the rest stay private to you.',
   );
 
   /**
@@ -197,7 +199,11 @@
   {#if kept.length > 0}
     <section class="fifteen-kept" data-testid="fifteen-kept" aria-label="Kept with you">
       <h4 class="fifteen-label">Kept with you</h4>
-      <p class="fifteen-kept-note">Only you see these cards; they stayed back with you.</p>
+      <p class="fifteen-kept-note">
+        {consulting
+          ? 'Only you see these cards so far. Bring one to your group and it joins the cards your group works on.'
+          : 'Only you see these cards; they stayed back with you.'}
+      </p>
       <ul class="fifteen-kept-list">
         {#each kept as card (card.noteId)}
           <li
@@ -209,6 +215,21 @@
             <p class="note-text">{card.text}</p>
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
+              {#if consulting}
+                <button
+                  type="button"
+                  class="btn btn-xs"
+                  data-testid="fifteen-kept-bring"
+                  data-note={card.noteId}
+                  onclick={(event) => {
+                    event.stopPropagation();
+                    onMarkNote(NOTES, card.noteId, SHARED_STATUS);
+                  }}
+                >
+                  <Users size={14} aria-hidden="true" />
+                  Bring to my group
+                </button>
+              {/if}
             </footer>
           </li>
         {/each}
@@ -437,7 +458,7 @@
         {/if}
       {/snippet}
     </NoteBoard>
-    {#if together}
+    {#if consulting || together}
       {@render keptStrip()}
     {/if}
   {/if}

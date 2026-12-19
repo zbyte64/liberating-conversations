@@ -67,7 +67,7 @@ Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingst
 
 ### What can you do on your own?
 
-Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.
+Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week. Only the cards you bring reach your group in the next step; the rest stay private to you.
 
 ### Ask your group for help
 
@@ -91,6 +91,26 @@ Write your next step on your card, in one line. Then look around the room for tw
 - Eve: next-Eve
 - Fay: next-Fay
 - Gus: next-Gus
+
+## Boards
+
+### Parking lot
+
+Topics to come back to later — not lost, not now.
+
+- None recorded.
+
+### Agreements
+
+What the room has agreed to keep.
+
+- None recorded.
+
+### Decisions
+
+What the room has decided, and why.
+
+- None recorded.
 
 ## Commitments
 

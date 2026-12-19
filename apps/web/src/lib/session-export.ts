@@ -35,6 +35,7 @@ import {
   type StructurePlan,
 } from '@libcon/engine';
 import { migrateStoredSurface, type Layout } from '@libcon/structures';
+import { assembleStatement, type StatementCardInput } from '@libcon/agent-peer';
 
 import { boardTemplateOf } from './surfaces/layout';
 import { cardZones } from './surfaces/template';
@@ -389,13 +390,142 @@ function chainBullets(
   return bullets;
 }
 
+/** Whether this step is the last one in the structure that declares `artifactId`. */
+function lastDeclaration(structure: StructurePlan, stepIndex: number, artifactId: string): boolean {
+  return !structure.steps
+    .slice(stepIndex + 1)
+    .some((step) => step.artifacts.some((artifact) => artifact.id === artifactId));
+}
+
+/** Whether the structure's entry has reached `stepIndex` (an export may be taken mid-session). */
+function reachedStep(
+  state: SessionState,
+  entryIndex: number,
+  structure: StructurePlan,
+  stepIndex: number,
+): boolean {
+  const reached = state.reached?.find((entry) => entry.stringIndex === entryIndex);
+  if (reached !== undefined) return stepIndex <= reached.stepIndex;
+  if (state.stringIndex === null || state.stopped) return true;
+  if (state.stringIndex !== entryIndex) return state.stringIndex > entryIndex;
+  if (state.summary?.stringIndex === entryIndex && state.summary.structureId === structure.id) {
+    return true;
+  }
+  return state.current?.structureId === structure.id && stepIndex <= state.current.stepIndex;
+}
+
+/** The live cards of a slotted notes artifact, newest copy of each card, in write order. */
+function slottedCards(
+  structure: StructurePlan,
+  declared: ArtifactPlan,
+  instance: readonly Artifact[],
+): Artifact[] {
+  const order = new Map(structure.steps.map((step, index) => [step.id, index]));
+  const keys: string[] = [];
+  const latest = new Map<string, Artifact>();
+  for (const value of instance) {
+    if (value.artifactId !== declared.id || value.noteId === undefined) continue;
+    const key = `${value.owner}\u0000${value.noteId}`;
+    if (!latest.has(key)) keys.push(key);
+    const previous = latest.get(key);
+    const at = order.get(value.stepId) ?? -1;
+    const previousAt = previous === undefined ? -2 : (order.get(previous.stepId) ?? -1);
+    if (
+      previous === undefined ||
+      at > previousAt ||
+      (at === previousAt && value.updatedAt >= previous.updatedAt)
+    ) {
+      latest.set(key, value);
+    }
+  }
+  const slots = new Set((declared.slots ?? []).map((slot) => slot.id));
+  return keys.flatMap((key) => {
+    const value = latest.get(key);
+    if (
+      value === undefined ||
+      value.deleted === true ||
+      value.slot === undefined ||
+      !slots.has(value.slot) ||
+      value.text.trim() === ''
+    ) {
+      return [];
+    }
+    return [value];
+  });
+}
+
+/** The dots the instance's per-slot vote put on each card of `notesId`. */
+function slotDots(
+  structure: StructurePlan,
+  notesId: string,
+  instance: readonly Artifact[],
+): Map<string, number> {
+  const perSlot = new Set<string>();
+  for (const step of structure.steps) {
+    for (const artifact of step.artifacts) {
+      if (artifact.kind === 'votes' && artifact.perSlot === true) perSlot.add(artifact.id);
+    }
+  }
+  const counts = new Map<string, number>();
+  for (const value of instance) {
+    if (!perSlot.has(value.artifactId) || value.deleted === true) continue;
+    for (const dot of votesOf(value)) {
+      if (dot.side !== 'yes' || dot.note === undefined || dot.entry !== notesId) continue;
+      counts.set(dot.note, (counts.get(dot.note) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/** The assembled sentence of a slotted statement, emitted once under the structure's last step. */
+function assembledStatement(
+  state: SessionState,
+  structure: StructurePlan,
+  entryIndex: number,
+  stepIndex: number,
+  declared: ArtifactPlan,
+  instance: readonly Artifact[],
+): string | undefined {
+  if (
+    declared.kind !== 'notes' ||
+    declared.slots === undefined ||
+    declared.slots.length === 0 ||
+    declared.sentence === undefined ||
+    !lastDeclaration(structure, stepIndex, declared.id) ||
+    !reachedStep(state, entryIndex, structure, stepIndex)
+  ) {
+    return undefined;
+  }
+  const cards = slottedCards(structure, declared, instance);
+  const dots = slotDots(structure, declared.id, instance);
+  const inputs: StatementCardInput[] = cards.flatMap((card) => {
+    if (card.noteId === undefined || card.slot === undefined) return [];
+    return [
+      {
+        artifactId: declared.id,
+        noteId: card.noteId,
+        owner: card.owner,
+        ownerName: ownerLabel(state, card.owner),
+        text: card.text,
+        slot: card.slot,
+        dots: dots.get(card.noteId) ?? 0,
+      },
+    ];
+  });
+  if (inputs.length === 0) return undefined;
+  const sentence = assembleStatement(declared.sentence, declared.slots, inputs).sentence;
+  return `#### Assembled statement\n\n${sentence}`;
+}
+
 /**
  * One declared artifact of one step, as Markdown bullets under its heading; none when nothing
  * live was recorded. `instance` is the structure instance's values, so a card reads its text.
+ * A slotted statement adds its assembled sentence before the cards, once, on its last step.
  */
 function declaredBlock(
   state: SessionState,
   structure: StructurePlan,
+  entryIndex: number,
   stepIndex: number,
   instance: readonly Artifact[],
   outputs: readonly Artifact[],
@@ -403,6 +533,7 @@ function declaredBlock(
   declared: ArtifactPlan,
   values: readonly Artifact[],
 ): string | undefined {
+  const statement = assembledStatement(state, structure, entryIndex, stepIndex, declared, instance);
   const bullets =
     declared.kind === 'votes'
       ? linesOf(state, declared, values, instance, step.artifacts, outputs).map(
@@ -424,8 +555,9 @@ function declaredBlock(
             }
             return lines.map((line) => `- ${who}: ${line}`);
           });
-  if (bullets.length === 0) return undefined;
-  return `#### ${declared.label ?? declared.id}\n\n${bullets.join('\n')}`;
+  if (bullets.length === 0) return statement;
+  const cards = `#### ${declared.label ?? declared.id}\n\n${bullets.join('\n')}`;
+  return statement === undefined ? cards : `${statement}\n\n${cards}`;
 }
 
 /** The session as Markdown: the review document people can keep or paste. */
@@ -508,6 +640,7 @@ export function exportSessionMarkdown(options: {
         const block = declaredBlock(
           state,
           structure,
+          index,
           stepIndex,
           instance,
           outputs,

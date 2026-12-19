@@ -482,9 +482,9 @@
     {/if}
 
     {#if rule?.multiple === true && rule.cards.length > 0}
-      <div class="flex flex-col gap-1" data-testid="composer-cards">
-        <p class="label-caps opacity-70">Your cards</p>
-        <ul class="flex flex-col gap-1">
+      <div class="flex min-h-0 flex-col gap-1" data-testid="composer-cards">
+        <p class="label-caps opacity-70">Your cards ({rule.cards.length})</p>
+        <ul class="composer-cards-list flex flex-col gap-1">
           {#each rule.cards as card (card.noteId ?? card.text)}
             <li
               class="rounded-box bg-base-200 px-2 py-1.5"
@@ -564,3 +564,12 @@
     </p>
   </section>
 {/each}
+
+<style>
+  /* A long list never squeezes the step words above or fills a phone: it scrolls inside. */
+  .composer-cards-list {
+    max-height: min(14rem, 30dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+</style>

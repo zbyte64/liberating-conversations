@@ -7,7 +7,13 @@
   import TemplateArt from './TemplateArt.svelte';
   import { briefly } from './template';
   import type { SurfaceProps } from './props';
-  import { trimmedEdge, uniqueInitials, type ChipSize } from './value-chain';
+  import {
+    shortNameOf,
+    spreadChips,
+    trimmedEdge,
+    uniqueInitials,
+    type ChipSize,
+  } from './value-chain';
 
   let { view, ownPeerId, onLink }: Pick<SurfaceProps, 'view' | 'ownPeerId' | 'onLink'> = $props();
 
@@ -107,14 +113,15 @@
 
   /** Where each component sits on the plane, as screen fractions from its top-left. */
   const positions = $derived.by((): Readonly<Record<string, { x: number; y: number }>> => {
-    const spots: Record<string, { x: number; y: number }> = {};
-    if (placement === undefined || axes === undefined) return spots;
+    if (placement === undefined || axes === undefined) return {};
+    const points: { id: string; x: number; y: number }[] = [];
     for (const card of placement.cards) {
       const values = card.mine ?? card.placements[0]?.values;
       if (values === undefined) continue;
-      spots[card.noteId] = dotPoint(values, axes);
+      const point = dotPoint(values, axes);
+      points.push({ id: card.noteId, x: point.x, y: point.y });
     }
-    return spots;
+    return spreadChips(points, nodeSizes);
   });
 
   const links = $derived(
@@ -233,7 +240,7 @@
             title={card.text}
           >
             <span class="vc-node-mark" aria-hidden="true">{initials.get(card.noteId)}</span>
-            <span class="vc-node-name">{briefly(card.text)}</span>
+            <span class="vc-node-name">{shortNameOf(card.text)}</span>
           </div>
         {/each}
         <TemplateArt drawing={template} layer="labels" />
@@ -342,11 +349,13 @@
     min-height: 0;
     padding: 1rem;
     overflow: auto;
+    container-type: size;
   }
   .vc-plane-wrap {
     display: flex;
-    flex: 1 1 auto;
-    min-height: 14rem;
+    flex: none;
+    height: clamp(16rem, 60cqh, 36rem);
+    min-height: 16rem;
     container-type: size;
   }
   .vc-plane {
@@ -377,10 +386,10 @@
     z-index: 2;
     display: flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: 0.25rem;
     width: max-content;
-    max-width: min(14rem, 55vw);
-    padding: 0.25rem 0.5rem 0.25rem 0.3rem;
+    max-width: min(9rem, 46vw);
+    padding: 0.2rem 0.45rem 0.2rem 0.25rem;
     border: 1.5px solid var(--color-base-content);
     border-radius: 999px;
     background: var(--color-base-100);
@@ -403,9 +412,13 @@
     text-transform: uppercase;
   }
   .vc-node-name {
+    min-width: 0;
+    overflow: hidden;
     font-size: 0.8rem;
     font-weight: 600;
     line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .vc-ledger {
     display: flex;
@@ -414,13 +427,28 @@
     min-width: 0;
   }
   @media (min-width: 64rem) {
-    .vc-ledger {
+    .value-chain-map {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
       gap: 1.5rem;
+      overflow: hidden;
     }
-    .vc-picker {
-      grid-column: 1 / -1;
+    .vc-plane-wrap {
+      height: clamp(16rem, 60cqh, 36rem);
+      max-height: 100%;
+      min-height: 0;
+      align-self: center;
+    }
+    .vc-ledger {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      max-height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 0.25rem;
     }
   }
   .vc-components,
@@ -470,9 +498,9 @@
       padding: 0.75rem;
     }
     .vc-node {
-      max-width: min(10.5rem, 44vw);
-      gap: 0.22rem;
-      padding: 0.2rem 0.4rem 0.2rem 0.22rem;
+      max-width: min(8.5rem, 46vw);
+      gap: 0.2rem;
+      padding: 0.18rem 0.38rem 0.18rem 0.2rem;
     }
     .vc-node-mark {
       width: 1.15rem;

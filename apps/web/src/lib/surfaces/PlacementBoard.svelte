@@ -22,12 +22,15 @@
     axisPairOf,
     dotPoint,
     nudgeValues,
+    PlacementQueue,
+    samePlacementValues,
     stackOffsets,
     summarizeSpread,
     valuesAt,
     type AxisPair,
     type DottedPoint,
     type DotOffset,
+    type PlacementMove,
     type SpreadSummary,
   } from './placement';
 
@@ -74,14 +77,19 @@
   );
   const voteBudget = $derived(budgetState(voteRules, view.myDots));
 
-  interface PendingMove {
-    readonly artifactId: string;
-    readonly noteId: string;
-    readonly values: Readonly<Record<string, number>>;
-  }
-
-  /** Moves I just made and haven't seen echoed yet, so the dot never snaps back. */
-  let pending = $state<Record<string, PendingMove>>({});
+  /** Bumped whenever the queue's pending moves change, so derived values re-read them. */
+  let revision = $state(0);
+  /**
+   * Moves I just made and haven't seen echoed yet, so the dot never snaps back. Arrow keys
+   * coalesce into one command after the presses stop (or on blur); a refused command drops its
+   * pending move so the dot returns to the last accepted place.
+   */
+  const queue = new PlacementQueue({
+    send: (move) => sendPending(move),
+    onChange: () => {
+      revision += 1;
+    },
+  });
   let drag = $state<{
     readonly artifactId: string;
     readonly noteId: string;
@@ -96,27 +104,12 @@
   /** True while a keyboard move from a tray chip still needs to land on its new dot. */
   let focusPending = false;
 
-  function keyOf(artifactId: string, noteId: string): string {
-    return `${artifactId}\u0000${noteId}`;
-  }
-
-  function sameValues(
-    first: Readonly<Record<string, number>> | null | undefined,
-    second: Readonly<Record<string, number>> | null | undefined,
-  ): boolean {
-    if (first === null || first === undefined) return second === null || second === undefined;
-    if (second === null || second === undefined) return false;
-    const keys = Object.keys(first);
-    return (
-      keys.length === Object.keys(second).length && keys.every((key) => first[key] === second[key])
-    );
-  }
-
   function valuesOf(
     placement: PlacementView,
     card: PlacementCardView,
   ): Readonly<Record<string, number>> | undefined {
-    return pending[keyOf(placement.artifactId, card.noteId)]?.values ?? card.mine ?? undefined;
+    void revision;
+    return queue.get(placement.artifactId, card.noteId)?.values ?? card.mine ?? undefined;
   }
 
   let previousStepId = untrack(() => view.stepId);
@@ -124,7 +117,7 @@
     const stepId = view.stepId;
     if (stepId === previousStepId) return;
     previousStepId = stepId;
-    pending = {};
+    queue.clear();
     drag = null;
     dragFrame = null;
     zoomed = false;
@@ -132,22 +125,72 @@
     focusPending = false;
   });
 
+  $effect(() => () => queue.clear());
+
   $effect(() => {
-    const next: Record<string, PendingMove> = {};
-    let changed = false;
-    for (const [key, move] of Object.entries(pending)) {
-      const placement = view.placements.find(
-        (candidate) => candidate.artifactId === move.artifactId,
-      );
+    const placements = view.placements;
+    queue.reconcile((move) => {
+      const placement = placements.find((candidate) => candidate.artifactId === move.artifactId);
       const card = placement?.cards.find((candidate) => candidate.noteId === move.noteId);
-      if (card !== undefined && sameValues(card.mine, move.values)) {
-        changed = true;
-        continue;
-      }
-      next[key] = move;
-    }
-    if (changed) pending = next;
+      return card === undefined || samePlacementValues(card.mine, move.values);
+    });
   });
+
+  let seenRefusalId = untrack(() => view.refusalId);
+  $effect(() => {
+    const id = view.refusalId;
+    if (id === seenRefusalId) return;
+    seenRefusalId = id;
+    const refused = view.refusedCommand;
+    if (refused === null) return;
+    const removed = queue.rollback(refused);
+    if (removed === undefined) return;
+    if (focusedDot?.artifactId === removed.artifactId && focusedDot.noteId === removed.noteId) {
+      const placement = view.placements.find(
+        (candidate) => candidate.artifactId === removed.artifactId,
+      );
+      const card = placement?.cards.find((candidate) => candidate.noteId === removed.noteId);
+      if (card === undefined || card.mine === null) {
+        focusedDot = null;
+        focusPending = false;
+      }
+    }
+  });
+
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    // A click elsewhere (Next, a vote, another control) sends what the keyboard has shown
+    // before the click's own command leaves, so a latest nudge never vanishes at the reveal.
+    const flush = (): void => queue.flushQueued();
+    window.addEventListener('pointerdown', flush, true);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pointerdown', flush, true);
+      window.removeEventListener('pagehide', flush);
+    };
+  });
+
+  function sendPending(move: PlacementMove): void {
+    const placement = view.placements.find((candidate) => candidate.artifactId === move.artifactId);
+    const card = placement?.cards.find((candidate) => candidate.noteId === move.noteId);
+    if (card === undefined) {
+      queue.drop(move.artifactId, move.noteId);
+      return;
+    }
+    const before = card.mine;
+    if (samePlacementValues(before ?? null, move.values)) {
+      queue.drop(move.artifactId, move.noteId);
+      return;
+    }
+    onPlaceCard(move.artifactId, move.noteId, move.values);
+    stack?.push({
+      label: `Undo: ${before === null ? 'place' : 'move'} "${briefly(card.text)}"`,
+      undo: () => {
+        queue.drop(move.artifactId, move.noteId);
+        onPlaceCard(move.artifactId, move.noteId, before);
+      },
+    });
+  }
 
   function scopeOf(artifactId: string): 'participant' | 'group' {
     return (
@@ -244,7 +287,7 @@
     // A guest's dot is replaced when the remote echo of a move arrives, dropping focus to
     // <body> between arrow presses. Put focus back on the same note's dot after the update.
     void view.placements;
-    void pending;
+    void revision;
     const wanted = focusedDot;
     if (wanted === null) return;
     const target = dotFor(wanted.artifactId, wanted.noteId);
@@ -350,6 +393,7 @@
     fromTray: boolean,
   ): void {
     if (event.button !== 0 || !(event.currentTarget instanceof HTMLElement)) return;
+    queue.pause(placement.artifactId, card.noteId);
     event.currentTarget.setPointerCapture(event.pointerId);
     dragFrame = fromTray
       ? frameFor(placement.artifactId)
@@ -381,24 +425,21 @@
     const hit = pointAt(event, dragFrame);
     if (hit === null) return;
     if (drag.fromTray && !hit.inside) return;
-    pending = {
-      ...pending,
-      [keyOf(placement.artifactId, card.noteId)]: {
-        artifactId: placement.artifactId,
-        noteId: card.noteId,
-        values: valuesAt(hit.point, axes),
-      },
-    };
+    queue.preview({
+      artifactId: placement.artifactId,
+      noteId: card.noteId,
+      values: valuesAt(hit.point, axes),
+    });
   }
 
   function endDrag(event: PointerEvent, placement: PlacementView, card: PlacementCardView): void {
     if (drag === null || drag.pointerId !== event.pointerId || drag.noteId !== card.noteId) {
       return;
     }
-    const move = pending[keyOf(placement.artifactId, card.noteId)];
+    const move = queue.get(placement.artifactId, card.noteId);
     drag = null;
     dragFrame = null;
-    if (move !== undefined) commit(placement, card, move.values);
+    if (move !== undefined) queue.flush(placement.artifactId, card.noteId);
   }
 
   function cancelDrag(
@@ -411,50 +452,7 @@
     }
     drag = null;
     dragFrame = null;
-    const key = keyOf(placement.artifactId, card.noteId);
-    if (pending[key] !== undefined) {
-      const next = { ...pending };
-      delete next[key];
-      pending = next;
-    }
-  }
-
-  function commit(
-    placement: PlacementView,
-    card: PlacementCardView,
-    values: Readonly<Record<string, number>>,
-  ): void {
-    const before = card.mine;
-    if (sameValues(before ?? null, values)) {
-      const key = keyOf(placement.artifactId, card.noteId);
-      if (pending[key] !== undefined) {
-        const next = { ...pending };
-        delete next[key];
-        pending = next;
-      }
-      return;
-    }
-    pending = {
-      ...pending,
-      [keyOf(placement.artifactId, card.noteId)]: {
-        artifactId: placement.artifactId,
-        noteId: card.noteId,
-        values,
-      },
-    };
-    onPlaceCard(placement.artifactId, card.noteId, values);
-    stack?.push({
-      label: `Undo: ${before === null ? 'place' : 'move'} "${briefly(card.text)}"`,
-      undo: () => {
-        const key = keyOf(placement.artifactId, card.noteId);
-        if (pending[key] !== undefined) {
-          const next = { ...pending };
-          delete next[key];
-          pending = next;
-        }
-        onPlaceCard(placement.artifactId, card.noteId, before);
-      },
-    });
+    queue.drop(placement.artifactId, card.noteId);
   }
 
   function keyOn(
@@ -468,23 +466,31 @@
     if (moved === null) return;
     event.preventDefault();
     event.stopPropagation();
-    if (sameValues(current, moved.values)) return;
+    if (samePlacementValues(current, moved.values)) return;
     const fromTray = current === null;
-    commit(placement, card, moved.values);
+    queue.nudge({
+      artifactId: placement.artifactId,
+      noteId: card.noteId,
+      values: moved.values,
+    });
     if (fromTray) {
       focusedDot = { artifactId: placement.artifactId, noteId: card.noteId };
       focusPending = true;
     }
   }
 
+  function blurMove(event: FocusEvent, placement: PlacementView, card: PlacementCardView): void {
+    const next = event.relatedTarget;
+    if (next instanceof Node) {
+      const dot = dotFor(placement.artifactId, card.noteId);
+      if (dot !== null && (dot === next || dot.contains(next))) return;
+    }
+    queue.flush(placement.artifactId, card.noteId);
+  }
+
   function clearPlacement(placement: PlacementView, card: PlacementCardView): void {
     const before = card.mine;
-    const key = keyOf(placement.artifactId, card.noteId);
-    if (pending[key] !== undefined) {
-      const next = { ...pending };
-      delete next[key];
-      pending = next;
-    }
+    queue.drop(placement.artifactId, card.noteId);
     onPlaceCard(placement.artifactId, card.noteId, null);
     if (before !== null) {
       stack?.push({
@@ -631,6 +637,7 @@
                         onpointerup={(event) => endDrag(event, placement, card)}
                         onpointercancel={(event) => cancelDrag(event, placement, card)}
                         onkeydown={(event) => keyOn(event, placement, card, axes)}
+                        onblur={(event) => blurMove(event, placement, card)}
                       >
                         <span class="placement-marker">{marker}</span>
                         <span class="placement-unplaced-text">{card.text}</span>
@@ -730,6 +737,7 @@
                         onpointerup={(event) => endDrag(event, placement, card)}
                         onpointercancel={(event) => cancelDrag(event, placement, card)}
                         onkeydown={(event) => keyOn(event, placement, card, axes)}
+                        onblur={(event) => blurMove(event, placement, card)}
                       >
                         <span class="placement-dot-mark">{cardIndex + 1}</span>
                       </div>
@@ -1018,13 +1026,6 @@
     min-height: clamp(18rem, 55dvh, 40rem);
     container-type: size;
   }
-  @media (max-width: 40rem) {
-    .placement-field {
-      flex: none;
-      height: min(100vw, 55dvh);
-      min-height: 0;
-    }
-  }
   .placement-scroll {
     display: grid;
     flex: 1 1 0;
@@ -1044,6 +1045,53 @@
       40rem,
       min(calc(100cqw - 1.8rem), calc((100cqh - 1.8rem) * var(--board-aspect, 1.6)))
     );
+  }
+  /* On a phone the plane belongs to the board's single scroll region and comes before the
+     unplaced options: sized from its frame's aspect ratio so a drag can reach all of it, and
+     pinned at the top while the option chips scroll beneath it. */
+  @media (max-width: 40rem) {
+    .placement-surface {
+      height: auto;
+      min-height: 100%;
+      overflow: visible;
+    }
+    .placement-field {
+      order: 1;
+      flex: none;
+      height: auto;
+      min-height: 0;
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      padding-block: 0.5rem;
+      background: var(--color-base-100);
+      container-type: inline-size;
+    }
+    .placement-scroll {
+      display: block;
+      flex: none;
+      align-content: normal;
+      padding: 0;
+      overflow: visible;
+    }
+    .placement-frame {
+      width: 100%;
+      aspect-ratio: var(--board-aspect, 8 / 5);
+    }
+    .placement-field.zoomed .placement-frame {
+      width: max(40rem, 100%);
+    }
+    .placement-field.zoomed .placement-scroll {
+      overflow-x: auto;
+    }
+    .placement-tray {
+      order: 2;
+      max-height: none;
+      padding: 0.25rem 0 0.5rem;
+      overflow: visible;
+      border-bottom: 0;
+      border-top: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+    }
   }
   .placement-cards {
     min-width: 0;

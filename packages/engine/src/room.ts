@@ -18,7 +18,8 @@
  *                   { type: 'flow-snapshot-request', afterSeq }
  *     host → peers  { type: 'flow-event', events }
  *                   { type: 'flow-snapshot', snapshot }
- *                   { type: 'flow-refusal', command, reason }   (to the sender only)
+ *                   { type: 'flow-refusal', command, reason, artifactId?, noteId? }
+ *                                                              (to the sender only)
  */
 import {
   COMMAND_CAPABILITY,
@@ -38,10 +39,25 @@ import {
   type LsStringPlan,
   type RateLimit,
   type SequencedEvent,
+  type SessionMember,
   type SessionState,
 } from './index.js';
 
 import { seatHash } from './seat.js';
+
+/** The card ids a refused command named, carried back for a surface's rollback. */
+function refusedCard(command: Command): { readonly artifactId?: string; readonly noteId?: string } {
+  const artifactId =
+    'artifactId' in command && typeof command.artifactId === 'string'
+      ? command.artifactId
+      : undefined;
+  const noteId =
+    'noteId' in command && typeof command.noteId === 'string' ? command.noteId : undefined;
+  return {
+    ...(artifactId !== undefined ? { artifactId } : {}),
+    ...(noteId !== undefined ? { noteId } : {}),
+  };
+}
 
 /** What the session needs from the transport. */
 export interface FlowTransport {
@@ -624,10 +640,25 @@ export class FlowHost {
     this.#commit?.([]);
   }
 
-  /** Whether `secret` is the seat secret of the admitted member `peer` (see `seat.ts`). */
-  #holdsSeat(peer: string, secret: string): boolean {
-    const member = this.#host.state.roster.find((candidate) => candidate.peer === peer);
-    return member?.seat !== undefined && member.seat === seatHash(secret);
+  /**
+   * The admitted member whose seat secret is `secret` (see `seat.ts`). The socket id a tab used
+   * before a reload is only a hint: a second tab may have overwritten it or another socket may
+   * have briefly taken the seat, while the secret is the proof that survives both. A member the
+   * room removed is never returned, so a removed seat cannot be claimed back.
+   */
+  #seatHolder(secret: string, hint?: string, except?: string): SessionMember | undefined {
+    const hash = seatHash(secret);
+    const holders = this.#host.state.roster.filter(
+      (candidate) =>
+        candidate.seat === hash &&
+        candidate.peer !== except &&
+        !this.#host.state.banned.includes(candidate.peer),
+    );
+    if (hint !== undefined) {
+      const hinted = holders.find((candidate) => candidate.peer === hint);
+      if (hinted !== undefined) return hinted;
+    }
+    return holders[0];
   }
 
   /** Handle one inbound flow body from `from`. */
@@ -669,6 +700,7 @@ export class FlowHost {
               command: String(command.type ?? ''),
               reason: outcome.reason,
               detail: outcome.detail,
+              ...refusedCard(command),
             });
           });
           return;
@@ -682,6 +714,7 @@ export class FlowHost {
             command: String(command.type ?? ''),
             reason: result.reason,
             detail: result.detail,
+            ...refusedCard(command),
           });
         }
         return;
@@ -719,17 +752,36 @@ export class FlowHost {
         const peer = body['peer'];
         const secret = body['secret'];
         // A claim is only believed from the socket it names, and only with the seat's secret:
-        // a peer id is visible to the whole roster, so knowing it proves nothing.
+        // a peer id is visible to the whole roster, so knowing it proves nothing. The seat is
+        // found by the secret, never by the claimed previous socket alone: a stale token or a
+        // second tab of the same browser must not make the seat unclaimable.
         if (
-          typeof previous === 'string' &&
           typeof peer === 'string' &&
-          previous !== peer &&
           peer === from &&
           typeof secret === 'string' &&
-          this.#holdsSeat(previous, secret)
+          !this.#host.state.banned.includes(peer)
         ) {
-          const name = typeof body['name'] === 'string' ? body['name'] : undefined;
-          this.rekey(previous, peer, name);
+          const holder = this.#seatHolder(
+            secret,
+            typeof previous === 'string' ? previous : undefined,
+            peer,
+          );
+          if (holder !== undefined) {
+            const name = typeof body['name'] === 'string' ? body['name'] : undefined;
+            this.rekey(holder.peer, peer, name);
+            // A snapshot request that arrived while the claim was in flight was refused as
+            // not-a-member (K1). The claim succeeded, so answer it now: the rejoining tab is a
+            // member and gets the state it asked for. Unknown or removed peers never reach here.
+            const moved = this.#host.state.roster.find((member) => member.peer === peer);
+            if (moved !== undefined) {
+              const state =
+                moved.agent === true ? redactForAgent(this.#host.state, peer) : this.#host.state;
+              this.sendTo(peer, {
+                type: 'flow-snapshot',
+                snapshot: snapshotOf(state, this.#host.state.updatedAt),
+              });
+            }
+          }
         }
         return;
       }
@@ -751,8 +803,13 @@ export class FlowPeer {
   snapshotRequests = 0;
   /** The events applied by the most recent `receive` (the resilience layer keeps the log). */
   lastApplied: SequencedEvent[] = [];
-  /** The last refusal the host sent this peer, if any. */
-  lastRefusal: { readonly command: string; readonly reason: string } | null = null;
+  /** The last refusal the host sent this peer, if any, with the card it named. */
+  lastRefusal: {
+    readonly command: string;
+    readonly reason: string;
+    readonly artifactId?: string;
+    readonly noteId?: string;
+  } | null = null;
   /** This person's own opaque socket id, when the room gives it one (rejoin mapping). */
   readonly #self: string;
   readonly #listeners = new Set<(state: SessionState) => void>();
@@ -918,6 +975,8 @@ export class FlowPeer {
         this.lastRefusal = {
           command: String(body['command'] ?? ''),
           reason: String(body['reason'] ?? ''),
+          ...(typeof body['artifactId'] === 'string' ? { artifactId: body['artifactId'] } : {}),
+          ...(typeof body['noteId'] === 'string' ? { noteId: body['noteId'] } : {}),
         };
         return;
       }

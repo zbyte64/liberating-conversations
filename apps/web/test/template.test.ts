@@ -44,7 +44,7 @@ const AGREEMENT_LAYOUT: Layout = {
     { id: 'chaotic', label: 'Chaotic' },
   ],
   x: { low: 'Close to certainty', high: 'Far from certainty →' },
-  y: { low: 'Close to agreement', high: 'Far from agreement →' },
+  y: { low: 'Close to agreement', high: '↑ Far from agreement' },
 };
 
 const SCENARIO_LAYOUT: Layout = {

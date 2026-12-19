@@ -622,9 +622,11 @@
     {#if diagram && (tray.length > 0 || shown.length === 0)}
       <div class="board-tray" data-testid="board-tray">
         <p class="tray-hint">{shown.length === 0 ? emptyText : trayHint}</p>
-        {#each tray as card (card.noteId)}
-          {@render sticky(card)}
-        {/each}
+        <div class="tray-cards">
+          {#each tray as card (card.noteId)}
+            {@render sticky(card)}
+          {/each}
+        </div>
       </div>
     {/if}
     <div class={diagram ? 'diagram-scroll' : 'board-wrap'}>

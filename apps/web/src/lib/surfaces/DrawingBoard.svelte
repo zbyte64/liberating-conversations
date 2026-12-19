@@ -256,7 +256,7 @@
   ]}
   onDragEnd={dropped}
 >
-  <section class="drawing-surface" data-testid="drawing-board">
+  <section class="drawing-surface" class:gallery={mode === 'gallery'} data-testid="drawing-board">
     {#if mode === 'practice'}
       <p class="text-base-content/70" data-testid="practice-label">Practice — not kept</p>
     {/if}

@@ -153,7 +153,12 @@ full sentence) and `slots?: { id: kebab; label: string; prefix?: string }[]` (2â
 carries `slot` (`postNote { â€¦, slot }`, required when the artifact declares slots); a
 `votes` artifact may declare `perSlot: true`, which applies `allocation` to each slot
 separately. Surface `statement-builder` shows a column per slot, the votes per slot, and the
-statement assembled from each slot's most-voted card. Shipped in the Statement Builder.
+statement assembled from each slot's most-voted card. Once a per-slot vote has run in an
+earlier step, the slotted cards are settled and read-only for everyone: the engine refuses
+`postNote`, `editNote`, `moveNote`, `deleteNote` and `markNote` (`invalid`) and the surface hides
+the composers, so a winning card cannot be rewritten while its dots stay on it (D4/D5). The
+Markdown export prints the assembled sentence once, under the structure's last step that
+declares the slotted artifact. Shipped in the Statement Builder.
 
 A step artifact may declare `multiple: true` on a `notes` declaration: that artifact takes
 many cards per person, the composer always appends, and the writer's cards are listed under it

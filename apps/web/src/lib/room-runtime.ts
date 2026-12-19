@@ -32,9 +32,12 @@ import {
   type ResilientFlowOptions,
 } from '@libcon/agent-peer';
 import { seatHash } from '@libcon/engine';
+import type { OwnerStateStore } from './owner-state.js';
+import { indexedDbOwnerStateStore } from './owner-state.js';
 import type { RestoredSession, RejoinToken, SessionStore } from './rejoin.js';
 import { loadRejoinToken, newSeatSecret, restoreEnabled, saveRejoinToken } from './rejoin.js';
 import type { RoomState } from './room-session.js';
+import { recallRoomKey } from './urls.js';
 
 /** The role this browser chose in the lobby (`null` before it chose). */
 export type RoomChoice = 'host' | 'guest' | null;
@@ -249,11 +252,24 @@ export function roleView(options: {
  * connection. The transport's roster is admission order, which is what `rankDeputies` reads
  * after the stability tier (ADR 0026).
  */
-export function presenceOf(room: Pick<RoomState, 'roster'>, ownPeerId: string): PresenceView[] {
+export function presenceOf(
+  room: Pick<RoomState, 'roster'> & Partial<Pick<RoomState, 'relayPeers'>>,
+  ownPeerId: string,
+): PresenceView[] {
   const peers: PresenceView[] = [];
+  const seen = new Set<string>();
   for (const entry of room.roster) {
-    if (entry.peerId === '' || entry.peerId === ownPeerId) continue;
+    if (entry.peerId === '' || entry.peerId === ownPeerId || seen.has(entry.peerId)) continue;
+    seen.add(entry.peerId);
     peers.push({ peer: entry.peerId, kind: 'browser', stable: true });
+  }
+  // A socket the relay lists but the room roster does not (a knocker, a second tab of this
+  // browser, the room's own host before admission) is still present for the owner's reclaim
+  // decision; it is not a deputy candidate, which `ResilientFlow` filters by roster membership.
+  for (const peer of room.relayPeers ?? []) {
+    if (peer === '' || peer === ownPeerId || seen.has(peer)) continue;
+    seen.add(peer);
+    peers.push({ peer, kind: 'browser', stable: true });
   }
   return peers;
 }
@@ -369,6 +385,14 @@ export interface AttachOptions {
   readonly owner?: boolean;
   readonly stores: RuntimeStores;
   readonly options?: RuntimeFlowOptions;
+  /**
+   * The room key the owner's saved state is encrypted under. When omitted, the key this tab
+   * already resolved for the room (sessionStorage) is used; without either, no saved copy is
+   * kept or restored.
+   */
+  readonly roomKey?: string;
+  /** The store for the owner's saved state (injectable for tests). */
+  readonly ownerStore?: OwnerStateStore;
 }
 
 /** The attached composition the page holds. */
@@ -453,11 +477,71 @@ export function attachFlow(options: AttachOptions): Attached {
       created.rejoin(previous);
     }
   }
-  saveRejoinToken(
-    options.roomId,
-    { peerId: ownPeerId, name: options.ownName, secret: seat },
-    options.stores.localStorage,
-  );
+  // The rejoin token is saved only once the session itself lists this socket: a second tab
+  // that never gets into the room (or a knock still pending) must not overwrite the browser's
+  // identity with a socket the room does not know.
+  let tokenSaved = false;
+  let stopToken: (() => void) | null = null;
+  const saveTokenIfConfirmed = (): void => {
+    if (tokenSaved) return;
+    const state = created.state;
+    if (state.banned.includes(ownPeerId)) return;
+    if (!state.roster.some((member) => member.peer === ownPeerId)) return;
+    tokenSaved = true;
+    stopToken?.();
+    stopToken = null;
+    saveRejoinToken(
+      options.roomId,
+      { peerId: ownPeerId, name: options.ownName, secret: seat },
+      options.stores.localStorage,
+    );
+  };
+  stopToken = created.onChange(saveTokenIfConfirmed);
+  saveTokenIfConfirmed();
+
+  // The owner keeps the last committed state on this device, sealed under the room key, so a
+  // reload alone (or with agents only) can take the room back instead of starting empty. A
+  // fresh owner host drops any older copy; a returning owner loads it as a reclaim base.
+  const owner = options.owner === true;
+  const roomKey = options.roomKey ?? recallRoomKey(options.roomId, globalThis.sessionStorage);
+  const ownerStore = options.ownerStore ?? indexedDbOwnerStateStore();
+  if (owner && role === 'state-host') {
+    void ownerStore.clear(options.roomId).catch(() => undefined);
+  }
+  if (owner && role !== 'state-host' && roomKey !== null && roomKey !== undefined) {
+    void ownerStore
+      .load(options.roomId, roomKey)
+      .then((saved) => {
+        if (saved !== null) created.restoreSaved(saved);
+      })
+      .catch(() => undefined);
+  }
+  if (owner && roomKey !== null && roomKey !== undefined) {
+    let clearedForEnd = false;
+    const remember = (): void => {
+      const state = created.state;
+      if (state.stopped || state.banned.includes(ownPeerId)) {
+        if (!clearedForEnd) {
+          clearedForEnd = true;
+          void ownerStore.clear(options.roomId).catch(() => undefined);
+        }
+        return;
+      }
+      // Only while this tab holds the owner seat: the room names this socket as its owner (a
+      // fresh host, a reclaimed owner, or the owner's tab following a promoted deputy). The
+      // store keeps the highest committed seq, so overlapping saves cannot regress the copy.
+      if (state.roomHost !== ownPeerId) return;
+      if (state.current === null && state.summary === null) return;
+      void ownerStore
+        .save(
+          { roomId: options.roomId, savedAt: Date.now(), state, log: [...created.log] },
+          roomKey,
+        )
+        .catch(() => undefined);
+    };
+    created.onChange(remember);
+    remember();
+  }
   return { flow: created, roomHost, isHostRole: role === 'state-host', seat };
 }
 

@@ -31,29 +31,8 @@
   --xy-edge-label-color: var(--color-base-content);
   --xy-edge-label-background-color: var(--color-base-100);
 }
-/* On a phone, and on a landscape phone (short), the map is as tall as it is wide: the rings'
-   square then fills the board, which is the most room a 20-name map can have. The root grows
-   with its lists instead of filling the board, so the composers' dock (a sticky board-composer)
-   stays pinned at the board's lower edge while the map and lists scroll under it. */
-@media (max-width: 47.99rem), (max-height: 500px) {
-  .network-map {
-    height: auto;
-    min-height: 100%;
-  }
-
-  .nm-map {
-    flex: none;
-  }
-
-  .nm-flow {
-    flex: none;
-    aspect-ratio: 1 / 1;
-  }
-
-  .nm-ledger {
-    flex: none;
-  }
-}
+/* Phone rules for the map and ledger live after `.nm-ledger` (below), so the ledger's base
+   flex and overflow do not win over them by source order. */
 
 /* The map is fitted to its box, so a 6px dot would shrink to about a pixel and the drag would
    miss it: the handle's hit area is a larger invisible square around the dot. */
@@ -331,6 +310,32 @@
   min-height: 6rem;
   min-width: 0;
   overflow-y: auto;
+}
+
+/* On a phone, and on a landscape phone (short), the map is as tall as it is wide: the rings'
+   square then fills the board, which is the most room a 20-name map can have. The root grows
+   with its lists instead of filling the board, so the composers' dock (a sticky board-composer)
+   stays pinned at the board's lower edge while the map and lists scroll under it. The ledger
+   lets the stage scroll instead of becoming a nested scroller. */
+@media (max-width: 47.99rem), (max-height: 500px) {
+  .network-map {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .nm-map {
+    flex: none;
+  }
+
+  .nm-flow {
+    flex: none;
+    aspect-ratio: 1 / 1;
+  }
+
+  .nm-ledger {
+    flex: none;
+    overflow: visible;
+  }
 }
 
 .nm-list,

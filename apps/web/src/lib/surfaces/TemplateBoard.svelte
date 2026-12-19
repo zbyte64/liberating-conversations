@@ -20,7 +20,8 @@
   // The Spiral Journal (catalog §2.2) adds three things. A prompt step's `activeZone` is the one
   // quadrant that is lit and that new cards land in (once, on arrival; the author's client
   // places them). A declared status (`circled`) is a toggle on each card, drawn as a hand-drawn
-  // circle. The share step lays each person's carried cards out on a journal page.
+  // circle. The share step lays each person's carried cards out as four quarter lists on a
+  // journal page beside a small spiral.
 
   import type { Attachment } from 'svelte/attachments';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -39,6 +40,7 @@
   import {
     attachmentOf,
     briefly,
+    CARD_CENTRE,
     cardZones,
     clampToZone,
     inkOf,
@@ -46,6 +48,7 @@
     freeSpot,
     occupiedZones,
     zoneBox,
+    type BoardTemplate,
     type Place,
   } from './template';
 
@@ -193,6 +196,24 @@
   }
 
   /**
+   * The quarter a share-page card belongs to: the zone whose rectangle holds the card's
+   * centre (a card on the centre line counts for the first quarter).
+   */
+  function quarterOf(template: BoardTemplate, pos: Place | undefined): string | undefined {
+    if (pos === undefined) return undefined;
+    const centre = { x: pos.x + CARD_CENTRE.x, y: pos.y + CARD_CENTRE.y };
+    const zone = template.zones.find(
+      (candidate) =>
+        candidate.shape.kind === 'rect' &&
+        centre.x >= candidate.shape.x &&
+        centre.x <= candidate.shape.x + candidate.shape.w &&
+        centre.y >= candidate.shape.y &&
+        centre.y <= candidate.shape.y + candidate.shape.h,
+    );
+    return zone?.id ?? cardZones(template, pos)[0];
+  }
+
+  /**
    * Where my card goes: inside the prompt's quadrant, my quadrant on the matrix, and on the
    * journal clear of a quadrant's name; anywhere else otherwise.
    */
@@ -310,25 +331,36 @@
         {#each pageOwners as [owner, ownerName] (owner)}
           {@const mine = items.filter((card) => card.owner === owner)}
           <section class="journal-page" data-testid="journal-page" data-owner={owner}>
-            <h4 class="journal-page-title">{ownerName}</h4>
-            <div class="journal-page-art" style:--board-aspect={current.aspect}>
-              <TemplateArt drawing={current}>{@render zoneLabels()}</TemplateArt>
-              {#each mine as card (card.noteId)}
-                {#if card.pos}
-                  {@const at = clearOfTitles(current, card.pos)}
-                  <article
-                    class="journal-card"
-                    data-testid="journal-card"
-                    style:left="{at.x * 100}%"
-                    style:top="{at.y * 100}%"
-                    style:background={inkOf(card.owner)}
-                  >
-                    <p>{card.text}</p>
-                    {#if card.status !== undefined}
-                      <CircleMark noteId={card.noteId} />
-                    {/if}
-                  </article>
-                {/if}
+            <header class="journal-page-head">
+              <h4 class="journal-page-title">{ownerName}</h4>
+              <div class="journal-page-art" style:--board-aspect={current.aspect}>
+                <TemplateArt drawing={current} />
+              </div>
+            </header>
+            <div class="journal-quarters">
+              {#each current.zones as zone (zone.id)}
+                {@const title = zoneTitles.get(zone.id) ?? zone.label}
+                {@const cards = mine.filter((card) => quarterOf(current, card.pos) === zone.id)}
+                <section class="journal-quarter" data-testid="journal-quarter" data-zone={zone.id}>
+                  <h5 class="journal-quarter-title">{title}</h5>
+                  {#if cards.length > 0}
+                    <ul class="journal-quarter-cards">
+                      {#each cards as card (card.noteId)}
+                        <li
+                          class="journal-card"
+                          class:circled={card.status !== undefined}
+                          data-testid="journal-card"
+                          data-circled={card.status !== undefined}
+                          style:background={inkOf(card.owner)}
+                        >
+                          <p>{card.text}</p>
+                        </li>
+                      {/each}
+                    </ul>
+                  {:else}
+                    <p class="journal-quarter-empty">Nothing circled</p>
+                  {/if}
+                </section>
               {/each}
             </div>
             {#each mine.filter((card) => !card.pos) as card (card.noteId)}

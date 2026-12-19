@@ -88,7 +88,7 @@ role goes back to them. The state host decides both, as it decides every other e
   (ADR 0006), and the owner's return reverts it. An acting host can never remove the owner:
   the owner is still `isHost` for the protection rules in `commands.ts`.
 - A shared computer keeps the seat secret after the tab closes. Clearing the room from local
-  history (ADR 0010) must clear the secret too.
+  history (ADR 0010) must clear the secret and the owner's saved state too.
 - Tests: engine rules for appointment order (facilitator first, never an agent), scope revert,
   owner return while a second acting host acts, and the owner-protection rules under an acting
   host; transport/runtime tests for the 8 s grace not firing on a reload; e2e: owner closes the
@@ -105,14 +105,27 @@ in. Three rules close that gap:
    longer than a deputy needs to take over (the presence bound, about 2.8 s, plus 2 s) and whose
    last host has left the relay takes the state host role itself, from the state it holds, and
    opens the door. An elected deputy that the relay still lists promotes first; the owner waits
-   for it up to a second bound. A room it never heard any state for starts from the owner's own
-   bootstrap (itself as the room's host).
+   for it up to a second bound. The owner's tab keeps its last committed state and log in
+   encrypted IndexedDB under the room key, keyed by room id, only while it holds the owner seat;
+   a reload takes the room back from that copy, alone or with agents only, instead of starting
+   empty. It never bootstraps a room it never heard any state for while other sockets are still
+   present on the relay: the state is asked for instead, so a second tab cannot split the room.
+   The saved copy is cleared when the session ends (or the room is forgotten).
 2. **A removed person never runs the room.** Only roster members stand for deputy; a deputy who
    is removed loses the nomination at the next heartbeat, and a browser that sees itself removed
    drops its replica. A removed person's socket stays on the relay (their tab says they were
    removed), which is how the 2026-12-16 run handed a room to one.
 3. **An ended session has no host to lose.** After the string stops, the owner leaving (closing
    the tab, going home to read the saved review) raises no host-lost banner and no takeover.
+4. **A seat is claimed by its secret.** A rejoin claim finds the admitted member whose seat hash
+   matches the secret; the previous socket id is only a hint. The rejoin token in local storage
+   is written only once the session lists the new socket, so a second tab that never got into
+   the room cannot overwrite the browser's identity. An early snapshot request refused because
+   the socket is not a member yet re-sends the claim and asks again; unknown and removed sockets
+   still receive no state.
+5. **A returning knocker knocks again at once.** A tab that reconnects with its seat repeats its
+   knock every second for its first ten seconds (then the steady 5 s cadence), so a reload reaches
+   the door as soon as the new state host opens it instead of waiting out the 5 s interval.
 
 The relay also starts each incarnation's peer numbering at a random point, so a room woken
 from hibernation does not hand a new socket the id of someone the session still knows.

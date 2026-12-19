@@ -484,6 +484,11 @@ export interface SessionState {
   /** The current structure step, or null before the session starts. */
   readonly current: StepPosition | null;
   /**
+   * How far each string entry ran: the highest step index it reached. A structure finished
+   * early must not apply a later step's carry filter to the cards it never carried.
+   */
+  readonly reached?: readonly { readonly stringIndex: number; readonly stepIndex: number }[];
+  /**
    * The widening steps the running structure has skipped so far, in order. Reset when the next
    * entry starts; kept across rounds. The client shows these so nobody thinks a step vanished.
    */

@@ -136,6 +136,50 @@ describe('flow session: facilitator console', () => {
     expect(plain.view().refusal).toBe('missing-capability');
     expect(host.view().started).toBe(false);
   });
+
+  it('names the refused command card and clears the refusal when the step changes', () => {
+    const { host, participant } = room();
+    host.start('1-2-4-all');
+    participant.command({
+      type: 'placeCard',
+      artifactId: 'map',
+      noteId: 'n9',
+      values: null,
+    });
+    expect(participant.view().refusal).toBe('unknown-artifact');
+    expect(participant.view().refusedCommand).toEqual({
+      type: 'placeCard',
+      artifactId: 'map',
+      noteId: 'n9',
+    });
+    host.advance();
+    expect(participant.view().stepIndex).toBe(3);
+    expect(participant.view().refusal).toBe('');
+    expect(participant.view().refusedCommand).toBeNull();
+  });
+
+  it('marks settled statement pieces read-only after the vote', () => {
+    const { host, participant } = room();
+    host.start('statement-builder');
+    participant.saveNote('pieces', 'every team', undefined, undefined, { slot: 'who' });
+    expect(
+      participant.view().artifacts.find((artifact) => artifact.artifactId === 'pieces')?.readOnly,
+    ).toBeUndefined();
+    host.advance();
+    expect(participant.view().stepId).toBe('choose');
+    expect(
+      participant.view().artifacts.find((artifact) => artifact.artifactId === 'pieces')?.readOnly,
+    ).toBeUndefined();
+    host.advance();
+    expect(participant.view().stepId).toBe('assemble');
+    const pieces = participant
+      .view()
+      .artifacts.find((artifact) => artifact.artifactId === 'pieces');
+    expect(pieces?.readOnly).toBe(true);
+    if (pieces?.noteId === undefined) throw new Error('the carried piece is on the board');
+    participant.editNote('pieces', pieces.noteId, 'only senior engineers');
+    expect(participant.view().refusal).toBe('invalid');
+  });
 });
 
 describe('flow session: participant view', () => {

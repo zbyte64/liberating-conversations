@@ -28,29 +28,52 @@ function leftBehindFor(state: SessionState): Map<string, Set<string>> {
       (candidate) => candidate.id === entry.structureId,
     );
     if (structure === undefined) continue;
+    const reached =
+      state.reached?.find((candidate) => candidate.stringIndex === entryIndex)?.stepIndex ??
+      structure.steps.length - 1;
     const stepIds = new Set(structure.steps.map((step) => step.id));
     const order = new Map(structure.steps.map((step, position) => [step.id, position]));
     const instance = state.outputs.filter(
       (value) =>
-        (value.entry === undefined || value.entry === entryIndex) && stepIds.has(value.stepId),
+        (value.entry === undefined || value.entry === entryIndex) &&
+        stepIds.has(value.stepId) &&
+        (order.get(value.stepId) ?? Infinity) <= reached,
     );
     const keys = new Set<string>();
     for (const [index, filtering] of structure.steps.entries()) {
+      if (index > reached) continue;
       for (const declared of filtering.artifacts) {
         if (declared.carryStatus === undefined) continue;
-        const newest = new Map<string, Artifact>();
+        const before = new Map<string, { value: Artifact; at: number }>();
+        const sharedAtFilter = new Set<string>();
         for (const value of instance) {
-          const at = order.get(value.stepId);
           if (value.artifactId !== declared.id || value.noteId === undefined) continue;
-          if (at === undefined || at >= index) continue;
+          const at = order.get(value.stepId);
+          if (at === undefined) continue;
           const key = cardKey(value);
-          const held = newest.get(key);
-          if (held === undefined || (order.get(held.stepId) ?? 0) <= at) newest.set(key, value);
-        }
-        for (const [key, value] of newest) {
-          if (value.status === undefined || !declared.carryStatus.includes(value.status)) {
-            keys.add(key);
+          if (at < index) {
+            const held = before.get(key);
+            if (
+              held === undefined ||
+              at > held.at ||
+              (at === held.at && value.updatedAt >= held.value.updatedAt)
+            ) {
+              before.set(key, { value, at });
+            }
+          } else if (
+            at === index &&
+            value.status !== undefined &&
+            declared.carryStatus.includes(value.status)
+          ) {
+            sharedAtFilter.add(key);
           }
+        }
+        for (const [key, prior] of before) {
+          const passed =
+            (prior.value.status !== undefined &&
+              declared.carryStatus.includes(prior.value.status)) ||
+            sharedAtFilter.has(key);
+          if (!passed) keys.add(key);
         }
       }
     }

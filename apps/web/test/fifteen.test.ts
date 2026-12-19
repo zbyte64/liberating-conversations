@@ -110,6 +110,34 @@ describe('keptBackCards', () => {
     ];
     expect(keptBackCards(board, 'solo-notes', 'ada').map((card) => card.noteId)).toEqual(['n2']);
   });
+
+  it('lists a card kept from an earlier step but not one added on the running step', () => {
+    const board: FlowView['myNotesBoard'] = [
+      {
+        artifactId: 'solo-notes',
+        noteId: 'n2',
+        owner: 'ada',
+        ownerName: 'Ada',
+        text: 'kept from solo',
+        stepId: 'solo',
+        bornStepId: 'solo',
+        held: false,
+      },
+      {
+        artifactId: 'solo-notes',
+        noteId: 'n5',
+        owner: 'ada',
+        ownerName: 'Ada',
+        text: 'added during consultation',
+        stepId: 'consultation',
+        bornStepId: 'consultation',
+        held: false,
+      },
+    ];
+    expect(
+      keptBackCards(board, 'solo-notes', 'ada', 'consultation').map((card) => card.noteId),
+    ).toEqual(['n2']);
+  });
 });
 
 describe('sharedCards', () => {

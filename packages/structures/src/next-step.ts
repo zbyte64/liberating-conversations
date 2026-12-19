@@ -26,7 +26,7 @@ export const nextStep: StructureInput = {
   id: NEXT_STEP_ID,
   title: 'Next Step',
   summary:
-    'A closing step for a string: the room reviews the side boards, open items first, then everyone says in one line what they will do next and what would help, so the group leaves with commitments rather than intentions.',
+    'A closing step for a string: everyone says in one line what they will do next and what would help, so the group leaves with commitments rather than intentions.',
   attribution: {
     authors: 'Liberating Conversations',
     url: 'https://www.liberatingstructures.com/',
@@ -40,16 +40,16 @@ export const nextStep: StructureInput = {
   summaryScreen: {
     title: 'Where we ended up',
     prompt:
-      '{structure} is done and there is no structure after it. Read back the side boards, open items first, and what was committed to.',
+      '{structure} is done and there is no structure after it. Read back what was committed to.',
   },
   steps: [
     {
       id: 'next-step',
       title: 'My next step',
       prompt:
-        'Review the side boards first, open items before what is marked addressed. Then, in one line: what will you do next, and what would help? Keep the commitment you already made if it still fits, or say what changed and why.',
+        'In one line: what will you do next, and what would help? Keep the commitment you already made if it still fits, or say what changed and why.',
       facilitatorNote:
-        'Review the side boards with the room, open items first. Read the commitments back; nobody approves them, the group hears them so it can help.',
+        'Read the commitments back; nobody approves them, the group hears them so it can help.',
       grouping: { kind: 'all' },
       durationMs: 180_000,
       rounds: 1,

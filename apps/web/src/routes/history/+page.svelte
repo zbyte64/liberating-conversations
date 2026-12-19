@@ -11,6 +11,7 @@
     type SessionResults,
   } from '#lib/history';
   import { clearRejoinToken, indexedDbSessionStore } from '#lib/rejoin';
+  import { clearAllOwnerState, clearOwnerState } from '#lib/owner-state';
   import {
     exportSessionMarkdown,
     importSessionJson,
@@ -106,6 +107,7 @@
     try {
       await historyStore.remove(entry.roomId);
       clearRejoinToken(entry.roomId, localStorage);
+      await clearOwnerState(entry.roomId);
       expanded = expanded.filter((room) => room !== entry.roomId);
       confirmingDelete = null;
       await refresh();
@@ -122,6 +124,7 @@
     try {
       await historyStore.clear();
       await sessionStore.clearAll();
+      await clearAllOwnerState();
       for (let index = localStorage.length - 1; index >= 0; index -= 1) {
         const key = localStorage.key(index);
         if (key?.startsWith('libcon.restore.') || key?.startsWith('libcon.session.')) {

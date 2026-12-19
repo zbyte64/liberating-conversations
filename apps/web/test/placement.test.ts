@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
+  PlacementQueue,
   axisName,
   axisPairOf,
   dotPoint,
@@ -9,6 +10,7 @@ import {
   spreadOf,
   summarizeSpread,
   valuesAt,
+  type PlacementMove,
   type PlacementValue,
   type PlaneLayout,
 } from '#lib/surfaces/placement';
@@ -104,6 +106,92 @@ describe('placement axes and geometry', () => {
     const axes = axisPairOf(PLANE, ['impact']);
     expect(nudgeValues({ impact: 0.5 }, axes, 'ArrowUp')).toBeNull();
     expect(nudgeValues({ impact: 0.5 }, axes, 'ArrowRight')?.values).toEqual({ impact: 0.55 });
+  });
+});
+
+describe('placement pending queue', () => {
+  const move = (noteId: string, effort: number): PlacementMove => ({
+    artifactId: 'placements',
+    noteId,
+    values: { effort, impact: 0.5 },
+  });
+
+  it('coalesces arrow-key nudges into one command after the presses stop', () => {
+    vi.useFakeTimers();
+    try {
+      const sent: PlacementMove[] = [];
+      const queue = new PlacementQueue({ send: (candidate) => sent.push(candidate) });
+      queue.nudge(move('n1', 0.55));
+      vi.advanceTimersByTime(150);
+      queue.nudge(move('n1', 0.65));
+      vi.advanceTimersByTime(200);
+      expect(sent).toEqual([]);
+      expect(queue.get('placements', 'n1')?.values).toEqual({ effort: 0.65, impact: 0.5 });
+      vi.advanceTimersByTime(50);
+      expect(sent).toEqual([move('n1', 0.65)]);
+      // A later blur or click does not repeat the value the debounce already sent.
+      queue.flush('placements', 'n1');
+      expect(sent).toHaveLength(1);
+      queue.nudge(move('n1', 0.7));
+      queue.flushQueued();
+      expect(sent).toEqual([move('n1', 0.65), move('n1', 0.7)]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('flushes a pending nudge on blur or before another control is pressed', () => {
+    vi.useFakeTimers();
+    try {
+      const sent: PlacementMove[] = [];
+      const queue = new PlacementQueue({ send: (candidate) => sent.push(candidate) });
+      queue.nudge(move('n1', 0.55));
+      queue.flush('placements', 'n1');
+      expect(sent).toEqual([move('n1', 0.55)]);
+      vi.advanceTimersByTime(300);
+      expect(sent).toHaveLength(1);
+
+      queue.nudge(move('n2', 0.7));
+      queue.flushQueued();
+      expect(sent).toEqual([move('n1', 0.55), move('n2', 0.7)]);
+      vi.advanceTimersByTime(300);
+      expect(sent).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops the refused card back to its last accepted position and cancels its send', () => {
+    vi.useFakeTimers();
+    try {
+      const sent: PlacementMove[] = [];
+      const queue = new PlacementQueue({ send: (candidate) => sent.push(candidate) });
+      queue.nudge(move('n1', 0.55));
+      queue.preview(move('n2', 0.8));
+      expect(queue.rollback({ type: 'placeCard', artifactId: 'placements', noteId: 'n1' })).toEqual(
+        move('n1', 0.55),
+      );
+      expect(queue.get('placements', 'n1')).toBeUndefined();
+      expect(queue.get('placements', 'n2')).toBeDefined();
+      expect(
+        queue.rollback({ type: 'vote', artifactId: 'placements', noteId: 'n2' }),
+      ).toBeUndefined();
+      vi.advanceTimersByTime(300);
+      expect(sent).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops a move once its accepted echo matches, leaving other moves pending', () => {
+    const queue = new PlacementQueue({ send: () => undefined });
+    queue.nudge(move('n1', 0.55));
+    queue.nudge(move('n2', 0.7));
+    queue.reconcile((candidate) => candidate.noteId === 'n1');
+    expect(queue.get('placements', 'n1')).toBeUndefined();
+    expect(queue.get('placements', 'n2')).toBeDefined();
+    queue.clear();
+    expect(queue.get('placements', 'n2')).toBeUndefined();
   });
 });
 

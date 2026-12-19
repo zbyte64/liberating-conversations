@@ -53,10 +53,14 @@ test.describe('Impact & Effort Map', () => {
       // On a phone the card list sits below the plane in the one scrolling surface.
       await room.page.setViewportSize({ width: 390, height: 844 });
       const plane = await room.page.locator('.placement-field').boundingBox();
+      const tray = await room.page.getByTestId('placement-tray').boundingBox();
       const cards = await room.page.locator('.placement-cards').boundingBox();
       expect(plane).not.toBeNull();
+      expect(tray).not.toBeNull();
       expect(cards).not.toBeNull();
-      expect(cards?.y ?? 0).toBeGreaterThanOrEqual((plane?.y ?? 0) + (plane?.height ?? 0) - 1);
+      // The plane comes before the option list and the card list in the board's one scroll.
+      expect(tray?.y ?? 0).toBeGreaterThanOrEqual((plane?.y ?? 0) + (plane?.height ?? 0) - 1);
+      expect(cards?.y ?? 0).toBeGreaterThanOrEqual((tray?.y ?? 0) + (tray?.height ?? 0) - 1);
 
       // "Discuss and choose" declares priority dots: toggles on cards, sealed count, remaining.
       await room.page.setViewportSize({ width: 1440, height: 900 });

@@ -9,6 +9,7 @@
   import Chair from './Chair.svelte';
   import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
   import NoteBoard from './NoteBoard.svelte';
+  import { carriedLabel, fishbowlQuestionOf } from './fishbowl';
   import { paper, reducedMotion } from './motion';
   import { asCard, type SurfaceProps } from './props';
   import {
@@ -110,15 +111,17 @@
     view.artifacts.find((value) => value.artifactId === 'observations' && value.kind === 'notes')
       ?.artifactId,
   );
-  const ownQuestion = $derived(
-    questionCards.find((card) => card.owner === ownPeerId) ?? questionCards[0],
-  );
+  const questionSteps = $derived(view.structureSteps.map((step) => step.id));
+  const fishbowlQuestion = $derived(fishbowlQuestionOf(questionCards, questionSteps));
+  const currentQuestion = $derived(fishbowlQuestion.current);
+  const carriedQuestions = $derived(fishbowlQuestion.carried);
+  const carriedQuestionsLabel = $derived(carriedLabel(carriedQuestions));
   let questionDraft = $state('');
   let questionTouched = $state(false);
   $effect(() => {
     if (questionTouched) return;
-    if (ownQuestion === undefined) return;
-    questionDraft = ownQuestion.text;
+    if (currentQuestion === undefined) return;
+    questionDraft = currentQuestion.text;
     questionTouched = true;
   });
 
@@ -126,8 +129,10 @@
     event.preventDefault();
     const text = questionDraft.trim();
     if (text === '' || questionId === undefined || !view.canFacilitate) return;
-    if (ownQuestion?.noteId !== undefined) {
-      if (ownQuestion.text !== text) onEditNote(questionId, ownQuestion.noteId, text);
+    // Only the current question born in this structure is edited; a carried card is never
+    // rewritten by saving the question.
+    if (currentQuestion?.noteId !== undefined) {
+      if (currentQuestion.text !== text) onEditNote(questionId, currentQuestion.noteId, text);
     } else {
       onSaveNote(questionId, text);
     }
@@ -254,6 +259,19 @@
   </section>
 {/snippet}
 
+{#snippet questionCarried()}
+  {#if carriedQuestions.length > 0}
+    <details class="seat-brought" data-testid="seat-brought">
+      <summary>{carriedQuestionsLabel}</summary>
+      <ul class="seat-brought-list">
+        {#each carriedQuestions as card (card.noteId)}
+          <li class="seat-brought-card" data-testid="seat-brought-card">{card.text}</li>
+        {/each}
+      </ul>
+    </details>
+  {/if}
+{/snippet}
+
 {#snippet table()}
   <div class="spot-table" data-testid="spotlight-table">
     {#if client !== undefined}
@@ -302,11 +320,9 @@
 <div class="spot" data-testid="spotlight-stage" data-stage={seatState ? 'open-seats' : stage.kind}>
   {#if seatState}
     <section class="seat-mode" data-testid="seat-mode" aria-label="Open circle">
-      {#if questionCards.length > 0}
+      {#if currentQuestion !== undefined}
         <div class="seat-question" data-testid="seat-question">
-          {#each questionCards as card (card.noteId)}
-            <p>{card.text}</p>
-          {/each}
+          <p>{currentQuestion.text}</p>
         </div>
       {:else}
         <p class="spot-line" data-testid="seat-question-empty">
@@ -392,6 +408,7 @@
           'Write what you observe…',
         )}
       {/if}
+      {@render questionCarried()}
     </section>
   {:else if stage.kind === 'reflect'}
     <section class="spot-reflect" data-testid="spotlight-reflect">
@@ -628,11 +645,9 @@
     {/if}
   {:else if stage.kind === 'other'}
     <section class="seat-frame" data-testid="spotlight-question-frame">
-      {#if questionCards.length > 0}
+      {#if currentQuestion !== undefined}
         <div class="seat-question" data-testid="spotlight-question">
-          {#each questionCards as card (card.noteId)}
-            <p>{card.text}</p>
-          {/each}
+          <p>{currentQuestion.text}</p>
         </div>
       {/if}
       {#if view.canFacilitate}
@@ -654,14 +669,15 @@
             class="btn btn-primary btn-sm"
             data-testid="spotlight-question-save"
           >
-            {ownQuestion?.noteId === undefined ? 'Set question' : 'Save question'}
+            {currentQuestion?.noteId === undefined ? 'Set question' : 'Save question'}
           </button>
         </form>
-      {:else if questionCards.length === 0}
+      {:else if currentQuestion === undefined}
         <p class="spot-line" data-testid="spotlight-question-waiting">
           The facilitator is framing the question.
         </p>
       {/if}
+      {@render questionCarried()}
     </section>
   {:else if stage.kind === 'satellites'}
     {#if view.role === 'observer' && view.myGroup !== null}
@@ -887,6 +903,32 @@
   }
   .seat-question p {
     margin: 0;
+  }
+  .seat-brought {
+    align-self: center;
+    width: min(100%, 34rem);
+    font-size: 0.9rem;
+  }
+  .seat-brought summary {
+    cursor: pointer;
+    padding: 0.35rem 0.65rem;
+    border-radius: 0.6rem;
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+    color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
+  }
+  .seat-brought-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0.35rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .seat-brought-card {
+    padding: 0.45rem 0.65rem;
+    border-radius: 0.5rem;
+    background: var(--color-base-200);
+    opacity: 0.85;
   }
   .seat-prompt {
     margin: 0;

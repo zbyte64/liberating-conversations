@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SHIPPED_BOARDS } from '@libcon/structures';
   import { ArrowRight, ChevronDown, ChevronUp, Download, Plus, X } from '@lucide/svelte';
 
   import {
@@ -18,13 +19,19 @@
     formatDuration,
     importDraft,
     loadLocally,
+    MAX_BOARDS,
     MAX_ENTRIES,
     move,
     newBuilder,
+    newMapping,
     nextSuggestions,
+    noCarryTargetsReason,
     palette,
     remove,
+    renameBoard,
     saveLocally,
+    setBoard,
+    setBoardPrompt,
     setCarryOver,
     setDuration,
     setInvitation,
@@ -181,6 +188,11 @@
   /** The rung of the "Where is the group stuck?" ladder filtering the picker, if any. */
   let stuckRung = $state<StuckRung | null>(null);
   const choices = $derived(palette(stuckRung));
+  /** The string's side boards and the shipped presets it does not carry yet. */
+  const boards = $derived(draft.boards ?? []);
+  const missingBoards = $derived(
+    SHIPPED_BOARDS.filter((board) => !boards.some((current) => current.id === board.id)),
+  );
 </script>
 
 <section
@@ -267,6 +279,10 @@
       {#each draft.entries as entry, index (entry.key)}
         {@const structure = structureOf(entry.structureId)}
         {@const nextChoices = nextSuggestions(entry.structureId)}
+        {@const previousSources = artifactsOf(draft.entries[index - 1]?.structureId ?? '')}
+        {@const carryTargets = artifactsOf(entry.structureId, 'first')}
+        {@const mapping = newMapping(draft, index)}
+        {@const noTargets = noCarryTargetsReason(entry.structureId)}
         <li
           class="flex flex-col gap-4 rounded-box bg-base-200 p-4 shadow-[var(--shadow-paper)]"
           data-testid="builder-entry"
@@ -383,7 +399,7 @@
                         ),
                       )}
                   >
-                    {#each artifactsOf(draft.entries[index - 1]?.structureId ?? '') as artifact (artifact.id)}
+                    {#each previousSources as artifact (artifact.id)}
                       <option value={artifact.id}>{artifact.label}</option>
                     {/each}
                   </select>
@@ -404,7 +420,7 @@
                         ),
                       )}
                   >
-                    {#each artifactsOf(entry.structureId, 'first') as artifact (artifact.id)}
+                    {#each carryTargets as artifact (artifact.id)}
                       <option value={artifact.id}>{artifact.label}</option>
                     {/each}
                   </select>
@@ -441,28 +457,19 @@
                   </button>
                 </div>
               {/each}
-              {#if artifactsOf(draft.entries[index - 1]?.structureId ?? '').length > 0 && artifactsOf(entry.structureId, 'first').length > 0}
+              {#if mapping}
                 <button
                   type="button"
                   class="btn btn-ghost btn-sm self-start"
                   data-testid="builder-carry-add"
-                  onclick={() =>
-                    update(
-                      setCarryOver(
-                        draft,
-                        index,
-                        {
-                          fromArtifact:
-                            artifactsOf(draft.entries[index - 1]?.structureId ?? '')[0]?.id ?? '',
-                          toArtifact: artifactsOf(entry.structureId, 'first')[0]?.id ?? '',
-                          scope: 'own',
-                        },
-                        true,
-                      ),
-                    )}
+                  onclick={() => mapping && update(setCarryOver(draft, index, mapping, true))}
                 >
                   <Plus size={16} strokeWidth={1.75} aria-hidden="true" /> Add a mapping
                 </button>
+              {:else if previousSources.length > 0 && noTargets}
+                <p class="text-sm opacity-75" data-testid="builder-carry-no-target">
+                  {noTargets}
+                </p>
               {/if}
             </fieldset>
           {/if}
@@ -621,6 +628,103 @@
       <p class="text-sm opacity-75" data-testid="builder-not-ready">
         The string is not ready yet: {issues.map((issue) => issue.message).join('; ')}
       </p>
+    {/if}
+  </section>
+
+  <section aria-labelledby="boards-heading" class="flex flex-col gap-3 px-2">
+    <div class="flex flex-col gap-1">
+      <h3 id="boards-heading" class="label-caps opacity-75">Side boards</h3>
+      <p class="text-sm opacity-75">
+        Anyone can post here at any time; reviewed in Next Step and kept in the export.
+      </p>
+    </div>
+    {#if boards.length > 0}
+      <ul
+        class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3"
+        data-testid="builder-boards"
+      >
+        {#each boards as board (board.id)}
+          <li
+            class="flex flex-col gap-3 rounded-box bg-base-200 p-4"
+            data-testid="builder-board"
+            data-board={board.id}
+          >
+            <div class="flex items-end gap-2">
+              <label class="flex min-w-0 flex-1 flex-col gap-1.5">
+                <span class="text-sm font-semibold">Board label</span>
+                <input
+                  class="input input-sm w-full bg-base-100"
+                  data-testid="builder-board-label"
+                  data-board={board.id}
+                  maxlength="48"
+                  value={board.label}
+                  oninput={(event) =>
+                    update(
+                      renameBoard(draft, board.id, event.currentTarget.value),
+                      `board-label:${board.id}`,
+                    )}
+                />
+              </label>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm btn-square"
+                aria-label="Remove {board.label}"
+                title="Remove this board"
+                data-testid="builder-board-remove"
+                data-board={board.id}
+                onclick={() => update(setBoard(draft, board, false))}
+              >
+                <X size={16} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-semibold">Prompt</span>
+              <input
+                class="input input-sm w-full bg-base-100"
+                data-testid="builder-board-prompt"
+                data-board={board.id}
+                maxlength="200"
+                value={board.prompt ?? ''}
+                placeholder="What goes on this board?"
+                oninput={(event) =>
+                  update(
+                    setBoardPrompt(draft, board.id, event.currentTarget.value),
+                    `board-prompt:${board.id}`,
+                  )}
+              />
+            </label>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if missingBoards.length > 0}
+      <div class="flex flex-col gap-2" data-testid="builder-board-presets">
+        <span class="text-sm font-semibold">Add a shipped board</span>
+        <ul class="flex flex-wrap gap-2">
+          {#each missingBoards as board (board.id)}
+            <li>
+              <button
+                type="button"
+                class="flex max-w-sm flex-col items-start gap-0.5 rounded-field border border-base-content/25 px-3 py-2 text-left hover:bg-base-200 disabled:opacity-50"
+                data-testid="builder-board-add"
+                data-board={board.id}
+                disabled={boards.length >= MAX_BOARDS}
+                onclick={() => update(setBoard(draft, board, true))}
+              >
+                <span class="text-sm font-semibold">{board.label}</span>
+                {#if board.prompt}
+                  <span class="text-xs opacity-75">{board.prompt}</span>
+                {/if}
+              </button>
+            </li>
+          {/each}
+        </ul>
+        {#if boards.length >= MAX_BOARDS}
+          <p class="text-sm opacity-75" data-testid="builder-board-limit">
+            A string holds up to {MAX_BOARDS} side boards. Remove one to add another.
+          </p>
+        {/if}
+      </div>
     {/if}
   </section>
 

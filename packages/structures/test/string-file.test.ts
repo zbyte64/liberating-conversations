@@ -189,6 +189,29 @@ describe('the engine-facing plans', () => {
     const issues = checkCarryOvers(string, plansFor(string, resolve));
     expect(issues).toEqual([{ index: 1, message: '1-2-4-all collects no ghost' }]);
   });
+
+  it('refuses a carry-over into a facilitator-only framing artifact', () => {
+    const string = parseLsString({
+      id: 'framing-carry',
+      title: 'Framing carry',
+      summary: 'Tries to pass cards into a facilitator framing artifact.',
+      invitation: 'Question?',
+      steps: [
+        { structureId: 'nine-whys' },
+        {
+          structureId: 'fishbowl',
+          carryOver: [{ fromArtifact: 'whys', toArtifact: 'question' }],
+        },
+      ],
+    });
+    const issues = checkCarryOvers(string, plansFor(string, resolve));
+    expect(issues).toEqual([
+      {
+        index: 1,
+        message: 'fishbowl’s question is the facilitator’s framing; it cannot receive cards',
+      },
+    ]);
+  });
 });
 
 describe('what a declared surface needs from the plan (Phase 7)', () => {

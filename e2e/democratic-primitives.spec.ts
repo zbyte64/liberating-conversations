@@ -57,6 +57,9 @@ async function placeCardFromKeyboard(
     await page.keyboard.press(key);
     await expect.poll(() => dot.getAttribute('aria-valuetext')).not.toBe(before);
   }
+  // Arrow nudges are sent once the keys go quiet; leaving the dot sends the last one now, so a
+  // step that ends right after cannot drop it.
+  await dot.blur();
   return noteId;
 }
 
@@ -626,6 +629,8 @@ test.describe('democratic primitives in the browser', () => {
 
       await advanceTo(room, 'Read the statement');
       await expect(room.page.getByTestId('statement-sealed')).toHaveCount(0);
+      // After the vote the pieces are settled: no composer is shown (the engine refuses too).
+      await expect(room.page.getByTestId('slot-composer')).toHaveCount(0);
       await expect(room.page.getByTestId('statement-assembled')).toHaveAttribute(
         'data-complete',
         'false',

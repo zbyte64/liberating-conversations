@@ -10,6 +10,8 @@ import {
   DEFAULT_MEMBER_CAPABILITIES,
   SessionHost,
   carryArtifacts,
+  linesOf,
+  valuesAt,
   type LsStringPlan,
   type SessionMember,
 } from '../src/index.js';
@@ -397,5 +399,108 @@ describe('a carry-over reads the previous entry’s record and respects slots', 
       false,
     );
     expect(carried.map((card) => [card.text, card.slot])).toEqual([['Ada', 'who']]);
+  });
+
+  it('names a carried card by its text in placement and vote lines, never “a card”', () => {
+    const source = oneStep({ id: 'source-labels', steps: [noteStep('write', 'ideas')] });
+    const target = oneStep({
+      id: 'target-labels',
+      steps: [
+        {
+          id: 'place',
+          title: 'Place',
+          prompt: 'Place and dot the options.',
+          grouping: { kind: 'all' },
+          durationMs: 60_000,
+          visibility: 'all',
+          artifacts: [
+            {
+              id: 'options',
+              kind: { kind: 'notes' },
+              scope: 'participant',
+              carry: 'own',
+              label: 'Option',
+            },
+            {
+              id: 'map',
+              kind: { kind: 'placement', of: 'options', axes: ['effort', 'impact'] },
+              scope: 'participant',
+              carry: 'own',
+              label: 'Map',
+            },
+            {
+              id: 'picks',
+              kind: { kind: 'votes', allocation: 3 },
+              scope: 'participant',
+              carry: 'none',
+              label: 'Picks',
+            },
+          ],
+        },
+      ],
+    });
+    const host = hostOfString({
+      id: 'label-carry-string',
+      title: 'Label carry',
+      summary: 'Carried cards keep their words in readable lines.',
+      invitation: 'What next?',
+      steps: [
+        { structureId: 'source-labels', run: 'full', carryOver: [] },
+        {
+          structureId: 'target-labels',
+          run: 'full',
+          carryOver: [{ fromArtifact: 'ideas', toArtifact: 'options', scope: 'own' }],
+        },
+      ],
+      structures: [source, target],
+    });
+    host.run('p1', { type: 'postNote', artifactId: 'ideas', text: 'Carried label' });
+    host.run('host', { type: 'finishStructure' });
+    host.run('host', { type: 'nextStructure' });
+    const option = host.state.artifacts.find((value) => value.artifactId === 'options');
+    if (option?.noteId === undefined) throw new Error('the option was carried in');
+    expect(
+      host.run('p1', {
+        type: 'placeCard',
+        artifactId: 'map',
+        noteId: option.noteId,
+        values: { effort: 0.2, impact: 0.8 },
+      }).accepted,
+    ).toBe(true);
+    expect(
+      host.run('p1', {
+        type: 'vote',
+        artifactId: 'picks',
+        forOwner: 'p1',
+        forId: 'options',
+        noteFor: option.noteId,
+        side: 'yes',
+      }).accepted,
+    ).toBe(true);
+    const [step] = target.steps;
+    if (step === undefined) throw new Error('the target has a step');
+    const instance = host.state.outputs.filter((value) => value.entry === 1);
+    const map = step.artifacts.find((declared) => declared.id === 'map');
+    const picks = step.artifacts.find((declared) => declared.id === 'picks');
+    if (map === undefined || picks === undefined) throw new Error('the target declares both');
+    const mapLines = linesOf(
+      host.state,
+      map,
+      valuesAt(host.state.outputs, 1, 'place', 'map'),
+      instance,
+      step.artifacts,
+      host.state.outputs,
+    );
+    const pickLines = linesOf(
+      host.state,
+      picks,
+      valuesAt(host.state.outputs, 1, 'place', 'picks'),
+      instance,
+      step.artifacts,
+      host.state.outputs,
+    );
+    expect(mapLines).toEqual(['“Carried label” — effort: 20%', '“Carried label” — impact: 80%']);
+    expect(pickLines.some((line) => line.includes('“Carried label”'))).toBe(true);
+    expect([...mapLines, ...pickLines].join('\n')).not.toContain('a card');
   });
 });

@@ -126,6 +126,7 @@
 /* Cards that have no place yet wait above the board until they are dragged onto it. */
 .board-tray {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 0.6rem;
@@ -142,8 +143,74 @@
   color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
 }
 
+.board-tray .tray-cards {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: inherit;
+  min-width: 0;
+}
+
 .board-tray .sticky-note {
   width: 11rem;
+}
+
+/* On a phone the tray is one horizontally scrolling row of compact chips, so three or four
+   unplaced cards do not squeeze the diagram to a thumbnail. */
+@media (max-width: 40rem) {
+  .board-tray {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.4rem;
+  }
+
+  .board-tray .tray-hint {
+    flex: none;
+    font-size: 0.8rem;
+  }
+
+  .board-tray .tray-cards {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 0.4rem;
+    padding-bottom: 0.15rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .board-tray .sticky-note {
+    flex: 0 0 auto;
+    width: 8rem;
+    min-height: 0;
+    padding: 0.3rem 0.35rem 0.25rem;
+    border-radius: 0.55rem;
+    /* A quick horizontal swipe scrolls the row; a 250 ms hold still starts the drag. */
+    touch-action: pan-x;
+  }
+
+  .board-tray .sticky-note .note-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    padding-right: 1.4rem;
+    font-size: 0.75rem;
+    line-height: 1.15;
+  }
+
+  .board-tray .sticky-note .note-more,
+  .board-tray .sticky-note .note-author,
+  .board-tray .sticky-note .note-tag,
+  .board-tray .sticky-note .note-dot {
+    display: none;
+  }
+
+  /* The diagram keeps a floor on a phone so a few tray cards never shrink it to a thumbnail;
+     the stage scrolls instead. */
+  .diagram-scroll {
+    min-height: min(60vw, 18rem);
+  }
 }
 
 /* The tear-off target: overlays a plain board's bottom edge, and exists only during a drag. */

@@ -60,7 +60,7 @@ export const fifteenPercentSolutions: StructureInput = {
       id: 'solo',
       title: 'What can you do on your own?',
       prompt:
-        'Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.',
+        'Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week. Only the cards you bring reach your group in the next step; the rest stay private to you.',
       facilitatorNote:
         'The 15% is what is in your own reach. If somebody lists things others must do, ask which of those they can influence from where they stand.',
       grouping: { kind: 'solo', source: 'own' },

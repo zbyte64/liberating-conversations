@@ -28,6 +28,7 @@ import {
   runningRound,
   skippedOnAdvance,
   spotlightOfStep,
+  statementReadOnly,
   votesOf,
   choicesOf,
   placementsOf,
@@ -315,6 +316,8 @@ export interface ArtifactView {
   readonly reason?: string;
   /** Only the facilitator may write this artifact (the declaration's `writer`). */
   readonly writer?: 'facilitator';
+  /** True when the artifact is settled and read-only for everyone (a voted statement, §8). */
+  readonly readOnly?: boolean;
   /** The statuses a card of this artifact may carry (the declaration's `statuses`). */
   readonly statuses?: readonly string[];
   /** Who may mark a card: its author, or its group (the declaration's `marker`). */
@@ -542,6 +545,8 @@ export interface FlowView {
   readonly refusal: string;
   /** Moves on with every refusal that arrives, so a page can tell a new refusal from the last. */
   readonly refusalId: number;
+  /** The command the latest refusal answered (paired with `refusalId`), with the card it named. */
+  readonly refusedCommand: RefusedCommand | null;
   /** True when this peer is an agent. */
   readonly agent: boolean;
   /** This peer's own scopes (empty before admission). */
@@ -688,6 +693,35 @@ export interface FlowSessionOptions {
   readonly roomHostPeer?: string;
 }
 
+/** One command a host refused, with the card ids it named (for a surface's rollback). */
+export interface RefusedCommand {
+  readonly type: string;
+  readonly artifactId?: string;
+  readonly noteId?: string;
+}
+
+/** The card ids a command named, when it named any. */
+function refusedCommandOf(command: Command | RefusedCommand): RefusedCommand {
+  const artifactId =
+    'artifactId' in command && typeof command.artifactId === 'string'
+      ? command.artifactId
+      : undefined;
+  const noteId =
+    'noteId' in command && typeof command.noteId === 'string' ? command.noteId : undefined;
+  return {
+    type: command.type,
+    ...(artifactId !== undefined ? { artifactId } : {}),
+    ...(noteId !== undefined ? { noteId } : {}),
+  };
+}
+
+/** Which step a state sits on: a refusal clears when the room moves to another step. */
+function stepIdentityOf(state: SessionState): string {
+  return `${state.stringIndex ?? ''}\u0000${state.current?.structureId ?? ''}\u0000${
+    state.current?.stepIndex ?? ''
+  }`;
+}
+
 /** The flow session behind one room page. */
 export class FlowSession {
   readonly #ownPeerId: string;
@@ -704,6 +738,10 @@ export class FlowSession {
   #refusal = '';
   /** Counts refusals as they arrive; the view's `refusalId` tells a new refusal from an old one. */
   #refusalId = 0;
+  /** The command the latest refusal answered, kept with `refusalId` for surfaces to match. */
+  #refusedCommand: RefusedCommand | null = null;
+  /** The step the latest refusal belongs to: a step change clears the refusal. */
+  #refusalStep = '';
   /** The last refusal object the peer handed over, so one refusal is counted once. */
   #seenRefusal: object | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -786,7 +824,11 @@ export class FlowSession {
       const refusal = this.#peer.lastRefusal;
       if (refusal && refusal !== this.#seenRefusal) {
         this.#seenRefusal = refusal;
-        this.#refuse(refusal.reason);
+        this.#refuse(refusal.reason, {
+          type: refusal.command,
+          ...(refusal.artifactId !== undefined ? { artifactId: refusal.artifactId } : {}),
+          ...(refusal.noteId !== undefined ? { noteId: refusal.noteId } : {}),
+        });
       }
     }
     const applied = this.#peer?.lastApplied ?? [];
@@ -875,7 +917,7 @@ export class FlowSession {
         return;
       }
       const result = this.#host.run(this.#ownPeerId, command);
-      if (!result.accepted) this.#refuse(result.reason ?? 'invalid');
+      if (!result.accepted) this.#refuse(result.reason ?? 'invalid', command);
     } else {
       if (!this.#peer) return;
       // A participant knows what its own capabilities allow: it can refuse locally, before
@@ -883,7 +925,7 @@ export class FlowSession {
       const me = this.#state().roster.find((member) => member.peer === this.#ownPeerId);
       const needed = COMMAND_CAPABILITY[command.type];
       if (needed && !(me?.capabilities.includes(needed) ?? false)) {
-        this.#refuse('missing-capability');
+        this.#refuse('missing-capability', command);
       } else {
         this.#peer.command(command);
       }
@@ -901,14 +943,16 @@ export class FlowSession {
   }
 
   /** Show a refusal in the view; each one is a new arrival, so `refusalId` moves on. */
-  #refuse(reason: string): void {
+  #refuse(reason: string, command?: Command | RefusedCommand): void {
     this.#refusal = reason;
     this.#refusalId += 1;
+    this.#refusedCommand = command === undefined ? null : refusedCommandOf(command);
+    this.#refusalStep = stepIdentityOf(this.#state());
   }
 
   /** Record a refusal the resilience path received (it owns the host's command path). */
-  noteRefusal(reason: string): void {
-    this.#refuse(reason);
+  noteRefusal(reason: string, command?: Command | RefusedCommand): void {
+    this.#refuse(reason, command);
     this.#announce();
   }
 
@@ -1155,6 +1199,11 @@ export class FlowSession {
   /** Everything the page renders, derived from the current state. */
   view(): FlowView {
     const state = this.#state();
+    if (this.#refusal !== '' && stepIdentityOf(state) !== this.#refusalStep) {
+      this.#refusal = '';
+      this.#refusedCommand = null;
+      this.#refusalStep = '';
+    }
     const me = state.roster.find((member) => member.peer === this.#ownPeerId);
     // An agent's view is filtered; a person's is not. The event stream itself stays whole
     // (the room key is the trust boundary, see ADR 0028): this is where an agent's reading
@@ -1265,7 +1314,8 @@ export class FlowSession {
       return originEntry === undefined ? undefined : structureTitles.get(originEntry.structureId);
     };
     // The cards a carry filter of the running structure (up to the running step) left behind:
-    // the card's newest copy before the filtering step does not carry a status it lets through.
+    // the card existed before the filtering step and no copy up to here carries a status the
+    // filter lets through (a card brought in during the filtering step is not left behind).
     let leftBehindCards: Set<string> | undefined;
     const leftBehind = (): Set<string> => {
       if (leftBehindCards !== undefined) return leftBehindCards;
@@ -1275,20 +1325,37 @@ export class FlowSession {
       for (const [index, filtering] of steps.entries()) {
         for (const declared of filtering.artifacts) {
           if (declared.carryStatus === undefined) continue;
-          const newest = new Map<string, Artifact>();
+          const before = new Map<string, { value: Artifact; at: number }>();
+          const sharedAtFilter = new Set<string>();
           for (const value of state.outputs) {
             if (!inEntry(value)) continue;
-            const at = order.get(value.stepId);
             if (value.artifactId !== declared.id || value.noteId === undefined) continue;
-            if (at === undefined || at >= index) continue;
+            const at = order.get(value.stepId);
+            if (at === undefined) continue;
             const key = `${value.artifactId}\u0000${value.owner}\u0000${value.noteId}`;
-            const held = newest.get(key);
-            if (held === undefined || (order.get(held.stepId) ?? 0) <= at) newest.set(key, value);
-          }
-          for (const [key, value] of newest) {
-            if (value.status === undefined || !declared.carryStatus.includes(value.status)) {
-              leftBehindCards.add(key);
+            if (at < index) {
+              const held = before.get(key);
+              if (
+                held === undefined ||
+                at > held.at ||
+                (at === held.at && value.updatedAt >= held.value.updatedAt)
+              ) {
+                before.set(key, { value, at });
+              }
+            } else if (
+              at === index &&
+              value.status !== undefined &&
+              declared.carryStatus.includes(value.status)
+            ) {
+              sharedAtFilter.add(key);
             }
+          }
+          for (const [key, prior] of before) {
+            const passed =
+              (prior.value.status !== undefined &&
+                declared.carryStatus.includes(prior.value.status)) ||
+              sharedAtFilter.has(key);
+            if (!passed) leftBehindCards.add(key);
           }
         }
       }
@@ -1495,8 +1562,8 @@ export class FlowSession {
 
     // What the structure that just ended produced, read from this structure instance's own
     // outputs through its own declarations. Step ids repeat across structures of a string, so
-    // values match by entry; a card carried in from another structure keeps its born step and
-    // is not one of this structure's outputs.
+    // values match by entry; a card carried in is recorded in this entry when the structure
+    // starts, and keeps its born step for its label.
     const summaryOutputs = (): Pick<SummaryView, 'artifacts' | 'notes'> => {
       const summaryState = state.summary;
       const empty = { artifacts: [] as SummaryArtifactView[], notes: [] as SummaryArtifactView[] };
@@ -1506,8 +1573,12 @@ export class FlowSession {
       );
       if (!block) return empty;
       const entryIndex = summaryState.stringIndex;
+      const reachedIndex =
+        state.reached?.find((entry) => entry.stringIndex === entryIndex)?.stepIndex ??
+        block.steps.length - 1;
+      const reachedSteps = block.steps.slice(0, reachedIndex + 1);
       const stepOrder = new Map(block.steps.map((candidate, index) => [candidate.id, index]));
-      const finalIndex = block.steps.length - 1;
+      const finalIndex = reachedIndex;
 
       interface DeclInfo {
         readonly id: string;
@@ -1518,7 +1589,7 @@ export class FlowSession {
         lastStepId: string;
       }
       const declarations = new Map<string, DeclInfo>();
-      for (const [index, candidateStep] of block.steps.entries()) {
+      for (const [index, candidateStep] of reachedSteps.entries()) {
         for (const artifact of candidateStep.artifacts) {
           const seen = declarations.get(artifact.id);
           if (seen === undefined) {
@@ -1543,8 +1614,8 @@ export class FlowSession {
       const visibilityAt = (stepId: string): 'all' | 'group' | 'agents-excluded' =>
         stepById(stepId)?.visibility ?? 'group';
 
-      // This structure's own live values: written in this entry, not carried in from another
-      // structure, not torn off, and not held back from the room.
+      // This structure's own live values: written or carried into this entry, not torn off,
+      // and not held back from the room.
       const ownValues = state.outputs.filter((value) => {
         if (value.deleted === true) return false;
         if (!isVisibleTo(state, value, this.#ownPeerId)) return false;
@@ -1599,6 +1670,8 @@ export class FlowSession {
 
       const survives = (value: Artifact, info: DeclInfo): boolean => {
         if (info.last.kind !== 'notes') return true;
+        // The reader's own cards are never hidden from them: a kept-back card stays theirs.
+        if (value.owner === this.#ownPeerId) return true;
         const status = value.status;
         if (
           info.last.carryStatus !== undefined &&
@@ -1608,6 +1681,35 @@ export class FlowSession {
         }
         if (status !== undefined && info.last.dropStatus?.includes(status) === true) return false;
         return true;
+      };
+      // A card written in a solo group-visible step belongs to its author alone until a
+      // reached later step carries it (or a facilitator oversees).
+      const privateToAuthor = (value: Artifact): boolean => {
+        if (value.owner === this.#ownPeerId || canOversee) return false;
+        const home = stepById(value.stepId);
+        if (home?.visibility !== 'group' || home.grouping.kind !== 'solo') return false;
+        const homeAt = stepOrder.get(value.stepId) ?? -1;
+        return !reachedSteps.some((candidate, index) => {
+          if (index <= homeAt) return false;
+          return candidate.artifacts.some((declared) => {
+            if (
+              declared.id !== value.artifactId ||
+              declared.carry === 'none' ||
+              (declared.kind !== 'notes' && declared.kind !== 'links')
+            ) {
+              return false;
+            }
+            if (
+              declared.carryStatus !== undefined &&
+              (value.status === undefined || !declared.carryStatus.includes(value.status))
+            ) {
+              return false;
+            }
+            return !(
+              value.status !== undefined && declared.dropStatus?.includes(value.status) === true
+            );
+          });
+        });
       };
       const sourceLabelOf = (value: Artifact, info: DeclInfo): string => {
         const born = value.bornStepId ?? value.stepId;
@@ -1635,7 +1737,7 @@ export class FlowSession {
       };
 
       const ratedNotes = new Set<string>();
-      for (const candidate of block.steps) {
+      for (const candidate of reachedSteps) {
         if (candidate.routing !== undefined) ratedNotes.add(candidate.routing.of);
       }
       const ratingIds = new Set(
@@ -1703,10 +1805,25 @@ export class FlowSession {
         }
       };
 
-      const textOfCard = (artifactId: string | undefined, noteId: string): string => {
-        const live = (value: Artifact): boolean =>
-          value.noteId === noteId && (artifactId === undefined || value.artifactId === artifactId);
-        return (values.find(live) ?? lookupOutputs.find(live))?.text ?? 'a card';
+      const textOfCard = (noteId: string): string => {
+        let best: Artifact | undefined;
+        const consider = (value: Artifact): void => {
+          if (value.deleted === true || value.noteId !== noteId) return;
+          if (best === undefined || value.updatedAt >= best.updatedAt) best = value;
+        };
+        for (const value of values) consider(value);
+        for (const value of lookupOutputs) consider(value);
+        for (const value of state.artifacts) {
+          if (
+            isVisibleTo(state, value, this.#ownPeerId) &&
+            (!meAgent ||
+              visibilityOf(value.stepId, value.artifactId) === 'all' ||
+              value.owner === this.#ownPeerId)
+          ) {
+            consider(value);
+          }
+        }
+        return best?.text ?? 'a card';
       };
       for (const info of declarations.values()) {
         // A facilitator's framing statement (purpose, worst result, challenge) is pinned
@@ -1716,6 +1833,7 @@ export class FlowSession {
           (value) =>
             value.artifactId === info.id &&
             survives(value, info) &&
+            !privateToAuthor(value) &&
             (!meAgent ||
               visibilityAt(info.lastStepId) === 'all' ||
               value.owner === this.#ownPeerId),
@@ -1750,7 +1868,7 @@ export class FlowSession {
             curated.push({
               label: labelFor(info.last.label ?? info.id, card.owner),
               ownerName: nameOfOwner(card.owner),
-              items: [`“${textOfCard(info.last.of, noteId)}” — ${verdict.label}`],
+              items: [`“${textOfCard(noteId)}” — ${verdict.label}`],
             });
           }
           continue;
@@ -1848,7 +1966,7 @@ export class FlowSession {
                   : low === high
                     ? `${name}: everyone at ${pct(low)} (${points.length})`
                     : `${name}: range ${pct(low)}–${pct(high)} across ${points.length} people`;
-              items.push(`“${textOfCard(declared.of, noteId)}” — ${spread}`);
+              items.push(`“${textOfCard(noteId)}” — ${spread}`);
             }
           }
           if (items.length > 0) {
@@ -2040,6 +2158,7 @@ export class FlowSession {
           ...(artifact.statuses !== undefined ? { statuses: [...artifact.statuses] } : {}),
           ...(artifact.marker !== undefined ? { marker: artifact.marker } : {}),
           ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
+          ...(statementReadOnly(state, artifact) ? { readOnly: true } : {}),
           ...(artifact.axes !== undefined ? { axes: [...artifact.axes] } : {}),
           ...(artifact.between !== undefined ? { between: artifact.between } : {}),
           ...(artifact.relations !== undefined ? { relations: [...artifact.relations] } : {}),
@@ -2367,6 +2486,7 @@ export class FlowSession {
       localSavingDisabled: state.settings.disableLocalSaving === true,
       refusal: this.#refusal,
       refusalId: this.#refusalId,
+      refusedCommand: this.#refusedCommand,
       agent: meAgent,
       capabilities: me ? [...me.capabilities] : [],
       visibility: step?.visibility ?? 'group',

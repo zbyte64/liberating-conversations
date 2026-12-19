@@ -39,16 +39,21 @@ export function flagsOf(
 
 /**
  * The cards of one notes artifact that its author kept back from the group: every own card
- * that is not marked shared, newest copy per card as `myNotesBoard` holds them.
+ * that is not marked shared and is not on the running step's board, newest copy per card as
+ * `myNotesBoard` holds them.
  */
 export function keptBackCards(
   board: FlowView['myNotesBoard'],
   artifactId: string,
   ownPeerId: string,
+  currentStepId?: string,
 ): FlowView['myNotesBoard'] {
   return board.filter(
     (card) =>
-      card.artifactId === artifactId && card.owner === ownPeerId && card.status !== SHARED_STATUS,
+      card.artifactId === artifactId &&
+      card.owner === ownPeerId &&
+      card.status !== SHARED_STATUS &&
+      card.stepId !== currentStepId,
   );
 }
 

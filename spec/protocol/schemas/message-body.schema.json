@@ -758,6 +758,16 @@
           "default": "",
           "type": "string",
           "maxLength": 400
+        },
+        "artifactId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "noteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
         }
       },
       "required": [

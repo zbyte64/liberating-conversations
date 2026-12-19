@@ -17,7 +17,7 @@
  * 7. export → import round-trips to a deeply equal draft, and a foreign document is refused;
  * 8. the two starter templates load into the builder ready to build.
  */
-import { STUCK_RUNGS } from '@libcon/structures';
+import { SHIPPED_BOARDS, STUCK_RUNGS } from '@libcon/structures';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -25,6 +25,7 @@ import {
   builderStorageKey,
   canAdd,
   DURATION_MAX,
+  MAX_BOARDS,
   MAX_ENTRIES,
   STUCK_LADDER,
   stringTimeMs,
@@ -46,10 +47,15 @@ import {
   loadLocally,
   move,
   newBuilder,
+  newMapping,
   nextSuggestions,
+  noCarryTargetsReason,
   palette,
   remove,
+  renameBoard,
   saveLocally,
+  setBoard,
+  setBoardPrompt,
   setCarryOver,
   setDuration,
   setInvitation,
@@ -94,6 +100,11 @@ describe('builder: an empty draft', () => {
     expect(newBuilder().entries).toEqual([]);
   });
 
+  it('starts with the three shipped side boards', () => {
+    expect(newBuilder().boards).toEqual(SHIPPED_BOARDS);
+    expect(MAX_BOARDS).toBe(3);
+  });
+
   it('does not build, and says what is missing', () => {
     const result = build(newBuilder());
     expect(result.ok).toBe(false);
@@ -108,6 +119,7 @@ describe('builder: adding structures', () => {
     expect(draft.entries[0]?.structureId).toBe(ONE_TWO_FOUR_ALL);
     expect(draft.entries[0]?.durationMs).toBe(FULL_DURATION);
     expect(draft.entries[0]?.carryOver).toEqual([]);
+    expect(draft.boards).toEqual(SHIPPED_BOARDS);
   });
 
   it('gives a repeated structure its own entry', () => {
@@ -509,6 +521,81 @@ describe('builder: the picker', () => {
       'notes',
     ]);
   });
+
+  it('leaves facilitator framing and unconsumable artifacts out of the targets', () => {
+    expect(artifactsOf('fishbowl', 'first')).toEqual([]);
+    expect(artifactsOf('folding-spectrogram', 'first').map((artifact) => artifact.id)).toEqual([
+      'stance',
+    ]);
+  });
+
+  it('never pre-fills a mapping into a facilitator-only artifact', () => {
+    const draft = draftOf('nine-whys', 'fishbowl');
+    expect(newMapping(draft, 1)).toBeUndefined();
+    expect(noCarryTargetsReason('fishbowl')).toMatch(/facilitator’s framing/);
+  });
+
+  it('prefers the previous structure’s produced artifacts, in produces order, for a new mapping', () => {
+    // Fishbowl’s produces list is insights, though observations comes earlier in step order.
+    const draft = draftOf('fishbowl', 'value-chain-map');
+    expect(newMapping(draft, 1)).toEqual({
+      fromArtifact: 'insights',
+      toArtifact: 'components',
+      scope: 'own',
+    });
+  });
+
+  it('refuses a manual mapping into a facilitator-only artifact when building', () => {
+    const draft = setCarryOver(
+      draftOf('nine-whys', 'fishbowl'),
+      1,
+      { fromArtifact: 'whys', toArtifact: 'question', scope: 'own' },
+      true,
+    );
+    const result = build(draft);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues[0]?.message).toMatch(/facilitator’s framing/);
+  });
+});
+
+describe('builder: side boards', () => {
+  it('adds, removes, renames and re-prompts boards, capped at three', () => {
+    const parking = SHIPPED_BOARDS[0];
+    if (!parking) throw new Error('the shipped boards should include a parking lot');
+    let draft = newBuilder();
+    draft = setBoard(draft, parking, false);
+    expect(draft.boards?.map((board) => board.id)).toEqual(['agreements', 'decisions']);
+    draft = renameBoard(draft, 'agreements', 'Promises');
+    expect(draft.boards?.find((board) => board.id === 'agreements')?.label).toBe('Promises');
+    draft = setBoardPrompt(draft, 'agreements', 'What we said we would do.');
+    expect(draft.boards?.find((board) => board.id === 'agreements')?.prompt).toBe(
+      'What we said we would do.',
+    );
+    draft = setBoardPrompt(draft, 'agreements', '');
+    expect(draft.boards?.find((board) => board.id === 'agreements')).toEqual({
+      id: 'agreements',
+      label: 'Promises',
+    });
+    draft = setBoard(draft, parking, true);
+    expect(draft.boards?.map((board) => board.id)).toEqual([
+      'agreements',
+      'decisions',
+      'parking-lot',
+    ]);
+    expect(setBoard(draft, { id: 'extra', label: 'Extra' }, true)).toBe(draft);
+  });
+
+  it('writes the boards into the string and omits them when all are removed', () => {
+    const withBoards = build(draftOf(ONE_TWO_FOUR_ALL));
+    expect(withBoards.ok).toBe(true);
+    if (withBoards.ok) expect(withBoards.string.boards).toEqual(SHIPPED_BOARDS);
+    let none = draftOf(ONE_TWO_FOUR_ALL);
+    for (const board of SHIPPED_BOARDS) none = setBoard(none, board, false);
+    expect(none.boards).toEqual([]);
+    const built = build(none);
+    expect(built.ok).toBe(true);
+    if (built.ok) expect(built.string.boards).toBeUndefined();
+  });
 });
 
 describe('builder: where is the group stuck?', () => {
@@ -689,6 +776,7 @@ describe('builder: starter templates', () => {
     expect(fresh.title).toBe('Friday retro');
     expect(fresh.invitation).toBe('What should we change?');
     expect(fresh.entries).toEqual([]);
+    expect(fresh.boards).toEqual(SHIPPED_BOARDS);
   });
 });
 

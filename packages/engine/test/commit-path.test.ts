@@ -369,6 +369,94 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
     expect(seqs(host.log)).toEqual(Array.from({ length: host.state.seq }, (_, index) => index + 1));
   });
 
+  it('believes the seat secret when the claimed previous socket is stale', () => {
+    const host = hostWithId();
+    host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
+    host.run('p2', { type: 'postNote', artifactId: 'notes', text: 'Ada’s first note' });
+    host.run('p2', { type: 'postNote', artifactId: 'notes', text: 'Ada’s second note' });
+    // A second tab or an old token named a socket the room never had for this seat. The secret
+    // is the proof; the previous id is only a hint.
+    host.receive({
+      from: 'p9',
+      body: { type: 'flow-identity', previous: 'p-stale', peer: 'p9', secret: SEAT },
+    });
+    const after = host.state;
+    expect(after.roster.some((member) => member.peer === 'p2')).toBe(false);
+    expect(after.roster.some((member) => member.peer === 'p9')).toBe(true);
+    const notes = after.artifacts.filter((artifact) => artifact.artifactId === 'notes');
+    expect(notes.map((note) => note.owner)).toEqual(['p9', 'p9']);
+    expect(notes.map((note) => note.text)).toEqual(['Ada’s first note', 'Ada’s second note']);
+    expect(seqs(host.log)).toEqual(Array.from({ length: host.state.seq }, (_, index) => index + 1));
+  });
+
+  it('moves the seat holder into the claimant even when the hint names the claimant', () => {
+    const host = hostWithId();
+    host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    // Another socket was admitted with the same seat hash (the reload knocked before its claim).
+    host.admitPeer('p2', 'Hosty', { capabilities: ['host:settings'], seat: seatHash(SEAT) });
+    host.admitPeer('p9', 'Hosty');
+    // The old token already named p9: the hint matches the claimant itself, so the seat's other
+    // holder is the one that must move in.
+    host.receive({
+      from: 'p9',
+      body: { type: 'flow-identity', previous: 'p9', peer: 'p9', secret: SEAT },
+    });
+    const after = host.state;
+    const owners = after.roster.filter((member) => member.name === 'Hosty');
+    expect(owners).toHaveLength(1);
+    expect(owners[0]?.peer).toBe('p9');
+    expect(owners[0]?.capabilities).toContain('host:settings');
+    expect(owners[0]?.seat).toBe(seatHash(SEAT));
+    expect(seqs(host.log)).toEqual(Array.from({ length: host.state.seq }, (_, index) => index + 1));
+  });
+
+  it('answers a successful seat claim with the snapshot its early request was refused', () => {
+    const sent: { peer: string; body: Record<string, unknown> }[] = [];
+    const host = new FlowHost({
+      sessionId: 'adr26',
+      stateHost: 'p1',
+      selfPeerId: 'p1',
+      addressTo: (peer) => peer,
+      transport: {
+        send: (peer, body) => sent.push({ peer, body }),
+        broadcast: () => undefined,
+      },
+      clock: fixedClock(1_000),
+    });
+    host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
+    // The early snapshot request arrives before the claim moved the seat: refused (K1).
+    host.receive({ from: 'p9', body: { type: 'flow-snapshot-request', afterSeq: 0 } });
+    expect(
+      sent.find((entry) => entry.peer === 'p9' && entry.body['type'] === 'flow-refusal')?.body[
+        'reason'
+      ],
+    ).toBe('not-a-member');
+    sent.length = 0;
+    host.receive({
+      from: 'p9',
+      body: { type: 'flow-identity', previous: 'p-stale', peer: 'p9', secret: SEAT },
+    });
+    const snapshot = sent.find(
+      (entry) => entry.peer === 'p9' && entry.body['type'] === 'flow-snapshot',
+    );
+    expect(snapshot).toBeDefined();
+    expect(snapshot?.body['snapshot']).toMatchObject({ seq: host.state.seq });
+  });
+
+  it('does not give a removed seat to a new socket that knows its old id', () => {
+    const host = hostWithId();
+    host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
+    host.run('p1', { type: 'kick', peer: 'p2' });
+    host.receive({
+      from: 'p9',
+      body: { type: 'flow-identity', previous: 'p2', peer: 'p9', secret: SEAT },
+    });
+    expect(host.state.roster.some((member) => member.peer === 'p9')).toBe(false);
+  });
+
   it('two people with the same display name keep their own members and notes', () => {
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));

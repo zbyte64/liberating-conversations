@@ -64,6 +64,7 @@ export function createSession(options: {
     lobby: [],
     stringIndex: null,
     current: null,
+    reached: [],
     skipped: [],
     groups: [],
     artifacts: [],
@@ -95,6 +96,7 @@ export function cloneState(state: SessionState): SessionState {
     roster: state.roster.map((member) => ({ ...member, capabilities: [...member.capabilities] })),
     lobby: state.lobby.map((knock) => ({ ...knock, requested: [...knock.requested] })),
     current: state.current ? { ...state.current } : null,
+    reached: (state.reached ?? []).map((entry) => ({ ...entry })),
     skipped: [...state.skipped],
     groups: cloneGroups(state.groups),
     artifacts: state.artifacts.map((artifact) => ({ ...artifact })),
@@ -433,6 +435,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.string = event.string;
       next.stringIndex = event.stringIndex;
       next.current = { structureId: event.structureId, stepIndex: event.stepIndex };
+      next.reached = [{ stringIndex: event.stringIndex, stepIndex: event.stepIndex }];
       next.skipped = [...event.skipped];
       next.groups = cloneGroups(event.groups);
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
@@ -449,6 +452,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       };
       next.stringIndex = event.stringIndex;
       next.current = position;
+      markReached(next, event.stringIndex, event.stepIndex);
       // A new round of the same step keeps what the structure skipped so far.
       if (event.from !== 'round') {
         next.skipped =
@@ -457,6 +461,14 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.timer = event.timer ? { ...event.timer } : null;
       next.groups = cloneGroups(event.groups);
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
+      // A structure entry starts with cards carried in from the one before: record those
+      // copies in this entry's outputs so its summary, export and history see them too.
+      if (event.from === 'next') {
+        for (const artifact of event.artifacts) {
+          if (artifact.stepId === BOARD_STEP_ID || artifact.noteId === undefined) continue;
+          next.outputs = upsertArtifact(next.outputs, recorded(artifact, event.stringIndex));
+        }
+      }
       next.summary = null;
       // A rotation's seats and rounds travel with the event, so every replica computes the
       // same next round without keeping any history of other steps.
@@ -728,6 +740,19 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.proposals = next.proposals.filter((proposal) => proposal.id !== event.proposalId);
       return next;
     }
+  }
+}
+
+/** Keep the highest step index one string entry reached. */
+function markReached(state: Draft, stringIndex: number, stepIndex: number): void {
+  const reached = state.reached ?? [];
+  const existing = reached.find((entry) => entry.stringIndex === stringIndex);
+  if (existing === undefined) {
+    state.reached = [...reached, { stringIndex, stepIndex }];
+  } else if (stepIndex > existing.stepIndex) {
+    state.reached = reached.map((entry) =>
+      entry.stringIndex === stringIndex ? { ...entry, stepIndex } : entry,
+    );
   }
 }
 

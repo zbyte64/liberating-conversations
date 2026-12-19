@@ -784,6 +784,48 @@ describe('rejoin', () => {
     }
   });
 
+  it('resends the seat claim when a snapshot request is refused as not yet a member', async () => {
+    const b = await bench({ peers: ['p2'] });
+    try {
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const rejoined = new ResilientFlow({
+        role: 'participant',
+        ownPeerId: 'p9',
+        sessionId: 'session-test',
+        transport: b.bus.link('p9'),
+        ownName: 'p2',
+        hostPeerId: b.hostPeer,
+        previousPeerId: 'p2',
+        seatSecret: p2.seatSecret,
+        presence: () => b.presence,
+        present: (peer) => b.present.has(peer),
+        now: () => b.clock.now,
+      });
+      b.bus.sessions.set('p9', rejoined);
+      rejoined.rejoin();
+      // The host refused the snapshot because this socket was not a member yet; the claim must
+      // be resent so the room can apply it and answer the next request (K1 stays for strangers).
+      rejoined.receive(b.hostPeer, {
+        type: 'flow-refusal',
+        command: 'flow-snapshot-request',
+        reason: 'not-a-member',
+      });
+      expect(
+        b.bus.pending(b.hostPeer, 'flow-identity').filter((entry) => entry.from === 'p9'),
+      ).toHaveLength(2);
+      expect(
+        b.bus.pending(b.hostPeer, 'flow-snapshot-request').filter((entry) => entry.from === 'p9'),
+      ).toHaveLength(2);
+      settle(b.bus);
+      await tick();
+      expect(rejoined.state.roster.some((member) => member.peer === 'p9')).toBe(true);
+      expect(hostState(b.host).roster.some((member) => member.peer === 'p9')).toBe(true);
+      rejoined.close();
+    } finally {
+      b.close();
+    }
+  });
+
   it('re-sends a claim the room could not take to the host it elects next', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
@@ -1025,6 +1067,146 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
       expect(alone.state.roomHost).toBe('p4');
     } finally {
       alone.close();
+    }
+  });
+
+  it('never bootstraps an empty room while other sockets are present', () => {
+    const bus = new Bus();
+    let now = 1_000;
+    const present = new Set<string>(['p4', 'p3']);
+    const presence: PresenceView[] = [{ peer: 'p3', kind: 'browser', stable: true }];
+    const owner = new ResilientFlow({
+      role: 'participant',
+      ownPeerId: 'p4',
+      sessionId: 'session-empty',
+      transport: bus.link('p4'),
+      ownName: 'Dana',
+      roomHostPeer: 'p4',
+      presence: () => presence,
+      present: (candidate) => present.has(candidate),
+      now: () => now,
+      reclaim: true,
+    });
+    try {
+      now += RECLAIM_AFTER_MS;
+      owner.checkHostLoss();
+      // Somebody else is still on the relay: the owner asks for the state instead of starting
+      // an empty room that would split the live one.
+      expect(owner.isHost).toBe(false);
+      expect(owner.snapshotRequests).toBeGreaterThan(0);
+      present.delete('p3');
+      presence.length = 0;
+      owner.checkHostLoss();
+      expect(owner.isHost).toBe(true);
+    } finally {
+      owner.close();
+    }
+  });
+
+  it('takes the room back from the owner’s saved state when alone', async () => {
+    const bus = new Bus();
+    let now = 1_000;
+    const SEAT = 'ab'.repeat(32);
+    const source = new ResilientFlow({
+      role: 'state-host',
+      ownPeerId: 'p4',
+      sessionId: 'session-restore',
+      transport: bus.link('p4'),
+      ownName: 'Dana',
+      seatSecret: SEAT,
+      now: () => now,
+    });
+    source.admitPeer('p4', 'Dana', undefined, { seat: seatHash(SEAT) });
+    source.startString(plan());
+    source.command({ type: 'postNote', artifactId: 'notes', text: 'Saved card' });
+    const savedState: SessionState = source.state;
+    const savedLog = [...source.log];
+    source.close();
+    expect(savedState.current?.structureId).toBe('1-2-4-all');
+
+    const present = new Set<string>(['p9', 'p3']);
+    const presence: PresenceView[] = [{ peer: 'p3', kind: 'browser', stable: true }];
+    const reopened = new ResilientFlow({
+      role: 'participant',
+      ownPeerId: 'p9',
+      sessionId: 'session-restore',
+      transport: bus.link('p9'),
+      ownName: 'Dana',
+      hostPeerId: '',
+      previousPeerId: 'p4',
+      roomHostPeer: 'p4',
+      seatSecret: SEAT,
+      presence: () => presence,
+      present: (candidate) => present.has(candidate),
+      now: () => now,
+      reclaim: true,
+    });
+    try {
+      reopened.rejoin('p4');
+      reopened.restoreSaved({ state: savedState, log: savedLog });
+      expect(reopened.state.current?.structureId).toBe('1-2-4-all');
+      // Another person is present: the saved copy is not taken back while the live room may
+      // still be running.
+      now += RECLAIM_AFTER_MS;
+      reopened.checkHostLoss();
+      expect(reopened.isHost).toBe(false);
+      // Alone now: the room comes back with its step, its cards and its log.
+      present.delete('p3');
+      presence.length = 0;
+      reopened.checkHostLoss();
+      expect(reopened.isHost).toBe(true);
+      expect(reopened.state.current?.structureId).toBe('1-2-4-all');
+      expect(reopened.state.artifacts.some((artifact) => artifact.text === 'Saved card')).toBe(
+        true,
+      );
+      expect(reopened.state.roster.find((member) => member.peer === 'p9')?.name).toBe('Dana');
+      expect(reopened.state.roomHost).toBe('p9');
+      expect(reopened.state.seq).toBeGreaterThan(savedState.seq);
+      expect(reopened.log.some((event) => event.seq === savedState.seq)).toBe(true);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it('takes the saved room back with only agents present', () => {
+    const bus = new Bus();
+    let now = 1_000;
+    const present = new Set<string>(['p2', 'p3']);
+    const presence: PresenceView[] = [{ peer: 'p3', kind: 'browser', stable: true }];
+    const source = new ResilientFlow({
+      role: 'state-host',
+      ownPeerId: 'p2',
+      sessionId: 'session-agent',
+      transport: bus.link('p2'),
+      ownName: 'Dana',
+      now: () => now,
+    });
+    source.admitPeer('p3', 'Claude', undefined, { agent: true });
+    source.startString(plan());
+    const savedState: SessionState = source.state;
+    const savedLog = [...source.log];
+    source.close();
+    const reopened = new ResilientFlow({
+      role: 'participant',
+      ownPeerId: 'p9',
+      sessionId: 'session-agent',
+      transport: bus.link('p9'),
+      ownName: 'Dana',
+      hostPeerId: '',
+      roomHostPeer: 'p2',
+      presence: () => presence,
+      present: (candidate) => present.has(candidate),
+      now: () => now,
+      reclaim: true,
+    });
+    try {
+      reopened.restoreSaved({ state: savedState, log: savedLog });
+      now += RECLAIM_AFTER_MS;
+      reopened.checkHostLoss();
+      expect(reopened.isHost).toBe(true);
+      expect(reopened.state.current?.structureId).toBe('1-2-4-all');
+    } finally {
+      reopened.close();
     }
   });
 

@@ -13,6 +13,23 @@
         "title": "Golden session",
         "summary": "A scripted session for export golden files.",
         "invitation": "What should we export?",
+        "boards": [
+          {
+            "id": "parking-lot",
+            "label": "Parking lot",
+            "prompt": "Topics to come back to later — not lost, not now."
+          },
+          {
+            "id": "agreements",
+            "label": "Agreements",
+            "prompt": "What the room has agreed to keep."
+          },
+          {
+            "id": "decisions",
+            "label": "Decisions",
+            "prompt": "What the room has decided, and why."
+          }
+        ],
         "steps": [
           {
             "structureId": "1-2-4-all",
@@ -201,7 +218,7 @@
               {
                 "id": "solo",
                 "title": "What can you do on your own?",
-                "prompt": "Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.",
+                "prompt": "Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week. Only the cards you bring reach your group in the next step; the rest stay private to you.",
                 "grouping": {
                   "kind": "solo"
                 },
@@ -426,6 +443,16 @@
       "lobby": [],
       "stringIndex": 1,
       "current": null,
+      "reached": [
+        {
+          "stringIndex": 0,
+          "stepIndex": 3
+        },
+        {
+          "stringIndex": 1,
+          "stepIndex": 2
+        }
+      ],
       "skipped": [],
       "groups": [],
       "artifacts": [
@@ -594,6 +621,17 @@
           "noteId": "n30",
           "updatedAt": 1700000870000,
           "entry": 0
+        },
+        {
+          "stepId": "solo",
+          "artifactId": "solo-notes",
+          "owner": "p2",
+          "scope": "participant",
+          "text": "note-Bo",
+          "noteId": "n19",
+          "bornStepId": "solo",
+          "updatedAt": 1700000570000,
+          "entry": 1
         },
         {
           "stepId": "solo",
@@ -1065,6 +1103,23 @@
           "title": "Golden session",
           "summary": "A scripted session for export golden files.",
           "invitation": "What should we export?",
+          "boards": [
+            {
+              "id": "parking-lot",
+              "label": "Parking lot",
+              "prompt": "Topics to come back to later — not lost, not now."
+            },
+            {
+              "id": "agreements",
+              "label": "Agreements",
+              "prompt": "What the room has agreed to keep."
+            },
+            {
+              "id": "decisions",
+              "label": "Decisions",
+              "prompt": "What the room has decided, and why."
+            }
+          ],
           "steps": [
             {
               "structureId": "1-2-4-all",
@@ -1253,7 +1308,7 @@
                 {
                   "id": "solo",
                   "title": "What can you do on your own?",
-                  "prompt": "Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.",
+                  "prompt": "Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week. Only the cards you bring reach your group in the next step; the rest stay private to you.",
                   "grouping": {
                     "kind": "solo"
                   },
@@ -2161,7 +2216,7 @@
             "artifactId": "solo-notes",
             "owner": "p0",
             "scope": "participant",
-            "text": "note-Hosty",
+            "text": "",
             "noteId": "n17",
             "bornStepId": "solo",
             "updatedAt": 1700000510000
@@ -2171,7 +2226,7 @@
             "artifactId": "solo-notes",
             "owner": "p1",
             "scope": "participant",
-            "text": "note-Ada",
+            "text": "",
             "noteId": "n18",
             "bornStepId": "solo",
             "updatedAt": 1700000540000
@@ -2191,7 +2246,7 @@
             "artifactId": "solo-notes",
             "owner": "p3",
             "scope": "participant",
-            "text": "note-Cy",
+            "text": "",
             "noteId": "n20",
             "bornStepId": "solo",
             "updatedAt": 1700000600000
@@ -2201,7 +2256,7 @@
             "artifactId": "solo-notes",
             "owner": "p4",
             "scope": "participant",
-            "text": "note-Dee",
+            "text": "",
             "noteId": "n21",
             "bornStepId": "solo",
             "updatedAt": 1700000630000
@@ -2211,7 +2266,7 @@
             "artifactId": "solo-notes",
             "owner": "p5",
             "scope": "participant",
-            "text": "note-Eve",
+            "text": "",
             "noteId": "n22",
             "bornStepId": "solo",
             "updatedAt": 1700000660000
@@ -2221,7 +2276,7 @@
             "artifactId": "solo-notes",
             "owner": "p6",
             "scope": "participant",
-            "text": "note-Fay",
+            "text": "",
             "noteId": "n23",
             "bornStepId": "solo",
             "updatedAt": 1700000690000
@@ -2231,7 +2286,7 @@
             "artifactId": "solo-notes",
             "owner": "p7",
             "scope": "participant",
-            "text": "note-Gus",
+            "text": "",
             "noteId": "n24",
             "bornStepId": "solo",
             "updatedAt": 1700000720000

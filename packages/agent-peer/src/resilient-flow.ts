@@ -163,6 +163,15 @@ export class ResilientFlow {
    * host the room elects until this socket is on the roster.
    */
   #pendingClaim: string | undefined;
+  /** How many times a refused snapshot request has made this tab resend its seat claim. */
+  #claimRetries = 0;
+  /**
+   * The seq of the owner's saved state this tab restored from this device, when it is still
+   * the newest state it holds; null once a live host has moved past it or nothing was restored.
+   */
+  #savedSeq: number | null = null;
+  /** When a blocked reclaim last asked the room for a snapshot (bounded retry). */
+  #blockedRetryAt = 0;
   readonly #seat: string;
   readonly #listeners = new Set<(view: FlowView) => void>();
   readonly #promotionListeners = new Set<(info: PromotionInfo) => void>();
@@ -683,7 +692,51 @@ export class ResilientFlow {
     ) {
       return false;
     }
+    // A returning owner never bootstraps an empty room while other sockets are present: one
+    // of them may be running the session this tab has not heard from yet, and starting from
+    // seq 0 would split the room in two. Keep asking for the state instead.
+    const others = this.#otherPresentPeers();
+    if (this.state.seq === 0 && others.length > 0) {
+      this.#askForStateWhenBlocked();
+      return false;
+    }
+    // A state restored from this device's copy is only taken back when nobody else can run
+    // the room: alone, or with agents only. With a person present, wait for the live room.
+    if (
+      this.#savedSeq !== null &&
+      this.state.seq === this.#savedSeq &&
+      others.some(
+        (peer) => this.state.roster.find((member) => member.peer === peer)?.agent !== true,
+      )
+    ) {
+      this.#askForStateWhenBlocked();
+      return false;
+    }
     return true;
+  }
+
+  /** The sockets the relay lists as present besides this one. */
+  #otherPresentPeers(): string[] {
+    const peers: string[] = [];
+    const seen = new Set<string>();
+    for (const person of this.#presence()) {
+      if (person.peer === '' || person.peer === this.#ownPeer || seen.has(person.peer)) continue;
+      // The socket this same tab held before its reload (or the older tab it displaced) is
+      // not another person on the relay; a lingering presence entry must not block reclaim.
+      if (person.peer === this.#previous) continue;
+      if (!this.#present(person.peer)) continue;
+      seen.add(person.peer);
+      peers.push(person.peer);
+    }
+    return peers;
+  }
+
+  /** Ask the host (or the room) for a snapshot, at most once per takeover bound. */
+  #askForStateWhenBlocked(): void {
+    const now = this.#now();
+    if (now - this.#blockedRetryAt < PRESENCE_BOUND_MS) return;
+    this.#blockedRetryAt = now;
+    this.resync();
   }
 
   /**
@@ -860,6 +913,7 @@ export class ResilientFlow {
    */
   rejoin(previous: string = this.#previous ?? ''): void {
     if (previous === '' || previous === this.#ownPeer) return;
+    this.#claimRetries = 0;
     const body = { type: 'flow-identity', previous, peer: this.#ownPeer, secret: this.#seat };
     // A tab that has not heard a heartbeat does not know the host's socket yet. The claim then
     // goes to the whole room: the host acts on it (everybody else ignores the type), which is
@@ -870,6 +924,51 @@ export class ResilientFlow {
       via: this.#hostPeer === '' ? 'all' : this.#hostPeer,
     });
     this.#pendingClaim = previous;
+    if (this.#hostPeer === '') this.#link.broadcast(body);
+    else this.#link.send(this.#hostPeer, body);
+    this.resync();
+  }
+
+  /**
+   * Seed this returning tab with the owner's last committed state from this device's encrypted
+   * store (ADR 0033 amendment). It is only a base for reclaiming an empty room when alone (or
+   * with agents only): a live host's newer snapshot replaces it, and once this browser is the
+   * state host the saved copy is no longer used.
+   */
+  restoreSaved(saved: {
+    readonly state: SessionState;
+    readonly log?: readonly SequencedEvent[];
+  }): void {
+    if (this.#host !== null || saved.state.stopped) return;
+    if (saved.state.seq <= 0 || saved.state.seq <= this.state.seq) return;
+    const snapshot = snapshotOf(saved.state, saved.state.updatedAt);
+    const log = [...(saved.log ?? [])]
+      .filter((event) => event.seq >= 1 && event.seq <= saved.state.seq)
+      .sort((first, second) => first.seq - second.seq);
+    this.#log = log;
+    this.#savedSeq = saved.state.seq;
+    this.inner.receive('', { type: 'flow-snapshot', snapshot });
+    if (this.#replica !== null) {
+      this.#replica.receive({ from: '', body: { type: 'flow-replicate', snapshot } });
+    }
+  }
+
+  /**
+   * A snapshot request refused because this socket is not (yet) a member must not leave a
+   * returning tab stuck: resend the seat claim the host can apply, then ask again. A peer
+   * with no claim (a stranger) has nothing to resend and stays refused (K1).
+   */
+  #retryRefusedSnapshot(): void {
+    if (this.#host !== null || this.#pendingClaim === undefined) return;
+    if (this.#claimRetries >= 5) return;
+    if (this.state.banned.includes(this.#ownPeer)) return;
+    this.#claimRetries += 1;
+    const body = {
+      type: 'flow-identity',
+      previous: this.#pendingClaim,
+      peer: this.#ownPeer,
+      secret: this.#seat,
+    };
     if (this.#hostPeer === '') this.#link.broadcast(body);
     else this.#link.send(this.#hostPeer, body);
     this.resync();
@@ -905,7 +1004,7 @@ export class ResilientFlow {
     if (!result.accepted) {
       // A command this host refuses is still the page's answer to show: the direct engine
       // path does this in `FlowSession.command`, and the resilience path must not lose it.
-      this.inner.noteRefusal(result.reason ?? 'invalid');
+      this.inner.noteRefusal(result.reason ?? 'invalid', command);
       return;
     }
     this.#announce();
@@ -1230,6 +1329,17 @@ export class ResilientFlow {
         }
         if (this.#latestElection?.deputy === this.#ownPeer) this.#becomeDeputy();
         return;
+      }
+      case 'flow-refusal': {
+        if (
+          this.#host === null &&
+          body['command'] === 'flow-snapshot-request' &&
+          body['reason'] === 'not-a-member'
+        ) {
+          this.#retryRefusedSnapshot();
+          return;
+        }
+        break;
       }
       case 'flow-host-elected': {
         const peer = String(body['peer'] ?? '');

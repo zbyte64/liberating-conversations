@@ -325,7 +325,7 @@ export function layoutFromStoredTemplate(template: string, axesFrom?: string): L
           { id: 'chaotic', label: 'Chaotic' },
         ],
         x: { low: 'Close to certainty', high: 'Far from certainty →' },
-        y: { low: 'Close to agreement', high: 'Far from agreement →' },
+        y: { low: 'Close to agreement', high: '↑ Far from agreement' },
       };
     case 'scenario-matrix':
       return {
@@ -1028,29 +1028,32 @@ export interface CarryOverIssue {
 
 /**
  * Check every carry-over mapping of a string against its plans: the earlier structure must
- * collect the artifact, the later one must collect it too, and a commitment can only travel
- * as a person's own (not as a group's). This is what the builder shows beside the mapping
- * controls.
+ * collect the artifact, the later one must collect it too and must accept cards there (never
+ * a facilitator's framing), and a commitment can only travel as a person's own (not as a
+ * group's). This is what the builder shows beside the mapping controls.
  */
 export function checkCarryOvers(
   string: LsString,
   plans: readonly StructurePlan[],
 ): CarryOverIssue[] {
   const byId = new Map(plans.map((plan) => [plan.id, plan]));
-  const kinds = new Map<string, Map<string, string>>();
+  const artifactsById = new Map<
+    string,
+    Map<string, StructurePlan['steps'][number]['artifacts'][number]>
+  >();
   for (const [id, plan] of byId) {
-    const artifacts = new Map<string, string>();
+    const artifacts = new Map<string, StructurePlan['steps'][number]['artifacts'][number]>();
     for (const step of plan.steps) {
-      for (const artifact of step.artifacts) artifacts.set(artifact.id, artifact.kind);
+      for (const artifact of step.artifacts) artifacts.set(artifact.id, artifact);
     }
-    kinds.set(id, artifacts);
+    artifactsById.set(id, artifacts);
   }
   const issues: CarryOverIssue[] = [];
   for (const [index, entry] of string.steps.entries()) {
     const previous = index > 0 ? string.steps[index - 1] : undefined;
     for (const carry of entry.carryOver) {
-      const before = previous ? kinds.get(previous.structureId) : undefined;
-      const after = kinds.get(entry.structureId);
+      const before = previous ? artifactsById.get(previous.structureId) : undefined;
+      const after = artifactsById.get(entry.structureId);
       if (previous && !before?.has(carry.fromArtifact)) {
         issues.push({
           index,
@@ -1062,14 +1065,20 @@ export function checkCarryOvers(
       } else {
         const afterPlan = byId.get(entry.structureId);
         const landing = entry.run === 'next-step' ? afterPlan?.steps.at(-1) : afterPlan?.steps[0];
-        if (landing && !landing.artifacts.some((artifact) => artifact.id === carry.toArtifact)) {
+        const target = landing?.artifacts.find((artifact) => artifact.id === carry.toArtifact);
+        if (landing && !target) {
           issues.push({
             index,
             message: `${entry.structureId} does not collect ${carry.toArtifact} in its opening step`,
           });
+        } else if (target?.writer === 'facilitator') {
+          issues.push({
+            index,
+            message: `${entry.structureId}’s ${carry.toArtifact} is the facilitator’s framing; it cannot receive cards`,
+          });
         }
       }
-      if (carry.scope === 'group' && after?.get(carry.toArtifact) === 'commitment') {
+      if (carry.scope === 'group' && after?.get(carry.toArtifact)?.kind === 'commitment') {
         issues.push({ index, message: 'a commitment belongs to a person, not to a group' });
       }
     }

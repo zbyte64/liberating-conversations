@@ -119,6 +119,144 @@ describe('dot counts and prior rungs in the agent-peer view', () => {
   });
 });
 
+describe('15% Solutions keeps every card its author wrote and carries', () => {
+  const fifteenString = (): LsStringPlan => {
+    const one = planForStructure('1-2-4-all');
+    const fifteen = planForStructure('fifteen-percent-solutions');
+    const second = fifteen.steps[0];
+    if (second === undefined) throw new Error('15% has an entry');
+    return {
+      ...one,
+      id: 'carry-notes-fifteen',
+      steps: [
+        ...one.steps,
+        {
+          ...second,
+          carryOver: [{ fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' }],
+        },
+      ],
+      structures: [...one.structures, ...fifteen.structures],
+    };
+  };
+
+  it('keeps a carried card in “Kept with you” during consultation', () => {
+    const sessions = roomOf(1);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.startString(fifteenString());
+    p1.saveNote('notes', 'carried in');
+    host.advance();
+    host.finishStructure();
+    host.nextStructure();
+    host.advance();
+    expect(host.view().stepId).toBe('consultation');
+    const kept = p1.view().myNotesBoard.find((card) => card.text === 'carried in');
+    expect(kept).toMatchObject({ artifactId: 'solo-notes', stepId: 'solo', held: false });
+    expect(kept?.status).toBeUndefined();
+  });
+
+  it('shows the author their kept card in the summary but not another person', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const p2 = session(sessions, 'p2');
+    host.start('fifteen-percent-solutions');
+    p1.saveNote('solo-notes', 'ADA KEPT');
+    p2.saveNote('solo-notes', 'BO KEPT');
+    host.finishStructure();
+    const p1Items = p1.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
+    const p2Items = p2.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
+    expect(p1Items).toContain('ADA KEPT');
+    expect(p1Items).not.toContain('BO KEPT');
+    expect(p2Items).toContain('BO KEPT');
+    expect(p2Items).not.toContain('ADA KEPT');
+  });
+
+  it('keeps the author’s unbrought card in a full run and hides it from the host', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.start('fifteen-percent-solutions');
+    p1.saveNote('solo-notes', 'ADA KEPT');
+    advanceTo(sessions, 'consultation');
+    advanceTo(sessions, 'share');
+    host.finishStructure();
+    const authorItems = p1.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
+    const hostItems = host.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
+    expect(authorItems).toContain('ADA KEPT');
+    expect(hostItems).not.toContain('ADA KEPT');
+  });
+
+  it('lets an author bring a kept card to the group during consultation', () => {
+    const sessions = roomOf(3);
+    const host = session(sessions, 'host');
+    const ada = session(sessions, 'p1');
+    const bo = session(sessions, 'p2');
+    host.start('fifteen-percent-solutions');
+    ada.saveNote('solo-notes', 'ADA KEPT');
+    const kept = ada.view().myNotesBoard.find((card) => card.text === 'ADA KEPT');
+    if (kept === undefined) throw new Error('the kept card is on Ada’s board');
+    host.advance();
+    expect(bo.view().artifacts.some((card) => card.text === 'ADA KEPT')).toBe(false);
+    ada.markNote('solo-notes', kept.noteId, 'shared');
+    expect(ada.view().refusal).toBe('');
+    expect(bo.view().artifacts.some((card) => card.text === 'ADA KEPT')).toBe(true);
+    expect(ada.view().myNotesBoard.find((card) => card.noteId === kept.noteId)).toMatchObject({
+      text: 'ADA KEPT',
+      status: 'shared',
+      stepId: 'consultation',
+    });
+    host.advance();
+    host.finishStructure();
+    const hostItems = host.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
+    expect(hostItems).toContain('ADA KEPT');
+  });
+});
+
+describe('carried cards keep their words in summaries', () => {
+  it('names a carried idea in the placement and vote summary lines', () => {
+    const sessions = roomOf(1);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const brainwriting = planForStructure('brainwriting-round');
+    const map = planForStructure('impact-effort-map');
+    const mapEntry = map.steps[0];
+    if (mapEntry === undefined) throw new Error('Impact & Effort has an entry');
+    host.startString({
+      ...brainwriting,
+      id: 'brainwriting-to-map',
+      steps: [
+        ...brainwriting.steps,
+        {
+          ...mapEntry,
+          carryOver: [{ fromArtifact: 'ideas', toArtifact: 'options', scope: 'own' }],
+        },
+      ],
+      structures: [...brainwriting.structures, ...map.structures],
+    });
+    p1.saveNote('ideas', 'Carried idea');
+    const carried = p1.view().myNotesBoard.find((card) => card.text === 'Carried idea');
+    if (carried === undefined) throw new Error('the idea is on the board');
+    host.finishStructure();
+    host.nextStructure();
+    expect(host.view().stepId).toBe('options');
+    host.advance(); // place
+    p1.placeCard('placements', carried.noteId, { effort: 0.2, impact: 0.8 });
+    host.advance(); // reveal
+    host.advance(); // choose
+    p1.vote({ artifactId: 'picks', forOwner: 'p1', forId: 'options', noteFor: carried.noteId });
+    host.finishStructure();
+    const summary = host.view().summary;
+    expect(summary).not.toBeNull();
+    const items = summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
+    expect(items.join('\n')).not.toContain('a card');
+    expect(items.some((item) => item.includes('Carried idea') && item.includes('placement'))).toBe(
+      true,
+    );
+    expect(items.some((item) => item.includes('Carried idea') && item.includes('dot'))).toBe(true);
+  });
+});
+
 describe('what a person wrote alone stays theirs (15% Solutions)', () => {
   it('shows another person only the cards their author brought, with their marks', () => {
     const sessions = roomOf(3);

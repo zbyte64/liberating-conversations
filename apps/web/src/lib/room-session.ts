@@ -150,6 +150,14 @@ export interface RoomTransport {
 /** How often a knock that nobody has answered is repeated (a door may open in the meantime). */
 export const REKNOCK_MS = 5_000;
 
+/**
+ * A returning (reloaded) knocker repeats its knock faster for the first few seconds: the door
+ * it is waiting for opens when the session's new state host stands in, a couple of seconds
+ * after the reload. Waiting the full `REKNOCK_MS` made a reload look like a five-second lockout.
+ */
+export const FAST_REKNOCK_MS = 1_000;
+export const FAST_REKNOCK_WINDOW_MS = 10_000;
+
 /** Build the state a page starts from. */
 export function initialState(inviteUrl = ''): RoomState {
   return {
@@ -297,7 +305,7 @@ export class RoomSession {
         });
         return;
       }
-      await this.#knockWith(transport);
+      await this.#knockWith(transport, resume !== undefined);
     } catch (error) {
       this.#fail(transport, error);
     }
@@ -310,7 +318,7 @@ export class RoomSession {
     try {
       participant.setName?.(name);
       participant.setResume?.(resume);
-      await this.#knockWith(participant);
+      await this.#knockWith(participant, true);
     } catch (error) {
       this.#fail(participant, error);
     }
@@ -321,20 +329,32 @@ export class RoomSession {
    * room between doors (its state host just moved) hears nothing, and the next door must still
    * hear this person.
    */
-  async #knockWith(transport: RoomTransport): Promise<void> {
+  async #knockWith(transport: RoomTransport, fast = false): Promise<void> {
     await transport.connect();
     await transport.knock?.();
     // A transport that admits from inside `connect()`/`knock()` has already moved the
     // phase; a knock still pending leaves the participant waiting for the host.
     if (this.#state.phase === 'name') this.#update({ phase: 'lobby' });
     if (this.#state.phase !== 'lobby' || this.#reknock !== null) return;
-    this.#reknock = setInterval(() => {
+    const knock = (): void => {
       if (this.#state.phase !== 'lobby' || this.#transport !== transport) {
         this.#stopReknock();
         return;
       }
       void transport.knock?.().catch(() => undefined);
-    }, REKNOCK_MS);
+    };
+    if (!fast) {
+      this.#reknock = setInterval(knock, REKNOCK_MS);
+      return;
+    }
+    const startedAt = Date.now();
+    this.#reknock = setInterval(() => {
+      knock();
+      if (Date.now() - startedAt < FAST_REKNOCK_WINDOW_MS) return;
+      this.#stopReknock();
+      if (this.#state.phase !== 'lobby' || this.#transport !== transport) return;
+      this.#reknock = setInterval(knock, REKNOCK_MS);
+    }, FAST_REKNOCK_MS);
   }
 
   #stopReknock(): void {

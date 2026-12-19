@@ -1539,8 +1539,36 @@ export function listOf(artifact: Artifact): string[] {
 }
 
 /**
+ * Whether a slotted notes artifact is settled and read-only in the running step: true after an
+ * earlier step of the same structure voted per slot on it (ADR 0035 §8). Once the room voted,
+ * rewriting a card would change the sentence it chose while its dots stayed on the card, so no
+ * one, facilitator included, may add, edit, move or tear one off (D4/D5).
+ */
+export function statementReadOnly(state: SessionState, declared: ArtifactPlan): boolean {
+  if (declared.kind !== 'notes' || declared.slots === undefined || declared.slots.length === 0) {
+    return false;
+  }
+  const structure = currentStructure(state);
+  const current = state.current;
+  if (structure === undefined || !current) return false;
+  return structure.steps
+    .slice(0, current.stepIndex)
+    .some(
+      (step) =>
+        step.artifacts.some(
+          (artifact) =>
+            artifact.id === declared.id &&
+            artifact.kind === 'notes' &&
+            artifact.slots !== undefined,
+        ) &&
+        step.artifacts.some((artifact) => artifact.kind === 'votes' && artifact.perSlot === true),
+    );
+}
+
+/**
  * A `writer: 'facilitator'` artifact takes writes from a facilitator only: the refusal every
- * write to such an artifact (notes, moves, tear-offs, positions) answers with.
+ * write to such an artifact (notes, moves, tear-offs, positions) answers with. A settled
+ * statement (see {@link statementReadOnly}) is read-only for everyone.
  */
 function writerRefusal(
   state: SessionState,
@@ -1548,7 +1576,18 @@ function writerRefusal(
   declared: ArtifactPlan,
   sender: SessionMember,
   from: string,
-): { readonly ok: false; readonly reason: 'missing-capability'; readonly detail: string } | null {
+): {
+  readonly ok: false;
+  readonly reason: 'missing-capability' | 'invalid';
+  readonly detail: string;
+} | null {
+  if (statementReadOnly(state, declared)) {
+    return {
+      ok: false,
+      reason: 'invalid',
+      detail: `${declared.id} is read-only after the vote`,
+    };
+  }
   if (declared.writer === 'facilitator' && !holds(sender, 'facilitate')) {
     return {
       ok: false,
@@ -2148,13 +2187,46 @@ function markNote(
   if (reason !== undefined && (reason.length < 1 || reason.length > 140)) {
     return reject('invalid', 'a reason is 1 to 140 characters');
   }
-  const card = state.artifacts.find(
+  let card = state.artifacts.find(
     (value) =>
       value.stepId === step.id &&
       value.artifactId === command.artifactId &&
       value.noteId === command.noteId &&
       value.deleted !== true,
   );
+  if (card === undefined && command.status !== null) {
+    // A kept card from an earlier step of this structure can be brought into the running
+    // step: copy it here with the new status, keeping its noteId so it stays one card.
+    const structure = currentStructure(state);
+    const order = new Map(structure?.steps.map((candidate, index) => [candidate.id, index]) ?? []);
+    let source: Artifact | undefined;
+    let sourceAt = -1;
+    for (const value of state.outputs) {
+      if (
+        value.artifactId !== command.artifactId ||
+        value.noteId !== command.noteId ||
+        value.owner !== from ||
+        value.deleted === true ||
+        value.held === true ||
+        (state.stringIndex !== null &&
+          value.entry !== undefined &&
+          value.entry !== state.stringIndex)
+      ) {
+        continue;
+      }
+      const at = order.get(value.stepId);
+      if (at === undefined) continue;
+      if (
+        source === undefined ||
+        at > sourceAt ||
+        (at === sourceAt && value.updatedAt >= source.updatedAt)
+      ) {
+        source = value;
+        sourceAt = at;
+      }
+    }
+    if (source !== undefined) card = { ...source, stepId: step.id };
+  }
   if (!card) {
     return reject('unknown-note', `${command.noteId} is not a live card on ${command.artifactId}`);
   }
@@ -2164,7 +2236,7 @@ function markNote(
       `this step's marker rule does not let you mark ${command.noteId}`,
     );
   }
-  const { status: _status, statusBy: _statusBy, reason: _reason, ...plain } = card;
+  const { status: _status, statusBy: _statusBy, reason: _reason, entry: _entry, ...plain } = card;
   const artifact: Artifact =
     command.status === null
       ? { ...plain, updatedAt: context.now }

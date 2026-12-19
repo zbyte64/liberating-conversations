@@ -21,12 +21,15 @@
  *   one click.
  */
 import {
+  SHIPPED_BOARDS,
   STRUCTURES,
   TEMPLATES,
   buildTemplate,
   checkCarryOvers,
+  consumedArtifacts,
   defaultCarryOver,
   findStructure,
+  harvestOutputIds,
   lsStringSchema,
   parseLsString,
   plansFor,
@@ -104,6 +107,9 @@ export const DURATION_MAX = 3000;
 
 /** A string holds at most this many structures (the published schema's `steps` maximum). */
 export const MAX_ENTRIES = 12;
+
+/** A string holds at most this many side boards (the published schema's `boards` maximum). */
+export const MAX_BOARDS = 3;
 
 /** The whole string's running time at each entry's own duration scale. */
 export function stringTimeMs(draft: BuilderDraft): number {
@@ -221,13 +227,22 @@ export type BuildResult =
 export const DEFAULT_TITLE = 'My LS string';
 export const DEFAULT_INVITATION = 'What do we want to make progress on?';
 
-/** An empty draft: a title and invitation a template or the planner fills in. */
+/** A fresh copy of the three shipped side boards (ADR 0035 §5). */
+function shippedBoards(): Board[] {
+  return SHIPPED_BOARDS.map((board) => ({ ...board }));
+}
+
+/**
+ * An empty draft: a title, invitation and the three shipped side boards every new string
+ * starts with, for a template or the planner to fill in.
+ */
 export function newBuilder(options: { readonly id?: string } = {}): BuilderDraft {
   return {
     id: options.id ?? 'my-string',
     title: DEFAULT_TITLE,
     summary: 'A string to shape together.',
     invitation: DEFAULT_INVITATION,
+    boards: shippedBoards(),
     entries: [],
   };
 }
@@ -430,6 +445,46 @@ export function setStringField(
   return { ...draft, [field]: value };
 }
 
+/**
+ * Add or remove one side board by id (ADR 0035 §5). Adding keeps the order boards were added
+ * in and refuses beyond the schema's three-board maximum; removing keeps the rest in order.
+ */
+export function setBoard(draft: BuilderDraft, board: Board, present: boolean): BuilderDraft {
+  const boards = draft.boards ?? [];
+  if (!present) {
+    if (!boards.some((candidate) => candidate.id === board.id)) return draft;
+    return { ...draft, boards: boards.filter((candidate) => candidate.id !== board.id) };
+  }
+  if (boards.some((candidate) => candidate.id === board.id) || boards.length >= MAX_BOARDS) {
+    return draft;
+  }
+  return { ...draft, boards: [...boards, { ...board }] };
+}
+
+/** Rename one side board, keeping its id and prompt. */
+export function renameBoard(draft: BuilderDraft, boardId: string, label: string): BuilderDraft {
+  const boards = draft.boards ?? [];
+  if (!boards.some((board) => board.id === boardId)) return draft;
+  return {
+    ...draft,
+    boards: boards.map((board) => (board.id === boardId ? { ...board, label } : board)),
+  };
+}
+
+/** Set one side board's prompt; an empty string clears it. */
+export function setBoardPrompt(draft: BuilderDraft, boardId: string, prompt: string): BuilderDraft {
+  const boards = draft.boards ?? [];
+  if (!boards.some((board) => board.id === boardId)) return draft;
+  return {
+    ...draft,
+    boards: boards.map((board) => {
+      if (board.id !== boardId) return board;
+      const { prompt: _cleared, ...rest } = board;
+      return prompt === '' ? rest : { ...rest, prompt };
+    }),
+  };
+}
+
 /** Add, replace (same from/to) or remove a carry-over mapping on one entry. */
 export function setCarryOver(
   draft: BuilderDraft,
@@ -461,7 +516,9 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
 /**
  * The artifacts a structure collects, in step order and without repeats: what the carry-over
  * controls offer as sources and targets. `first` reads only the opening step (the step a
- * string carry-over actually lands in); the default reads every step.
+ * string carry-over actually lands in) and leaves out what a structure does not consume
+ * (`consumedArtifacts`: facilitator framing, non-carried cards, ballots, drawings, ratings);
+ * the default reads every step.
  */
 export function artifactsOf(
   structureId: string,
@@ -477,9 +534,14 @@ export function artifactsOf(
   const seen = new Map<string, { kind: string; label: string }>();
   const usedLabels = new Set<string>();
   const steps = which === 'first' ? structure.steps.slice(0, 1) : structure.steps;
+  const consumable =
+    which === 'first'
+      ? new Set(consumedArtifacts(structure).map((artifact) => artifact.id))
+      : undefined;
   for (const step of steps) {
     for (const artifact of step.artifacts) {
       if (artifact.kind.kind === 'none' || artifact.kind.kind === 'votes') continue;
+      if (consumable !== undefined && !consumable.has(artifact.id)) continue;
       if (seen.has(artifact.id)) continue;
       const word = KIND_WORDS[artifact.kind.kind] ?? artifact.kind.kind;
       // Two artifacts can sit in the same step (1-2-4-All's harvest and held ideas): the
@@ -493,6 +555,51 @@ export function artifactsOf(
     }
   }
   return [...seen].map(([id, { kind, label }]) => ({ id, kind, label }));
+}
+
+/**
+ * The mapping a new manual mapping starts from: the opening-step artifact the next structure
+ * consumes (facilitator framing is never a target), paired with the previous structure's
+ * produced artifact of that kind in `produces` order, else its first collected artifact.
+ * Undefined when either side has nothing to carry.
+ */
+export function newMapping(draft: BuilderDraft, index: number): CarryOver | undefined {
+  const previous = draft.entries[index - 1];
+  const entry = draft.entries[index];
+  if (!previous || !entry) return undefined;
+  const sources = artifactsOf(previous.structureId);
+  const targets = artifactsOf(entry.structureId, 'first');
+  // Harvest outputs first (in `produces` order), then the rest in step order.
+  const harvest = harvestOutputIds(previous.structureId);
+  const ordered = [
+    ...harvest.flatMap((id) => sources.filter((artifact) => artifact.id === id)),
+    ...sources.filter((artifact) => !harvest.includes(artifact.id)),
+  ];
+  const mapped = (from: string, to: string) =>
+    entry.carryOver.some((carry) => carry.fromArtifact === from && carry.toArtifact === to);
+  // A pair not mapped yet, same kind first: "Add a mapping" always adds one.
+  for (const sameKind of [true, false]) {
+    for (const target of targets) {
+      const source = ordered.find(
+        (artifact) =>
+          (!sameKind || artifact.kind === target.kind) && !mapped(artifact.id, target.id),
+      );
+      if (source) return { fromArtifact: source.id, toArtifact: target.id, scope: 'own' };
+    }
+  }
+  return undefined;
+}
+
+/** Why a structure offers no carry-over targets, in words; undefined when it takes cards in. */
+export function noCarryTargetsReason(structureId: string): string | undefined {
+  const structure = findStructure(structureId);
+  if (!structure || consumedArtifacts(structure).length > 0) return undefined;
+  const first = structure.steps[0];
+  const framing = first?.artifacts.some((artifact) => artifact.writer === 'facilitator') ?? false;
+  if (framing) {
+    return `${structure.title} opens with the facilitator’s framing, so nothing from the step before can be passed into it.`;
+  }
+  return `${structure.title} takes nothing in from the step before, so there is nothing to map.`;
 }
 
 /**
@@ -816,7 +923,10 @@ export function applyTemplate(draft: BuilderDraft, template: BuilderDraft): Buil
   };
 }
 
-/** Start a new string, keeping a non-empty title and invitation the planner typed. */
+/**
+ * Start a new string, keeping a non-empty title and invitation the planner typed. The fresh
+ * string starts with the three shipped side boards like any other new draft.
+ */
 export function startFresh(draft: BuilderDraft): BuilderDraft {
   const fresh = newBuilder();
   return {

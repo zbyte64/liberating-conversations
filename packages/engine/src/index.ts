@@ -78,6 +78,7 @@ export {
   runningRound,
   skippedOnAdvance,
   seatRotation,
+  statementReadOnly,
   stringFor,
   validateCommand,
   votePointsOf,

@@ -108,6 +108,179 @@ export function valuesAt(point: Place, axes: AxisPair): Record<string, number> {
   return values;
 }
 
+/** One card's placement as the board sends it (the engine's `placeCard` values). */
+export interface PlacementMove {
+  readonly artifactId: string;
+  readonly noteId: string;
+  readonly values: Readonly<Record<string, number>>;
+}
+
+/** A refused command as the view reports it: its type and the card it named, if any. */
+export interface PlacementRefusal {
+  readonly type: string;
+  readonly artifactId?: string;
+  readonly noteId?: string;
+}
+
+/** How long the arrow keys must be quiet before one placement command leaves. */
+export const PLACEMENT_DEBOUNCE_MS = 250;
+
+/** The pending key of one card on one placement artifact. */
+export function placementKey(artifactId: string, noteId: string): string {
+  return `${artifactId}\u0000${noteId}`;
+}
+
+/** Whether two placement values (or an unplaced card) are the same. */
+export function samePlacementValues(
+  first: Readonly<Record<string, number>> | null | undefined,
+  second: Readonly<Record<string, number>> | null | undefined,
+): boolean {
+  if (first === null || first === undefined) return second === null || second === undefined;
+  if (second === null || second === undefined) return false;
+  const keys = Object.keys(first);
+  return (
+    keys.length === Object.keys(second).length && keys.every((key) => first[key] === second[key])
+  );
+}
+
+/**
+ * The board's pending placements: each arrow press shows at once, then one `placeCard` leaves
+ * after the presses stop (debounce) or when the card loses focus; a drag previews without
+ * sending until it drops. A refused command drops its pending move so the dot snaps back to
+ * the last accepted position, and an echoed move reconciles away. Kept outside Svelte so the
+ * debounce and rollback rules are unit-tested with fake timers.
+ */
+export class PlacementQueue {
+  readonly #debounceMs: number;
+  readonly #send: (move: PlacementMove) => void;
+  readonly #change: () => void;
+  readonly #moves = new Map<string, PlacementMove>();
+  /** The values last sent for each key, so a blur or click never repeats a send. */
+  readonly #sent = new Map<string, Readonly<Record<string, number>>>();
+  readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  constructor(options: {
+    readonly send: (move: PlacementMove) => void;
+    readonly onChange?: () => void;
+    readonly debounceMs?: number;
+  }) {
+    this.#send = options.send;
+    this.#change = options.onChange ?? (() => undefined);
+    this.#debounceMs = options.debounceMs ?? PLACEMENT_DEBOUNCE_MS;
+  }
+
+  get(artifactId: string, noteId: string): PlacementMove | undefined {
+    return this.#moves.get(placementKey(artifactId, noteId));
+  }
+
+  /** Queue a keyboard nudge: update the shown move now and send after the keys are quiet. */
+  nudge(move: PlacementMove): void {
+    const key = placementKey(move.artifactId, move.noteId);
+    this.#moves.set(key, move);
+    this.#sent.delete(key);
+    this.#cancelTimer(key);
+    this.#timers.set(
+      key,
+      setTimeout(() => {
+        this.#timers.delete(key);
+        const latest = this.#moves.get(key);
+        if (latest === undefined) return;
+        this.#sent.set(key, latest.values);
+        this.#send(latest);
+      }, this.#debounceMs),
+    );
+    this.#change();
+  }
+
+  /** Show a drag's move without sending it yet; a pending keyboard timer pauses for the drag. */
+  preview(move: PlacementMove): void {
+    const key = placementKey(move.artifactId, move.noteId);
+    this.#cancelTimer(key);
+    this.#moves.set(key, move);
+    this.#sent.delete(key);
+    this.#change();
+  }
+
+  /** Pause a pending keyboard send (a drag started on the card); the move stays shown. */
+  pause(artifactId: string, noteId: string): void {
+    this.#cancelTimer(placementKey(artifactId, noteId));
+  }
+
+  /** Send a pending move now (a drag drops, a card loses focus). */
+  flush(artifactId: string, noteId: string): void {
+    const key = placementKey(artifactId, noteId);
+    this.#cancelTimer(key);
+    const move = this.#moves.get(key);
+    if (move === undefined) return;
+    if (samePlacementValues(this.#sent.get(key), move.values)) return;
+    this.#sent.set(key, move.values);
+    this.#send(move);
+  }
+
+  /** Send every keyboard move still waiting on its debounce (before a click advances the step). */
+  flushQueued(): void {
+    for (const key of [...this.#timers.keys()]) {
+      this.#cancelTimer(key);
+      const move = this.#moves.get(key);
+      if (move === undefined) continue;
+      this.#sent.set(key, move.values);
+      this.#send(move);
+    }
+  }
+
+  /** Drop one pending move and any timer still waiting to send it. */
+  drop(artifactId: string, noteId: string): void {
+    const key = placementKey(artifactId, noteId);
+    this.#cancelTimer(key);
+    this.#sent.delete(key);
+    if (this.#moves.delete(key)) this.#change();
+  }
+
+  /** Drop the moves whose echo has landed (the accepted value now equals what we showed). */
+  reconcile(matches: (move: PlacementMove) => boolean): void {
+    let changed = false;
+    for (const [key, move] of [...this.#moves]) {
+      if (!matches(move)) continue;
+      this.#cancelTimer(key);
+      this.#sent.delete(key);
+      this.#moves.delete(key);
+      changed = true;
+    }
+    if (changed) this.#change();
+  }
+
+  /** Drop the pending move a refusal named, so the dot returns to its last accepted place. */
+  rollback(refused: PlacementRefusal): PlacementMove | undefined {
+    if (refused.type !== 'placeCard') return undefined;
+    if (refused.artifactId === undefined || refused.noteId === undefined) return undefined;
+    const key = placementKey(refused.artifactId, refused.noteId);
+    this.#cancelTimer(key);
+    const move = this.#moves.get(key);
+    if (move === undefined) return undefined;
+    this.#moves.delete(key);
+    this.#sent.delete(key);
+    this.#change();
+    return move;
+  }
+
+  /** Forget every pending move and timer (the step changed or the board unmounted). */
+  clear(): void {
+    for (const timer of this.#timers.values()) clearTimeout(timer);
+    this.#timers.clear();
+    this.#sent.clear();
+    if (this.#moves.size === 0) return;
+    this.#moves.clear();
+    this.#change();
+  }
+
+  #cancelTimer(key: string): void {
+    const timer = this.#timers.get(key);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    this.#timers.delete(key);
+  }
+}
+
 /**
  * The values after one arrow-key move. Left and Right move x, Up and Down move y; Home and
  * End take x to its ends. Shift steps further. An unplaced card anchors at the middle of both

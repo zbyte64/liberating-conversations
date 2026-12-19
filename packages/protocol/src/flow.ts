@@ -129,6 +129,9 @@ export const flowRefusalMessageSchema = z
     command: z.string().min(1).max(64),
     reason: z.string().min(1).max(64),
     detail: z.string().max(400).default(''),
+    /** The card a refused write named, so the sender can roll its pending move back. */
+    artifactId: z.string().min(1).max(64).optional(),
+    noteId: z.string().min(1).max(64).optional(),
   })
   .meta({ id: 'FlowRefusalBody' });
 

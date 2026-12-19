@@ -399,7 +399,7 @@ describe('Value Chain Map (§2, §14)', () => {
 describe('Next Step (changed)', () => {
   const definition = definitionOf(NEXT_STEP_ID);
 
-  it('declares commitment v2 and reviews the side boards open items first', () => {
+  it('declares commitment v2 and leaves side-board review to the Next Step screen', () => {
     const commitment = artifactOf(stepOf(definition, 'next-step'), 'my-next-step');
     expect(commitment.kind).toMatchObject({
       kind: 'commitment',
@@ -412,8 +412,11 @@ describe('Next Step (changed)', () => {
       due: true,
       joinable: true,
     });
-    expect(definition.steps[0]?.prompt).toMatch(/side boards/i);
-    expect(definition.steps[0]?.prompt).toMatch(/open items/i);
-    expect(definition.steps[0]?.facilitatorNote).toMatch(/open items/i);
+    // A string may carry no boards at all: the prompt and the facilitator note never point
+    // the room at boards the Next Step screen did not render.
+    expect(definition.steps[0]?.prompt).not.toMatch(/boards/i);
+    expect(definition.steps[0]?.facilitatorNote).not.toMatch(/boards/i);
+    expect(definition.summaryScreen?.prompt).not.toMatch(/boards/i);
+    expect(definition.summary).not.toMatch(/boards/i);
   });
 });

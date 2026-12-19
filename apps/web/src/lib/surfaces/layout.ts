@@ -171,6 +171,70 @@ function gridTemplate(layout: Extract<Layout, { kind: 'grid' }>): BoardTemplate 
   };
 }
 
+/**
+ * The value chain map's plane: evolution stages run along the bottom edge under the plotting
+ * area, separated by dashed dividers, and visibility runs up the left edge. Unlike the generic
+ * plane there is no centre cross; the plotting area keeps its labels out of the middle, where
+ * most components sit.
+ */
+function valueChainTemplate(layout: Extract<Layout, { kind: 'plane' }>): BoardTemplate {
+  const stages = layout.x.stops ?? [layout.x.low, layout.x.high];
+  const left = 0.055;
+  const right = 0.985;
+  const top = 0.085;
+  const bottom = 0.64;
+  const width = right - left;
+  const strokes: TemplateStroke[] = [];
+  for (let index = 1; index < stages.length; index += 1) {
+    const x = left + (width * index) / stages.length;
+    strokes.push({
+      kind: 'line',
+      from: { x, y: top },
+      to: { x, y: bottom },
+      dashed: true,
+    });
+  }
+  const texts: TemplateText[] = [];
+  stages.forEach((stop, index) => {
+    texts.push({
+      text: stop,
+      at: { x: left + (width * (index + 0.5)) / stages.length, y: 0.96 },
+      anchor: 'middle',
+      size: 'small',
+    });
+  });
+  if (layout.x.label !== undefined) {
+    texts.push({
+      text: layout.x.label,
+      at: { x: left + width / 2, y: 0.8 },
+      anchor: 'middle',
+      size: 'small',
+    });
+  }
+  if (layout.y.label !== undefined) {
+    texts.push({
+      text: layout.y.label,
+      at: { x: 0.022, y: (top + bottom) / 2 },
+      anchor: 'middle',
+      rotate: -90,
+      size: 'small',
+    });
+  }
+  texts.push(
+    { text: layout.y.high, at: { x: left, y: top - 0.025 }, anchor: 'start', size: 'small' },
+    { text: layout.y.low, at: { x: left, y: bottom + 0.07 }, anchor: 'start', size: 'small' },
+  );
+  return {
+    id: 'value-chain',
+    title: `The value chain map: ${stages.join(', ')} against ${layout.y.label ?? layout.y.low}`,
+    aspect: BOARD_ASPECT,
+    seed: 23,
+    strokes,
+    texts,
+    zones: [],
+  };
+}
+
 function planeTemplate(layout: Extract<Layout, { kind: 'plane' }>): BoardTemplate {
   const strokes: TemplateStroke[] = [
     { kind: 'line', from: { x: 0.02, y: 0.5 }, to: { x: 0.98, y: 0.5 } },
@@ -348,18 +412,19 @@ function sceneTemplate(layout: Extract<Layout, { kind: 'scene' }>): BoardTemplat
       );
     }
     if (layout.y !== undefined) {
-      // Both y-axis words sit horizontally at the top-left, stacked; rotated on the same line
-      // they ran into each other and into the x-axis label on a phone.
+      // The y-axis words sit horizontally at the ends they name: "far" at the top-left and
+      // "close" at the bottom-left, just above the x-axis row. Rotated on one line they ran
+      // into each other and into the x-axis labels on a phone.
       texts.push(
         {
           text: layout.y.high,
-          at: { x: 0.015, y: 0.07 },
+          at: { x: 0.015, y: 0.06 },
           anchor: 'start',
           size: 'small',
         },
         {
           text: layout.y.low,
-          at: { x: 0.015, y: 0.15 },
+          at: { x: 0.015, y: 0.93 },
           anchor: 'start',
           size: 'small',
         },
@@ -463,7 +528,11 @@ export function boardTemplateOf(layout: Layout | undefined): BoardTemplate | und
     case 'grid':
       return gridTemplate(layout);
     case 'plane':
-      return planeTemplate(layout);
+      return layout.quadrants === undefined &&
+        layout.centre === undefined &&
+        layout.x.stops !== undefined
+        ? valueChainTemplate(layout)
+        : planeTemplate(layout);
     case 'scene':
       return sceneTemplate(layout);
     default:

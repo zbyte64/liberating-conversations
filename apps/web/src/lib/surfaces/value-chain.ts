@@ -38,6 +38,87 @@ export function chipBox(point: Place, size: ChipSize): ChipBox {
   return { left, top, right: left + size.width, bottom: top + size.height };
 }
 
+/** A chip's dot on the plane, named by the note it belongs to. */
+export interface ChipPoint {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Spread chips whose boxes overlap vertically, keeping each dot's x and moving only the chip
+ * label down or up to the nearest free slot. Chips that do not overlap keep their dot's place,
+ * and the result is keyed by the chip's id.
+ */
+export function spreadChips(
+  points: readonly ChipPoint[],
+  sizes: Readonly<Record<string, ChipSize>>,
+  gap = 0.015,
+): Readonly<Record<string, Place>> {
+  const placed: ChipBox[] = [];
+  const result: Record<string, Place> = {};
+  for (const point of points) {
+    const size = sizes[point.id];
+    if (size === undefined) {
+      result[point.id] = { x: point.x, y: point.y };
+      continue;
+    }
+    const step = size.height + gap;
+    let chosenY = point.y;
+    let chosenBox = chipBox({ x: point.x, y: chosenY }, size);
+    if (
+      chosenBox.left < 0 ||
+      chosenBox.right > 1 ||
+      chosenBox.top < 0 ||
+      chosenBox.bottom > 1 ||
+      placed.some(
+        (other) =>
+          chosenBox.left < other.right + gap &&
+          chosenBox.right > other.left - gap &&
+          chosenBox.top < other.bottom + gap &&
+          chosenBox.bottom > other.top - gap,
+      )
+    ) {
+      const maxSteps = Math.ceil(1 / Math.max(step, 0.01));
+      for (let offset = 1; offset <= maxSteps; offset += 1) {
+        const candidates = [point.y + offset * step, point.y - offset * step];
+        const foundY = candidates.find((candidateY) => {
+          if (candidateY < 0 || candidateY > 1) return false;
+          const box = chipBox({ x: point.x, y: candidateY }, size);
+          if (box.left < 0 || box.right > 1 || box.top < 0 || box.bottom > 1) return false;
+          return !placed.some(
+            (other) =>
+              box.left < other.right + gap &&
+              box.right > other.left - gap &&
+              box.top < other.bottom + gap &&
+              box.bottom > other.top - gap,
+          );
+        });
+        if (foundY === undefined) continue;
+        chosenY = foundY;
+        chosenBox = chipBox({ x: point.x, y: chosenY }, size);
+        break;
+      }
+    }
+    placed.push(chosenBox);
+    result[point.id] = { x: point.x, y: chosenY };
+  }
+  return result;
+}
+
+/** How many characters a chip shows; the full name is its tooltip and the ledger's row. */
+const CHIP_NAME_LENGTH = 20;
+
+/** A chip's short label: trimmed to a word boundary, with the full name still on hover. */
+export function shortNameOf(text: string, max = CHIP_NAME_LENGTH): string {
+  const clean = text.trim().replace(/\s+/g, ' ');
+  if (clean.length <= max) return clean;
+  const slice = clean.slice(0, max - 1).trimEnd();
+  const boundary = slice.lastIndexOf(' ');
+  const cut = boundary >= Math.floor(max * 0.55) ? slice.slice(0, boundary) : slice;
+  return `${cut}…`;
+}
+
 /** Liang–Barsky: the parameters where segment a→b enters and leaves box, or null. */
 function segmentHit(a: Place, b: Place, box: ChipBox): readonly [number, number] | null {
   const dx = b.x - a.x;

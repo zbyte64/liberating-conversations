@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  FAST_REKNOCK_MS,
+  FAST_REKNOCK_WINDOW_MS,
   REKNOCK_MS,
   RoomSession,
   type KnockEntry,
@@ -343,6 +345,26 @@ describe('RoomSession', () => {
       made[0]?.receive({ kind: 'admitted' });
       await vi.advanceTimersByTimeAsync(REKNOCK_MS * 2);
       expect(made[0]?.calls.filter((call) => call === 'knock')).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a returning knocker re-knocks quickly for its first seconds, then every five', async () => {
+    vi.useFakeTimers();
+    try {
+      const { room, made } = session('Guesty');
+      await room.start(false, 'seat-hash');
+      expect(made[0]?.calls).toEqual(['connect', 'knock']);
+      await vi.advanceTimersByTimeAsync(FAST_REKNOCK_MS);
+      expect(made[0]?.calls).toEqual(['connect', 'knock', 'knock']);
+      await vi.advanceTimersByTimeAsync(FAST_REKNOCK_WINDOW_MS);
+      const fast = made[0]?.calls.filter((call) => call === 'knock').length ?? 0;
+      await vi.advanceTimersByTimeAsync(REKNOCK_MS);
+      expect(made[0]?.calls.filter((call) => call === 'knock').length).toBe(fast + 1);
+      made[0]?.receive({ kind: 'admitted' });
+      await vi.advanceTimersByTimeAsync(REKNOCK_MS * 2);
+      expect(made[0]?.calls.filter((call) => call === 'knock').length).toBe(fast + 1);
     } finally {
       vi.useRealTimers();
     }

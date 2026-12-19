@@ -12,7 +12,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { RESILIENCE_TIMING, seatHash } from '@libcon/engine';
+import { applyEvent, createSession, RESILIENCE_TIMING, seatHash } from '@libcon/engine';
+import { generateRoomKey } from '@libcon/protocol';
 
 import { ResilientFlow } from '@libcon/agent-peer';
 import { planForStructure } from '@libcon/agent-peer';
@@ -36,6 +37,7 @@ import {
   type RuntimeRoom,
   type RuntimeStores,
 } from '../src/lib/room-runtime.js';
+import { memoryOwnerStateStore } from '../src/lib/owner-state.js';
 import { memorySessionStore, tokenKey, type RejoinToken } from '../src/lib/rejoin.js';
 import type { RoomState } from '../src/lib/room-session.js';
 
@@ -614,6 +616,17 @@ describe('the owner away banner, as the page words it', () => {
 });
 
 describe('presence and the wire', () => {
+  it('includes the other sockets the relay lists, not only the admitted roster', () => {
+    const peers = presenceOf(
+      {
+        roster: [{ peerId: 'h1', name: 'Hosty' }],
+        relayPeers: ['h1', 'g2', 'g9'],
+      },
+      'h1',
+    );
+    expect(peers.map((peer) => peer.peer)).toEqual(['g2', 'g9']);
+  });
+
   it('ranks the room’s roster without the host itself', () => {
     const peers = presenceOf(
       {
@@ -739,9 +752,126 @@ describe('rejoin and the degradation banner', () => {
     // The claim carries the seat secret: the room checks it against the seat it recorded.
     expect(identity[0]?.body['secret']).toBe(SEAT);
     expect(wire.of('flow-snapshot-request').length).toBeGreaterThanOrEqual(1);
+    // The token is not overwritten until the session lists this socket: an early reload must
+    // keep the previous identity rather than storing a socket the room never confirmed.
+    expect(runtimeStores.localStorage?.getItem(tokenKey('r1'))).toContain('"peerId":"g2"');
+    const base = createSession({ sessionId: 'r1', stateHost: 'h1' });
+    const joined = applyEvent(
+      base,
+      {
+        type: 'memberJoined',
+        member: {
+          peer: 'g9',
+          name: 'Ada',
+          capabilities: ['observe', 'contribute'],
+          agent: false,
+          joinedAt: 1,
+          seat: seatHash(SEAT),
+        },
+      },
+      2,
+    );
+    const state = { ...joined, seq: 2 };
+    attached.flow.receive('h1', {
+      type: 'flow-snapshot',
+      snapshot: { seq: 2, at: 2, state },
+    });
     // The new socket is the identity this tab now has, for the next reload.
     expect(runtimeStores.localStorage?.getItem(tokenKey('r1'))).toContain('g9');
     attached.flow.close();
+  });
+
+  it('keeps the owner’s last committed state sealed, restores it alone, and clears it at the end', async () => {
+    const runtimeStores = stores();
+    const ownerStore = memoryOwnerStateStore();
+    const roomKey = generateRoomKey();
+    let now = 1_000;
+    const wire = new Wire();
+    const host = attachFlow({
+      roomId: 'r1',
+      room: room({
+        ownPeerId: 'h1',
+        isHost: true,
+        roster: [{ peerId: 'h1', name: 'Hosty' }],
+        wire,
+      }),
+      choice: 'host',
+      roomHostPeer: null,
+      ownName: 'Hosty',
+      context: NO_REJOIN,
+      owner: true,
+      stores: runtimeStores,
+      roomKey,
+      ownerStore,
+      options: { now: () => now },
+    });
+    wire.sessions.set('h1', host.flow);
+    // The host's own socket is in the session at once, so its token is confirmed and kept.
+    expect(runtimeStores.localStorage?.getItem(tokenKey('r1'))).toContain('"peerId":"h1"');
+    host.flow.startString(planForStructure('1-2-4-all'));
+    host.flow.saveNote('notes', 'Hosty’s saved card');
+    for (let attempt = 0; attempt < 20 && !ownerStore.records.has('r1'); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    const record = ownerStore.records.get('r1');
+    expect(record).toBeDefined();
+    expect(JSON.stringify(record)).not.toContain('Hosty’s saved card');
+    const saved = await ownerStore.load('r1', roomKey);
+    expect(saved?.state.current?.structureId).toBe('1-2-4-all');
+    host.flow.close();
+
+    const reloadedRoom = room({
+      ownPeerId: 'h9',
+      isHost: true,
+      roster: [{ peerId: 'h9', name: 'Hosty' }],
+      wire,
+    });
+    runtimeStores.localStorage?.setItem(
+      tokenKey('r1'),
+      JSON.stringify({ peerId: 'h1', name: 'Hosty', at: 1, secret: host.seat }),
+    );
+    const reloaded = attachFlow({
+      roomId: 'r1',
+      room: reloadedRoom,
+      choice: 'host',
+      roomHostPeer: null,
+      ownName: 'Hosty',
+      context: {
+        previousPeerId: 'h1',
+        previousSecret: host.seat,
+        restoreOn: false,
+        restored: null,
+      },
+      owner: true,
+      stores: runtimeStores,
+      roomKey,
+      ownerStore,
+      options: { now: () => now },
+    });
+    for (let attempt = 0; attempt < 20 && reloaded.flow.state.current === null; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    // The snapshot is in the view before any live host answers, so a reload never falls back
+    // to "Start the session".
+    expect(reloaded.flow.state.current?.structureId).toBe('1-2-4-all');
+    expect(reloaded.flow.view().stepTitle).toBe('1 — Think alone');
+    now += 4_800;
+    reloaded.flow.checkHostLoss();
+    expect(reloaded.flow.isHost).toBe(true);
+    expect(
+      reloaded.flow.state.artifacts.some((artifact) => artifact.text === 'Hosty’s saved card'),
+    ).toBe(true);
+    expect(reloaded.flow.state.roomHost).toBe('h9');
+    // Only now that the session lists the new socket is the browser's token updated.
+    expect(runtimeStores.localStorage?.getItem(tokenKey('r1'))).toContain('"peerId":"h9"');
+    // End the session: the saved copy goes with it.
+    reloaded.flow.finishStructure();
+    for (let attempt = 0; attempt < 20 && ownerStore.records.has('r1'); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(reloaded.flow.state.stopped).toBe(true);
+    expect(ownerStore.records.has('r1')).toBe(false);
+    reloaded.flow.close();
   });
 
   it('a reload with no stored seat secret makes no identity claim (nothing to prove it with)', async () => {

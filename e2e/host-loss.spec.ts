@@ -36,6 +36,11 @@ import { captureTraces, traceOnFailure, watch } from './support/trace';
 /** The five seconds the roadmap allows from a host's loss to the session's resumption. */
 const RESUME_BUDGET_MS = 5_000;
 /**
+ * A reloaded owner's door wait used to be set by the 5 s re-knock interval (A3). With the fast
+ * re-knock a returning owner is back before this budget; the old five-second wait fails it.
+ */
+const HOST_RETURN_BUDGET_MS = 4_800;
+/**
  * How long the room may wait for the owner-away grace (ADR 0033, 8 s) before the acting host
  * stands in and the session resumes. A promoted state host alone has no host duties.
  */
@@ -356,6 +361,38 @@ test.describe('the owner reloads with nobody else to run the room', () => {
     }
   });
 
+  test('alone mid-session: the same step and its cards come back after a reload', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const host = await openAsHost(browser);
+    try {
+      await host.page.getByTestId('start-session').click();
+      await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      await postNote(host.page, 'Hosty’s solo note');
+
+      // The owner reloads with nobody else in the room: the saved state is restored from this
+      // device and the owner takes the room back from it, instead of "Start the session".
+      await host.page.reload();
+      await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone', {
+        timeout: 15_000,
+      });
+      await expect(
+        host.page.locator('[data-testid="note-card"]').filter({ hasText: 'Hosty’s solo note' }),
+      ).toHaveCount(1, { timeout: 15_000 });
+      await expect(host.page.getByTestId('start-session')).toHaveCount(0);
+      await expect(host.page.getByTestId('facilitator-console')).toBeVisible({ timeout: 15_000 });
+      // The restored room is live: the owner can still advance it.
+      await consoleClick(host.page, 'advance-step');
+      await expect(host.page.getByTestId('step-title')).not.toHaveText('1 — Think alone', {
+        timeout: RESUME_BUDGET_MS,
+      });
+    } finally {
+      await captureTraces();
+      await host.context.close().catch(() => undefined);
+    }
+  });
+
   test('two people: the host reloads, then the guest reloads, and the session goes on', async ({
     browser,
   }) => {
@@ -370,11 +407,14 @@ test.describe('the owner reloads with nobody else to run the room', () => {
       await host.page.getByTestId('start-session').click();
       await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Think alone');
 
-      // The session moves to Ada's browser while the host reloads; the host comes back.
+      // The session moves to Ada's browser while the host reloads; the host comes back inside
+      // the tightened budget (the old 5 s door wait fails it).
       await host.page.reload();
-      await expect(host.page.getByTestId('own-name')).toHaveText('Hosty', { timeout: 20_000 });
+      await expect(host.page.getByTestId('own-name')).toHaveText('Hosty', {
+        timeout: HOST_RETURN_BUDGET_MS,
+      });
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone', {
-        timeout: 20_000,
+        timeout: RESUME_BUDGET_MS,
       });
       // Ada's browser ran the session while the host reloaded, but that never made her a host:
       // she has no Next step once the owner is back (ADR 0033).
@@ -397,6 +437,59 @@ test.describe('the owner reloads with nobody else to run the room', () => {
     } finally {
       await captureTraces();
       for (const guest of guests) await guest.context.close();
+      await host.context.close().catch(() => undefined);
+    }
+  });
+});
+
+test.describe('the host opens its own invite in a second tab', () => {
+  test('the room stays one room and the owner keeps control in the newer tab', async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    const host = await openAsHost(browser);
+    const guests: Logged[] = [];
+    try {
+      const ada = await knocker(browser, host.invite, 'Ada');
+      guests.push(ada);
+      await admit(host.page, 'Ada');
+      await expect(ada.page.getByTestId('own-name')).toHaveText('Ada');
+      await host.page.getByTestId('start-session').click();
+      await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+
+      // The host opens its own invite in a second tab while the first tab runs the session.
+      const second = watch(await host.context.newPage());
+      const secondLogs: string[] = [];
+      second.on('console', (message) => secondLogs.push(`${message.type()}: ${message.text()}`));
+      second.on('pageerror', (error) => secondLogs.push(`pageerror: ${error.message}`));
+      await second.goto(host.invite);
+
+      // The newer tab takes the seat and reaches the live room: same step, host controls, no
+      // "Start the session" and no second empty room.
+      await expect(second.getByTestId('own-name')).toHaveText('Hosty', { timeout: 15_000 });
+      await expect(second.getByTestId('step-title')).toHaveText('1 — Think alone', {
+        timeout: 15_000,
+      });
+      await expect(second.getByTestId('start-session')).toHaveCount(0);
+      await expect(second.getByTestId('facilitator-console')).toBeVisible({ timeout: 15_000 });
+      await expect(host.page.getByTestId('displaced-panel')).toBeVisible({ timeout: 15_000 });
+
+      // Exactly one room: the owner advances in the newer tab and the guest follows the same
+      // step (an empty second room would have left Ada on the old session).
+      await consoleClick(second, 'advance-step');
+      await expect(second.getByTestId('step-title')).not.toHaveText('1 — Think alone', {
+        timeout: RESUME_BUDGET_MS,
+      });
+      await expect(ada.page.getByTestId('step-title')).not.toHaveText('1 — Think alone', {
+        timeout: RESUME_BUDGET_MS,
+      });
+      const nextStep = (await ada.page.getByTestId('step-title').textContent()) ?? '';
+      await expect(second.getByTestId('step-title')).toHaveText(nextStep);
+      expect(secondLogs.filter((line) => line.startsWith('pageerror'))).toEqual([]);
+    } finally {
+      await captureTraces();
+      for (const guest of guests) await guest.context.close().catch(() => undefined);
       await host.context.close().catch(() => undefined);
     }
   });
