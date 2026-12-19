@@ -86,6 +86,12 @@ export function pickDeputy(
 export const RESILIENCE_TIMING = Object.freeze({
   /** The host announces itself (and its deputy) this often. */
   heartbeatMs: 500,
+  /**
+   * The host's beat while nobody else in the room could take it over (only agents are with it):
+   * a takeover budget means nothing then, and each beat is a billed relay frame. The beat names
+   * its own interval, so every replica stretches its silence window to match.
+   */
+  slowHeartbeatMs: 30_000,
   /** A heartbeat older than this starts the takeover at every replica. */
   hostSilenceMs: 1_800,
   /** How long a candidate waits for the relay's own signal that the host left. */
@@ -151,6 +157,8 @@ export class HostResilience {
   /** True while a new deputy's snapshot request is outstanding. */
   #deputyStarting = false;
   #heartbeatAt = 0;
+  /** The interval this host beats at now, announced with every beat (null: the default). */
+  #intervalMs: number | null = null;
 
   constructor(options: {
     readonly link: ResilienceLink;
@@ -273,7 +281,8 @@ export class HostResilience {
   }
 
   /** The periodic heartbeat: the room learns who holds the state and that it is alive. */
-  heartbeat(): void {
+  heartbeat(intervalMs?: number): void {
+    if (intervalMs !== undefined) this.#intervalMs = intervalMs;
     this.#heartbeatAt = this.#now();
     this.#announce();
     this.#flush();
@@ -285,6 +294,7 @@ export class HostResilience {
       deputy: this.#deputy,
       term: this.#term,
       heartbeatAt: this.#heartbeatAt,
+      ...(this.#intervalMs === null ? {} : { intervalMs: this.#intervalMs }),
     });
   }
 

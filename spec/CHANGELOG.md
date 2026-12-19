@@ -3,6 +3,16 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-19 — adaptive heartbeat
+
+Additive, no version bump.
+
+- **`flow-election.intervalMs`** (optional): how often the state host beats now. A host alone
+  in the room sends no beats (it beats once when somebody arrives); with only agents present it
+  beats every 30 s; with a person present it keeps the 250 ms live beat. A replica waits the
+  announced interval beyond the default before counting the host as silent. Absent means the
+  live beat.
+
 ## 2026-12-18 — declared carry-over inputs and step question
 
 Additive, no version bump.

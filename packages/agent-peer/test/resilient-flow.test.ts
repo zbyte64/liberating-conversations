@@ -366,6 +366,47 @@ describe('heartbeats and silence', () => {
     }
   });
 
+  it('a host alone sends no beats, and beats as soon as somebody arrives', async () => {
+    const b = await bench({ peers: ['p2'] });
+    try {
+      const away = b.presence.splice(0);
+      b.bus.queue.length = 0;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(b.bus.pending(null, 'flow-election')).toHaveLength(0);
+      b.presence.push(...away);
+      const started = Date.now();
+      while (b.bus.pending(null, 'flow-election').length === 0 && Date.now() - started < 1_000) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(b.bus.pending(null, 'flow-election')[0]?.body['intervalMs']).toBeLessThan(1_000);
+    } finally {
+      b.close();
+    }
+  });
+
+  it('a replica stretches its silence window to the interval the host announced', async () => {
+    const b = await bench({ peers: ['p2'] });
+    try {
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      p2.receive(b.hostPeer, {
+        type: 'flow-election',
+        deputy: null,
+        term: 1,
+        heartbeatAt: b.clock.now + 1,
+        intervalMs: RESILIENCE_TIMING.slowHeartbeatMs,
+      });
+      b.bus.kill(b.hostPeer);
+      b.clock.advance(RESILIENCE_TIMING.hostSilenceMs + 1_000);
+      p2.checkHostLoss();
+      expect(p2.degraded).toBe(false);
+      b.clock.advance(RESILIENCE_TIMING.slowHeartbeatMs);
+      p2.checkHostLoss();
+      expect(p2.degraded).toBe(true);
+    } finally {
+      b.close();
+    }
+  });
+
   it('reports the last known step and the timer left while the host is silent', async () => {
     const b = await bench({ peers: ['p2'] });
     try {

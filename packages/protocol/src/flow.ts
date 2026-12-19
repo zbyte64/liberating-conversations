@@ -228,6 +228,11 @@ export const flowElectionMessageSchema = z
     deputy: peerIdSchema.nullable(),
     term: z.number().int().min(1),
     heartbeatAt: z.number().int(),
+    /**
+     * How often this host beats now. Absent means the default (live sitting). A host with
+     * nobody to take it over beats slowly, and a replica's silence window stretches to match.
+     */
+    intervalMs: z.number().int().min(1).optional(),
   })
   .meta({ id: 'FlowElectionBody' });
 

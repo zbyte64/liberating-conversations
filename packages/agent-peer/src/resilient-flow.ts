@@ -143,11 +143,16 @@ const PRESENCE_BOUND_MS =
   RESILIENCE_TIMING.presenceGraceMs +
   RESILIENCE_TIMING.presenceConfirmMs;
 
+/** The live sitting's beat: a deputy must notice a lost host within the takeover budget. */
+const FAST_BEAT_MS = Math.max(20, Math.round(RESILIENCE_TIMING.heartbeatMs / 2));
+
 export class ResilientFlow {
   readonly #ownPeer: string;
   readonly #now: () => number;
   readonly #presence: () => readonly PresenceView[];
   readonly #present: (peer: string) => boolean;
+  /** False when no relay presence is wired in: the host cannot tell it is alone, so it beats. */
+  readonly #hasPresence: boolean;
   readonly #link: ResilienceLink;
   readonly #transport: {
     send(peer: string, body: Record<string, unknown>): void;
@@ -184,6 +189,12 @@ export class ResilientFlow {
   #watchdog: ReturnType<typeof setInterval> | null = null;
   /** The host's heartbeat timer (this browser carries the state host role). */
   #heartbeat: ReturnType<typeof setInterval> | null = null;
+  /** The interval this host last beat at; null while it is alone and silent. */
+  #beatMs: number | null = null;
+  /** Heartbeat ticks (each `FAST_BEAT_MS` of real time) since this host last beat. */
+  #ticksSinceBeat = 0;
+  /** The interval the followed host announced; it stretches this replica's silence window. */
+  #hostBeatMs = FAST_BEAT_MS;
   /**
    * When the room host (and any acting host) was first seen away, by this browser or the one
    * before it: the grace starts here, and it carries over a promotion.
@@ -225,6 +236,7 @@ export class ResilientFlow {
     this.#ownPeer = options.ownPeerId;
     this.#now = options.now ?? Date.now;
     this.#presence = options.presence ?? (() => []);
+    this.#hasPresence = options.presence !== undefined;
     this.#present = options.present ?? (() => true);
     this.#transport = options.transport;
     this.#previous = options.previousPeerId;
@@ -494,19 +506,50 @@ export class ResilientFlow {
     this.electDeputy();
     // The heartbeat: the room's proof of life and the announcement of the deputy. Every
     // replica starts its takeover from the last beat it heard, so a host that never beats is a
-    // host every replica believes dead after the silence window.
+    // host every replica believes dead after the silence window. The local tick is free; only
+    // the beats it sends cost relay frames, so their pace follows who is there to hear them.
     this.#stopHeartbeat();
-    this.#heartbeat = setInterval(
-      () => {
-        this.#resilience?.heartbeat();
-        this.#trackDuty();
-        this.#dropIneligibleDeputy();
-      },
-      Math.max(20, Math.round(RESILIENCE_TIMING.heartbeatMs / 2)),
-    );
+    this.#beatMs = null;
+    this.#heartbeat = setInterval(() => {
+      this.#beat();
+      this.#trackDuty();
+      this.#dropIneligibleDeputy();
+    }, FAST_BEAT_MS);
     const timer = this.#heartbeat as unknown as { unref?: () => void };
     timer.unref?.();
-    this.#resilience.heartbeat();
+    this.#beat();
+  }
+
+  /**
+   * The adaptive heartbeat. Alone: silent, and one beat the moment somebody arrives. With only
+   * agents (nobody who could take the room over): a slow beat. With a person: the live beat. A
+   * change of pace beats at once, so replicas learn the new interval before the longer gap.
+   */
+  #beat(): void {
+    const resilience = this.#resilience;
+    if (resilience === null) return;
+    const cadence = this.#beatCadence();
+    if (cadence === null) {
+      this.#beatMs = null;
+      return;
+    }
+    // Paced by the tick count, not `#now`: the timer runs on real time whatever clock stamps it.
+    this.#ticksSinceBeat += 1;
+    if (cadence === this.#beatMs && this.#ticksSinceBeat * FAST_BEAT_MS < cadence) return;
+    this.#beatMs = cadence;
+    this.#ticksSinceBeat = 0;
+    resilience.heartbeat(cadence);
+  }
+
+  #beatCadence(): number | null {
+    if (!this.#hasPresence) return FAST_BEAT_MS;
+    const others = this.#otherPresentPeers();
+    if (others.length === 0) return null;
+    const { roster } = this.state;
+    const person = others.some(
+      (peer) => roster.find((member) => member.peer === peer)?.agent !== true,
+    );
+    return person ? FAST_BEAT_MS : RESILIENCE_TIMING.slowHeartbeatMs;
   }
 
   #isPresent(peer: string): boolean {
@@ -643,7 +686,9 @@ export class ResilientFlow {
       this.#degraded = false;
       return;
     }
-    const waited = this.#now() - this.#lastHeardAt;
+    // A host beating slowly is silent for longer between beats: every window below starts
+    // counting only once the announced interval is overdue.
+    const waited = this.#now() - this.#lastHeardAt - Math.max(0, this.#hostBeatMs - FAST_BEAT_MS);
     if (waited >= RESILIENCE_TIMING.hostSilenceMs && !this.#degraded) {
       this.#degraded = true;
     }
@@ -1311,6 +1356,8 @@ export class ResilientFlow {
         if (this.#latestElection === null || heartbeatAt >= this.#latestElection.at) {
           this.#lastHeardAt = this.#now();
           this.#degraded = false;
+          const interval = Number(body['intervalMs'] ?? FAST_BEAT_MS);
+          this.#hostBeatMs = Number.isFinite(interval) && interval > 0 ? interval : FAST_BEAT_MS;
         }
         // Heartbeats carry the host's own timestamp: only a newer one supersedes the last, so
         // a late frame from an earlier host cannot undo the current host's nomination. (A
