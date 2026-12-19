@@ -503,11 +503,24 @@ export class Participant {
    */
   async appAll(topic: string, payload: Record<string, unknown>): Promise<void> {
     await this.#legOpen(false);
-    const envelope = await this.#box.seal(
-      'relay',
-      { type: 'app', seq: 0, clock: this.#stamp(0), topic, payload },
-      undefined,
-    );
+    const body: MessageBody = { type: 'app', seq: 0, clock: this.#stamp(0), topic, payload };
+    // While this socket runs the room's door it knows every member: send to them one by one,
+    // so a removed member is no longer reached even though the relay would fan out to it.
+    const door = this.#door;
+    if (door) {
+      await Promise.all(
+        door.roster
+          .map((member) => member.peerId)
+          .filter((peerId) => peerId !== this.#peerId)
+          .map(async (peerId) => {
+            const envelope = await this.#box.seal('relay', body, peerId);
+            const leg = await this.#currentLeg(10_000);
+            leg.deliver({ type: 'chat', envelope });
+          }),
+      );
+      return;
+    }
+    const envelope = await this.#box.seal('relay', body, undefined);
     const leg = await this.#currentLeg(10_000);
     leg.send({ type: 'chat', envelope });
   }

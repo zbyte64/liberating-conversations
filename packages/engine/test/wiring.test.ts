@@ -249,6 +249,39 @@ describe('flow wiring: host and peers over a transport', () => {
     expect(host.state.current).toBeNull();
   });
 
+  it('drops a kicked peer from the transport after the kicked event is broadcast', async () => {
+    const removed: string[] = [];
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const host = new FlowHost({
+      sessionId: 'kick',
+      stateHost: 'host',
+      transport: {
+        send: () => undefined,
+        broadcast: () => gate,
+        remove: (peer) => removed.push(peer),
+      },
+      clock: fixedClock(1_000),
+    });
+    host.admitMember({
+      peer: 'bo',
+      name: 'Bo',
+      capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+    });
+    const kicked = host.run('host', { type: 'kick', peer: 'bo' });
+    expect(kicked.accepted).toBe(true);
+    // The kicked peer must still receive the event that bans it before its transport path is
+    // closed.
+    expect(removed).toEqual([]);
+    release();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(removed).toEqual(['bo']);
+  });
+
   it('a dropped event makes a peer request a snapshot and recover', () => {
     // Eight people: the pairs and foursomes are kept, so each advance broadcasts a real step.
     const { network, host, peers, flush } = room(7);

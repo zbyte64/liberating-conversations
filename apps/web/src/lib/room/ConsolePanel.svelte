@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { FlowView } from '@libcon/agent-peer';
+  import { releaseState } from '#lib/room/release-state';
   import Roster from '#lib/room/Roster.svelte';
 
   /**
@@ -29,35 +30,6 @@
     confirmingFinish = false;
   });
 
-  /** Artifacts released from this panel since the step started (the view also shows release). */
-  let releasedHere = $state<readonly string[]>([]);
-
-  function labelOf(artifactId: string): string {
-    return (
-      view.artifacts.find((artifact) => artifact.artifactId === artifactId)?.label ?? artifactId
-    );
-  }
-
-  function releaseKey(artifactId: string): string {
-    return `${view.structureId}:${view.stepId}:${artifactId}`;
-  }
-
-  function isReleased(artifactId: string): boolean {
-    if (releasedHere.includes(releaseKey(artifactId))) return true;
-    const values = view.artifacts.filter((artifact) => artifact.artifactId === artifactId);
-    return (
-      values.length > 0 &&
-      values.every((artifact) => artifact.held !== true) &&
-      values.some((artifact) => artifact.text.trim() !== '' || artifact.entries.length > 0)
-    );
-  }
-
-  function release(artifactId: string): void {
-    if (isReleased(artifactId)) return;
-    releasedHere = [...releasedHere, releaseKey(artifactId)];
-    onRelease(artifactId);
-  }
-
   function confirmFinish(event: MouseEvent): void {
     if (event.detail > 1) return;
     confirmingFinish = false;
@@ -71,30 +43,23 @@
       <h3 id="console-timer-heading" class="label-caps opacity-75">This step</h3>
       <div class="flex flex-wrap items-center gap-2">
         {#each view.heldArtifacts as artifactId (artifactId)}
-          {#if isReleased(artifactId)}
-            <button
-              type="button"
-              class="btn btn-outline btn-sm"
-              disabled
-              data-testid={`release-${artifactId}`}
-            >
-              Ideas released
-            </button>
+          {@const release = releaseState(view, artifactId)}
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            disabled={release.disabled}
+            data-testid={`release-${artifactId}`}
+            onclick={(event) => {
+              if (release.disabled || event.detail > 1) return;
+              onRelease(artifactId);
+            }}
+          >
+            {release.label}
+          </button>
+          {#if release.status}
             <span class="text-sm" role="status" data-testid={`release-status-${artifactId}`}>
-              Ideas are on the wall
+              {release.status}
             </span>
-          {:else}
-            <button
-              type="button"
-              class="btn btn-outline btn-sm"
-              data-testid={`release-${artifactId}`}
-              onclick={(event) => {
-                if (event.detail > 1) return;
-                release(artifactId);
-              }}
-            >
-              Release “{labelOf(artifactId)}”
-            </button>
           {/if}
         {/each}
       </div>

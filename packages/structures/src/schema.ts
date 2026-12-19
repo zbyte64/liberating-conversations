@@ -439,6 +439,12 @@ export const stepArtifactSchema = z
     scope: artifactScopeSchema.default('participant'),
     carry: carrySchema.default('own'),
     /**
+     * A notes artifact takes many cards per person (`true`): the composer appends every card
+     * and lists the person's cards under it. Absent (`false`), it keeps one answer per person,
+     * edited in place only when born in the running step.
+     */
+    multiple: z.boolean().optional(),
+    /**
      * Carry only the cards whose status is one of these (a notes artifact; `own` and `group`
      * carry). The uncircled cards never enter the step, so they stay private to their author.
      */
@@ -457,10 +463,11 @@ export const stepArtifactSchema = z
     held: z.boolean().optional(),
     /**
      * When a held artifact's values open (ADR 0035 §3): `release` waits for a facilitator's
-     * `release`; `step-end` also opens them when the step is left. Absent, it resolves through
+     * `release`; `step-end` also opens them when the step is left; `never` keeps them the
+     * author's alone (the artifact can never be released). Absent, it resolves through
      * {@link resolvedReveal}: ballot kinds reveal at step end, every other kind on release.
      */
-    reveal: z.enum(['release', 'step-end']).optional(),
+    reveal: z.enum(['release', 'step-end', 'never']).optional(),
     /** `facilitator`: only a facilitator may write it (cards, moves, tear-offs and positions). */
     writer: z.enum(['facilitator']).optional(),
     /**
@@ -472,6 +479,20 @@ export const stepArtifactSchema = z
     label: z.string().min(1).max(64),
   })
   .superRefine((artifact, ctx) => {
+    if (artifact.reveal === 'never' && artifact.held === false) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'an artifact whose reveal is never cannot be unheld',
+        path: ['reveal'],
+      });
+    }
+    if (artifact.multiple === true && artifact.kind.kind !== 'notes') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'multiple is for notes only',
+        path: ['multiple'],
+      });
+    }
     if (artifact.carryStatus !== undefined && artifact.dropStatus !== undefined) {
       ctx.addIssue({
         code: 'custom',
@@ -780,6 +801,8 @@ export const surfaceSchema = z
       .string()
       .regex(/^[a-z][a-z0-9-]{0,31}$/)
       .optional(),
+    /** Client-only: draw the surface read-only (a chain's share step shows the chains, not the composer). */
+    readOnly: z.boolean().optional(),
   })
   .superRefine((surface, ctx) => {
     const issue = (
@@ -1131,6 +1154,20 @@ export const structureDefinitionSchema = z
         message: 'produces must be unique',
       })
       .optional(),
+    /**
+     * The artifact ids this structure is designed to receive from the structure before it,
+     * most important first (ADR 0035 §10). The builder pre-wires a carry-over only for an id
+     * listed here (and produced by that previous structure); absent means nothing is carried
+     * automatically.
+     */
+    accepts: z
+      .array(artifactIdSchema)
+      .min(1)
+      .max(12)
+      .refine((ids) => new Set(ids).size === ids.length, {
+        message: 'accepts must be unique',
+      })
+      .optional(),
     /** Declared for validation; the engine derives it from the steps as well. */
     totalDurationMs: totalDurationMsSchema.optional(),
     /**
@@ -1333,11 +1370,11 @@ export interface HoldableArtifact {
   readonly kind: { readonly kind: string };
   readonly scope?: string;
   readonly held?: boolean;
-  readonly reveal?: 'release' | 'step-end';
+  readonly reveal?: 'release' | 'step-end' | 'never';
 }
 
-/** When a held artifact's values open (ADR 0035 §3). */
-export type ArtifactReveal = 'release' | 'step-end';
+/** When a held artifact's values open (ADR 0035 §3). `never` keeps them the author's alone. */
+export type ArtifactReveal = 'release' | 'step-end' | 'never';
 
 /** True for the ballot kinds: votes, choice and a participant-scoped placement. */
 export function isBallotArtifact(artifact: HoldableArtifact): boolean {
@@ -1354,7 +1391,7 @@ export function isBallotArtifact(artifact: HoldableArtifact): boolean {
  * `held: true` to pass validation.
  */
 export function resolvedHold(artifact: HoldableArtifact): boolean {
-  return artifact.held ?? isBallotArtifact(artifact);
+  return artifact.held ?? (artifact.reveal === 'never' || isBallotArtifact(artifact));
 }
 
 /** When a held artifact's values open (ADR 0035 §3): ballots at step end, the rest on release. */

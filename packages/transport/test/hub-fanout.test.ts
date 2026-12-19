@@ -45,6 +45,7 @@ async function room(names: readonly string[]) {
   const peers = names.map((name) => {
     const chats: string[] = [];
     const authors: string[] = [];
+    const apps: string[] = [];
     const participant = new Participant(
       {
         roomId: ROOM,
@@ -59,9 +60,10 @@ async function room(names: readonly string[]) {
           chats.push(text);
           authors.push(from);
         },
+        onApp: (_from, _topic, payload) => apps.push(String(payload['type'] ?? '')),
       },
     );
-    return { participant, chats, authors, name };
+    return { participant, chats, authors, apps, name };
   });
   for (const peer of peers) {
     await peer.participant.connect();
@@ -70,7 +72,7 @@ async function room(names: readonly string[]) {
   await waitFor(() => hub.lobby.length === peers.length, 'every knock');
   for (const knock of [...hub.lobby]) await hub.admit(knock.peerId);
   await waitFor(() => hub.roster.length === peers.length, 'every admit');
-  return { hub, hubChats, peers };
+  return { hub, hubChats, peers, factory, roomKey };
 }
 
 describe('hub fan-out identity', () => {
@@ -119,6 +121,53 @@ describe('hub fan-out identity', () => {
       await sleep(50);
       expect(ann.chats).toEqual(['same']);
       expect(bob.chats).toEqual(['same']);
+    } finally {
+      for (const peer of peers) peer.participant.close();
+      hub.close();
+    }
+  });
+
+  it('stops reaching a removed peer and refuses to re-register it by name', async () => {
+    const { hub, hubChats, peers, factory, roomKey } = await room(['Ann', 'Bob', 'Cy']);
+    try {
+      const [ann, bob, cy] = peers as [
+        (typeof peers)[number],
+        (typeof peers)[number],
+        (typeof peers)[number],
+      ];
+      const annId = ann.participant.peerId as string;
+      hub.remove(annId);
+      expect(hub.roster.some((entry) => entry.peerId === annId)).toBe(false);
+      await ann.participant.chat('ghost line');
+      await bob.participant.chat('after removal');
+      await hub.app('flow', { type: 'flow-event', events: [] });
+      await waitFor(
+        () => cy.chats.includes('after removal') && bob.apps.includes('flow-event'),
+        'the remaining member to be reached',
+      );
+      await sleep(100);
+      expect(hubChats).not.toContain('ghost line');
+      expect(ann.chats).not.toContain('after removal');
+      expect(ann.apps).not.toContain('flow-event');
+
+      // A fresh socket under the removed name cannot knock its way back in either.
+      const again = new Participant(
+        {
+          roomId: ROOM,
+          roomKey,
+          relayUrl: RELAY,
+          displayName: 'Ann',
+          webrtc: null,
+          webSocket: factory,
+        },
+        {},
+      );
+      await again.connect();
+      await again.knock();
+      await sleep(100);
+      expect(hub.roster.some((entry) => entry.name === 'Ann')).toBe(false);
+      expect(hub.lobby.some((knock) => knock.name === 'Ann')).toBe(false);
+      again.close();
     } finally {
       for (const peer of peers) peer.participant.close();
       hub.close();

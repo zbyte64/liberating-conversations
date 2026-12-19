@@ -26,6 +26,7 @@ import {
   readRejoinContext,
   resumeSeatOf,
   returningHostAction,
+  ownRoleTitle,
   roleOf,
   roleFor,
   roleView,
@@ -427,6 +428,51 @@ describe('who is the host', () => {
     expect(after.entries.find((entry) => entry.you)?.roles).toContain('state host');
     guest.flow.close();
     host.flow.close();
+  });
+});
+
+describe('the person’s role line', () => {
+  const roster = [
+    { peer: 'h1', name: 'Dana', roles: ['host'], agent: false, capabilities: ['host:settings'] },
+    { peer: 'g2', name: 'Ada', roles: [], agent: false, capabilities: ['contribute'] },
+  ];
+  it('calls the person with host capabilities host, whether or not their device runs the state', () => {
+    expect(
+      ownRoleTitle({
+        ownPeerId: 'h1',
+        view: { acting: null, roomHost: 'h1', roster, canHost: true },
+      }),
+    ).toBe('host');
+    // The room's owner is the host even before their host capabilities are on the roster.
+    expect(
+      ownRoleTitle({
+        ownPeerId: 'h1',
+        view: { acting: null, roomHost: 'h1', roster, canHost: false },
+      }),
+    ).toBe('host');
+    // A browser that runs the session but holds only participant scopes is not a host.
+    expect(
+      ownRoleTitle({
+        ownPeerId: 'g2',
+        view: { acting: null, roomHost: 'h1', roster, canHost: false },
+      }),
+    ).toBe('participant');
+  });
+  it('names the acting host and the owner they cover for', () => {
+    expect(
+      ownRoleTitle({
+        ownPeerId: 'g2',
+        view: { acting: 'g2', roomHost: 'h1', roster, canHost: true },
+      }),
+    ).toBe('hosting while Dana is away');
+  });
+  it('leaves everybody else a participant', () => {
+    expect(
+      ownRoleTitle({
+        ownPeerId: 'g2',
+        view: { acting: null, roomHost: 'h1', roster, canHost: false },
+      }),
+    ).toBe('participant');
   });
 });
 

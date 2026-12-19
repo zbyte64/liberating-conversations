@@ -79,7 +79,8 @@ Ids are the `structureId`s. Minutes are shipped defaults; confirm exact steps, m
 artifact ids against `libcon://catalog`. "Carry in" is the artifact the first step collects
 (a carry-over's `toArtifact`); "Leaves" are artifacts worth carrying out. A structure's
 `produces` lists its outputs most important first; what it consumes is derived from its first
-step's carried, participant-writable artifacts.
+step's carried, participant-writable artifacts, and `accepts` names the earlier structures'
+outputs the builder may pre-wire a carry from (nothing is pre-wired otherwise).
 
 | structureId | Min | Best for | Carry in | Leaves |
 |---|---|---|---|
@@ -103,7 +104,7 @@ step's carried, participant-writable artifacts.
 | `shift-and-share` | 75 | showcase several pieces of work, get feedback | `stations` | `feedback` |
 | `lean-coffee` | 37 | let the group set the agenda: topics, held dot vote, timed rounds with a keep-going poll | `topics` | `topics` |
 | `impact-effort-map` | 15 | sort options on effort × impact by independent placement, revealed together, then dot-pick | `options` | `placements`, `picks` |
-| `consent-round` | 13 | decide what everyone can live with: agree / not-yet / object, no objections = agreed | `proposals` | `proposals`, `verdict` |
+| `consent-round` | 13 | decide what everyone can live with: agree / not-yet / object, answered with no objections = agreed; unanswered is never agreed | `proposals` | `proposals`, `verdict` |
 | `nine-whys` | 14 | deepen purpose or a problem with a self-attaching why-chain (depth 9, up to eight rounds) | `whys` | `whys` |
 | `fishbowl` | 18 | an inner circle of five talks while the room listens; people take and free open seats | `question` | `observations`, `insights` |
 | `brainwriting-round` | 18 | everyone builds silently on a routed card for three rounds, then spends budget chips (100 in 10-point steps) | `ideas` | `ideas`, `builds`, `budget` |
@@ -133,21 +134,24 @@ Rules:
 `carryOver: [{ fromArtifact, toArtifact, scope }]` on a step moves cards from the previous
 structure into this one, keeping their identity (same card, same author, same colour).
 
-- `toArtifact` must be an artifact the later structure collects (see "Carry in"); `fromArtifact`
-  one the earlier structure collects.
+- `toArtifact` must be an artifact the later structure collects **on its opening step** (see
+  "Carry in"); `fromArtifact` can be any artifact the earlier structure produced (its newest
+  copy per card travels).
 - `scope: "own"` moves each person's own cards (participant artifacts); `"group"` moves group
   artifacts.
 - Carry notes into notes. Commitments carry into commitments (`my-next-step` →
-  `next-step`'s `my-next-step`).
+  `next-step`'s `my-next-step`). A card without a slot never enters a slotted artifact.
 - The first structure carries nothing. A structure needn't carry anything: a fresh question with
-  "Given what we just did…" is often enough.
+  "Given what we just did…" is often enough. The builder pre-wires a carry-over only when the
+  next structure declares it `accepts` that output; otherwise the default is nothing.
 
 ## 7. Time
 
 - A string has 1–12 structures. Sum the minutes; leave ~10% slack for transitions.
 - A held ballot opens when its step ends (`reveal: 'step-end'`), so the next step always starts
   from what the group saw. Do not design a string that relies on a sealed ballot staying hidden
-  after its step; `release` is for held non-ballots (or a ballot with `reveal: 'release'`).
+  after its step; `release` is for held non-ballots (or a ballot with `reveal: 'release'`), and
+  a `reveal: 'never'` artifact (e.g. private takeaways) stays its author's alone everywhere.
 - Do not put a vote, placement or consent step in a slot where an agent is expected to decide;
 - the group decides, the agent only holds the process.
 - A step's `durationMs` is a **scale in tenths of a percent**: `1000` = as shipped, `500` = half,
@@ -201,9 +205,10 @@ The definitions are data; these declarations are the choices available when adap
   Next Step. Offer `parking-lot` when the session will generate off-topic items.
 - **Commitment v2.** `due` asks for a by-when date; `joinable` lets others add themselves as
   helpers (never to their own commitment).
-- **Chains of compatibility.** A structure declares `serves` (up to three stuck rungs) and
-  `produces` (outputs in priority order); the builder suggests next structures and pre-wires
-  carry-overs from the matching artifact kind.
+- **Chains of compatibility.** A structure declares `serves` (up to three stuck rungs),
+  `produces` (outputs in priority order) and `accepts` (earlier outputs it can take in); the
+  builder suggests next structures and pre-wires carry-overs only for accepted outputs whose
+  kinds match.
 
 ## 9. The proposal
 

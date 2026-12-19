@@ -26,12 +26,28 @@
       view.artifacts.find((artifact) => artifact.kind === 'notes')?.artifactId,
   );
 
+  /** True when the wall's artifact waits for a facilitator's release. */
+  const wallHeld = $derived(wallId !== undefined && view.heldArtifacts.includes(wallId));
+
   /**
-   * My whole board at the harvest: every card I wrote in this structure, carried notes and
-   * held ideas alike — the board follows me here too (catalog §2.2). The wall itself is the
-   * released ideas artifact; my notes stay mine to edit beside it.
+   * My held cards on the wall's artifact only: released cards already sit on the wall, and
+   * carried notes from earlier steps belong in their own strip, not under "held for the wall".
    */
-  const mine = $derived(view.myNotesBoard);
+  const mine = $derived(
+    wallId === undefined
+      ? []
+      : view.artifacts
+          .filter(
+            (artifact) =>
+              artifact.artifactId === wallId &&
+              artifact.kind === 'notes' &&
+              artifact.owner === ownPeerId &&
+              artifact.held === true &&
+              artifact.text.trim() !== '',
+          )
+          .map(asCard)
+          .filter((card): card is BoardCard => card !== null),
+  );
 
   /** The wall: every released card of the wall's artifact, from everybody. */
   const wall = $derived(
@@ -43,6 +59,32 @@
       .map(asCard)
       .filter((card): card is BoardCard => card !== null),
   );
+
+  /** My notes from earlier steps: still mine, and not yet copied onto the wall. */
+  const earlier = $derived.by(() => {
+    const onWall = new Set(wall.map((card) => `${card.owner}\u0000${card.text}`));
+    return view.myNotesBoard.filter(
+      (card) =>
+        card.artifactId !== wallId &&
+        card.bornStepId !== view.stepId &&
+        !onWall.has(`${card.owner}\u0000${card.text}`),
+    );
+  });
+
+  const holdForWallLabel = $derived(
+    wallHeld && wall.length === 0 ? 'Hold for the wall' : 'Add to the wall',
+  );
+
+  /** Copy a carried note into the wall's artifact, keeping where it was born. */
+  function holdForWall(card: BoardCard): void {
+    if (wallId === undefined) return;
+    onSaveNote(wallId, card.text, undefined, {
+      noteId: card.noteId,
+      owner: card.owner,
+      stepId: card.bornStepId,
+      artifactId: card.artifactId,
+    });
+  }
 
   let wallEl = $state<HTMLDivElement | null>(null);
   const released = arrivals();
@@ -65,6 +107,20 @@
   }
 </script>
 
+{#snippet holdExtras(card: BoardCard)}
+  <button
+    type="button"
+    class="btn btn-ghost btn-xs"
+    data-testid="chatterfall-hold"
+    onclick={(event) => {
+      event.stopPropagation();
+      holdForWall(card);
+    }}
+  >
+    {holdForWallLabel}
+  </button>
+{/snippet}
+
 <section
   class="surface chatterfall"
   data-testid="chatterfall"
@@ -74,14 +130,22 @@
 
   {#if wallId}
     <p class="text-sm text-base-content/70" data-testid="chatterfall-hint">
-      {#if mine.some((card) => card.held)}
-        <span data-testid="chatterfall-held">
-          Your ideas are sealed until the facilitator releases the wall.
-        </span>
+      {#if wallHeld}
+        {#if mine.some((card) => card.held)}
+          <span data-testid="chatterfall-held">
+            Your ideas are sealed until the facilitator releases the wall.
+          </span>
+        {:else if wall.some((card) => card.owner === ownPeerId)}
+          <span data-testid="chatterfall-released">Your ideas are on the wall.</span>
+        {:else}
+          Write your ideas: they stay yours until the release.
+        {/if}
       {:else if wall.some((card) => card.owner === ownPeerId)}
-        <span data-testid="chatterfall-released">Your ideas are on the wall.</span>
+        <span data-testid="chatterfall-released">Your idea is on the wall.</span>
       {:else}
-        Write your ideas: they stay yours until the release.
+        <span data-testid="chatterfall-direct">
+          Write your idea: it goes straight to the wall.
+        </span>
       {/if}
     </p>
     <div class="split-board">
@@ -91,8 +155,12 @@
         stepId={view.stepId}
         {rungLabel}
         testId="chatterfall-mine"
-        composerPlaceholder="Hold an idea… Enter to seal it"
-        emptyText="Your held ideas appear here."
+        composerPlaceholder={wallHeld
+          ? 'Hold an idea… Enter to seal it'
+          : 'Add an insight… Enter to post'}
+        emptyText={wallHeld
+          ? 'Your held ideas appear here.'
+          : 'Your ideas go straight to the wall.'}
         onAdd={(text) => onSaveNote(wallId, text)}
         onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
         onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
@@ -118,10 +186,34 @@
     {/each}
     {#if wall.length === 0}
       <p class="wall-empty" data-testid="chatterfall-empty">
-        The wall is empty: everybody's idea lands here when the facilitator releases it.
+        {wallHeld
+          ? "The wall is empty: everybody's idea lands here when the facilitator releases it."
+          : 'The wall is empty: ideas appear here as they are posted.'}
       </p>
     {/if}
   </div>
+
+  {#if earlier.length > 0}
+    <section class="flex flex-col gap-2" data-testid="chatterfall-earlier">
+      <h4 class="label-caps opacity-75">My notes from earlier steps</h4>
+      <p class="text-sm text-base-content/70">
+        These notes stay yours. {wallHeld ? 'Hold one for the wall' : 'Add one to the wall'} to put it
+        with the ideas here.
+      </p>
+      <div class="split-board">
+        <NoteBoard
+          cards={earlier}
+          {ownPeerId}
+          stepId={view.stepId}
+          {rungLabel}
+          testId="chatterfall-earlier-board"
+          readOnly
+          cardExtras={holdExtras}
+          emptyText="No earlier notes."
+        />
+      </div>
+    </section>
+  {/if}
 
   {#each view.clusters as grouping (grouping.artifactId)}
     <section class="text-sm" data-testid="clusters" aria-label="Clusters of {grouping.artifactId}">

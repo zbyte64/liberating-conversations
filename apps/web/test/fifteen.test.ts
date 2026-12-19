@@ -1,7 +1,13 @@
 import type { FlowView } from '@libcon/agent-peer';
 import { describe, expect, it } from 'vitest';
 
-import { CONTROL_FLAG, flagsOf, SHARED_STATUS, sharedCards } from '#lib/surfaces/fifteen';
+import {
+  CONTROL_FLAG,
+  flagsOf,
+  keptBackCards,
+  SHARED_STATUS,
+  sharedCards,
+} from '#lib/surfaces/fifteen';
 
 type Rungs = FlowView['priorRungs'];
 type Entry = Rungs[number]['entries'][number];
@@ -54,6 +60,55 @@ describe('flagsOf', () => {
 
   it('keys by card id, not by the text of the card', () => {
     expect(flagsOf([tag({ entry: 'n1' })], 'solo-notes', 'ada', 'n2')).toEqual([]);
+  });
+});
+
+describe('keptBackCards', () => {
+  it('lists only my own cards not marked shared, ignoring the group and other artifacts', () => {
+    const board: FlowView['myNotesBoard'] = [
+      {
+        artifactId: 'solo-notes',
+        noteId: 'n1',
+        owner: 'ada',
+        ownerName: 'Ada',
+        text: 'brought',
+        stepId: 'solo',
+        bornStepId: 'solo',
+        held: false,
+        status: SHARED_STATUS,
+      },
+      {
+        artifactId: 'solo-notes',
+        noteId: 'n2',
+        owner: 'ada',
+        ownerName: 'Ada',
+        text: 'kept back',
+        stepId: 'solo',
+        bornStepId: 'solo',
+        held: false,
+      },
+      {
+        artifactId: 'solo-notes',
+        noteId: 'n3',
+        owner: 'bo',
+        ownerName: 'Bo',
+        text: 'someone else',
+        stepId: 'solo',
+        bornStepId: 'solo',
+        held: false,
+      },
+      {
+        artifactId: 'help',
+        noteId: 'n4',
+        owner: 'ada',
+        ownerName: 'Ada',
+        text: 'help offered',
+        stepId: 'consultation',
+        bornStepId: 'consultation',
+        held: false,
+      },
+    ];
+    expect(keptBackCards(board, 'solo-notes', 'ada').map((card) => card.noteId)).toEqual(['n2']);
   });
 });
 

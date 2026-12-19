@@ -38,6 +38,8 @@
     readonly staying?: () => boolean;
     /** Another person's card that has not been touched yet: it wears the amber ring. */
     readonly arrived?: boolean;
+    /** A compact placed chip opened by tap (a phone diagram): shows its text and controls. */
+    readonly chipOpen?: boolean;
     /** The card was touched (pointer or focus): it stops being new. */
     readonly onintent?: () => void;
     readonly children: Snippet;
@@ -52,6 +54,7 @@
     fixed = false,
     staying,
     arrived = false,
+    chipOpen = false,
     onintent,
     children,
   }: Props = $props();
@@ -85,6 +88,7 @@
   class:held={card.held}
   class:dragging={draggable.isDragging}
   class:arrived
+  class:chip-open={chipOpen}
   onpointerdown={onintent}
   onfocusin={onintent}
   data-testid="note-card"

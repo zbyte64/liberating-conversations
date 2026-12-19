@@ -131,6 +131,8 @@
   /** The card being edited, and its draft text. */
   let editingId = $state<string | null>(null);
   let editDraft = $state('');
+  /** On a narrow diagram, the placed chip opened by tap to read its text and controls. */
+  let openChip = $state<string | null>(null);
 
   /** The narrow form (catalog §1.5): a vertical flow in placement order. */
   const narrow = new MediaQuery('(max-width: 40rem)');
@@ -158,6 +160,18 @@
 
   function isPlaced(card: BoardCard): boolean {
     return !ranked && (card.pos !== undefined || localPos.has(card.noteId));
+  }
+
+  /** On a narrow diagram a placed chip expands on tap; its own controls keep their gestures. */
+  function boardClick(event: MouseEvent): void {
+    if (!diagram || !narrow.current) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const card = target?.closest<HTMLElement>('.sticky-note.placed');
+    if (card === null || card === undefined) return;
+    const noteId = card.dataset.note;
+    if (noteId === undefined) return;
+    if (target?.closest('button, textarea, input, select, a[href]')) return;
+    openChip = openChip === noteId ? null : noteId;
   }
 
   function placeOf(card: BoardCard, index: number): { x: number; y: number } {
@@ -318,6 +332,7 @@
       previousStepId = stepId;
       localPos.clear();
       dragging = null;
+      openChip = null;
       if (undoTimer !== undefined) clearTimeout(undoTimer);
       undoTimer = undefined;
       commitTorn();
@@ -619,6 +634,7 @@
         data-testid={testId}
         data-layout=""
         bind:element={boardEl}
+        onclick={boardClick}
       >
         {@render backdrop?.()}
         {#each onBoard as card (card.noteId)}
@@ -627,10 +643,11 @@
         {#if shown.length === 0 && !diagram}
           <p class="board-empty" data-testid="board-empty">{emptyText}</p>
         {/if}
-        {#if dragging !== null}
+        {#if dragging !== null && !diagram}
           <DropZone
             id="tear"
             priority={4}
+            pointerOnly
             class="tear-strip"
             data-testid="tear-strip"
             aria-hidden="true"
@@ -640,6 +657,19 @@
         {/if}
       </DropZone>
     </div>
+
+    {#if dragging !== null && diagram}
+      <DropZone
+        id="tear"
+        priority={4}
+        pointerOnly
+        class="tear-strip {onAdd && !readOnly ? 'tear-over-composer' : 'tear-below-diagram'}"
+        data-testid="tear-strip"
+        aria-hidden="true"
+      >
+        Drop here to set it aside
+      </DropZone>
+    {/if}
 
     {#if torn.length > 0}
       <p class="undo-toast" role="status" data-testid="note-undo">
@@ -692,6 +722,7 @@
     fixed={ranked}
     staying={() => shown.some((candidate) => candidate.noteId === card.noteId)}
     arrived={arrived.has(card.noteId)}
+    chipOpen={diagram && narrow.current && openChip === card.noteId}
     onintent={() => arrived.delete(card.noteId)}
   >
     {#if editingId === card.noteId}
@@ -749,9 +780,14 @@
     {/if}
     <footer class="note-foot">
       <span class="note-author">{card.ownerName}</span>
-      {#if rungLabel && card.bornStepId !== card.stepId}
-        <span class="note-tag" data-testid="note-born" title="Born in {rungLabel(card.bornStepId)}">
-          {rungLabel(card.bornStepId)}
+      {#if rungLabel && (card.bornStepId !== card.stepId || card.bornStructure !== undefined)}
+        {@const origin = card.bornStructure ?? rungLabel(card.bornStepId)}
+        <span
+          class="note-tag"
+          data-testid="note-born"
+          title={card.bornStructure ? `From ${card.bornStructure}` : `Born in ${origin}`}
+        >
+          {origin}
         </span>
       {/if}
       {#if card.held}

@@ -63,10 +63,11 @@ Two modes, decided by the facilitator's instruction, never by your scopes alone:
 read step → act for this step's phase → wait (instruction or timer) → check → advance → repeat
 ```
 
-1. **Read** `libcon://step`: `structureId`, `stepId`, `stepTitle`, `prompt`, `round/rounds`,
-   `remainingMs`, `timerRunning`, `groups`, `visibility`, `heldArtifacts`, `boards`, `sealed`,
-   `placements`, `choices`, `openSeats`. `placements` and `choices` appear only once revealed;
-   `sealed` gives only how many people cast something.
+1. **Read** `libcon://step`: `structureId`, `stepId`, `stepTitle`, `question` (the invitation
+   the structure works on), `prompt` (this step's how-to), `round/rounds`, `remainingMs`,
+   `timerRunning`, `groups`, `visibility`, `heldArtifacts`, `heldCounts`, `boards`, `sealed`,
+   `placements`, `choices`, `openSeats`. `placements` and `choices` appear only once revealed; `sealed` gives
+   only how many people cast something.
 2. **Act** according to the step's phase (§4) and the structure playbook
    ([`reference/playbooks.md`](reference/playbooks.md)).
 3. **Wait** with `wait_for_instruction { timeoutSeconds }`. As a driver, set the timeout to the
@@ -103,13 +104,14 @@ out of the way.** One time warning at most. In rotating rounds (Impromptu Networ
 Share, Folding Spectrogram), announce each change of round: people lose track while talking.
 
 **Whole room (`all`) — make the pattern visible.**
-- **Held cards and sealed ballots.** If `heldArtifacts` is not empty, the step is a reveal
-  (Chatterfall, insights, wildcards, or a held vote / placement / choice / rating). Ballot kinds
-  are held by default and open automatically when you `advance_step` or finish the structure
-  (`reveal: 'step-end'`); read `sealed` for how many people have cast something and wait until
-  most have. `release { artifactId }` is for held artifacts that wait for a facilitator
-  (Chatterfall, insights, wildcards) and for any ballot explicitly declared `reveal: 'release'`.
-  Never release private artifacts (client takeaways in Troika and Wise Crowds, 15% solo notes).
+- **Held cards and sealed ballots.** `heldArtifacts` lists the held artifacts a facilitator may
+  release now (Chatterfall/insights/wildcards and any ballot explicitly declared
+  `reveal: 'release'`); `heldCounts` is how many held values each has, never who wrote them.
+  Ballots are held by default and open automatically when you `advance_step` or finish the
+  structure (`reveal: 'step-end'`); read `sealed` for how many people have cast something and
+  wait until most have. A running `step-end` ballot refuses `release`. Author-only artifacts
+  (`reveal: 'never'`, such as Troika/Wise Crowds takeaways) are never in `heldArtifacts` and
+  cannot be released — never ask for or try to release private writing.
 - **Clusters.** Only with `organize` and when the step is a harvest or you are asked. Group by
   meaning, name each cluster with words that appear on its cards, leave outliers unclustered and
   tag them `outlier` rather than force-fitting. Announce it as a proposal: "I've grouped the

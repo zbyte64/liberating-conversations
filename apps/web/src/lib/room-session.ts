@@ -140,6 +140,11 @@ export interface RoomTransport {
   openDoor?(members: readonly RosterEntry[], events: TransportEvents): void;
   /** Participants only: stop running the door (another state host leads now). */
   closeDoor?(): void;
+  /**
+   * Stop carrying the room to a peer the session kicked: the state host's flow engine calls
+   * this after broadcasting the `kicked` event.
+   */
+  removeMember?(peerId: string): void;
 }
 
 /** How often a knock that nobody has answered is repeated (a door may open in the meantime). */
@@ -420,6 +425,9 @@ export class RoomSession {
           relayPeers: peers,
           roster: this.#state.roster.filter((entry) => present.has(entry.peerId)),
         });
+        // A stale knock whose socket left is pruned by the door with this same frame: refresh
+        // the host's lobby and roster so the page never offers to admit somebody who is gone.
+        this.#syncHostLists();
       },
       // The hub lists every admitted member, including those who have left: only the people
       // whose sockets the relay still lists are in the room.

@@ -25,6 +25,7 @@ const IDEAS: ArtifactInput = {
   kind: { kind: 'notes' },
   scope: 'participant',
   carry: 'own',
+  multiple: true,
   label: 'Idea',
 };
 
@@ -79,7 +80,8 @@ export const brainwritingRound: StructureInput = {
   },
   invitation: 'What ideas could meet this challenge, and what can we build together on each one?',
   serves: ['ideas', 'choose'],
-  produces: ['builds', 'ideas'],
+  produces: ['ideas', 'builds'],
+  accepts: ['ideas', 'topics', 'options', 'whys'],
   totalDurationMs: 3 * MINUTE + ROUNDS * 4 * MINUTE + 3 * MINUTE,
   steps: [
     {

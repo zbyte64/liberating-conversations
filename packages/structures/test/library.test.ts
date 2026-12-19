@@ -161,9 +161,10 @@ describe('Impromptu Networking: rotating pairs in three rounds', () => {
     expect(rounds?.durationMs).toBe(120_000);
   });
 
-  it('carries what people heard into the harvest', () => {
+  it('collects the room’s harvest without a writable copy of the partner notes', () => {
     const harvest = structure?.steps[2];
-    expect(harvest?.artifacts.map((artifact) => artifact.id)).toEqual(['notes', 'harvest']);
+    expect(harvest?.artifacts.map((artifact) => artifact.id)).toEqual(['harvest']);
+    expect(harvest?.artifacts[0]?.kind).toMatchObject({ kind: 'list' });
     expect(harvest?.visibility).toBe('all');
   });
 });
@@ -240,6 +241,17 @@ describe('15% Solutions: solo, then small-group consultation', () => {
     const commitment = share?.artifacts.find((artifact) => artifact.id === 'my-next-step');
     expect(commitment?.kind).toMatchObject({ kind: 'commitment', basedOn: 'solo-notes' });
     expect(commitment?.scope).toBe('participant');
+  });
+
+  it('offers group-visible help attached to the brought cards in consultation', () => {
+    const consultation = structure?.steps[1];
+    expect(consultation?.artifacts.find((artifact) => artifact.id === 'help')).toMatchObject({
+      kind: { kind: 'notes', attachTo: 'solo-notes' },
+      scope: 'participant',
+      carry: 'none',
+    });
+    expect(consultation?.visibility).toBe('group');
+    expect(consultation?.surface?.artifacts).toEqual(['solo-notes', 'help']);
   });
 });
 

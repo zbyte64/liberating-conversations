@@ -236,7 +236,11 @@ const chooseIdeas: TemplateSpec = {
       structureId: IMPACT_EFFORT_MAP_ID,
       invitation:
         'Given the ideas the room budgeted highest, which give the most impact for the effort they ask?',
-      carries: [{ from: 'builds', to: 'options', scope: 'own' }],
+      // Originals and builds alike inform the map: the builds answer the ideas.
+      carries: [
+        { from: 'ideas', to: 'options', scope: 'own' },
+        { from: 'builds', to: 'options', scope: 'own' },
+      ],
     },
     {
       structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,

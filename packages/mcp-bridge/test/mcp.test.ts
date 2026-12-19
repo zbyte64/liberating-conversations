@@ -211,7 +211,7 @@ describe('MCP side boards and democratic primitives', () => {
                     of: 'items',
                     axes: ['x', 'y'],
                     held: true,
-                    reveal: 'step-end',
+                    reveal: 'release',
                   },
                   {
                     id: 'picks',
@@ -225,7 +225,7 @@ describe('MCP side boards and democratic primitives', () => {
                       { id: 'no', label: 'No' },
                     ],
                     held: true,
-                    reveal: 'step-end',
+                    reveal: 'release',
                   },
                 ],
               },
@@ -266,6 +266,8 @@ describe('MCP side boards and democratic primitives', () => {
       expect(noteId).not.toBe('');
 
       type StepResource = {
+        question: string;
+        prompt: string;
         boards: Array<{
           id: string;
           notes: Array<{ noteId: string; text: string; status?: string }>;
@@ -312,6 +314,8 @@ describe('MCP side boards and democratic primitives', () => {
       });
 
       const before = await readStep();
+      expect(before.question).toBe('What shall we try?');
+      expect(before.prompt).toBe('Write an item, then place it and choose an option.');
       expect(before.boards).toEqual([
         expect.objectContaining({
           id: 'parking-lot',
@@ -319,7 +323,7 @@ describe('MCP side boards and democratic primitives', () => {
         }),
       ]);
       expect(before.sealed.map((entry) => entry.artifactId)).toEqual(['places', 'picks']);
-      expect(before.sealed.every((entry) => entry.cast === 1 && entry.reveal === 'step-end')).toBe(
+      expect(before.sealed.every((entry) => entry.cast === 1 && entry.reveal === 'release')).toBe(
         true,
       );
       expect(before.placements).toEqual([]);
@@ -449,6 +453,49 @@ describe('MCP resources redact what an agent may not read', () => {
     } finally {
       peer.close();
       hub.close();
+    }
+  }, 20_000);
+
+  it('refuses every resource and tool once the facilitator removes the agent', async () => {
+    const roomId = 'rmcpkicked';
+    const host = await agentHostRoom(roomId);
+    const peer = await BridgePeer.start({
+      invite: inviteOf(roomId),
+      name: 'Claude',
+      scope: ['observe', 'contribute'],
+      relay: true,
+      webSocket: host.room.factory,
+    });
+    try {
+      await until(() => host.flow.state.lobby.some((knock) => knock.peer === peer.peerId));
+      host.flow.admitPeer(peer.peerId, 'Claude');
+      await peer.waitFor(() =>
+        peer.state.roster.some((member) => member.peer === peer.peerId && member.agent),
+      );
+      const client = await clientFor(peer);
+      const before = await client.readResource({ uri: 'libcon://artifacts' });
+      expect(resourceText(before.contents)).toContain('artifacts');
+
+      host.flow.kick(peer.peerId);
+      await peer.waitFor(() => peer.removed);
+      for (const uri of ['libcon://session', 'libcon://artifacts', 'libcon://catalog']) {
+        await expect(client.readResource({ uri })).rejects.toThrow(/removed this agent/);
+      }
+      const ask = await client.callTool({
+        name: 'ask_group',
+        arguments: { text: 'still here?' },
+      });
+      expect(ask.isError).toBe(true);
+      expect(textOf(ask)).toContain('removed this agent');
+      const post = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'notes', text: 'still here?' },
+      });
+      expect(post.isError).toBe(true);
+      expect(textOf(post)).toContain('removed this agent');
+    } finally {
+      peer.close();
+      host.hub.close();
     }
   }, 20_000);
 });

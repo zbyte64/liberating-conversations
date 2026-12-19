@@ -81,21 +81,35 @@ person's dot, the range on each axis, the outliers), never only the mean.
 
 `held` on a step artifact is now optional. Absent, it resolves to **true** for ballot kinds
 (`votes`, `choice`, participant-scoped `placement`) and false for every other kind. A new
-`reveal: 'release' | 'step-end'` says when held values open: `release` waits for a
-facilitator's `release` (the 25/10 countdown); `step-end` also opens them when the step is
-left (`advanceStep` or `finishStructure` emits one `released` per held artifact of the step
-being left). Absent, `reveal` resolves to `step-end` for ballot kinds and `release` otherwise.
-The resolved values are written into the plan (`held: true`, `reveal: 'step-end'`), so the
-engine never applies a default of its own. Votes now carry `held` like every other kind. A
-sign-up that is not a ballot (What, So What, Now What's claims) declares `held: false`.
+`reveal: 'release' | 'step-end' | 'never'` says when held values open: `release` waits for a
+facilitator's `release` (the 25/10 countdown); `step-end` opens them when the step is left
+(`advanceStep` or `finishStructure` emits one `released` per held artifact of the step being
+left), and a running step-end ballot refuses `release` so its tallies stay independent until
+the step ends; `never` keeps the values author-only (Troika and Wise Crowds takeaways) —
+`release` is refused, step end does not reveal them, and a carry keeps them held. Absent,
+`reveal` resolves to `step-end` for ballot kinds and `release` otherwise. The resolved values
+are written into the plan (`held: true`, `reveal: 'step-end' | 'never'`), so the engine never
+applies a default of its own. Votes now carry `held` like every other kind. A sign-up that is
+not a ballot (What, So What, Now What's claims) declares `held: false`. A release that
+reveals a value records `(step, artifact)` in state `releases`, so later writes to that
+artifact in the same step post unheld instead of silently re-sealing; once a ballot's tallies
+are public its take-back controls are disabled. One engine privacy predicate
+(`packages/engine/src/privacy.ts`) drops held, author-only and `carryStatus`-left-behind
+values from every viewer but their author, and the summary, Markdown/JSON exports and saved
+history all read through it (D6).
 
 ### 4. Same-artifact chaining
 
 A `notes` artifact may name itself in `attachTo`: each card then hangs on another card of the
 same artifact (or on none: a root), forming a chain or a tree. `depth` (2–12, only with a
 self-attach) caps the chain's length; a `postNote` that would exceed it is refused (`invalid`).
-A card cannot hang on itself or on one of its own descendants. The plan carries
-`attachTo` and `depth`. Surface `chain-ladder` draws it with the `chain` layout.
+A card cannot hang on itself or on one of its own descendants. In a participant-scoped chain,
+a card may hang only on a chain whose root its sender owns: `postNote` and `editNote` refuse
+another person's chain (`invalid`), so nobody can write into or re-hang a card inside somebody
+else's private chain (D4/D6). The plan carries `attachTo` and `depth`. Surface `chain-ladder`
+draws it with the `chain` layout, offers Why? only on the viewer's own chain's last card, and
+reads other chains without controls. A step may declare the client-only `surface.readOnly`
+(the Nine Whys share step) to draw every chain read-only and highlight each chain's last card.
 
 ### 5. String-level side boards
 
@@ -126,9 +140,10 @@ is round *k*'s *k*-th ranked card: a view rule, not engine state.
 ### 7. Per-card consent
 
 `choice` (§12) with `consent: true` fixes the options to `agree`, `not-yet` and `object`. A card
-is **agreed** when nobody objects; `not-yet` asks to be heard first. Surface `verdict-board`
-shows each card's tally after the reveal and lets the group rework objected cards with
-attached notes. Shipped in the Consent Round structure.
+is **agreed** when nobody objects; `not-yet` asks to be heard first. A card nobody answers is
+**unanswered** ("No one responded"), never agreed. Surface `verdict-board` shows each card's
+tally after the reveal and lets the group rework objected cards with attached notes. Shipped in
+the Consent Round structure.
 
 ### 8. Sentence composer and slot-vote-assemble
 
@@ -139,6 +154,16 @@ carries `slot` (`postNote { …, slot }`, required when the artifact declares sl
 `votes` artifact may declare `perSlot: true`, which applies `allocation` to each slot
 separately. Surface `statement-builder` shows a column per slot, the votes per slot, and the
 statement assembled from each slot's most-voted card. Shipped in the Statement Builder.
+
+A step artifact may declare `multiple: true` on a `notes` declaration: that artifact takes
+many cards per person, the composer always appends, and the writer's cards are listed under it
+with edit and delete. Absent, a `notes` artifact keeps one answer per person, edited in place
+only when its single card was born in the running step; a carried card starts the composer
+empty and a save adds a new card instead of overwriting it. Composer drafts clear whenever the
+structure, step or round changes, so a stale build is never reposted. `15% Solutions` uses an
+attached `help` notes artifact on the brought card (`attachTo: 'solo-notes'`, visibility
+`group`) for help offered in consultation; kept-back cards stay the author's and show in a
+read-only strip.
 
 ### 9. Generalised routing
 
@@ -153,14 +178,17 @@ Shipped in the Brainwriting Round (build, rotate) and kept for 25/10 (rate, rota
 ### 10. Builder: where are we stuck, situation recipes, produces/consumes
 
 A definition declares `serves` (1–3 of `connect`, `purpose`, `understand`, `problem`,
-`ideas`, `test`, `choose`, `commit`, `divided`) and `produces` (artifact ids, most important
-first; replaces the `HARVEST_OUTPUTS` table). What a structure consumes is derived: the
-participant-writable, carried artifacts of its first step. The builder asks "Where is the
-group stuck?" (the ladder, in that order), suggests structures that serve the rung, suggests
-what goes well next (a structure whose consumed kind matches the last one's produced kind)
-and pre-wires the carry-over. Situation-named recipes (kickoff, retrospective, get unstuck,
-risk check, choose among ideas, new team, divided group, peer help, strategy check, showcase)
-ship in `templates.ts`.
+`ideas`, `test`, `choose`, `commit`, `divided`), `produces` (artifact ids, most important
+first; replaces the `HARVEST_OUTPUTS` table) and `accepts` (earlier structures' produced
+artifact ids the builder may pre-wire a carry-over from; absent means nothing is carried by
+default). What a structure consumes is derived: the participant-writable, carried artifacts
+of its first step. The builder asks "Where is the group stuck?" (the ladder, in that order),
+suggests structures that serve the rung, suggests what goes well next (a structure whose
+consumed kind matches the last one's produced kind), and pre-wires a carry-over only when the
+next structure accepts the previous harvest output and the kinds match (slotless cards never
+enter a slotted artifact). Situation-named recipes (kickoff, retrospective, get unstuck, risk
+check, choose among ideas, new team, divided group, peer help, strategy check, showcase) ship
+in `templates.ts`.
 
 ### 11. Commitment v2
 

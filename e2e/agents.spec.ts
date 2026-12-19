@@ -514,6 +514,24 @@ test.describe('Phase 6 agents', () => {
       });
       await expect(sheet.getByTestId('agent-instruction-input')).toBeDisabled();
       await expect(sheet.getByTestId('agent-thread-entry').first()).toBeVisible();
+
+      // --- A removed agent is shut out at every layer: its resources and tools refuse, and
+      // ask_group cannot put a line in the room's chat.
+      await expect.poll(() => agent?.peer.removed ?? false, { timeout: 30_000 }).toBe(true);
+      let resourcesRefused = false;
+      try {
+        await agent.client.readResource({ uri: 'libcon://artifacts' });
+      } catch {
+        resourcesRefused = true;
+      }
+      expect(resourcesRefused).toBe(true);
+      const asked = await agent.tool('ask_group', { text: 'still here after removal?' });
+      expect(asked.isError, asked.text).toBe(true);
+      expect(asked.text).toContain('removed this agent');
+      const chat = await openSheet(room.page, 'chat');
+      await expect(
+        chat.getByTestId('message-text').filter({ hasText: 'still here after removal?' }),
+      ).toHaveCount(0);
     } finally {
       await agent?.close();
       await room.context.close();

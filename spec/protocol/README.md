@@ -206,12 +206,16 @@ bottom-left, bottom-right]`, `centre`, and `axesFrom` naming an earlier votes ar
   The view shows each axis's spread (min/max, owners at each end), never only the mean.
 - **Held ballots and reveal timing.** `held` on a step artifact is optional: absent, ballot kinds
   (`votes`, `choice`, participant-scoped `placement`) are held, and every other kind is not.
-  `reveal: 'release' | 'step-end'` says when held values open: `release` waits for a facilitator’s
-  `release`; `step-end` also opens them when the step is left (`advanceStep` and `finishStructure`
-  emit one `released` per held artifact of the step being left). Absent, `reveal` resolves to
-  `step-end` for ballot kinds and `release` otherwise. The resolved values are written into the
-  plan (`held: true`, `reveal: 'step-end'`), so the engine applies no default of its own. Votes
-  carry `held` like every other kind; a non-ballot sign-up declares `held: false`.
+  `reveal: 'release' | 'step-end' | 'never'` says when held values open: `release` waits for a
+  facilitator’s `release`; `step-end` opens them when the step is left (`advanceStep` and
+  `finishStructure` emit one `released` per held artifact of the step being left), and a
+  running step-end ballot refuses `release` (`invalid`); `never` is author-only and refuses
+  `release` (`invalid`). A release that reveals a value records `{ stepId, artifactId }` in the
+  state list `releases`, so later writes to that artifact in the step post unheld. Absent,
+  `reveal` resolves to `step-end` for ballot kinds and `release` otherwise. The resolved values
+  are written into the plan (`held: true`, `reveal: 'step-end' | 'never'`), so the engine
+  applies no default of its own. Votes carry `held` like every other kind; a non-ballot sign-up
+  declares `held: false`.
 - **Same-artifact chaining.** A `notes` artifact may name itself in `attachTo`: each card then
   hangs on another card of the same artifact, or on none (a root), forming a chain or tree.
   `depth` (2–12, only with a self-attach) caps the chain length; a card cannot hang on itself or

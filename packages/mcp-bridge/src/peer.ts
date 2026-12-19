@@ -141,7 +141,7 @@ class InstructionQueue {
 }
 
 /** What every channel tool answers once the room has removed this agent. */
-const REMOVED_MESSAGE =
+export const REMOVED_MESSAGE =
   'bridge: the facilitator removed this agent from the room. Stop waiting for instructions and stop the bridge.';
 
 /** The bridge as the MCP layer sees it: state in, commands out. */
@@ -230,7 +230,7 @@ export class BridgePeer {
 
   /** Ask the host for the scopes this peer did not get (a guest repeats its knock). */
   knock(scope: readonly string[] = this.#scope): void {
-    if (this.isHost) return;
+    if (this.isHost || this.removed) return;
     // Before the first heartbeat the host has no address: a knock sent now would be addressed
     // to the `'host'` label, which the relay does not know. The same knock goes out when the
     // host's first body has named its socket (`bridgeKnock` is idempotent at the host).
@@ -244,6 +244,7 @@ export class BridgePeer {
 
   /** Run one engine command and report whether the host accepted it. */
   async command(command: Command): Promise<CommandOutcome> {
+    if (this.removed) return { accepted: false, reason: 'removed' };
     const before = this.state.seq;
     trace('bridge-command', command.type);
     this.session.command(command);
@@ -264,6 +265,7 @@ export class BridgePeer {
 
   /** A chat line in the room (not a session command: chat is transport-level). */
   async chat(text: string): Promise<void> {
+    if (this.removed) throw new Error(REMOVED_MESSAGE);
     if (this.#hub) await this.#hub.chat(text);
     else await this.#participant?.chat(text);
   }
@@ -423,6 +425,7 @@ function receiveAgentBody(
 function flowLink(connection: {
   appTo(peer: string, topic: string, payload: Record<string, unknown>): Promise<unknown>;
   appAll(topic: string, payload: Record<string, unknown>): Promise<void>;
+  remove?(peer: string): void;
 }): ResilientFlowOptions['transport'] {
   return {
     send: (peer, body) => {
@@ -431,8 +434,9 @@ function flowLink(connection: {
     },
     broadcast: (body) => {
       trace('bridge-fan', String(body['type'] ?? ''));
-      void connection.appAll(FLOW_TOPIC, body).catch(() => undefined);
+      return connection.appAll(FLOW_TOPIC, body).catch(() => undefined);
     },
+    ...(connection.remove !== undefined ? { remove: connection.remove } : {}),
   };
 }
 
@@ -654,9 +658,8 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
     send: (peer, body) => {
       void hub.appTo(peer, FLOW_TOPIC, body).catch(() => undefined);
     },
-    broadcast: (body) => {
-      void hub.app(FLOW_TOPIC, body).catch(() => undefined);
-    },
+    broadcast: (body) => hub.app(FLOW_TOPIC, body).catch(() => undefined),
+    remove: (peer) => hub.remove(peer),
   };
   holder.current = new ResilientFlow({
     role: 'state-host',

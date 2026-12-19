@@ -49,6 +49,7 @@ export const fifteenPercentSolutions: StructureInput = {
   invitation: 'What is something you care about that you could move forward this month?',
   serves: ['commit'],
   produces: ['my-next-step', 'solo-notes'],
+  accepts: ['ideas', 'topics', 'options', 'whys', 'next-step', 'solo-notes'],
   totalDurationMs: 180_000 + 240_000 + 120_000,
   summaryScreen: {
     title: 'Before the next structure',
@@ -100,10 +101,18 @@ export const fifteenPercentSolutions: StructureInput = {
           carryStatus: ['shared'],
           label: 'My 15%',
         },
+        {
+          // Help is offered on a card brought to the group; the group and facilitators see it.
+          id: 'help',
+          kind: { kind: 'notes', attachTo: 'solo-notes' },
+          scope: 'participant',
+          carry: 'none',
+          label: 'Help',
+        },
       ],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'fifteen-card', artifacts: ['solo-notes'] },
+      surface: { component: 'fifteen-card', artifacts: ['solo-notes', 'help'] },
     },
     {
       id: 'share',

@@ -124,6 +124,12 @@ describe('Impact & Effort Map', () => {
   const definition = definitionOf(IMPACT_EFFORT_MAP_ID);
 
   it('places cards independently on a four-quadrant plane and holds until step end', () => {
+    const options = artifactOf(stepOf(definition, 'options'), 'options');
+    expect(options.multiple).toBe(true);
+    const plan = planOf(IMPACT_EFFORT_MAP_ID);
+    expect(
+      plan.steps.find((step) => step.id === 'options')?.artifacts.find((a) => a.id === 'options'),
+    ).toMatchObject({ multiple: true });
     const place = stepOf(definition, 'place');
     const placements = artifactOf(place, 'placements');
     expect(placements.scope).toBe('participant');
@@ -146,7 +152,6 @@ describe('Impact & Effort Map', () => {
     ]);
     expect(place.surface?.component).toBe('placement-board');
     expect(definition.steps.some((step) => step.id === 'reveal')).toBe(true);
-    const plan = planOf(IMPACT_EFFORT_MAP_ID);
     expect(
       plan.steps.find((step) => step.id === 'place')?.artifacts.find((a) => a.id === 'placements'),
     ).toMatchObject({
@@ -165,6 +170,7 @@ describe('Consent Round (§7, §8)', () => {
   it('composes proposals with a prefix and votes per card with consent options', () => {
     const proposals = artifactOf(stepOf(definition, 'propose'), 'proposals');
     expect(proposals.kind).toMatchObject({ kind: 'notes', prefix: 'We propose that ' });
+    expect(proposals.multiple).toBe(true);
     const verdict = artifactOf(stepOf(definition, 'consent'), 'verdict');
     expect(verdict.kind).toMatchObject({
       kind: 'choice',
@@ -179,6 +185,9 @@ describe('Consent Round (§7, §8)', () => {
     expect(resolvedHold(verdict)).toBe(true);
     expect(resolvedReveal(verdict)).toBe('step-end');
     const plan = planOf(CONSENT_ROUND_ID);
+    expect(
+      plan.steps.find((step) => step.id === 'propose')?.artifacts.find((a) => a.id === 'proposals'),
+    ).toMatchObject({ multiple: true });
     expect(
       plan.steps.find((step) => step.id === 'consent')?.artifacts.find((a) => a.id === 'verdict'),
     ).toMatchObject({
@@ -215,10 +224,15 @@ describe('Nine Whys (§4)', () => {
       expect(step.surface?.component).toBe('chain-ladder');
       expect(step.surface?.layout).toEqual({ kind: 'chain', direction: 'down' });
     }
+    expect(stepOf(definition, 'share').surface).toMatchObject({ readOnly: true });
     const plan = planOf(NINE_WHYS_ID);
     expect(plan.steps[0]?.artifacts.find((a) => a.id === 'whys')).toMatchObject({
       attachTo: 'whys',
       depth: 9,
+    });
+    expect(plan.steps.find((step) => step.id === 'share')?.surface).toMatchObject({
+      component: 'chain-ladder',
+      readOnly: true,
     });
     expect(definition.attribution.url).toBe('https://www.liberatingstructures.com/nine-whys');
   });
@@ -248,6 +262,7 @@ describe('Brainwriting Round (§9, §12)', () => {
   const definition = definitionOf(BRAINWRITING_ROUND_ID);
 
   it('builds on routed cards and rotates them rather than rating them', () => {
+    expect(artifactOf(stepOf(definition, 'ideas'), 'ideas').multiple).toBe(true);
     for (const [id, round] of [
       ['r1', 1],
       ['r2', 2],
@@ -325,6 +340,16 @@ describe('Statement Builder (§8)', () => {
 
 describe('Value Chain Map (§2, §14)', () => {
   const definition = definitionOf(VALUE_CHAIN_MAP_ID);
+
+  it('collects many components per person and carries them into the map', () => {
+    expect(artifactOf(stepOf(definition, 'components'), 'components').multiple).toBe(true);
+    const plan = planOf(VALUE_CHAIN_MAP_ID);
+    expect(
+      plan.steps
+        .find((step) => step.id === 'components')
+        ?.artifacts.find((a) => a.id === 'components'),
+    ).toMatchObject({ multiple: true });
+  });
 
   it('places components as a group on evolution against visibility with four evolution stops', () => {
     const place = stepOf(definition, 'place');

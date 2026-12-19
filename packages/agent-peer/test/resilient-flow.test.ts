@@ -430,10 +430,14 @@ describe('promotion', () => {
       killHost(b);
       p2.checkHostLoss();
       expect(p2.isHost).toBe(true);
-      // The promoted host holds the state it replicated, seq and all — plus the one event its
-      // own takeover numbers (its host admission), which continues from that seq.
+      // The promoted host holds the state it replicated, seq and all. Running the state does
+      // not make the person a host: it keeps its own participant scopes, so adoption adds no
+      // event and the seq stays where the room left it (ADR 0033).
       expect(p2.promotions[0]?.seq).toBe(seqBefore);
-      expect(p2.state.seq).toBe(seqBefore + 1);
+      expect(p2.state.seq).toBe(seqBefore);
+      expect(p2.state.roster.find((member) => member.peer === 'p2')?.capabilities).toEqual([
+        'contribute',
+      ]);
       expect(p2.state.current?.structureId).toBe('1-2-4-all');
       expect(p2.state.timer?.endsAt).toBe(
         hostState(b.host).timer?.endsAt ?? p2.state.timer?.endsAt,
@@ -589,6 +593,10 @@ describe('successive migrations', () => {
     try {
       const p2 = b.bus.sessions.get('p2') as ResilientFlow;
       const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      // The survivor holds the facilitator capability it needs when it becomes the state host:
+      // promoting it does not grant scopes (ADR 0033).
+      b.host.grant('p3', ['facilitate']);
+      settle(b.bus);
       // The string reaches its last step on the first host, as the room does before a kill.
       for (let turn = 0; turn < 4; turn += 1) {
         b.host.advance();
@@ -881,6 +889,10 @@ describe('the event log', () => {
     const b = await bench({ peers: ['p2'] });
     try {
       const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      // The person running the room after the loss has their own facilitator scope; the
+      // promotion itself grants none.
+      b.host.grant('p2', ['facilitate']);
+      settle(b.bus);
       const before = p2.log.map((event) => event.seq);
       killHost(b);
       p2.checkHostLoss();
@@ -888,7 +900,7 @@ describe('the event log', () => {
       const afterPromotion = p2.log.map((event) => event.seq);
       expectContiguous(afterPromotion);
       for (const seq of before) expect(afterPromotion).toContain(seq);
-      // A new command on the promoted host appends after the takeover's own admission.
+      // A new command on the promoted host appends after the state it adopted.
       p2.command({ type: 'advanceStep' });
       await tick();
       settle(b.bus);

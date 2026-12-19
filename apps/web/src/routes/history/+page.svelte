@@ -84,11 +84,12 @@
       roomId: entry.roomId,
       state: reviewState(entry.file),
       exportedAt: entry.savedAt,
+      viewer: entry.viewer ?? null,
     });
   }
 
   function reviewResults(entry: HistoryEntry) {
-    return sessionResults(reviewState(entry.file));
+    return sessionResults(reviewState(entry.file), entry.viewer ?? null);
   }
 
   function download(text: string, filename: string, type: string): void {

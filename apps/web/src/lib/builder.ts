@@ -460,9 +460,13 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
 
 /**
  * The artifacts a structure collects, in step order and without repeats: what the carry-over
- * controls offer as sources and targets.
+ * controls offer as sources and targets. `first` reads only the opening step (the step a
+ * string carry-over actually lands in); the default reads every step.
  */
-export function artifactsOf(structureId: string): readonly {
+export function artifactsOf(
+  structureId: string,
+  which: 'all' | 'first' = 'all',
+): readonly {
   readonly id: string;
   readonly kind: string;
   /** What it is, in words: "notes from Solo reflection". */
@@ -472,7 +476,8 @@ export function artifactsOf(structureId: string): readonly {
   if (!structure) return [];
   const seen = new Map<string, { kind: string; label: string }>();
   const usedLabels = new Set<string>();
-  for (const step of structure.steps) {
+  const steps = which === 'first' ? structure.steps.slice(0, 1) : structure.steps;
+  for (const step of steps) {
     for (const artifact of step.artifacts) {
       if (artifact.kind.kind === 'none' || artifact.kind.kind === 'votes') continue;
       if (seen.has(artifact.id)) continue;
@@ -531,14 +536,14 @@ function repairCarryOvers(draft: BuilderDraft): BuilderDraft {
   return { ...draft, entries };
 }
 
-/** True when both artifact ids exist on the entry and the one before it. */
+/** True when the source exists on the previous structure and the target on the opening step. */
 function isPossible(draft: BuilderDraft, index: number, carry: CarryOver): boolean {
   const entry = draft.entries[index];
   const previous = draft.entries[index - 1];
   if (!entry || !previous) return false;
   return (
     artifactsOf(previous.structureId).some((artifact) => artifact.id === carry.fromArtifact) &&
-    artifactsOf(entry.structureId).some((artifact) => artifact.id === carry.toArtifact)
+    artifactsOf(entry.structureId, 'first').some((artifact) => artifact.id === carry.toArtifact)
   );
 }
 

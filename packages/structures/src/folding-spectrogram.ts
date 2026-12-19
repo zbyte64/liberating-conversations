@@ -30,13 +30,17 @@ const SPECTRUM_LAYOUT: Layout = {
 
 /**
  * One statement: a place step (the facilitator writes it, everybody stands somewhere) and a
- * fold step (the line folds, opposite ends talk). The statement is carried into its fold so it
- * stays up while the pairs talk, and starts empty at the next place step. Each person's stance
- * carries on, so they start the next statement where they last stood.
+ * fold step (the line folds, opposite ends talk). Each statement has its own artifact id, so
+ * the fold step holds only that statement while the pairs talk, and the next place step starts
+ * empty. Each person's stance carries on, so they start the next statement where they last
+ * stood.
  */
 function statementSteps(index: number, placePrompt: string): StepInput[] {
+  // One artifact per statement: the fold step carries only its own statement, never the
+  // earlier ones (a shared id would gather every statement of the structure).
+  const statementId = `statement-${index}`;
   const statement = (carry: 'none' | 'own') => ({
-    id: 'statement',
+    id: statementId,
     kind: { kind: 'notes' as const },
     scope: 'participant' as const,
     writer: 'facilitator' as const,
@@ -53,7 +57,7 @@ function statementSteps(index: number, placePrompt: string): StepInput[] {
   const surface = {
     component: 'axis-board' as const,
     layout: SPECTRUM_LAYOUT,
-    artifacts: ['statement', 'stance'],
+    artifacts: [statementId, 'stance'],
   };
   return [
     {
@@ -100,6 +104,7 @@ export const foldingSpectrogram: StructureInput = {
   invitation: 'Where do we stand, and what do the people furthest from us see?',
   serves: ['divided'],
   produces: ['stance'],
+  accepts: ['stance'],
   totalDurationMs: 3 * (PLACE_MS + FOLD_MS),
   steps: [
     ...statementSteps(

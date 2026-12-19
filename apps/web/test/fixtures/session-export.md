@@ -1,5 +1,7 @@
 # Golden session
 
+Invitation: What should we export?
+
 A scripted session for export golden files.
 
 - Room: room_golden_0001
@@ -66,10 +68,6 @@ Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingst
 ### What can you do on your own?
 
 Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week.
-
-#### My 15%
-
-- Bo: my fifteen
 
 ### Ask your group for help
 

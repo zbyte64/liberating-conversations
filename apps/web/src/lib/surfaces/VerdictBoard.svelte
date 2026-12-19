@@ -17,9 +17,9 @@
     reworkNotesFor,
     verdictOf,
     type ReworkArtifact,
-  } from './verdict';
+  } from '@libcon/agent-peer';
 
-  let { view, onChoose, onSaveNote, onEditNote, ownPeerId }: SurfaceProps = $props();
+  let { view, onChoose, onSaveNote, onEditNote, onDeleteNote, ownPeerId }: SurfaceProps = $props();
 
   const consentChoices = $derived(view.choices.filter((choice) => choice.consent));
 
@@ -99,11 +99,13 @@
           artifacts={writeArtifacts}
           {ownPeerId}
           visibility={view.visibility}
+          stepKey={`${view.structureIndex}:${view.stepId}:${view.round}`}
           routing={view.routing}
           myCard={view.myCard}
           onSaveNote={(artifactId, text, attachedTo, options) =>
             onSaveNote(artifactId, text, attachedTo, undefined, options)}
           {onEditNote}
+          {onDeleteNote}
         />
       </div>
     {:else}

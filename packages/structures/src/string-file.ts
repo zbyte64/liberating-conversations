@@ -36,6 +36,8 @@ export interface StructureSurfaceSummary {
   readonly drawingsFrom?: readonly string[];
   readonly weaveFrom?: string;
   readonly activeZone?: string;
+  /** Client-only: draw the surface read-only (a chain's share step). */
+  readonly readOnly?: boolean;
 }
 
 /** One step of a structure, as a string file records it. */
@@ -102,7 +104,7 @@ export interface StructureStepSummary {
     /** Held until released; always written resolved by the summariser (ADR 0035 §3). */
     readonly held?: boolean;
     /** When a held artifact's values open; always written resolved by the summariser. */
-    readonly reveal?: 'release' | 'step-end';
+    readonly reveal?: 'release' | 'step-end' | 'never';
     /** A votes artifact's dot allocation in points (the engine's `jar`). */
     readonly jar?: number;
     /** A votes artifact's points per dot (ADR 0035 §12). */
@@ -151,6 +153,8 @@ export interface StructureStepSummary {
     readonly carryStatus?: readonly string[];
     /** The cards with one of these statuses do not carry into the step. */
     readonly dropStatus?: readonly string[];
+    /** A notes artifact takes many cards per person (`multiple: true`). */
+    readonly multiple?: boolean;
   }>;
 }
 
@@ -261,6 +265,8 @@ export interface ResolvableStructure {
       readonly carry: 'none' | 'own' | 'group';
       readonly carryStatus?: readonly string[];
       readonly dropStatus?: readonly string[];
+      /** A notes artifact takes many cards per person (`multiple: true`). */
+      readonly multiple?: boolean;
       readonly writer?: 'facilitator';
       /** Hidden from the step's client, and refused to them as a write (Troika Consulting). */
       readonly hiddenFrom?: 'client';
@@ -269,7 +275,7 @@ export interface ResolvableStructure {
       /** Values stay private to their author until a facilitator releases them. */
       readonly held?: boolean;
       /** When a held artifact's values open (ADR 0035 §3). */
-      readonly reveal?: 'release' | 'step-end';
+      readonly reveal?: 'release' | 'step-end' | 'never';
     }>;
   }>;
 }
@@ -408,6 +414,7 @@ export function migrateStoredSurface(raw: unknown): StructureSurfaceSummary | un
     ...(drawingsFrom !== undefined ? { drawingsFrom } : {}),
     ...(typeof record['weaveFrom'] === 'string' ? { weaveFrom: record['weaveFrom'] } : {}),
     ...(typeof record['activeZone'] === 'string' ? { activeZone: record['activeZone'] } : {}),
+    ...(record['readOnly'] === true ? { readOnly: true } : {}),
   };
 }
 
@@ -522,6 +529,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
                 : {}),
               ...(step.surface.weaveFrom ? { weaveFrom: step.surface.weaveFrom } : {}),
               ...(step.surface.activeZone ? { activeZone: step.surface.activeZone } : {}),
+              ...(step.surface.readOnly === true ? { readOnly: true } : {}),
             },
           }
         : {}),
@@ -535,11 +543,15 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         // default of its own: a ballot is held until the step ends, everything else is not.
         // Written only when they hold, so a plan for an unheld artifact stays as it was.
         ...(resolvedHold(artifact) ? { held: true } : {}),
-        ...(resolvedHold(artifact) && resolvedReveal(artifact) === 'step-end'
-          ? { reveal: 'step-end' as const }
+        // A held artifact writes its reveal when declared or when it is not the plain
+        // `release` default, so an explicit `release` ballot keeps its timing in the plan.
+        ...(resolvedHold(artifact) &&
+        (artifact.reveal !== undefined || resolvedReveal(artifact) !== 'release')
+          ? { reveal: resolvedReveal(artifact) }
           : {}),
         ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
         ...(artifact.hiddenFrom !== undefined ? { hiddenFrom: artifact.hiddenFrom } : {}),
+        ...(artifact.multiple === true ? { multiple: true } : {}),
         ...(artifact.carryStatus !== undefined ? { carryStatus: [...artifact.carryStatus] } : {}),
         ...(artifact.dropStatus !== undefined ? { dropStatus: [...artifact.dropStatus] } : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.statuses !== undefined
@@ -769,9 +781,11 @@ function readPlans(
           const carry: 'none' | 'own' | 'group' =
             item['carry'] === 'none' ? 'none' : item['carry'] === 'group' ? 'group' : 'own';
           const label = item['label'];
-          const reveal: 'release' | 'step-end' | undefined =
-            item['reveal'] === 'release' || item['reveal'] === 'step-end'
-              ? (item['reveal'] as 'release' | 'step-end')
+          const reveal: 'release' | 'step-end' | 'never' | undefined =
+            item['reveal'] === 'release' ||
+            item['reveal'] === 'step-end' ||
+            item['reveal'] === 'never'
+              ? (item['reveal'] as 'release' | 'step-end' | 'never')
               : undefined;
           return {
             id: String(item['id'] ?? ''),
@@ -848,6 +862,7 @@ function readPlans(
               : {}),
             ...(item['marker'] === 'author' ? { marker: 'author' as const } : {}),
             ...(item['marker'] === 'group' ? { marker: 'group' as const } : {}),
+            ...(item['multiple'] === true ? { multiple: true as const } : {}),
             ...(Array.isArray(item['carryStatus'])
               ? {
                   carryStatus: (item['carryStatus'] as unknown[]).filter(
@@ -1044,6 +1059,15 @@ export function checkCarryOvers(
       }
       if (!after?.has(carry.toArtifact)) {
         issues.push({ index, message: `${entry.structureId} collects no ${carry.toArtifact}` });
+      } else {
+        const afterPlan = byId.get(entry.structureId);
+        const landing = entry.run === 'next-step' ? afterPlan?.steps.at(-1) : afterPlan?.steps[0];
+        if (landing && !landing.artifacts.some((artifact) => artifact.id === carry.toArtifact)) {
+          issues.push({
+            index,
+            message: `${entry.structureId} does not collect ${carry.toArtifact} in its opening step`,
+          });
+        }
       }
       if (carry.scope === 'group' && after?.get(carry.toArtifact) === 'commitment') {
         issues.push({ index, message: 'a commitment belongs to a person, not to a group' });

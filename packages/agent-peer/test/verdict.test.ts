@@ -9,7 +9,7 @@ import {
   tallyOf,
   verdictOf,
   type TallyLike,
-} from '#lib/surfaces/verdict';
+} from '../src/verdict.js';
 
 function tallies(counts: { agree?: number; notYet?: number; object?: number } = {}): TallyLike[] {
   return [
@@ -47,6 +47,7 @@ describe('consent options', () => {
     expect(tallyOf(card, 'missing')).toBeUndefined();
     expect(consentOutcomeFromTallies(card.tallies)).toBe('agreed');
     expect(consentOutcomeFromTallies(tallies({ object: 1 }))).toBe('objected');
+    expect(consentOutcomeFromTallies(tallies())).toBe('unanswered');
   });
 });
 
@@ -97,6 +98,19 @@ describe('consent outcome display', () => {
       detail: '2 objections; 1 person asked to be heard first.',
       rework: true,
     });
+  });
+
+  it('marks a card nobody answered as unanswered, never agreed', () => {
+    expect(consentOutcomeFromTallies(tallies())).toBe('unanswered');
+    expect(verdictOf({ tallies: tallies() }, true)).toEqual({
+      outcome: 'unanswered',
+      label: 'No one responded',
+      detail: 'Nobody answered this card.',
+      rework: false,
+    });
+    expect(verdictOf({ outcome: 'unanswered', tallies: tallies() }, true).label).toBe(
+      'No one responded',
+    );
   });
 
   it('derives the outcome from the tallies when the card carries no outcome yet', () => {

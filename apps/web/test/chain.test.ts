@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
 import type { BoardCard } from '#lib/surfaces/board';
-import { buildChainTree, canAttachAt, chainDirection, childDepth } from '#lib/surfaces/chain';
+import {
+  buildChainTree,
+  canAddWhy,
+  canAttachAt,
+  chainDirection,
+  childDepth,
+  lastCardIds,
+  ownChainIds,
+} from '#lib/surfaces/chain';
 
-function card(noteId: string, attachedTo?: string): BoardCard {
+function card(noteId: string, attachedTo?: string, owner = 'ada'): BoardCard {
   return {
     artifactId: 'whys',
     noteId,
-    owner: 'ada',
-    ownerName: 'Ada',
+    owner,
+    ownerName: owner === 'ada' ? 'Ada' : 'Bo',
     text: noteId,
     stepId: 'why-chain',
     bornStepId: 'purpose',
@@ -71,5 +79,28 @@ describe('the chain ladder helper', () => {
     expect(chainDirection({ kind: 'chain', direction: 'down' })).toBe('down');
     expect(chainDirection(undefined)).toBe('down');
     expect(chainDirection({ kind: 'grid', columns: [{ id: 'a', label: 'A' }] })).toBe('down');
+  });
+
+  it('offers Why only on the viewer’s own chain, at its last card, within depth', () => {
+    const tree = buildChainTree(
+      [
+        card('root'),
+        card('why', 'root'),
+        card('bo-root', undefined, 'bo'),
+        card('bo-why', 'bo-root', 'bo'),
+      ],
+      9,
+    );
+    expect([...ownChainIds(tree, 'ada')].sort()).toEqual(['root', 'why']);
+    expect([...lastCardIds(tree)].sort()).toEqual(['bo-why', 'why']);
+    const root = tree.roots.find((node) => node.card.noteId === 'root');
+    const why = root?.children[0];
+    const boRoot = tree.roots.find((node) => node.card.noteId === 'bo-root');
+    if (!root || !why || !boRoot) throw new Error('the tree has both chains');
+    expect(canAddWhy(root, { owned: true, readOnly: false, maxDepth: 9 })).toBe(false);
+    expect(canAddWhy(why, { owned: true, readOnly: false, maxDepth: 9 })).toBe(true);
+    expect(canAddWhy(why, { owned: true, readOnly: true, maxDepth: 9 })).toBe(false);
+    expect(canAddWhy(boRoot, { owned: false, readOnly: false, maxDepth: 9 })).toBe(false);
+    expect(canAddWhy(why, { owned: true, readOnly: false, maxDepth: 2 })).toBe(false);
   });
 });

@@ -3,10 +3,12 @@
   //
   // Solo: my cards on my board. Each card carries two marks its author sets: "No permission
   // needed" (what I can start on my own) and "Bring to my group" (what I want help with).
-  // Consultation: my cards again, beside the cards my group brought, which are read-only to me.
-  // Share: the cards the room brought on a read-only wall, my one next step as a card of mine,
-  // and the next steps the others wrote. The flags are the engine's entry tags, keyed by card;
-  // the engine stores the strings and never interprets them.
+  // Consultation: my cards again, beside the cards my group brought, which are read-only to me;
+  // help notes hang under the brought cards (visible to the group), and the cards I kept back
+  // show in a read-only "Kept with you" strip. Share: the cards the room brought on a read-only
+  // wall, my one next step as a card of mine, and the next steps the others wrote. The flags are
+  // the engine's entry tags, keyed by card; the engine stores the strings and never interprets
+  // them.
 
   import { tick } from 'svelte';
   import { Check, Users } from '@lucide/svelte';
@@ -15,7 +17,13 @@
 
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { colorIndexOf, NOTE_COLORS, type BoardCard } from '#lib/surfaces/board';
-  import { CONTROL_FLAG, flagsOf, SHARED_STATUS, sharedCards } from '#lib/surfaces/fifteen';
+  import {
+    CONTROL_FLAG,
+    flagsOf,
+    keptBackCards,
+    SHARED_STATUS,
+    sharedCards,
+  } from '#lib/surfaces/fifteen';
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asPlacedCard } from '#lib/surfaces/props';
 
@@ -32,14 +40,16 @@
     onMarkNote,
   }: Props = $props();
 
-  /** The step's card artifact (solo, consultation) and the commitment the share step writes. */
+  /** The step's card artifact (solo, consultation), its help notes and the share commitment. */
   const NOTES = 'solo-notes';
+  const HELP = 'help';
   const NEXT = 'my-next-step';
 
   /** The share step is the one that collects a commitment. */
   const sharing = $derived(view.artifacts.some((value) => value.artifactId === NEXT));
   /** More than one person in my group: the consultation moment, not the solo one. */
   const together = $derived((view.myGroup?.members.length ?? 0) > 1);
+  const facilitating = $derived(view.canFacilitate);
 
   /**
    * The board: my cards of this step (in the group step, only those I brought: the rest stayed
@@ -53,12 +63,60 @@
           const card = asPlacedCard(value);
           if (card === null) return [];
           if (value.owner === ownPeerId) return [card];
-          return together && card.status === SHARED_STATUS ? [card] : [];
+          return (together || facilitating) && card.status === SHARED_STATUS ? [card] : [];
         }),
   );
 
   /** The room's wall in the share step: every card its author brought, newest text. */
   const brought = $derived(sharing ? sharedCards(view.priorRungs, NOTES) : []);
+
+  /** Help notes offered on the brought cards (consultation step); visible to the group. */
+  const helpArtifact = $derived(
+    view.artifacts.find((value) => value.artifactId === HELP && value.kind === 'notes'),
+  );
+  const helpCards = $derived(
+    view.artifacts.flatMap((value) => {
+      if (value.artifactId !== HELP) return [];
+      const card = asPlacedCard(value);
+      return card === null ? [] : [card];
+    }),
+  );
+  const helpForCard = (cardId: string): readonly BoardCard[] =>
+    helpCards.filter((card) => card.attachedTo === cardId);
+
+  /** The cards I kept back from the group; they stayed with me and show in a read-only strip. */
+  const kept = $derived(keptBackCards(view.myNotesBoard, NOTES, ownPeerId));
+
+  let helpFor = $state<string | null>(null);
+  let helpDraft = $state('');
+
+  function startHelp(cardId: string): void {
+    helpFor = cardId;
+    helpDraft = '';
+  }
+
+  function cancelHelp(): void {
+    helpFor = null;
+    helpDraft = '';
+  }
+
+  function saveHelp(event: SubmitEvent, cardId: string): void {
+    event.preventDefault();
+    const text = helpDraft.trim();
+    if (text === '' || helpArtifact === undefined) return;
+    onSaveNote(HELP, text, cardId);
+    cancelHelp();
+  }
+
+  function helpKey(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelHelp();
+    }
+  }
 
   const myNext = $derived(
     view.artifacts.find((value) => value.artifactId === NEXT && value.owner === ownPeerId),
@@ -85,7 +143,7 @@
 
   const guide = $derived(
     together
-      ? 'The cards you and your group brought; the ones you kept back stayed with you. Ask what would make each one easier.'
+      ? 'The cards you and your group brought. Cards you kept back stay with you in “Kept with you”; ask what would make each card easier and offer help under it.'
       : 'Write what is in your reach. "No permission needed" marks a card you can start without asking anyone; "Bring to my group" sends it to your group for help.',
   );
 
@@ -134,6 +192,108 @@
     focusSaved = true;
   }
 </script>
+
+{#snippet keptStrip()}
+  {#if kept.length > 0}
+    <section class="fifteen-kept" data-testid="fifteen-kept" aria-label="Kept with you">
+      <h4 class="fifteen-label">Kept with you</h4>
+      <p class="fifteen-kept-note">Only you see these cards; they stayed back with you.</p>
+      <ul class="fifteen-kept-list">
+        {#each kept as card (card.noteId)}
+          <li
+            class="sticky-note wall-note"
+            data-testid="fifteen-kept-card"
+            data-note={card.noteId}
+            style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]}
+          >
+            <p class="note-text">{card.text}</p>
+            <footer class="note-foot">
+              <span class="note-author">{card.ownerName}</span>
+            </footer>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet helpThread(card: BoardCard)}
+  {@const helps = helpForCard(card.noteId)}
+  <div
+    class="fifteen-help"
+    role="group"
+    aria-label="Help on this card"
+    data-testid="fifteen-help"
+    data-note={card.noteId}
+    onpointerdown={(event) => event.stopPropagation()}
+  >
+    {#if helps.length > 0}
+      <ul class="fifteen-help-list">
+        {#each helps as note (note.noteId)}
+          <li class="fifteen-help-note" data-testid="fifteen-help-note" data-note={note.noteId}>
+            <p class="fifteen-help-text">{note.text}</p>
+            <span class="fifteen-help-by">
+              {note.ownerName}
+              {#if note.owner === ownPeerId}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs"
+                  data-testid="fifteen-help-delete"
+                  onclick={(event) => {
+                    event.stopPropagation();
+                    onDeleteNote(HELP, note.noteId);
+                  }}
+                >
+                  Remove
+                </button>
+              {/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if helpFor === card.noteId}
+      <form class="fifteen-help-form" onsubmit={(event) => saveHelp(event, card.noteId)}>
+        <label class="min-w-0 flex-1">
+          <span class="sr-only">Offer help on this card</span>
+          <textarea
+            class="textarea textarea-sm w-full text-base"
+            data-testid="fifteen-help-input"
+            data-note={card.noteId}
+            rows="1"
+            maxlength="2000"
+            placeholder="Offer help on this card… Enter to post"
+            bind:value={helpDraft}
+            onkeydown={helpKey}></textarea>
+        </label>
+        <div class="fifteen-help-row">
+          <button
+            type="submit"
+            class="btn btn-primary btn-xs"
+            data-testid="fifteen-help-save"
+            disabled={helpDraft.trim() === ''}
+          >
+            Offer help
+          </button>
+          <button type="button" class="btn btn-ghost btn-xs" onclick={cancelHelp}>Cancel</button>
+        </div>
+      </form>
+    {:else}
+      <button
+        type="button"
+        class="btn btn-xs"
+        data-testid="fifteen-offer-help"
+        data-note={card.noteId}
+        onclick={(event) => {
+          event.stopPropagation();
+          startHelp(card.noteId);
+        }}
+      >
+        Offer help on this card
+      </button>
+    {/if}
+  </div>
+{/snippet}
 
 <section class="surface fifteen-card" data-testid="fifteen-card" aria-labelledby="fifteen-heading">
   <h3 id="fifteen-heading" class="sr-only">My 15%</h3>
@@ -196,6 +356,8 @@
       emptyText="Nobody has brought a card to the room yet."
     />
 
+    {@render keptStrip()}
+
     <h4 class="fifteen-label">Next steps in the room</h4>
     {#if roomNext.length > 0}
       <ul class="fifteen-next-list" data-testid="fifteen-next-steps">
@@ -229,6 +391,7 @@
       onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
       onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
       onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+      cardAttachments={helpArtifact === undefined ? undefined : helpThread}
     >
       {#snippet cardExtras(card)}
         {@const tags = flagsFor(card)}
@@ -274,6 +437,9 @@
         {/if}
       {/snippet}
     </NoteBoard>
+    {#if together}
+      {@render keptStrip()}
+    {/if}
   {/if}
 </section>
 
@@ -297,6 +463,81 @@
   .fifteen-next {
     display: grid;
     gap: 0.75rem;
+  }
+
+  .fifteen-kept {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .fifteen-kept-note {
+    margin: 0;
+    font-size: 0.8rem;
+    opacity: 0.75;
+  }
+
+  .fifteen-kept-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .fifteen-help {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-top: 0.4rem;
+    padding-top: 0.4rem;
+    border-top: 1px solid color-mix(in oklab, var(--color-ink-text) 20%, transparent);
+  }
+
+  .fifteen-help-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .fifteen-help-note {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.3rem 0.45rem;
+    border-radius: 0.4rem;
+    background: color-mix(in oklab, white 55%, transparent);
+  }
+
+  .fifteen-help-text {
+    margin: 0;
+    font-size: 0.85rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .fifteen-help-by {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.72rem;
+    opacity: 0.8;
+  }
+
+  .fifteen-help-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .fifteen-help-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
   }
 
   .fifteen-next-card {

@@ -173,6 +173,7 @@ export {
   lobbyEntryOf,
   memberOf,
   redactForAgent,
+  releasedAt,
   seatsOf,
   unique,
 } from './state.js';
@@ -186,7 +187,24 @@ export {
   type RoutedCard,
   type RoutingDeal,
 } from './routing.js';
-export { linesOf, ownerLabel, stepArtifacts, structureOf, valuesAt } from './readable.js';
+export {
+  isVisibleTo,
+  redactEventForViewer,
+  redactStateForViewer,
+  visibleOutputs,
+} from './privacy.js';
+export {
+  chainGroups,
+  commitmentLine,
+  linesOf,
+  ownerLabel,
+  stepArtifacts,
+  structureOf,
+  valuesAt,
+  type ChainCard,
+  type ChainGroup,
+  type ChainNode,
+} from './readable.js';
 export {
   formatRemaining,
   isFinished,

@@ -22,6 +22,7 @@
  */
 import {
   COMMAND_CAPABILITY,
+  DEFAULT_AGENT_CAPABILITIES,
   DEFAULT_MEMBER_CAPABILITIES,
   fixedClock,
   HOST_CAPABILITIES,
@@ -31,6 +32,7 @@ import {
   Replica,
   createSession,
   redactForAgent,
+  unique,
   type Clock,
   type Command,
   type LsStringPlan,
@@ -43,10 +45,16 @@ import { seatHash } from './seat.js';
 
 /** What the session needs from the transport. */
 export interface FlowTransport {
-  /** Send one flow body to one peer. */
-  send(peer: string, body: Record<string, unknown>): void;
+  /** Send one flow body to one peer (the returned value, if any, is ignored). */
+  send(peer: string, body: Record<string, unknown>): unknown;
   /** Send one flow body to every admitted peer (the host does this with events). */
-  broadcast(body: Record<string, unknown>): void;
+  broadcast(body: Record<string, unknown>): unknown;
+  /**
+   * Stop carrying the room to a peer a `kicked` event removed. The host calls this after the
+   * kicked event is broadcast, so the removed peer learns it was removed before the transport
+   * closes its path. Optional: in-memory transports in tests need no peer connections.
+   */
+  remove?(peer: string): void;
 }
 
 /** A flow body as it arrived. */
@@ -192,7 +200,7 @@ export class FlowHost {
   adopt(
     state: SessionState,
     log?: readonly SequencedEvent[],
-    options: { readonly name?: string } = {},
+    options: { readonly name?: string; readonly ownerReclaim?: boolean } = {},
   ): void {
     this.#host.adopt(state);
     // The log is the events this node saw; adopting a state *newer* than the log would leave
@@ -218,10 +226,10 @@ export class FlowHost {
     const bootstrapOnly = this.#log.length <= 1 && (this.#log[0]?.seq ?? 0) <= 1;
     this.#logFloor = this.#log.length === 0 || bootstrapOnly ? floor : 0;
     if (bootstrapOnly) this.#log = [];
-    // The node that continues as the state host holds the host capabilities under its own
-    // id: the room admits the state host with them at start, and a promoted deputy inherits
-    // the role — without this the new host could not run a single host command. A peer that
-    // was already a participant is upgraded in place (same entry, same history).
+    // Running the state is not owning the room (ADR 0033): a promoted deputy keeps the scopes
+    // it had, and only the room's own host reclaiming its seat gains the host duties. A node
+    // that had no member entry of its own yet is admitted under its display name, never its
+    // socket id.
     const self = this.#stateHostPeer;
     if (self !== null) {
       // The name the state host already had (a promoted deputy is a person in the room), so
@@ -229,12 +237,15 @@ export class FlowHost {
       // flag is the adopted member's own: a promoted deputy is never an agent, and an
       // agent-run host that adopts a deputy's state keeps its badge.
       const held = state.roster.find((member) => member.peer === self);
+      const prior = held ? [...held.capabilities] : [...DEFAULT_MEMBER_CAPABILITIES];
+      const reclaimingOwner = self === state.roomHost || options.ownerReclaim === true;
+      const capabilities = reclaimingOwner ? unique([...prior, ...HOST_CAPABILITIES]) : prior;
       let joined: SequencedEvent | null;
       try {
         joined = this.#host.admitMember({
           peer: self,
           name: held?.name ?? options.name ?? self,
-          capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+          capabilities,
           agent: held?.agent ?? false,
           ...(held?.seat !== undefined ? { seat: held.seat } : {}),
           joinedAt: state.roster.length,
@@ -350,19 +361,26 @@ export class FlowHost {
       });
       return;
     }
-    const result = this.#host.run(from, {
-      type: 'admit',
-      peer,
-      // A knock that asked for scopes gets exactly what it asked for (the engine still
-      // refuses anything the host does not hold); a knock that asked for nothing lets the
-      // engine apply its own defaults — an agent's scopes differ from a person's.
-      ...(given !== undefined
-        ? { capabilities: [...given] }
+    // The room itself completes an admission the transport already let through (the door's
+    // automatic path): like the no-knock branch above it runs under the state host's own
+    // authority rather than as a `host:admit` command from the browser, so a promoted state
+    // host that kept only its participant scopes can still admit the people its door let in.
+    const capabilities =
+      given !== undefined
+        ? [...given]
         : knock.requested.length > 0
-          ? { capabilities: [...knock.requested] }
-          : {}),
+          ? [...knock.requested]
+          : knock.agent === true
+            ? [...DEFAULT_AGENT_CAPABILITIES]
+            : [...DEFAULT_MEMBER_CAPABILITIES];
+    this.admitMember({
+      peer,
+      name: knock.name,
+      capabilities: unique(capabilities),
+      agent: knock.agent,
+      ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
+      ...(knock.seat !== undefined ? { seat: knock.seat } : {}),
     });
-    if (result.accepted) this.#publishNumbered(result.events);
   }
 
   /**
@@ -402,7 +420,7 @@ export class FlowHost {
    */
   broadcast(events: readonly SequencedEvent[]): void {
     this.#appendToLog(events, { repair: true });
-    this.#transport.broadcast({ type: 'flow-event', events });
+    this.#broadcastEvents(events);
   }
 
   /**
@@ -447,7 +465,7 @@ export class FlowHost {
     // at once and stay `pending` until the acknowledgement arrives (ADR 0026). The hook still
     // replicates them; its answer is about commitment, not about who broadcasts.
     if (this.#commit !== null) void Promise.resolve(this.#commit(events)).catch(() => undefined);
-    this.#transport.broadcast({ type: 'flow-event', events });
+    this.#broadcastEvents(events);
   }
 
   /**
@@ -478,8 +496,32 @@ export class FlowHost {
         ? Promise.resolve(this.#commit(events)).catch(() => false)
         : Promise.resolve(true);
     void committed.then(() => {
-      this.#transport.broadcast({ type: 'flow-event', events });
+      this.#broadcastEvents(events);
     });
+  }
+
+  /**
+   * Broadcast events to the room and, once they are on their way, stop the transport carrying
+   * the room to anyone a `kicked` event removed. The removal waits for an asynchronous
+   * broadcast (the real transports return their send promise) so the kicked peer receives the
+   * event that bans it before its connection is closed.
+   */
+  #broadcastEvents(events: readonly SequencedEvent[]): void {
+    const sent = this.#transport.broadcast({ type: 'flow-event', events });
+    const pending = sent as { then?: unknown } | null | undefined;
+    if (typeof pending?.then === 'function') {
+      void Promise.resolve(sent as PromiseLike<unknown>)
+        .catch(() => undefined)
+        .then(() => this.#removeKicked(events));
+    } else {
+      this.#removeKicked(events);
+    }
+  }
+
+  #removeKicked(events: readonly SequencedEvent[]): void {
+    for (const sequenced of events) {
+      if (sequenced.event.type === 'kicked') this.#transport.remove?.(sequenced.event.peer);
+    }
   }
 
   /**
@@ -645,11 +687,23 @@ export class FlowHost {
         return;
       }
       case 'flow-snapshot-request': {
-        // An agent's state is redacted on the way out (agents-excluded steps, the lobby):
-        // equality of replicas matters for deputies, and a deputy is never an agent.
+        // Only admitted members get the room's state. A removed or unknown peer gets a
+        // refusal instead: never the full session (which includes the lobby, the ban list and
+        // agents-excluded values). An agent's state is redacted on the way out (agents-excluded
+        // steps, the lobby); equality of replicas matters for deputies, and a deputy is never
+        // an agent.
         const member = this.#host.state.roster.find((candidate) => candidate.peer === from);
+        if (!member || this.#host.state.banned.includes(from)) {
+          this.sendTo(from, {
+            type: 'flow-refusal',
+            command: 'flow-snapshot-request',
+            reason: this.#host.state.banned.includes(from) ? 'removed' : 'not-a-member',
+            detail: 'only admitted members may read the session state',
+          });
+          return;
+        }
         const state =
-          member?.agent === true ? redactForAgent(this.#host.state, from) : this.#host.state;
+          member.agent === true ? redactForAgent(this.#host.state, from) : this.#host.state;
         this.sendTo(from, {
           type: 'flow-snapshot',
           snapshot: snapshotOf(state, this.#host.state.updatedAt),

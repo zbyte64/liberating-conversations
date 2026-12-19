@@ -5,7 +5,7 @@ import {
   type BrowserContextOptions,
   type Page,
 } from '@playwright/test';
-import { advanceTo, newRoom, writeNote, type Room } from './helpers';
+import { advanceTo, consoleClick, finishStructure, newRoom, writeNote, type Room } from './helpers';
 
 /**
  * Troika Consulting, end to end (Phase 8; contract §4): a client's challenge sits on their seat,
@@ -225,7 +225,56 @@ test.describe('Troika Consulting in the browser (Phase 8)', () => {
     }
   });
 
-  test('the Troika board fits a 360px phone with no horizontal overflow', async ({ browser }) => {
+  test('a takeaway never appears in another person’s export and has no release button', async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    const room = await startGroup(browser, NAMES);
+    try {
+      await advanceAll(room, NAMES, PRESENT_1);
+      await advanceAll(room, NAMES, QUESTIONS_1);
+      await advanceAll(room, NAMES, CONSULT_1);
+      // Takeaways are author-only: the console offers no release button for them.
+      await expect(
+        room.page.locator('[data-testid="facilitator-console"] [data-testid^="release-wall-"]'),
+      ).toHaveCount(0);
+      await advanceAll(room, NAMES, TAKEAWAYS_1);
+      await expect(
+        room.page.locator('[data-testid="facilitator-console"] [data-testid^="release-wall-"]'),
+      ).toHaveCount(0);
+      const seats = seated(room, NAMES);
+      const client = await clientIndex(room, NAMES);
+      const clientPage = seats[client]!.page;
+      await clientPage
+        .getByTestId('troika-takeaways')
+        .getByTestId('note-input')
+        .fill('PRIVATE TAKEAWAY E2E');
+      await clientPage.getByTestId('troika-takeaways').getByTestId('note-input').press('Enter');
+      await expect(clientPage.getByTestId('troika-takeaways')).toContainText(
+        'PRIVATE TAKEAWAY E2E',
+      );
+
+      // Run to the end so everybody has an export: the client's takeaway stays theirs.
+      for (let guard = 0; guard < 40; guard += 1) {
+        if ((await room.page.getByTestId('finish-structure').count()) > 0) break;
+        await consoleClick(room.page, 'advance-step');
+      }
+      await expect(room.page.getByTestId('finish-structure')).toBeVisible();
+      await finishStructure(room.page);
+      const other = seats.find((_, index) => index !== client)?.page;
+      if (!other) throw new Error('another person is needed for the export check');
+      const panel = other.getByTestId('session-export');
+      await expect(panel).toBeVisible({ timeout: 15_000 });
+      const details = panel.locator('details');
+      await details.locator('summary').click();
+      const text = (await panel.getByTestId('export-text').textContent()) ?? '';
+      expect(text).not.toContain('PRIVATE TAKEAWAY E2E');
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('a Troika board fits a 360px phone with no horizontal overflow', async ({ browser }) => {
     test.setTimeout(180_000);
     const room = await startGroup(browser, NAMES, { viewport: { width: 360, height: 720 } });
     try {

@@ -107,6 +107,48 @@ export function canAttachAt(depth: number, maxDepth?: number): boolean {
   return maxDepth === undefined || depth < maxDepth;
 }
 
+/** The note ids of the chains whose root belongs to `ownPeerId` (the viewer's own chains). */
+export function ownChainIds(tree: ChainTree, ownPeerId: string): Set<string> {
+  const ids = new Set<string>();
+  const walk = (node: ChainNode, mine: boolean): void => {
+    if (mine) ids.add(node.card.noteId);
+    for (const child of node.children) walk(child, mine);
+  };
+  for (const root of tree.roots) walk(root, root.card.owner === ownPeerId);
+  return ids;
+}
+
+/** The note ids of the last card of every chain/branch (a card with no children). */
+export function lastCardIds(tree: ChainTree): Set<string> {
+  const ids = new Set<string>();
+  const walk = (node: ChainNode): void => {
+    if (node.children.length === 0) ids.add(node.card.noteId);
+    for (const child of node.children) walk(child);
+  };
+  for (const root of tree.roots) walk(root);
+  return ids;
+}
+
+/**
+ * Whether this card may take another why: the viewer's own chain, not read-only, the last
+ * card of the chain (no children), and within the declared depth.
+ */
+export function canAddWhy(
+  node: ChainNode,
+  options: {
+    readonly owned: boolean;
+    readonly readOnly: boolean;
+    readonly maxDepth?: number;
+  },
+): boolean {
+  return (
+    !options.readOnly &&
+    options.owned &&
+    node.children.length === 0 &&
+    canAttachAt(node.depth, options.maxDepth)
+  );
+}
+
 /** The depth a card's new child will have: one past the parent. */
 export function childDepth(depth: number): number {
   return depth + 1;

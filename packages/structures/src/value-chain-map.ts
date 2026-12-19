@@ -44,6 +44,7 @@ const COMPONENTS: ArtifactInput = {
   kind: { kind: 'notes' },
   scope: 'participant',
   carry: 'group',
+  multiple: true,
   label: 'Component',
 };
 
@@ -88,6 +89,7 @@ export const valueChainMap: StructureInput = {
   invitation: 'What do we depend on to deliver what the user needs, and how evolved is each part?',
   serves: ['understand', 'problem'],
   produces: ['components', 'dependencies', 'positions'],
+  accepts: ['components'],
   totalDurationMs: 5 * MINUTE + 10 * MINUTE + 10 * MINUTE + 5 * MINUTE,
   steps: [
     {

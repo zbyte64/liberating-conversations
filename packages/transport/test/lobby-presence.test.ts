@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Hub } from '../src/hub.js';
 import { Participant } from '../src/participant.js';
 import { loopbackWebRtcHub } from '../src/webrtc.js';
-import { fakeRoom } from './fake-relay.js';
+import { fakeRoom, type ClientSocket } from './fake-relay.js';
 
 /**
  * The lobby rule that made a browser host blind to every knock:
@@ -23,7 +23,7 @@ import { fakeRoom } from './fake-relay.js';
 async function roomWithHost(
   webrtc = loopbackWebRtcHub() as ReturnType<typeof loopbackWebRtcHub> | null,
 ) {
-  const { factory } = fakeRoom();
+  const { room, factory } = fakeRoom();
   const roomKey = generateRoomKey();
   const roomId = 'room_fake_0000001';
   const relayUrl = 'ws://127.0.0.1:0/room/room_fake_0000001';
@@ -33,7 +33,7 @@ async function roomWithHost(
     { onChat: (_from, text) => chats.push(text) },
   );
   await hub.connect();
-  return { hub, factory, roomKey, roomId, relayUrl, chats };
+  return { hub, factory, room, roomKey, roomId, relayUrl, chats };
 }
 
 const waitFor = async (
@@ -127,6 +127,34 @@ describe('lobby: presence never admits, and a knock always reaches the host', ()
       expect(hub.lobby).toEqual([]);
       for (const guest of guests) guest.close();
     } finally {
+      hub.close();
+    }
+  });
+
+  it('prunes a stale knock when its socket leaves, and refuses to admit it afterwards', async () => {
+    const { hub, factory, roomKey, roomId, relayUrl, room } = await roomWithHost(null);
+    const guest = new Participant(
+      {
+        roomId,
+        roomKey,
+        relayUrl,
+        displayName: 'Guesty',
+        forceRelay: true,
+        webSocket: factory,
+      },
+      {},
+    );
+    try {
+      await guest.connect();
+      await guest.knock();
+      await waitFor(() => hub.lobby.length === 1, 'the knock');
+      const peerId = guest.peerId as string;
+      // The relay reports the knocking socket gone before anyone admits it.
+      room.drop((guest as unknown as { socket: ClientSocket }).socket);
+      await waitFor(() => hub.lobby.length === 0, 'the stale knock to be pruned');
+      await expect(hub.admit(peerId)).rejects.toThrow(/Guesty left before you let it in/);
+    } finally {
+      guest.close();
       hub.close();
     }
   });

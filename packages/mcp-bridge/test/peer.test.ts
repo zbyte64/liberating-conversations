@@ -291,6 +291,42 @@ describe('the facilitator ↔ agent channel', () => {
     }
   }, 60_000);
 
+  it('keeps the agent’s view redacted after the roster entry is gone', async () => {
+    const roomId = 'ragentredact';
+    const host = await hostRoom(roomId);
+    const peer = await BridgePeer.start({
+      invite: inviteOf(roomId),
+      name: 'Claude',
+      scope: ['observe', 'contribute'],
+      relay: true,
+      webSocket: host.room.factory,
+    });
+    try {
+      await until(() => host.flow.state.lobby.some((knock) => knock.peer === peer.peerId));
+      host.flow.admitPeer(peer.peerId, 'Claude');
+      await peer.waitFor(() => peer.state.roster.some((member) => member.peer === peer.peerId));
+      host.flow.startString(planForStructure('1-2-4-all'));
+      await peer.waitFor(() => peer.view.stepId === 'solo');
+      host.flow.command({ type: 'postNote', artifactId: 'notes', text: 'kept from the agent' });
+      await peer.waitFor(() =>
+        peer.state.artifacts.some((artifact) => artifact.text === 'kept from the agent'),
+      );
+      expect(peer.view.artifacts.some((artifact) => artifact.text === 'kept from the agent')).toBe(
+        false,
+      );
+      host.flow.kick(peer.peerId);
+      await peer.waitFor(() => peer.removed);
+      // The event stream still carries the session; the view must stay redacted now that the
+      // removed agent is no longer in the roster.
+      expect(peer.view.artifacts.some((artifact) => artifact.text === 'kept from the agent')).toBe(
+        false,
+      );
+    } finally {
+      peer.close();
+      host.hub.close();
+    }
+  }, 60_000);
+
   it('drops an instruction from someone who does not hold facilitate', async () => {
     const roomId = 'ragentrefuse';
     const host = await hostRoom(roomId);

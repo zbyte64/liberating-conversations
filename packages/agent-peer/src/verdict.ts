@@ -4,7 +4,13 @@
  * a not-yet asks to be heard before the group settles; an objection opens the card for rework.
  * The wording and the rework lookup live here so the node tests can pin them without a DOM.
  */
-import type { ChoiceView, ConsentOutcome } from '@libcon/agent-peer';
+import {
+  consentOutcomeFromTallies,
+  type ChoiceView,
+  type ConsentOutcome,
+} from './flow-primitives.js';
+
+export { consentOutcomeFromTallies };
 
 /** The fixed consent option ids (ADR 0035 §7). */
 export const CONSENT_OPTION_IDS = ['agree', 'not-yet', 'object'] as const;
@@ -84,16 +90,11 @@ export function tallyOf(
   return card.tallies.find((tally) => tally.option === optionId);
 }
 
-/** The outcome the tallies imply once the ballot is open: any objection blocks agreement. */
-export function consentOutcomeFromTallies(tallies: readonly TallyLike[]): ConsentOutcome {
-  const objected = tallies.some((tally) => tally.option === 'object' && tally.count > 0);
-  return objected ? 'objected' : 'agreed';
-}
-
 /**
  * How one card's verdict reads. Before the reveal every card is pending and no tally is shown;
- * after it, an objection makes the card objected (and offers rework), and a card with no
- * objections is agreed, naming anyone who asked to be heard first.
+ * after it, a card nobody answered is unanswered, an objection makes the card objected (and
+ * offers rework), and a card with no objections is agreed, naming anyone who asked to be heard
+ * first.
  */
 export function verdictOf(
   card: ConsentCardLike,
@@ -117,6 +118,14 @@ export function verdictOf(
       : consentOutcomeFromTallies(card.tallies);
   const objections = tallyOf(card, 'object')?.count ?? 0;
   const notYet = tallyOf(card, 'not-yet')?.count ?? 0;
+  if (outcome === 'unanswered') {
+    return {
+      outcome,
+      label: 'No one responded',
+      detail: 'Nobody answered this card.',
+      rework: false,
+    };
+  }
   if (outcome === 'objected') {
     const base = `${objections} ${objections === 1 ? 'objection' : 'objections'}`;
     return {

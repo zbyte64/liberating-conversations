@@ -214,3 +214,48 @@ export function summarizeSpread(spread: SpreadLike | undefined): SpreadSummary {
     spread: spreadApart,
   };
 }
+
+/** One dot's identity and place on the plane, as fractions from the top-left. */
+export interface DottedPoint {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A dot's nudge in CSS pixels so dots sharing a place stay countable. */
+export interface DotOffset {
+  readonly dx: number;
+  readonly dy: number;
+}
+
+/**
+ * Spread dots that sit at the same place (for example keyboard placements that all start at
+ * the centre, or two cards placed on one point): the first keeps the spot, later ones fan out
+ * around it in a small ring. Dots at distinct places keep a zero offset. The result is keyed
+ * by the dot's id.
+ */
+export function stackOffsets(
+  points: readonly DottedPoint[],
+  radius = 7,
+  precision = 100,
+): Map<string, DotOffset> {
+  const groups = new Map<string, number>();
+  const offsets = new Map<string, DotOffset>();
+  for (const point of points) {
+    const key = `${Math.round(point.x * precision)}:${Math.round(point.y * precision)}`;
+    const slot = groups.get(key) ?? 0;
+    groups.set(key, slot + 1);
+    if (slot === 0) {
+      offsets.set(point.id, { dx: 0, dy: 0 });
+      continue;
+    }
+    const n = slot - 1;
+    const ring = Math.floor(n / 6) + 1;
+    const angle = ((n % 6) * Math.PI) / 3 - Math.PI / 2;
+    offsets.set(point.id, {
+      dx: Math.round(Math.cos(angle) * radius * ring),
+      dy: Math.round(Math.sin(angle) * radius * ring),
+    });
+  }
+  return offsets;
+}

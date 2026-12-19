@@ -11,6 +11,7 @@ import {
   fixedClock,
   formatRemaining,
   isRunning,
+  ownerLabel,
   remainingForClient,
   remainingOnHostClock,
   seatHash,
@@ -553,11 +554,15 @@ describe('session outputs and settings', () => {
     accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'ada wrote this' });
     accept(host, 'host', { type: 'kick', peer: 'ada' });
     // The current step drops the person's own values; the session record keeps what the room
-    // produced, and the export falls back to the peer id for a name it can no longer resolve.
+    // produced, and a removed peer is never turned into a group number.
     expect(host.state.artifacts).toEqual([]);
     expect(host.state.outputs.map((artifact) => [artifact.owner, artifact.text])).toEqual([
       ['ada', 'ada wrote this'],
     ]);
+    expect(ownerLabel(host.state, 'ada')).toBe('Someone (removed)');
+    expect(ownerLabel(host.state, 'p179794')).toBe('Someone (removed)');
+    expect(ownerLabel(host.state, 'p179794')).not.toMatch(/Group \d+/);
+    expect(ownerLabel(host.state, 'g2-1')).toBe('Group 1');
   });
 });
 
@@ -726,6 +731,105 @@ describe('an away room host is stood in for by an acting host (ADR 0033)', () =>
     host.rekey('ana', 'ana-2', 'Ana');
     expect(host.state.acting?.peer).toBe('ana-2');
     expect(capabilitiesOf(host, 'ana-2')).toEqual(expect.arrayContaining([...HOST_CAPABILITIES]));
+  });
+});
+
+describe('a promoted state host keeps the person’s own scopes (ADR 0033)', () => {
+  /** A room with its owner and one participant, plus a FlowHost that can adopt its state. */
+  function ownedRoom(): { host: FlowHost; transport: { send: () => void; broadcast: () => void } } {
+    const transport = { send: () => undefined, broadcast: () => undefined };
+    const host = new FlowHost({
+      sessionId: 'scopes',
+      stateHost: 'owner',
+      stateHostName: 'Owner',
+      transport,
+      clock: fixedClock(1_000),
+    });
+    host.admitMember({
+      peer: 'ana',
+      name: 'Ana',
+      capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+    });
+    host.admitMember({
+      peer: 'bo',
+      name: 'Bo',
+      capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+    });
+    return { host, transport };
+  }
+
+  const promotedHost = (peer: string, state: FlowHost['state']): FlowHost => {
+    const host = new FlowHost({
+      sessionId: 'scopes',
+      stateHost: peer,
+      stateHostName: peer === 'ana' ? 'Ana' : 'Bo',
+      transport: { send: () => undefined, broadcast: () => undefined },
+      clock: fixedClock(2_000),
+    });
+    host.adopt(state);
+    return host;
+  };
+
+  it('does not grant host duties to the deputy that takes over the state', () => {
+    const { host } = ownedRoom();
+    const promoted = promotedHost('ana', host.state);
+    const ana = promoted.state.roster.find((member) => member.peer === 'ana');
+    expect(ana?.capabilities).toEqual([...DEFAULT_MEMBER_CAPABILITIES]);
+    expect(ana?.capabilities).not.toContain('host:admit');
+    // The room still belongs to its owner: running the engine is not owning the room.
+    expect(promoted.state.roomHost).toBe('owner');
+    expect(
+      promoted.state.roster.filter((member) => member.capabilities.includes('host:settings')),
+    ).toHaveLength(1);
+  });
+
+  it('gives the acting guest back its real prior scopes when the owner returns', () => {
+    const { host } = ownedRoom();
+    const promoted = promotedHost('ana', host.state);
+    expect(promoted.appointActing(() => true)).toBe(true);
+    expect(promoted.state.acting?.peer).toBe('ana');
+    expect(promoted.state.roster.find((member) => member.peer === 'ana')?.capabilities).toEqual(
+      expect.arrayContaining([...HOST_CAPABILITIES]),
+    );
+    promoted.rekey('owner', 'owner-2', 'Owner');
+    expect(promoted.state.acting).toBeNull();
+    expect(promoted.state.roomHost).toBe('owner-2');
+    const ana = promoted.state.roster.find((member) => member.peer === 'ana');
+    expect(ana?.capabilities).toEqual([...DEFAULT_MEMBER_CAPABILITIES]);
+    expect(ana?.capabilities).not.toContain('host:admit');
+    expect(ana?.capabilities).not.toContain('facilitate');
+  });
+
+  it('two successive promotions never yield extra hosts', () => {
+    const { host } = ownedRoom();
+    const first = promotedHost('ana', host.state);
+    const second = promotedHost('bo', first.state);
+    const hosts = second.state.roster.filter((member) =>
+      member.capabilities.some((capability) => capability.startsWith('host:')),
+    );
+    expect(hosts.map((member) => member.peer)).toEqual(['owner']);
+    expect(second.state.roster.find((member) => member.peer === 'bo')?.capabilities).toEqual([
+      ...DEFAULT_MEMBER_CAPABILITIES,
+    ]);
+    expect(second.state.roster.find((member) => member.peer === 'ana')?.capabilities).toEqual([
+      ...DEFAULT_MEMBER_CAPABILITIES,
+    ]);
+  });
+
+  it('lets a promoted state host complete automatic admissions under engine authority', () => {
+    const { host } = ownedRoom();
+    const promoted = promotedHost('ana', host.state);
+    promoted.receive({
+      from: 'cy',
+      body: { type: 'flow-knock', requested: [], name: 'Cy', agent: false },
+    });
+    // No host:admit in Ana's own scopes: the room's own admission path still admits the knock.
+    promoted.admitPeer('cy', 'Cy');
+    const cy = promoted.state.roster.find((member) => member.peer === 'cy');
+    expect(cy?.capabilities).toEqual([...DEFAULT_MEMBER_CAPABILITIES]);
+    expect(promoted.state.lobby.some((knock) => knock.peer === 'cy')).toBe(false);
   });
 });
 

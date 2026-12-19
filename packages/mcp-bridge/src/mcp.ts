@@ -24,7 +24,7 @@ import {
 import { redactForAgent, type LsStringPlan, type SessionState } from '@libcon/engine';
 import { STRUCTURES, parseLsString, summarizeStructure, toJsonSchemas } from '@libcon/structures';
 
-import type { BridgePeer, CommandOutcome } from './peer.js';
+import { REMOVED_MESSAGE, type BridgePeer, type CommandOutcome } from './peer.js';
 
 /**
  * The server-level instructions an MCP client shows the model once, before any tool call:
@@ -62,11 +62,46 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     },
   );
 
-  /** The state this peer is allowed to serve (an agent's is redacted). */
+  /**
+   * A bridge is an agent whether it runs as a guest or as the room's host, and it stays one
+   * even when its own roster entry disappears after the facilitator removes it: always serve
+   * the redacted view (ADR 0028), never the unredacted state.
+   */
   function servedState(): SessionState {
-    const me = peer.state.roster.find((member) => member.peer === peer.peerId);
-    return me?.agent === true ? redactForAgent(peer.state, peer.peerId) : peer.state;
+    return redactForAgent(peer.state, peer.peerId);
   }
+
+  // Every registered tool and resource refuses once the room has removed this peer. The SDK
+  // registration entry points are wrapped once here rather than at each handler, so a tool
+  // that bypasses `run` (ask_group, wait_for_instruction, reply_to_facilitator) or a static
+  // resource obeys the same boundary.
+  const addTool = server.registerTool.bind(server) as unknown as (...args: unknown[]) => unknown;
+  const addResource = server.registerResource.bind(server) as unknown as (
+    ...args: unknown[]
+  ) => unknown;
+  const registrar = server as unknown as {
+    registerTool: (...args: unknown[]) => unknown;
+    registerResource: (...args: unknown[]) => unknown;
+  };
+  registrar.registerTool = (...args: unknown[]) => {
+    const handler = args.pop() as (...inner: unknown[]) => unknown;
+    return addTool(...args, async (...inner: unknown[]) => {
+      if (peer.removed) {
+        return {
+          isError: true as const,
+          content: [{ type: 'text' as const, text: REMOVED_MESSAGE }],
+        };
+      }
+      return handler(...inner);
+    });
+  };
+  registrar.registerResource = (...args: unknown[]) => {
+    const handler = args.pop() as (...inner: unknown[]) => unknown;
+    return addResource(...args, async (...inner: unknown[]) => {
+      if (peer.removed) throw new Error(REMOVED_MESSAGE);
+      return handler(...inner);
+    });
+  };
 
   function json(
     uri: string,
@@ -151,6 +186,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         structureTitle: view.structureTitle,
         stepId: view.stepId,
         stepTitle: view.stepTitle,
+        question: view.question,
         prompt: view.prompt,
         round: view.round,
         rounds: view.rounds,
@@ -165,6 +201,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         // trail of a rotation, the earlier rungs of a structure and the per-entry flags.
         surface: view.surface,
         heldArtifacts: view.heldArtifacts,
+        heldCounts: view.heldCounts,
         trail: view.trail,
         priorRungs: view.priorRungs,
         // ADR 0035: side boards and open seats are always readable; a ballot's values appear

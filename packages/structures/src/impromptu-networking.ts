@@ -109,13 +109,6 @@ export const impromptuNetworking: StructureInput = {
       rounds: 1,
       artifacts: [
         {
-          id: 'notes',
-          kind: { kind: 'notes' },
-          scope: 'participant',
-          carry: 'own',
-          label: 'What partners told me',
-        },
-        {
           id: 'harvest',
           kind: { kind: 'list' },
           scope: 'group',

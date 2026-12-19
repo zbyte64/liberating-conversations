@@ -37,7 +37,7 @@ import {
 } from './grouping.js';
 import { capacityRefusal, decodeMark, decodeMarks, inkAllowance, type Mark } from './drawing.js';
 import { clientOfGroup, roleInGroup, spotlightOfStep } from './roles.js';
-import { BOARD_STEP_ID, groupOf, memberOf, unique } from './state.js';
+import { BOARD_STEP_ID, groupOf, memberOf, releasedAt, unique } from './state.js';
 import type {
   Artifact,
   ArtifactPlan,
@@ -710,6 +710,7 @@ function advanceStep(
               stepIdsOf(structure),
               true,
               remapGroupOwners(state.groups, groups),
+              structure.steps,
             ),
             ...boardNotes(state),
           ],
@@ -766,6 +767,7 @@ function advanceStep(
             stepIdsOf(structure),
             true,
             remapGroupOwners(state.groups, groups),
+            structure.steps,
           ),
           ...boardNotes(state),
         ],
@@ -1342,6 +1344,8 @@ export function carryArtifacts(
    * group-scoped value stays its group's after the step changes (ADR 0035 §2, §14).
    */
   groupOwners?: ReadonlyMap<string, string>,
+  /** The steps of the running structure, so a `reveal: 'never'` declaration travels with its value. */
+  sourceSteps?: readonly StepPlan[],
 ): Artifact[] {
   const carried: Artifact[] = [];
   const own = previousIsThisStructure ? previous : [];
@@ -1349,8 +1353,37 @@ export function carryArtifacts(
   const ownOutputs = outputs.filter(
     (value) => value.entry === undefined || value.entry === stringIndex,
   );
+  // A string carry-over reads the previous entry's whole record (its newest copy per card)
+  // plus the last step's live values, so a source from an earlier step of that structure is
+  // not silently empty.
+  const previousEntry = stringIndex - 1;
+  const carrySources =
+    carryOver.length === 0
+      ? []
+      : newestCopies([
+          ...previous,
+          ...outputs.filter(
+            (value) =>
+              value.entry === previousEntry &&
+              value.stepId !== BOARD_STEP_ID &&
+              value.deleted !== true,
+          ),
+        ]);
   const seen = new Set<string>();
-  const push = (source: Artifact, declaredId: string, scope: Artifact['scope']): void => {
+  const push = (source: Artifact, declared: ArtifactPlan, scope: Artifact['scope']): void => {
+    // A slotted notes artifact takes only cards that fill one of its slots (ADR 0035 §8):
+    // slotless cards from a plain notes board never land in a column.
+    if (declared.kind === 'notes' && declared.slots !== undefined) {
+      const slot = source.slot;
+      if (slot === undefined || !declared.slots.some((candidate) => candidate.id === slot)) return;
+    }
+    const declaredId = declared.id;
+    const sourceDeclared =
+      sourceSteps
+        ?.find((candidate) => candidate.id === source.stepId)
+        ?.artifacts.find((artifact) => artifact.id === source.artifactId) ??
+      step.artifacts.find((artifact) => artifact.id === source.artifactId);
+    const alwaysPrivate = sourceDeclared?.reveal === 'never' || declared.reveal === 'never';
     const carriedScope = source.scope === 'participant' ? 'participant' : scope;
     const owner =
       carriedScope === 'group' ? (groupOwners?.get(source.owner) ?? source.owner) : source.owner;
@@ -1381,10 +1414,9 @@ export function carryArtifacts(
       ...(source.reason !== undefined ? { reason: source.reason } : {}),
       // A value still held stays held while the step it moves into declares that artifact held:
       // that is the step the facilitator releases in. Carried into a step that does not hold
-      // it, the value is shared (nothing there could release it).
-      ...(source.held === true && step.artifacts.some((a) => a.id === declaredId && a.held === true)
-        ? { held: true }
-        : {}),
+      // it, the value is shared (nothing there could release it). An author-only artifact
+      // (`reveal: 'never'`) is always private to its author, wherever it travels.
+      ...(source.held === true && (alwaysPrivate || declared.held === true) ? { held: true } : {}),
       updatedAt: source.updatedAt,
     });
   };
@@ -1415,30 +1447,43 @@ export function carryArtifacts(
         if (declared.dropStatus !== undefined && card.status !== undefined) {
           if (declared.dropStatus.includes(card.status)) continue;
         }
-        push(card, declared.id, declared.scope);
+        push(card, declared, declared.scope);
       }
     } else {
       // 1 — the step declares an id that already exists: it starts from the latest value per
       // owner, so a structure can reopen a list in a later step without losing it.
       for (const artifact of latestOf(own, declared.id)) {
-        push(artifact, declared.id, declared.scope);
+        push(artifact, declared, declared.scope);
       }
     }
-    // 2 — the string's carry-overs move one artifact id into another across entries.
+    // 2 — the string's carry-overs move one artifact id into another across entries. The
+    // source is the previous entry's whole record (its newest copy per card), so a carry-over
+    // from an earlier step of that structure is not silently empty (FlowContent C11).
     // A held submission nobody released is still its author's: it does not travel to the next
     // structure (the next step has no way to release it there).
     for (const carry of carryOver) {
       if (carry.toArtifact !== declared.id) continue;
-      for (const artifact of previous) {
+      for (const artifact of carrySources) {
         if (artifact.artifactId !== carry.fromArtifact) continue;
         if (artifact.stepId === BOARD_STEP_ID) continue;
         if (artifact.held === true) continue;
         if (carry.scope === 'own' && artifact.scope !== 'participant') continue;
-        push(artifact, declared.id, carry.scope === 'group' ? 'group' : declared.scope);
+        push(artifact, declared, carry.scope === 'group' ? 'group' : declared.scope);
       }
     }
   }
   return carried;
+}
+
+/** The newest copy of each value: one per card (`noteId`) or one per owner for other kinds. */
+function newestCopies(values: readonly Artifact[]): Artifact[] {
+  const newest = new Map<string, Artifact>();
+  for (const value of values) {
+    const key = `${value.artifactId}\u0000${value.owner}\u0000${value.noteId ?? ''}`;
+    const current = newest.get(key);
+    if (current === undefined || value.updatedAt >= current.updatedAt) newest.set(key, value);
+  }
+  return [...newest.values()];
 }
 
 /** The newest value of one artifact id per owner, in first-seen order. */
@@ -1653,6 +1698,15 @@ function postNote(
       );
       if (!target)
         return reject('unknown-note', `no live card ${command.attachedTo} on ${declared.attachTo}`);
+      // A participant-scoped chain is private to the person whose root it grows from: nobody
+      // may attach into somebody else's chain (ADR 0035 D4/D6). Structure-agnostic: driven by
+      // the declaration (`attachTo` itself, participant scope), never by a structure's id.
+      if (selfAttach && declared.scope === 'participant') {
+        const root = chainRootOf(liveNotes(state, step.id, declared.id), command.attachedTo);
+        if (root !== undefined && root.owner !== from) {
+          return reject('invalid', 'a card must hang on your own chain');
+        }
+      }
       if (selfAttach && declared.depth !== undefined) {
         const parentDepth = chainDepth(liveNotes(state, step.id, declared.id), command.attachedTo);
         if (parentDepth + 1 > declared.depth) {
@@ -1685,10 +1739,12 @@ function postNote(
     // A note card is born with its identity; the id is deterministic (the host's next seq),
     // so every replica agrees on it without another round trip.
     ...(declared.kind === 'notes' ? { noteId: `n${state.seq + 1}` } : {}),
+    // A card copied up from an earlier rung keeps the step it was born in.
+    ...(command.broughtFrom !== undefined ? { bornStepId: command.broughtFrom.stepId } : {}),
     // A held artifact's value is written at once but stays private to its author until a
     // facilitator releases the artifact (see `release`). Omitted otherwise, so a value of an
     // ordinary artifact is exactly what it was before holding existed.
-    ...(declared.held === true ? { held: true } : {}),
+    ...heldFlag(state, step.id, declared),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
@@ -1792,7 +1848,7 @@ function setPosition(
     owner: from,
     scope: 'participant',
     text: JSON.stringify(values),
-    ...(declared.held === true ? { held: true } : {}),
+    ...heldFlag(state, step.id, declared),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
@@ -1850,7 +1906,7 @@ function choose(
     owner,
     scope: declared.scope,
     text: JSON.stringify(choices),
-    ...(declared.held === true ? { held: true } : {}),
+    ...heldFlag(state, step.id, declared),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'chose', artifact }] };
@@ -1928,7 +1984,7 @@ function placeCard(
     owner,
     scope: declared.scope,
     text: JSON.stringify(placements),
-    ...(declared.held === true ? { held: true } : {}),
+    ...heldFlag(state, step.id, declared),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'placed', artifact }] };
@@ -1963,6 +2019,12 @@ function editNote(
         return reject('invalid', 'a card cannot hang on itself');
       }
       const cards = liveNotes(state, step.id, declared.id);
+      if (declared.scope === 'participant') {
+        const root = chainRootOf(cards, command.attachedTo);
+        if (root !== undefined && root.owner !== from) {
+          return reject('invalid', 'a card must hang on your own chain');
+        }
+      }
       if (isDescendant(cards, command.noteId, command.attachedTo)) {
         return reject('invalid', 'a card cannot hang on one of its own descendants');
       }
@@ -2151,6 +2213,22 @@ function liveNotes(state: SessionState, stepId: string, artifactId: string): Art
       value.noteId !== undefined &&
       value.deleted !== true,
   );
+}
+
+/** The root card a chain grows from (the card itself when it hangs on nothing). */
+function chainRootOf(cards: readonly Artifact[], noteId: string): Artifact | undefined {
+  const byId = new Map(cards.flatMap((card) => (card.noteId ? [[card.noteId, card]] : [])));
+  const seen = new Set<string>();
+  let current = byId.get(noteId);
+  while (current !== undefined) {
+    const id = current.noteId as string;
+    if (seen.has(id)) break;
+    seen.add(id);
+    const parent = current.attachedTo !== undefined ? byId.get(current.attachedTo) : undefined;
+    if (parent === undefined) break;
+    current = parent;
+  }
+  return current;
 }
 
 /** The length of the chain from its root to `noteId`, the root counting as 1 (ADR 0035 §4). */
@@ -2888,7 +2966,7 @@ function vote(
     owner,
     scope: declared.scope,
     text: JSON.stringify(next),
-    ...(declared.held === true ? { held: true } : {}),
+    ...heldFlag(state, step.id, declared),
     updatedAt: context.now,
   };
   // Taking the last dot back leaves an empty jar: that is a posted artifact, not a vote.
@@ -2951,7 +3029,7 @@ function rate(
     scope: declared.scope,
     text: JSON.stringify({ noteId: command.noteId, score: command.score }),
     updatedAt: context.now,
-    ...(declared.held === true ? { held: true } : {}),
+    ...heldFlag(state, step.id, declared),
   };
   return { ok: true, events: [{ type: 'rated', artifact }] };
 }
@@ -3083,10 +3161,31 @@ function release(
   if (!declared || declared.held !== true) {
     return reject('unknown-artifact', `${step.id} holds no artifact ${command.artifactId}`);
   }
+  if (declared.reveal === 'never') {
+    return reject('invalid', `${declared.id} is private to its author and cannot be released`);
+  }
+  if (declared.reveal === 'step-end' && step === currentStep(state)) {
+    return reject('invalid', `${declared.id} opens when its step ends, not mid-step`);
+  }
   return {
     ok: true,
     events: [{ type: 'released', stepId: step.id, artifactId: command.artifactId }],
   };
+}
+
+/**
+ * Whether a write to `declared` in `stepId` is stamped held (ADR 0035 §3): a held artifact
+ * holds new values until its release; once a release has revealed values of that artifact in
+ * the step, later writes post unheld so the public tallies cannot silently change shape.
+ */
+function heldFlag(
+  state: SessionState,
+  stepId: string,
+  declared: ArtifactPlan,
+): { readonly held: true } | Record<string, never> {
+  if (declared.held !== true) return {};
+  if (declared.reveal === 'never') return { held: true };
+  return releasedAt(state, stepId, declared.id) ? {} : { held: true };
 }
 
 /** The rounds the running structure's chosen steps run: the highest `roles.round` among them. */

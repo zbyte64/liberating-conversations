@@ -10,6 +10,8 @@ export interface BoardCard {
   readonly text: string;
   readonly stepId: string;
   readonly bornStepId: string;
+  /** The structure the card was born in when a carry brought it from an earlier entry. */
+  readonly bornStructure?: string;
   readonly pos?: { readonly x: number; readonly y: number };
   readonly held: boolean;
   /** The card this one hangs on (an Ecocycle first step on its activity). */

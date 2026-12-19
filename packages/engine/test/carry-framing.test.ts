@@ -270,3 +270,132 @@ describe('a step id another structure also uses', () => {
     expect(carried.map((card) => card.text)).toEqual(['Recruit two volunteers']);
   });
 });
+
+describe('a carry-over reads the previous entry’s record and respects slots', () => {
+  function hostOfString(string: LsStringPlan): SessionHost {
+    const host = new SessionHost({
+      sessionId: 'carry-record',
+      stateHost: 'host',
+      clock: fixedClock(10_000),
+      rateLimit: { burst: 1000, perSecond: 1000 },
+    });
+    host.addMember({
+      peer: 'host',
+      name: 'Hosty',
+      capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 0,
+    });
+    host.knock({ peer: 'p1', name: 'Ada' });
+    host.run('host', { type: 'admit', peer: 'p1' });
+    const started = host.run('host', { type: 'start', string });
+    if (!started.accepted) throw new Error(started.reason);
+    return host;
+  }
+
+  it('carries a card written in an earlier step of the previous structure', () => {
+    const source = oneStep({
+      id: 'source-early',
+      steps: [noteStep('first', 'early'), noteStep('second', 'late', { carry: 'none' })],
+    });
+    const target = oneStep({ id: 'target-plain', steps: [noteStep('receive', 'notes')] });
+    const host = hostOfString({
+      id: 'early-carry-string',
+      title: 'Early carry',
+      summary: 'Carry from the first step of the previous structure.',
+      invitation: 'What now?',
+      steps: [
+        { structureId: 'source-early', run: 'full', carryOver: [] },
+        {
+          structureId: 'target-plain',
+          run: 'full',
+          carryOver: [{ fromArtifact: 'early', toArtifact: 'notes', scope: 'own' }],
+        },
+      ],
+      structures: [source, target],
+    });
+    host.run('p1', { type: 'postNote', artifactId: 'early', text: 'written in the first step' });
+    host.run('host', { type: 'advanceStep' });
+    host.run('host', { type: 'finishStructure' });
+    host.run('host', { type: 'nextStructure' });
+    expect(
+      host.state.artifacts
+        .filter((value) => value.artifactId === 'notes')
+        .map((value) => value.text),
+    ).toEqual(['written in the first step']);
+  });
+
+  it('drops slotless cards when carrying into a slotted artifact, keeping matching slots', () => {
+    const source = oneStep({ id: 'source-plain', steps: [noteStep('write', 'options')] });
+    const target = oneStep({
+      id: 'target-slotted',
+      steps: [
+        {
+          id: 'draft',
+          title: 'Draft',
+          prompt: 'Write the pieces.',
+          grouping: { kind: 'solo' },
+          durationMs: 60_000,
+          visibility: 'all',
+          artifacts: [
+            {
+              id: 'pieces',
+              kind: {
+                kind: 'notes',
+                slots: [
+                  { id: 'who', label: 'Who' },
+                  { id: 'what', label: 'What' },
+                ],
+              },
+              scope: 'participant',
+              carry: 'own',
+              label: 'Piece',
+            },
+          ],
+        },
+      ],
+    });
+    const host = hostOfString({
+      id: 'slotted-carry-string',
+      title: 'Slotted carry',
+      summary: 'A plain notes board into a slotted artifact.',
+      invitation: 'What now?',
+      steps: [
+        { structureId: 'source-plain', run: 'full', carryOver: [] },
+        {
+          structureId: 'target-slotted',
+          run: 'full',
+          carryOver: [{ fromArtifact: 'options', toArtifact: 'pieces', scope: 'own' }],
+        },
+      ],
+      structures: [source, target],
+    });
+    host.run('p1', { type: 'postNote', artifactId: 'options', text: 'no slot to fill' });
+    host.run('host', { type: 'finishStructure' });
+    host.run('host', { type: 'nextStructure' });
+    expect(host.state.artifacts.filter((value) => value.artifactId === 'pieces')).toEqual([]);
+
+    const [draft] = target.steps;
+    if (!draft) throw new Error('the slotted target has a step');
+    const slotted = {
+      stepId: 'other',
+      artifactId: 'pieces',
+      owner: 'p1',
+      scope: 'participant' as const,
+      text: 'Ada',
+      noteId: 'n2',
+      slot: 'who',
+      updatedAt: 1,
+    };
+    const carried = carryArtifacts(
+      draft,
+      [slotted],
+      [{ fromArtifact: 'pieces', toArtifact: 'pieces', scope: 'own' }],
+      1,
+      [{ ...slotted, entry: 0 }],
+      new Set(['draft']),
+      false,
+    );
+    expect(carried.map((card) => [card.text, card.slot])).toEqual([['Ada', 'who']]);
+  });
+});

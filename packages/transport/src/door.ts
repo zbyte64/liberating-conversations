@@ -52,6 +52,12 @@ export class RelayDoor {
   #present: ReadonlySet<string> | null = null;
   /** Members whose socket went away, by their old socket: one may come back on a new one. */
   readonly #departed = new Map<string, string>();
+  /** Peers removed by the room (`kicked`): never heard, and a reconnect cannot re-register. */
+  readonly #removedPeers = new Set<string>();
+  /** Names of removed members, so a re-register by name under a new socket is refused. */
+  readonly #removedNames = new Set<string>();
+  /** Last name each knocking socket gave, so a refusal can still name a pruned knock. */
+  readonly #knockNames = new Map<string, string>();
 
   constructor(options: {
     readonly members: readonly { readonly peerId: string; readonly name: string }[];
@@ -83,9 +89,27 @@ export class RelayDoor {
   include(members: readonly { readonly peerId: string; readonly name: string }[]): void {
     for (const member of members) {
       if (this.#members.has(member.peerId) || this.#knocks.has(member.peerId)) continue;
+      if (this.#removedPeers.has(member.peerId) || this.#removedNames.has(member.name)) continue;
       if (this.#present !== null && !this.#present.has(member.peerId)) continue;
       this.#members.set(member.peerId, member.name);
     }
+  }
+
+  /**
+   * Remove a member the room kicked: drop it from the roster, tell the remaining members the
+   * new roster, and remember it so a reconnect cannot re-register by name. A removed member's
+   * frames are ignored from here on.
+   */
+  remove(peerId: string): void {
+    const name =
+      this.#members.get(peerId) ?? this.#departed.get(peerId) ?? this.#knocks.get(peerId)?.name;
+    this.#removedPeers.add(peerId);
+    if (name !== undefined && name !== '') this.#removedNames.add(name);
+    this.#knocks.delete(peerId);
+    this.#departed.delete(peerId);
+    if (!this.#members.delete(peerId)) return;
+    this.#events.onLeft?.(peerId);
+    void this.#sendRoster();
   }
 
   /**
@@ -93,10 +117,12 @@ export class RelayDoor {
    * nothing more with it): a knock, a member's chat line, a member's ping.
    */
   receive(from: string, body: MessageBody, path: PathKind): boolean {
+    if (this.#removedPeers.has(from)) return true;
     switch (body.type) {
       case 'knock':
         // A member that knocks again is a member already; anyone else waits at the door.
-        if (this.#members.has(from)) return true;
+        if (this.#members.has(from) || this.#removedNames.has(body.name.trim())) return true;
+        this.#knockNames.set(from, body.name);
         this.#knocks.set(from, {
           peerId: from,
           name: body.name,
@@ -137,7 +163,19 @@ export class RelayDoor {
   /** Let a knock in: it hears its admission (and so its host address), then everyone the roster. */
   async admit(peerId: string): Promise<void> {
     const knock = this.#knocks.get(peerId);
+    // A knock whose socket the relay no longer lists is already gone: admitting it would put
+    // a member nobody can reach on the roster.
+    if (this.#present !== null && !this.#present.has(peerId)) {
+      this.#knocks.delete(peerId);
+      throw new Error(
+        `${knock?.name ?? this.#knockNames.get(peerId) ?? 'That person'} left before you let it in`,
+      );
+    }
     if (!knock) throw new Error(`no knock from ${peerId}`);
+    if (this.#removedPeers.has(peerId) || this.#removedNames.has(knock.name)) {
+      this.#knocks.delete(peerId);
+      throw new Error(`${knock.name} was removed from the room`);
+    }
     this.#knocks.delete(peerId);
     this.#members.set(peerId, knock.name);
     await this.#send(peerId, { type: 'admit', seq: 0, clock: STAMP, peer: peerId });
@@ -194,11 +232,17 @@ export class RelayDoor {
   #reregister(from: string, name: string | undefined): void {
     const reported = (name ?? '').trim();
     if (reported === '') return;
+    if (this.#removedPeers.has(from) || this.#removedNames.has(reported)) return;
     const stale = [
-      ...[...this.#departed].filter(([, departedName]) => departedName === reported),
+      ...[...this.#departed].filter(
+        ([peerId, departedName]) => departedName === reported && !this.#removedPeers.has(peerId),
+      ),
       ...[...this.#members].filter(
         ([peerId, memberName]) =>
-          memberName === reported && this.#present !== null && !this.#present.has(peerId),
+          memberName === reported &&
+          !this.#removedPeers.has(peerId) &&
+          this.#present !== null &&
+          !this.#present.has(peerId),
       ),
     ];
     if (stale.length !== 1) return;

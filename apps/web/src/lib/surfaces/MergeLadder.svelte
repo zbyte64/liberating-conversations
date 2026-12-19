@@ -52,6 +52,9 @@
     view.artifacts.find((artifact) => artifact.kind === 'votes')?.artifactId,
   );
   const votesSealed = $derived(sealedOf(view.sealed, votesId));
+  const votesDecl = $derived(view.artifacts.find((artifact) => artifact.kind === 'votes'));
+  /** Once a held ballot's tallies are public its dots cannot be taken back. */
+  const takeBackLocked = $derived(votesSealed === undefined && votesDecl?.reveal !== undefined);
   /** The step's dot allocation (the plan's jar), so the board knows when dots run out. */
   const allocation = $derived(
     view.artifacts.find((artifact) => artifact.kind === 'votes')?.jar ?? 2,
@@ -84,7 +87,7 @@
 
   /** A dot on a card — or the same gesture taking it back (the engine's one rule). */
   function castDot(card: BoardCard): void {
-    if (votesId === undefined) return;
+    if (votesId === undefined || (takeBackLocked && myDot(card))) return;
     onVote({
       artifactId: votesId,
       forOwner: card.owner,

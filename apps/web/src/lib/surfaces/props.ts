@@ -114,6 +114,7 @@ export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
     text: value.text,
     stepId: value.stepId,
     bornStepId: value.bornStepId ?? value.stepId,
+    ...(value.bornStructure !== undefined ? { bornStructure: value.bornStructure } : {}),
     held: value.held,
     ...(value.status !== undefined ? { status: value.status } : {}),
     ...(value.statusBy !== undefined ? { statusBy: value.statusBy } : {}),

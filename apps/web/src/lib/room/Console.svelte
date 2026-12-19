@@ -3,6 +3,7 @@
   import type { StepRef } from '@libcon/engine';
   import { Check, ChevronRight, Play, SlidersHorizontal } from '@lucide/svelte';
 
+  import { releaseState } from '#lib/room/release-state';
   import { skipNotice } from '#lib/room/skip-notice';
 
   /** How long "Next step" settles after the room reaches a step; see `cooling`. */
@@ -92,41 +93,6 @@
     confirmingFinish = false;
     onFinish();
   }
-
-  /** Artifacts released in this console since the step started (the view also shows release). */
-  let releasedHere = $state<readonly string[]>([]);
-
-  function releaseKey(artifactId: string): string {
-    return `${view.structureId}:${view.stepId}:${artifactId}`;
-  }
-
-  function isReleased(artifactId: string): boolean {
-    if (releasedHere.includes(releaseKey(artifactId))) return true;
-    const values = view.artifacts.filter((artifact) => artifact.artifactId === artifactId);
-    return (
-      values.length > 0 &&
-      values.every((artifact) => artifact.held !== true) &&
-      values.some((artifact) => artifact.text.trim() !== '' || artifact.entries.length > 0)
-    );
-  }
-
-  function release(artifactId: string): void {
-    if (isReleased(artifactId)) return;
-    releasedHere = [...releasedHere, releaseKey(artifactId)];
-    onRelease(artifactId);
-  }
-
-  function labelOf(artifactId: string): string {
-    return (
-      view.artifacts.find((artifact) => artifact.artifactId === artifactId)?.label ?? artifactId
-    );
-  }
-
-  function releaseLabel(artifactId: string): string {
-    return artifactId === 'ideas'
-      ? 'Release ideas to the wall'
-      : `Release ${labelOf(artifactId)} to the wall`;
-  }
 </script>
 
 <section
@@ -162,30 +128,23 @@
   {/if}
 
   {#each view.heldArtifacts as artifactId (artifactId)}
-    {#if isReleased(artifactId)}
-      <button
-        type="button"
-        class="btn btn-primary"
-        disabled
-        data-testid={`release-wall-${artifactId}`}
-      >
-        Ideas released
-      </button>
+    {@const release = releaseState(view, artifactId)}
+    <button
+      type="button"
+      class="btn btn-primary"
+      disabled={release.disabled}
+      data-testid={`release-wall-${artifactId}`}
+      onclick={(event) => {
+        if (release.disabled || event.detail > 1) return;
+        onRelease(artifactId);
+      }}
+    >
+      {release.label}
+    </button>
+    {#if release.status && !expanded}
       <span class="text-sm" role="status" data-testid={`release-status-${artifactId}`}>
-        Ideas are on the wall
+        {release.status}
       </span>
-    {:else}
-      <button
-        type="button"
-        class="btn btn-primary"
-        data-testid={`release-wall-${artifactId}`}
-        onclick={(event) => {
-          if (event.detail > 1) return;
-          release(artifactId);
-        }}
-      >
-        {releaseLabel(artifactId)}
-      </button>
     {/if}
   {/each}
 

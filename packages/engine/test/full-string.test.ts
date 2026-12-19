@@ -414,7 +414,9 @@ describe('the whole string, for several roster sizes', () => {
         // Write into the step the way its artifacts ask: a note per person, a commitment per
         // person, a list per group, dots for a list in a votes step.
         for (const artifact of step.artifacts) {
-          if (artifact.kind === 'notes' || artifact.kind === 'commitment') {
+          // A note that hangs on another card (15% help, Nine Whys) needs a card to name.
+          const attached = artifact.kind === 'notes' && artifact.attachTo !== undefined;
+          if ((artifact.kind === 'notes' && !attached) || artifact.kind === 'commitment') {
             everyoneWrites(room, artifact.id, (peer) => `${structure.id} ${step.id} ${peer}`);
           }
           if (artifact.kind === 'list') {

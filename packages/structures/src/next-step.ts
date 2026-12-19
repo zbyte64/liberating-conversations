@@ -35,6 +35,7 @@ export const nextStep: StructureInput = {
   invitation: NEXT_STEP_INVITATION,
   serves: ['commit'],
   produces: ['my-next-step'],
+  accepts: ['my-next-step'],
   totalDurationMs: 180_000,
   summaryScreen: {
     title: 'Where we ended up',

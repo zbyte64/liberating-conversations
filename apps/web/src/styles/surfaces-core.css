@@ -81,6 +81,9 @@
   /* Cards grow with the board: a wide screen gets fewer, larger cards per row, never a
    * scatter of small ones in an empty field. */
   grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(12rem, 22cqi, 19rem)), 1fr));
+  /* Rows take the card's content height, never the card's minimum: a long note grows its row
+   * instead of spilling onto the dot and claim controls of the card below. */
+  grid-auto-rows: max-content;
   gap: clamp(0.75rem, 1.6cqi, 1.25rem);
   align-content: start;
   min-height: 0;
@@ -143,7 +146,7 @@
   width: 11rem;
 }
 
-/* The tear-off target: overlays the board's bottom edge, and exists only during a drag. */
+/* The tear-off target: overlays a plain board's bottom edge, and exists only during a drag. */
 .tear-strip {
   position: absolute;
   left: 0;
@@ -158,6 +161,18 @@
   background: color-mix(in oklab, var(--color-base-100) 85%, transparent);
   color: var(--color-base-content);
   z-index: 8;
+}
+
+/* On a diagram the strip sits outside the diagram, never over a drop zone: with a composer in
+   the frame it overlays the composer row (so the diagram keeps its size during the drag); on a
+   board with no composer it takes its own row below the diagram. */
+.board-frame > .tear-strip.tear-below-diagram {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  flex: none;
+  margin-top: 0.4rem;
 }
 
 .tear-strip.over {
@@ -345,13 +360,17 @@
 }
 
 .note-tag {
+  max-width: 100%;
+  overflow: hidden;
   padding: 0.05rem 0.4rem;
   border-radius: 999px;
   background: var(--color-ink-text);
   color: var(--color-ink-1);
   font-size: 0.65rem;
   letter-spacing: 0.08em;
+  text-overflow: ellipsis;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .note-dot {
@@ -425,6 +444,52 @@
   font-size: clamp(0.8125rem, 1.6cqi, 0.9rem);
 }
 
+/* On a phone the board is narrower than 40rem: a placed card large enough to read would cover
+   the diagram, so it is a compact chip (two lines, no minimum height) that expands on tap or
+   keyboard focus, keeping the zones visible. */
+@container (max-width: 40rem) {
+  .note-board.diagram .sticky-note.placed {
+    --placed-card-width: max(15%, 4.75rem);
+    --placed-card-min-height: 0px;
+    min-height: 0;
+    padding: 0.25rem 0.3rem 0.2rem;
+    border-radius: 0.55rem;
+  }
+  .note-board.diagram .sticky-note.placed .note-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    padding-right: 0.9rem;
+    font-size: 0.7rem;
+    line-height: 1.15;
+  }
+  .note-board.diagram .sticky-note.placed .note-more,
+  .note-board.diagram .sticky-note.placed .note-foot {
+    display: none;
+  }
+  .note-board.diagram .sticky-note.placed:focus-within,
+  .note-board.diagram .sticky-note.placed.chip-open {
+    --placed-card-width: max(45%, 11rem);
+    --placed-card-min-height: 4rem;
+    min-height: 4rem;
+    z-index: 4;
+  }
+  .note-board.diagram .sticky-note.placed:focus-within .note-text,
+  .note-board.diagram .sticky-note.placed.chip-open .note-text {
+    -webkit-line-clamp: 6;
+    font-size: 0.8rem;
+  }
+  .note-board.diagram .sticky-note.placed:focus-within .note-more,
+  .note-board.diagram .sticky-note.placed.chip-open .note-more {
+    display: inline-block;
+  }
+  .note-board.diagram .sticky-note.placed:focus-within .note-foot,
+  .note-board.diagram .sticky-note.placed.chip-open .note-foot {
+    display: flex;
+  }
+}
+
 /* ---- Static walls: the harvest of released cards and the other owners' wall lists. ---- */
 
 .wall {
@@ -489,19 +554,16 @@
   min-height: 0;
 }
 
+/* The ladder scrolls as one region (the stage) on every width: earlier rungs and the active
+   rung keep their natural heights, and the active board is not a clipped nested scroller. */
 .ladder-stack {
-  flex: 1 1 0;
-  overflow-y: auto;
+  flex: none;
+  overflow: visible;
 }
 
-/* The earlier rungs sit under the room's rung, in one region that scrolls within 45% of the
-   ladder. The room's rung keeps its height; a rung never shrinks below its content, so no rung
-   paints over another. */
 .ladder-earlier {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 45%;
-  overflow-y: auto;
+  flex: none;
+  overflow: visible;
 }
 
 .rung {
@@ -516,15 +578,25 @@
 }
 
 .rung[data-active='true'] {
-  flex: 1 1 0;
-  min-height: 14rem;
+  flex: none;
+  min-height: 18rem;
   border-color: var(--color-primary);
   background: var(--color-base-100);
 }
 
 .rung[data-active='true'] > .board-frame {
-  flex: 1 1 0;
+  flex: none;
+  height: auto;
   min-height: 12rem;
+}
+
+.rung[data-active='true'] > .board-frame > .board-wrap {
+  flex: none;
+}
+
+.rung[data-active='true'] > .board-frame .note-board {
+  flex: none;
+  overflow: visible;
 }
 
 .rung[data-active='false'] {

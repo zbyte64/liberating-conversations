@@ -205,6 +205,8 @@ describe('session export: the scripted golden session', () => {
       state: host.state,
       events: log,
       exportedAt: EXPORTED_AT,
+      // Bo's uncircled 15% card is his own: Bo's export keeps it, so the round trip is whole.
+      viewer: 'p2',
     });
     golden(JSON_GOLDEN, json);
     const imported = importSessionJson(json);
@@ -241,10 +243,19 @@ describe('session export: the scripted golden session', () => {
       markdown.indexOf('## 2. 15% Solutions'),
       markdown.indexOf('### Ask your group for help'),
     );
-    expect(fifteen).toContain('my fifteen');
+    // Bo's uncircled card stays Bo's: an anonymous export leaves it out (privacy, D6).
+    expect(fifteen).not.toContain('my fifteen');
     // `solo-notes` is a notes board: each person has one live card, so the new note replaces
     // the carried one on the same card.
     expect(fifteen).not.toContain('note-Bo');
+    expect(
+      exportSessionMarkdown({
+        roomId: ROOM,
+        state: host.state,
+        exportedAt: EXPORTED_AT,
+        viewer: 'p2',
+      }),
+    ).toContain('my fifteen');
     // The clipboard summary is the short form of the same facts.
     const summary = sessionSummaryText(host.state);
     expect(summary).toContain('Golden session — 8 participants');
@@ -417,6 +428,7 @@ describe('session export: validation and votes', () => {
               label: 'Dots',
               scope: 'participant',
               carry: 'none',
+              held: false,
             },
           ],
         },
@@ -459,6 +471,337 @@ describe('session export: validation and votes', () => {
       exportedAt: 1_000,
     });
     expect(markdown).toContain('- Hosty’s Note: 2 dots');
+  });
+});
+
+describe('session export: where cards sat, what was promised and why chains', () => {
+  it('prints zone names, chosen axes, dates, helpers, invitation and chains grouped by root', () => {
+    const ECOCYCLE = {
+      kind: 'scene',
+      scene: 'ecocycle',
+      zones: [
+        { id: 'renewal', label: 'Renewal' },
+        { id: 'maturity', label: 'Maturity' },
+        { id: 'creative-destruction', label: 'Creative destruction' },
+        { id: 'birth', label: 'Birth' },
+        { id: 'rigidity-trap', label: 'Rigidity\ntrap' },
+        { id: 'scarcity-trap', label: 'Scarcity\ntrap' },
+      ],
+    };
+    const SCENARIO = {
+      kind: 'plane',
+      x: { id: 'x', low: 'less', high: 'First axis' },
+      y: { id: 'y', low: 'less', high: 'Second axis' },
+      quadrants: [
+        { id: 'top-left', label: 'A' },
+        { id: 'top-right', label: 'B' },
+        { id: 'bottom-left', label: 'C' },
+        { id: 'bottom-right', label: 'D' },
+      ],
+      centre: { id: 'robust', label: 'Robust' },
+      axesFrom: 'axis-dots',
+    };
+    const SPECTRUM = {
+      kind: 'spectrum',
+      id: 'stance',
+      low: 'Strongly disagree',
+      high: 'Strongly agree',
+    };
+    const CHAIN = { kind: 'chain', direction: 'down' };
+    const plan = summarizeStructure(
+      structureDefinitionSchema.parse({
+        id: 'record-fixture',
+        title: 'Record fixture',
+        summary: 'A structure with maps, promises and chains.',
+        attribution: { authors: 'Tests', url: 'https://example.test/record' },
+        invitation: 'What did the room decide?',
+        steps: [
+          {
+            id: 'map',
+            title: 'Map',
+            prompt: 'Place the activities.',
+            grouping: { kind: 'solo' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'activities',
+                kind: { kind: 'notes' },
+                scope: 'participant',
+                carry: 'own',
+                label: 'Activities',
+              },
+            ],
+            visibility: 'all',
+            views: ['all', 'participant', 'facilitator'],
+            surface: { component: 'template-board', layout: ECOCYCLE, artifacts: ['activities'] },
+          },
+          {
+            id: 'shared',
+            title: 'Shared map',
+            prompt: 'Look at the map together.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'activities',
+                kind: { kind: 'notes' },
+                scope: 'participant',
+                carry: 'own',
+                label: 'Activities',
+              },
+            ],
+            visibility: 'all',
+            views: ['all', 'participant', 'facilitator'],
+            surface: { component: 'template-board', layout: ECOCYCLE, artifacts: ['activities'] },
+          },
+          {
+            id: 'stand',
+            title: 'Stand',
+            prompt: 'Take your place on the line.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'stance',
+                kind: { kind: 'position', axes: ['stance'] },
+                scope: 'participant',
+                carry: 'own',
+                label: 'Where I stand',
+              },
+            ],
+            visibility: 'all',
+            views: ['all', 'participant', 'facilitator'],
+            surface: { component: 'axis-board', layout: SPECTRUM, artifacts: ['stance'] },
+          },
+          {
+            id: 'fold',
+            title: 'Fold',
+            prompt: 'Talk with the person opposite.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'stance',
+                kind: { kind: 'position', axes: ['stance'] },
+                scope: 'participant',
+                carry: 'own',
+                label: 'Where I stand',
+              },
+            ],
+            visibility: 'all',
+            views: ['all', 'participant', 'facilitator'],
+            surface: { component: 'axis-board', layout: SPECTRUM, artifacts: ['stance'] },
+          },
+          {
+            id: 'axes',
+            title: 'Axes',
+            prompt: 'Dot the uncertainties that matter most.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'uncertainties',
+                kind: { kind: 'notes' },
+                scope: 'participant',
+                carry: 'own',
+                label: 'Uncertainties',
+              },
+              {
+                id: 'axis-dots',
+                kind: { kind: 'votes', allocation: 2 },
+                scope: 'participant',
+                carry: 'none',
+                label: 'Dots',
+              },
+            ],
+            visibility: 'all',
+            views: ['all', 'participant', 'facilitator'],
+          },
+          {
+            id: 'scenario',
+            title: 'Scenario',
+            prompt: 'Describe the futures.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'uncertainties',
+                kind: { kind: 'notes' },
+                scope: 'participant',
+                carry: 'own',
+                label: 'Uncertainties',
+              },
+              {
+                id: 'strategies',
+                kind: { kind: 'notes' },
+                scope: 'participant',
+                carry: 'own',
+                label: 'Strategies',
+              },
+            ],
+            visibility: 'all',
+            views: ['all', 'participant', 'facilitator'],
+            surface: {
+              component: 'template-board',
+              layout: SCENARIO,
+              artifacts: ['uncertainties', 'strategies'],
+            },
+          },
+          {
+            id: 'why',
+            title: 'Why chain',
+            prompt: 'Keep asking why.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'whys',
+                kind: { kind: 'notes', attachTo: 'whys', depth: 9 },
+                scope: 'participant',
+                carry: 'own',
+                label: 'Why chain',
+              },
+            ],
+            visibility: 'all',
+            views: ['all', 'participant', 'facilitator'],
+            surface: { component: 'chain-ladder', layout: CHAIN, artifacts: ['whys'] },
+          },
+          {
+            id: 'commit',
+            title: 'Commit',
+            prompt: 'Name your next step.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'promises',
+                kind: { kind: 'commitment', due: true, joinable: true },
+                scope: 'participant',
+                carry: 'own',
+                label: 'Promise',
+              },
+            ],
+            visibility: 'all',
+            views: ['all', 'participant', 'facilitator'],
+          },
+        ],
+      }),
+    );
+    const base = createSession({ sessionId: 'room-record', stateHost: 'p0' });
+    const output = (
+      stepId: string,
+      artifactId: string,
+      owner: string,
+      text: string,
+      extra: Record<string, unknown> = {},
+    ) => ({
+      stepId,
+      artifactId,
+      owner,
+      scope: 'participant' as const,
+      text,
+      updatedAt: 1,
+      entry: 0,
+      ...extra,
+    });
+    const state = {
+      ...base,
+      banned: ['p179794'],
+      roster: [
+        { peer: 'p0', name: 'Hosty', capabilities: [], agent: false, joinedAt: 0 },
+        { peer: 'p1', name: 'Ada', capabilities: [], agent: false, joinedAt: 1 },
+        { peer: 'p2', name: 'Bo', capabilities: [], agent: false, joinedAt: 2 },
+      ],
+      joins: [{ stepId: 'commit', artifactId: 'promises', owner: 'p1', helpers: ['p2'] }],
+      string: {
+        id: 'record-string',
+        title: 'Recorded session',
+        summary: 'What the room wrote.',
+        invitation: 'What did the room decide?',
+        steps: [{ structureId: 'record-fixture', run: 'full', carryOver: [] }],
+        structures: [plan],
+      },
+      outputs: [
+        output('map', 'activities', 'p1', 'Weekly newsletter', {
+          noteId: 'n1',
+          pos: { x: 0.6, y: 0.2 },
+        }),
+        output('map', 'activities', 'p179794', 'Orphaned activity', {
+          noteId: 'n2',
+          pos: { x: 0.6, y: 0.2 },
+        }),
+        output('stand', 'stance', 'p1', JSON.stringify({ stance: 0.25 })),
+        output('axes', 'uncertainties', 'p1', 'Demand rises', { noteId: 'n10' }),
+        output('axes', 'uncertainties', 'p2', 'Funds shift', { noteId: 'n11' }),
+        output(
+          'axes',
+          'axis-dots',
+          'p1',
+          JSON.stringify([
+            { for: 'p1', entry: 'uncertainties', note: 'n10', side: 'yes' },
+            { for: 'p1', entry: 'uncertainties', note: 'n10', side: 'yes' },
+          ]),
+        ),
+        output(
+          'axes',
+          'axis-dots',
+          'p2',
+          JSON.stringify([{ for: 'p2', entry: 'uncertainties', note: 'n11', side: 'yes' }]),
+        ),
+        output('scenario', 'strategies', 'p1', 'Quadrant strategy', {
+          noteId: 'n20',
+          pos: { x: 0.2, y: 0.2 },
+        }),
+        output('scenario', 'strategies', 'p2', 'Robust strategy', {
+          noteId: 'n21',
+          pos: { x: 0.425, y: 0.43 },
+        }),
+        output('why', 'whys', 'p1', 'Root purpose', { noteId: 'n30' }),
+        output('why', 'whys', 'p2', 'Because it matters', { noteId: 'n31', attachedTo: 'n30' }),
+        output('why', 'whys', 'p2', 'Other purpose', { noteId: 'n32' }),
+        output('commit', 'promises', 'p1', 'Ship the report', {
+          due: '2026-01-15',
+          updatedAt: 10,
+        }),
+      ],
+    } as unknown as SessionState;
+
+    const markdown = exportSessionMarkdown({
+      roomId: 'room-record',
+      state,
+      exportedAt: EXPORTED_AT,
+    });
+    const section = (title: string): string => {
+      const start = markdown.indexOf(`### ${title}\n`);
+      if (start < 0) return '';
+      const next = markdown.indexOf('\n### ', start + 1);
+      const nextStruct = markdown.indexOf('\n## ', start + 1);
+      const end = Math.min(
+        next < 0 ? markdown.length : next,
+        nextStruct < 0 ? markdown.length : nextStruct,
+      );
+      return markdown.slice(start, end);
+    };
+
+    expect(markdown).toContain('# Recorded session\n\nInvitation: What did the room decide?');
+    expect(section('Map')).toContain('- Ada: Weekly newsletter — Maturity');
+    expect(section('Map')).toContain('- Someone (removed): Orphaned activity — Maturity');
+    expect(section('Map')).not.toContain('Group 179794');
+    expect(section('Shared map')).toContain('- Ada: Weekly newsletter — Maturity');
+    expect(section('Fold')).toContain('- Ada: Where I stand: 25%');
+    expect(section('Scenario')).toContain('Axes: “Demand rises” × “Funds shift”');
+    expect(section('Scenario')).toContain('- Ada: Quadrant strategy — Quadrant A');
+    expect(section('Scenario')).toContain('- Bo: Robust strategy — Robust');
+    expect(section('Why chain')).toContain(
+      '- Ada:\n  - Root purpose\n    - Because it matters (Bo)\n- Bo:\n  - Other purpose',
+    );
+    expect(section('Commit')).toContain('- Ada: Ship the report — by 2026-01-15 · helpers: Bo');
+    expect(markdown.split('## Commitments')[1]).toContain(
+      '- Ada: Ship the report — by 2026-01-15 · helpers: Bo',
+    );
+    expect(sessionSummaryText(state)).toContain(
+      '- Ada: Ship the report — by 2026-01-15 · helpers: Bo',
+    );
   });
 });
 

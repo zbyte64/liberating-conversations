@@ -56,6 +56,7 @@ export const whatSoWhatNowWhat: StructureInput = {
   invitation: 'Take our last stretch of work: what actually happened, and what do we do about it?',
   serves: ['understand'],
   produces: ['next-step', 'what-list', 'so-what-list'],
+  accepts: ['observations'],
   totalDurationMs: 3 * (90_000 + 180_000 + 120_000),
   summaryScreen: {
     title: 'Before the next structure',

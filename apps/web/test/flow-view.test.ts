@@ -21,6 +21,7 @@ import {
   newBuilder,
   setDuration,
   setInvitation,
+  setStringField,
 } from '#lib/builder';
 
 /** A connected pair of sessions over a loopback transport (the Phase 2 harness, shortened). */
@@ -97,14 +98,26 @@ describe('flow view: where a person is in the string', () => {
     expect(view.rounds).toBeGreaterThanOrEqual(1);
   });
 
-  it("applies the builder's invitation override to the running entry", () => {
+  it("applies the builder's invitation override to the entry's question, not its how-to", () => {
     const { host } = room();
     let draft = add(add(newBuilder(), '1-2-4-all'), 'fifteen-percent-solutions');
     draft = setInvitation(draft, 0, 'What would make this week easier?');
     const built = build(draft);
     if (!built.ok) throw new Error(JSON.stringify(built.issues));
     host.startString(planForString(built.string));
-    expect(host.view().prompt).toContain('What would make this week easier?');
+    expect(host.view().question).toBe('What would make this week easier?');
+    expect(host.view().prompt).toContain('Write down your own first answers');
+    expect(host.view().prompt).not.toContain('What would make this week easier?');
+  });
+
+  it('falls back to the string invitation when the entry has none, and keeps the step how-to', () => {
+    const { host } = room();
+    const draft = setStringField(add(newBuilder(), '1-2-4-all'), 'invitation', 'Room question?');
+    const built = build(draft);
+    if (!built.ok) throw new Error(JSON.stringify(built.issues));
+    host.startString(planForString(built.string));
+    expect(host.view().question).toBe('Room question?');
+    expect(host.view().prompt).toContain('Write down your own first answers');
   });
 });
 

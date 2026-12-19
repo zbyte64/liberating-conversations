@@ -150,6 +150,14 @@ describe('builder: adding structures', () => {
     expect(suggestionFor(draftOf(IMPROMPTU, ONE_TWO_FOUR_ALL), 1)).toBeUndefined();
   });
 
+  it('suggests nothing when the next structure does not accept the previous output', () => {
+    expect(
+      suggestionFor(draftOf('generative-relationships-star', 'critical-uncertainties'), 1),
+    ).toBeUndefined();
+    expect(suggestionFor(draftOf('troika-consulting', 'wise-crowds'), 1)).toBeUndefined();
+    expect(suggestionFor(draftOf('impact-effort-map', 'statement-builder'), 1)).toBeUndefined();
+  });
+
   it('never suggests a carry-over for the first entry', () => {
     const draft = draftOf(ONE_TWO_FOUR_ALL);
     expect(suggestionFor(draft, 0)).toBeUndefined();
@@ -302,6 +310,18 @@ describe('builder: building', () => {
     const result = build(draft);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.issues.every((issue) => issue.index === -1)).toBe(true);
+  });
+
+  it('refuses a carry-over into a later step of the next structure', () => {
+    const draft = setCarryOver(
+      draftOf(ONE_TWO_FOUR_ALL, ONE_TWO_FOUR_ALL),
+      1,
+      { fromArtifact: 'ideas', toArtifact: 'harvest', scope: 'own' },
+      true,
+    );
+    const result = build(draft);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues[0]?.message).toContain('opening step');
   });
 
   it('keeps a duration of 1000 (the definition unchanged) out of the string', () => {
@@ -482,6 +502,12 @@ describe('builder: the picker', () => {
     expect(new Set(labels).size).toBe(labels.length);
     expect(labels).toContain('notes from All — Harvest together (Harvest)');
     expect(labels).toContain('notes from All — Harvest together (Our idea)');
+  });
+
+  it('offers only the opening step as a carry-over target', () => {
+    expect(artifactsOf(ONE_TWO_FOUR_ALL, 'first').map((artifact) => artifact.id)).toEqual([
+      'notes',
+    ]);
   });
 });
 

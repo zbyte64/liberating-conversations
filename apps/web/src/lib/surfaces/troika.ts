@@ -19,6 +19,12 @@ export function phaseOf(stepId: string): Phase | null {
   return match === null ? null : (match[1] as Phase);
 }
 
+/** The round number of a round step (`r2-takeaways` → 2); `null` for reflect and plenary. */
+export function roundOf(stepId: string): number | null {
+  const match = /^r(\d+)-/.exec(stepId);
+  return match === null ? null : Number(match[1]);
+}
+
 export interface Seat {
   readonly peer: string;
   /** The chair's label: the first name only (catalog §2.1 names live on chairs, not cards). */

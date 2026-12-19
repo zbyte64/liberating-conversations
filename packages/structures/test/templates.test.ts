@@ -228,6 +228,7 @@ describe('starter templates', () => {
     if (!chooseTemplate) throw new Error('choose-ideas template missing');
     const choose = buildTemplate(chooseTemplate);
     expect(choose.steps[1]?.carryOver).toEqual([
+      { fromArtifact: 'ideas', toArtifact: 'options', scope: 'own' },
       { fromArtifact: 'builds', toArtifact: 'options', scope: 'own' },
     ]);
     expect(choose.steps[2]?.carryOver).toEqual([

@@ -14,7 +14,9 @@
   import {
     arcSeats,
     clientQueue,
+    inRound,
     openSeatsState,
+    ownChallengeOf,
     roundCount,
     seatCircle,
     stageOf,
@@ -61,13 +63,16 @@
     });
 
   const volunteers = $derived(cardsOf('challenge'));
-  const own = $derived(
-    view.artifacts.find((value) => value.artifactId === 'challenge' && value.owner === ownPeerId),
-  );
+  const ownChallenges = $derived(ownChallengeOf(cardsOf('challenge'), ownPeerId, 'reflect'));
+  /** My challenge born in Reflect; a carried-in card is never edited as my answer. */
+  const own = $derived(ownChallenges.mine);
+  const carriedChallenges = $derived(ownChallenges.carried);
   const clientChallenge = $derived(volunteers.find((card) => card.owner === client));
-  const advice = $derived(cardsOf('advice'));
-  const takeaways = $derived(cardsOf('takeaways').filter((card) => card.owner === ownPeerId));
-  const observations = $derived(cardsOf('observations'));
+  const advice = $derived(inRound(cardsOf('advice'), stage.round));
+  const takeaways = $derived(
+    inRound(cardsOf('takeaways'), stage.round).filter((card) => card.owner === ownPeerId),
+  );
+  const observations = $derived(inRound(cardsOf('observations'), stage.round));
   const myObservations = $derived(observations.filter((card) => card.owner === ownPeerId));
   const invitable = $derived(
     view.roster.filter((entry) => !entry.agent && entry.peer !== client).map((entry) => entry.peer),
@@ -428,6 +433,16 @@
           Ready to be a client
         </label>
       {/if}
+      {#if carriedChallenges.length > 0}
+        <div class="spot-carried" data-testid="spotlight-carried">
+          <p class="label-caps opacity-75">Brought from an earlier structure</p>
+          {#each carriedChallenges as card (card.noteId)}
+            <p class="spot-carried-card" data-testid="spotlight-carried-challenge">
+              {card.text}
+            </p>
+          {/each}
+        </div>
+      {/if}
     </section>
   {:else if stage.kind === 'select'}
     <p class="spot-line" data-testid="spotlight-select-line">
@@ -709,6 +724,21 @@
     font-size: 1.125rem;
     resize: none;
   }
+  .spot-carried {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.9rem;
+  }
+  .spot-carried p {
+    margin: 0;
+  }
+  .spot-carried-card {
+    padding: 0.45rem 0.65rem;
+    border-radius: 0.5rem;
+    background: var(--color-base-200);
+    opacity: 0.85;
+  }
   .spot-ready {
     display: inline-flex;
     align-items: center;
@@ -923,5 +953,38 @@
     gap: 0.5rem;
     width: min(100%, 40rem);
     margin-inline: auto;
+  }
+  /* On a phone the open circle is compact and the observations board takes its natural height,
+     so the stage scrolls as one region and the notes are readable above the dock. */
+  @media (max-width: 47.99rem) {
+    .spot[data-stage='open-seats'] {
+      height: auto;
+      min-height: 100%;
+    }
+    .spot[data-stage='open-seats'] .seat-mode {
+      flex: none;
+      min-height: 0;
+    }
+    .spot[data-stage='open-seats'] .seat-ring {
+      flex: none;
+      height: clamp(9rem, 30cqh, 15rem);
+      min-height: 0;
+    }
+    .spot[data-stage='open-seats'] .spot-pad {
+      flex: none;
+      min-height: 0;
+    }
+    .spot[data-stage='open-seats'] .spot-pad > :global(.board-frame) {
+      flex: none;
+      height: auto;
+    }
+    .spot[data-stage='open-seats'] .spot-pad :global(.board-wrap) {
+      flex: none;
+    }
+    .spot[data-stage='open-seats'] .spot-pad :global(.note-board) {
+      flex: none;
+      min-height: 7rem;
+      overflow: visible;
+    }
   }
 </style>

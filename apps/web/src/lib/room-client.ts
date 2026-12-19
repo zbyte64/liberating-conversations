@@ -128,6 +128,7 @@ export function sessionTransport(
       members: () => [...hub.roster],
       app: (topic, payload) => hub.app(topic, payload),
       appTo: (peerId, topic, payload) => hub.appTo(peerId, topic, payload),
+      removeMember: (peerId) => hub.remove(peerId),
     };
   }
   const participant = transport as Participant;
@@ -167,6 +168,7 @@ export function sessionTransport(
     },
     lobby: () => [...(participant.door?.lobby ?? [])],
     members: () => participant.door?.roster ?? [],
+    removeMember: (peerId) => participant.door?.remove(peerId),
   };
 }
 

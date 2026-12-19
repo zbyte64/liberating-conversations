@@ -13,7 +13,7 @@
  * the next number, and the composed snapshot carries the last number. A peer that receives a
  * number it did not expect knows it missed something and asks for a snapshot.
  */
-import { validateCommand } from './commands.js';
+import { extendedRotation, validateCommand } from './commands.js';
 import { applyEvent, cloneState, createSession } from './state.js';
 import { holds } from './capabilities.js';
 import type {
@@ -193,7 +193,15 @@ export class SessionHost {
       );
       if (missing.length === 0) return null;
     }
-    return this.#append({ type: 'memberJoined', member }, 'host');
+    // A late joiner is appended to a running rotation's seats, exactly as the lobby's `admit`
+    // command does: a direct admission must not leave the newcomer out of the circle.
+    const rotation = extendedRotation(this.#state.rotation, [...this.#state.roster, member]);
+    return this.#append(
+      rotation === this.#state.rotation
+        ? { type: 'memberJoined', member }
+        : { type: 'memberJoined', member, rotation },
+      'host',
+    );
   }
 
   /**

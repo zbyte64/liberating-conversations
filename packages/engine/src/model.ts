@@ -97,8 +97,8 @@ export interface ArtifactPlan {
   readonly label?: string;
   /** Values stay private to their author until a facilitator releases the artifact. */
   readonly held?: boolean;
-  /** When held values open (ADR 0035 §3): `step-end` also opens them when the step is left. */
-  readonly reveal?: 'release' | 'step-end';
+  /** When held values open (ADR 0035 §3): `step-end` also opens them when the step is left; `never` keeps them private to their author. */
+  readonly reveal?: 'release' | 'step-end' | 'never';
   /** `choice` / `placement`: the notes artifact of this step whose cards are chosen or placed. */
   readonly of?: string;
   /** `choice`: the options a card may take, in declaration order (ADR 0035 §12). */
@@ -136,6 +136,8 @@ export interface ArtifactPlan {
   readonly statuses?: readonly string[];
   /** `notes` with `statuses`: who may set a card's status; absent means `author`. */
   readonly marker?: 'author' | 'group';
+  /** `notes`: many cards per person (`multiple: true`); absent means one answer. */
+  readonly multiple?: boolean;
   /** `notes` carried with a status filter: only cards whose status is listed travel into the step. */
   readonly carryStatus?: readonly string[];
   /** `notes` carried: cards whose status is listed do not travel into the step (`carryStatus`'s inverse). */
@@ -214,6 +216,8 @@ export interface StepPlan {
     readonly weaveFrom?: string;
     /** `template-board`: the one zone this step lights; the others dim. */
     readonly activeZone?: string;
+    /** Client-only: draw the surface read-only (a chain's share step). */
+    readonly readOnly?: boolean;
   };
   /**
    * The step's client part. `rotate` (a consulting trio): in round `round` the group's
@@ -514,6 +518,12 @@ export interface SessionState {
    * created since the first seat was taken have a record here.
    */
   readonly openSeats: readonly OpenSeats[];
+  /**
+   * Held artifacts of a step a facilitator released (ADR 0035 §3), keyed by (step, artifact).
+   * A release that revealed a value makes later writes to that artifact in the same step post
+   * unheld, so a ballot's tallies cannot silently shrink after they become public.
+   */
+  readonly releases: readonly { readonly stepId: string; readonly artifactId: string }[];
   /**
    * True once the string's closing summary is up: the session has run out of structures. The
    * roster and the artifacts stay, so the room can still read what it produced.

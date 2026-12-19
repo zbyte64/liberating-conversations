@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import type { BoardCard } from '#lib/surfaces/board';
 import {
   arcSeats,
   clientQueue,
+  inRound,
   openSeatsState,
+  ownChallengeOf,
   roundCount,
   seatCircle,
   stageOf,
@@ -59,6 +62,22 @@ describe('the Wise Crowds stage helpers', () => {
     expect(new Set(three.map((seat) => `${seat.x}:${seat.y}`)).size).toBe(3);
   });
 
+  it('keeps a round pad to cards born in any step of that round', () => {
+    const cards = [
+      { bornStepId: 'r1-consult' },
+      { bornStepId: 'r2-consult' },
+      { bornStepId: 'r2-takeaways' },
+      { bornStepId: 'r12-consult' },
+      { bornStepId: 'reflect' },
+    ];
+    expect(inRound(cards, 2).map((card) => card.bornStepId)).toEqual([
+      'r2-consult',
+      'r2-takeaways',
+    ]);
+    expect(inRound(cards, 1).map((card) => card.bornStepId)).toEqual(['r1-consult']);
+    expect(inRound(cards, 0)).toEqual(cards);
+  });
+
   it('spaces open seats around a ring inside the stage', () => {
     for (const count of [3, 5, 8]) {
       const seats = seatCircle(count);
@@ -74,6 +93,30 @@ describe('the Wise Crowds stage helpers', () => {
       );
     }
     expect(seatCircle(0)).toEqual([]);
+  });
+});
+
+describe('the spotlight challenge ownership helper', () => {
+  const challenge = (noteId: string, owner: string, bornStepId: string): BoardCard => ({
+    artifactId: 'challenge',
+    noteId,
+    owner,
+    ownerName: owner === 'ada' ? 'Ada' : 'Bo',
+    text: noteId,
+    stepId: 'reflect',
+    bornStepId,
+    held: false,
+  });
+
+  it('treats only a card born in reflect as my challenge and keeps carried cards read-only', () => {
+    const carried = challenge('n1', 'ada', 'plenary');
+    const mine = challenge('n2', 'ada', 'reflect');
+    const theirs = challenge('n3', 'bo', 'reflect');
+    expect(ownChallengeOf([carried], 'ada', 'reflect')).toEqual({ carried: [carried] });
+    expect(ownChallengeOf([carried], 'ada', 'reflect').mine).toBeUndefined();
+    const both = ownChallengeOf([carried, mine, theirs], 'ada', 'reflect');
+    expect(both.mine?.noteId).toBe('n2');
+    expect(both.carried.map((card) => card.noteId)).toEqual(['n1']);
   });
 });
 

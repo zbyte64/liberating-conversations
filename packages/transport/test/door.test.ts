@@ -29,16 +29,19 @@ async function waitFor(predicate: () => boolean, what: string, timeoutMs = 5_000
 interface Peer {
   readonly participant: Participant;
   readonly chats: Array<{ from: string; text: string }>;
+  readonly apps: string[];
   readonly admitted: boolean;
 }
 
 function peer(factory: SocketFactory, roomKey: string, name: string): Peer {
   const chats: Array<{ from: string; text: string }> = [];
+  const apps: string[] = [];
   let admitted = false;
   const participant = new Participant(
     { roomId: ROOM, roomKey, relayUrl: RELAY, displayName: name, webSocket: factory },
     {
       onChat: (from, text) => chats.push({ from, text }),
+      onApp: (_from, _topic, payload) => apps.push(String(payload['type'] ?? '')),
       onAdmitted: () => {
         admitted = true;
       },
@@ -47,6 +50,7 @@ function peer(factory: SocketFactory, roomKey: string, name: string): Peer {
   return {
     participant,
     chats,
+    apps,
     get admitted() {
       return admitted;
     },
@@ -160,6 +164,52 @@ describe('a door on a promoted state host', () => {
     } finally {
       for (const member of [ann, bob, eve]) member.participant.close();
       eveDenied.close();
+    }
+  });
+
+  it('drops a removed member from the door and stops reaching it', async () => {
+    const { factory, roomKey, ann, bob } = await roomWithoutItsHub();
+    const cy = peer(factory, roomKey, 'Cy');
+    try {
+      const bobId = bob.participant.peerId as string;
+      const annId = ann.participant.peerId as string;
+      // Bob was admitted by the hub that died; the door now speaks from Ann's socket.
+      bob.participant.setHostAddress(annId);
+      const heard: string[] = [];
+      const door = ann.participant.openDoor([{ peerId: bobId, name: 'Bob' }], {
+        onChat: (_from, text) => heard.push(text),
+      });
+      await cy.participant.connect();
+      await cy.participant.knock();
+      await waitFor(() => door.lobby.length === 1, 'the knock');
+      const cyId = cy.participant.peerId as string;
+      await door.admit(cyId);
+      await waitFor(() => cy.admitted, 'Cy admitted');
+
+      door.remove(cyId);
+      expect(door.roster.map((member) => member.peerId)).toEqual([bobId]);
+      // The removed socket's line is ignored; neither chat nor a room-wide app reaches it.
+      await cy.participant.chat('ghost at the door');
+      await bob.participant.chat('Bob after removal');
+      await ann.participant.appAll('flow', { type: 'flow-event', events: [] });
+      await waitFor(
+        () => heard.includes('Bob after removal') && bob.apps.includes('flow-event'),
+        'the door and Bob to hear the room',
+      );
+      await sleep(100);
+      expect(heard).not.toContain('ghost at the door');
+      expect(cy.chats.some((line) => line.text === 'Bob after removal')).toBe(false);
+      expect(cy.apps).not.toContain('flow-event');
+      // A new socket under the removed name is not put back on the roster by its knock.
+      const again = peer(factory, roomKey, 'Cy');
+      await again.participant.connect();
+      await again.participant.knock();
+      await sleep(100);
+      expect(door.lobby).toEqual([]);
+      expect(door.roster.map((member) => member.peerId)).toEqual([bobId]);
+      again.participant.close();
+    } finally {
+      for (const member of [ann, bob, cy]) member.participant.close();
     }
   });
 });

@@ -55,6 +55,7 @@ export const ecocyclePlanning: StructureInput = {
     'Which of the things we do are just being born, which are mature, which are being let go, and which are being renewed?',
   serves: ['understand'],
   produces: ['actions', 'activities'],
+  accepts: ['activities'],
   totalDurationMs: 600_000 + 600_000 + 1_800_000 + 900_000 + 600_000,
   summaryScreen: {
     title: 'Before the next structure',

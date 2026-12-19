@@ -34,7 +34,7 @@ describe('what a structure produces', () => {
     expect(harvestOutputIds('no-such-structure')).toEqual([]);
   });
 
-  it('validates serves and produces when present, and lets an external definition omit them', () => {
+  it('validates serves, produces and accepts when present, and lets an external definition omit them', () => {
     expect(structureDefinitionSchema.safeParse(oneTwoFourAll).success).toBe(true);
     const withoutHints = structureDefinitionSchema.safeParse({
       ...oneTwoFourAll,
@@ -68,6 +68,13 @@ describe('what a structure produces', () => {
         .success,
     ).toBe(false);
     expect(structureDefinitionSchema.safeParse({ ...oneTwoFourAll, produces: [] }).success).toBe(
+      false,
+    );
+    expect(
+      structureDefinitionSchema.safeParse({ ...oneTwoFourAll, accepts: ['ideas', 'ideas'] })
+        .success,
+    ).toBe(false);
+    expect(structureDefinitionSchema.safeParse({ ...oneTwoFourAll, accepts: [] }).success).toBe(
       false,
     );
   });
@@ -181,13 +188,31 @@ describe('what goes well next', () => {
     expect(suggestNext('no-such-structure')).toEqual([]);
   });
 
-  it('keeps the default carry-over choosing the previous harvest output', () => {
+  it('keeps the default carry-over choosing the previous harvest output the next structure accepts', () => {
     expect(defaultCarryOver('1-2-4-all', 'fifteen-percent-solutions')).toEqual({
       fromArtifact: 'ideas',
       toArtifact: 'solo-notes',
       scope: 'own',
     });
+    // Brainwriting puts its original ideas before the builds, and IEM accepts them.
+    expect(defaultCarryOver('brainwriting-round', 'impact-effort-map')).toEqual({
+      fromArtifact: 'ideas',
+      toArtifact: 'options',
+      scope: 'own',
+    });
     expect(defaultCarryOver('folding-spectrogram', 'creative-destruction')).toBeUndefined();
     expect(defaultCarryOver('shift-and-share', 'min-specs')).toBeUndefined();
+  });
+
+  it('suggests no default carry when the next structure does not accept that output', () => {
+    // STAR actions are not CU uncertainties; Troika insights are not a Wise Crowds challenge;
+    // IEM options are not Statement Builder pieces (a slotted artifact no notes board fills).
+    expect(
+      defaultCarryOver('generative-relationships-star', 'critical-uncertainties'),
+    ).toBeUndefined();
+    expect(defaultCarryOver('troika-consulting', 'wise-crowds')).toBeUndefined();
+    expect(defaultCarryOver('impact-effort-map', 'statement-builder')).toBeUndefined();
+    expect(defaultCarryOver('drawing-together', 'social-network-webbing')).toBeUndefined();
+    expect(defaultCarryOver('ecocycle-planning', 'agreement-and-certainty')).toBeUndefined();
   });
 });

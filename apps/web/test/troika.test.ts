@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { phaseOf, seatsOf } from '#lib/surfaces/troika';
+import { phaseOf, roundOf, seatsOf } from '#lib/surfaces/troika';
 
 describe('the Troika seat map helpers', () => {
   it('reads the phase from a round step id, and gives none to reflect or plenary', () => {
@@ -9,6 +9,12 @@ describe('the Troika seat map helpers', () => {
     expect(phaseOf('r4-takeaways')).toBe('takeaways');
     expect(phaseOf('reflect')).toBeNull();
     expect(phaseOf('plenary')).toBeNull();
+  });
+
+  it('reads the round a pad belongs to', () => {
+    expect(roundOf('r1-present')).toBe(1);
+    expect(roundOf('r3-takeaways')).toBe(3);
+    expect(roundOf('reflect')).toBeNull();
   });
 
   it('seats a trio round the table in group order, the client marked, first names on the chairs', () => {

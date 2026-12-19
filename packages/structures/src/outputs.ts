@@ -1,8 +1,8 @@
 /**
  * What each structure produces for the room to carry forward (or read on the transition
  * screen), in priority order, and what it consumes when it opens. The definitions themselves
- * declare `produces`; what a structure consumes is derived from its first step, so there is no
- * second table to keep in step with the definitions.
+ * declare `produces` and `accepts`; what a structure consumes is derived from its first step,
+ * so there is no second table to keep in step with the definitions.
  */
 import { findStructure, STRUCTURES } from './library.js';
 import type { ArtifactKindName, StepArtifact, StructureDefinition } from './schema.js';
@@ -75,21 +75,36 @@ export function suggestNext(fromId: string): readonly string[] {
     .map((entry) => entry.id);
 }
 
+/** True when a slotted target can receive a card from `source` (slots must match, ADR 0035 §8). */
+function compatibleSlots(target: StepArtifact, source: StepArtifact): boolean {
+  if (target.kind.kind !== 'notes' || target.kind.slots === undefined) return true;
+  if (source.kind.kind !== 'notes' || source.kind.slots === undefined) return false;
+  const slots = new Set(target.kind.slots.map((slot) => slot.id));
+  return source.kind.slots.some((slot) => slots.has(slot.id));
+}
+
 /**
  * The default carry-over from one structure into the next: the previous structure's harvest
- * output (in priority order) into the next structure's first step, when the artifact kinds
- * match and the target is a participant-writable artifact. Framing artifacts (a facilitator's
- * purpose or worst result) and artifacts that do not carry are never chosen.
+ * output (in priority order) into the next structure's first step, only when the next
+ * structure's recipe declares it accepts that output (`accepts`), the artifact kinds match and
+ * the target is a participant-writable artifact. Framing artifacts (a facilitator's purpose or
+ * worst result) and artifacts that do not carry are never chosen; an unaccepted pair carries
+ * nothing by default.
  */
 export function defaultCarryOver(fromId: string, toId: string): CarryOver | undefined {
   const previous = findStructure(fromId);
   const next = findStructure(toId);
   if (!previous || !next) return undefined;
+  const accepted = new Set(next.accepts ?? []);
+  if (accepted.size === 0) return undefined;
   const targets = consumedArtifacts(next);
   for (const id of harvestOutputIds(fromId)) {
+    if (!accepted.has(id)) continue;
     const source = artifactOf(previous, id);
     if (!source) continue;
-    const target = targets.find((artifact) => artifact.kind.kind === source.kind.kind);
+    const target = targets.find(
+      (artifact) => artifact.kind.kind === source.kind.kind && compatibleSlots(artifact, source),
+    );
     if (!target) continue;
     const scope: 'own' | 'group' =
       target.kind.kind === 'commitment'

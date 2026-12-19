@@ -91,6 +91,7 @@ function roundSteps(round: number): StructureInput['steps'] {
           scope: 'participant',
           carry: 'none',
           held: true,
+          reveal: 'never',
           label: 'My takeaways',
         },
       ],
@@ -122,6 +123,7 @@ function roundSteps(round: number): StructureInput['steps'] {
           scope: 'participant',
           carry: 'own',
           held: true,
+          reveal: 'never',
           label: 'My takeaways',
         },
       ],
@@ -153,6 +155,7 @@ export const troikaConsulting: StructureInput = {
   invitation: 'Bring one challenge you are stuck on, and let the group help you see it.',
   serves: ['test'],
   produces: ['insights'],
+  accepts: ['challenge', 'my-next-step'],
   totalDurationMs:
     5 * MINUTE + ROUNDS * (2 * MINUTE + 2 * MINUTE + 5 * MINUTE + 2 * MINUTE) + 2 * MINUTE,
   summaryScreen: {

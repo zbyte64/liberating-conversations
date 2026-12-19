@@ -70,7 +70,16 @@ export interface ChoiceOptionTally {
 }
 
 /** The outcome of a per-card consent round (ADR 0035 §7). */
-export type ConsentOutcome = 'agreed' | 'objected' | 'pending';
+export type ConsentOutcome = 'agreed' | 'objected' | 'unanswered' | 'pending';
+
+/** The outcome tallies imply once a ballot is open: no answers is `unanswered`, never agreed. */
+export function consentOutcomeFromTallies(
+  tallies: readonly { readonly option: string; readonly count: number }[],
+): ConsentOutcome {
+  if (!tallies.some((tally) => tally.count > 0)) return 'unanswered';
+  const objected = tallies.some((tally) => tally.option === 'object' && tally.count > 0);
+  return objected ? 'objected' : 'agreed';
+}
 
 /** A card of the choice's target artifact, with its visible tallies and my choice. */
 export interface ChoiceCardView {
@@ -81,7 +90,10 @@ export interface ChoiceCardView {
   readonly tallies: readonly ChoiceOptionTally[];
   /** The option I picked for this card, or null before I choose one. */
   readonly mine: string | null;
-  /** Set for a consent choice: agreed, objected, or pending while the ballot is still held. */
+  /**
+   * Set for a consent choice: agreed, objected, unanswered when nobody responded, or pending
+   * while the ballot is still held.
+   */
   readonly outcome?: ConsentOutcome;
 }
 
@@ -167,7 +179,7 @@ export function isBallotPlan(artifact: Pick<ArtifactPlan, 'kind' | 'scope'>): bo
 /** The reveal timing a held artifact resolves to when the plan leaves it implicit. */
 export function resolvedRevealOf(
   artifact: Pick<ArtifactPlan, 'kind' | 'scope' | 'reveal'>,
-): 'release' | 'step-end' {
+): 'release' | 'step-end' | 'never' {
   return artifact.reveal ?? (isBallotPlan(artifact) ? 'step-end' : 'release');
 }
 
@@ -200,6 +212,7 @@ function isMine(ctx: PrimitiveContext, value: Artifact, groupScoped: boolean): b
 /** Whether a held artifact has been released for this view. */
 function revealedOf(artifact: ArtifactPlan, values: readonly Artifact[]): boolean {
   if (artifact.held !== true) return true;
+  if (artifact.reveal === 'never') return false;
   // A release flips every held copy of the artifact; any unheld copy means the gate is open.
   return values.some((value) => value.held !== true);
 }
@@ -316,12 +329,7 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
         const mine = ownValue === undefined ? null : (choicesOf(ownValue)[noteId] ?? null);
         let outcome: ConsentOutcome | undefined;
         if (consent) {
-          if (!revealed) outcome = 'pending';
-          else if ((tallies.find((tally) => tally.option === 'object')?.count ?? 0) > 0) {
-            outcome = 'objected';
-          } else {
-            outcome = 'agreed';
-          }
+          outcome = revealed ? consentOutcomeFromTallies(tallies) : 'pending';
         }
         return {
           noteId,
@@ -361,7 +369,10 @@ function hasSubmission(kind: string, value: Artifact): boolean {
 /** The held ballots of the current step that have not been revealed yet, with cast counts. */
 export function sealedViews(ctx: PrimitiveContext): SealedView[] {
   return ctx.step.artifacts
-    .filter((artifact) => artifact.held === true && isBallotPlan(artifact))
+    .filter(
+      (artifact) =>
+        artifact.held === true && isBallotPlan(artifact) && resolvedRevealOf(artifact) !== 'never',
+    )
     .flatMap((artifact) => {
       const values = stepValues(ctx, artifact.id);
       if (revealedOf(artifact, values)) return [];
@@ -376,10 +387,26 @@ export function sealedViews(ctx: PrimitiveContext): SealedView[] {
           artifactId: artifact.id,
           kind: artifact.kind,
           cast: owners.size,
-          reveal: resolvedRevealOf(artifact),
+          reveal: resolvedRevealOf(artifact) === 'release' ? 'release' : 'step-end',
         },
       ];
     });
+}
+
+/**
+ * Content-free held counts per declared held artifact of the current step: how many live held
+ * values are waiting for a release, never who wrote them or what they say. A facilitator's
+ * console reads "Release N …" and disables the button at 0.
+ */
+export function heldCountsOf(ctx: PrimitiveContext): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const artifact of ctx.step.artifacts) {
+    if (artifact.held !== true) continue;
+    counts[artifact.id] = stepValues(ctx, artifact.id).filter(
+      (value) => value.held === true && hasSubmission(artifact.kind, value),
+    ).length;
+  }
+  return counts;
 }
 
 /** Per-slot dot and point tallies for per-slot votes in the current step. */

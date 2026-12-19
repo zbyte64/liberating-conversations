@@ -49,6 +49,8 @@
   /** The step's dots (its votes artifact): ranking the cards, or claiming them. */
   const votes = $derived(view.artifacts.find((artifact) => artifact.kind === 'votes'));
   const votesSealed = $derived(sealedOf(view.sealed, votes?.artifactId));
+  /** Once a held ballot's tallies are public its dots cannot be taken back. */
+  const takeBackLocked = $derived(votesSealed === undefined && votes?.reveal !== undefined);
   const claiming = $derived(votes?.artifactId === CLAIMS_ARTIFACT);
   const ranking = $derived(votes !== undefined && !claiming && board !== undefined);
   const dotsLeft = $derived(Math.max(0, (votes?.jar ?? 0) - view.myDots.length));
@@ -103,7 +105,7 @@
 
   /** A dot (or a claim) on a card: the same vote again takes it back. */
   function cast(card: BoardCard): void {
-    if (votes === undefined) return;
+    if (votes === undefined || (takeBackLocked && myDot(card))) return;
     onVote({
       artifactId: votes.artifactId,
       forOwner: card.owner,

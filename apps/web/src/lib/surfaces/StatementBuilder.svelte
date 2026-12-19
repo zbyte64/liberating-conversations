@@ -22,7 +22,7 @@
     type SlotLike,
     type SlotPick,
     type StatementCardInput,
-  } from './statement';
+  } from '@libcon/agent-peer';
 
   let { view, ownPeerId, onSaveNote, onEditNote, onVote }: SurfaceProps = $props();
 
@@ -44,6 +44,8 @@
   );
   /** A dot total is visible once the sealed ballot opens (or at once when it is not held). */
   const revealed = $derived(sealed === undefined);
+  /** Once a held ballot's tallies are public its dots cannot be taken back. */
+  const takeBackLocked = $derived(revealed && votesDecl?.reveal !== undefined);
   const allocation = $derived(slotAllocation(votesDecl ?? {}));
 
   const cards = $derived.by((): StatementCardInput[] => {
@@ -144,6 +146,7 @@
   /** A dot on a card: the same command again takes it back (the engine's own rule). */
   function cast(card: StatementCardInput): void {
     if (votesId === undefined) return;
+    if (takeBackLocked && myCardDots(card, view.myDots) > 0) return;
     onVote({
       artifactId: votesId,
       forOwner: card.owner,
@@ -334,7 +337,7 @@
                           aria-label={myDot
                             ? `Take your dot off “${card.text}”`
                             : `Dot “${card.text}”`}
-                          disabled={!myDot && !canDot(card)}
+                          disabled={(!myDot && !canDot(card)) || (myDot && takeBackLocked)}
                           data-testid="slot-dot"
                           data-note={card.noteId}
                           onclick={() => cast(card)}

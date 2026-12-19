@@ -73,6 +73,7 @@ export function createSession(options: {
     rotation: null,
     joins: [],
     openSeats: [],
+    releases: [],
     stopped: false,
     banned: [],
     settings: {},
@@ -108,6 +109,7 @@ export function cloneState(state: SessionState): SessionState {
     rotation: state.rotation ? cloneRotation(state.rotation) : null,
     joins: state.joins.map((entry) => ({ ...entry, helpers: [...entry.helpers] })),
     openSeats: state.openSeats.map((entry) => ({ ...entry, seated: [...entry.seated] })),
+    releases: state.releases.map((entry) => ({ ...entry })),
     banned: [...state.banned],
     settings: { ...state.settings },
     clusters: state.clusters.map((entry) => ({
@@ -647,8 +649,25 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         artifact.held === true
           ? { ...artifact, held: false }
           : artifact;
+      const revealedAny = [...next.artifacts, ...next.outputs].some(
+        (artifact) =>
+          artifact.stepId === event.stepId &&
+          artifact.artifactId === event.artifactId &&
+          artifact.held === true,
+      );
       next.artifacts = next.artifacts.map(revealed);
       next.outputs = next.outputs.map(revealed);
+      // A release that revealed a value records the artifact as open for the rest of the step:
+      // later writes post unheld instead of silently re-sealing the ballot. Releasing an empty
+      // artifact changes nothing, so a later seal is still held and needs its own release.
+      if (
+        revealedAny &&
+        !next.releases.some(
+          (entry) => entry.stepId === event.stepId && entry.artifactId === event.artifactId,
+        )
+      ) {
+        next.releases = [...next.releases, { stepId: event.stepId, artifactId: event.artifactId }];
+      }
       return next;
     }
     case 'spotlightSet': {
@@ -786,6 +805,11 @@ export function groupOf(state: SessionState, peer: string): Group | undefined {
 /** The member with this peer id, if admitted. */
 export function memberOf(state: SessionState, peer: string): SessionMember | undefined {
   return state.roster.find((member) => member.peer === peer);
+}
+
+/** Whether a facilitator has released this (step, artifact) while it ran (ADR 0035 §3). */
+export function releasedAt(state: SessionState, stepId: string, artifactId: string): boolean {
+  return state.releases.some((entry) => entry.stepId === stepId && entry.artifactId === artifactId);
 }
 
 /** A pending knock with this peer id, if waiting. */

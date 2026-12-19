@@ -8,14 +8,9 @@
  * matched by its step id alone.
  */
 import { choicesOf, listOf, placementsOf, votesOf } from './commands.js';
-import type {
-  Artifact,
-  ArtifactPlan,
-  SessionMember,
-  SessionState,
-  StructurePlan,
-} from './model.js';
+import type { Artifact, ArtifactPlan, SessionState, StructurePlan } from './model.js';
 import { ratingOf } from './routing.js';
+import { helpersOf } from './state.js';
 
 /** The structure a recorded value was written in, or undefined when the string has none. */
 export function structureOf(state: SessionState, artifact: Artifact): StructurePlan | undefined {
@@ -51,21 +46,30 @@ export function valuesAt(
   );
 }
 
-/** The name a reader sees for an owner: a member's name, a group's members, or `Group N`. */
+/**
+ * The name a reader sees for an owner: a member's name, a group's members, or `Group N` for
+ * a group from an earlier step. A removed or unknown peer is never turned into a group number:
+ * it reads "Someone (removed)".
+ */
 export function ownerLabel(state: SessionState, owner: string): string {
   const member = state.roster.find((candidate) => candidate.peer === owner);
   if (member) return member.name;
   const group = state.groups.find((candidate) => candidate.id === owner);
   if (group) {
-    return joinNames(group.members.map((peer) => nameOf(state.roster, peer)));
+    return joinNames(group.members.map((peer) => nameOf(state, peer)));
   }
-  // A group from an earlier step: its id ends in its number within that step.
-  const number = /(\d+)$/.exec(owner)?.[1];
-  return number === undefined ? 'A group' : `Group ${number}`;
+  // Group ids are `g<step>-<n>` (or `station-<n>`); a peer id (`p<number>`) never is.
+  if (/^(?:g\d+-|station-)\d+$/.test(owner)) {
+    const number = /(\d+)$/.exec(owner)?.[1];
+    return number === undefined ? 'A group' : `Group ${number}`;
+  }
+  return 'Someone (removed)';
 }
 
-function nameOf(roster: readonly SessionMember[], peer: string): string {
-  return roster.find((member) => member.peer === peer)?.name ?? 'Someone';
+function nameOf(state: SessionState, peer: string): string {
+  const name = state.roster.find((member) => member.peer === peer)?.name;
+  if (name !== undefined) return name;
+  return state.banned.includes(peer) || /^p\d+$/.test(peer) ? 'Someone (removed)' : 'Someone';
 }
 
 function joinNames(names: readonly string[]): string {
@@ -73,19 +77,23 @@ function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** The text of a live card: `noteId` among the instance's values (of `artifactId`, if given). */
+/**
+ * The text of a live card: `noteId` among the instance's values (of `artifactId`, if given),
+ * falling back to any output the session recorded so a card carried from another structure or
+ * step still reads by its words rather than "a card". Held cards stay unreadable.
+ */
 function cardText(
   instance: readonly Artifact[],
+  outputs: readonly Artifact[],
   artifactId: string | undefined,
   noteId: string,
 ): string {
-  const card = instance.find(
-    (artifact) =>
-      artifact.deleted !== true &&
-      artifact.noteId === noteId &&
-      (artifactId === undefined || artifact.artifactId === artifactId),
-  );
-  return card?.text ?? 'a card';
+  const matches = (artifact: Artifact): boolean =>
+    artifact.deleted !== true &&
+    artifact.held !== true &&
+    artifact.noteId === noteId &&
+    (artifactId === undefined || artifact.artifactId === artifactId);
+  return (instance.find(matches) ?? outputs.find(matches))?.text ?? 'a card';
 }
 
 function labelOf(artifacts: readonly ArtifactPlan[], id: string): string {
@@ -111,22 +119,24 @@ export function linesOf(
   values: readonly Artifact[],
   instance: readonly Artifact[],
   artifacts: readonly ArtifactPlan[],
+  outputs: readonly Artifact[] = state.outputs,
 ): string[] {
   const live = values.filter((artifact) => artifact.deleted !== true);
   switch (declared.kind) {
     case 'notes':
-    case 'commitment':
       return live.map((artifact) => artifact.text);
+    case 'commitment':
+      return live.map((artifact) => commitmentLine(state, artifact));
     case 'list':
       return live.flatMap((artifact) => listOf(artifact));
     case 'votes':
-      return voteLines(state, live, instance, artifacts, declared.step ?? 1);
+      return voteLines(state, live, instance, artifacts, declared.step ?? 1, outputs);
     case 'choice':
       return live.flatMap((artifact) =>
         Object.entries(choicesOf(artifact)).map(([noteId, option]) => {
           const label =
             (declared.options ?? []).find((candidate) => candidate.id === option)?.label ?? option;
-          return `“${cardText(instance, declared.of, noteId)}”: ${label}`;
+          return `“${cardText(instance, outputs, declared.of, noteId)}”: ${label}`;
         }),
       );
     case 'placement':
@@ -134,21 +144,21 @@ export function linesOf(
         Object.entries(placementsOf(artifact)).flatMap(([noteId, values]) =>
           Object.entries(values).map(
             ([axis, value]) =>
-              `“${cardText(instance, declared.of, noteId)}” — ${labelOf(artifacts, axis)}: ${Math.round(value * 100)}%`,
+              `“${cardText(instance, outputs, declared.of, noteId)}” — ${labelOf(artifacts, axis)}: ${Math.round(value * 100)}%`,
           ),
         ),
       );
     case 'links':
       return live.map((artifact) => {
         const link = JSON.parse(artifact.text) as LinkValue;
-        const from = cardText(instance, declared.between, link.from);
-        const to = cardText(instance, declared.between, link.to);
+        const from = cardText(instance, outputs, declared.between, link.from);
+        const to = cardText(instance, outputs, declared.between, link.to);
         return `“${from}” ${link.relation} “${to}”`;
       });
     case 'rating':
       return live.map((artifact) => {
         const rating = ratingOf(artifact);
-        return `“${cardText(instance, undefined, rating.noteId)}”: score ${rating.score}`;
+        return `“${cardText(instance, outputs, undefined, rating.noteId)}”: score ${rating.score}`;
       });
     case 'position':
       return live.flatMap((artifact) => {
@@ -164,6 +174,103 @@ export function linesOf(
   }
 }
 
+/**
+ * One commitment as a line: its text, then its by-when date when it has one, then the
+ * helpers who joined it, named.
+ */
+export function commitmentLine(
+  state: SessionState,
+  artifact: Pick<Artifact, 'text' | 'due' | 'stepId' | 'artifactId' | 'owner'>,
+): string {
+  let line = artifact.text;
+  if (artifact.due !== undefined && artifact.due !== '') line += ` — by ${artifact.due}`;
+  const helpers = helpersOf(state, artifact.stepId, artifact.artifactId, artifact.owner);
+  if (helpers.length > 0) {
+    line += ` · helpers: ${helpers.map((helper) => ownerLabel(state, helper)).join(', ')}`;
+  }
+  return line;
+}
+
+/** A card that can belong to a self-attaching chain: its stable id and the card it hangs on. */
+export interface ChainCard {
+  readonly noteId?: string;
+  readonly attachedTo?: string;
+}
+
+/** One card in a chain, with its distance from the chain's root (0 for the root). */
+export interface ChainNode<T extends ChainCard = ChainCard> {
+  readonly value: T;
+  readonly depth: number;
+}
+
+/** One chain: its root and every card in it, ordered by depth from the root. */
+export interface ChainGroup<T extends ChainCard = ChainCard> {
+  readonly root: T;
+  readonly nodes: readonly ChainNode<T>[];
+}
+
+/**
+ * Group self-attaching cards by chain root: walk `attachedTo` within `values` until a card
+ * that hangs on nothing (or cyclically, the card where the walk repeats), then order each
+ * chain by depth and preserve write order on ties. Roots keep the order first seen.
+ */
+export function chainGroups<T extends ChainCard>(values: readonly T[]): ChainGroup<T>[] {
+  const byId = new Map<string, T>();
+  const order: string[] = [];
+  for (const value of values) {
+    if (value.noteId === undefined) continue;
+    if (!byId.has(value.noteId)) order.push(value.noteId);
+    byId.set(value.noteId, value);
+  }
+  const parentOf = (value: T): string | undefined =>
+    value.attachedTo !== undefined && byId.has(value.attachedTo) ? value.attachedTo : undefined;
+  const rootAndDepth = (id: string): { readonly root: string; readonly depth: number } => {
+    let current = id;
+    let depth = 0;
+    const seen = new Set<string>([current]);
+    for (;;) {
+      const value = byId.get(current);
+      const parent = value === undefined ? undefined : parentOf(value);
+      if (parent === undefined) return { root: current, depth };
+      if (seen.has(parent)) return { root: current, depth };
+      seen.add(parent);
+      current = parent;
+      depth += 1;
+    }
+  };
+  const groups = new Map<
+    string,
+    { readonly root: T; readonly entries: Array<{ value: T; depth: number; index: number }> }
+  >();
+  const rootOrder: string[] = [];
+  order.forEach((id, index) => {
+    const { root, depth } = rootAndDepth(id);
+    const rootValue = byId.get(root);
+    if (rootValue === undefined) return;
+    let group = groups.get(root);
+    if (group === undefined) {
+      group = { root: rootValue, entries: [] };
+      groups.set(root, group);
+      rootOrder.push(root);
+    }
+    const value = byId.get(id);
+    if (value !== undefined) group.entries.push({ value, depth, index });
+  });
+  return rootOrder.flatMap((rootId) => {
+    const group = groups.get(rootId);
+    if (group === undefined) return [];
+    const entries = [...group.entries].sort(
+      (first, second) => first.depth - second.depth || first.index - second.index,
+    );
+    return [
+      {
+        root: group.root,
+        nodes: entries.map((entry) => ({ value: entry.value, depth: entry.depth })),
+      },
+    ];
+  });
+}
+
 /** Dot totals per target, most-voted first. A card target names the card; a whole artifact
  * names the artifact and whose it is. */
 function voteLines(
@@ -172,6 +279,7 @@ function voteLines(
   instance: readonly Artifact[],
   artifacts: readonly ArtifactPlan[],
   step: number,
+  outputs: readonly Artifact[],
 ): string[] {
   const totals = new Map<string, number>();
   for (const record of records) {
@@ -181,7 +289,7 @@ function voteLines(
       const target =
         dot.note === undefined
           ? `${who}’s ${labelOf(artifacts, dot.entry)}`
-          : `“${cardText(instance, dot.entry, dot.note)}” (${who})`;
+          : `“${cardText(instance, outputs, dot.entry, dot.note)}” (${who})`;
       totals.set(target, (totals.get(target) ?? 0) + step);
     }
   }

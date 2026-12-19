@@ -688,6 +688,12 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
         (await board.getByTestId('note-text').allTextContents()).map((text) => text.trim());
       await expect.poll(order).toEqual(['first', 'second', 'third']);
 
+      // The stage scrolls as one region and the composer is docked over its bottom: centre the
+      // middle card so both ends of the drag are on screen, not under the dock.
+      await board
+        .getByTestId('note-card')
+        .filter({ hasText: 'second' })
+        .evaluate((card) => card.scrollIntoView({ block: 'center' }));
       const start = await centreOf(board.getByTestId('note-card').filter({ hasText: 'third' }));
       const target = await centreOf(board.getByTestId('note-card').filter({ hasText: 'first' }));
       await ada.page.mouse.move(start.x, start.y);
@@ -721,11 +727,13 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
         await watchMotion(ada.page);
         await advanceTo(room, 'All — Harvest together');
         await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
-        const mine = ada.page.getByTestId('chatterfall-mine');
-        await expect(mine).toContainText('carried first');
-        await expect(mine).toContainText('carried second');
+        // Carried notes wait in their own strip; the wall's board holds only wall cards.
+        const earlier = ada.page.getByTestId('chatterfall-earlier');
+        await expect(earlier).toContainText('carried first');
+        await expect(earlier).toContainText('carried second');
+        await expect(ada.page.getByTestId('chatterfall-mine')).not.toContainText('carried first');
         // The card keeps its author's colour across the carry.
-        const carried = mine.getByTestId('note-card').filter({ hasText: 'carried first' });
+        const carried = earlier.getByTestId('note-card').filter({ hasText: 'carried first' });
         expect(await carried.evaluate((node) => (node as HTMLElement).style.background)).toBe(
           background,
         );
@@ -735,42 +743,27 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
     });
   }
 
-  test('a card can be grabbed mid-glide', async ({ browser }) => {
+  test('a carried note can be held for the wall from the earlier-notes strip', async ({
+    browser,
+  }) => {
     test.setTimeout(180_000);
-    const viewport = { width: 1280, height: 800 };
-    const room = await newRoom(browser, '1-2-4-all', ['Ada'], motionOn(viewport));
+    const room = await newRoom(browser, '1-2-4-all', ['Ada']);
     const ada = room.guests[0];
-    if (!ada) throw new Error('the mid-glide test needs a guest');
+    if (!ada) throw new Error('the hold test needs a guest');
     try {
       await writeCarriedNotes(room, ada);
-      await watchMotion(ada.page);
       await advanceTo(room, 'All — Harvest together');
-      await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);
-      const board = ada.page.getByTestId('chatterfall-mine');
-      const card = board.getByTestId('note-card').first();
-      const before = await card.boundingBox();
-      if (!before) throw new Error('the gliding card must be laid out');
-      const cx = before.x + before.width / 2;
-      const cy = before.y + before.height / 2;
-      await ada.page.mouse.move(cx, cy);
-      await ada.page.mouse.down();
-      await ada.page.mouse.move(cx + 10, cy, { steps: 2 });
-      // The card follows the pointer; it does not jump to where the glide would have ended.
-      const held = await card.boundingBox();
-      if (!held) throw new Error('the held card must be laid out');
-      expect(Math.abs(held.x - (before.x + 10))).toBeLessThan(24);
-
-      const boardBox = await board.boundingBox();
-      if (!boardBox) throw new Error('the board must be laid out');
-      await ada.page.mouse.move(
-        boardBox.x + boardBox.width * 0.7,
-        boardBox.y + boardBox.height * 0.5,
-        {
-          steps: 8,
-        },
-      );
-      await ada.page.mouse.up();
-      await expect.poll(() => offsetIn(card, board)).toBeGreaterThan(boardBox.width * 0.4);
+      const earlier = ada.page.getByTestId('chatterfall-earlier');
+      await expect(earlier).toContainText('carried first');
+      const card = earlier.getByTestId('note-card').filter({ hasText: 'carried first' });
+      await card.getByTestId('chatterfall-hold').click();
+      const mine = ada.page.getByTestId('chatterfall-mine');
+      await expect(mine).toContainText('carried first');
+      await expect(mine.getByTestId('note-held')).toHaveCount(1);
+      await consoleClick(room.page, 'release-ideas');
+      await expect(ada.page.getByTestId('chatterfall-wall')).toContainText('carried first', {
+        timeout: 10_000,
+      });
     } finally {
       await room.close();
     }

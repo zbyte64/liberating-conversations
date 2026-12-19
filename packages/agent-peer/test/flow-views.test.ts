@@ -445,12 +445,72 @@ describe('carry-over defaults and transition screens', () => {
 
     host.nextStructure();
     expect(host.view().structureId).toBe('fifteen-percent-solutions');
-    const seeded = p1
+    const seededCards = p1
       .view()
-      .artifacts.filter((artifact) => artifact.artifactId === 'solo-notes')
-      .map((artifact) => artifact.text);
-    expect(seeded).toEqual(['released idea p1']);
-    expect(seeded).not.toContain('old raw note p1');
+      .artifacts.filter((artifact) => artifact.artifactId === 'solo-notes');
+    expect(seededCards.map((artifact) => artifact.text)).toEqual(['released idea p1']);
+    expect(seededCards.map((artifact) => artifact.text)).not.toContain('old raw note p1');
+    // The carried card's provenance names the structure it came from.
+    expect(seededCards[0]?.bornStructure).toBe('1-2-4-All');
+    expect(
+      p1.view().myNotesBoard.find((card) => card.text === 'released idea p1')?.bornStructure,
+    ).toBe('1-2-4-All');
+  });
+
+  it('shows no cards from an earlier structure that uses the same step id', () => {
+    const sessions = roomOf(1);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const impromptu = planForStructure('impromptu-networking');
+    const one = planForStructure('1-2-4-all');
+    host.startString({
+      ...impromptu,
+      id: 'repeated-solo',
+      steps: [...impromptu.steps, ...one.steps],
+      structures: [...impromptu.structures, ...one.structures],
+    });
+    p1.saveNote('notes', 'ADA IMPROMPTU ANSWER');
+    for (let guard = 0; guard < 30 && host.view().summary === null; guard += 1) {
+      const view = host.view();
+      if (view.stepIndex + 1 < view.stepCount) host.advance();
+      else host.finishStructure();
+    }
+    expect(host.view().summary).not.toBeNull();
+    host.nextStructure();
+    const view = p1.view();
+    expect(view.structureId).toBe('1-2-4-all');
+    expect(view.stepId).toBe('solo');
+    expect(view.artifacts.find((artifact) => artifact.artifactId === 'notes')?.text).toBe('');
+    expect(view.myNotesBoard.map((card) => card.text)).not.toContain('ADA IMPROMPTU ANSWER');
+    expect(view.priorRungs).toEqual([]);
+    expect(view.harvest.map((entry) => entry.text)).not.toContain('ADA IMPROMPTU ANSWER');
+    host.advance();
+    expect(
+      p1.view().priorRungs.flatMap((rung) => rung.entries.map((entry) => entry.text)),
+    ).not.toContain('ADA IMPROMPTU ANSWER');
+  });
+
+  it('keeps each Folding Spectrogram statement out of the next statement’s fold', () => {
+    const sessions = roomOf(1);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.start('folding-spectrogram');
+    host.saveNote('statement-1', 'FIRST STATEMENT');
+    host.advance();
+    expect(
+      p1.view().artifacts.find((artifact) => artifact.artifactId === 'statement-1')?.text,
+    ).toBe('FIRST STATEMENT');
+    host.advance();
+    expect(
+      p1.view().artifacts.filter((artifact) => artifact.artifactId.startsWith('statement-')),
+    ).toEqual([expect.objectContaining({ artifactId: 'statement-2', text: '' })]);
+    host.saveNote('statement-2', 'SECOND STATEMENT');
+    host.advance();
+    const statements = p1
+      .view()
+      .artifacts.filter((artifact) => artifact.artifactId.startsWith('statement-'))
+      .map((artifact) => [artifact.artifactId, artifact.text]);
+    expect(statements).toEqual([['statement-2', 'SECOND STATEMENT']]);
   });
 
   it('labels an Impromptu Networking note by the step it was born in, and shows the harvest first', () => {
@@ -519,6 +579,7 @@ function primitivePlan(): LsStringPlan {
               },
               scope: 'participant',
               carry: 'none',
+              reveal: 'release',
               label: 'Verdict',
             },
             {
@@ -526,6 +587,7 @@ function primitivePlan(): LsStringPlan {
               kind: { kind: 'placement', of: 'ideas', axes: ['impact', 'effort'] },
               scope: 'participant',
               carry: 'none',
+              reveal: 'release',
               label: 'Map',
             },
             {
@@ -572,6 +634,7 @@ function primitivePlan(): LsStringPlan {
               kind: { kind: 'votes', allocation: 4, step: 2, perSlot: true },
               scope: 'participant',
               carry: 'none',
+              reveal: 'release',
               label: 'Slot votes',
             },
           ],
@@ -665,7 +728,7 @@ describe('democratic primitives in the agent-peer view', () => {
       kind: 'choice',
       of: 'ideas',
       consent: true,
-      reveal: 'step-end',
+      reveal: 'release',
     });
     expect(verdict?.options?.map((option) => option.id)).toEqual(['agree', 'not-yet', 'object']);
     expect(p1.view().artifacts.find((artifact) => artifact.artifactId === 'whys')).toMatchObject({
@@ -688,7 +751,7 @@ describe('democratic primitives in the agent-peer view', () => {
       artifactId: 'verdict',
       kind: 'choice',
       cast: 3,
-      reveal: 'step-end',
+      reveal: 'release',
     });
 
     host.release('verdict');
@@ -723,7 +786,7 @@ describe('democratic primitives in the agent-peer view', () => {
       kind: 'placement',
       of: 'ideas',
       axes: ['impact', 'effort'],
-      reveal: 'step-end',
+      reveal: 'release',
     });
     const budgetDecl = p1.view().artifacts.find((artifact) => artifact.artifactId === 'budget');
     expect(budgetDecl).toMatchObject({ jar: 10, step: 5 });
@@ -797,7 +860,7 @@ describe('democratic primitives in the agent-peer view', () => {
       jar: 4,
       step: 2,
       perSlot: true,
-      reveal: 'step-end',
+      reveal: 'release',
     });
 
     p1.saveNote('parts', 'Ada', undefined, undefined, { slot: 'who' });
@@ -1025,6 +1088,94 @@ describe('democratic primitives in the agent-peer view', () => {
 
     p1.joinCommitment({ artifactId: 'promises', owner: 'p1', join: true });
     expect(p1.view().refusal).toBe('invalid');
+  });
+
+  it('summarises ballots, consent verdicts, placement spread, the assembled statement and chains by root', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const p2 = session(sessions, 'p2');
+    host.startString(primitivePlan());
+    p1.saveNote('ideas', 'First idea');
+    p2.saveNote('ideas', 'Second idea');
+    host.saveNote('ideas', 'Third idea');
+    const idea = (text: string): string => {
+      const found = host
+        .view()
+        .artifacts.find((artifact) => artifact.artifactId === 'ideas' && artifact.text === text);
+      if (found?.noteId === undefined) throw new Error(`missing idea ${text}`);
+      return found.noteId;
+    };
+    const first = idea('First idea');
+    const second = idea('Second idea');
+    p1.choose('verdict', first, 'agree');
+    p2.choose('verdict', first, 'object');
+    host.choose('verdict', second, 'not-yet');
+    p1.placeCard('map', first, { impact: 0.1, effort: 0.5 });
+    p2.placeCard('map', first, { impact: 0.5, effort: 0.2 });
+    host.placeCard('map', first, { impact: 0.9, effort: 0.8 });
+    p1.vote({ artifactId: 'budget', forOwner: 'p1', forId: 'ideas', noteFor: first });
+    p2.vote({ artifactId: 'budget', forOwner: 'p1', forId: 'ideas', noteFor: first });
+    host.vote({ artifactId: 'budget', forOwner: 'p2', forId: 'ideas', noteFor: second });
+    p1.saveNote('whys', 'Root purpose');
+    const root = p1.view().myNotesBoard.find((card) => card.text === 'Root purpose');
+    if (root === undefined) throw new Error('the root card is on p1’s board');
+    p1.saveNote('whys', 'Deeper why', root.noteId);
+    p1.saveNote('whys', 'Second root');
+    const secondRoot = p1.view().myNotesBoard.find((card) => card.text === 'Second root');
+    if (secondRoot === undefined) throw new Error('the second root is on p1’s board');
+    p1.saveNote('whys', 'Second why', secondRoot.noteId);
+
+    host.release('verdict');
+    host.release('map');
+    advanceTo(sessions, 'assemble');
+    p2.saveNote('parts', 'run', undefined, undefined, { slot: 'who' });
+    p1.saveNote('parts', 'Ada', undefined, undefined, { slot: 'who' });
+    p1.saveNote('parts', 'the meeting', undefined, undefined, { slot: 'what' });
+    const pieces = host.view().artifacts.filter((artifact) => artifact.artifactId === 'parts');
+    const piece = (text: string): string => {
+      const found = pieces.find((artifact) => artifact.text === text);
+      if (found?.noteId === undefined) throw new Error(`missing piece ${text}`);
+      return found.noteId;
+    };
+    const ada = piece('Ada');
+    const run = piece('run');
+    const meeting = piece('the meeting');
+    p1.vote({ artifactId: 'slot-votes', forOwner: 'p1', forId: 'parts', noteFor: ada });
+    p2.vote({ artifactId: 'slot-votes', forOwner: 'p1', forId: 'parts', noteFor: ada });
+    p1.vote({ artifactId: 'slot-votes', forOwner: 'p2', forId: 'parts', noteFor: run });
+    p1.vote({ artifactId: 'slot-votes', forOwner: 'p1', forId: 'parts', noteFor: meeting });
+    host.release('slot-votes');
+    for (let guard = 0; guard < 10; guard += 1) {
+      const view = host.view();
+      if (view.summary !== null || view.stepIndex + 1 >= view.stepCount) break;
+      host.advance();
+    }
+    host.finishStructure();
+    const summary = host.view().summary;
+    if (summary === null) throw new Error('the structure summary is up');
+    const items = summary.artifacts.flatMap((artifact) => artifact.items);
+    const budgetItems = items.filter(
+      (item) => item.includes('idea') && (item.includes('points') || item.includes('point')),
+    );
+    expect(budgetItems[0]).toContain('First idea');
+    expect(budgetItems[0]).toContain('10 points');
+    expect(budgetItems[1]).toContain('Second idea');
+    expect(budgetItems[1]).toContain('5 points');
+    expect(items).toContain('“First idea” — Objected');
+    expect(items).toContain('“Second idea” — Agreed');
+    expect(items).toContain('“Third idea” — No one responded');
+    expect(items).toContain('“First idea” — impact: range 10%–90% across 3 people');
+    expect(items).toContain('“First idea” — effort: range 20%–80% across 3 people');
+    expect(items).toContain('We will Ada do the meeting');
+    const chains = summary.notes.filter((artifact) => artifact.label === 'Why');
+    expect(chains.map((artifact) => artifact.items)).toEqual(
+      expect.arrayContaining([
+        ['Root purpose', 'Deeper why'],
+        ['Second root', 'Second why'],
+      ]),
+    );
+    expect(chains).toHaveLength(2);
   });
 
   it('generalises routing to a build step with a shuffle deal', () => {

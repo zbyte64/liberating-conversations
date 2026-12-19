@@ -404,7 +404,7 @@
                         ),
                       )}
                   >
-                    {#each artifactsOf(entry.structureId) as artifact (artifact.id)}
+                    {#each artifactsOf(entry.structureId, 'first') as artifact (artifact.id)}
                       <option value={artifact.id}>{artifact.label}</option>
                     {/each}
                   </select>
@@ -441,7 +441,7 @@
                   </button>
                 </div>
               {/each}
-              {#if artifactsOf(draft.entries[index - 1]?.structureId ?? '').length > 0}
+              {#if artifactsOf(draft.entries[index - 1]?.structureId ?? '').length > 0 && artifactsOf(entry.structureId, 'first').length > 0}
                 <button
                   type="button"
                   class="btn btn-ghost btn-sm self-start"
@@ -454,7 +454,7 @@
                         {
                           fromArtifact:
                             artifactsOf(draft.entries[index - 1]?.structureId ?? '')[0]?.id ?? '',
-                          toArtifact: artifactsOf(entry.structureId)[0]?.id ?? '',
+                          toArtifact: artifactsOf(entry.structureId, 'first')[0]?.id ?? '',
                           scope: 'own',
                         },
                         true,

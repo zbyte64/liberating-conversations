@@ -12,9 +12,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEFAULT_MEMBER_CAPABILITIES,
   fixedClock,
   DeputyReplica,
   FlowHost,
+  HOST_CAPABILITIES,
   HostResilience,
   missingRange,
   pickDeputy,
@@ -321,8 +323,8 @@ describe('the commit rule', () => {
       clock: fixedClock(2_000),
     });
     promoted.adopt(deputy.state);
-    // The promoted host continues from exactly the committed state (adoption may add its own
-    // host admission, which is a new event, never a change to what was committed).
+    // The promoted host continues from exactly the committed state; adoption keeps its own
+    // scopes and adds no event of its own (ADR 0033).
     expect(promoted.state.seq).toBeGreaterThanOrEqual(committedSeq);
     for (const event of host.log) expect(event.seq).toBeLessThanOrEqual(promoted.state.seq);
   });
@@ -429,8 +431,9 @@ describe('repeated migrations', () => {
         clock,
       });
       host.adopt(state, log);
-      // `adopt` gives the continuing state host its host capabilities under its own id (the
-      // room's admission of the state host, ADR 0026), so a promoted deputy can command.
+      // `adopt` keeps the continuing state host's own member entry. The successors here were
+      // admitted with the host capabilities in the first state, so each can command after it
+      // takes over (a promoted deputy with participant scopes keeps only those).
       expect(host.state.roster.some((member) => member.peer === peer)).toBe(true);
       const resilience = new HostResilience({
         link: bus.link(peer),
@@ -487,7 +490,13 @@ describe('repeated migrations', () => {
     // The room's people are admitted by the host itself (not by whichever send path a test
     // uses), which is the one admission that always produces events on the host's log.
     for (const name of ['witness', ...order]) {
-      first.admitMember({ peer: name, name: name.toUpperCase(), capabilities: [], agent: false });
+      first.admitMember({
+        peer: name,
+        name: name.toUpperCase(),
+        capabilities:
+          name === 'witness' ? [] : [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+        agent: false,
+      });
     }
     await bus.settle();
     // The first host admitted everybody after the replicas were built: it re-announces its

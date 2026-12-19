@@ -64,6 +64,7 @@ function roundSteps(round: number): StructureInput['steps'] {
     scope: 'participant',
     carry: 'own',
     held: true,
+    reveal: 'never',
     label: 'My takeaways',
   };
   return [
@@ -148,6 +149,7 @@ function roundSteps(round: number): StructureInput['steps'] {
           kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'none',
+          held: true,
           label: 'Insight',
         },
       ],
@@ -207,6 +209,7 @@ export const wiseCrowds: StructureInput = {
   invitation: 'Bring a challenge, and be ready to ask the room for help.',
   serves: ['test'],
   produces: ['insights', 'takeaways'],
+  accepts: ['challenge'],
   totalDurationMs: MINUTE + 3 * MINUTE + ROUNDS * ROUND_MS + 4 * MINUTE,
   summaryScreen: {
     title: 'Before the next structure',
@@ -271,6 +274,7 @@ export const wiseCrowds: StructureInput = {
           kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'none',
+          held: true,
           label: 'Insight',
         },
       ],

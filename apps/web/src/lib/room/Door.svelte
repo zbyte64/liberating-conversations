@@ -24,6 +24,8 @@
     readonly onDeny: (peerId: string) => void;
     /** Why no one can be let in right now, or null when the door works (ADR 0033 gap). */
     readonly paused?: string | null;
+    /** A refusal of the last admission attempt (a knock whose socket had already left). */
+    readonly notice?: string | null;
     /** The heading's id, unique when two doors share a page (the lobby and the agent desk). */
     readonly headingId?: string;
     /** True once the session has started (an agent knock no longer defaults to design). */
@@ -36,6 +38,7 @@
     onAdmit,
     onDeny,
     paused = null,
+    notice = null,
     headingId = 'lobby-heading',
     started = false,
   }: Props = $props();
@@ -116,8 +119,10 @@
   {#if paused}
     <p class="text-sm opacity-75" data-testid="lobby-paused">{paused}</p>
   {:else if knocks.length === 0}
+    {#if notice}<p class="text-sm" role="status" data-testid="lobby-notice">{notice}</p>{/if}
     <p class="text-sm opacity-75" data-testid="lobby-empty">Nobody is knocking right now.</p>
   {:else}
+    {#if notice}<p class="text-sm" role="status" data-testid="lobby-notice">{notice}</p>{/if}
     <ul data-testid="lobby-list" class="flex flex-col divide-y divide-base-300">
       {#each knocks as knock, index (knock.peerId)}
         {@const detail = engineKnock(knock.peerId)}

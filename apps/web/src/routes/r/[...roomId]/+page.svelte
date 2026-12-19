@@ -78,10 +78,10 @@
     bannerFor,
     hostFromElection,
     ownerAwayText,
+    ownRoleTitle,
     resumeSeatOf,
     returningHostAction,
     roleView,
-    selfTitle,
     type AttachOptions,
     type RejoinContext,
     type RoleView,
@@ -386,12 +386,16 @@
    * rejection on the page. The room is authoritative either way.
    */
   const admitting: Record<string, true> = {};
-  function admitTransport(peer: string): void {
+  function admitTransport(peer: string, onRefused?: (message: string) => void): void {
     if (session === null || admitting[peer] === true) return;
     admitting[peer] = true;
     void session
       .admit(peer)
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (onRefused) {
+          onRefused(error instanceof Error ? error.message : 'Could not admit that person.');
+        }
+      })
       .finally(() => {
         delete admitting[peer];
       });
@@ -402,6 +406,8 @@
    * transport admits the socket first; the engine admission that follows uses this exact list.
    */
   const admissionScopes: Record<string, readonly string[]> = {};
+  /** Why the last admission did not happen (a knock whose socket had already left). */
+  let lobbyNotice = $state('');
 
   /**
    * The door follows the state host (ADR 0033). The creator's hub is the door from the start;
@@ -962,6 +968,7 @@
           state: flow.state,
           events: flow.log,
           exportedAt: Date.now(),
+          viewer: flow.ownPeerId,
         }),
       ) as SessionFile;
       await historyStore.save({
@@ -969,6 +976,7 @@
         title: flow.state.string.title,
         savedAt: Date.now(),
         participantCount: flow.state.roster.length,
+        viewer: flow.ownPeerId,
         file,
       });
       exportStatus = 'Saved to history on this device.';
@@ -1017,6 +1025,7 @@
       flow?.command({ type: 'admit', peer: peerId });
       return;
     }
+    lobbyNotice = '';
     if (capabilities !== undefined) admissionScopes[peerId] = [...capabilities];
     // The engine is authoritative about who is banned: a kicked peer that knocks again must
     // not be let in at the transport either (the room keeps no ban list of its own).
@@ -1024,7 +1033,9 @@
       await session?.deny(peerId);
       return;
     }
-    admitTransport(peerId);
+    admitTransport(peerId, (message) => {
+      lobbyNotice = message;
+    });
   }
 
   async function deny(peerId: string): Promise<void> {
@@ -1407,9 +1418,8 @@
 <svelte:window onkeydown={onUndoKey} />
 
 {#snippet identity()}
-  <!-- Plain for everyone: who this browser is in the room. Where the session runs and which
-       role this is belong to the facilitator, behind a disclosure; others get them as text only. -->
   {#if view?.phase === 'admitted'}
+    {#if view.ownPeerId}<code hidden data-testid="own-peer-id">{view.ownPeerId}</code>{/if}
     You are in as <strong data-testid="own-name">{view.name}</strong>
     {#if hostIsAgent}
       <span class="badge badge-outline badge-sm ml-1" data-testid="state-host-agent-badge">
@@ -1417,24 +1427,25 @@
       </span>
     {/if}
     {#if roles}
-      {#if roles.stateHost || view.isHost}
-        <details class="mt-1 opacity-75" data-testid="room-internals">
-          <summary class="cursor-pointer underline underline-offset-4">How this room runs</summary>
-          <p class="mt-1">{@render roleFacts()}</p>
-        </details>
-      {:else}
-        <span class="sr-only">{@render roleFacts()}</span>
-      {/if}
+      <!-- What this person may do, from their capabilities and any acting role — never from
+           which device happens to hold the session state (ADR 0033). -->
+      <p class="mt-1 opacity-75">
+        You are here as
+        <strong data-testid="own-role">
+          {ownRoleTitle({ ownPeerId: flow?.ownPeerId ?? view.ownPeerId, view: flowView })}
+        </strong>.
+      </p>
+      <!-- Where the session runs is device detail: kept inside the disclosure for everyone. -->
+      <details class="mt-1 opacity-75" data-testid="room-internals">
+        <summary class="cursor-pointer underline underline-offset-4">How this room runs</summary>
+        <p class="mt-1">{@render roleFacts()}</p>
+      </details>
     {/if}
   {/if}
 {/snippet}
 
 {#snippet roleFacts()}
-  {#if view?.ownPeerId}<code hidden data-testid="own-peer-id">{view.ownPeerId}</code>{/if}
-  You are here as
-  <strong data-testid="own-role">
-    {roles?.stateHost ? selfTitle('state-host') : selfTitle('participant')}
-  </strong>. The session runs on
+  The session runs on
   <strong data-testid="state-host-name">
     {roles?.hostName || 'nobody yet'}
   </strong>{roles?.stateHost ? ' (this device)' : ''}. This room was opened on
@@ -1574,12 +1585,14 @@
       artifacts={flowView.artifacts}
       ownPeerId={flow?.ownPeerId ?? ''}
       visibility={stepVisibility}
+      stepKey={`${flowView.structureIndex}:${flowView.stepId}:${flowView.round}`}
       routing={flowView.routing}
       myCard={flowView.myCard}
       onSaveNote={(artifactId, text, attachedTo, options) =>
         flow?.saveNote(artifactId, text, attachedTo, undefined, options)}
       onEditNote={(artifactId, noteId, text, attachedTo) =>
         flow?.editNote(artifactId, noteId, text, attachedTo)}
+      onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
     />
   {/if}
 {/snippet}
@@ -1674,6 +1687,7 @@
           onAdmit={admit}
           onDeny={deny}
           paused={doorShut ? LOBBY_PAUSED : null}
+          notice={lobbyNotice || null}
           {started}
         />
         <Roster
@@ -1766,6 +1780,7 @@
           onAdmit={admit}
           onDeny={deny}
           paused={doorShut ? LOBBY_PAUSED : null}
+          notice={lobbyNotice || null}
           {started}
         />
       {/if}
@@ -1901,7 +1916,14 @@
       {#if running && flowView}
         <section class="flex flex-col gap-2">
           <h3 class="font-display text-3xl">{flowView.stepTitle}</h3>
-          <p class="text-base">{flowView.prompt}</p>
+          {#if flowView.question}
+            <p class="text-base font-semibold" data-testid="instructions-question">
+              {flowView.question}
+            </p>
+          {/if}
+          {#if flowView.prompt}
+            <p class="text-base" data-testid="instructions-prompt">{flowView.prompt}</p>
+          {/if}
           {#if flowView.canFacilitate && facilitatorNote}
             <p class="rounded-box bg-base-100 p-3 text-sm">
               <span class="font-semibold">For the facilitator:</span>

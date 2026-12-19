@@ -348,19 +348,19 @@ function sceneTemplate(layout: Extract<Layout, { kind: 'scene' }>): BoardTemplat
       );
     }
     if (layout.y !== undefined) {
+      // Both y-axis words sit horizontally at the top-left, stacked; rotated on the same line
+      // they ran into each other and into the x-axis label on a phone.
       texts.push(
         {
           text: layout.y.high,
-          at: { x: 0.03, y: 0.02 },
-          anchor: 'end',
-          rotate: -90,
+          at: { x: 0.015, y: 0.07 },
+          anchor: 'start',
           size: 'small',
         },
         {
           text: layout.y.low,
-          at: { x: 0.03, y: 0.985 },
+          at: { x: 0.015, y: 0.15 },
           anchor: 'start',
-          rotate: -90,
           size: 'small',
         },
       );
@@ -471,11 +471,35 @@ export function boardTemplateOf(layout: Layout | undefined): BoardTemplate | und
   }
 }
 
+/** Break a long end word onto two lines so the label stays clear of the other labels. */
+function twoLine(text: string): string {
+  const words = text
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word !== '');
+  if (words.length < 2 || text.length <= 10) return text;
+  let best = 1;
+  let bestDiff = Infinity;
+  let count = 0;
+  for (let index = 1; index < words.length; index += 1) {
+    count += words[index - 1]!.length;
+    const diff = Math.abs(count - text.length / 2);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = index;
+    }
+    count += 1;
+  }
+  return `${words.slice(0, best).join(' ')}\n${words.slice(best).join(' ')}`;
+}
+
 function spectrumTemplate(layout: Extract<Layout, { kind: 'spectrum' }>): AxisTemplate {
+  // The three labels sit above the line: below it, the dot names take the remaining height on
+  // a phone. The end words break onto two lines so they never reach the middle.
   const texts: TemplateText[] = [
-    { text: layout.low, at: { x: 0.05, y: 0.82 }, anchor: 'start' },
-    { text: layout.high, at: { x: 0.95, y: 0.82 }, anchor: 'end' },
-    { text: 'the fold', at: { x: 0.5, y: 0.82 }, size: 'small' },
+    { text: twoLine(layout.low), at: { x: 0.05, y: 0.24 }, anchor: 'start' },
+    { text: twoLine(layout.high), at: { x: 0.95, y: 0.24 }, anchor: 'end' },
+    { text: 'the fold', at: { x: 0.5, y: 0.24 }, size: 'small' },
   ];
   const stops = layout.stops;
   if (stops !== undefined) {

@@ -8,6 +8,8 @@
  * to an in-memory store, exactly like the restore cache.
  */
 import {
+  commitmentLine,
+  isVisibleTo,
   linesOf,
   ownerLabel,
   stepArtifacts,
@@ -31,6 +33,8 @@ export interface HistoryEntry {
   /** Milliseconds since the epoch, when the entry was written. */
   readonly savedAt: number;
   readonly participantCount: number;
+  /** The peer whose copy this is, so their own private values stay readable on this device. */
+  readonly viewer?: string;
   /** The full export document (snapshot + events). */
   readonly file: SessionFile;
 }
@@ -105,13 +109,18 @@ export function indexedDbHistoryStore(
 }
 
 /** True when `query` is empty, or appears (case-insensitively) in the title, room or output. */
-export function matchesQuery(entry: HistoryEntry, query: string): boolean {
+export function matchesQuery(
+  entry: HistoryEntry,
+  query: string,
+  viewer: string | null = entry.viewer ?? null,
+): boolean {
   const needle = query.trim().toLowerCase();
   if (needle === '') return true;
   if (entry.title.toLowerCase().includes(needle)) return true;
   if (entry.roomId.toLowerCase().includes(needle)) return true;
-  return entry.file.snapshot.state.outputs.some((output) =>
-    output.text.toLowerCase().includes(needle),
+  const state = entry.file.snapshot.state;
+  return state.outputs.some(
+    (output) => isVisibleTo(state, output, viewer) && output.text.toLowerCase().includes(needle),
   );
 }
 
@@ -188,12 +197,13 @@ function entriesOf(string: SessionState['string']): Array<{
 function resultEntries(
   state: SessionState,
   instance: readonly Artifact[],
+  outputs: readonly Artifact[],
   step: StepPlan,
   declared: ArtifactPlan,
   values: readonly Artifact[],
 ): ResultEntry[] {
   if (declared.kind === 'votes') {
-    const lines = linesOf(state, declared, values, instance, step.artifacts).filter(
+    const lines = linesOf(state, declared, values, instance, step.artifacts, outputs).filter(
       (line) => line.trim() !== '',
     );
     return lines.length === 0 ? [] : [{ who: '', lines }];
@@ -201,7 +211,7 @@ function resultEntries(
   const entries: ResultEntry[] = [];
   for (const value of values) {
     if (value.deleted === true) continue;
-    const lines = linesOf(state, declared, [value], instance, step.artifacts).filter(
+    const lines = linesOf(state, declared, [value], instance, step.artifacts, outputs).filter(
       (line) => line.trim() !== '',
     );
     if (lines.length === 0) continue;
@@ -213,15 +223,19 @@ function resultEntries(
 interface Commitment {
   readonly owner: string;
   readonly text: string;
+  readonly stepId: string;
+  readonly artifactId: string;
+  readonly due?: string;
   readonly updatedAt: number;
 }
 
 /** One commitment per owner: their latest live output declared as a commitment. */
-function commitmentsOf(state: SessionState): Commitment[] {
+function commitmentsOf(state: SessionState, viewer: string | null = null): Commitment[] {
   const chosen = new Map<string, Commitment>();
   const order: string[] = [];
   for (const output of state.outputs) {
     if (output.deleted === true) continue;
+    if (!isVisibleTo(state, output, viewer)) continue;
     const structure = structureOf(state, output);
     const declared = stepArtifacts(structure, output.stepId).find(
       (candidate) => candidate.id === output.artifactId,
@@ -233,6 +247,9 @@ function commitmentsOf(state: SessionState): Commitment[] {
       chosen.set(output.owner, {
         owner: output.owner,
         text: output.text,
+        stepId: output.stepId,
+        artifactId: output.artifactId,
+        ...(output.due !== undefined ? { due: output.due } : {}),
         updatedAt: output.updatedAt,
       });
     }
@@ -241,20 +258,25 @@ function commitmentsOf(state: SessionState): Commitment[] {
 }
 
 /** Turn a session state into the readable, structure-by-structure results view. */
-export function sessionResults(state: SessionState): SessionResults {
+export function sessionResults(state: SessionState, viewer: string | null = null): SessionResults {
   const structures: ResultStructure[] = [];
+  const outputs = state.outputs.filter((output) => isVisibleTo(state, output, viewer));
   for (const { index, structure } of entriesOf(state.string)) {
     const entry = state.string.steps[index];
     const instance = state.outputs.filter(
-      (output) => output.entry === undefined || output.entry === index,
+      (output) =>
+        (output.entry === undefined || output.entry === index) &&
+        isVisibleTo(state, output, viewer),
     );
     const steps: ResultStep[] = [];
     for (const step of structure.steps) {
       const groups: ResultGroup[] = [];
       for (const declared of step.artifacts) {
         if (declared.kind === 'none') continue;
-        const values = valuesAt(state.outputs, index, step.id, declared.id);
-        const entries = resultEntries(state, instance, step, declared, values);
+        const values = valuesAt(state.outputs, index, step.id, declared.id).filter((value) =>
+          isVisibleTo(state, value, viewer),
+        );
+        const entries = resultEntries(state, instance, outputs, step, declared, values);
         if (entries.length === 0) continue;
         groups.push({ label: declared.label ?? declared.id, entries });
       }
@@ -271,9 +293,9 @@ export function sessionResults(state: SessionState): SessionResults {
     title: state.string.title,
     participants: state.roster.map((member) => member.name),
     structures,
-    commitments: commitmentsOf(state).map((commitment) => ({
+    commitments: commitmentsOf(state, viewer).map((commitment) => ({
       who: ownerLabel(state, commitment.owner),
-      text: commitment.text,
+      text: commitmentLine(state, commitment),
     })),
   };
 }

@@ -90,6 +90,9 @@ export interface RuntimeRoom {
   readonly state: RoomState;
   readonly transport: {
     app?(topic: string, payload: Record<string, unknown>): Promise<void>;
+    appTo?(peer: string, topic: string, payload: Record<string, unknown>): Promise<unknown>;
+    appAll?(topic: string, payload: Record<string, unknown>): Promise<void>;
+    removeMember?(peerId: string): void;
   } | null;
 }
 
@@ -143,6 +146,25 @@ export function hostFromElection(
 /** The title the page shows for this browser's part in the session. */
 export function selfTitle(role: 'state-host' | 'participant'): string {
   return role === 'state-host' ? 'state host' : 'participant';
+}
+
+/**
+ * The person's role, said from what they may do and whether they are acting for an away
+ * owner — never from which device happens to hold the session state (ADR 0033): a browser
+ * that runs the engine is not therefore a host, and a host is still a host while somebody
+ * else's device runs it.
+ */
+export function ownRoleTitle(options: {
+  readonly ownPeerId: string;
+  readonly view: Pick<FlowView, 'acting' | 'roomHost' | 'roster' | 'canHost'> | null;
+}): string {
+  const { view, ownPeerId } = options;
+  if (view === null) return 'participant';
+  if (view.acting !== null && view.acting === ownPeerId) {
+    const owner = view.roster.find((member) => member.peer === view.roomHost)?.name;
+    return `hosting while ${owner !== undefined && owner !== '' ? owner : 'the host'} is away`;
+  }
+  return view.canHost || view.roomHost === ownPeerId ? 'host' : 'participant';
 }
 
 /**
@@ -245,6 +267,7 @@ export function flowLinkFor(transport: {
   app?(topic: string, payload: Record<string, unknown>): Promise<unknown>;
   appTo?(peer: string, topic: string, payload: Record<string, unknown>): Promise<unknown>;
   appAll?(topic: string, payload: Record<string, unknown>): Promise<void>;
+  removeMember?(peerId: string): void;
 }): ResilientFlowOptions['transport'] {
   return {
     send: (peer, body) => {
@@ -264,10 +287,14 @@ export function flowLinkFor(transport: {
       const sent = transport.appAll
         ? transport.appAll(FLOW_TOPIC, body)
         : transport.app?.(FLOW_TOPIC, body);
-      void sent?.catch((error: unknown) => {
-        trace('broadcast-fail', `${String(body['type'])}:${String(error)}`);
-      });
+      if (sent === undefined) return undefined;
+      return sent
+        .catch((error: unknown) => {
+          trace('broadcast-fail', `${String(body['type'])}:${String(error)}`);
+        })
+        .then(() => undefined);
     },
+    remove: (peer) => transport.removeMember?.(peer),
   };
 }
 

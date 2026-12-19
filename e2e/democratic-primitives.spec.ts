@@ -736,6 +736,35 @@ test.describe('democratic primitives in the browser', () => {
     }
   });
 
+  test('Value Chain Map: one person can add two components and keeps both', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, 'value-chain-map', ['Ada']);
+    const ada = guest(room, 0);
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('List the components');
+      const writing = [
+        [room.page, ['Checkout API', 'Payment provider']],
+        [ada, ['User app', 'Email']],
+      ] as const;
+      for (const [page, texts] of writing) {
+        for (const text of texts) {
+          await page.getByTestId('note-input').fill(text);
+          await page.getByTestId('note-input').press('Enter');
+          await expect(page.getByTestId('composer-card').filter({ hasText: text })).toHaveCount(1);
+        }
+        await expect(page.getByTestId('composer-card')).toHaveCount(2);
+      }
+
+      await advanceTo(room, 'Place the components');
+      for (const page of [room.page, ada]) {
+        await expect(page.getByTestId('placement-unplaced')).toHaveCount(4);
+      }
+    } finally {
+      await room.close();
+    }
+  });
+
   test('Side boards: a recipe carries them, and a guest posts and marks an item addressed before start', async ({
     browser,
   }) => {

@@ -2,21 +2,35 @@
   import { Plus } from '@lucide/svelte';
   import type { ArtifactView, FlowView } from '@libcon/agent-peer';
   import type { StepVisibility } from '@libcon/structures';
+  import {
+    commitmentSaveOf,
+    commitmentUnchanged,
+    composerCardsFor,
+    composerSaveTarget,
+    refreshComposerDrafts,
+    resetComposerDrafts,
+    type ComposerDraftState,
+  } from '#lib/room/composer';
 
   /**
    * The writing a running step asks for, set in the anchor under the prompt: one composer per
-   * declared artifact that takes words (`notes`, `commitment`, `list`). A person has one answer
-   * per `notes` or `commitment` artifact: saving again edits that answer in place, it never adds
-   * a second one. A slotted notes artifact picks its column with a slot picker, shows the
-   * declaration's prefix before the cursor (ADR 0035 §8), and a commitment that asks for a date
-   * offers an optional by-when input (ADR 0035 §11). In a build route the card handed to the
-   * writer this round sits above the build composer and the new card hangs on it (ADR 0035 §9).
+   * declared artifact that takes words (`notes`, `commitment`, `list`). A `notes` artifact with
+   * `multiple: true` takes many cards per person: the composer always adds, and the person's
+   * cards are listed under it with edit and delete. Any other `notes` artifact keeps one answer
+   * per person, edited in place only when born in this step (a carried card starts empty and
+   * adds). A slotted notes artifact picks its column with a slot picker, shows the declaration's
+   * prefix before the cursor (ADR 0035 §8), and a commitment that asks for a date offers an
+   * optional by-when input (ADR 0035 §11). In a build route the card handed to the writer this
+   * round sits above the build composer and the new card hangs on it (ADR 0035 §9). Drafts
+   * clear whenever the structure, step or round changes, so a stale build is never reposted.
    * The board shows what everybody wrote (`ArtifactPanels`).
    */
   interface Props {
     readonly artifacts: readonly ArtifactView[];
     readonly ownPeerId: string;
     readonly visibility: StepVisibility;
+    /** Identity of the sitting (`structureIndex:stepId:round`): a change clears drafts. */
+    readonly stepKey?: string;
     /** The step's routing, when it routes cards (`build` hangs new cards on the routed card). */
     readonly routing?: FlowView['routing'];
     /** The card dealt to this person in a routing round, or null when there were fewer cards. */
@@ -33,10 +47,21 @@
       text: string,
       attachedTo?: string,
     ) => void;
+    /** Tear one of this person's own cards off the board (the "Your cards" list). */
+    readonly onDeleteNote: (artifactId: string, noteId: string) => void;
   }
 
-  let { artifacts, ownPeerId, visibility, routing, myCard, onSaveNote, onEditNote }: Props =
-    $props();
+  let {
+    artifacts,
+    ownPeerId,
+    visibility,
+    stepKey = '',
+    routing,
+    myCard,
+    onSaveNote,
+    onEditNote,
+    onDeleteNote,
+  }: Props = $props();
 
   const WRITABLE = new Set(['notes', 'commitment', 'list']);
 
@@ -46,20 +71,37 @@
       (artifact, index) =>
         WRITABLE.has(artifact.kind) &&
         // In a build round the routed board is read-only: the handed card sits above the
-        // build composer and the new card hangs on it.
+        // build composer and the new card hangs on it (its `attachTo` names the routed
+        // artifact). An attached card artifact is composed only in that build round; elsewhere
+        // the board shows it read-only.
+        !(
+          artifact.kind === 'notes' &&
+          artifact.attachTo !== undefined &&
+          !(routing?.action === 'build' && artifact.attachTo === routing.of)
+        ) &&
         !(routing?.action === 'build' && artifact.artifactId === routing.of) &&
         artifacts.findIndex((candidate) => candidate.artifactId === artifact.artifactId) === index,
     ),
   );
 
-  /** What the person is typing, keyed by artifact and (for slotted notes) slot. */
-  let drafts = $state<Record<string, string>>({});
-  /** The optional by-when date a commitment composer carries, keyed by artifact id. */
-  let dueDrafts = $state<Record<string, string>>({});
-  /** The slot selected in each slotted notes composer, keyed by artifact id. */
-  let chosenSlots = $state<Record<string, string>>({});
+  /** Drafts, dates and slots, reset whenever the structure, step or round changes. */
+  let composer = $state<ComposerDraftState>(resetComposerDrafts(''));
   /** The artifact whose last submit was empty: say why nothing was saved. */
   let emptyFor = $state<string | null>(null);
+  /** The artifact key whose last many-card save landed, for the "Saved." line. */
+  let savedKey = $state<string | null>(null);
+  /** The card open in the "Your cards" inline editor, and its draft tail. */
+  let editingCard = $state<string | null>(null);
+  let editDraft = $state('');
+
+  $effect(() => {
+    if (composer.stepKey === stepKey) return;
+    composer = refreshComposerDrafts(composer, stepKey);
+    emptyFor = null;
+    savedKey = null;
+    editingCard = null;
+    editDraft = '';
+  });
 
   const AUDIENCE: Record<StepVisibility, string> = {
     all: 'Shared with the whole room.',
@@ -72,7 +114,7 @@
     if (artifact.kind !== 'notes' || artifact.slots === undefined || artifact.slots.length === 0) {
       return undefined;
     }
-    return chosenSlots[artifact.artifactId] ?? artifact.slots[0]?.id;
+    return composer.chosenSlots[artifact.artifactId] ?? artifact.slots[0]?.id;
   }
 
   /** The draft key: one draft per artifact, or per slot when the artifact is slotted. */
@@ -101,30 +143,6 @@
     const trimmed = tail.trim();
     if (prefix === '' || trimmed.startsWith(prefix)) return trimmed;
     return `${prefix}${trimmed}`;
-  }
-
-  /** This person's own answer to a participant-scoped `notes` artifact (not slotted), if any. */
-  function mineOf(artifact: ArtifactView): ArtifactView | undefined {
-    if (artifact.scope !== 'participant') return undefined;
-    return artifacts.findLast(
-      (candidate) =>
-        candidate.artifactId === artifact.artifactId &&
-        candidate.owner === ownPeerId &&
-        candidate.text !== '' &&
-        candidate.slot === undefined,
-    );
-  }
-
-  /** This person's own card in one slot of a slotted notes artifact, if they wrote one. */
-  function mineInSlot(artifact: ArtifactView, slotId: string): ArtifactView | undefined {
-    if (artifact.scope !== 'participant') return undefined;
-    return artifacts.findLast(
-      (candidate) =>
-        candidate.artifactId === artifact.artifactId &&
-        candidate.owner === ownPeerId &&
-        candidate.text !== '' &&
-        candidate.slot === slotId,
-    );
   }
 
   /** This person's own answer to a participant-scoped commitment, if any. */
@@ -175,11 +193,23 @@
     );
   }
 
-  /** The card this composer edits for a notes artifact, following the selected slot. */
-  function mineFor(artifact: ArtifactView, slotId: string | undefined): ArtifactView | undefined {
+  /**
+   * The one card this composer edits in place, following the selected slice of the artifact:
+   * a build round's own build (born in this round, hanging on the handed card), or a single
+   * answer born in this step. A carried card is never edited here.
+   */
+  function editableOf(
+    artifact: ArtifactView,
+    slotId: string | undefined,
+  ): ArtifactView | undefined {
     const buildCard = buildCardOf(artifact);
     if (buildCard !== undefined) return roundBuildOf(artifact, buildCard);
-    return slotId === undefined ? mineOf(artifact) : mineInSlot(artifact, slotId);
+    return composerCardsFor(artifacts, artifact, ownPeerId, slotId).editable;
+  }
+
+  /** The card rule for one notes artifact in the running step. */
+  function ruleOf(artifact: ArtifactView, slotId: string | undefined) {
+    return composerCardsFor(artifacts, artifact, ownPeerId, slotId);
   }
 
   /** Enter posts, Shift+Enter makes a new line: the same composer gesture as every board. */
@@ -192,26 +222,34 @@
   /** Switching slots loads this person's card for that slot into its own draft. */
   function changeSlot(artifact: ArtifactView, event: Event): void {
     const slotId = (event.currentTarget as HTMLSelectElement).value;
-    chosenSlots[artifact.artifactId] = slotId;
+    composer.chosenSlots[artifact.artifactId] = slotId;
     const key = draftKey(artifact, slotId);
-    if (drafts[key] !== undefined) return;
-    const mine = mineInSlot(artifact, slotId);
-    drafts[key] = mine === undefined ? '' : tailOf(mine.text, prefixOf(artifact, slotId));
+    if (composer.drafts[key] !== undefined) return;
+    const editable = editableOf(artifact, slotId);
+    composer.drafts[key] =
+      editable === undefined ? '' : tailOf(editable.text, prefixOf(artifact, slotId));
   }
 
-  /** An answer is edited where it is written: its field holds the saved text until it changes. */
+  /** An answer is edited where it is written; a carried card never prefills a one-answer step. */
   $effect(() => {
     for (const artifact of declared) {
       const slotId = slotIdOf(artifact);
       const key = draftKey(artifact, slotId);
       if (artifact.kind === 'notes') {
-        if (drafts[key] !== undefined) continue;
-        const mine = mineFor(artifact, slotId);
-        if (mine) drafts[key] = tailOf(mine.text, prefixOf(artifact, slotId));
+        if (composer.drafts[key] !== undefined) continue;
+        const editable = editableOf(artifact, slotId);
+        if (editable !== undefined) {
+          composer.drafts[key] = tailOf(editable.text, prefixOf(artifact, slotId));
+        }
       } else if (artifact.kind === 'commitment') {
-        if (dueDrafts[artifact.artifactId] !== undefined) continue;
         const mine = myCommitmentOf(artifact);
-        if (mine?.dueDate !== undefined) dueDrafts[artifact.artifactId] = mine.dueDate;
+        // The promise text is prefilled so a date-only change keeps it (ADR 0035 §11).
+        if (composer.drafts[key] === undefined && mine !== undefined) {
+          composer.drafts[key] = mine.text;
+        }
+        if (composer.dueDrafts[artifact.artifactId] === undefined && mine?.dueDate !== undefined) {
+          composer.dueDrafts[artifact.artifactId] = mine.dueDate;
+        }
       }
     }
   });
@@ -222,39 +260,105 @@
     if (buildCard === null) return;
     const slotId = slotIdOf(artifact);
     const key = draftKey(artifact, slotId);
-    const typed = (drafts[key] ?? '').trim();
+    const typed = (composer.drafts[key] ?? '').trim();
+    const prefix = prefixOf(artifact, slotId);
+    if (artifact.kind === 'list') {
+      if (typed === '') {
+        emptyFor = artifact.artifactId;
+        return;
+      }
+      emptyFor = null;
+      onSaveNote(artifact.artifactId, typed);
+      composer.drafts[key] = '';
+      return;
+    }
+    if (artifact.kind === 'commitment') {
+      const existing = myCommitmentOf(artifact);
+      const due = composer.dueDrafts[artifact.artifactId] ?? '';
+      const save = commitmentSaveOf(typed, due, existing);
+      if (save === null) {
+        emptyFor = artifact.artifactId;
+        return;
+      }
+      emptyFor = null;
+      if (commitmentUnchanged(existing, save)) {
+        composer.drafts[key] = save.text;
+        return;
+      }
+      onSaveNote(
+        artifact.artifactId,
+        save.text,
+        undefined,
+        save.due !== undefined ? { due: save.due } : undefined,
+      );
+      composer.drafts[key] = save.text;
+      return;
+    }
     if (typed === '') {
       emptyFor = artifact.artifactId;
       return;
     }
     emptyFor = null;
-    const prefix = prefixOf(artifact, slotId);
     const text = prefix !== '' && !typed.startsWith(prefix) ? `${prefix}${typed}` : typed;
-    if (artifact.kind === 'list') {
-      onSaveNote(artifact.artifactId, typed);
-      drafts[key] = '';
-      return;
-    }
-    if (artifact.kind === 'commitment') {
-      const due = (dueDrafts[artifact.artifactId] ?? '').trim();
-      onSaveNote(artifact.artifactId, text, undefined, due !== '' ? { due } : undefined);
-      drafts[key] = '';
-      return;
-    }
-    // A note answer stays in its field: the field is the answer, and saving again changes it.
-    drafts[key] = typed;
-    const mine = mineFor(artifact, slotId);
-    if (mine?.text === text) return;
-    if (mine?.noteId !== undefined) {
-      onEditNote(artifact.artifactId, mine.noteId, text, buildCard?.noteId);
-    } else {
+    const rule = ruleOf(artifact, slotId);
+    const editable = editableOf(artifact, slotId);
+    const target = composerSaveTarget(rule, editable);
+    if (target.kind === 'add') {
       onSaveNote(
         artifact.artifactId,
         text,
         buildCard?.noteId,
         slotId !== undefined ? { slot: slotId } : undefined,
       );
+      if (rule.multiple) {
+        // Many-card composers empty the field for the next card; single answers stay visible.
+        composer.drafts[key] = '';
+        savedKey = key;
+      } else {
+        composer.drafts[key] = typed;
+      }
+      return;
     }
+    composer.drafts[key] = typed;
+    if (editable?.text === text) return;
+    onEditNote(artifact.artifactId, target.noteId, text, buildCard?.noteId);
+  }
+
+  function startEditingCard(artifact: ArtifactView, card: ArtifactView): void {
+    if (card.noteId === undefined) return;
+    editingCard = card.noteId;
+    editDraft = tailOf(card.text, prefixOf(artifact, card.slot));
+  }
+
+  function cancelEditingCard(): void {
+    editingCard = null;
+    editDraft = '';
+  }
+
+  function saveCardEdit(event: SubmitEvent, artifact: ArtifactView, card: ArtifactView): void {
+    event.preventDefault();
+    if (card.noteId === undefined) return;
+    const tail = editDraft.trim();
+    if (tail === '') return;
+    const prefix = prefixOf(artifact, card.slot);
+    const text = prefix !== '' && !tail.startsWith(prefix) ? `${prefix}${tail}` : tail;
+    if (text !== card.text) onEditNote(artifact.artifactId, card.noteId, text);
+    cancelEditingCard();
+  }
+
+  function editCardKey(event: KeyboardEvent): void {
+    event.stopPropagation();
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelEditingCard();
+    }
+  }
+
+  function deleteCard(artifact: ArtifactView, card: ArtifactView): void {
+    if (card.noteId !== undefined) onDeleteNote(artifact.artifactId, card.noteId);
   }
 </script>
 
@@ -262,7 +366,8 @@
   {@const slotId = slotIdOf(artifact)}
   {@const key = draftKey(artifact, slotId)}
   {@const prefix = prefixOf(artifact, slotId)}
-  {@const mine = artifact.kind === 'notes' ? mineFor(artifact, slotId) : undefined}
+  {@const rule = artifact.kind === 'notes' ? ruleOf(artifact, slotId) : undefined}
+  {@const mine = artifact.kind === 'notes' ? editableOf(artifact, slotId) : undefined}
   {@const isNote = artifact.kind === 'notes'}
   {@const buildCard = buildCardOf(artifact)}
   <section class="flex min-w-0 flex-col gap-2" data-testid="step-composer">
@@ -285,19 +390,6 @@
       </label>
     {/if}
 
-    {#if artifact.kind === 'commitment' && artifact.due === true}
-      <label class="flex flex-col gap-1">
-        <span class="label-caps opacity-70">By when (optional)</span>
-        <input
-          type="date"
-          class="input input-sm w-auto self-start"
-          data-testid="commitment-due-input"
-          data-artifact={artifact.artifactId}
-          bind:value={dueDrafts[artifact.artifactId]}
-        />
-      </label>
-    {/if}
-
     {#if buildCard !== undefined}
       <section class="rounded-box bg-base-200 p-3" data-testid="build-card">
         <p class="label-caps opacity-80">The card handed to you this round</p>
@@ -313,7 +405,7 @@
       </section>
     {/if}
 
-    <form onsubmit={(event) => save(event, artifact)} class="flex items-end gap-2">
+    <form onsubmit={(event) => save(event, artifact)} class="flex flex-wrap items-end gap-2">
       <label class="min-w-0 flex-1">
         <span class="sr-only">{artifact.label}</span>
         {#if artifact.kind === 'list'}
@@ -323,7 +415,7 @@
             placeholder="Add to the list… Enter to add"
             data-testid="artifact-input"
             data-artifact={artifact.artifactId}
-            bind:value={drafts[key]}
+            bind:value={composer.drafts[key]}
             maxlength="280"
           />
         {:else}
@@ -345,15 +437,34 @@
                 ? 'Build on the card above… Enter to save'
                 : artifact.kind === 'commitment'
                   ? 'My next step… Enter to save'
-                  : 'Write it… Enter to save'}
+                  : rule?.multiple === true
+                    ? 'Add a card… Enter to add'
+                    : 'Write it… Enter to save'}
               disabled={buildCard === null}
-              bind:value={drafts[key]}
+              bind:value={composer.drafts[key]}
               onkeydown={(event) => submitOnEnter(event)}
               maxlength="2000"
               rows="1"></textarea>
           </span>
         {/if}
       </label>
+      {#if artifact.kind === 'commitment' && artifact.due === true}
+        <label class="flex min-w-0 flex-col gap-1">
+          <span class="label-caps opacity-70">By when (optional)</span>
+          <input
+            type="date"
+            class="input input-sm w-auto self-start"
+            data-testid="commitment-due-input"
+            data-artifact={artifact.artifactId}
+            bind:value={composer.dueDrafts[artifact.artifactId]}
+            onkeydown={(event) => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              (event.currentTarget as HTMLInputElement).form?.requestSubmit();
+            }}
+          />
+        </label>
+      {/if}
       <button
         type="submit"
         class="btn btn-primary btn-circle"
@@ -370,8 +481,81 @@
       </p>
     {/if}
 
+    {#if rule?.multiple === true && rule.cards.length > 0}
+      <div class="flex flex-col gap-1" data-testid="composer-cards">
+        <p class="label-caps opacity-70">Your cards</p>
+        <ul class="flex flex-col gap-1">
+          {#each rule.cards as card (card.noteId ?? card.text)}
+            <li
+              class="rounded-box bg-base-200 px-2 py-1.5"
+              data-testid="composer-card"
+              data-note={card.noteId}
+            >
+              {#if editingCard === card.noteId}
+                <form
+                  class="flex items-end gap-1"
+                  onsubmit={(event) => saveCardEdit(event, artifact, card)}
+                >
+                  <label class="min-w-0 flex-1">
+                    <span class="sr-only">Edit {artifact.label}</span>
+                    <textarea
+                      class="textarea textarea-sm w-full text-base"
+                      data-testid="composer-card-edit"
+                      data-note={card.noteId}
+                      rows="1"
+                      maxlength="2000"
+                      bind:value={editDraft}
+                      onkeydown={(event) => editCardKey(event)}></textarea>
+                  </label>
+                  <button
+                    type="submit"
+                    class="btn btn-primary btn-xs"
+                    data-testid="composer-card-save"
+                  >
+                    Save
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-xs" onclick={cancelEditingCard}>
+                    Cancel
+                  </button>
+                </form>
+              {:else}
+                <div class="flex items-start justify-between gap-2">
+                  <span
+                    class="min-w-0 text-base leading-snug whitespace-pre-wrap"
+                    data-testid="composer-card-text"
+                  >
+                    {card.text}
+                  </span>
+                  <span class="flex shrink-0 gap-1">
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-xs"
+                      data-testid="composer-card-edit-start"
+                      data-note={card.noteId}
+                      onclick={() => startEditingCard(artifact, card)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-xs"
+                      data-testid="composer-card-delete"
+                      data-note={card.noteId}
+                      onclick={() => deleteCard(artifact, card)}
+                    >
+                      Delete
+                    </button>
+                  </span>
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+
     <p class="text-sm opacity-70" data-testid="step-audience">
-      {#if mine && fullText(artifact, drafts[key] ?? '') === mine.text}
+      {#if (mine && fullText(artifact, composer.drafts[key] ?? '') === mine.text) || (savedKey === key && (composer.drafts[key] ?? '') === '')}
         <span data-testid="answer-saved">Saved.</span>
       {:else if mine}
         <span>Enter saves the change.</span>

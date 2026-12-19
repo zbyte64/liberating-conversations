@@ -297,7 +297,9 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
 - **Built (ADR 0035):** ships as `nine-whys` (14 min): a purpose card, eight 1-minute
   why-chain rounds, then a room share. Cards self-attach into a chain (`attachTo` itself,
   `depth` 9) drawn as a downward `chain-ladder`; writing past the depth or off the chain is
-  refused (`invalid`/`unknown-note`). Share is optional by design — nobody must reach nine.
+  refused (`invalid`/`unknown-note`), and only the chain's owner can attach into it. The
+  ladder offers Why? on the viewer's own chain's last card; the Share step is read-only and
+  highlights each chain's last card. Share is optional by design — nobody must reach nine.
 
 ### Wicked Questions
 
@@ -388,8 +390,11 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   and "share" read as toggles that did nothing. Cards are a notes board (edit, tear off),
   private while written alone. "Bring to my group" is the card's `shared` status and the group
   step carries only shared cards (`carryStatus`), so a card kept back never reaches the group
-  or the room. The consultation step shows the group's brought cards beside mine, and the
-  closing step writes "My next step" as one card beside the room's.
+  or the room. The consultation step shows the group's brought cards beside mine, with an
+  attached group-visible `help` notes artifact on each brought card (the group and facilitators
+  see it), a read-only "Kept with you" strip of the author's kept-back cards, and an "Offer
+  help on this card" composer under each card. The closing step writes "My next step" as one
+  card beside the room's.
 
 ### Troika Consulting [Phase 8]
 
@@ -413,11 +418,11 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   the flagship case for role-aware views.
 - **Built (Phase 8):** `packages/structures/src/troika-consulting.ts` on the `troika-seats`
   surface: the client rotates by `roles`, the consultants' ideas are `hiddenFrom: 'client'`
-  during consult and reach the client at the turn-back, and the client keeps a held takeaways
-  pad (VISUAL_LIBRARIES.md §4.6). Five rounds (every person in a group of five is client
-  once); a round no group has a client for (round 4 with only trios) is skipped and
-  announced, so a room of three runs three rounds. The plenary insights are held (sealed)
-  until the facilitator releases them.
+  during consult and reach the client at the turn-back, and the client keeps an author-only
+  takeaways pad (`reveal: 'never'`, VISUAL_LIBRARIES.md §4.6). Five rounds (every person in a
+  group of five is client once); a round no group has a client for (round 4 with only trios)
+  is skipped and announced, so a room of three runs three rounds. The plenary insights wall
+  is held (sealed) until the facilitator releases it.
 
 ### What, So What, Now What? [v1]
 
@@ -545,8 +550,9 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   surface: the select step takes volunteers' challenges and the client order, each round's
   client picks up to three consultants (`spotlight` command, `pick: 'chosen'`), the client
   turns away during consult while advice stays hidden from them until takeaways, observers
-  share observations in satellite groups without the spotlight people, and the insights step
-  runs as a Chatterfall.
+  share observations in satellite groups without the spotlight people, and the insights and
+  closing walls run as held Chatterfalls released by the facilitator. The client's takeaways
+  are author-only (`reveal: 'never'`) and never appear in another person's summary or export.
 
 ### Min Specs [Phase 8]
 
@@ -1053,7 +1059,9 @@ Order follows the site's Structures menu. Entries marked **[v1]** ship today
   surface with the `spiral-journal` template: four quadrants, one prompt per quadrant, each
   step filling its quadrant (`activeZone`). The prompt steps write one `journal` notes
   artifact; circling marks a card `circled`, and the share step carries only circled cards
-  (`carryStatus`). The spiral step is decorative and asks for no note.
+  (`carryStatus`); uncircled cards stay their author's in later steps and exports, and the
+  closing insights wall is held until the facilitator releases it. The spiral step is
+  decorative and asks for no note.
 
 
 ### Folding Spectrogram
@@ -1242,7 +1250,8 @@ file plus shared surfaces (`layout`, `placement-board`, `verdict-board`, `chain-
 - **Consent Round** (`consent-round`, 13 min) — propose cards starting "We propose that …"
   (4) → per-card consent (agree / not-yet / object, 4) → rework objected cards with attached
   notes (5). A `choice` with the fixed `consent: true` options, drawn by `verdict-board`;
-  a card is agreed when nobody objects, `not-yet` asks to be heard first.
+  a card is agreed when somebody answers and nobody objects, `not-yet` asks to be heard
+  first, and a card nobody answers is unanswered ("No one responded"), never agreed.
 - **Brainwriting Round** (`brainwriting-round`, 18 min) — each writes one idea (3) → three
   4-minute routed build rounds → budget vote (3). Routing `action: 'build'` hands every
   writer another person's card each round; their build card must hang on the routed card

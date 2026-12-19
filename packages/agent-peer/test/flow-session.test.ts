@@ -386,3 +386,53 @@ describe('flow session: group-visible steps keep their material to the group', (
     expect(purposes).toEqual(['Ship the release safely']);
   });
 });
+
+describe('flow session: 15% help is shared with the group and facilitators, not outside', () => {
+  it('attaches help to a brought card and shows it to that group and the facilitator only', () => {
+    const names = ['Ada', 'Bo', 'Cy', 'Dee', 'Eve'];
+    const { host, session } = hub(names.map((name) => ({ peer: name.toLowerCase(), name })));
+    host.start('fifteen-percent-solutions');
+    const ada = session('ada');
+    ada.saveNote('solo-notes', 'ADA MOVES');
+    ada.saveNote('solo-notes', 'ADA KEPT');
+    const brought = ada
+      .view()
+      .artifacts.find(
+        (artifact) => artifact.artifactId === 'solo-notes' && artifact.text === 'ADA MOVES',
+      );
+    if (brought?.noteId === undefined) throw new Error('Ada wrote a card');
+    ada.markNote('solo-notes', brought.noteId, 'shared');
+
+    host.advance();
+    expect(ada.view().stepId).toBe('consultation');
+    const members = ada.view().myGroup?.members ?? [];
+    const helper = members.find((peer) => peer !== 'ada');
+    const outsider = names
+      .map((name) => name.toLowerCase())
+      .find((peer) => !members.includes(peer));
+    expect(helper).toBeDefined();
+    expect(outsider).toBeDefined();
+    if (helper === undefined || outsider === undefined) return;
+
+    session(helper).saveNote('help', 'Try one small ask', brought.noteId);
+    const helpTexts = (peer: string): string[] =>
+      session(peer)
+        .view()
+        .artifacts.filter((artifact) => artifact.artifactId === 'help' && artifact.text !== '')
+        .map((artifact) => artifact.text);
+    expect(helpTexts('ada')).toEqual(['Try one small ask']);
+    expect(helpTexts(helper)).toEqual(['Try one small ask']);
+    expect(helpTexts('host')).toEqual(['Try one small ask']);
+    expect(helpTexts(outsider)).toEqual([]);
+
+    // The card Ada kept back never reaches the group view; it stays on her own board.
+    expect(ada.view().myNotesBoard.map((card) => card.text)).toContain('ADA KEPT');
+    expect(
+      session(helper)
+        .view()
+        .artifacts.filter(
+          (artifact) => artifact.artifactId === 'solo-notes' && artifact.text === 'ADA KEPT',
+        ),
+    ).toEqual([]);
+  });
+});

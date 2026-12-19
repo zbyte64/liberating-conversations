@@ -36,6 +36,8 @@ interface BundledPeer {
     readonly groups: readonly { readonly names: readonly string[] }[];
   };
   readonly isHost: boolean;
+  /** True once the room removed this agent (a kick bans its peer for the session). */
+  readonly removed: boolean;
   readonly lastRefusal: string;
   command(command: Record<string, unknown>): Promise<{ accepted: boolean; reason?: string }>;
   startString(plan: unknown): void;

@@ -18,7 +18,7 @@ import {
   type DotLike,
   type SlotLike,
   type StatementCardInput,
-} from '#lib/surfaces/statement';
+} from '../src/statement.js';
 
 const SLOTS: SlotLike[] = [
   { id: 'who', label: 'Who', prefix: 'will ' },

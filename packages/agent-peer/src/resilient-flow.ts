@@ -96,8 +96,9 @@ export interface ResilientFlowOptions {
   readonly ownPeerId: string;
   readonly sessionId: string;
   readonly transport: {
-    send(peer: string, body: Record<string, unknown>): void;
-    broadcast(body: Record<string, unknown>): void;
+    send(peer: string, body: Record<string, unknown>): void | Promise<void>;
+    broadcast(body: Record<string, unknown>): void | Promise<void>;
+    remove?(peer: string): void;
   };
   readonly ownName: string;
   readonly hostPeerId?: string;
@@ -186,6 +187,12 @@ export class ResilientFlow {
    * bound elapsed): the room host is away from there on, until it is heard from again.
    */
   #roomHostLost = false;
+  /**
+   * The state host this browser took over from while the relay still listed it. An acting host
+   * who was also the state host is away from the takeover on, like the room host above, so the
+   * room does not wait for the relay before appointing the next acting host.
+   */
+  #lostHost = '';
   #lastStep = '';
   #lastRemainingMs: number | null = null;
   /** When the step line was last read from the host's state (the fake clock's time). */
@@ -382,10 +389,10 @@ export class ResilientFlow {
   ownerAway(): OwnerAwayView | null {
     const { roomHost, acting, roster } = this.state;
     if (!this.#roomHostAway()) return null;
-    const actingPresent = acting !== null && this.#isPresent(acting.peer);
+    const actingPresent = acting !== null && this.#inRoom(acting.peer);
     const successor = actingPresent
       ? acting.peer
-      : actingCandidateOf(this.state, (peer) => this.#isPresent(peer));
+      : actingCandidateOf(this.state, (peer) => this.#inRoom(peer));
     const since = this.#dutyAwaySince ?? this.#now();
     return {
       ownerName: roster.find((member) => member.peer === roomHost)?.name ?? '',
@@ -497,6 +504,11 @@ export class ResilientFlow {
     return peer === this.#ownPeer || this.#present(peer);
   }
 
+  /** Present for the host duties: listed by the relay, and not the state host this took over. */
+  #inRoom(peer: string): boolean {
+    return peer !== this.#lostHost && this.#isPresent(peer);
+  }
+
   /**
    * The room host is away when the relay no longer lists it. While it is still the state host,
    * it is also away once it has been silent past the window: the relay can take a moment to
@@ -520,7 +532,7 @@ export class ResilientFlow {
    */
   #trackDuty(): void {
     const { acting } = this.state;
-    const covered = !this.#roomHostAway() || (acting !== null && this.#isPresent(acting.peer));
+    const covered = !this.#roomHostAway() || (acting !== null && this.#inRoom(acting.peer));
     if (covered) {
       this.#dutyAwaySince = null;
       return;
@@ -529,7 +541,9 @@ export class ResilientFlow {
     this.#dutyAwaySince ??= now;
     if (this.#host === null || now - this.#dutyAwaySince < RESILIENCE_TIMING.ownerGraceMs) return;
     this.#dutyAwaySince = null;
-    this.#host.appointActing((peer) => this.#isPresent(peer));
+    // The appointment is the host's own event: the page here must see the new duties too (a
+    // promoted deputy appointing itself gains its controls only through this view).
+    if (this.#host.appointActing((peer) => this.#inRoom(peer))) this.#announce();
   }
 
   /**
@@ -631,6 +645,7 @@ export class ResilientFlow {
         host: this.#hostPeer,
       });
       this.#roomHostLost = this.#hostPeer !== '' && this.#hostPeer === this.state.roomHost;
+      this.#lostHost = this.#hostPeer;
       this.#promote();
       return;
     }
@@ -687,8 +702,18 @@ export class ResilientFlow {
       this.adoptCommitted();
     }
     this.#roomHostLost = false;
-    this.#promote();
+    // This browser holds the owner's seat (the caller only enables reclaim for the owner):
+    // reclaiming the state host role restores the owner's host duties, not a guest's.
+    this.#promote(true);
     if (this.#host === null) return;
+    // The room's identity claim for this returning tab may have been sent while nobody held
+    // the state host role: apply it now that this browser is the state host, so the person
+    // (the room host, their capabilities and their notes) moves to this socket.
+    if (this.#pendingClaim !== undefined) {
+      const previous = this.#pendingClaim;
+      this.#pendingClaim = undefined;
+      this.#host.rekey(previous, this.#ownPeer, this.#ownName);
+    }
     this.admitPeer(this.#ownPeer, this.#ownName, undefined, { seat: seatHash(this.#seat) });
   }
 
@@ -711,7 +736,7 @@ export class ResilientFlow {
   }
 
   /** This deputy becomes the state host, on its own socket, with the state it replicated. */
-  #promote(): void {
+  #promote(ownerReclaim = false): void {
     const replica = this.#replica;
     if (!replica || this.#host !== null) return;
     this.#term = Math.max(this.#term + 1, 1);
@@ -723,7 +748,9 @@ export class ResilientFlow {
     this.promotions.push({ ...info, at: this.#now() });
     for (const listener of this.#promotionListeners) listener(info);
     // The inner session becomes the host: same socket, the state it replicated.
-    this.inner.promoteToHost(this.#ownPeer, replica.state, this.#term, this.#historyOf(replica));
+    this.inner.promoteToHost(this.#ownPeer, replica.state, this.#term, this.#historyOf(replica), {
+      ownerReclaim,
+    });
     this.#host = this.inner.hostForShare;
     // The promoted browser runs its host commands through this layer too: the same commit
     // rule, the same election, one log.
@@ -1162,6 +1189,7 @@ export class ResilientFlow {
     // comes back the moment it answers.
     this.#gone.delete(from);
     if (from === this.state.roomHost) this.#roomHostLost = false;
+    if (from === this.#lostHost) this.#lostHost = '';
     const type = String(body['type'] ?? '');
     switch (type) {
       case 'flow-election': {

@@ -241,6 +241,7 @@ export const spiralJournal: StructureInput = {
           kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'none',
+          held: true,
           label: 'Insight',
         },
       ],

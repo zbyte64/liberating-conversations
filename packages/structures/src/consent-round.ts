@@ -31,6 +31,7 @@ const PROPOSALS: ArtifactInput = {
   kind: { kind: 'notes', prefix: 'We propose that ' },
   scope: 'participant',
   carry: 'group',
+  multiple: true,
   label: 'Proposal',
 };
 
@@ -74,6 +75,7 @@ export const consentRound: StructureInput = {
   invitation: 'What are we proposing, and can everyone live with it?',
   serves: ['choose', 'commit'],
   produces: ['proposals', 'rework'],
+  accepts: ['proposals'],
   totalDurationMs: 4 * MINUTE + 4 * MINUTE + 5 * MINUTE,
   steps: [
     {

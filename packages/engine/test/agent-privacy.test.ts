@@ -233,6 +233,46 @@ describe('redactForAgent', () => {
   });
 });
 
+describe('the flow host refuses a snapshot to a peer that is not a member', () => {
+  it('never answers a removed or unknown peer with the full state', () => {
+    const sent: { peer: string; body: Record<string, unknown> }[] = [];
+    const host = new FlowHost({
+      sessionId: 'privacy',
+      stateHost: 'host',
+      transport: {
+        send: (peer, body) => sent.push({ peer, body }),
+        broadcast: () => undefined,
+      },
+      clock: fixedClock(5_000),
+    });
+    host.receive({ from: 'human', body: { type: 'flow-knock', requested: [], agent: false } });
+    host.receive({
+      from: 'agent',
+      body: { type: 'flow-knock', requested: ['observe'], agent: true, name: 'Claude' },
+    });
+    host.admitPeer('human', 'Human');
+    host.admitPeer('agent', 'Claude');
+    host.run('host', { type: 'kick', peer: 'agent' });
+
+    sent.length = 0;
+    host.receive({ from: 'agent', body: { type: 'flow-snapshot-request', afterSeq: 0 } });
+    expect(sent.some((entry) => entry.body['type'] === 'flow-snapshot')).toBe(false);
+    expect(
+      sent.find((entry) => entry.peer === 'agent' && entry.body['type'] === 'flow-refusal')?.body[
+        'reason'
+      ],
+    ).toBe('removed');
+
+    sent.length = 0;
+    host.receive({ from: 'stranger', body: { type: 'flow-snapshot-request', afterSeq: 0 } });
+    expect(sent.some((entry) => entry.body['type'] === 'flow-snapshot')).toBe(false);
+    expect(
+      sent.find((entry) => entry.peer === 'stranger' && entry.body['type'] === 'flow-refusal')
+        ?.body['reason'],
+    ).toBe('not-a-member');
+  });
+});
+
 describe('the flow host serves an agent a redacted snapshot', () => {
   it('answers a snapshot request with the filtered state', () => {
     const sent: { peer: string; body: Record<string, unknown> }[] = [];

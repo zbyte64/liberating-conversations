@@ -38,6 +38,21 @@ export function flagsOf(
 }
 
 /**
+ * The cards of one notes artifact that its author kept back from the group: every own card
+ * that is not marked shared, newest copy per card as `myNotesBoard` holds them.
+ */
+export function keptBackCards(
+  board: FlowView['myNotesBoard'],
+  artifactId: string,
+  ownPeerId: string,
+): FlowView['myNotesBoard'] {
+  return board.filter(
+    (card) =>
+      card.artifactId === artifactId && card.owner === ownPeerId && card.status !== SHARED_STATUS,
+  );
+}
+
+/**
  * The cards of earlier rungs that their authors brought to the group or the room, one per card
  * and in the order the rungs were written. A card that was carried forward appears on several
  * rungs; the newest copy's text and status are the ones that count (a card taken back in the

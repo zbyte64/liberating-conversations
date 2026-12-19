@@ -41,6 +41,7 @@ const OPTIONS: ArtifactInput = {
   kind: { kind: 'notes' },
   scope: 'participant',
   carry: 'group',
+  multiple: true,
   label: 'Option',
 };
 
@@ -79,6 +80,7 @@ export const impactEffortMap: StructureInput = {
   invitation: 'Which options give the most impact for the effort they ask of us?',
   serves: ['ideas', 'choose'],
   produces: ['options', 'picks'],
+  accepts: ['ideas', 'builds', 'options'],
   totalDurationMs: 3 * MINUTE + 5 * MINUTE + 4 * MINUTE + 3 * MINUTE,
   steps: [
     {

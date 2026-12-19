@@ -55,6 +55,7 @@ export const criticalUncertainties: StructureInput = {
   invitation: 'What could change about our situation that would change what we should do?',
   serves: ['problem'],
   produces: ['strategies', 'first-steps', 'scenario'],
+  accepts: ['uncertainties'],
   totalDurationMs: 300_000 + 600_000 + 600_000 + 900_000 + 900_000 + 600_000 + 600_000,
   steps: [
     {

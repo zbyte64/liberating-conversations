@@ -9,7 +9,8 @@
   import NoteBoard from './NoteBoard.svelte';
   import { paper } from './motion';
   import { asCard, type SurfaceProps } from './props';
-  import { PHASE_LABEL, PHASES, phaseOf, seatsOf, type Seat } from './troika';
+  import { inRound } from './spotlight';
+  import { PHASE_LABEL, PHASES, phaseOf, roundOf, seatsOf, type Seat } from './troika';
 
   let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: SurfaceProps =
     $props();
@@ -40,21 +41,28 @@
       (value) => value.artifactId === 'challenge' && value.owner === view.clientOf,
     ),
   );
+  const round = $derived(roundOf(view.stepId) ?? 0);
   const ideas = $derived(
-    view.artifacts.flatMap((value) => {
-      const card = asCard(value);
-      return value.artifactId === 'ideas' && card !== null && members.includes(card.owner)
-        ? [card]
-        : [];
-    }),
+    inRound(
+      view.artifacts.flatMap((value) => {
+        const card = asCard(value);
+        return value.artifactId === 'ideas' && card !== null && members.includes(card.owner)
+          ? [card]
+          : [];
+      }),
+      round,
+    ),
   );
   const takeaways = $derived(
-    view.artifacts.flatMap((value) => {
-      const card = asCard(value);
-      return value.artifactId === 'takeaways' && card !== null && card.owner === ownPeerId
-        ? [card]
-        : [];
-    }),
+    inRound(
+      view.artifacts.flatMap((value) => {
+        const card = asCard(value);
+        return value.artifactId === 'takeaways' && card !== null && card.owner === ownPeerId
+          ? [card]
+          : [];
+      }),
+      round,
+    ),
   );
 </script>
 

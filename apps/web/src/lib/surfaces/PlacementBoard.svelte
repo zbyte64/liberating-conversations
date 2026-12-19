@@ -6,10 +6,13 @@
   // people have placed show; after the reveal every person's dot shows, with each axis's range
   // and outliers in the card list beside the plane.
   import type { PlacementCardView, PlacementView, SealedView } from '@libcon/agent-peer';
-  import { tick } from 'svelte';
+  import { untrack } from 'svelte';
 
   import type { SurfaceProps } from './props';
+  import { budgetState, type BudgetVotes } from './budget';
   import { boardTemplateOf } from './layout';
+  import { cardVoteState, placementVoteTarget, rankPicks } from './placement-votes';
+  import { sealedOf, sealedSentence } from './sealed';
   import StepComposer from '../room/StepComposer.svelte';
   import { getUndoContext } from '../ui/undo.svelte';
   import { briefly, inkOf, type BoardTemplate, type Place } from './template';
@@ -19,27 +22,57 @@
     axisPairOf,
     dotPoint,
     nudgeValues,
+    stackOffsets,
     summarizeSpread,
     valuesAt,
     type AxisPair,
+    type DottedPoint,
+    type DotOffset,
     type SpreadSummary,
   } from './placement';
 
-  let { view, ownPeerId, onPlaceCard, onSaveNote, onEditNote }: SurfaceProps = $props();
+  let { view, ownPeerId, onPlaceCard, onSaveNote, onEditNote, onDeleteNote, onVote }: SurfaceProps =
+    $props();
 
   const layout = $derived(view.surface?.layout?.kind === 'plane' ? view.surface.layout : undefined);
   const template = $derived(boardTemplateOf(layout));
   const stack = getUndoContext();
+  const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
 
   /** The notes a step writes before anything is placed (the options of Impact & Effort Map). */
   const writeArtifacts = $derived(
     view.artifacts.filter(
       (artifact) =>
         artifact.kind === 'notes' &&
-        (view.surface?.artifacts === undefined ||
-          view.surface.artifacts.includes(artifact.artifactId)),
+        (surfaceArtifacts.length === 0 || surfaceArtifacts.includes(artifact.artifactId)),
     ),
   );
+
+  /** The step's dot vote (Impact & Effort Map's priority picks), when it declares one. */
+  const votesArtifact = $derived(
+    view.artifacts.find(
+      (artifact) =>
+        artifact.kind === 'votes' &&
+        (surfaceArtifacts.length === 0 || surfaceArtifacts.includes(artifact.artifactId)),
+    ) ?? view.artifacts.find((artifact) => artifact.kind === 'votes'),
+  );
+  const votesId = $derived(votesArtifact?.artifactId);
+  const sealedVotes = $derived(sealedOf(view.sealed, votesId));
+  const votesRevealed = $derived(sealedVotes === undefined);
+  /** Once a held ballot's tallies are public its dots cannot be taken back. */
+  const votesLocked = $derived(votesRevealed && votesArtifact?.reveal !== undefined);
+  const voteRules = $derived<BudgetVotes | undefined>(
+    votesArtifact === undefined
+      ? undefined
+      : {
+          ...(votesArtifact.jar !== undefined ? { jar: votesArtifact.jar } : {}),
+          ...(votesArtifact.step !== undefined ? { step: votesArtifact.step } : {}),
+          ...(votesArtifact.maxPerEntry !== undefined
+            ? { maxPerEntry: votesArtifact.maxPerEntry }
+            : {}),
+        },
+  );
+  const voteBudget = $derived(budgetState(voteRules, view.myDots));
 
   interface PendingMove {
     readonly artifactId: string;
@@ -58,6 +91,10 @@
   let dragFrame: HTMLElement | null = null;
   /** On a phone the plane fits the screen; zoomed, it keeps a readable size and scrolls. */
   let zoomed = $state(false);
+  /** The dot that has keyboard focus (or should get it after a move from the tray). */
+  let focusedDot = $state<{ readonly artifactId: string; readonly noteId: string } | null>(null);
+  /** True while a keyboard move from a tray chip still needs to land on its new dot. */
+  let focusPending = false;
 
   function keyOf(artifactId: string, noteId: string): string {
     return `${artifactId}\u0000${noteId}`;
@@ -82,12 +119,17 @@
     return pending[keyOf(placement.artifactId, card.noteId)]?.values ?? card.mine ?? undefined;
   }
 
+  let previousStepId = untrack(() => view.stepId);
   $effect(() => {
-    void view.stepId;
+    const stepId = view.stepId;
+    if (stepId === previousStepId) return;
+    previousStepId = stepId;
     pending = {};
     drag = null;
     dragFrame = null;
     zoomed = false;
+    focusedDot = null;
+    focusPending = false;
   });
 
   $effect(() => {
@@ -126,6 +168,100 @@
   function sealedFor(artifactId: string): SealedView | undefined {
     return view.sealed.find((entry) => entry.artifactId === artifactId);
   }
+
+  function ownOwnerOf(placement: PlacementView): string {
+    const scope = scopeOf(placement.artifactId);
+    return scope === 'group' ? (view.myGroup?.id ?? ownPeerId) : ownPeerId;
+  }
+
+  function dotKey(artifactId: string, noteId: string, owner: string): string {
+    return `${artifactId}\u0000${noteId}\u0000${owner}`;
+  }
+
+  function voteFor(placement: PlacementView, card: PlacementCardView) {
+    return cardVoteState({
+      votes: voteRules,
+      myDots: view.myDots,
+      counts: view.dots,
+      revealed: votesRevealed,
+      target: placementVoteTarget(card, placement.of),
+    });
+  }
+
+  function castVote(placement: PlacementView, card: PlacementCardView, remove = false): void {
+    if (votesId === undefined) return;
+    if (votesLocked && (remove || voteFor(placement, card).mine)) return;
+    onVote({
+      artifactId: votesId,
+      forOwner: card.owner,
+      forId: placement.of,
+      noteFor: card.noteId,
+      ...(remove ? { remove: true } : {}),
+    });
+  }
+
+  function rankedPicksFor(placement: PlacementView) {
+    return rankPicks(placement.cards, (card) => voteFor(placement, card).dots);
+  }
+
+  /** Dots that share a place are nudged apart so each stays countable. */
+  const dotOffsets = $derived.by((): ReadonlyMap<string, DotOffset> => {
+    if (layout === undefined) return new Map();
+    const plane = layout;
+    const points: DottedPoint[] = [];
+    for (const placement of view.placements) {
+      const axes = axisPairOf(plane, placement.axes);
+      const own = ownOwnerOf(placement);
+      for (const card of placement.cards) {
+        if (placement.revealed) {
+          for (const entry of card.placements) {
+            if (entry.owner === own) continue;
+            const point = dotPoint(entry.values, axes);
+            points.push({
+              id: dotKey(placement.artifactId, card.noteId, entry.owner),
+              ...point,
+            });
+          }
+        }
+        const values = valuesOf(placement, card);
+        if (values === undefined) continue;
+        const point = dotPoint(values, axes);
+        points.push({ id: dotKey(placement.artifactId, card.noteId, own), ...point });
+      }
+    }
+    return stackOffsets(points);
+  });
+
+  function dotFor(artifactId: string, noteId: string): HTMLElement | null {
+    return (
+      [...document.querySelectorAll<HTMLElement>('[data-testid="placement-dot-mine"]')].find(
+        (element) => element.dataset.note === noteId && element.dataset.artifact === artifactId,
+      ) ?? null
+    );
+  }
+
+  $effect(() => {
+    // A guest's dot is replaced when the remote echo of a move arrives, dropping focus to
+    // <body> between arrow presses. Put focus back on the same note's dot after the update.
+    void view.placements;
+    void pending;
+    const wanted = focusedDot;
+    if (wanted === null) return;
+    const target = dotFor(wanted.artifactId, wanted.noteId);
+    if (target === null) return;
+    const active = document.activeElement;
+    if (active === target || target.contains(active)) {
+      focusPending = false;
+      return;
+    }
+    const lost = active === null || active === document.body;
+    if (!focusPending && !lost) {
+      focusedDot = null;
+      return;
+    }
+    focusPending = false;
+    target.focus();
+  });
 
   function isUnplaced(placement: PlacementView, card: PlacementCardView): boolean {
     if (valuesOf(placement, card) === undefined) return true;
@@ -336,15 +472,8 @@
     const fromTray = current === null;
     commit(placement, card, moved.values);
     if (fromTray) {
-      void tick().then(() => {
-        [...document.querySelectorAll<HTMLElement>('[data-testid="placement-dot-mine"]')]
-          .find(
-            (element) =>
-              element.dataset.note === card.noteId &&
-              element.dataset.artifact === placement.artifactId,
-          )
-          ?.focus();
-      });
+      focusedDot = { artifactId: placement.artifactId, noteId: card.noteId };
+      focusPending = true;
     }
   }
 
@@ -401,11 +530,13 @@
           artifacts={writeArtifacts}
           {ownPeerId}
           visibility={view.visibility}
+          stepKey={`${view.structureIndex}:${view.stepId}:${view.round}`}
           routing={view.routing}
           myCard={view.myCard}
           onSaveNote={(artifactId, text, attachedTo, options) =>
             onSaveNote(artifactId, text, attachedTo, undefined, options)}
           {onEditNote}
+          {onDeleteNote}
         />
       </div>
     {:else}
@@ -445,6 +576,29 @@
           Drag a card's dot to where it sits on the plane. Focus a dot and use the arrow keys to
           move it (Shift moves further).
         </p>
+
+        {#if votesId !== undefined}
+          <div class="placement-votes" data-testid="placement-votes" data-artifact={votesId}>
+            <p
+              class="placement-vote-status"
+              role="status"
+              data-testid={sealedVotes !== undefined
+                ? 'placement-votes-sealed'
+                : 'placement-votes-open'}
+            >
+              {#if sealedVotes !== undefined}
+                {sealedSentence(sealedVotes)}
+              {:else}
+                The room's dots are open.
+              {/if}
+            </p>
+            <p class="placement-vote-hint" data-testid="placement-votes-remaining">
+              {voteBudget.budget
+                ? `${voteBudget.spentLabel} · ${voteBudget.remainingLabel}`
+                : voteBudget.remainingLabel}. Dot the options the room should act on first.
+            </p>
+          </div>
+        {/if}
 
         <div class="placement-layout">
           <div class="placement-main">
@@ -514,6 +668,9 @@
                     {#each placement.cards as card, cardIndex (card.noteId)}
                       {#each card.placements.filter((entry) => entry.owner !== ownOwner) as entry (entry.owner)}
                         {@const point = dotPoint(entry.values, axes)}
+                        {@const offset = dotOffsets.get(
+                          dotKey(placement.artifactId, card.noteId, entry.owner),
+                        )}
                         <div
                           class="placement-dot other"
                           role="img"
@@ -529,6 +686,8 @@
                           style:left="{point.x * 100}%"
                           style:top="{point.y * 100}%"
                           style:--dot-ink={inkOf(entry.owner)}
+                          style:--dot-dx="{offset?.dx ?? 0}px"
+                          style:--dot-dy="{offset?.dy ?? 0}px"
                         >
                           <span class="placement-dot-mark">{cardIndex + 1}</span>
                         </div>
@@ -540,6 +699,9 @@
                     {@const values = valuesOf(placement, card)}
                     {#if values !== undefined}
                       {@const point = dotPoint(values, axes)}
+                      {@const offset = dotOffsets.get(
+                        dotKey(placement.artifactId, card.noteId, ownOwner),
+                      )}
                       <div
                         class="placement-dot mine"
                         class:dragging={drag?.artifactId === placement.artifactId &&
@@ -557,6 +719,12 @@
                         style:left="{point.x * 100}%"
                         style:top="{point.y * 100}%"
                         style:--dot-ink={inkOf(ownOwner)}
+                        style:--dot-dx="{offset?.dx ?? 0}px"
+                        style:--dot-dy="{offset?.dy ?? 0}px"
+                        onfocus={() => {
+                          focusedDot = { artifactId: placement.artifactId, noteId: card.noteId };
+                          focusPending = false;
+                        }}
                         onpointerdown={(event) => startDrag(event, placement, card, false)}
                         onpointermove={(event) => moveDrag(event, placement, card, axes)}
                         onpointerup={(event) => endDrag(event, placement, card)}
@@ -620,12 +788,105 @@
                         </p>
                       {/each}
                     {/if}
+                    {#if votesId !== undefined}
+                      {@const vote = voteFor(placement, card)}
+                      <div
+                        class="placement-vote-row"
+                        data-testid="placement-vote"
+                        data-note={card.noteId}
+                      >
+                        {#if voteBudget.budget}
+                          <button
+                            type="button"
+                            class="placement-vote-dot"
+                            data-testid="placement-vote-dot"
+                            aria-label={`Put ${voteBudget.chipLabel} on ${card.text}`}
+                            disabled={!vote.canAdd}
+                            onclick={() => castVote(placement, card)}
+                          >
+                            <span class="placement-vote-mark" aria-hidden="true"></span>
+                            {voteBudget.chipLabel}
+                          </button>
+                          {#if vote.mine}
+                            <button
+                              type="button"
+                              class="btn btn-ghost btn-xs"
+                              data-testid="placement-vote-remove"
+                              aria-label={`Take a dot back from ${card.text}`}
+                              disabled={votesLocked}
+                              onclick={() => castVote(placement, card, true)}
+                            >
+                              Take back
+                            </button>
+                          {/if}
+                        {:else}
+                          <button
+                            type="button"
+                            class="placement-vote-dot"
+                            class:on={vote.mine}
+                            data-testid="placement-vote-dot"
+                            aria-pressed={vote.mine}
+                            aria-label={vote.mine
+                              ? `Take your dot back from ${card.text}`
+                              : `Give a dot to ${card.text}`}
+                            disabled={(!vote.mine && !vote.canAdd) || (votesLocked && vote.mine)}
+                            onclick={() => castVote(placement, card)}
+                          >
+                            <span class="placement-vote-mark" aria-hidden="true"></span>
+                            {vote.mine ? 'Your dot' : 'Give a dot'}
+                          </button>
+                        {/if}
+                        {#if votesRevealed}
+                          <span class="placement-vote-count" data-testid="placement-vote-count">
+                            {vote.dots}
+                            {vote.dots === 1 ? 'dot' : 'dots'}
+                          </span>
+                        {/if}
+                      </div>
+                    {/if}
                   </li>
                 {/each}
               </ol>
             {/if}
           </aside>
         </div>
+
+        {#if votesId !== undefined && votesRevealed}
+          {@const picks = rankedPicksFor(placement)}
+          <section
+            class="placement-picks"
+            data-testid="placement-picks"
+            aria-labelledby="placement-picks-{placement.artifactId}"
+          >
+            <h4 id="placement-picks-{placement.artifactId}" class="label-caps opacity-80">
+              Priority picks
+            </h4>
+            {#if picks.some((pick) => pick.votes > 0)}
+              <ol class="placement-pick-list">
+                {#each picks.filter((pick) => pick.votes > 0) as pick (pick.card.noteId)}
+                  <li
+                    class="placement-pick"
+                    data-testid="placement-pick"
+                    data-note={pick.card.noteId}
+                    data-rank={pick.rank}
+                    data-votes={pick.votes}
+                  >
+                    <span class="placement-marker">{pick.rank}</span>
+                    <span class="placement-pick-text">{pick.card.text}</span>
+                    <span class="placement-pick-votes">
+                      {pick.votes}
+                      {pick.votes === 1 ? 'dot' : 'dots'}
+                    </span>
+                  </li>
+                {/each}
+              </ol>
+            {:else}
+              <p class="text-sm opacity-75" data-testid="placement-picks-empty">
+                No dots were placed.
+              </p>
+            {/if}
+          </section>
+        {/if}
       </section>
     {/each}
   {/if}
@@ -659,7 +920,6 @@
     flex: 1 1 auto;
     flex-direction: column;
     gap: 0.75rem;
-    min-height: 0;
   }
   .placement-head {
     display: flex;
@@ -673,13 +933,29 @@
   }
   .placement-layout {
     display: grid;
-    flex: 1 1 0;
+    flex: 1 1 auto;
     gap: 1rem;
     min-height: 0;
   }
-  @media (min-width: 64rem) {
+  /* The card readouts sit below the plane until there is room for a side column, so the plane
+     keeps a readable width at 1280 and on a phone. */
+  @media (min-width: 90rem) {
     .placement-layout {
       grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+    }
+    /* The card list scrolls in its own column; its full content height must not set the
+       row height (and grow the plane with it). */
+    .placement-cards {
+      contain: size;
+    }
+  }
+  @media (max-width: 63.99rem) {
+    .placement-layout {
+      flex: none;
+      grid-auto-rows: max-content;
+    }
+    .placement-cards {
+      overflow: visible;
     }
   }
   .placement-main {
@@ -691,9 +967,12 @@
   }
   .placement-tray {
     display: flex;
+    flex: none;
     flex-direction: column;
     gap: 0.35rem;
+    max-height: clamp(5.5rem, 22dvh, 12rem);
     padding: 0.5rem 0;
+    overflow-y: auto;
     border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
   }
   .placement-tray-list {
@@ -733,15 +1012,17 @@
   }
   .placement-field {
     display: flex;
-    flex: 1 1 0;
+    flex: 1 0 auto;
     flex-direction: column;
-    min-height: 0;
+    /* The plane never collapses under a long tray: the surface scrolls instead. */
+    min-height: clamp(18rem, 55dvh, 40rem);
     container-type: size;
   }
   @media (max-width: 40rem) {
     .placement-field {
       flex: none;
       height: min(100vw, 55dvh);
+      min-height: 0;
     }
   }
   .placement-scroll {
@@ -768,6 +1049,96 @@
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
+  }
+  .placement-votes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.9rem;
+  }
+  .placement-vote-status,
+  .placement-vote-hint {
+    margin: 0;
+    font-size: 0.875rem;
+  }
+  .placement-vote-status {
+    font-weight: 600;
+  }
+  .placement-vote-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    margin-top: 0.25rem;
+  }
+  .placement-vote-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 2rem;
+    padding: 0.2rem 0.55rem;
+    border: 1.5px solid var(--color-base-content);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-base-content);
+    font-size: 0.8rem;
+  }
+  .placement-vote-dot .placement-vote-mark {
+    width: 0.8rem;
+    height: 0.8rem;
+    border: 2px dashed var(--color-base-content);
+    border-radius: 999px;
+  }
+  .placement-vote-dot.on {
+    background: var(--color-base-content);
+    color: var(--color-base-100);
+  }
+  .placement-vote-dot.on .placement-vote-mark {
+    background: var(--color-base-100);
+    border-color: var(--color-base-100);
+  }
+  .placement-vote-dot:disabled {
+    opacity: 0.4;
+  }
+  .placement-vote-count {
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.8;
+  }
+  .placement-picks {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .placement-picks h4 {
+    margin: 0;
+  }
+  .placement-pick-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .placement-pick {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: 0.75rem;
+    background: var(--color-base-200);
+  }
+  .placement-pick-text {
+    flex: 1 1 8rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .placement-pick-votes {
+    flex: none;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.8;
   }
   .placement-legend {
     display: grid;
@@ -818,7 +1189,7 @@
     border: 2px solid var(--color-base-100);
     border-radius: 50%;
     background: var(--dot-ink);
-    transform: translate(-50%, -50%);
+    transform: translate(calc(-50% + var(--dot-dx, 0px)), calc(-50% + var(--dot-dy, 0px)));
     transition:
       left 120ms var(--ease-out-expo),
       top 120ms var(--ease-out-expo);

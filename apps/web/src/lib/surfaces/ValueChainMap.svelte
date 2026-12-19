@@ -7,6 +7,7 @@
   import TemplateArt from './TemplateArt.svelte';
   import { briefly } from './template';
   import type { SurfaceProps } from './props';
+  import { trimmedEdge, uniqueInitials, type ChipSize } from './value-chain';
 
   let { view, ownPeerId, onLink }: Pick<SurfaceProps, 'view' | 'ownPeerId' | 'onLink'> = $props();
 
@@ -62,6 +63,47 @@
   );
   const nameOf = (noteId: string): string =>
     cards.find((card) => card.noteId === noteId)?.text ?? noteId;
+  const nameOfOwner = (owner: string): string =>
+    view.roster.find((member) => member.peer === owner)?.name ?? 'Someone';
+  const initials = $derived.by((): ReadonlyMap<string, string> => {
+    const badges = uniqueInitials(cards.map((card) => card.text));
+    return new Map(
+      cards.map((card, index) => [card.noteId, badges[index] ?? briefly(card.text).slice(0, 2)]),
+    );
+  });
+
+  /** Measured chip sizes as plane fractions, so dependency edges stop at their edges. */
+  let planeEl = $state<HTMLElement | null>(null);
+  let nodeSizes = $state<Record<string, ChipSize>>({});
+  $effect(() => {
+    const plane = planeEl;
+    if (plane === null) return;
+    // Re-measure when the cards or their names change.
+    void cards.map((card) => `${card.noteId}:${card.text}`).join('\u0000');
+    let last = '';
+    const measure = () => {
+      const rect = plane.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const next: Record<string, ChipSize> = {};
+      for (const node of plane.querySelectorAll<HTMLElement>('.vc-node')) {
+        const noteId = node.dataset.note;
+        if (noteId === undefined) continue;
+        next[noteId] = {
+          width: node.offsetWidth / rect.width,
+          height: node.offsetHeight / rect.height,
+        };
+      }
+      const key = JSON.stringify(next);
+      if (key === last) return;
+      last = key;
+      nodeSizes = next;
+    };
+    const observer = new ResizeObserver(() => measure());
+    observer.observe(plane);
+    for (const node of plane.querySelectorAll<HTMLElement>('.vc-node')) observer.observe(node);
+    measure();
+    return () => observer.disconnect();
+  });
 
   /** Where each component sits on the plane, as screen fractions from its top-left. */
   const positions = $derived.by((): Readonly<Record<string, { x: number; y: number }>> => {
@@ -140,21 +182,23 @@
     <div class="vc-plane-wrap">
       <div
         class="vc-plane"
+        bind:this={planeEl}
         data-plane-frame={placement?.artifactId ?? 'value-chain'}
         data-testid="value-chain-plane"
         style:--board-aspect={template.aspect}
       >
         <TemplateArt drawing={template} layer="strokes" />
-        <svg class="vc-edges" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <svg class="vc-edges" viewBox="0 0 1000 {1000 / template.aspect}" aria-hidden="true">
           {#each links as link (link.noteId)}
             {@const from = positions[link.from]}
             {@const to = positions[link.to]}
             {#if from !== undefined && to !== undefined}
+              {@const edge = trimmedEdge(from, to, nodeSizes[link.from], nodeSizes[link.to])}
               <line
-                x1={from.x * 100}
-                y1={from.y * 100}
-                x2={to.x * 100}
-                y2={to.y * 100}
+                x1={edge.x1 * 1000}
+                y1={(edge.y1 * 1000) / template.aspect}
+                x2={edge.x2 * 1000}
+                y2={(edge.y2 * 1000) / template.aspect}
                 marker-end="url(#vc-arrow)"
               />
             {/if}
@@ -163,11 +207,13 @@
             <marker
               id="vc-arrow"
               viewBox="0 0 10 10"
-              refX="9"
+              refX="10"
               refY="5"
-              markerWidth="6"
-              markerHeight="6"
+              markerUnits="userSpaceOnUse"
+              markerWidth="34"
+              markerHeight="34"
               orient="auto-start-reverse"
+              preserveAspectRatio="xMidYMid meet"
             >
               <path d="M 0 0 L 10 5 L 0 10 z" />
             </marker>
@@ -186,7 +232,7 @@
             style:--vc-ty={point.y < 0.15 ? '0%' : point.y > 0.85 ? '-100%' : '-50%'}
             title={card.text}
           >
-            <span class="vc-node-mark" aria-hidden="true">{briefly(card.text).slice(0, 2)}</span>
+            <span class="vc-node-mark" aria-hidden="true">{initials.get(card.noteId)}</span>
             <span class="vc-node-name">{briefly(card.text)}</span>
           </div>
         {/each}
@@ -242,7 +288,9 @@
                   {nameOf(link.from)} <strong>{link.relation}</strong>
                   {nameOf(link.to)}
                 </span>
-                {#if link.owner === ownPeerId}<span class="opacity-60">(you)</span>{/if}
+                <span class="vc-link-by">
+                  — {nameOfOwner(link.owner)}{link.owner === ownPeerId ? ' (you)' : ''}
+                </span>
               </li>
             {/each}
           </ul>
@@ -318,8 +366,8 @@
   }
   .vc-edges line {
     stroke: var(--color-base-content);
-    stroke-width: 0.6;
-    stroke-dasharray: 2 1.2;
+    stroke-width: 6;
+    stroke-dasharray: 20 12;
   }
   .vc-edges marker path {
     fill: var(--color-base-content);
@@ -408,8 +456,32 @@
     max-width: 100%;
   }
   .vc-link-name {
-    flex: 1 1 100%;
+    flex: 1 1 auto;
     overflow-wrap: anywhere;
+  }
+  .vc-link-by {
+    flex: none;
+    font-size: 0.8rem;
+    opacity: 0.7;
+  }
+  @media (max-width: 40rem) {
+    .value-chain-map {
+      gap: 0.75rem;
+      padding: 0.75rem;
+    }
+    .vc-node {
+      max-width: min(10.5rem, 44vw);
+      gap: 0.22rem;
+      padding: 0.2rem 0.4rem 0.2rem 0.22rem;
+    }
+    .vc-node-mark {
+      width: 1.15rem;
+      height: 1.15rem;
+      font-size: 0.62rem;
+    }
+    .vc-node-name {
+      font-size: 0.72rem;
+    }
   }
   .vc-hint {
     margin: 0;

@@ -206,6 +206,56 @@ describe('same-artifact chains', () => {
       attachedTo: root.noteId as string,
     });
   });
+
+  it('refuses attaching or re-hanging into another participant’s chain', () => {
+    const host = newHost();
+    startPlan(host, chainPlan);
+    accepted(host, 'ada', { type: 'postNote', artifactId: 'cards', text: 'ada root' });
+    const adaRoot = cardWith(host, 'cards', 'ada root');
+    expect(
+      refused(host, 'bo', {
+        type: 'postNote',
+        artifactId: 'cards',
+        text: 'bo intruder',
+        attachedTo: adaRoot.noteId as string,
+      }),
+    ).toBe('invalid');
+    expect(
+      refused(host, 'host', {
+        type: 'postNote',
+        artifactId: 'cards',
+        text: 'facilitator intruder',
+        attachedTo: adaRoot.noteId as string,
+      }),
+    ).toBe('invalid');
+
+    accepted(host, 'bo', { type: 'postNote', artifactId: 'cards', text: 'bo root' });
+    const boRoot = cardWith(host, 'cards', 'bo root');
+    accepted(host, 'bo', {
+      type: 'postNote',
+      artifactId: 'cards',
+      text: 'bo why',
+      attachedTo: boRoot.noteId as string,
+    });
+    const boWhy = cardWith(host, 'cards', 'bo why');
+    expect(
+      refused(host, 'bo', {
+        type: 'editNote',
+        artifactId: 'cards',
+        noteId: boWhy.noteId as string,
+        text: 'bo why',
+        attachedTo: adaRoot.noteId as string,
+      }),
+    ).toBe('invalid');
+
+    // The owner continues their own chain as before.
+    accepted(host, 'ada', {
+      type: 'postNote',
+      artifactId: 'cards',
+      text: 'ada why',
+      attachedTo: adaRoot.noteId as string,
+    });
+  });
 });
 
 // ------------------------------------------------------------------ §9 routing

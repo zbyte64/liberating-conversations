@@ -52,6 +52,7 @@ export const nineWhys: StructureInput = {
   invitation: 'What is the purpose behind what you care about doing?',
   serves: ['purpose'],
   produces: ['whys'],
+  accepts: ['whys'],
   totalDurationMs: 2 * MINUTE + WHY_ROUNDS * MINUTE + 4 * MINUTE,
   steps: [
     {
@@ -95,7 +96,12 @@ export const nineWhys: StructureInput = {
       artifacts: [WHYS],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'chain-ladder', layout: CHAIN_LAYOUT, artifacts: ['whys'] },
+      surface: {
+        component: 'chain-ladder',
+        layout: CHAIN_LAYOUT,
+        artifacts: ['whys'],
+        readOnly: true,
+      },
     },
   ],
 };

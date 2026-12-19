@@ -6,11 +6,19 @@
   import { Plus } from '@lucide/svelte';
 
   import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
-  import { buildChainTree, canAttachAt, chainDirection, type ChainNode } from './chain';
+  import {
+    buildChainTree,
+    canAddWhy,
+    canAttachAt,
+    chainDirection,
+    lastCardIds,
+    ownChainIds,
+    type ChainNode,
+  } from './chain';
   import { asPlacedCard, type SurfaceProps } from './props';
   import { briefly } from './template';
 
-  let { view, onSaveNote }: SurfaceProps = $props();
+  let { view, ownPeerId, onSaveNote }: SurfaceProps = $props();
 
   /** The self-attaching notes declaration this step draws. */
   const declaration = $derived(
@@ -32,6 +40,10 @@
           .filter((card): card is BoardCard => card !== null),
   );
   const tree = $derived(buildChainTree(cards, maxDepth));
+  const readOnly = $derived(view.surface?.readOnly === true);
+  const ownedIds = $derived(ownChainIds(tree, ownPeerId));
+  const lastIds = $derived(lastCardIds(tree));
+  const hasOwnRoot = $derived(tree.roots.some((root) => root.card.owner === ownPeerId));
 
   /** The card a why is being written for, and the draft text. */
   let whyFor = $state<string | null>(null);
@@ -88,13 +100,21 @@
 
 {#snippet nodeCard(node: ChainNode)}
   {@const card = node.card}
-  {@const canAdd = canAttachAt(node.depth, maxDepth)}
+  {@const owned = ownedIds.has(card.noteId)}
+  {@const last = lastIds.has(card.noteId)}
+  {@const canAdd = canAddWhy(node, {
+    owned,
+    readOnly,
+    ...(maxDepth !== undefined ? { maxDepth } : {}),
+  })}
   <article
     class="chain-card"
+    class:chain-last={readOnly && last}
     data-testid="chain-card"
     data-note={card.noteId}
     data-owner={card.owner}
     data-depth={node.depth}
+    data-last={readOnly && last ? 'true' : undefined}
     style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
     style:--tilt="{tiltOf(card.noteId)}deg"
   >
@@ -144,8 +164,11 @@
           </button>
         {/if}
       </div>
-    {:else if maxDepth !== undefined}
+    {:else if owned && last && !readOnly && maxDepth !== undefined && node.depth >= maxDepth}
       <p class="chain-limit" data-testid="chain-max">Deepest why · {maxDepth} of {maxDepth}</p>
+    {/if}
+    {#if readOnly && last}
+      <p class="chain-read" data-testid="chain-read">Read this card to your partner</p>
     {/if}
   </article>
 {/snippet}
@@ -179,7 +202,11 @@
       </p>
     </header>
 
-    {#if tree.roots.length === 0}
+    {#if readOnly}
+      {#if tree.roots.length === 0}
+        <p class="chain-empty" data-testid="chain-readonly-empty">No chains to read yet.</p>
+      {/if}
+    {:else if !hasOwnRoot}
       <form class="chain-root-form" onsubmit={saveRoot} data-testid="chain-root-form">
         <label class="sr-only" for="chain-root-input">Start the chain</label>
         <textarea
@@ -195,16 +222,17 @@
           Add card
         </button>
       </form>
-    {:else}
+    {/if}
+    {#if tree.roots.length > 0}
       <ul class="chain-tree">
         {#each tree.roots as root (root.card.noteId)}
           {@render branch(root)}
         {/each}
       </ul>
     {/if}
-    {#if tree.roots.length > 0 && cards.length > 0}
+    {#if !readOnly && tree.roots.length > 0 && cards.length > 0}
       <p class="chain-hint" data-testid="chain-hint">
-        Pick any card and add a why under it. Every card can carry a chain of its own.
+        Add a why under the last card of your chain.
       </p>
     {/if}
   </section>
@@ -361,6 +389,15 @@
     font-size: 0.72rem;
     font-weight: 600;
     opacity: 0.75;
+  }
+  .chain-card.chain-last {
+    outline: 2px solid var(--color-primary, var(--color-accent));
+    outline-offset: 2px;
+  }
+  .chain-read {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 700;
   }
   .chain-hint,
   .chain-empty {

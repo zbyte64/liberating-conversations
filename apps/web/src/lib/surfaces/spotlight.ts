@@ -7,6 +7,8 @@
  * the layout never depends on the step's title.
  */
 
+import type { BoardCard } from './board';
+
 export type StageKind =
   'reflect' | 'select' | 'pick' | 'share' | 'consult' | 'satellites' | 'takeaways' | 'other';
 
@@ -31,6 +33,35 @@ export function stageOf(stepId: string): StageStep {
 /** How many rounds a structure's steps run: one `r{n}-pick` per round. */
 export function roundCount(stepIds: readonly string[]): number {
   return stepIds.filter((id) => /^r\d+-pick$/.test(id)).length;
+}
+
+/**
+ * Whether a card belongs to the current round's cards: rounds carry cards forward under the
+ * same artifact id, so the pad of one round filters to cards born in one of its steps
+ * (`r{n}-…`: advice in consult, takeaways at the turn-back). Round 0 (reflect, select, cover)
+ * keeps every card.
+ */
+export function inRound<T extends { readonly bornStepId: string }>(
+  cards: readonly T[],
+  round: number,
+): readonly T[] {
+  if (round <= 0) return cards;
+  const prefix = `r${round}-`;
+  return cards.filter((card) => card.bornStepId.startsWith(prefix));
+}
+
+/** The viewer's own challenge born in Reflect, and any carried-in challenge shown read-only. */
+export function ownChallengeOf(
+  cards: readonly BoardCard[],
+  ownPeerId: string,
+  stepId: string,
+): { readonly mine?: BoardCard; readonly carried: readonly BoardCard[] } {
+  const own = cards.filter((card) => card.owner === ownPeerId);
+  const mine = own.find((card) => card.bornStepId === stepId);
+  return {
+    ...(mine !== undefined ? { mine } : {}),
+    carried: own.filter((card) => card !== mine),
+  };
 }
 
 export interface QueueItem {

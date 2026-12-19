@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { consoleClick, expandConsole } from './helpers';
+import { consoleClick, expandConsole, newRoom } from './helpers';
 
 /**
  * 1-2-4-All end to end (Phase 2 exit criterion 2.1, the browser half).
@@ -122,12 +122,12 @@ test.describe('1-2-4-All in the browser', () => {
       const bo = guests[1];
       if (!ada || !bo) throw new Error('two participants are needed for the wall');
 
-      // The solo card travelled the ladder: it is on the wall's step as Ada's own card, and
-      // her board still shows it (the board follows its author to every rung).
+      // The solo card travelled the ladder into the earlier-notes strip; the wall's own board
+      // holds only cards sealed for the wall.
       await expect(
         ada.page.locator('[data-testid="chatterfall-mine"] [data-testid="note-card"]'),
-      ).toHaveCount(1);
-      await expect(ada.page.getByTestId('chatterfall-mine')).toContainText(
+      ).toHaveCount(0);
+      await expect(ada.page.getByTestId('chatterfall-earlier')).toContainText(
         'a note carried to the All view',
       );
 
@@ -147,6 +147,10 @@ test.describe('1-2-4-All in the browser', () => {
       await expect(bo.page.getByTestId('chatterfall-wall')).toContainText('Ada idea, held');
       await expect(ada.page.getByTestId('chatterfall-wall')).toContainText('Bo idea, held');
       await expect(ada.page.getByTestId('chatterfall-released')).toBeVisible();
+      // A released idea sits on the wall, not twice on my board.
+      await expect(
+        ada.page.locator('[data-testid="chatterfall-mine"] [data-testid="note-card"]'),
+      ).toHaveCount(0);
 
       // The timer: it starts with the step, and the facilitator pauses and resumes it from the
       // popover that opens on the time pill. The countdown is rendered from the host's end
@@ -177,6 +181,43 @@ test.describe('1-2-4-All in the browser', () => {
     } finally {
       for (const guest of guests) await guest.close();
       await hostContext.close();
+    }
+  });
+
+  test('release with nothing held stays disabled, and a later seal enables it again', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const room = await newRoom(browser, '1-2-4-all', ['Ada']);
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the release test needs a guest');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
+      // Two people: Next lands straight on the harvest.
+      await consoleClick(room.page, 'advance-step');
+      await expect(room.page.getByTestId('step-title')).toHaveText('All — Harvest together');
+
+      const release = room.page.getByTestId('release-wall-ideas');
+      await expect(release).toBeDisabled();
+      await expect(release).toHaveText('No ideas held yet');
+      await expect(room.page.getByTestId('release-status-ideas')).toHaveCount(0);
+
+      await ada.page.getByTestId('note-input').fill('sealed after an empty wall');
+      await ada.page.getByTestId('note-input').press('Enter');
+      await expect(release).toBeEnabled();
+      await expect(release).toHaveText('Release 1 idea');
+
+      await consoleClick(room.page, 'release-ideas');
+      await expect(room.page.getByTestId('chatterfall-entry')).toHaveCount(1, { timeout: 10_000 });
+      await expect(room.page.getByTestId('release-status-ideas')).toHaveText(
+        'Ideas are on the wall',
+      );
+      await expect(ada.page.getByTestId('chatterfall-mine')).not.toContainText(
+        'sealed after an empty wall',
+      );
+    } finally {
+      await room.close();
     }
   });
 });

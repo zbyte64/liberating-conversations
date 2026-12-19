@@ -75,6 +75,8 @@
   const votesId = $derived(votesArtifact?.artifactId);
   const sealedVotes = $derived(sealedOf(view.sealed, votesId));
   const revealed = $derived(sealedVotes === undefined);
+  /** Once a held ballot's tallies are public its dots cannot be taken back. */
+  const takeBackLocked = $derived(revealed && votesArtifact?.reveal !== undefined);
   const topicIds = $derived(new Set(cards.map((card) => card.noteId)));
 
   /** The revealed dot count on each topic: the current step's dots, else the vote rung's. */
@@ -156,6 +158,7 @@
 
   function castDot(card: BoardCard): void {
     if (votesId === undefined) return;
+    if (takeBackLocked && myDotOn(card)) return;
     onVote({
       artifactId: votesId,
       forOwner: card.owner,
@@ -277,7 +280,7 @@
                         aria-label={dotted
                           ? 'Take your dot back'
                           : `Give a dot to ${entry.card.text}`}
-                        disabled={!dotted && dotsLeft <= 0}
+                        disabled={(!dotted && dotsLeft <= 0) || (dotted && takeBackLocked)}
                         onclick={(event) => {
                           event.stopPropagation();
                           castDot(entry.card);

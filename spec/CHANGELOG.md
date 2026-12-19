@@ -3,6 +3,45 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-18 — declared carry-over inputs and step question
+
+Additive, no version bump.
+
+- **Private writing and release records (D6).** Artifact `reveal` gains `'never'` (with `held:
+  true`): the values stay their author's alone — `release` refuses them, step end does not
+  reveal them, a carry keeps them held, and they are omitted from `heldArtifacts`. A running
+  `reveal: 'step-end'` ballot also refuses `release`; it opens only when its step is left.
+  A release that reveals a value records `{ stepId, artifactId }` in state `releases` so later
+  writes to that artifact in the same step post unheld (no silent re-sealing). The flow view
+  adds `heldCounts: Record<artifactId, number>` (content-free) and omits `never` and `step-end`
+  artifacts from `heldArtifacts`. One privacy predicate hides held, author-only and
+  `carryStatus`-left-behind values from every reader but their author in the summary, Markdown
+  and JSON exports (including event text) and history; JSON exports redact event payloads.
+- **Structure `accepts`.** A structure definition may declare `accepts` (artifact ids, unique,
+  at most 12): the earlier structures' produced outputs it is designed to receive in its
+  opening step. The builder pre-wires a carry-over only when the previous structure produces
+  an accepted id whose kind matches a consumed artifact (and slot shapes are compatible);
+  otherwise the default is nothing.
+- **Carry-over source and slot rules.** A string carry-over reads the previous entry's whole
+  record (newest copy per card), so a source from an earlier step of that structure is no
+  longer silently empty; the target must be declared on the receiving entry's opening step.
+  Slotless cards are dropped when carrying into a slotted notes artifact.
+- **Agent step view.** `libcon://step` adds `question` (entry invitation → string invitation →
+  structure invitation) and `prompt` now always means the step how-to (entry prompt → step
+  prompt), so an invitation no longer replaces the step instruction.
+- **Composer card modes.** A `notes` step artifact may declare `multiple: true`: the composer
+  always appends cards per person and lists the writer's cards. Absent means one answer per
+  person, edited in place only when born in the running step; a carried card never overwrites.
+  Drafts clear per structure/step/round. The Impromptu Networking harvest no longer declares a
+  writable notes copy; Impact & Effort Map options, Consent Round proposals, Brainwriting
+  ideas and Value Chain Map components declare `multiple: true`.
+- **Chain ownership and read-only surfaces.** `postNote`/`editNote` refuse attaching into a
+  participant-scoped self-attaching chain whose root belongs to someone else (`invalid`).
+  `surface.readOnly` (client-only) draws a surface read-only; Nine Whys' share step uses it.
+- **15% help.** The 15% Solutions consultation step declares a group-visible `help` notes
+  artifact attached to `solo-notes`, so group members and facilitators see help offered on a
+  brought card; kept-back cards stay the author's.
+
 ## 2026-12-17 — democratic primitives from a technique study
 
 Additive, no version bump (ADR 0035). A 0.2 or 0.3 peer keeps interoperating: every new command,

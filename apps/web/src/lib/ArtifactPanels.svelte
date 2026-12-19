@@ -103,6 +103,11 @@
   /** The votes artifact of this step, when it is still sealed. */
   const sealedVotesId = $derived(sealed.find((entry) => entry.kind === 'votes')?.artifactId);
 
+  /** Once a held ballot's tallies are public, dots already cast cannot be taken back. */
+  const takeBackLocked = $derived(
+    sealedVotesId === undefined && votesArtifact?.reveal !== undefined,
+  );
+
   /** The budget state of this step's votes: points spent and left by this person. */
   const votesBudget = $derived(budgetState(votesArtifact, myDots));
 
@@ -280,14 +285,17 @@
             aria-pressed={dotted}
             data-testid="artifact-vote"
             data-artifact={artifact.artifactId}
-            disabled={votesBudget.budget && !canAddOn(votesBudget, myDots, target)}
-            onclick={() =>
+            disabled={(votesBudget.budget && !canAddOn(votesBudget, myDots, target)) ||
+              (takeBackLocked && dotted)}
+            onclick={() => {
+              if (takeBackLocked && dotted) return;
               onVote({
                 artifactId: votesArtifact.artifactId,
                 forOwner: target.forOwner,
                 forId: target.forId,
                 ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
-              })}
+              });
+            }}
           >
             {votesBudget.budget ? votesBudget.chipLabel : `Dot (${dotsOn(artifact)})`}
             {#if votesBudget.budget && mine > 0}
@@ -300,14 +308,17 @@
               class="btn btn-sm btn-ghost"
               data-testid="artifact-unvote"
               data-artifact={artifact.artifactId}
-              onclick={() =>
+              disabled={takeBackLocked}
+              onclick={() => {
+                if (takeBackLocked) return;
                 onVote({
                   artifactId: votesArtifact.artifactId,
                   forOwner: target.forOwner,
                   forId: target.forId,
                   ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
                   remove: true,
-                })}
+                });
+              }}
             >
               Take back one chip
             </button>
@@ -372,7 +383,9 @@
                 ? 'Agreed'
                 : card.outcome === 'objected'
                   ? 'Objected'
-                  : 'Waiting for the reveal'}
+                  : card.outcome === 'unanswered'
+                    ? 'No one responded'
+                    : 'Waiting for the reveal'}
             </p>
           {/if}
           {#if choice.revealed}

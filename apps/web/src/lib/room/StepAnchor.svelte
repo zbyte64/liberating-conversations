@@ -88,7 +88,12 @@
     </div>
 
     <div class="prompt-block">
-      <p class="step-prompt" data-testid="step-prompt">{view.prompt}</p>
+      {#if view.question}
+        <p class="step-question" data-testid="step-question">{view.question}</p>
+      {/if}
+      {#if view.prompt}
+        <p class="step-prompt" data-testid="step-prompt">{view.prompt}</p>
+      {/if}
       <button type="button" class="read-more link text-sm font-semibold" onclick={onMore}>
         Read all of it
       </button>
@@ -145,17 +150,31 @@
     gap: 0.25rem;
     min-width: 0;
   }
-  .step-prompt {
+  .step-question {
     display: -webkit-box;
     margin: 0;
-    max-width: 40ch;
+    max-width: 44ch;
     overflow: hidden;
-    font-size: 1rem;
-    line-height: 1.35;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.3;
     text-wrap: pretty;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     line-clamp: 3;
+  }
+  .step-prompt {
+    display: -webkit-box;
+    margin: 0;
+    max-width: 44ch;
+    overflow: hidden;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    opacity: 0.86;
+    text-wrap: pretty;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   .read-more {
     padding: 0;
@@ -180,13 +199,22 @@
       font-size: clamp(2.5rem, 4.2vw, 4rem);
     }
     .prompt-block {
-      gap: 0.25rem;
+      gap: 0.35rem;
+    }
+    .step-question {
+      display: block;
+      max-width: 44ch;
+      overflow: visible;
+      font-size: clamp(1.2rem, 1.55vw, 1.65rem);
+      line-height: 1.3;
+      -webkit-line-clamp: unset;
+      line-clamp: unset;
     }
     .step-prompt {
       display: block;
-      max-width: 40ch;
+      max-width: 44ch;
       overflow: visible;
-      font-size: clamp(1.125rem, 1.45vw, 1.5rem);
+      font-size: clamp(0.95rem, 1.05vw, 1.125rem);
       line-height: 1.4;
       -webkit-line-clamp: unset;
       line-clamp: unset;
@@ -217,7 +245,7 @@
     }
     .title-block {
       flex: 0 0 auto;
-      max-width: 45%;
+      max-width: 32%;
       min-width: 0;
     }
     .step-title {
@@ -235,12 +263,27 @@
     .prompt-block {
       flex: 1 1 0;
       flex-direction: row;
+      align-items: baseline;
+      gap: 0.35rem;
       min-width: 0;
+    }
+    .step-question {
+      display: block;
+      flex: 0 1 auto;
+      max-width: 45%;
+      overflow: hidden;
+      font-size: 0.875rem;
+      line-height: 1.2;
+      font-weight: 600;
+      white-space: nowrap;
+      text-overflow: ellipsis;
     }
     .step-prompt {
       display: block;
-      font-size: 0.875rem;
+      flex: 1 1 0;
+      font-size: 0.8125rem;
       line-height: 1.2;
+      min-width: 0;
       white-space: nowrap;
       text-overflow: ellipsis;
     }

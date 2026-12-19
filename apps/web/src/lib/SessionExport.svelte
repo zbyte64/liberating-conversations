@@ -49,9 +49,12 @@
   /** Captured when the text panel is first opened, so its "Exported" line stops moving. */
   let openedAt = $state<number | null>(null);
 
+  const viewer = $derived(flow.ownPeerId);
   const exportedAt = $derived(openedAt ?? sessionState.updatedAt);
-  const markdown = $derived(exportSessionMarkdown({ roomId, state: sessionState, exportedAt }));
-  const summary = $derived(sessionSummaryText(sessionState));
+  const markdown = $derived(
+    exportSessionMarkdown({ roomId, state: sessionState, exportedAt, viewer }),
+  );
+  const summary = $derived(sessionSummaryText(sessionState, viewer));
 
   function download(text: string, filename: string, type: string): void {
     const blob = new Blob([text], { type });
@@ -74,6 +77,7 @@
         state: sessionState,
         events: flow.log,
         exportedAt: Date.now(),
+        viewer,
       }),
       `${roomId}.session.json`,
       'application/json',

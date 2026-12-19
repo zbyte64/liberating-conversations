@@ -71,6 +71,12 @@ export class Hub {
   readonly #box: EnvelopeBox;
   readonly #peers = new Map<string, HubPeer>();
   readonly #knocks = new Map<string, Knock>();
+  /** Peers removed by the room (`kicked`): their frames are ignored and they cannot rejoin. */
+  readonly #removedPeers = new Set<string>();
+  /** Names of removed peers, so a reconnect cannot re-register by name under a new socket. */
+  readonly #removedNames = new Set<string>();
+  /** Last name each knocking socket gave, so a refusal can still name a pruned knock. */
+  readonly #knockNames = new Map<string, string>();
   /** Highest `seq` seen per participant, across both paths (see `#onEnvelope`). */
   readonly #dedupe = new DeDuplicator();
   #leg: RelayLeg | null = null;
@@ -197,8 +203,21 @@ export class Hub {
    */
   async admit(peerId: string): Promise<void> {
     const knock = this.#knocks.get(peerId);
+    // A person whose socket the relay no longer lists has already left: admitting them would
+    // create a member nobody can reach (presence prunes the knock, but a racing click still
+    // gets a clear answer).
+    if (this.#lastPresence !== null && !this.#lastPresence.includes(peerId)) {
+      this.#knocks.delete(peerId);
+      throw new Error(
+        `${knock?.name ?? this.#knockNames.get(peerId) ?? 'That person'} left before you let it in`,
+      );
+    }
     if (!knock) throw new Error(`no knock from ${peerId}`);
     const name = knock.name;
+    if (this.#removedPeers.has(peerId) || this.#removedNames.has(name)) {
+      this.#knocks.delete(peerId);
+      throw new Error(`${name} was removed from the room`);
+    }
     this.#knocks.delete(peerId);
     // A peer adopted through `presence` (a reconnected participant) already has its slot;
     // admitting it fills in the name rather than replacing the star connection.
@@ -233,11 +252,30 @@ export class Hub {
    */
   adopt(peerId: string): void {
     if (peerId === this.#peerId) return;
-    if (this.#peers.has(peerId)) return;
+    if (this.#peers.has(peerId) || this.#removedPeers.has(peerId)) return;
     const peer = this.#createPeer(peerId);
     peer.adopted = true;
     this.#peers.set(peerId, peer);
     void this.#sendRosterTo(peer);
+  }
+
+  /**
+   * Remove a peer the room kicked: drop it from the roster, close its connection, tell the
+   * remaining members the new roster, and remember it so a reconnect cannot bring it back by
+   * name. Ignored if the peer is already gone.
+   */
+  remove(peerId: string): void {
+    const peer = this.#peers.get(peerId);
+    const knock = this.#knocks.get(peerId);
+    const name = peer?.displayName ?? knock?.name ?? '';
+    this.#removedPeers.add(peerId);
+    if (name !== '') this.#removedNames.add(name);
+    this.#knocks.delete(peerId);
+    if (!peer) return;
+    this.#peers.delete(peerId);
+    peer.close();
+    this.#events.onLeft?.(peerId);
+    void this.#broadcastRoster();
   }
 
   /** Refuse a knock. */
@@ -446,6 +484,10 @@ export class Hub {
       this.lastDropReason = 'own-frame';
       return;
     }
+    if (this.#removedPeers.has(from)) {
+      this.lastDropReason = 'removed';
+      return;
+    }
     if (envelope.type === 'signal') {
       const peer = this.#peers.get(from);
       await peer?.signal(
@@ -460,6 +502,9 @@ export class Hub {
     const peer = this.#peers.get(from);
     const typed = body as MessageBody;
     if (typed.type === 'knock') {
+      // A removed peer that reconnected under a new socket and the same name is still
+      // removed: its knock never reaches the lobby.
+      if (this.#removedNames.has(typed.name.trim())) return;
       // A participant whose socket went away re-knocks under the new ID the room gave it,
       // before the hub has learned that this is the same person. If its name matches exactly
       // one member the room no longer lists, this knock is that member returning: hand the
@@ -474,6 +519,7 @@ export class Hub {
         // through `presence` still has to knock — that is how its name arrives.
         return;
       }
+      this.#knockNames.set(from, typed.name);
       this.#knocks.set(from, {
         peerId: from,
         name: typed.name,
@@ -607,6 +653,8 @@ export class Hub {
    */
   #reregister(from: string, name: string | undefined): boolean {
     if (this.#peers.has(from) || from === this.#peerId) return false;
+    const reported = (name ?? '').trim();
+    if (this.#removedPeers.has(from) || this.#removedNames.has(reported)) return false;
     const previous = this.#peerForName(name, from);
     if (!previous) return false;
     this.#peers.delete(previous.peerId);
@@ -641,10 +689,14 @@ export class Hub {
   #peerForName(name: string | undefined, from: string): HubPeer | null {
     const reported = (name ?? '').trim();
     if (reported === '' || from === this.#peerId) return null;
+    if (this.#removedNames.has(reported)) return null;
     const present = new Set(this.#lastPresence ?? []);
     if (present.has(from)) return null;
     const stale = [...this.#peers.values()].filter(
-      (peer) => peer.displayName === reported && !present.has(peer.peerId),
+      (peer) =>
+        peer.displayName === reported &&
+        !this.#removedPeers.has(peer.peerId) &&
+        !present.has(peer.peerId),
     );
     return stale.length === 1 ? (stale[0] as HubPeer) : null;
   }
@@ -655,19 +707,24 @@ export class Hub {
    * dropped network, a closed tab) and gives it up, together with its WebRTC connection.
    */
   #onPresenceFrame(peers: readonly string[]): void {
-    this.#events.onPresence?.(peers);
     this.#lastPresence = peers;
+    const present = new Set(peers);
     // A `presence` that names this hub's own peer ID arrives before the hub has adopted that
     // ID (the room reports membership the moment the socket is accepted). Adopt it, so the
     // hub does not read its own fresh socket as a departed peer and tear it down.
     if (this.#peerId !== null && peers.includes(this.#peerId)) this.adopt(this.#peerId);
-    const present = new Set(peers);
+    // A knock whose socket has gone cannot be admitted: drop it so the lobby does not keep a
+    // ghost (presence is the authority on who is still connected).
+    for (const peerId of [...this.#knocks.keys()]) {
+      if (!present.has(peerId)) this.#knocks.delete(peerId);
+    }
     for (const [peerId, peer] of [...this.#peers]) {
       if (present.has(peerId)) continue;
       peer.close();
       this.#peers.delete(peerId);
       this.#events.onLeft?.(peerId);
     }
+    this.#events.onPresence?.(peers);
   }
 
   /**
