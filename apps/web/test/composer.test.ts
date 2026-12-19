@@ -31,6 +31,7 @@ const note = (overrides: Partial<ArtifactView> = {}): ArtifactView => ({
   kind: 'notes',
   scope: 'participant',
   label: 'My answer',
+  declarationLabel: 'My answer',
   held: false,
   owner: 'ada',
   text: '',

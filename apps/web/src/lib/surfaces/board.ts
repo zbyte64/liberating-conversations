@@ -32,18 +32,56 @@ export const NOTE_COLORS = [
   'var(--color-ink-6)',
 ] as const;
 
-/**
- * The author palette (catalog §2.1): a stable hash of the owner id picks one ink, so "Ada's
- * ink" is the same at every rung and on every peer's screen. Pure, so the assignment is
- * unit-tested rather than eyeballed.
- */
-export function colorIndexOf(owner: string): number {
+/** The replicated identity facts a person's ink is derived from. */
+export interface InkMember {
+  readonly peer: string;
+  readonly seat?: string | undefined;
+  readonly joinedAt?: number | undefined;
+}
+
+function hashOwner(owner: string): number {
   let hash = 0;
   for (let index = 0; index < owner.length; index += 1) {
     hash = (hash * 31 + owner.charCodeAt(index)) | 0;
   }
   return Math.abs(hash) % NOTE_COLORS.length;
 }
+
+/**
+ * The author palette (catalog §2.1): the first six people in join order take the six inks, and
+ * anyone beyond them falls back to a hash of their stable seat id. Derived from the room's
+ * replicated roster, so "Ada's ink" survives a rejoin and is the same on every client. Without
+ * a roster (a test, a group id, a departed member) the owner id is hashed.
+ */
+export function colorIndexOf(owner: string, roster?: readonly InkMember[]): number {
+  if (roster !== undefined) {
+    let target: InkMember | undefined;
+    for (const member of roster) {
+      if (member.peer === owner) {
+        target = member;
+        break;
+      }
+    }
+    if (target !== undefined) {
+      const targetKey = target.seat ?? target.peer;
+      const targetJoin = target.joinedAt ?? 0;
+      let rank = 0;
+      for (const member of roster) {
+        if (member === target) continue;
+        const join = member.joinedAt ?? 0;
+        const key = member.seat ?? member.peer;
+        if (join < targetJoin || (join === targetJoin && key < targetKey)) rank += 1;
+      }
+      if (rank < NOTE_COLORS.length) return rank;
+      return hashOwner(targetKey);
+    }
+  }
+  return hashOwner(owner);
+}
+
+/** The ink for a person (or owner id), from the room's replicated roster when one is given. */
+export const inkOfOwner = (owner: string, roster?: readonly InkMember[]): string =>
+  NOTE_COLORS[colorIndexOf(owner, roster)] ?? NOTE_COLORS[0];
 
 /** The rotation jitter of one card, degrees: deterministic per note, ±2° (catalog §2.1). */
 export function tiltOf(noteId: string): number {

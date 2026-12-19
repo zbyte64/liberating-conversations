@@ -115,7 +115,7 @@
     data-owner={card.owner}
     data-depth={node.depth}
     data-last={readOnly && last ? 'true' : undefined}
-    style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
+    style:background={NOTE_COLORS[colorIndexOf(card.owner, view.roster)]}
     style:--tilt="{tiltOf(card.noteId)}deg"
   >
     <p class="chain-text" data-testid="chain-card-text">{card.text}</p>

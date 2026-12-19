@@ -40,7 +40,8 @@
     return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
   });
 
-  const inkOf = (peer: string): string => NOTE_COLORS[colorIndexOf(peer)] ?? NOTE_COLORS[0];
+  const inkOf = (peer: string): string =>
+    NOTE_COLORS[colorIndexOf(peer, view.roster)] ?? NOTE_COLORS[0];
 
   /** The steps the room went past to land on this one. */
   const skippedHere = $derived(view.skippedSteps.filter((skip) => skip.landedOn === view.stepId));
@@ -67,6 +68,7 @@
           <span
             class="size-4 rounded-full"
             style:background-color={inkOf(member.peer)}
+            data-ink-owner={member.peer}
             aria-hidden="true"
           ></span>
           {member.name}

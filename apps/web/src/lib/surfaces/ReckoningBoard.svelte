@@ -295,7 +295,7 @@
               >
                 <div
                   class="spec-card reckoning-note"
-                  style:background={inkOf(card.owner)}
+                  style:background={inkOf(card.owner, view.roster)}
                   style:--tilt="{tiltOf(card.noteId)}deg"
                 >
                   {#if ownWay(card) && editingWay !== card.noteId}
@@ -405,7 +405,7 @@
                         class="reckoning-slip"
                         data-testid="first-step-slip"
                         data-note={step.noteId}
-                        style:background={inkOf(step.owner)}
+                        style:background={inkOf(step.owner, view.roster)}
                         style:--tilt="{tiltOf(step.noteId)}deg"
                       >
                         {#if editingStep === step.noteId}

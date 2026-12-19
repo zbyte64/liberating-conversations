@@ -316,7 +316,7 @@
                 >
                   <article
                     class="statement-note"
-                    style:background={inkOf(card.owner)}
+                    style:background={inkOf(card.owner, view.roster)}
                     style:--tilt="{tiltOf(card.noteId)}deg"
                   >
                     <p class="statement-text">{card.text}</p>

@@ -346,6 +346,53 @@ function advanceTo(sessions: Map<string, FlowSession>, stepId: string): FlowSess
   throw new Error(`never reached ${stepId}`);
 }
 
+describe('the summary is the room’s harvest', () => {
+  it('marks my unshared card only for me, and still tells another viewer the room wrote something', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const p2 = session(sessions, 'p2');
+    host.start('fifteen-percent-solutions');
+    p1.saveNote('solo-notes', 'ADA KEPT');
+    host.finishStructure();
+    const mine = p1.view().summary;
+    expect(mine?.roomHasItems).toBe(true);
+    expect(mine?.artifacts.find((artifact) => artifact.items.includes('ADA KEPT'))?.onlyYou).toBe(
+      true,
+    );
+    const theirs = p2.view().summary;
+    expect(theirs?.roomHasItems).toBe(true);
+    expect(theirs?.artifacts).toEqual([]);
+    expect(theirs?.notes).toEqual([]);
+  });
+
+  it('de-duplicates a note held onto the wall several times by its source note id', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.start('1-2-4-all');
+    p1.saveNote('notes', 'one idea');
+    for (let guard = 0; guard < 10 && host.view().stepId !== 'all'; guard += 1) host.advance();
+    const card = p1.view().myNotesBoard.find((candidate) => candidate.text === 'one idea');
+    if (card === undefined) throw new Error('the idea is on the board');
+    for (let index = 0; index < 3; index += 1) {
+      p1.saveNote('ideas', 'one idea', undefined, {
+        noteId: card.noteId,
+        owner: 'p1',
+        stepId: card.bornStepId,
+        artifactId: card.artifactId,
+      });
+    }
+    host.release('ideas');
+    host.finishStructure();
+    const summary = host.view().summary;
+    const items = [...(summary?.artifacts ?? []), ...(summary?.notes ?? [])]
+      .flatMap((artifact) => artifact.items)
+      .filter((item) => item === 'one idea');
+    expect(items).toHaveLength(1);
+  });
+});
+
 describe('structure summaries show their own outputs', () => {
   it('25/10 ranks its ideas by released score, not the empty wrap-up board', () => {
     const sessions = roomOf(2);
@@ -651,7 +698,7 @@ describe('carry-over defaults and transition screens', () => {
     expect(statements).toEqual([['statement-2', 'SECOND STATEMENT']]);
   });
 
-  it('labels an Impromptu Networking note by the step it was born in, and shows the harvest first', () => {
+  it('labels an Impromptu Networking note from the artifact’s last declaration, and shows the harvest first', () => {
     const sessions = roomOf(2);
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
@@ -669,7 +716,7 @@ describe('carry-over defaults and transition screens', () => {
     ]);
     const raw = summary?.notes ?? [];
     const solo = raw.find((artifact) => artifact.items.includes('solo answer'));
-    expect(solo?.label).toBe('Answer');
+    expect(solo?.label).toBe('What partners told me');
     const heard = raw.find((artifact) => artifact.items.includes('heard in the rounds'));
     expect(heard?.label).toBe('What partners told me');
   });

@@ -11,10 +11,11 @@
  * renders `zones` as invisible drop targets that light up when occupied.
  */
 
-import { colorIndexOf } from './board';
+import { colorIndexOf, type InkMember } from './board';
 
 /** A participant's ink: one of the six ink tokens, picked by their owner id (not the note pastels). */
-export const inkOf = (owner: string): string => `var(--color-ink-${(colorIndexOf(owner) % 6) + 1})`;
+export const inkOf = (owner: string, roster?: readonly InkMember[]): string =>
+  `var(--color-ink-${(colorIndexOf(owner, roster) % 6) + 1})`;
 
 /** A card's text cut for an undo label: the first 31 characters and an ellipsis. */
 export const briefly = (text: string): string =>
@@ -377,6 +378,7 @@ export function attachmentOf(
     readonly artifactId: string;
     readonly kind: string;
     readonly label?: string;
+    readonly declarationLabel?: string;
     readonly attachTo?: string;
   }[],
 ): AttachmentDeclaration | undefined {
@@ -387,7 +389,7 @@ export function attachmentOf(
   return {
     notesId: declaration.artifactId,
     targetId: declaration.attachTo,
-    label: declaration.label ?? declaration.artifactId,
+    label: declaration.declarationLabel ?? declaration.label ?? declaration.artifactId,
   };
 }
 

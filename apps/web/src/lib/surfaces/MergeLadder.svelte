@@ -114,6 +114,7 @@
     <NoteBoard
       cards={boardCards}
       {ownPeerId}
+      roster={view.roster}
       stepId={view.stepId}
       {rungLabel}
       testId="ladder-board"

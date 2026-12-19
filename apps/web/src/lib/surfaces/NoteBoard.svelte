@@ -43,9 +43,11 @@
     clamp01,
     dropPlace,
     flowPosition,
+    inkOfOwner,
     narrowOrder,
     reorderPlace,
     type BoardCard,
+    type InkMember,
   } from './board';
   import DropZone from './DropZone.svelte';
   import { glideMoved, layoutRects } from './motion';
@@ -54,6 +56,8 @@
   interface Props {
     readonly cards: readonly BoardCard[];
     readonly ownPeerId: string;
+    /** The room's replicated roster, so every card carries its author's stable ink. */
+    readonly roster?: readonly InkMember[];
     /** The running step: a change ends any open tear's undo window. */
     readonly stepId?: string;
     /** The rung label a provenance mark shows for a born-step id. */
@@ -99,6 +103,7 @@
   let {
     cards,
     ownPeerId,
+    roster,
     stepId = '',
     rungLabel,
     onAdd,
@@ -717,6 +722,7 @@
   {@const mine = card.owner === ownPeerId && !readOnly}
   <StickyCard
     {card}
+    ink={inkOfOwner(card.owner, roster)}
     place={placeOf(card, index)}
     placed={!flowing && isPlaced(card)}
     movable={mine && onMove !== undefined && !ranked}

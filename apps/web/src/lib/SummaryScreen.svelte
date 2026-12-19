@@ -74,11 +74,16 @@
               </li>
             {/each}
           </ul>
-          <span class="mt-auto flex items-baseline gap-2 text-xs">
+          <span class="mt-auto flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
             <strong class="font-semibold" data-testid="{prefix}-owner">
               {artifact.ownerName}
             </strong>
             <span class="opacity-75">{artifact.label}</span>
+            {#if artifact.onlyYou}
+              <span class="badge badge-outline badge-sm" data-testid="summary-private">
+                Only you see this
+              </span>
+            {/if}
           </span>
         </li>
       {/each}
@@ -104,7 +109,9 @@
     {/if}
   {:else}
     <p class="opacity-75" data-testid="summary-artifacts-empty">
-      Nothing was written down in this structure.
+      {summary.roomHasItems
+        ? 'Nothing you can see was written down in this structure.'
+        : 'Nothing was written down in this structure.'}
     </p>
   {/if}
 

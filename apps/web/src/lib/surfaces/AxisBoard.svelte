@@ -212,7 +212,9 @@
       if (artifact.kind !== 'notes' || artifact.writer === 'facilitator') continue;
       if (artifact.attachTo !== undefined) continue;
       if (declared !== undefined && !declared.includes(artifact.artifactId)) continue;
-      if (!labels.has(artifact.artifactId)) labels.set(artifact.artifactId, artifact.label);
+      if (!labels.has(artifact.artifactId)) {
+        labels.set(artifact.artifactId, artifact.declarationLabel ?? artifact.label);
+      }
     }
     return [...labels].map(([id, label]) => ({ id, label }));
   });
@@ -424,7 +426,9 @@
                         axis,
                         value,
                         lanes.get(axis.id)?.[index] ?? 0,
-                      )}; --dot-ink: {inkOf(person.owner)}"
+                      )}; --dot-ink: {view.visibility === 'all'
+                        ? inkOf(person.owner, view.roster)
+                        : 'var(--color-base-content)'}"
                       style:transition={reduced ? 'none' : undefined}
                       {@attach settleMotion(value)}
                     >
@@ -454,6 +458,7 @@
                   aria-valuetext={value === undefined ? 'Not placed yet' : percent(value)}
                   style="left: {point.x * 100}%; top: {point.y * 100}%; --dot-ink: {inkOf(
                     ownPeerId,
+                    view.roster,
                   )}"
                   onpointerdown={(event) => grab(event, axis)}
                   onpointermove={moveDot}
@@ -485,6 +490,7 @@
               <NoteBoard
                 cards={cardsOf(board.id)}
                 {ownPeerId}
+                roster={view.roster}
                 stepId={view.stepId}
                 rungLabel={(stepId) => rungMark(view.structureSteps, stepId)}
                 testId="axis-notes-{board.id}"

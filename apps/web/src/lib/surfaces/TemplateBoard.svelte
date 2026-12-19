@@ -92,7 +92,9 @@
     for (const artifact of view.artifacts) {
       if (artifact.kind !== 'notes' || artifact.attachTo !== undefined) continue;
       if (declared !== undefined && !declared.includes(artifact.artifactId)) continue;
-      if (!labels.has(artifact.artifactId)) labels.set(artifact.artifactId, artifact.label);
+      if (!labels.has(artifact.artifactId)) {
+        labels.set(artifact.artifactId, artifact.declarationLabel ?? artifact.label);
+      }
     }
     return [...labels].map(([id, label]) => ({ id, label }));
   });
@@ -351,7 +353,7 @@
                           class:circled={card.status !== undefined}
                           data-testid="journal-card"
                           data-circled={card.status !== undefined}
-                          style:background={inkOf(card.owner)}
+                          style:background={inkOf(card.owner, view.roster)}
                         >
                           <p>{card.text}</p>
                         </li>
@@ -407,6 +409,7 @@
         <NoteBoard
           cards={items}
           {ownPeerId}
+          roster={view.roster}
           stepId={view.stepId}
           rungLabel={journal ? undefined : (stepId) => rungMark(view.structureSteps, stepId)}
           testId="template-cards"

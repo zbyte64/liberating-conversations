@@ -152,6 +152,7 @@
       <NoteBoard
         cards={mine}
         {ownPeerId}
+        roster={view.roster}
         stepId={view.stepId}
         {rungLabel}
         testId="chatterfall-mine"
@@ -176,7 +177,7 @@
         data-testid="chatterfall-entry"
         data-note={card.noteId}
         style:--tilt="{tiltOf(card.noteId)}deg"
-        style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
+        style:background={NOTE_COLORS[colorIndexOf(card.owner, view.roster)]}
       >
         <p class="note-text" data-testid="chatterfall-text">{card.text}</p>
         <footer class="note-foot">
@@ -204,6 +205,7 @@
         <NoteBoard
           cards={earlier}
           {ownPeerId}
+          roster={view.roster}
           stepId={view.stepId}
           {rungLabel}
           testId="chatterfall-earlier-board"

@@ -692,7 +692,7 @@
                           data-owner={entry.owner}
                           style:left="{point.x * 100}%"
                           style:top="{point.y * 100}%"
-                          style:--dot-ink={inkOf(entry.owner)}
+                          style:--dot-ink={inkOf(entry.owner, view.roster)}
                           style:--dot-dx="{offset?.dx ?? 0}px"
                           style:--dot-dy="{offset?.dy ?? 0}px"
                         >
@@ -725,7 +725,7 @@
                         data-note={card.noteId}
                         style:left="{point.x * 100}%"
                         style:top="{point.y * 100}%"
-                        style:--dot-ink={inkOf(ownOwner)}
+                        style:--dot-ink={inkOf(ownOwner, view.roster)}
                         style:--dot-dx="{offset?.dx ?? 0}px"
                         style:--dot-dy="{offset?.dy ?? 0}px"
                         onfocus={() => {

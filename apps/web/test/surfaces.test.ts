@@ -76,8 +76,33 @@ describe('the sticky-note board helpers', () => {
     expect(first).toBeGreaterThanOrEqual(0);
     expect(first).toBeLessThan(NOTE_COLORS.length);
     // Different authors spread across the palette (not all on one color).
-    const colors = new Set(['ada', 'bo', 'cy', 'dee', 'eli', 'fay'].map(colorIndexOf));
+    const colors = new Set(
+      ['ada', 'bo', 'cy', 'dee', 'eli', 'fay'].map((owner) => colorIndexOf(owner)),
+    );
     expect(colors.size).toBeGreaterThan(1);
+  });
+
+  it('gives the first six people in join order distinct inks, and keeps a seat’s ink across a rejoin', () => {
+    const roster = [
+      { peer: 'p1', seat: 'seat-a', joinedAt: 0 },
+      { peer: 'p2', seat: 'seat-b', joinedAt: 1 },
+      { peer: 'p3', seat: 'seat-c', joinedAt: 2 },
+      { peer: 'p4', seat: 'seat-d', joinedAt: 3 },
+      { peer: 'p5', seat: 'seat-e', joinedAt: 4 },
+      { peer: 'p6', seat: 'seat-f', joinedAt: 5 },
+      { peer: 'p7', seat: 'seat-g', joinedAt: 6 },
+    ];
+    expect(roster.slice(0, 6).map((member) => colorIndexOf(member.peer, roster))).toEqual([
+      0, 1, 2, 3, 4, 5,
+    ]);
+    const beyond = colorIndexOf('p7', roster);
+    expect(beyond).toBe(colorIndexOf('p7', roster));
+    // A rejoin changes the peer id and the roster order, but keeps the seat and join order.
+    const rejoined = [...roster]
+      .reverse()
+      .map((member) => (member.peer === 'p2' ? { ...member, peer: 'p9' } : member));
+    expect(colorIndexOf('p9', rejoined)).toBe(colorIndexOf('p2', roster));
+    expect(colorIndexOf('p7', rejoined)).toBe(beyond);
   });
 
   it('tilts each card deterministically within ±2 degrees', () => {

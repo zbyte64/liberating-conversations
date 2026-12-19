@@ -231,6 +231,7 @@
           <NoteBoard
             cards={currentCards}
             {ownPeerId}
+            roster={view.roster}
             stepId={view.stepId}
             testId="w3-board"
             ranked={ranking}
@@ -291,7 +292,7 @@
                     data-layout-id={entry.noteId}
                     draggable={offer}
                     ondragstart={(event) => dragStart(event, entry.text, originOf(entry, rung))}
-                    style:background={NOTE_COLORS[colorIndexOf(entry.owner)]}
+                    style:background={NOTE_COLORS[colorIndexOf(entry.owner, view.roster)]}
                     {@attach paper(false)}
                   >
                     {#if offer}

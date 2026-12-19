@@ -208,6 +208,13 @@ export interface RosterView {
   readonly agent: boolean;
   /** The scopes this member holds, as the roster control lists them. */
   readonly capabilities: readonly string[];
+  /**
+   * The stable seat hash the room keeps across a rejoin (the proof a returning browser claims);
+   * absent for a member admitted without a seat.
+   */
+  readonly seat?: string;
+  /** Admission order, kept across a rejoin: the first six people take the first six inks. */
+  readonly joinedAt?: number;
 }
 
 /** One group of the current step, by name. */
@@ -283,6 +290,8 @@ export interface ArtifactView {
   readonly scope: 'participant' | 'group';
   /** The label the structure gives it ("My 15%", "What we saw"), or the id when it has none. */
   readonly label: string;
+  /** The declaration's own label, before the first-person/third-person adjustment. */
+  readonly declarationLabel: string;
   /** True while this value is held: written by its author, not yet released to the room. */
   readonly held: boolean;
   /** The id to send back with `postNote`/`vote`: the same declaration id. */
@@ -400,6 +409,8 @@ export interface SummaryArtifactView {
   readonly label: string;
   readonly ownerName: string;
   readonly items: readonly string[];
+  /** True for the viewer's own unshared cards: shown to them, marked "Only you see this". */
+  readonly onlyYou?: boolean;
 }
 
 /** The summary screen between two structures. */
@@ -416,6 +427,8 @@ export interface SummaryView {
    * `artifacts` so a structure that only wrote notes never reads "nothing was written down".
    */
   readonly notes: readonly SummaryArtifactView[];
+  /** True when anyone in the room wrote something in this structure, even if this viewer sees none. */
+  readonly roomHasItems: boolean;
 }
 
 /** What the page binds to. */
@@ -1563,10 +1576,15 @@ export class FlowSession {
     // What the structure that just ended produced, read from this structure instance's own
     // outputs through its own declarations. Step ids repeat across structures of a string, so
     // values match by entry; a card carried in is recorded in this entry when the structure
-    // starts, and keeps its born step for its label.
-    const summaryOutputs = (): Pick<SummaryView, 'artifacts' | 'notes'> => {
+    // starts. The room's harvest is shared: every viewer sees the same public items, plus
+    // their own unshared items marked "Only you see this".
+    const summaryOutputs = (): Pick<SummaryView, 'artifacts' | 'notes' | 'roomHasItems'> => {
       const summaryState = state.summary;
-      const empty = { artifacts: [] as SummaryArtifactView[], notes: [] as SummaryArtifactView[] };
+      const empty = {
+        artifacts: [] as SummaryArtifactView[],
+        notes: [] as SummaryArtifactView[],
+        roomHasItems: false,
+      };
       if (!summaryState) return empty;
       const block = state.string.structures.find(
         (candidate) => candidate.id === summaryState.structureId,
@@ -1614,11 +1632,11 @@ export class FlowSession {
       const visibilityAt = (stepId: string): 'all' | 'group' | 'agents-excluded' =>
         stepById(stepId)?.visibility ?? 'group';
 
-      // This structure's own live values: written or carried into this entry, not torn off,
-      // and not held back from the room.
-      const ownValues = state.outputs.filter((value) => {
+      // Every live copy of this structure's own values: written or carried into this entry,
+      // not torn off. Visibility is judged at the structure's end below, so a note that was
+      // private and later shared still appears.
+      const instanceValues = state.outputs.filter((value) => {
         if (value.deleted === true) return false;
-        if (!isVisibleTo(state, value, this.#ownPeerId)) return false;
         if (!stepOrder.has(value.stepId)) return false;
         if (value.entry !== undefined && value.entry !== entryIndex) return false;
         return true;
@@ -1631,18 +1649,22 @@ export class FlowSession {
       const identityOf = (value: Artifact): string => {
         const kind = kindOfValue(value);
         if (kind === 'notes' || kind === 'links') {
-          return `${value.artifactId}\u0000${value.owner}\u0000${value.noteId ?? ''}`;
+          // A copy made by holding a card keeps its source card's id: de-duplicate by that
+          // source, so a note held several times appears once.
+          const source = value.broughtFrom?.noteId ?? value.noteId;
+          if (source !== undefined) return `${kind}\u0000${source}`;
+          return `${kind}\u0000${value.artifactId}\u0000${value.owner}`;
         }
         if (kind === 'rating' || kind === 'votes' || kind === 'drawing') {
-          return `${value.stepId}\u0000${value.artifactId}\u0000${value.owner}`;
+          return `${kind}\u0000${value.stepId}\u0000${value.artifactId}\u0000${value.owner}`;
         }
-        return `${value.artifactId}\u0000${value.owner}`;
+        return `${kind}\u0000${value.artifactId}\u0000${value.owner}`;
       };
       // The newest copy of each value inside this structure: an edit or a status mark made
       // after a carry supersedes the earlier copy.
       const latest = new Map<string, Artifact>();
       const valueOrder: string[] = [];
-      for (const value of ownValues) {
+      for (const value of instanceValues) {
         const key = identityOf(value);
         const previous = latest.get(key);
         if (previous === undefined) {
@@ -1659,33 +1681,15 @@ export class FlowSession {
       const values = valueOrder
         .map((key) => latest.get(key))
         .filter((value): value is Artifact => value !== undefined);
-      const lookupOutputs = state.outputs.filter(
-        (value) =>
-          value.deleted !== true &&
-          isVisibleTo(state, value, this.#ownPeerId) &&
-          (!meAgent ||
-            visibilityOf(value.stepId, value.artifactId) === 'all' ||
-            value.owner === this.#ownPeerId),
-      );
 
-      const survives = (value: Artifact, info: DeclInfo): boolean => {
-        if (info.last.kind !== 'notes') return true;
-        // The reader's own cards are never hidden from them: a kept-back card stays theirs.
-        if (value.owner === this.#ownPeerId) return true;
-        const status = value.status;
-        if (
-          info.last.carryStatus !== undefined &&
-          (status === undefined || !info.last.carryStatus.includes(status))
-        ) {
-          return false;
-        }
-        if (status !== undefined && info.last.dropStatus?.includes(status) === true) return false;
-        return true;
+      const droppedByDeclaration = (value: Artifact): boolean => {
+        const declared = declarations.get(value.artifactId)?.last;
+        if (declared === undefined || declared.kind !== 'notes') return false;
+        return value.status !== undefined && declared.dropStatus?.includes(value.status) === true;
       };
       // A card written in a solo group-visible step belongs to its author alone until a
-      // reached later step carries it (or a facilitator oversees).
+      // reached later step carries it to the group or the room.
       const privateToAuthor = (value: Artifact): boolean => {
-        if (value.owner === this.#ownPeerId || canOversee) return false;
         const home = stepById(value.stepId);
         if (home?.visibility !== 'group' || home.grouping.kind !== 'solo') return false;
         const homeAt = stepOrder.get(value.stepId) ?? -1;
@@ -1711,11 +1715,27 @@ export class FlowSession {
           });
         });
       };
-      const sourceLabelOf = (value: Artifact, info: DeclInfo): string => {
-        const born = value.bornStepId ?? value.stepId;
-        const source = declarationAt(born, value.artifactId) ?? info.last;
-        return source.label ?? info.last.id;
-      };
+      // Whether a value is shared with the room at the end of the structure: the engine's
+      // privacy predicate, the solo step's privacy and the declaration's dropped statuses
+      // agree. Viewer-independent, so every viewer gets the same public harvest.
+      const sharedValue = (value: Artifact): boolean =>
+        isVisibleTo(state, value, null) && !privateToAuthor(value) && !droppedByDeclaration(value);
+      const visibleToViewer = (value: Artifact): boolean =>
+        isVisibleTo(state, value, this.#ownPeerId);
+      const agentAllows = (value: Artifact, info: DeclInfo): boolean =>
+        !meAgent ||
+        visibilityAt(info.lastStepId) === 'all' ||
+        visibilityAt(value.stepId) === 'all' ||
+        value.owner === this.#ownPeerId;
+      const ownPrivate = (value: Artifact, info: DeclInfo): boolean =>
+        !sharedValue(value) &&
+        value.owner === this.#ownPeerId &&
+        visibleToViewer(value) &&
+        agentAllows(value, info);
+
+      // The artifact's last declaration labels its cards, never whichever copy is newest; a
+      // card owned by someone else loses the first person ("My challenges" -> "Challenges").
+      const declarationLabelOf = (info: DeclInfo): string => info.last.label ?? info.last.id;
       const labelFor = (label: string, owner: string): string => {
         if (owner === this.#ownPeerId) return label;
         const rest = label.startsWith('My ')
@@ -1726,15 +1746,16 @@ export class FlowSession {
         if (rest === '') return label;
         return `${rest[0]?.toUpperCase()}${rest.slice(1)}`;
       };
-      const linesFor = (info: DeclInfo, valuesOfArtifact: readonly Artifact[]): string[] => {
-        const step = stepById(info.lastStepId);
-        const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
-        return valuesOfArtifact
-          .flatMap((value) =>
-            linesOf(state, declared, [value], values, step?.artifacts ?? [], lookupOutputs),
-          )
-          .filter((line) => line !== '');
-      };
+      const lookupFor = (onlyYou: boolean): Artifact[] =>
+        state.outputs.filter(
+          (value) =>
+            value.deleted !== true &&
+            (onlyYou ? visibleToViewer(value) : sharedValue(value)) &&
+            (!meAgent ||
+              visibilityOf(value.stepId, value.artifactId) === 'all' ||
+              visibilityAt(value.stepId) === 'all' ||
+              value.owner === this.#ownPeerId),
+        );
 
       const ratedNotes = new Set<string>();
       for (const candidate of reachedSteps) {
@@ -1745,299 +1766,335 @@ export class FlowSession {
           .filter((info) => info.last.kind === 'rating')
           .map((info) => info.id),
       );
-      const scores: ReleasedScore[] = ownValues
-        .filter((value) => ratingIds.has(value.artifactId) && value.deleted !== true)
-        .map((value) => ({
-          ...ratingOf(value),
-          rater: value.owner,
-          round: stepOrder.get(value.stepId) ?? 0,
-        }));
+
+      const roomHasItems = values.some((value) => {
+        const info = declarations.get(value.artifactId);
+        if (info === undefined || info.last.writer === 'facilitator') return false;
+        if (info.last.kind === 'notes') return value.text.trim() !== '';
+        return true;
+      });
+
+      const scoresFor = (onlyYou: boolean): ReleasedScore[] =>
+        values
+          .filter(
+            (value) =>
+              ratingIds.has(value.artifactId) &&
+              value.deleted !== true &&
+              (onlyYou
+                ? !sharedValue(value) && value.owner === this.#ownPeerId
+                : sharedValue(value)),
+          )
+          .map((value) => ({
+            ...ratingOf(value),
+            rater: value.owner,
+            round: stepOrder.get(value.stepId) ?? 0,
+          }));
 
       const curated: SummaryArtifactView[] = [];
       const raw: SummaryArtifactView[] = [];
-      const addCards = (
-        target: SummaryArtifactView[],
-        info: DeclInfo,
-        artifactValues: readonly Artifact[],
-      ): void => {
-        // A self-attaching notes artifact is a set of why-chains: group by chain root, keep
-        // each chain in depth order, attribute it to the root's owner, and name anyone else
-        // who wrote in it.
-        if (info.last.kind === 'notes' && info.last.attachTo === info.id) {
-          for (const chain of chainGroups(artifactValues)) {
-            const root = chain.root;
-            const items: string[] = [];
-            for (const node of chain.nodes) {
-              const tag =
-                node.value.owner === root.owner ? '' : ` (${nameOfOwner(node.value.owner)})`;
-              for (const line of linesFor(info, [node.value])) {
-                if (line !== '') items.push(`${line}${tag}`);
-              }
-            }
-            if (items.length === 0) continue;
-            target.push({
-              label: labelFor(sourceLabelOf(root, info), root.owner),
-              ownerName: nameOfOwner(root.owner),
-              items,
-            });
-          }
-          return;
-        }
-        const grouped = new Map<string, Artifact[]>();
-        const labels = new Map<string, string>();
-        for (const value of artifactValues) {
-          const source = labelFor(sourceLabelOf(value, info), value.owner);
-          const key = `${value.owner}\u0000${source}`;
-          const list = grouped.get(key) ?? [];
-          list.push(value);
-          grouped.set(key, list);
-          labels.set(key, source);
-        }
-        for (const [key, group] of grouped) {
-          const owner = group[0]?.owner ?? '';
-          const items = linesFor(info, group);
-          if (items.length === 0) continue;
-          target.push({
-            label: labels.get(key) ?? info.last.label ?? info.id,
-            ownerName: owner === '' ? '' : nameOfOwner(owner),
-            items,
-          });
-        }
-      };
-
-      const textOfCard = (noteId: string): string => {
-        let best: Artifact | undefined;
-        const consider = (value: Artifact): void => {
-          if (value.deleted === true || value.noteId !== noteId) return;
-          if (best === undefined || value.updatedAt >= best.updatedAt) best = value;
-        };
-        for (const value of values) consider(value);
-        for (const value of lookupOutputs) consider(value);
-        for (const value of state.artifacts) {
-          if (
-            isVisibleTo(state, value, this.#ownPeerId) &&
-            (!meAgent ||
-              visibilityOf(value.stepId, value.artifactId) === 'all' ||
-              value.owner === this.#ownPeerId)
-          ) {
-            consider(value);
-          }
-        }
-        return best?.text ?? 'a card';
-      };
       for (const info of declarations.values()) {
         // A facilitator's framing statement (purpose, worst result, challenge) is pinned
         // above the board, not a harvest output.
         if (info.last.writer === 'facilitator') continue;
-        const artifactValues = values.filter(
-          (value) =>
-            value.artifactId === info.id &&
-            survives(value, info) &&
-            !privateToAuthor(value) &&
-            (!meAgent ||
-              visibilityAt(info.lastStepId) === 'all' ||
-              value.owner === this.#ownPeerId),
+        if (info.last.kind === 'none') continue;
+        const allValues = values.filter((value) => value.artifactId === info.id);
+        const publicValues = allValues.filter(
+          (value) => sharedValue(value) && agentAllows(value, info),
         );
-        const kind = info.last.kind;
-        if (kind === 'choice' && info.last.consent === true) {
-          const optionDefs = info.last.options?.length
-            ? info.last.options
-            : [
-                { id: 'agree', label: 'Agree' },
-                { id: 'not-yet', label: 'Not yet' },
-                { id: 'object', label: 'Object' },
-              ];
-          const targetCards = values.filter(
-            (value) =>
-              value.artifactId === info.last.of &&
-              value.noteId !== undefined &&
-              value.deleted !== true,
+        const privateValues = allValues.filter((value) => ownPrivate(value, info));
+
+        const emit = (artifactValues: readonly Artifact[], onlyYou: boolean): void => {
+          if (artifactValues.length === 0) return;
+          const scopeValues = values.filter((value) =>
+            onlyYou
+              ? sharedValue(value) || (value.owner === this.#ownPeerId && visibleToViewer(value))
+              : sharedValue(value) && agentAllows(value, info),
           );
-          for (const card of targetCards) {
-            const noteId = card.noteId as string;
-            const tallies = optionDefs.map((option) => ({
-              option: option.id,
-              label: option.label,
-              count: artifactValues.filter((value) => choicesOf(value)[noteId] === option.id)
-                .length,
-            }));
-            const verdict = verdictOf(
-              { outcome: consentOutcomeFromTallies(tallies), tallies },
-              true,
-            );
-            curated.push({
-              label: labelFor(info.last.label ?? info.id, card.owner),
-              ownerName: nameOfOwner(card.owner),
-              items: [`“${textOfCard(noteId)}” — ${verdict.label}`],
-            });
-          }
-          continue;
-        }
-        if (artifactValues.length === 0) continue;
-        if (ratedNotes.has(info.id) && ratingIds.size > 0) {
-          // 25/10 Crowdsourcing: ideas ranked by their released score totals.
-          const cards: RatedCard[] = artifactValues
-            .filter((value) => value.noteId !== undefined)
-            .map((value) => ({
-              noteId: value.noteId as string,
-              text: value.text,
-              ownerName: nameOfOwner(value.owner),
-              mine: value.owner === this.#ownPeerId,
-            }));
-          const ranked = rankCards(cards, scores);
-          const rankedById = new Map(ranked.map((card) => [card.noteId, card]));
-          const valueByNote = new Map(
-            artifactValues.flatMap((value) =>
-              value.noteId !== undefined ? [[value.noteId, value] as const] : [],
-            ),
-          );
-          const ordered = [...ranked, ...cards.filter((card) => !rankedById.has(card.noteId))];
-          for (const card of ordered) {
-            const value = valueByNote.get(card.noteId);
-            if (value === undefined) continue;
-            const score = rankedById.get(card.noteId);
-            const item =
-              score === undefined
-                ? card.text
-                : `${card.text} — ${score.total} ${score.total === 1 ? 'point' : 'points'} (${score.count} ${score.count === 1 ? 'score' : 'scores'})`;
-            curated.push({
-              label: labelFor(sourceLabelOf(value, info), value.owner),
-              ownerName: nameOfOwner(value.owner),
-              items: [item],
-            });
-          }
-          continue;
-        }
-        if (kind === 'votes') {
-          const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
-          const step = stepById(info.lastStepId);
-          const items = linesOf(
-            state,
-            declared,
-            artifactValues,
-            values,
-            step?.artifacts ?? [],
-            lookupOutputs,
-          ).filter((line) => line !== '');
-          if (items.length > 0) {
-            curated.push({
-              label: labelFor(info.last.label ?? info.id, ''),
-              ownerName: '',
-              items,
-            });
-          }
-          continue;
-        }
-        if (kind === 'placement') {
-          const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
-          const step = stepById(info.lastStepId);
-          const layout = step?.surface?.layout as Layout | undefined;
-          const placements = new Map<
-            string,
-            Array<{ readonly owner: string; readonly values: Readonly<Record<string, number>> }>
-          >();
-          const cardOrder: string[] = [];
-          for (const value of artifactValues) {
-            for (const [noteId, axes] of Object.entries(placementsOf(value))) {
-              if (!placements.has(noteId)) cardOrder.push(noteId);
-              const entries = placements.get(noteId) ?? [];
-              entries.push({ owner: value.owner, values: axes });
-              placements.set(noteId, entries);
+          const lookup = lookupFor(onlyYou);
+          const allowText = (value: Artifact): boolean =>
+            (onlyYou ? visibleToViewer(value) : sharedValue(value)) &&
+            (!meAgent ||
+              visibilityOf(value.stepId, value.artifactId) === 'all' ||
+              visibilityAt(value.stepId) === 'all' ||
+              value.owner === this.#ownPeerId);
+          const linesFor = (valuesOfArtifact: readonly Artifact[]): string[] => {
+            const step = stepById(info.lastStepId);
+            const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
+            return valuesOfArtifact
+              .flatMap((value) =>
+                linesOf(state, declared, [value], scopeValues, step?.artifacts ?? [], lookup),
+              )
+              .filter((line) => line !== '');
+          };
+          const textOfCard = (noteId: string): string => {
+            let best: Artifact | undefined;
+            const consider = (value: Artifact): void => {
+              if (value.deleted === true || value.noteId !== noteId || !allowText(value)) return;
+              if (best === undefined || value.updatedAt >= best.updatedAt) best = value;
+            };
+            for (const value of scopeValues) consider(value);
+            for (const value of lookup) consider(value);
+            for (const value of state.artifacts) consider(value);
+            return best?.text ?? 'a card';
+          };
+          const addCards = (
+            target: SummaryArtifactView[],
+            declaredValues: readonly Artifact[],
+          ): void => {
+            // A self-attaching notes artifact is a set of why-chains: group by chain root, keep
+            // each chain in depth order, attribute it to the root's owner, and name anyone else
+            // who wrote in it.
+            if (info.last.kind === 'notes' && info.last.attachTo === info.id) {
+              for (const chain of chainGroups(declaredValues)) {
+                const root = chain.root;
+                const items: string[] = [];
+                for (const node of chain.nodes) {
+                  const tag =
+                    node.value.owner === root.owner ? '' : ` (${nameOfOwner(node.value.owner)})`;
+                  for (const line of linesFor([node.value])) {
+                    if (line !== '') items.push(`${line}${tag}`);
+                  }
+                }
+                if (items.length === 0) continue;
+                target.push({
+                  label: labelFor(declarationLabelOf(info), root.owner),
+                  ownerName: nameOfOwner(root.owner),
+                  items,
+                  ...(onlyYou ? { onlyYou: true } : {}),
+                });
+              }
+              return;
             }
-          }
-          const items: string[] = [];
-          const pct = (value: number): string => `${Math.round(value * 100)}%`;
-          for (const noteId of cardOrder) {
-            const entries = placements.get(noteId) ?? [];
-            for (const axis of declared.axes ?? []) {
-              const points = entries
-                .map((entry) => entry.values[axis])
-                .filter((value): value is number => typeof value === 'number');
-              if (points.length === 0) continue;
-              const name =
-                layoutAxisLabel(layout, axis) ??
-                step?.artifacts.find((candidate) => candidate.id === axis)?.label ??
-                axis;
-              const low = Math.min(...points);
-              const high = Math.max(...points);
-              const spread =
-                points.length === 1
-                  ? `${name}: one placement at ${pct(low)}`
-                  : low === high
-                    ? `${name}: everyone at ${pct(low)} (${points.length})`
-                    : `${name}: range ${pct(low)}–${pct(high)} across ${points.length} people`;
-              items.push(`“${textOfCard(noteId)}” — ${spread}`);
+            const grouped = new Map<string, Artifact[]>();
+            const labels = new Map<string, string>();
+            for (const value of declaredValues) {
+              const source = labelFor(declarationLabelOf(info), value.owner);
+              const key = `${value.owner}\u0000${source}`;
+              const list = grouped.get(key) ?? [];
+              list.push(value);
+              grouped.set(key, list);
+              labels.set(key, source);
             }
-          }
-          if (items.length > 0) {
-            curated.push({
-              label: labelFor(info.last.label ?? info.id, ''),
-              ownerName: '',
-              items,
-            });
-          }
-          continue;
-        }
-        if (
-          kind === 'notes' &&
-          info.last.slots !== undefined &&
-          info.last.slots.length > 0 &&
-          info.last.sentence !== undefined
-        ) {
-          const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
-          const dotsByNote = new Map<string, number>();
-          for (const value of lookupOutputs) {
-            for (const dot of votesOf(value)) {
-              if (dot.side !== 'yes' || dot.note === undefined || dot.entry !== info.id) continue;
-              dotsByNote.set(dot.note, (dotsByNote.get(dot.note) ?? 0) + 1);
+            for (const [key, group] of grouped) {
+              const owner = group[0]?.owner ?? '';
+              const items = linesFor(group);
+              if (items.length === 0) continue;
+              target.push({
+                label: labels.get(key) ?? declarationLabelOf(info),
+                ownerName: owner === '' ? '' : nameOfOwner(owner),
+                items,
+                ...(onlyYou ? { onlyYou: true } : {}),
+              });
             }
-          }
-          const cards: StatementCardInput[] = artifactValues.flatMap((value) =>
-            value.noteId === undefined || value.slot === undefined || value.text.trim() === ''
-              ? []
+          };
+          const kind = info.last.kind;
+          if (kind === 'choice' && info.last.consent === true) {
+            const optionDefs = info.last.options?.length
+              ? info.last.options
               : [
-                  {
-                    artifactId: value.artifactId,
-                    noteId: value.noteId,
-                    owner: value.owner,
-                    ownerName: nameOfOwner(value.owner),
-                    text: value.text,
-                    slot: value.slot,
-                    dots: dotsByNote.get(value.noteId) ?? 0,
-                  },
-                ],
-          );
-          const assembled = assembleStatement(declared.sentence, declared.slots ?? [], cards);
-          curated.push({
-            label: 'Assembled statement',
-            ownerName: '',
-            items: [assembled.sentence],
-          });
-          addCards(raw, info, artifactValues);
-          continue;
-        }
-        let isCurated: boolean;
-        if (kind === 'commitment' || kind === 'position' || kind === 'links') {
-          isCurated = true;
-        } else if (kind === 'list') {
-          isCurated = info.lastIndex === finalIndex || info.last.carry === 'none';
-        } else if (kind === 'notes') {
-          isCurated =
-            info.last.held === true ||
-            info.last.carryStatus !== undefined ||
-            info.last.dropStatus !== undefined ||
-            info.last.carry === 'group' ||
-            (info.lastIndex === finalIndex && info.firstIndex !== 0);
-        } else {
-          isCurated = false;
-        }
-        if (isCurated) addCards(curated, info, artifactValues);
-        else if (kind === 'notes') addCards(raw, info, artifactValues);
+                  { id: 'agree', label: 'Agree' },
+                  { id: 'not-yet', label: 'Not yet' },
+                  { id: 'object', label: 'Object' },
+                ];
+            const targetCards = scopeValues.filter(
+              (value) =>
+                value.artifactId === info.last.of &&
+                value.noteId !== undefined &&
+                value.deleted !== true,
+            );
+            for (const card of targetCards) {
+              const noteId = card.noteId as string;
+              const tallies = optionDefs.map((option) => ({
+                option: option.id,
+                label: option.label,
+                count: artifactValues.filter((value) => choicesOf(value)[noteId] === option.id)
+                  .length,
+              }));
+              const verdict = verdictOf(
+                { outcome: consentOutcomeFromTallies(tallies), tallies },
+                true,
+              );
+              curated.push({
+                label: labelFor(declarationLabelOf(info), card.owner),
+                ownerName: nameOfOwner(card.owner),
+                items: [`“${textOfCard(noteId)}” — ${verdict.label}`],
+                ...(onlyYou ? { onlyYou: true } : {}),
+              });
+            }
+            return;
+          }
+          if (ratedNotes.has(info.id) && ratingIds.size > 0) {
+            // 25/10 Crowdsourcing: ideas ranked by their released score totals.
+            const cards: RatedCard[] = artifactValues
+              .filter((value) => value.noteId !== undefined)
+              .map((value) => ({
+                noteId: value.noteId as string,
+                text: value.text,
+                ownerName: nameOfOwner(value.owner),
+                mine: value.owner === this.#ownPeerId,
+              }));
+            const scores = scoresFor(onlyYou);
+            const ranked = rankCards(cards, scores);
+            const rankedById = new Map(ranked.map((card) => [card.noteId, card]));
+            const valueByNote = new Map(
+              artifactValues.flatMap((value) =>
+                value.noteId !== undefined ? [[value.noteId, value] as const] : [],
+              ),
+            );
+            const ordered = [...ranked, ...cards.filter((card) => !rankedById.has(card.noteId))];
+            for (const card of ordered) {
+              const value = valueByNote.get(card.noteId);
+              if (value === undefined) continue;
+              const score = rankedById.get(card.noteId);
+              const item =
+                score === undefined
+                  ? card.text
+                  : `${card.text} — ${score.total} ${score.total === 1 ? 'point' : 'points'} (${score.count} ${score.count === 1 ? 'score' : 'scores'})`;
+              curated.push({
+                label: labelFor(declarationLabelOf(info), value.owner),
+                ownerName: nameOfOwner(value.owner),
+                items: [item],
+                ...(onlyYou ? { onlyYou: true } : {}),
+              });
+            }
+            return;
+          }
+          if (kind === 'votes') {
+            const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
+            const step = stepById(info.lastStepId);
+            const items = linesOf(
+              state,
+              declared,
+              artifactValues,
+              scopeValues,
+              step?.artifacts ?? [],
+              lookup,
+            ).filter((line) => line !== '');
+            if (items.length > 0) {
+              curated.push({
+                label: labelFor(declarationLabelOf(info), ''),
+                ownerName: '',
+                items,
+                ...(onlyYou ? { onlyYou: true } : {}),
+              });
+            }
+            return;
+          }
+          if (kind === 'placement') {
+            const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
+            const step = stepById(info.lastStepId);
+            const layout = step?.surface?.layout as Layout | undefined;
+            const placements = new Map<
+              string,
+              Array<{ readonly owner: string; readonly values: Readonly<Record<string, number>> }>
+            >();
+            const cardOrder: string[] = [];
+            for (const value of artifactValues) {
+              for (const [noteId, axes] of Object.entries(placementsOf(value))) {
+                if (!placements.has(noteId)) cardOrder.push(noteId);
+                const entries = placements.get(noteId) ?? [];
+                entries.push({ owner: value.owner, values: axes });
+                placements.set(noteId, entries);
+              }
+            }
+            const items: string[] = [];
+            const pct = (value: number): string => `${Math.round(value * 100)}%`;
+            for (const noteId of cardOrder) {
+              const entries = placements.get(noteId) ?? [];
+              for (const axis of declared.axes ?? []) {
+                const points = entries
+                  .map((entry) => entry.values[axis])
+                  .filter((value): value is number => typeof value === 'number');
+                if (points.length === 0) continue;
+                const name =
+                  layoutAxisLabel(layout, axis) ??
+                  step?.artifacts.find((candidate) => candidate.id === axis)?.label ??
+                  axis;
+                const low = Math.min(...points);
+                const high = Math.max(...points);
+                const spread =
+                  points.length === 1
+                    ? `${name}: one placement at ${pct(low)}`
+                    : low === high
+                      ? `${name}: everyone at ${pct(low)} (${points.length})`
+                      : `${name}: range ${pct(low)}–${pct(high)} across ${points.length} people`;
+                items.push(`“${textOfCard(noteId)}” — ${spread}`);
+              }
+            }
+            if (items.length > 0) {
+              curated.push({
+                label: labelFor(declarationLabelOf(info), ''),
+                ownerName: '',
+                items,
+                ...(onlyYou ? { onlyYou: true } : {}),
+              });
+            }
+            return;
+          }
+          if (
+            kind === 'notes' &&
+            info.last.slots !== undefined &&
+            info.last.slots.length > 0 &&
+            info.last.sentence !== undefined
+          ) {
+            const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
+            const dotsByNote = new Map<string, number>();
+            for (const value of lookup) {
+              for (const dot of votesOf(value)) {
+                if (dot.side !== 'yes' || dot.note === undefined || dot.entry !== info.id) continue;
+                dotsByNote.set(dot.note, (dotsByNote.get(dot.note) ?? 0) + 1);
+              }
+            }
+            const cards: StatementCardInput[] = artifactValues.flatMap((value) =>
+              value.noteId === undefined || value.slot === undefined || value.text.trim() === ''
+                ? []
+                : [
+                    {
+                      artifactId: value.artifactId,
+                      noteId: value.noteId,
+                      owner: value.owner,
+                      ownerName: nameOfOwner(value.owner),
+                      text: value.text,
+                      slot: value.slot,
+                      dots: dotsByNote.get(value.noteId) ?? 0,
+                    },
+                  ],
+            );
+            const assembled = assembleStatement(declared.sentence, declared.slots ?? [], cards);
+            curated.push({
+              label: 'Assembled statement',
+              ownerName: '',
+              items: [assembled.sentence],
+              ...(onlyYou ? { onlyYou: true } : {}),
+            });
+            addCards(raw, artifactValues);
+            return;
+          }
+          let isCurated: boolean;
+          if (kind === 'commitment' || kind === 'position' || kind === 'links') {
+            isCurated = true;
+          } else if (kind === 'list') {
+            isCurated = info.lastIndex === finalIndex || info.last.carry === 'none';
+          } else if (kind === 'notes') {
+            isCurated =
+              info.last.held === true ||
+              info.last.carryStatus !== undefined ||
+              info.last.dropStatus !== undefined ||
+              info.last.carry === 'group' ||
+              (info.lastIndex === finalIndex && info.firstIndex !== 0);
+          } else {
+            isCurated = false;
+          }
+          if (isCurated) addCards(curated, artifactValues);
+          else if (kind === 'notes') addCards(raw, artifactValues);
+        };
+        emit(publicValues, false);
+        emit(privateValues, true);
       }
 
       return curated.length > 0
-        ? { artifacts: curated, notes: raw }
-        : { artifacts: raw, notes: [] };
+        ? { artifacts: curated, notes: raw, roomHasItems }
+        : { artifacts: raw, notes: [], roomHasItems };
     };
     const remainingMs = remainingForClient(state.timer, this.#hostOffset(), this.#now());
     const entry = state.stringIndex === null ? undefined : state.string.steps[state.stringIndex];
@@ -2068,6 +2125,7 @@ export class FlowSession {
           last: state.summary.last,
           artifacts: summaryContent.artifacts,
           notes: summaryContent.notes,
+          roomHasItems: summaryContent.roomHasItems,
         }
       : null;
     // What this step collects, as this person sees it: the whole step's values when the step
@@ -2112,6 +2170,7 @@ export class FlowSession {
           // The definition's own wording ("My 15%"), falling back to the id for a plan that
           // declares no label.
           label,
+          declarationLabel: rawLabel,
           held: value?.held === true,
           owner,
           text: value?.text ?? '',
@@ -2430,6 +2489,8 @@ export class FlowSession {
         roles: rolesOf(member),
         agent: member.agent,
         capabilities: [...member.capabilities],
+        ...(member.seat !== undefined ? { seat: member.seat } : {}),
+        joinedAt: member.joinedAt,
       })),
       roomHost: state.roomHost,
       acting: state.acting?.peer ?? null,

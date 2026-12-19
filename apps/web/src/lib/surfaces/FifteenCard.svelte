@@ -13,7 +13,7 @@
   import { tick } from 'svelte';
   import { Check, Users } from '@lucide/svelte';
 
-  import { SvelteMap } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { colorIndexOf, NOTE_COLORS, type BoardCard } from '#lib/surfaces/board';
@@ -88,6 +88,31 @@
 
   /** The cards I kept back from the group; they stayed with me and show in a read-only strip. */
   const kept = $derived(keptBackCards(view.myNotesBoard, NOTES, ownPeerId, view.stepId));
+
+  /**
+   * A card written in the group step ("Ask your group for help") is written for the group, so
+   * it is brought by definition: give it the shared status as soon as it lands, so the group
+   * sees it on its board and it travels on to the room's wall.
+   */
+  const shared = new SvelteSet<string>();
+  $effect(() => {
+    if (!consulting || sharing) return;
+    for (const value of view.artifacts) {
+      if (
+        value.artifactId !== NOTES ||
+        value.kind !== 'notes' ||
+        value.owner !== ownPeerId ||
+        value.stepId !== view.stepId ||
+        value.noteId === undefined ||
+        value.status === SHARED_STATUS ||
+        shared.has(value.noteId)
+      ) {
+        continue;
+      }
+      shared.add(value.noteId);
+      onMarkNote(NOTES, value.noteId, SHARED_STATUS);
+    }
+  });
 
   let helpFor = $state<string | null>(null);
   let helpDraft = $state('');
@@ -210,7 +235,7 @@
             class="sticky-note wall-note"
             data-testid="fifteen-kept-card"
             data-note={card.noteId}
-            style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]}
+            style:background={NOTE_COLORS[colorIndexOf(ownPeerId, view.roster)]}
           >
             <p class="note-text">{card.text}</p>
             <footer class="note-foot">
@@ -349,7 +374,7 @@
         <article
           class="sticky-note fifteen-next-card"
           data-testid="fifteen-next-step"
-          style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]}
+          style:background={NOTE_COLORS[colorIndexOf(ownPeerId, view.roster)]}
         >
           <p class="note-text">{nextText}</p>
           <footer class="note-foot">
@@ -368,14 +393,17 @@
     </div>
 
     <h4 class="fifteen-label">Brought to the room</h4>
-    <NoteBoard
-      cards={brought}
-      {ownPeerId}
-      stepId={view.stepId}
-      readOnly
-      testId="fifteen-harvest"
-      emptyText="Nobody has brought a card to the room yet."
-    />
+    <div class="fifteen-board-row">
+      <NoteBoard
+        cards={brought}
+        {ownPeerId}
+        roster={view.roster}
+        stepId={view.stepId}
+        readOnly
+        testId="fifteen-harvest"
+        emptyText="Nobody has brought a card to the room yet."
+      />
+    </div>
 
     {@render keptStrip()}
 
@@ -387,7 +415,7 @@
             class="sticky-note wall-note"
             data-testid="fifteen-next-other"
             data-owner={value.owner}
-            style:background={NOTE_COLORS[colorIndexOf(value.owner)]}
+            style:background={NOTE_COLORS[colorIndexOf(value.owner, view.roster)]}
           >
             <p class="note-text">{value.text}</p>
             <footer class="note-foot">
@@ -401,63 +429,66 @@
     {/if}
   {:else}
     <p class="fifteen-guide" data-testid="fifteen-guide">{guide}</p>
-    <NoteBoard
-      cards={boardCards}
-      {ownPeerId}
-      stepId={view.stepId}
-      testId="fifteen-board"
-      composerPlaceholder="Add a card… Enter to post"
-      emptyText="Write the part you can act on yourself."
-      onAdd={(text) => onSaveNote(NOTES, text)}
-      onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-      onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-      onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-      cardAttachments={helpArtifact === undefined ? undefined : helpThread}
-    >
-      {#snippet cardExtras(card)}
-        {@const tags = flagsFor(card)}
-        {#if card.owner === ownPeerId}
-          <button
-            type="button"
-            class="btn btn-xs"
-            class:btn-primary={tags.includes(CONTROL_FLAG)}
-            data-testid="flag-control"
-            aria-pressed={tags.includes(CONTROL_FLAG)}
-            onclick={(event) => {
-              // A mark is not a tap on the card: it must not open the card's editor.
-              event.stopPropagation();
-              toggle(card, CONTROL_FLAG);
-            }}
-          >
-            <Check size={14} aria-hidden="true" />
-            No permission needed
-          </button>
-          <button
-            type="button"
-            class="btn btn-xs"
-            class:btn-primary={card.status === SHARED_STATUS}
-            data-testid="flag-share"
-            aria-pressed={card.status === SHARED_STATUS}
-            onclick={(event) => {
-              event.stopPropagation();
-              onMarkNote(
-                card.artifactId,
-                card.noteId,
-                card.status === SHARED_STATUS ? null : SHARED_STATUS,
-              );
-            }}
-          >
-            <Users size={14} aria-hidden="true" />
-            {card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group'}
-          </button>
-        {:else if tags.includes(CONTROL_FLAG)}
-          <span class="fifteen-mark" data-testid="flag-control-mark">
-            <Check size={12} aria-hidden="true" />
-            No permission needed
-          </span>
-        {/if}
-      {/snippet}
-    </NoteBoard>
+    <div class="fifteen-board-row">
+      <NoteBoard
+        cards={boardCards}
+        {ownPeerId}
+        roster={view.roster}
+        stepId={view.stepId}
+        testId="fifteen-board"
+        composerPlaceholder="Add a card… Enter to post"
+        emptyText="Write the part you can act on yourself."
+        onAdd={(text) => onSaveNote(NOTES, text)}
+        onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+        onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+        onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+        cardAttachments={helpArtifact === undefined ? undefined : helpThread}
+      >
+        {#snippet cardExtras(card)}
+          {@const tags = flagsFor(card)}
+          {#if card.owner === ownPeerId}
+            <button
+              type="button"
+              class="btn btn-xs"
+              class:btn-primary={tags.includes(CONTROL_FLAG)}
+              data-testid="flag-control"
+              aria-pressed={tags.includes(CONTROL_FLAG)}
+              onclick={(event) => {
+                // A mark is not a tap on the card: it must not open the card's editor.
+                event.stopPropagation();
+                toggle(card, CONTROL_FLAG);
+              }}
+            >
+              <Check size={14} aria-hidden="true" />
+              No permission needed
+            </button>
+            <button
+              type="button"
+              class="btn btn-xs"
+              class:btn-primary={card.status === SHARED_STATUS}
+              data-testid="flag-share"
+              aria-pressed={card.status === SHARED_STATUS}
+              onclick={(event) => {
+                event.stopPropagation();
+                onMarkNote(
+                  card.artifactId,
+                  card.noteId,
+                  card.status === SHARED_STATUS ? null : SHARED_STATUS,
+                );
+              }}
+            >
+              <Users size={14} aria-hidden="true" />
+              {card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group'}
+            </button>
+          {:else if tags.includes(CONTROL_FLAG)}
+            <span class="fifteen-mark" data-testid="flag-control-mark">
+              <Check size={12} aria-hidden="true" />
+              No permission needed
+            </span>
+          {/if}
+        {/snippet}
+      </NoteBoard>
+    </div>
     {#if consulting || together}
       {@render keptStrip()}
     {/if}
@@ -468,6 +499,21 @@
   .fifteen-card {
     display: grid;
     gap: 1rem;
+  }
+
+  /* The board takes at least one card's height, so a group step with help and kept cards beside
+   * it never squeezes the board into a sliver. */
+  .fifteen-board-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(clamp(6.5rem, 11cqi, 9rem), 1fr);
+    min-height: clamp(6.5rem, 11cqi, 9rem);
+    min-width: 0;
+  }
+
+  .fifteen-board-row > :global(.board-frame) {
+    min-height: clamp(6.5rem, 11cqi, 9rem);
+    height: 100%;
   }
 
   .fifteen-guide {

@@ -266,7 +266,7 @@
           data-testid="spec-card"
           data-status={card.status ?? 'untested'}
           data-note={card.noteId}
-          style:background={inkOf(card.owner)}
+          style:background={inkOf(card.owner, view.roster)}
           style:--tilt="{tiltOf(card.noteId)}deg"
           in:scale={popIn()}
           out:tearOff

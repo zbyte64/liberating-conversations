@@ -77,7 +77,7 @@
     return feedbackCards.filter((card) => card.attachedTo === stationId);
   }
 
-  const colourOf = (owner: string): string => NOTE_COLORS[colorIndexOf(owner)] ?? '';
+  const colourOf = (owner: string): string => NOTE_COLORS[colorIndexOf(owner, view.roster)] ?? '';
 
   // Compose and edit state. Each is one open editor at a time, keyed by note id.
   let stationDraft = $state('');

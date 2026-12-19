@@ -23,7 +23,7 @@
   let { roster, canHost, ownPeerId, onGrant, onRevoke, onKick }: Props = $props();
 
   const others = $derived(roster.filter((member) => member.peer !== ownPeerId));
-  const inkOf = (peer: string): string => NOTE_COLORS[colorIndexOf(peer)] ?? NOTE_COLORS[0];
+  const inkOf = (peer: string): string => NOTE_COLORS[colorIndexOf(peer, roster)] ?? NOTE_COLORS[0];
 
   /** The member whose removal is waiting for a second press, if any. */
   let confirming = $state<string | null>(null);
@@ -42,6 +42,7 @@
           <span
             class="size-3 shrink-0 rounded-full"
             style:background-color={inkOf(member.peer)}
+            data-ink-owner={member.peer}
             aria-hidden="true"
           ></span>
           <span data-testid="flow-roster-name" class="font-semibold">

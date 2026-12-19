@@ -292,7 +292,6 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       const moved: SessionMember = {
         ...previous,
         peer: event.peer,
-        joinedAt: event.at,
         ...(event.name !== undefined ? { name: event.name } : {}),
       };
       // The room's owner keeps the room's protection under the new socket: the host duties are

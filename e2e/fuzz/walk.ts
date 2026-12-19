@@ -539,6 +539,10 @@ class Run {
   #gestures = 0;
   #missed = 0;
   #states = 0;
+  /** Each present person's current socket id, so a rejoin's new id is still the same person. */
+  readonly #peerToWho = new Map<string, number>();
+  /** Each person's recorded author ink, by persona index (stable across reloads). */
+  readonly #inks = new Map<number, string>();
 
   constructor(browser: Browser, testInfo: TestInfo, mode: FuzzMode, settings: FuzzSettings) {
     this.#browser = browser;
@@ -1063,7 +1067,9 @@ class Run {
     ).not.toBeEmpty({
       timeout: ROOM_MS,
     });
-    await this.#sync(who, await readView(this.#host));
+    const hostView = await readView(this.#host);
+    await this.#sync(who, hostView);
+    await this.#checkInvariants(hostView);
   }
 
   // --- What must hold ------------------------------------------------------------------------
@@ -1097,10 +1103,124 @@ class Run {
       }
       if (who > 0) await this.#sync(who, view);
     }
+    await this.#checkInvariants(view);
     this.#uncaught();
     if (view.kind === 'step' && view.refusal)
       this.#notes.push(`refusal at ${this.#key(view)}: ${view.refusal}`);
     return view;
+  }
+
+  /** The checks every settled state must pass, on every page in the room. */
+  async #checkInvariants(view: View): Promise<void> {
+    const at = this.#key(view);
+    await this.#observeInks(at);
+    await this.#checkComposerLabels(at);
+    if (view.kind === 'summary') await this.#checkSummaryParity(at);
+  }
+
+  /**
+   * Record each person's author ink (from their name chip or their own cards' computed
+   * background) and fail if it ever changes, including across a rejoin after a reload.
+   */
+  async #observeInks(at: string): Promise<void> {
+    for (const { who, page } of this.#present) {
+      const peer = (
+        await page
+          .getByTestId('own-peer-id')
+          .textContent()
+          .catch(() => '')
+      )?.trim();
+      if (peer) this.#peerToWho.set(peer, who);
+    }
+    for (const { page } of this.#present) {
+      const sightings = await page.evaluate(() => {
+        const out: { owner: string; color: string }[] = [];
+        const seen = new Set<Element>();
+        const consider = (element: Element, owner: string | null): void => {
+          if (!owner || seen.has(element)) return;
+          seen.add(element);
+          const color = getComputedStyle(element).backgroundColor;
+          if (color !== '' && color !== 'rgba(0, 0, 0, 0)') out.push({ owner, color });
+        };
+        for (const element of document.querySelectorAll<HTMLElement>('[data-ink-owner]')) {
+          consider(element, element.dataset['inkOwner'] ?? null);
+        }
+        for (const element of document.querySelectorAll<HTMLElement>(
+          '[data-testid="note-card"][data-owner]',
+        )) {
+          consider(element, element.dataset['owner'] ?? null);
+        }
+        return out;
+      });
+      for (const { owner, color } of sightings) {
+        const who = this.#peerToWho.get(owner);
+        if (who === undefined) continue;
+        const known = this.#inks.get(who);
+        if (known === undefined) this.#inks.set(who, color);
+        else if (known !== color) {
+          throw new InvariantError(
+            `${this.#name(who)}'s ink changed from ${known} to ${color} at ${at}`,
+          );
+        }
+      }
+    }
+  }
+
+  /** Everyone sees the same placeholder on the same visible composer test id. */
+  async #checkComposerLabels(at: string): Promise<void> {
+    const read = (page: Page): Promise<string[]> =>
+      page.evaluate(() => {
+        const composerIds = new Set(['note-input', 'artifact-input']);
+        return [
+          ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'),
+        ]
+          .filter((element) => {
+            const id = element.getAttribute('data-testid');
+            return id !== null && composerIds.has(id) && element.checkVisibility();
+          })
+          .map((element) => {
+            const id = element.getAttribute('data-testid') ?? '';
+            return `${id}\u0000${element.getAttribute('placeholder') ?? ''}`;
+          });
+      });
+    const host = await read(this.#host);
+    for (const { who, page } of this.#present) {
+      if (who === 0) continue;
+      const got = await read(page);
+      if (got.join('\u0001') !== host.join('\u0001')) {
+        throw new InvariantError(
+          `${this.#name(who)} sees composer placeholders [${got.map((entry) => entry.replace('\u0000', ': ')).join(' | ')}] while the facilitator sees [${host.map((entry) => entry.replace('\u0000', ': ')).join(' | ')}] at ${at}`,
+        );
+      }
+    }
+  }
+
+  /** Every present person sees the same non-private summary items at a summary state. */
+  async #checkSummaryParity(at: string): Promise<void> {
+    const read = (page: Page): Promise<string[]> =>
+      page.evaluate(() => {
+        const items: string[] = [];
+        for (const card of document.querySelectorAll<HTMLElement>(
+          '[data-testid="summary-artifact"], [data-testid="summary-note-card"]',
+        )) {
+          if (card.querySelector('[data-testid="summary-private"]') !== null) continue;
+          for (const text of card.querySelectorAll<HTMLElement>('[data-testid$="-text"]')) {
+            const value = (text.textContent ?? '').replace(/\s+/g, ' ').trim();
+            if (value !== '') items.push(value);
+          }
+        }
+        return [...new Set(items)].sort();
+      });
+    const host = await read(this.#host);
+    for (const { who, page } of this.#present) {
+      if (who === 0) continue;
+      const got = await read(page);
+      if (got.join('\u0000') !== host.join('\u0000')) {
+        throw new InvariantError(
+          `${this.#name(who)} sees summary items [${got.join(' | ')}] while the facilitator sees [${host.join(' | ')}] at ${at}`,
+        );
+      }
+    }
   }
 
   /** A guest's page shows the same place as the facilitator's. */

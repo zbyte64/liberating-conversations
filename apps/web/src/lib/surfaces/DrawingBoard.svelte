@@ -405,6 +405,7 @@
         <NoteBoard
           cards={themeCards}
           {ownPeerId}
+          roster={view.roster}
           stepId={view.stepId}
           testId="themes-board"
           emptyText="Write the first theme you noticed."

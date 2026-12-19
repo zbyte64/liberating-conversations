@@ -253,7 +253,7 @@
                   data-status={entry.status}
                   data-rank={revealed ? entry.rank : undefined}
                   data-current={isCurrent ? 'true' : undefined}
-                  style:background={NOTE_COLORS[colorIndexOf(entry.card.owner)]}
+                  style:background={NOTE_COLORS[colorIndexOf(entry.card.owner, view.roster)]}
                   style:--tilt="{tiltOf(entry.card.noteId)}deg"
                 >
                   {#if isCurrent}

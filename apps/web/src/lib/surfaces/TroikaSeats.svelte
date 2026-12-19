@@ -83,7 +83,7 @@
       <div
         class="troika-challenge"
         data-testid="troika-challenge"
-        style:background={NOTE_COLORS[colorIndexOf(challenge.owner)]}
+        style:background={NOTE_COLORS[colorIndexOf(challenge.owner, view.roster)]}
         style:--tilt="{tiltOf(challenge.owner)}deg"
         {@attach paper(false)}
       >
@@ -105,6 +105,7 @@
     <NoteBoard
       {cards}
       {ownPeerId}
+      roster={view.roster}
       stepId={view.stepId}
       testId="{testId}-board"
       {readOnly}

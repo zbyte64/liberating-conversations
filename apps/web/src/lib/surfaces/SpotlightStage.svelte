@@ -247,6 +247,7 @@
     <NoteBoard
       {cards}
       {ownPeerId}
+      roster={view.roster}
       stepId={view.stepId}
       testId="{testId}-board"
       {readOnly}
@@ -307,7 +308,7 @@
       <div
         class="spot-challenge"
         data-testid="spotlight-challenge"
-        style:background={NOTE_COLORS[colorIndexOf(clientChallenge.owner)]}
+        style:background={NOTE_COLORS[colorIndexOf(clientChallenge.owner, view.roster)]}
         style:--tilt="{tiltOf(clientChallenge.owner)}deg"
         {@attach paper(false)}
       >
@@ -514,7 +515,7 @@
               data-owner={card.owner}
               aria-pressed={picked === card.owner}
               disabled={!facilitating}
-              style:background={NOTE_COLORS[colorIndexOf(card.owner)]}
+              style:background={NOTE_COLORS[colorIndexOf(card.owner, view.roster)]}
               style:--tilt="{tiltOf(card.owner)}deg"
               {@attach paper(picked === card.owner)}
               onclick={() => (picked = picked === card.owner ? null : card.owner)}
@@ -608,6 +609,7 @@
           <NoteBoard
             cards={advice}
             {ownPeerId}
+            roster={view.roster}
             stepId={view.stepId}
             testId="spotlight-advice-board"
             readOnly

@@ -150,7 +150,7 @@
             <li class="verdict-card" data-testid="verdict-card" data-note={card.noteId}>
               <div
                 class="proposal-sheet"
-                style:background={inkOf(card.owner)}
+                style:background={inkOf(card.owner, view.roster)}
                 style:--tilt="{tiltOf(card.noteId)}deg"
               >
                 <p class="proposal-text" data-testid="verdict-card-text">{card.text}</p>

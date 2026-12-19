@@ -73,7 +73,11 @@
   {/if}
 
   <div class="pair-stage" bind:this={stage}>
-    <div class="seat me" style:background={NOTE_COLORS[colorIndexOf(ownPeerId)]} bind:this={mySeat}>
+    <div
+      class="seat me"
+      style:background={NOTE_COLORS[colorIndexOf(ownPeerId, view.roster)]}
+      bind:this={mySeat}
+    >
       <span data-testid="partner-me">{ownName}</span>
     </div>
     <!-- The time is the room's top line; between the two seats only the conversation. -->
@@ -87,7 +91,7 @@
           class="seat them"
           data-testid="partner-name"
           data-peer={partner.peer}
-          style:background={NOTE_COLORS[colorIndexOf(partner.peer)]}
+          style:background={NOTE_COLORS[colorIndexOf(partner.peer, view.roster)]}
         >
           <span>{partner.name}</span>
         </div>
@@ -115,7 +119,7 @@
           <li
             class="trail-chip"
             data-testid="trail-entry"
-            style:background={NOTE_COLORS[colorIndexOf(entry.partner)]}
+            style:background={NOTE_COLORS[colorIndexOf(entry.partner, view.roster)]}
           >
             {entry.partnerName}
           </li>
@@ -128,6 +132,7 @@
     <NoteBoard
       {cards}
       {ownPeerId}
+      roster={view.roster}
       stepId={view.stepId}
       testId="partner-board"
       composerPlaceholder="What partners told me… Enter to post"
