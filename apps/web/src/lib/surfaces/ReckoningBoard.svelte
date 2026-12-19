@@ -236,7 +236,7 @@
     prefix="worst"
     label="Worst result:"
     prompt="Worst result: what would guarantee failure?"
-    waiting="Waiting for the facilitator to name the worst result."
+    waiting="No worst result set yet."
     saveLabel="Set worst result"
     onSave={(text) => onSaveNote(WORST_ID, text)}
     onEdit={(noteId, text) => onEditNote(WORST_ID, noteId, text)}

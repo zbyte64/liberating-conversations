@@ -64,6 +64,7 @@
     });
 
   const volunteers = $derived(cardsOf('challenge'));
+  const clientCandidates = $derived(volunteers.filter((card) => card.status === 'ready'));
   const ownChallenges = $derived(ownChallengeOf(cardsOf('challenge'), ownPeerId, 'reflect'));
   /** My challenge born in Reflect; a carried-in card is never edited as my answer. */
   const own = $derived(ownChallenges.mine);
@@ -233,7 +234,65 @@
     if (chosen.includes(peer)) return chosen.length === 1;
     return chosen.length >= 3;
   }
+
+  /** A facilitator chooses the round's client inline when it is still missing. */
+  function chooseClient(peer: string): void {
+    if (!facilitating || stage.round <= 0) return;
+    const before = client ?? null;
+    onSpotlight(stage.round, { client: peer });
+    undo?.push({
+      label: `Undo: client ${nameOf(peer)}`,
+      undo: () => onSpotlight(stage.round, { client: before }),
+    });
+  }
 </script>
+
+{#snippet questionForm()}
+  <form class="seat-question-form" onsubmit={saveQuestion}>
+    <label class="spot-field">
+      <span class="label-caps opacity-75">The question for the circle</span>
+      <textarea
+        class="textarea w-full text-base"
+        data-testid="spotlight-question-input"
+        rows="2"
+        maxlength="2000"
+        placeholder="What do we want to understand about lived experience?"
+        bind:value={questionDraft}
+        oninput={() => (questionTouched = true)}
+        onkeydown={questionKey}></textarea>
+    </label>
+    <button type="submit" class="btn btn-primary btn-sm" data-testid="spotlight-question-save">
+      {currentQuestion?.noteId === undefined ? 'Set question' : 'Save question'}
+    </button>
+  </form>
+{/snippet}
+
+{#snippet clientPicker(round: number)}
+  <div class="spot-picker" data-testid="spotlight-client-picker">
+    <p class="spot-line">
+      Choose a client{round > 1 ? ` for round ${round}` : ''}.
+    </p>
+    {#if clientCandidates.length === 0}
+      <p class="spot-line" data-testid="spotlight-none">No volunteers yet.</p>
+    {:else}
+      <ul class="spot-invites">
+        {#each clientCandidates as card (card.noteId)}
+          <li>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline rounded-full"
+              data-testid="spotlight-choose-client"
+              data-peer={card.owner}
+              onclick={() => chooseClient(card.owner)}
+            >
+              {card.ownerName}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
+{/snippet}
 
 {#snippet pad(
   artifactId: string,
@@ -325,10 +384,10 @@
         <div class="seat-question" data-testid="seat-question">
           <p>{currentQuestion.text}</p>
         </div>
+      {:else if view.canFacilitate}
+        {@render questionForm()}
       {:else}
-        <p class="spot-line" data-testid="seat-question-empty">
-          The facilitator is framing the question.
-        </p>
+        <p class="spot-line" data-testid="seat-question-empty">No question framed yet.</p>
       {/if}
       <p class="spot-line" data-testid="seat-count">
         {seatState.filled} of {seatState.seats} seated
@@ -469,7 +528,7 @@
           ? 'Tap a challenge, then a client slot.'
           : 'Now tap a client slot for that challenge.'}
       {:else}
-        <span data-testid="spotlight-waiting">The facilitator is choosing who goes first.</span>
+        <span data-testid="spotlight-waiting">No client chosen yet.</span>
       {/if}
     </p>
     <ol class="spot-slots" data-testid="spotlight-slots">
@@ -548,17 +607,31 @@
           </li>
         {/each}
       </ul>
+    {:else if client === undefined}
+      {#if facilitating}
+        {@render clientPicker(stage.round)}
+      {:else}
+        <p class="spot-line" data-testid="spotlight-pick-status">No client this round.</p>
+      {/if}
     {:else}
       <p class="spot-line" data-testid="spotlight-pick-status">
-        {client === undefined
-          ? 'The facilitator has not chosen a client for this round.'
-          : `${nameOf(client)} is choosing consultants.`}
+        {nameOf(client)} is choosing consultants.
       </p>
     {/if}
     {@render table()}
   {:else if stage.kind === 'share' || stage.kind === 'consult' || stage.kind === 'takeaways'}
     {@render table()}
-    {#if stage.kind === 'share'}
+    {#if client === undefined}
+      {#if facilitating}
+        {@render clientPicker(stage.round)}
+      {:else if stage.kind === 'share'}
+        <p class="spot-line" data-testid="spotlight-share-line">No client this round.</p>
+      {:else if stage.kind === 'consult'}
+        <p class="spot-line" data-testid="spotlight-no-client">No client this round.</p>
+      {:else}
+        <p class="spot-line" data-testid="spotlight-takeaways-line">No client this round.</p>
+      {/if}
+    {:else if stage.kind === 'share'}
       <p class="spot-line" data-testid="spotlight-share-line">
         {#if amClient}
           Describe your challenge. Your consultants will ask questions.
@@ -625,9 +698,7 @@
         )}
       {:else}
         <p class="spot-line" data-testid="spotlight-takeaways-line">
-          {client === undefined
-            ? 'The takeaways are being written.'
-            : `${nameOf(client)} is sharing their takeaways.`}
+          {nameOf(client)} is sharing their takeaways.
         </p>
       {/if}
     {/if}
@@ -653,36 +724,20 @@
         </div>
       {/if}
       {#if view.canFacilitate}
-        <form class="seat-question-form" onsubmit={saveQuestion}>
-          <label class="spot-field">
-            <span class="label-caps opacity-75">The question for the circle</span>
-            <textarea
-              class="textarea w-full text-base"
-              data-testid="spotlight-question-input"
-              rows="2"
-              maxlength="2000"
-              placeholder="What do we want to understand about lived experience?"
-              bind:value={questionDraft}
-              oninput={() => (questionTouched = true)}
-              onkeydown={questionKey}></textarea>
-          </label>
-          <button
-            type="submit"
-            class="btn btn-primary btn-sm"
-            data-testid="spotlight-question-save"
-          >
-            {currentQuestion?.noteId === undefined ? 'Set question' : 'Save question'}
-          </button>
-        </form>
+        {@render questionForm()}
       {:else if currentQuestion === undefined}
-        <p class="spot-line" data-testid="spotlight-question-waiting">
-          The facilitator is framing the question.
-        </p>
+        <p class="spot-line" data-testid="spotlight-question-waiting">No question framed yet.</p>
       {/if}
       {@render questionCarried()}
     </section>
   {:else if stage.kind === 'satellites'}
-    {#if view.role === 'observer' && view.myGroup !== null}
+    {#if client === undefined}
+      {#if facilitating}
+        {@render clientPicker(stage.round)}
+      {:else}
+        <p class="spot-line" data-testid="spotlight-satellites-line">No client this round.</p>
+      {/if}
+    {:else if view.role === 'observer' && view.myGroup !== null}
       <p class="spot-line">Share what you noticed in your small group.</p>
       {@render pad(
         'observations',
@@ -839,6 +894,12 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .spot-picker {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
   }
   .spot-table {
     position: relative;

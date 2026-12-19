@@ -346,8 +346,14 @@
   );
   const liveTimeLeft = $derived(formatRemaining(liveMs));
 
-  /** The timer has run out. It stays running until the facilitator moves on; nothing auto-advances. */
-  const timeUp = $derived(flowView !== null && flowView.timerRunning && liveMs === 0);
+  /**
+   * The timer has run out: the step's timer exists (running, or paused at zero) and zero remains.
+   * It stays until the facilitator moves on; nothing auto-advances. A step with no timer at all
+   * (`timer` cleared by ending it) is not "time up": the pill says "No timer".
+   */
+  const timeUp = $derived(
+    flowView !== null && (flowView.timerRunning || flowView.timerPaused) && liveMs === 0,
+  );
 
   /** Every string entry's structure title, in string order, for the progress line's segments. */
   const structureTitles = $derived(

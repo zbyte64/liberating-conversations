@@ -58,10 +58,13 @@
   let cooling = $state(false);
   /** True while the Finish button is waiting for a second press. */
   let confirmingFinish = $state(false);
+  /** True while Next is waiting for a second press because setup is missing. */
+  let confirmingAdvance = $state(false);
   $effect(() => {
     void positionKey;
     cooling = true;
     confirmingFinish = false;
+    confirmingAdvance = false;
     const settle = setTimeout(() => {
       cooling = false;
     }, NEXT_SETTLE_MS);
@@ -77,9 +80,31 @@
 
   /** The advance the room would make is held (a stations step nobody can seat): Next waits. */
   const held = $derived(view.nextHold !== undefined && !lastStep);
+  /**
+   * Missing setup for the advance: Next stays pressable, but its first press asks to confirm.
+   * A hard hold already blocks the advance, so its reason is shown on its own.
+   */
+  const warning = $derived(
+    view.nextWarning !== undefined && !held && !lastStep ? view.nextWarning : undefined,
+  );
+  $effect(() => {
+    if (warning === undefined) confirmingAdvance = false;
+  });
 
   function advance(event: MouseEvent): void {
     if (waiting || held || cooling || event.detail > 1) return;
+    if (warning !== undefined && !confirmingAdvance) {
+      confirmingAdvance = true;
+      return;
+    }
+    confirmingAdvance = false;
+    pendingFrom = positionKey;
+    onAdvance(position);
+  }
+
+  function confirmAdvance(event: MouseEvent): void {
+    if (waiting || held || cooling || event.detail > 1) return;
+    confirmingAdvance = false;
     pendingFrom = positionKey;
     onAdvance(position);
   }
@@ -100,25 +125,29 @@
   aria-label="Facilitator controls"
   data-testid="facilitator-console"
 >
-  {#if noTimer}
+  {#if noTimer && !timeUp}
     <button
       type="button"
-      class="btn btn-outline btn-circle"
+      class="btn btn-outline btn-sm"
       data-testid="start-timer"
-      aria-label="Start"
-      title="Start"
+      title="Start the timer"
       onclick={onStartTimer}
     >
-      <Play size={18} strokeWidth={1.75} aria-hidden="true" />
+      <Play size={16} strokeWidth={1.75} aria-hidden="true" />
+      Start timer
     </button>
   {/if}
 
   {#if timeUp}
-    <p class="text-sm" data-testid="time-up-hint">Time is up. Move on when the room is ready.</p>
+    <p class="text-sm" data-testid="time-up-hint">Time's up. Move on when the room is ready.</p>
   {/if}
 
   {#if held}
     <p class="basis-full text-sm" data-testid="next-hold">{view.nextHold}</p>
+  {/if}
+
+  {#if warning !== undefined}
+    <p class="basis-full text-sm" data-testid="next-warning">{warning}</p>
   {/if}
 
   {#if view.nextSkips.length > 0 && !lastStep}
@@ -187,6 +216,29 @@
       Finish
       <Check size={18} strokeWidth={1.75} aria-hidden="true" />
     </button>
+  {:else if confirmingAdvance}
+    <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm next step">
+      <p class="text-sm" data-testid="advance-confirm-text">Move on anyway?</p>
+      <button
+        type="button"
+        class="btn btn-primary btn-sm"
+        class:ring-2={timeUp}
+        class:ring-accent={timeUp}
+        class:ring-offset-2={timeUp}
+        data-testid="advance-confirm"
+        onclick={confirmAdvance}
+      >
+        Next step anyway
+      </button>
+      <button
+        type="button"
+        class="btn btn-outline btn-sm"
+        data-testid="advance-cancel"
+        onclick={() => (confirmingAdvance = false)}
+      >
+        Cancel
+      </button>
+    </div>
   {:else}
     <button
       type="button"

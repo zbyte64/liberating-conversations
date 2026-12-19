@@ -20,6 +20,7 @@ import {
   clientOfGroup,
   remainingForClient,
   advanceHold,
+  advanceWarning,
   roleInGroup,
   ratingOf,
   rolesOf,
@@ -462,6 +463,11 @@ export interface FlowView {
   readonly nextSkips: readonly SkippedStepView[];
   /** Why the next advance must wait (a stations step with nobody to seat); absent when it may go. */
   readonly nextHold?: string;
+  /**
+   * Why the next advance is worth a confirm (missing setup: a chosen client, a facilitator card,
+   * a complete statement); absent when everything the step needs is ready. Never refuses.
+   */
+  readonly nextWarning?: string;
   /**
    * How the running step groups people (`pairs`, `fold`, `all`, …), as declared: a surface
    * reads it instead of guessing from group sizes (a fold step joins the people who faced).
@@ -2464,6 +2470,7 @@ export class FlowSession {
       }
     }
     const hold = advanceHold(state);
+    const warning = advanceWarning(state);
     return {
       started: state.current !== null,
       stopped: state.stopped,
@@ -2482,6 +2489,7 @@ export class FlowSession {
       skippedSteps: skipViews(state.skipped),
       nextSkips: skipViews(skippedOnAdvance(state)),
       ...(hold === undefined ? {} : { nextHold: hold }),
+      ...(warning === undefined ? {} : { nextWarning: warning }),
       ...(step ? { groupingKind: step.grouping.kind } : {}),
       roster: state.roster.map((member) => ({
         peer: member.peer,

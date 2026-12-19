@@ -20,6 +20,12 @@ export async function consoleClick(page: Page, testId: string): Promise<void> {
   // a double-tap, so a helper waits the window out before it presses.
   if (testId === 'advance-step') await expect(target).not.toHaveAttribute('data-settling');
   await target.click();
+  // A step whose setup is missing asks for a second press: the first opens the confirm, the
+  // second advances anyway. Existing walks confirm so they keep moving past the warning.
+  if (testId === 'advance-step') {
+    const confirm = page.getByTestId('advance-confirm');
+    if (await confirm.isVisible().catch(() => false)) await confirm.click();
+  }
 }
 
 /** Finish the running structure: the Finish button now asks for a second confirming press. */

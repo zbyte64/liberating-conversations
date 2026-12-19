@@ -96,10 +96,16 @@
 />
 
 {#snippet face()}
-  <span class="sr-only">Time left: </span>
-  <span data-testid={timeTestId}>{timeUp ? "Time's up" : timeLeft}</span>
-  {#if view.timerPaused}
-    <span class="label-caps ml-2 align-middle" data-testid="timer-paused">Paused</span>
+  {#if timeUp}
+    <span data-testid={timeTestId}>Time's up</span>
+  {:else if !hasTimer}
+    <span data-testid={timeTestId}>No timer</span>
+  {:else}
+    <span class="sr-only">Time left: </span>
+    <span data-testid={timeTestId}>{timeLeft}</span>
+    {#if view.timerPaused}
+      <span class="label-caps ml-2 align-middle" data-testid="timer-paused">Paused</span>
+    {/if}
   {/if}
 {/snippet}
 
@@ -130,7 +136,7 @@
       >
         {#if hasTimer}
           <div class="flex flex-wrap gap-2">
-            {#if view.timerRunning && !view.timerPaused && view.timerPolicy.pausable}
+            {#if view.timerRunning && !view.timerPaused && !timeUp && view.timerPolicy.pausable}
               <button
                 type="button"
                 class="btn btn-outline btn-sm"
@@ -140,7 +146,7 @@
                 <Pause size={16} strokeWidth={1.75} aria-hidden="true" />
                 Pause
               </button>
-            {:else if view.timerPaused && view.timerPolicy.pausable}
+            {:else if view.timerPaused && !timeUp && view.timerPolicy.pausable}
               <button
                 type="button"
                 class="btn btn-outline btn-sm"

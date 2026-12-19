@@ -539,6 +539,115 @@ export function advanceHold(state: SessionState): string | undefined {
   const next = structure.steps[following];
   return next === undefined ? undefined : stationsHold(state, structure, next, step);
 }
+/** Whether a non-empty live value for `artifactId` exists in the running string entry. */
+function hasLiveSetup(state: SessionState, artifactId: string): boolean {
+  const index = state.stringIndex ?? 0;
+  const live = (value: Artifact): boolean =>
+    value.artifactId === artifactId &&
+    value.deleted !== true &&
+    value.text.trim() !== '' &&
+    (value.entry === undefined || value.entry === index);
+  return state.artifacts.some(live) || state.outputs.some(live);
+}
+
+/** The label of a facilitator-written setup artifact, as a plain noun for a sentence. */
+function setupNoun(artifact: ArtifactPlan): string {
+  const label = (artifact.label ?? artifact.id).replace(/^the\s+/i, '');
+  return label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+/** Why the round's chosen client is missing, or undefined when it is set or not chosen. */
+function missingClient(state: SessionState, step: StepPlan): string | undefined {
+  if (step.roles?.pick !== 'chosen' || step.roles.round === 0) return undefined;
+  const index = state.stringIndex ?? 0;
+  const round = step.roles.round;
+  const spotlight = state.spotlights.find(
+    (entry) => entry.stringIndex === index && entry.round === round,
+  );
+  if (spotlight?.client !== undefined) return undefined;
+  return round === 1
+    ? 'No client chosen — participants are waiting.'
+    : `No client chosen for round ${round} — participants are waiting.`;
+}
+
+/** The first facilitator-written card a step declares that has no live value yet. */
+function missingFacilitatorSetup(state: SessionState, step: StepPlan): string | undefined {
+  for (const artifact of step.artifacts) {
+    if (artifact.writer !== 'facilitator' || artifact.kind === 'none') continue;
+    if (hasLiveSetup(state, artifact.id)) continue;
+    return `No ${setupNoun(artifact)} set yet — participants are waiting.`;
+  }
+  return undefined;
+}
+
+/** The labels of a slotted notes artifact's slots that no live card fills yet. */
+function missingSlotLabels(state: SessionState, declared: ArtifactPlan): string[] {
+  const index = state.stringIndex ?? 0;
+  const filled = new Set(
+    [...state.artifacts, ...state.outputs]
+      .filter(
+        (value) =>
+          value.artifactId === declared.id &&
+          value.deleted !== true &&
+          value.noteId !== undefined &&
+          value.slot !== undefined &&
+          value.text.trim() !== '' &&
+          (value.entry === undefined || value.entry === index),
+      )
+      .map((value) => value.slot as string),
+  );
+  return (declared.slots ?? []).filter((slot) => !filled.has(slot.id)).map((slot) => slot.label);
+}
+
+/** Why a slotted statement is incomplete, or undefined when every slot has a card. */
+function missingStatement(state: SessionState, step: StepPlan): string | undefined {
+  for (const artifact of step.artifacts) {
+    if (
+      artifact.kind !== 'notes' ||
+      (artifact.slots?.length ?? 0) === 0 ||
+      artifact.sentence === undefined
+    ) {
+      continue;
+    }
+    const missing = missingSlotLabels(state, artifact);
+    if (missing.length > 0) {
+      return `The statement is missing ${missing.join(', ')} — participants are waiting.`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A soft warning about setup the running step or the advance out of it needs: a chosen round's
+ * client, a facilitator-written card (worst result, purpose, question), or a complete assembled
+ * statement. Unlike {@link advanceHold}, this never refuses the advance: the console asks for a
+ * confirm on the first press so the facilitator can fix the step or deliberately move on.
+ */
+export function advanceWarning(state: SessionState): string | undefined {
+  const entry = state.string.steps[state.stringIndex ?? 0];
+  const structure = currentStructure(state);
+  const step = currentStep(state);
+  if (!entry || !structure || !step || state.summary) return undefined;
+  const votesHere = step.artifacts.some(
+    (artifact) => artifact.kind === 'votes' && artifact.perSlot === true,
+  );
+  const own =
+    missingClient(state, step) ??
+    missingFacilitatorSetup(state, step) ??
+    (votesHere ? missingStatement(state, step) : undefined);
+  if (own !== undefined) return own;
+  if (entry.run !== 'next-step' && runningRound(state) < step.rounds) return undefined;
+  const following = (state.current?.stepIndex ?? 0) + 1;
+  if (entry.run === 'next-step' || following >= structure.steps.length) return undefined;
+  const nextIndex = landingFrom(state, structure, following).index;
+  const next = structure.steps[nextIndex];
+  if (next === undefined) return undefined;
+  return (
+    missingClient(state, next) ??
+    missingFacilitatorSetup(state, next) ??
+    (votesHere ? missingStatement(state, next) : undefined)
+  );
+}
 
 function structureOfPlan(state: SessionState, id: string): StructurePlan | undefined {
   return state.string.structures.find((structure) => structure.id === id);

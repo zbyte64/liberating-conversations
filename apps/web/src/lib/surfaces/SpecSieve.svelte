@@ -224,7 +224,7 @@
     prefix="purpose"
     label="Purpose:"
     prompt="Purpose: what must this group achieve?"
-    waiting="Waiting for the facilitator to state the purpose."
+    waiting="No purpose set yet."
     saveLabel="Set purpose"
     onSave={(text) => onSaveNote(PURPOSE_ID, text)}
     onEdit={(noteId, text) => onEditNote(PURPOSE_ID, noteId, text)}
