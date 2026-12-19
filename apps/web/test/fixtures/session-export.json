@@ -801,6 +801,8 @@
         "last": true
       },
       "rotation": null,
+      "roleRound": null,
+      "stationWalk": null,
       "joins": [],
       "openSeats": [],
       "releases": [
@@ -1485,6 +1487,8 @@
           "endsAt": 1700000720000
         },
         "rotation": null,
+        "roleRound": null,
+        "stationWalk": null,
         "skipped": []
       }
     },
@@ -1753,7 +1757,9 @@
           "durationMs": 300000,
           "endsAt": 1700001050000
         },
-        "rotation": null
+        "rotation": null,
+        "roleRound": null,
+        "stationWalk": null
       }
     },
     {
@@ -1875,7 +1881,9 @@
           "durationMs": 300000,
           "endsAt": 1700001080000
         },
-        "rotation": null
+        "rotation": null,
+        "roleRound": null,
+        "stationWalk": null
       }
     },
     {
@@ -2023,7 +2031,9 @@
           "durationMs": 300000,
           "endsAt": 1700001140000
         },
-        "rotation": null
+        "rotation": null,
+        "roleRound": null,
+        "stationWalk": null
       }
     },
     {
@@ -2298,7 +2308,9 @@
           "durationMs": 180000,
           "endsAt": 1700001110000
         },
-        "rotation": null
+        "rotation": null,
+        "roleRound": null,
+        "stationWalk": null
       }
     },
     {
@@ -2356,7 +2368,9 @@
           "durationMs": 240000,
           "endsAt": 1700001230000
         },
-        "rotation": null
+        "rotation": null,
+        "roleRound": null,
+        "stationWalk": null
       }
     },
     {
@@ -2409,7 +2423,9 @@
           "durationMs": 120000,
           "endsAt": 1700001170000
         },
-        "rotation": null
+        "rotation": null,
+        "roleRound": null,
+        "stationWalk": null
       }
     },
     {
