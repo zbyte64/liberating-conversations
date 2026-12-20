@@ -26,6 +26,8 @@
   import type { Attachment } from 'svelte/attachments';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
+  import { SPIRAL_JOURNAL_ID } from '@libcon/structures';
+
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { asPlacedCard, type SurfaceProps } from './props';
   import { clamp01, type BoardCard } from './board';
@@ -36,7 +38,14 @@
   import { autoList, reducedMotion } from './motion';
   import NoteBoard from './NoteBoard.svelte';
   import { boardTemplateOf } from './layout';
-  import { axisTitles, clampToQuadrant, quadrantsOf, rankedVoteTitles } from './scenario';
+  import {
+    axisTitles,
+    SCENARIO_QUADRANTS,
+    clampToPlaneQuadrant,
+    clampToQuadrant,
+    quadrantsOf,
+    rankedVoteTitles,
+  } from './scenario';
   import SvgBoard from './SvgBoard.svelte';
   import { boardAspect, type SvgBoardApi } from './svg-board';
   import TemplateArt from './TemplateArt.svelte';
@@ -72,7 +81,7 @@
   const boardHighlight = $derived(view.surface?.highlight ?? []);
   const currentAspect = $derived(board ? boardAspect(board.svg) : template?.aspect);
   /** The Spiral Journal: a journal of circled cards, not a diagram people fill (catalog §2.2). */
-  const journal = $derived(layout?.kind === 'scene' && layout.scene === 'spiral');
+  const journal = $derived(view.structureId === SPIRAL_JOURNAL_ID);
   const undo = getUndoContext();
 
   /**
@@ -224,6 +233,10 @@
   const pageOwners = $derived([
     ...new Map(items.map((card) => [card.owner, card.ownerName] as const)),
   ]);
+  /** The zones a journal page lists in order: the board's declared zones, or the layout's. */
+  const journalZones = $derived(
+    template ? template.zones.map(({ id, label }) => ({ id, label })) : declaredZones,
+  );
 
   const occupied = $derived.by(() => {
     if (board) {
@@ -269,12 +282,15 @@
   const titles = $derived(axesFrom === undefined ? {} : axisTitles(view.priorRungs, axesFrom));
 
   /**
-   * The scenario matrix's quadrants (scenario.ts). Only a plane that takes its axis labels from
-   * earlier votes places people in quadrants; the strategies' "robust" step highlights a zone
-   * and lets anyone move a card.
+   * The scenario matrix's quadrants (scenario.ts). Only a plane (or board) that takes its axis
+   * titles from earlier votes places people in quadrants; the strategies' "robust" step
+   * highlights a zone and lets anyone move a card.
    */
   const scenario = $derived(
-    layout?.kind === 'plane' && layout.axesFrom !== undefined && layout.quadrants !== undefined,
+    (layout?.kind === 'plane' && layout.axesFrom !== undefined && layout.quadrants !== undefined) ||
+      (board !== undefined &&
+        board.slots?.some((slot) => 'from' in slot) === true &&
+        SCENARIO_QUADRANTS.every((id) => declaredZones.some((zone) => zone.id === id))),
   );
   const agents = $derived(
     new Set(view.roster.filter((member) => member.agent).map((member) => member.peer)),
@@ -312,6 +328,18 @@
     return zone?.id ?? cardZones(template, pos)[0];
   }
 
+  /** The quarter a card belongs to on a journal page: its stored zone, else its place. */
+  function zoneOfCard(card: BoardCard): string | undefined {
+    if (template) return quarterOf(template, card.pos);
+    if (card.zone !== undefined && declaredZones.some((zone) => zone.id === card.zone)) {
+      return card.zone;
+    }
+    if (card.pos === undefined) return undefined;
+    const centre = { x: card.pos.x + CARD_CENTRE.x, y: card.pos.y + CARD_CENTRE.y };
+    const id = `${centre.y < 0.5 ? 'top' : 'bottom'}-${centre.x < 0.5 ? 'left' : 'right'}`;
+    return declaredZones.some((zone) => zone.id === id) ? id : undefined;
+  }
+
   /**
    * Where my card goes: inside the prompt's quadrant, my quadrant on the matrix, and on the
    * journal clear of a quadrant's name; anywhere else otherwise.
@@ -324,6 +352,7 @@
           return { x: clamp01(centre.x - CARD_CENTRE.x), y: clamp01(centre.y - CARD_CENTRE.y) };
         }
       }
+      if (myQuadrant !== undefined) return clampToPlaneQuadrant({ x, y }, myQuadrant);
       return { x: clamp01(x), y: clamp01(y) };
     }
     if (activeZone !== undefined) return clampToZone({ x, y }, activeZone);
@@ -529,22 +558,25 @@
       {/if}
     {/snippet}
 
-    {#if journalPages && template}
-      {@const current = template}
+    {#if journalPages && (board || template)}
       <div class="journal-pages" data-testid="journal-pages">
         {#each pageOwners as [owner, ownerName] (owner)}
           {@const mine = items.filter((card) => card.owner === owner)}
           <section class="journal-page" data-testid="journal-page" data-owner={owner}>
             <header class="journal-page-head">
               <h4 class="journal-page-title">{ownerName}</h4>
-              <div class="journal-page-art" style:--board-aspect={current.aspect}>
-                <TemplateArt drawing={current} />
+              <div class="journal-page-art" style:--board-aspect={currentAspect ?? 8 / 5}>
+                {#if board}
+                  <SvgBoard {board} zones={declaredZones} {slotText} />
+                {:else if template}
+                  <TemplateArt drawing={template} />
+                {/if}
               </div>
             </header>
             <div class="journal-quarters">
-              {#each current.zones as zone (zone.id)}
+              {#each journalZones as zone (zone.id)}
                 {@const title = zoneTitles.get(zone.id) ?? zone.label}
-                {@const cards = mine.filter((card) => quarterOf(current, card.pos) === zone.id)}
+                {@const cards = mine.filter((card) => zoneOfCard(card) === zone.id)}
                 <section class="journal-quarter" data-testid="journal-quarter" data-zone={zone.id}>
                   <h5 class="journal-quarter-title">{title}</h5>
                   {#if cards.length > 0}
@@ -567,7 +599,7 @@
                 </section>
               {/each}
             </div>
-            {#each mine.filter((card) => !card.pos) as card (card.noteId)}
+            {#each mine.filter((card) => zoneOfCard(card) === undefined) as card (card.noteId)}
               <p class="journal-loose" data-testid="journal-card">{card.text}</p>
             {/each}
           </section>
@@ -817,6 +849,11 @@
           />
         </div>
       </div>
+      {#if journal}
+        <p class="template-caption" data-testid="template-caption">
+          All spirals are perfect, whether neat or wobbly.
+        </p>
+      {/if}
     {/if}
   {:else}
     <p class="p-4 text-base-content/70" data-testid="template-missing">

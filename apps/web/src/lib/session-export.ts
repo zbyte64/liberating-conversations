@@ -34,7 +34,7 @@ import {
   type StepPlan,
   type StructurePlan,
 } from '@libcon/engine';
-import { migrateStoredSurface, type Layout } from '@libcon/structures';
+import { migrateStoredSurface, stepBoard, type Layout } from '@libcon/structures';
 import { assembleStatement, type StatementCardInput } from '@libcon/agent-peer';
 
 import { boardTemplateOf } from './surfaces/layout';
@@ -327,12 +327,11 @@ function zoneLabelsFor(step: StepPlan, declared: ArtifactPlan, value: Artifact):
   });
 }
 
-/** The two uncertainty titles a plane's `axesFrom` vote chose, most-dotted first. */
-function stepAxes(instance: readonly Artifact[], layout: Layout | undefined): string[] {
-  if (layout?.kind !== 'plane' || layout.axesFrom === undefined) return [];
+/** The cards of a votes artifact ranked by their "yes" dots, most-dotted first. */
+function votedTitles(instance: readonly Artifact[], dotsArtifactId: string): string[] {
   const counts = new Map<string, number>();
   for (const output of instance) {
-    if (output.artifactId !== layout.axesFrom || output.deleted === true) continue;
+    if (output.artifactId !== dotsArtifactId || output.deleted === true) continue;
     for (const dot of votesOf(output)) {
       if (dot.side !== 'yes' || dot.note === undefined) continue;
       counts.set(dot.note, (counts.get(dot.note) ?? 0) + 1);
@@ -347,6 +346,33 @@ function stepAxes(instance: readonly Artifact[], layout: Layout | undefined): st
     .sort((first, second) => second[1] - first[1])
     .map(([note]) => texts.get(note))
     .filter((text): text is string => text !== undefined);
+}
+
+/** The axis titles a step shows: a board's vote-derived slots, else a plane's `axesFrom`. */
+function stepAxes(
+  instance: readonly Artifact[],
+  structure: StructurePlan,
+  step: StepPlan,
+): string[] {
+  const board = stepBoard(structure, step);
+  if (board?.slots !== undefined) {
+    const ranked = new Map<string, string[]>();
+    const titles: string[] = [];
+    for (const slot of board.slots) {
+      if (!('from' in slot)) continue;
+      let list = ranked.get(slot.from.artifact);
+      if (list === undefined) {
+        list = votedTitles(instance, slot.from.artifact);
+        ranked.set(slot.from.artifact, list);
+      }
+      const title = list[slot.from.rank - 1];
+      if (title !== undefined) titles.push(title);
+    }
+    if (titles.length > 0) return titles;
+  }
+  const layout = step.surface?.layout as Layout | undefined;
+  if (layout?.kind !== 'plane' || layout.axesFrom === undefined) return [];
+  return votedTitles(instance, layout.axesFrom);
 }
 
 /** The nested bullets of every chain rooted in this step's values, for a self-attaching board. */
@@ -642,8 +668,7 @@ export function exportSessionMarkdown(options: {
     for (const [stepIndex, step] of structure.steps.entries()) {
       blocks.push(`### ${step.title}`);
       blocks.push(step.prompt);
-      const layout = step.surface?.layout as Layout | undefined;
-      const axes = stepAxes(instance, layout);
+      const axes = stepAxes(instance, structure, step);
       if (axes.length > 0) {
         blocks.push(
           `Axes: ${axes

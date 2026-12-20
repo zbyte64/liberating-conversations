@@ -1,22 +1,24 @@
 <script lang="ts">
-  // The placement board (card placement; ADR 0035 §2). The step's plane layout is drawn once
-  // (`layout.ts`), and every card in the placement's target notes board has a dot on it. Each
-  // person drags or keyboard-moves their own dot per card; a group-scoped placement has one
-  // shared dot any member may move. While the placement is held, only my dots and how many
-  // people have placed show; after the reveal every person's dot shows, with each axis's range
-  // and outliers in the card list beside the plane.
+  // The placement board (card placement; ADR 0035 §2, ADR 0040 §4). The step's SVG board is
+  // drawn in a sandboxed frame, and every card in the placement's target notes board has a dot
+  // on it. Each person drags or keyboard-moves their own dot per card; a group-scoped placement
+  // has one shared dot any member may move. Dots map their per-axis fractions through the
+  // board's own `data-axis` paths (`axisValueAt`/`axisPointAt`), so any board works. While the
+  // placement is held, only my dots and how many people have placed show; after the reveal
+  // every person's dot shows, with each axis's range and outliers in the card list beside it.
   import type { PlacementCardView, PlacementView, SealedView } from '@libcon/agent-peer';
   import { untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
 
   import type { SurfaceProps } from './props';
   import { budgetState, type BudgetVotes } from './budget';
-  import { boardTemplateOf } from './layout';
   import { cardVoteState, placementVoteTarget, rankPicks } from './placement-votes';
   import { revealOpenPhrase, sealedOf, sealedSentence } from './sealed';
   import StepComposer from '../room/StepComposer.svelte';
   import { getUndoContext } from '../ui/undo.svelte';
-  import { briefly, inkOf, type BoardTemplate, type Place } from './template';
-  import TemplateArt from './TemplateArt.svelte';
+  import { briefly, inkOf, type Place } from './template';
+  import SvgBoard from './SvgBoard.svelte';
+  import { boardAspect, type SvgBoardApi } from './svg-board';
   import {
     axisName,
     axisPairOf,
@@ -37,8 +39,37 @@
   let { view, ownPeerId, onPlaceCard, onSaveNote, onEditNote, onDeleteNote, onVote }: SurfaceProps =
     $props();
 
-  const layout = $derived(view.surface?.layout?.kind === 'plane' ? view.surface.layout : undefined);
-  const template = $derived(boardTemplateOf(layout));
+  const board = $derived(view.surface?.board);
+  const aspect = $derived(board === undefined ? undefined : boardAspect(board.svg));
+  /** The board's imperative API, and a tick that changes when its frame document loads. */
+  let svgBoard = $state<SvgBoardApi | null>(null);
+  let boardEpoch = $state(0);
+  function receiveBoard(api: SvgBoardApi): void {
+    svgBoard = api;
+  }
+  function boardReady(): void {
+    boardEpoch += 1;
+  }
+  /** The zones the step's notes artifacts declare (ADR 0040 §6), in declaration order. */
+  const declaredZones = $derived.by(() => {
+    if (board === undefined) return [];
+    const declared = view.surface?.artifacts;
+    const zones = new SvelteMap<string, { id: string; label: string; prompt?: string }>();
+    for (const artifact of view.artifacts) {
+      if (artifact.kind !== 'notes' || artifact.attachTo !== undefined) continue;
+      if (declared !== undefined && !declared.includes(artifact.artifactId)) continue;
+      for (const zone of artifact.zones ?? []) {
+        if (!zones.has(zone.id)) {
+          zones.set(zone.id, {
+            id: zone.id,
+            label: zone.label,
+            ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+          });
+        }
+      }
+    }
+    return [...zones.values()];
+  });
   const stack = getUndoContext();
   const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
 
@@ -247,19 +278,41 @@
     return rankPicks(placement.cards, (card) => voteFor(placement, card).dots);
   }
 
+  /** A dot's spot on the board, mapped through its axis paths; null before the frame loads. */
+  function dotPlace(values: Readonly<Record<string, number>>, axes: AxisPair): Place | null {
+    void boardEpoch;
+    if (svgBoard === null) return null;
+    return (
+      dotPoint(values, axes, (axis, value) => svgBoard?.axisPointAt(axis, value) ?? null) ?? null
+    );
+  }
+
+  /** The placement values a pointer at page coordinates stands for, on the board's axis paths. */
+  function valuesAtPointer(
+    x: number,
+    y: number,
+    axes: AxisPair,
+  ): Record<string, number> | undefined {
+    if (svgBoard === null) return undefined;
+    return valuesAt({ x, y }, axes, (axis, point) =>
+      svgBoard === null ? null : svgBoard.axisValueAt(axis, point.x, point.y),
+    );
+  }
+
   /** Dots that share a place are nudged apart so each stays countable. */
   const dotOffsets = $derived.by((): ReadonlyMap<string, DotOffset> => {
-    if (layout === undefined) return new Map();
-    const plane = layout;
+    void boardEpoch;
+    if (board === undefined || svgBoard === null) return new Map();
     const points: DottedPoint[] = [];
     for (const placement of view.placements) {
-      const axes = axisPairOf(plane, placement.axes);
+      const axes = axisPairOf(placement.axes);
       const own = ownOwnerOf(placement);
       for (const card of placement.cards) {
         if (placement.revealed) {
           for (const entry of card.placements) {
             if (entry.owner === own) continue;
-            const point = dotPoint(entry.values, axes);
+            const point = dotPlace(entry.values, axes);
+            if (point === null) continue;
             points.push({
               id: dotKey(placement.artifactId, card.noteId, entry.owner),
               ...point,
@@ -268,7 +321,8 @@
         }
         const values = valuesOf(placement, card);
         if (values === undefined) continue;
-        const point = dotPoint(values, axes);
+        const point = dotPlace(values, axes);
+        if (point === null) continue;
         points.push({ id: dotKey(placement.artifactId, card.noteId, own), ...point });
       }
     }
@@ -320,11 +374,11 @@
   }
 
   function pointText(values: Readonly<Record<string, number>> | undefined, axes: AxisPair): string {
-    if (values === undefined || layout === undefined) return 'Not placed yet';
+    if (values === undefined) return 'Not placed yet';
     const ids = axes.y === null ? [axes.x] : [axes.x, axes.y];
     const parts = ids
       .filter((axis) => values[axis] !== undefined)
-      .map((axis) => `${axisName(layout, axis)} ${pct(values[axis])}`);
+      .map((axis) => `${axisName(board, axis)} ${pct(values[axis])}`);
     return parts.length > 0 ? parts.join(', ') : 'Not placed yet';
   }
 
@@ -337,8 +391,7 @@
   }
 
   function spreadText(summary: SpreadSummary, axis: string, card: PlacementCardView): string {
-    if (layout === undefined) return '';
-    const name = axisName(layout, axis);
+    const name = axisName(board, axis);
     if (summary.count === 0) return `${name}: no placements yet.`;
     if (!summary.spread) {
       return summary.count === 1
@@ -423,10 +476,12 @@
     const hit = pointAt(event, dragFrame);
     if (hit === null) return;
     if (drag.fromTray && !hit.inside) return;
+    const values = valuesAtPointer(event.clientX, event.clientY, axes);
+    if (values === undefined) return;
     queue.preview({
       artifactId: placement.artifactId,
       noteId: card.noteId,
-      values: valuesAt(hit.point, axes),
+      values,
     });
   }
 
@@ -499,23 +554,6 @@
   }
 </script>
 
-{#snippet zoneLabels(drawing: BoardTemplate)}
-  {#each drawing.zones as zone (zone.id)}
-    {@const lines = zone.label.split('\n')}
-    <text
-      class="template-label"
-      class:spot={zone.role === 'spot'}
-      x={zone.labelAt.x * 1000}
-      y={(zone.labelAt.y * 1000) / drawing.aspect}
-      text-anchor={zone.labelAnchor ?? 'middle'}
-    >
-      {#each lines as line, lineIndex (lineIndex)}
-        <tspan x={zone.labelAt.x * 1000} dy={lineIndex === 0 ? 0 : '1.1em'}>{line}</tspan>
-      {/each}
-    </text>
-  {/each}
-{/snippet}
-
 <section
   class="placement-surface"
   data-testid="placement-board"
@@ -523,7 +561,7 @@
 >
   <h2 id="placement-heading" class="sr-only">Place the cards on the plane</h2>
 
-  {#if layout === undefined || template === undefined}
+  {#if board === undefined}
     <p class="text-base-content/70" data-testid="placement-missing">
       This build cannot draw this step's plane.
     </p>
@@ -548,8 +586,7 @@
     {/if}
   {:else}
     {#each view.placements as placement (placement.artifactId)}
-      {@const plane = layout}
-      {@const axes = axisPairOf(plane, placement.axes)}
+      {@const axes = axisPairOf(placement.axes)}
       {@const sealed = sealedFor(placement.artifactId)}
       {@const scope = scopeOf(placement.artifactId)}
       {@const ownOwner = scope === 'group' ? (view.myGroup?.id ?? ownPeerId) : ownPeerId}
@@ -663,84 +700,89 @@
                 <div
                   class="placement-frame"
                   data-plane-frame={placement.artifactId}
-                  style:--board-aspect={template.aspect}
+                  style:--board-aspect={aspect ?? 8 / 5}
                 >
-                  <TemplateArt drawing={template}>
-                    {@render zoneLabels(template)}
-                  </TemplateArt>
-
-                  {#if placement.revealed}
-                    {#each placement.cards as card, cardIndex (card.noteId)}
-                      {#each card.placements.filter((entry) => entry.owner !== ownOwner) as entry (entry.owner)}
-                        {@const point = dotPoint(entry.values, axes)}
-                        {@const offset = dotOffsets.get(
-                          dotKey(placement.artifactId, card.noteId, entry.owner),
-                        )}
-                        <div
-                          class="placement-dot other"
-                          role="img"
-                          aria-label={`${entry.ownerName}: ${card.text}, ${pointText(
-                            entry.values,
-                            axes,
-                          )}`}
-                          title={`${entry.ownerName} · ${card.text}`}
-                          data-testid="placement-dot"
-                          data-artifact={placement.artifactId}
-                          data-note={card.noteId}
-                          data-owner={entry.owner}
-                          style:left="{point.x * 100}%"
-                          style:top="{point.y * 100}%"
-                          style:--dot-ink={inkOf(entry.owner, view.roster)}
-                          style:--dot-dx="{offset?.dx ?? 0}px"
-                          style:--dot-dy="{offset?.dy ?? 0}px"
-                        >
-                          <span class="placement-dot-mark">{cardIndex + 1}</span>
-                        </div>
+                  <SvgBoard {board} zones={declaredZones} onapi={receiveBoard} onready={boardReady}>
+                    {#if placement.revealed}
+                      {#each placement.cards as card, cardIndex (card.noteId)}
+                        {#each card.placements.filter((entry) => entry.owner !== ownOwner) as entry (entry.owner)}
+                          {@const point = dotPlace(entry.values, axes)}
+                          {@const offset = dotOffsets.get(
+                            dotKey(placement.artifactId, card.noteId, entry.owner),
+                          )}
+                          {#if point !== null}
+                            <div
+                              class="placement-dot other"
+                              role="img"
+                              aria-label={`${entry.ownerName}: ${card.text}, ${pointText(
+                                entry.values,
+                                axes,
+                              )}`}
+                              title={`${entry.ownerName} · ${card.text}`}
+                              data-testid="placement-dot"
+                              data-artifact={placement.artifactId}
+                              data-note={card.noteId}
+                              data-owner={entry.owner}
+                              style:left="{point.x * 100}%"
+                              style:top="{point.y * 100}%"
+                              style:--dot-ink={inkOf(entry.owner, view.roster)}
+                              style:--dot-dx="{offset?.dx ?? 0}px"
+                              style:--dot-dy="{offset?.dy ?? 0}px"
+                            >
+                              <span class="placement-dot-mark">{cardIndex + 1}</span>
+                            </div>
+                          {/if}
+                        {/each}
                       {/each}
-                    {/each}
-                  {/if}
-
-                  {#each placement.cards as card, cardIndex (card.noteId)}
-                    {@const values = valuesOf(placement, card)}
-                    {#if values !== undefined}
-                      {@const point = dotPoint(values, axes)}
-                      {@const offset = dotOffsets.get(
-                        dotKey(placement.artifactId, card.noteId, ownOwner),
-                      )}
-                      <div
-                        class="placement-dot mine"
-                        class:dragging={drag?.artifactId === placement.artifactId &&
-                          drag.noteId === card.noteId}
-                        role="slider"
-                        tabindex="0"
-                        aria-label={`${card.text}, ${pointText(values, axes)}`}
-                        aria-valuemin="0"
-                        aria-valuemax="100"
-                        aria-valuenow={Math.round((values[axes.x] ?? 0.5) * 100)}
-                        aria-valuetext={pointText(values, axes)}
-                        data-testid="placement-dot-mine"
-                        data-artifact={placement.artifactId}
-                        data-note={card.noteId}
-                        style:left="{point.x * 100}%"
-                        style:top="{point.y * 100}%"
-                        style:--dot-ink={inkOf(ownOwner, view.roster)}
-                        style:--dot-dx="{offset?.dx ?? 0}px"
-                        style:--dot-dy="{offset?.dy ?? 0}px"
-                        onfocus={() => {
-                          focusedDot = { artifactId: placement.artifactId, noteId: card.noteId };
-                          focusPending = false;
-                        }}
-                        onpointerdown={(event) => startDrag(event, placement, card, false)}
-                        onpointermove={(event) => moveDrag(event, placement, card, axes)}
-                        onpointerup={(event) => endDrag(event, placement, card)}
-                        onpointercancel={(event) => cancelDrag(event, placement, card)}
-                        onkeydown={(event) => keyOn(event, placement, card, axes)}
-                        onblur={(event) => blurMove(event, placement, card)}
-                      >
-                        <span class="placement-dot-mark">{cardIndex + 1}</span>
-                      </div>
                     {/if}
-                  {/each}
+
+                    {#each placement.cards as card, cardIndex (card.noteId)}
+                      {@const values = valuesOf(placement, card)}
+                      {#if values !== undefined}
+                        {@const point = dotPlace(values, axes)}
+                        {@const offset = dotOffsets.get(
+                          dotKey(placement.artifactId, card.noteId, ownOwner),
+                        )}
+                        {#if point !== null}
+                          <div
+                            class="placement-dot mine"
+                            class:dragging={drag?.artifactId === placement.artifactId &&
+                              drag.noteId === card.noteId}
+                            role="slider"
+                            tabindex="0"
+                            aria-label={`${card.text}, ${pointText(values, axes)}`}
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                            aria-valuenow={Math.round((values[axes.x] ?? 0.5) * 100)}
+                            aria-valuetext={pointText(values, axes)}
+                            data-testid="placement-dot-mine"
+                            data-artifact={placement.artifactId}
+                            data-note={card.noteId}
+                            style:left="{point.x * 100}%"
+                            style:top="{point.y * 100}%"
+                            style:--dot-ink={inkOf(ownOwner, view.roster)}
+                            style:--dot-dx="{offset?.dx ?? 0}px"
+                            style:--dot-dy="{offset?.dy ?? 0}px"
+                            onfocus={() => {
+                              focusedDot = {
+                                artifactId: placement.artifactId,
+                                noteId: card.noteId,
+                              };
+                              focusPending = false;
+                            }}
+                            onpointerdown={(event) => startDrag(event, placement, card, false)}
+                            onpointermove={(event) => moveDrag(event, placement, card, axes)}
+                            onpointerup={(event) => endDrag(event, placement, card)}
+                            onpointercancel={(event) => cancelDrag(event, placement, card)}
+                            onkeydown={(event) => keyOn(event, placement, card, axes)}
+                            onblur={(event) => blurMove(event, placement, card)}
+                          >
+                            <span class="placement-dot-mark">{cardIndex + 1}</span>
+                          </div>
+                        {/if}
+                      {/if}
+                    {/each}
+                  </SvgBoard>
                 </div>
               </div>
             </div>
@@ -1037,6 +1079,9 @@
     width: min(calc(100cqw - 1.8rem), calc((100cqh - 1.8rem) * var(--board-aspect, 1.6)));
     margin-inline: auto;
     aspect-ratio: var(--board-aspect, 8 / 5);
+  }
+  .placement-frame :global(.svg-board) {
+    height: 100%;
   }
   .placement-field.zoomed .placement-frame {
     width: max(

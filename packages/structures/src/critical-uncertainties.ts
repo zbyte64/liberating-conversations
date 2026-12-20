@@ -11,8 +11,9 @@
  * to the centre, a hedging strategy stays with its quadrant. Quadrant ownership is a surface
  * rule; the engine does not know about quadrants.
  */
+import { CRITICAL_UNCERTAINTIES_BOARD_SVG } from './boards/critical-uncertainties.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { Layout, StructureInput } from './schema.js';
+import type { StructureInput, Zone } from './schema.js';
 
 /** Canonical Liberating Structures page for Critical Uncertainties. */
 export const CRITICAL_UNCERTAINTIES_URL =
@@ -21,26 +22,23 @@ export const CRITICAL_UNCERTAINTIES_URL =
 /** The structure id used in sessions, strings and exports. */
 export const CRITICAL_UNCERTAINTIES_ID = 'critical-uncertainties';
 
-const CRITICAL_LAYOUT: Layout = {
-  kind: 'plane',
-  x: { id: 'x', low: 'less', high: 'First axis' },
-  y: { id: 'y', low: 'less', high: 'Second axis' },
-  quadrants: [
-    { id: 'top-left', label: 'A' },
-    { id: 'top-right', label: 'B' },
-    { id: 'bottom-left', label: 'C' },
-    { id: 'bottom-right', label: 'D' },
-  ],
-  centre: { id: 'robust', label: 'Robust' },
-  axesFrom: 'axis-dots',
-};
+/** The four futures and the robust centre a scenario card can sit in (ADR 0040 §6). */
+const CRITICAL_ZONES: readonly Zone[] = [
+  { id: 'top-left', label: 'Quadrant A' },
+  { id: 'top-right', label: 'Quadrant B' },
+  { id: 'bottom-left', label: 'Quadrant C' },
+  { id: 'bottom-right', label: 'Quadrant D' },
+  { id: 'robust', label: 'Robust' },
+];
+
+const zones = (): Zone[] => CRITICAL_ZONES.map((zone) => ({ ...zone }));
 
 /**
  * Critical Uncertainties.
  *
  * Steps: solo uncertainties → pairs → choose two axes → quadrant scenarios → strategies → robust
- * or hedging → first steps. The `axis-dots` votes artifact is read by the scenario steps through
- * `axesFrom`, so the matrix's two axes are the two most-dotted uncertainties.
+ * or hedging → first steps. The scenario board's two slots read the `axis-dots` votes artifact,
+ * so the matrix's two axes are the two most-dotted uncertainties.
  */
 export const criticalUncertainties: StructureInput = {
   id: CRITICAL_UNCERTAINTIES_ID,
@@ -57,6 +55,17 @@ export const criticalUncertainties: StructureInput = {
   produces: ['strategies', 'first-steps', 'scenario'],
   accepts: ['uncertainties'],
   totalDurationMs: 300_000 + 600_000 + 600_000 + 900_000 + 900_000 + 600_000 + 600_000,
+  boards: [
+    {
+      id: 'scenario-matrix',
+      title: 'The scenario matrix: four futures around a robust centre',
+      svg: CRITICAL_UNCERTAINTIES_BOARD_SVG,
+      slots: [
+        { id: 'x-title', from: { artifact: 'axis-dots', rank: 1 } },
+        { id: 'y-title', from: { artifact: 'axis-dots', rank: 2 } },
+      ],
+    },
+  ],
   steps: [
     {
       id: 'solo',
@@ -147,7 +156,7 @@ export const criticalUncertainties: StructureInput = {
       artifacts: [
         {
           id: 'scenario',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'Scenario',
@@ -157,7 +166,7 @@ export const criticalUncertainties: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: CRITICAL_LAYOUT,
+        board: 'scenario-matrix',
         artifacts: ['scenario'],
       },
     },
@@ -174,14 +183,14 @@ export const criticalUncertainties: StructureInput = {
       artifacts: [
         {
           id: 'scenario',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'Scenario',
         },
         {
           id: 'strategies',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'Strategies',
@@ -191,7 +200,7 @@ export const criticalUncertainties: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: CRITICAL_LAYOUT,
+        board: 'scenario-matrix',
         artifacts: ['scenario', 'strategies'],
       },
     },
@@ -208,14 +217,14 @@ export const criticalUncertainties: StructureInput = {
       artifacts: [
         {
           id: 'scenario',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'Scenario',
         },
         {
           id: 'strategies',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'Strategies',
@@ -225,7 +234,7 @@ export const criticalUncertainties: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: CRITICAL_LAYOUT,
+        board: 'scenario-matrix',
         artifacts: ['scenario', 'strategies'],
         highlight: ['robust'],
       },
@@ -242,14 +251,14 @@ export const criticalUncertainties: StructureInput = {
       artifacts: [
         {
           id: 'scenario',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'Scenario',
         },
         {
           id: 'strategies',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'Strategies',
@@ -266,7 +275,7 @@ export const criticalUncertainties: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: CRITICAL_LAYOUT,
+        board: 'scenario-matrix',
         artifacts: ['scenario', 'strategies', 'first-steps'],
       },
     },

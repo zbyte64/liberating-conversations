@@ -1,23 +1,36 @@
 /**
  * The pure geometry and spread arithmetic of the placement board (`PlacementBoard.svelte`,
- * ADR 0035 §2). A placement stores fractions on one or two axes; the board draws them on a
- * `plane` layout, where x runs low to high from left to right and y runs low to high from the
- * bottom up. Keeping the conversion here lets the pointer and keyboard paths share one rule
- * and lets the node tests check it without a DOM.
+ * ADR 0035 §2, ADR 0040 §6). A placement stores fractions on one or two axes; the board maps
+ * each value to its own `data-axis` path, so the same rule works for every board. Keeping the
+ * arithmetic here lets the pointer and keyboard paths share one rule and lets the node tests
+ * check it without a DOM.
  */
-import type { Layout } from '@libcon/structures';
+import type { BoardAxis } from '@libcon/structures';
 
-import type { Place } from './template';
-
-export type PlaneLayout = Extract<Layout, { kind: 'plane' }>;
-
-/** The placement axes the plane draws, matched to the layout's x and y axis ids. */
+/** The placement's axes in the order they are shown: the first horizontal, the second vertical. */
 export interface AxisPair {
   /** The axis that runs horizontally, low at the left. */
   readonly x: string;
   /** The axis that runs vertically, low at the bottom; null on a one-axis placement. */
   readonly y: string | null;
 }
+
+/** The board's axis words, as much as naming an axis needs. */
+export interface AxisWords {
+  readonly axes?: readonly BoardAxis[];
+}
+
+/** A board point as fractions from its top-left. */
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A board's own mapping from an axis value (0–1) to a point on that axis's path. */
+export type AxisPointAt = (axisId: string, value: number) => Point | null | undefined;
+
+/** A board's own mapping from a point to the nearest value (0–1) on that axis's path. */
+export type AxisValueAt<P extends Point> = (axisId: string, point: P) => number | null | undefined;
 
 /** One placement value as the view reports it. */
 export interface PlacementValue {
@@ -60,51 +73,54 @@ export function roundAxis(value: number): number {
   return Math.round(clamped * 1000) / 1000;
 }
 
-/** The plane's x and y axis ids, matching the placement's declared axes to the layout. */
-export function axisPairOf(layout: PlaneLayout, axes: readonly string[]): AxisPair {
-  const x = axes.includes(layout.x.id) ? layout.x.id : (axes[0] ?? layout.x.id);
-  const y =
-    layout.y.id !== x && axes.includes(layout.y.id)
-      ? layout.y.id
-      : (axes.find((axis) => axis !== x) ?? null);
-  return { x, y };
+/** The placement's axes, first horizontal and second vertical. */
+export function axisPairOf(axes: readonly string[]): AxisPair {
+  return { x: axes[0] ?? '', y: axes[1] ?? null };
 }
 
-/** The name an axis shows beside its range: its label, else its two end words. */
-export function axisName(layout: PlaneLayout, axisId: string): string {
-  if (axisId === layout.x.id) {
-    return layout.x.label ?? `${layout.x.low} → ${layout.x.high}`;
-  }
-  if (axisId === layout.y.id) {
-    return layout.y.label ?? `${layout.y.low} → ${layout.y.high}`;
-  }
-  return axisId;
+/** The name an axis shows: its board-declared label, else its id. */
+export function axisName(board: AxisWords | undefined, axisId: string): string {
+  const axis = board?.axes?.find((candidate) => candidate.id === axisId);
+  return axis?.label ?? axisId;
 }
 
 /**
- * The screen position of a card's dot, as fractions from the plane's top-left. An axis not yet
- * placed sits in the middle; y is flipped because 0 is the bottom of the axis and the top of
- * the drawing.
+ * The board position of a card's dot, as fractions from the top-left, mapped through the
+ * board's two `data-axis` paths: the horizontal axis gives x and the vertical axis gives y.
+ * A one-axis placement sits on its axis; an axis with no yet value sits at its middle.
  */
 export function dotPoint(
   values: Readonly<Record<string, number>> | null | undefined,
   axes: AxisPair,
-): Place {
-  const x = values?.[axes.x];
-  const y = axes.y === null ? undefined : values?.[axes.y];
-  return {
-    x: Math.min(1, Math.max(0, x ?? 0.5)),
-    y: Math.min(1, Math.max(0, 1 - (y ?? 0.5))),
-  };
+  pointAt: AxisPointAt,
+): Point | undefined {
+  const xValue = values?.[axes.x] ?? 0.5;
+  const xPoint = pointAt(axes.x, Math.min(1, Math.max(0, xValue)));
+  if (xPoint === null || xPoint === undefined) return undefined;
+  if (axes.y === null) return { x: xPoint.x, y: xPoint.y };
+  const yValue = values?.[axes.y] ?? 0.5;
+  const yPoint = pointAt(axes.y, Math.min(1, Math.max(0, yValue)));
+  if (yPoint === null || yPoint === undefined) return undefined;
+  return { x: xPoint.x, y: yPoint.y };
 }
 
 /**
- * The placement values a drop at a screen point stands for, rounded to the engine's precision.
- * A point beyond an edge clamps to it.
+ * The placement values a drop at a point stands for, read from each axis's own path and
+ * rounded to the engine's precision. Undefined until the board can measure both axes.
  */
-export function valuesAt(point: Place, axes: AxisPair): Record<string, number> {
-  const values: Record<string, number> = { [axes.x]: roundAxis(point.x) };
-  if (axes.y !== null) values[axes.y] = roundAxis(1 - point.y);
+export function valuesAt<P extends Point>(
+  point: P,
+  axes: AxisPair,
+  valueAt: AxisValueAt<P>,
+): Record<string, number> | undefined {
+  const x = valueAt(axes.x, point);
+  if (x === null || x === undefined) return undefined;
+  const values: Record<string, number> = { [axes.x]: roundAxis(x) };
+  if (axes.y !== null) {
+    const y = valueAt(axes.y, point);
+    if (y === null || y === undefined) return undefined;
+    values[axes.y] = roundAxis(y);
+  }
   return values;
 }
 

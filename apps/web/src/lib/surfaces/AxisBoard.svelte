@@ -1,34 +1,30 @@
 <script lang="ts">
   // The axis board (Folding Spectrogram's line, the STAR compass; VISUAL_LIBRARIES.md §4.6).
-  // Each person places a dot on each of the template's axes. Their own dots are theirs to drag
-  // or step from the keyboard; everybody else's show where they stand, unnamed where the step
-  // shows only a group and named where it shows the room. A fold joins a pair's or trio's dots;
-  // a complete STAR draws its shape, and the mean of the shown shapes sits over them.
+  // Each person places a dot on each axis of the step's SVG board (ADR 0040 §4). Their own dots
+  // are theirs to drag or step from the keyboard; everybody else's show where they stand,
+  // unnamed where the step shows only a group and named where it shows the room. A fold joins a
+  // pair's or trio's dots; a complete STAR draws its shape, and the mean of the shown shapes sits
+  // over them.
   //
-  // Dragging uses pointer events, not dnd-kit's axis modifiers: the axes are straight lines on a
-  // fixed template, so the pointer is projected onto the dot's own axis (`axisValue`).
+  // The board's `[data-axis]` paths are measured through `SvgBoard`: dragging computes a value
+  // from the pointer's nearest point on the axis rather than through dnd-kit's axis-locking
+  // modifiers.
 
   import type { ArtifactView } from '@libcon/agent-peer';
+  import type { BoardAxis } from '@libcon/structures';
 
   import { asPlacedCard, type SurfaceProps } from './props';
-  import { clamp01, dropPlace, type BoardCard } from './board';
+  import { clamp01, type BoardCard } from './board';
   import { directionOf, lanesOf, meanOf, roundPosition } from './axis';
   import { rungMark } from './ladder';
   import { reducedMotion, settle as settleMotion } from './motion';
   import { getUndoContext } from '../ui/undo.svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { axisTemplateOf } from './layout';
   import NoteBoard from './NoteBoard.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
-  import TemplateArt from './TemplateArt.svelte';
-  import {
-    axisDirection,
-    axisPoint,
-    axisValue,
-    inkOf,
-    type AxisTemplate,
-    type TemplateAxis,
-  } from './template';
+  import SvgBoard from './SvgBoard.svelte';
+  import { boardAspect, type BoardPoint, type SvgBoardApi } from './svg-board';
+  import { inkOf } from './template';
 
   let {
     view,
@@ -40,14 +36,18 @@
     onSetPosition,
   }: SurfaceProps = $props();
 
-  const template = $derived<AxisTemplate | undefined>(axisTemplateOf(view.surface?.layout));
-  const height = $derived(template ? 1000 / template.aspect : 1000);
+  const board = $derived(view.surface?.board);
+  const axes = $derived<readonly BoardAxis[]>(board?.axes ?? []);
+  const aspect = $derived(board ? boardAspect(board.svg) : 8 / 5);
+  const height = $derived(1000 / aspect);
   /** Two values closer than this (of the whole axis) fan out across it. */
   const LANE_GAP = 0.05;
   /** The spacing of fanned-out dots, in rem, perpendicular to their axis. */
   const LANE_REM = 1.1;
   const reduced = $derived(typeof window !== 'undefined' && reducedMotion());
   const undo = getUndoContext();
+
+  const axisTitle = (axis: BoardAxis): string => axis.label.replace(/\n/g, ' ');
 
   /**
    * Whose placements this board shows: everybody's on a step the room shares, otherwise mine and
@@ -73,13 +73,12 @@
     people.filter((person) => person.owner !== ownPeerId && person.position !== undefined),
   );
 
-  const valueOf = (person: ArtifactView | undefined, axis: TemplateAxis): number | undefined =>
+  const valueOf = (person: ArtifactView | undefined, axis: BoardAxis): number | undefined =>
     person?.position?.[axis.id];
 
   /** My value per axis while I drag it, and after I let go until the room's echo catches up. */
   let pending = $state<Partial<Record<string, number>>>({});
-  const myValue = (axis: TemplateAxis): number | undefined =>
-    pending[axis.id] ?? valueOf(mine, axis);
+  const myValue = (axis: BoardAxis): number | undefined => pending[axis.id] ?? valueOf(mine, axis);
 
   function settle(axisId: string): void {
     pending = Object.fromEntries(Object.entries(pending).filter(([id]) => id !== axisId));
@@ -91,13 +90,13 @@
   });
 
   $effect(() => {
-    for (const axis of template?.axes ?? []) {
+    for (const axis of axes) {
       const value = pending[axis.id];
       if (value !== undefined && valueOf(mine, axis) === value) settle(axis.id);
     }
   });
 
-  function setLive(axis: TemplateAxis, value: number): void {
+  function setLive(axis: BoardAxis, value: number): void {
     pending = { ...pending, [axis.id]: roundPosition(clamp01(value)) };
   }
 
@@ -105,7 +104,7 @@
    * Send my value on one axis; a value the room already holds is not sent again. A move undoes
    * to my previous value; my first placement has none, so it is not undone.
    */
-  function commit(axis: TemplateAxis): void {
+  function commit(axis: BoardAxis): void {
     const value = pending[axis.id];
     const before = valueOf(mine, axis);
     if (positionId === undefined || value === undefined || value === before) return;
@@ -113,28 +112,49 @@
     if (before !== undefined) {
       const id = positionId;
       undo?.push({
-        label: `Undo: move "${axis.label}"`,
+        label: `Undo: move "${axisTitle(axis)}"`,
         undo: () => onSetPosition(id, axis.id, before),
       });
     }
   }
 
-  let frame = $state<HTMLDivElement | null>(null);
-  let drag = $state<{ axis: TemplateAxis; pointer: number } | null>(null);
+  /** The SVG board's imperative API, and a tick that changes when its frame document loads. */
+  let svgBoard = $state<SvgBoardApi | null>(null);
+  let boardEpoch = $state(0);
+  function receiveBoard(api: SvgBoardApi): void {
+    svgBoard = api;
+  }
+  function boardReady(): void {
+    boardEpoch += 1;
+  }
+
+  function axisPointOf(axisId: string, value: number): BoardPoint | null {
+    void boardEpoch;
+    return svgBoard?.axisPointAt(axisId, value) ?? null;
+  }
+
+  /** Each axis's start (0) and end (1) as board fractions, for arrow-key direction. */
+  const axisEnds = $derived.by(() => {
+    void boardEpoch;
+    const ends = new SvelteMap<string, { from: BoardPoint; to: BoardPoint }>();
+    for (const axis of axes) {
+      const from = svgBoard?.axisPointAt(axis.id, 0) ?? null;
+      const to = svgBoard?.axisPointAt(axis.id, 1) ?? null;
+      if (from !== null && to !== null) ends.set(axis.id, { from, to });
+    }
+    return ends;
+  });
+
+  let drag = $state<{ axis: BoardAxis; pointer: number } | null>(null);
   /** On a phone the axes fit the screen; zoomed, they keep their readable size and scroll. */
   let zoomed = $state(false);
 
-  function valueAt(axis: TemplateAxis, event: PointerEvent): number | undefined {
-    if (frame === null) return undefined;
-    const point = dropPlace(
-      { x: event.clientX, y: event.clientY },
-      { x: 0, y: 0 },
-      frame.getBoundingClientRect(),
-    );
-    return point === null ? undefined : axisValue(axis, point);
+  function valueAt(axis: BoardAxis, event: PointerEvent): number | undefined {
+    const value = svgBoard?.axisValueAt(axis.id, event.clientX, event.clientY) ?? null;
+    return value === null ? undefined : value;
   }
 
-  function grab(event: PointerEvent, axis: TemplateAxis): void {
+  function grab(event: PointerEvent, axis: BoardAxis): void {
     if (event.button !== 0 || !(event.currentTarget instanceof HTMLElement)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag = { axis, pointer: event.pointerId };
@@ -159,14 +179,15 @@
   }
 
   /** Arrow keys step along the axis (Shift for bigger steps); Home and End go to its ends. */
-  function keyOn(event: KeyboardEvent, axis: TemplateAxis): void {
+  function keyOn(event: KeyboardEvent, axis: BoardAxis): void {
     const current = myValue(axis) ?? 0.5;
     const step = event.shiftKey ? 0.2 : 0.05;
     let next: number | undefined;
     if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = 1;
     else {
-      const direction = directionOf(axis, event.key);
+      const ends = axisEnds.get(axis.id);
+      const direction = ends === undefined ? 0 : directionOf(ends, event.key);
       if (direction !== 0) next = current + direction * step;
     }
     if (next === undefined) return;
@@ -241,28 +262,29 @@
 
   /** A polygon through one value per axis, or `null` while any axis is unset. */
   function pointsOf(values: readonly (number | undefined)[]): string | null {
-    if (template === undefined || values.some((value) => value === undefined)) return null;
-    return template.axes
-      .map((axis, index) => {
-        const point = axisPoint(axis, values[index] ?? 0);
-        return `${point.x * 1000},${point.y * height}`;
-      })
-      .join(' ');
+    if (board === undefined || values.some((value) => value === undefined)) return null;
+    const points: string[] = [];
+    for (const [index, axis] of axes.entries()) {
+      const point = axisPointOf(axis.id, values[index] ?? 0);
+      if (point === null) return null;
+      points.push(`${point.x * 1000},${point.y * height}`);
+    }
+    return points.join(' ');
   }
 
   /** The STAR shapes: mine, each other shown person's, and the mean of the shown shapes. */
   const shapes = $derived.by(() => {
-    if (template === undefined || template.axes.length < 3) return [];
+    if (board === undefined || axes.length < 3) return [];
     const list: { key: string; kind: 'mine' | 'other' | 'mean'; points: string }[] = [];
-    const mineShape = pointsOf(template.axes.map((axis) => myValue(axis)));
+    const mineShape = pointsOf(axes.map((axis) => myValue(axis)));
     if (mineShape !== null) list.push({ key: 'mine', kind: 'mine', points: mineShape });
     for (const person of others) {
-      const points = pointsOf(template.axes.map((axis) => valueOf(person, axis)));
+      const points = pointsOf(axes.map((axis) => valueOf(person, axis)));
       if (points !== null) list.push({ key: person.owner, kind: 'other', points });
     }
     if (others.length > 0) {
       const mean = pointsOf(
-        template.axes.map((axis) =>
+        axes.map((axis) =>
           meanOf(
             people.map((person) =>
               person.owner === ownPeerId ? myValue(axis) : valueOf(person, axis),
@@ -278,7 +300,7 @@
   /** Each axis's fan-out lanes for the other people's dots on it. */
   const lanes = $derived.by(() => {
     const byAxis = new SvelteMap<string, number[]>();
-    for (const axis of template?.axes ?? []) {
+    for (const axis of axes) {
       byAxis.set(
         axis.id,
         lanesOf(
@@ -290,12 +312,27 @@
     return byAxis;
   });
 
-  function dotStyle(axis: TemplateAxis, value: number, lane: number): string {
-    const point = axisPoint(axis, value);
-    const offset = `${(lane * LANE_REM).toFixed(2)}rem`;
-    return axisDirection(axis) === 'horizontal'
-      ? `left: ${point.x * 100}%; top: calc(${point.y * 100}% + ${offset})`
-      : `left: calc(${point.x * 100}% + ${offset}); top: ${point.y * 100}%`;
+  /** A dot's fan-out offset from its axis, in rem, perpendicular to the axis on screen. */
+  function laneOffset(axisId: string, lane: number): BoardPoint {
+    if (lane === 0) return { x: 0, y: 0 };
+    const ends = axisEnds.get(axisId);
+    if (ends === undefined) return { x: 0, y: 0 };
+    const dx = (ends.to.x - ends.from.x) * aspect;
+    const dy = ends.to.y - ends.from.y;
+    const length = Math.hypot(dx, dy);
+    if (length <= 0) return { x: 0, y: 0 };
+    return {
+      x: (lane * LANE_REM * -dy) / length,
+      y: (lane * LANE_REM * dx) / length,
+    };
+  }
+
+  function dotStyle(axis: BoardAxis, value: number, lane: number): string {
+    const point = axisPointOf(axis.id, value) ?? { x: 0.5, y: 0.5 };
+    const offset = laneOffset(axis.id, lane);
+    return `left: ${point.x * 100}%; top: ${point.y * 100}%; transform: translate(calc(-50% + ${offset.x.toFixed(
+      3,
+    )}rem), calc(-50% + ${offset.y.toFixed(3)}rem))`;
   }
 
   function percent(value: number): string {
@@ -306,12 +343,12 @@
 <section
   class="template-surface axis-surface"
   data-testid="axis-board"
-  data-template={template?.id}
+  data-template={board?.id}
   aria-labelledby="axis-board-heading"
 >
-  <h3 id="axis-board-heading" class="sr-only">{template?.title ?? 'The board'}</h3>
+  <h3 id="axis-board-heading" class="sr-only">{board?.title ?? 'The board'}</h3>
 
-  {#if template && positionId !== undefined}
+  {#if board && positionId !== undefined && axes.length > 0}
     {#if statementId !== undefined}
       <div class="axis-statement" data-testid="axis-statement">
         {#if view.canFacilitate && (editing || ownStatement === undefined)}
@@ -381,100 +418,105 @@
             {#if zoomed}<span class="zoom-cue">Scroll sideways for more.</span>{/if}
           </div>
           <div class="diagram-scroll">
-            <div
-              class="axis-frame"
-              style:--board-aspect={template.aspect}
-              bind:this={frame}
-              data-testid="axis-frame"
-            >
-              <TemplateArt drawing={template}>
-                {#each shapes as shape (shape.key)}
-                  <polygon class="axis-shape {shape.kind}" points={shape.points} />
-                {/each}
-                {#each partners as partner (partner.owner)}
-                  {#each template.axes as axis (axis.id)}
-                    {@const own = myValue(axis)}
-                    {@const theirs = valueOf(partner, axis)}
-                    {#if own !== undefined && theirs !== undefined}
-                      {@const from = axisPoint(axis, own)}
-                      {@const to = axisPoint(axis, theirs)}
-                      <line
-                        class="fold-line"
-                        x1={from.x * 1000}
-                        y1={from.y * height}
-                        x2={to.x * 1000}
-                        y2={to.y * height}
-                      />
+            <div class="axis-frame" style:--board-aspect={aspect} data-testid="axis-frame">
+              <SvgBoard {board} onapi={receiveBoard} onready={boardReady}>
+                <svg
+                  class="axis-overlay"
+                  viewBox="0 0 1000 {height}"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                  style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible"
+                >
+                  {#each shapes as shape (shape.key)}
+                    <polygon class="axis-shape {shape.kind}" points={shape.points} />
+                  {/each}
+                  {#each partners as partner (partner.owner)}
+                    {#each axes as axis (axis.id)}
+                      {@const own = myValue(axis)}
+                      {@const theirs = valueOf(partner, axis)}
+                      {#if own !== undefined && theirs !== undefined}
+                        {@const from = axisPointOf(axis.id, own)}
+                        {@const to = axisPointOf(axis.id, theirs)}
+                        {#if from !== null && to !== null}
+                          <line
+                            class="fold-line"
+                            x1={from.x * 1000}
+                            y1={from.y * height}
+                            x2={to.x * 1000}
+                            y2={to.y * height}
+                          />
+                        {/if}
+                      {/if}
+                    {/each}
+                  {/each}
+                </svg>
+
+                {#each others as person, index (person.owner)}
+                  {#each axes as axis (axis.id)}
+                    {@const value = valueOf(person, axis)}
+                    {#if value !== undefined}
+                      <div
+                        class="axis-dot other"
+                        data-testid="axis-dot"
+                        data-owner={person.owner}
+                        data-axis={axis.id}
+                        role="img"
+                        aria-label="{view.visibility === 'all'
+                          ? person.ownerName
+                          : 'Someone'}: {axisTitle(axis)}, {percent(value)}"
+                        style="{dotStyle(
+                          axis,
+                          value,
+                          lanes.get(axis.id)?.[index] ?? 0,
+                        )}; --dot-ink: {view.visibility === 'all'
+                          ? inkOf(person.owner, view.roster)
+                          : 'var(--color-base-content)'}"
+                        style:transition={reduced ? 'none' : undefined}
+                        {@attach settleMotion(value)}
+                      >
+                        {#if view.visibility === 'all'}
+                          <span class="axis-dot-name">
+                            {person.ownerName}
+                            <RelayedBy name={person.relayedBy} />
+                          </span>
+                        {/if}
+                      </div>
                     {/if}
                   {/each}
                 {/each}
-              </TemplateArt>
 
-              {#each others as person, index (person.owner)}
-                {#each template.axes as axis (axis.id)}
-                  {@const value = valueOf(person, axis)}
-                  {#if value !== undefined}
-                    <div
-                      class="axis-dot other"
-                      data-testid="axis-dot"
-                      data-owner={person.owner}
-                      data-axis={axis.id}
-                      role="img"
-                      aria-label="{view.visibility === 'all'
-                        ? person.ownerName
-                        : 'Someone'}: {axis.label}, {percent(value)}"
-                      style="{dotStyle(
-                        axis,
-                        value,
-                        lanes.get(axis.id)?.[index] ?? 0,
-                      )}; --dot-ink: {view.visibility === 'all'
-                        ? inkOf(person.owner, view.roster)
-                        : 'var(--color-base-content)'}"
-                      style:transition={reduced ? 'none' : undefined}
-                      {@attach settleMotion(value)}
-                    >
-                      {#if view.visibility === 'all'}
-                        <span class="axis-dot-name">
-                          {person.ownerName}
-                          <RelayedBy name={person.relayedBy} />
-                        </span>
-                      {/if}
-                    </div>
-                  {/if}
+                {#each axes as axis (axis.id)}
+                  {@const value = myValue(axis)}
+                  {@const point = axisPointOf(axis.id, value ?? 0.5) ?? { x: 0.5, y: 0.5 }}
+                  <div
+                    class="axis-dot mine"
+                    class:unset={value === undefined}
+                    class:dragging={drag?.axis.id === axis.id}
+                    role="slider"
+                    tabindex="0"
+                    data-testid="axis-dot-mine"
+                    data-axis={axis.id}
+                    aria-label={axisTitle(axis)}
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-valuenow={value === undefined ? undefined : Math.round(value * 100)}
+                    aria-valuetext={value === undefined ? 'Not placed yet' : percent(value)}
+                    style="left: {point.x * 100}%; top: {point.y * 100}%; --dot-ink: {inkOf(
+                      ownPeerId,
+                      view.roster,
+                    )}"
+                    onpointerdown={(event) => grab(event, axis)}
+                    onpointermove={moveDot}
+                    onpointerup={letGo}
+                    onpointercancel={abandon}
+                    onkeydown={(event) => keyOn(event, axis)}
+                  ></div>
                 {/each}
-              {/each}
-
-              {#each template.axes as axis (axis.id)}
-                {@const value = myValue(axis)}
-                {@const point = axisPoint(axis, value ?? 0.5)}
-                <div
-                  class="axis-dot mine"
-                  class:unset={value === undefined}
-                  class:dragging={drag?.axis.id === axis.id}
-                  role="slider"
-                  tabindex="0"
-                  data-testid="axis-dot-mine"
-                  data-axis={axis.id}
-                  aria-label={axis.label}
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                  aria-valuenow={value === undefined ? undefined : Math.round(value * 100)}
-                  aria-valuetext={value === undefined ? 'Not placed yet' : percent(value)}
-                  style="left: {point.x * 100}%; top: {point.y * 100}%; --dot-ink: {inkOf(
-                    ownPeerId,
-                    view.roster,
-                  )}"
-                  onpointerdown={(event) => grab(event, axis)}
-                  onpointermove={moveDot}
-                  onpointerup={letGo}
-                  onpointercancel={abandon}
-                  onkeydown={(event) => keyOn(event, axis)}
-                ></div>
-              {/each}
+              </SvgBoard>
             </div>
           </div>
         </div>
-        {#if partners.length > 0 && template.axes.some((axis) => myValue(axis) !== undefined)}
+        {#if partners.length > 0 && axes.some((axis) => myValue(axis) !== undefined)}
           <p class="axis-fold text-base-content/70" data-testid="axis-fold">
             Folded with {partners
               .map((person) =>
@@ -485,7 +527,7 @@
               .join(', ')}
           </p>
         {/if}
-        {#if template.axes.some((axis) => myValue(axis) === undefined)}
+        {#if axes.some((axis) => myValue(axis) === undefined)}
           <p class="axis-hint text-base-content/70">
             Drag your dot to where you stand, or use the arrow keys.
           </p>

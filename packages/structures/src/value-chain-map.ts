@@ -9,8 +9,9 @@
  * a map of evolution (four stops, from genesis to commodity) against visibility to the user,
  * then draw which component depends on which.
  */
+import { VALUE_CHAIN_BOARD_SVG } from './boards/value-chain.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { Layout, StepInput, StructureInput } from './schema.js';
+import type { StepInput, StructureInput } from './schema.js';
 
 /** Simon Wardley's mapping material (CC BY-SA 4.0). */
 export const VALUE_CHAIN_MAP_URL = 'https://learnwardleymapping.com/';
@@ -21,23 +22,6 @@ export const VALUE_CHAIN_MAP_ID = 'value-chain-map';
 const MINUTE = 60_000;
 
 type ArtifactInput = NonNullable<StepInput['artifacts']>[number];
-
-const MAP_LAYOUT: Layout = {
-  kind: 'plane',
-  x: {
-    id: 'evolution',
-    low: 'Genesis',
-    high: 'Commodity',
-    label: 'Evolution',
-    stops: ['Genesis', 'Custom-built', 'Product', 'Commodity'],
-  },
-  y: {
-    id: 'visibility',
-    low: 'Invisible to the user',
-    high: 'Visible to the user',
-    label: 'Visibility to the user',
-  },
-};
 
 const COMPONENTS: ArtifactInput = {
   id: 'components',
@@ -66,7 +50,7 @@ const DEPENDENCIES: ArtifactInput = {
 
 const MAP_SURFACE = {
   component: 'network-map' as const,
-  layout: MAP_LAYOUT,
+  board: 'value-chain',
   artifacts: ['components', 'positions', 'dependencies'],
 };
 
@@ -87,6 +71,26 @@ export const valueChainMap: StructureInput = {
     note: 'Adapted with attribution from Simon Wardley’s value chain mapping material, CC BY-SA 4.0; these steps and words are ours for this app (see ADR 0029).',
   },
   invitation: 'What do we depend on to deliver what the user needs, and how evolved is each part?',
+  boards: [
+    {
+      id: 'value-chain',
+      title: 'The value chain map: evolution against visibility',
+      svg: VALUE_CHAIN_BOARD_SVG,
+      axes: [
+        { id: 'evolution', label: 'Evolution', low: 'Genesis', high: 'Commodity' },
+        {
+          id: 'visibility',
+          label: 'Visibility to the user',
+          low: 'Invisible to the user',
+          high: 'Visible to the user',
+        },
+      ],
+      slots: [
+        { id: 'stop-custom', text: 'Custom-built' },
+        { id: 'stop-product', text: 'Product' },
+      ],
+    },
+  ],
   serves: ['understand', 'problem'],
   produces: ['components', 'dependencies', 'positions'],
   accepts: ['components'],
@@ -121,7 +125,7 @@ export const valueChainMap: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'placement-board',
-        layout: MAP_LAYOUT,
+        board: 'value-chain',
         artifacts: ['components', 'positions'],
       },
     },

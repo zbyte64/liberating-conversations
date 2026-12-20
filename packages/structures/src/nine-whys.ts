@@ -10,7 +10,7 @@
  * cards (`depth: 9`, the root counting as one), and the pair share closes the round.
  */
 import { structureDefinitionSchema } from './schema.js';
-import type { Layout, StepInput, StructureInput } from './schema.js';
+import type { StepInput, StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for 9 Whys. */
 export const NINE_WHYS_URL = 'https://www.liberatingstructures.com/nine-whys';
@@ -22,8 +22,6 @@ const MINUTE = 60_000;
 const WHY_ROUNDS = 8;
 
 type ArtifactInput = NonNullable<StepInput['artifacts']>[number];
-
-const CHAIN_LAYOUT: Layout = { kind: 'chain', direction: 'down' };
 
 const WHYS: ArtifactInput = {
   id: 'whys',
@@ -67,7 +65,7 @@ export const nineWhys: StructureInput = {
       artifacts: [WHYS],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'chain-ladder', layout: CHAIN_LAYOUT, artifacts: ['whys'] },
+      surface: { component: 'chain-ladder', direction: 'down', artifacts: ['whys'] },
     },
     {
       id: 'why-chain',
@@ -82,7 +80,7 @@ export const nineWhys: StructureInput = {
       artifacts: [WHYS],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'chain-ladder', layout: CHAIN_LAYOUT, artifacts: ['whys'] },
+      surface: { component: 'chain-ladder', direction: 'down', artifacts: ['whys'] },
     },
     {
       id: 'share',
@@ -98,7 +96,7 @@ export const nineWhys: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'chain-ladder',
-        layout: CHAIN_LAYOUT,
+        direction: 'down',
         artifacts: ['whys'],
         readOnly: true,
       },

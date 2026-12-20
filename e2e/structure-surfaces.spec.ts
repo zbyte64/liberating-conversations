@@ -2,6 +2,7 @@ import {
   expect,
   test,
   type BrowserContextOptions,
+  type FrameLocator,
   type Locator,
   type Page,
 } from '@playwright/test';
@@ -1105,15 +1106,19 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
   });
 });
 
-/** The centre of a template zone on the page: where a card goes to sit in that zone. */
+/** A point inside a zone of the SVG board: a spot's centre, else the zone's own label. */
 async function zoneCentre(page: Page, zone: string): Promise<{ x: number; y: number }> {
-  return centreOf(page.locator(`[data-testid="template-zone"][data-zone="${zone}"]`));
+  const frame = page.frameLocator('iframe[data-testid="svg-board-frame"]');
+  const target = frame.locator(`[data-zone="${zone}"]`);
+  if ((await target.getAttribute('data-zone-role')) === 'spot') return centreOf(target);
+  return centreOf(frame.locator(`[data-text="zone.${zone}"]`));
 }
 
-/** Whether a point on the page lies inside a template zone's box. */
+/** Whether a point on the page lies inside a zone of the SVG board. */
 async function inZone(page: Page, zone: string, point: { x: number; y: number }): Promise<boolean> {
   const box = await page
-    .locator(`[data-testid="template-zone"][data-zone="${zone}"]`)
+    .frameLocator('iframe[data-testid="svg-board-frame"]')
+    .locator(`[data-zone="${zone}"]`)
     .boundingBox();
   return (
     box !== null &&
@@ -1160,10 +1165,13 @@ test.describe('Agreement & Certainty', () => {
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — My challenges');
       const placed = await writeAndPlace(ada.page, 'Staff turnover', 'complicated');
-      await expect
-        .poll(async () => inZone(ada.page, 'complicated', await centreOf(placed)))
-        .toBe(true);
-      await expect(ada.page.locator('[data-lit="true"]')).toHaveCount(0);
+      const frame = ada.page.frameLocator('iframe[data-testid="svg-board-frame"]');
+      await expect(frame.locator('[data-zone="complicated"]')).toHaveAttribute(
+        'data-occupied',
+        'true',
+      );
+      await expect(placed).toBeVisible();
+      await expect(frame.locator('[data-lit="true"]')).toHaveCount(0);
     } finally {
       await room.close();
     }
@@ -1251,10 +1259,11 @@ test.describe('Critical Uncertainties', () => {
       await expect(dot('demand rises')).toHaveAttribute('aria-pressed', 'true');
       await expect(dot('rules change')).toHaveAttribute('aria-pressed', 'true');
       await advanceTo(room, "4 — Our quadrant's future");
-      await expect(ada.page.locator('[data-slot="x-title"]')).toHaveText(
+      const frame = ada.page.frameLocator('iframe[data-testid="svg-board-frame"]');
+      await expect(frame.locator('[data-text="slot.x-title"]')).toHaveText(
         /demand rises|rules change/,
       );
-      await expect(ada.page.locator('[data-slot="y-title"]')).toHaveText(
+      await expect(frame.locator('[data-text="slot.y-title"]')).toHaveText(
         /demand rises|rules change/,
       );
     } finally {
@@ -1315,7 +1324,8 @@ test.describe('Critical Uncertainties', () => {
       await expect(strategy.locator('.card-kind')).toHaveText('Strategies');
       await advanceTo(room, '6 — Robust or hedging');
       await dragTo(ada.page, strategy, await zoneCentre(ada.page, 'robust'));
-      await expect(ada.page.locator('[data-zone="robust"][data-lit="true"]')).toHaveCount(1);
+      const frame = ada.page.frameLocator('iframe[data-testid="svg-board-frame"]');
+      await expect(frame.locator('[data-zone="robust"][data-lit="true"]')).toHaveCount(1);
       await advanceTo(room, '7 — First steps');
       await strategy.getByTestId('first-step-add').click();
       await strategy.getByTestId('first-step-input').fill('Call two suppliers');
@@ -1339,6 +1349,11 @@ function guestPage(room: Room, index: number): Page {
 /** My dot on one axis of the axis board. */
 function myDot(page: Page, axis: string): Locator {
   return page.locator(`[data-testid="axis-dot-mine"][data-axis="${axis}"]`);
+}
+
+/** The axis board's sandboxed SVG frame. */
+function axisBoard(page: Page): FrameLocator {
+  return page.frameLocator('iframe[data-testid="svg-board-frame"]');
 }
 
 /** Places my dot on one axis from the keyboard, as a person does. */
@@ -1366,6 +1381,11 @@ test.describe('Folding Spectrogram', () => {
       await expect(ada.getByTestId('axis-statement')).toContainText(
         'Remote work is the right default.',
       );
+      const board = axisBoard(ada);
+      await expect(board.locator('[data-axis="stance"]')).toHaveCount(1);
+      await expect(board.locator('[data-text="axis.stance.low"]')).toHaveText('Strongly disagree');
+      await expect(board.locator('[data-text="axis.stance.label"]')).toHaveText('Where I stand');
+      await expect(board.locator('[data-text="axis.stance.high"]')).toHaveText('Strongly agree');
 
       await placeFromKeyboard(ada, 'stance', 'Home');
       await expect(myDot(ada, 'stance')).toHaveAttribute('aria-valuenow', '0');
@@ -1404,6 +1424,7 @@ test.describe('Folding Spectrogram', () => {
 
       await advanceTo(room, 'Statement 1 — Across the fold');
       await expect(ada.getByTestId('axis-fold')).toContainText('Bo');
+      await expect(axisBoard(ada).locator('[data-axis="stance"]')).toHaveCount(1);
       await expect(ada.locator('.fold-line')).toHaveCount(1);
     } finally {
       await room.close();
@@ -1423,6 +1444,7 @@ test.describe('Folding Spectrogram', () => {
       await hostStatement(room.page, 'Remote work is the right default.');
       const ada = guestPage(room, 0);
       await expect(ada.getByTestId('axis-frame')).toBeVisible();
+      await expect(axisBoard(ada).locator('[data-axis="stance"]')).toHaveCount(1);
       expect(await scrollWidth(ada)).toBeLessThanOrEqual(360);
       const scrolls = (): Promise<boolean> =>
         ada.getByTestId('axis-frame').evaluate((node) => {
@@ -1454,6 +1476,17 @@ test.describe('STAR', () => {
       const ada = guestPage(room, 0);
       const bo = guestPage(room, 1);
       const axes = ['separateness', 'tuning', 'action', 'reason'];
+      const labels = ['Separateness', 'Tuning', 'Action', 'Reason to work together'];
+      const board = axisBoard(ada);
+      await expect(board.locator('[data-axis]')).toHaveCount(4);
+      for (const [index, axis] of axes.entries()) {
+        await expect(board.locator(`[data-axis="${axis}"]`)).toHaveCount(1);
+        await expect(board.locator(`[data-text="axis.${axis}.label"]`)).toHaveText(
+          labels[index] ?? '',
+        );
+        await expect(board.locator(`[data-text="axis.${axis}.low"]`)).toHaveText('Not at all');
+        await expect(board.locator(`[data-text="axis.${axis}.high"]`)).toHaveText('Fully');
+      }
       for (const page of [ada, bo]) {
         for (const axis of axes) await placeFromKeyboard(page, axis, 'End');
       }
@@ -1461,6 +1494,18 @@ test.describe('STAR', () => {
       await placeFromKeyboard(ada, 'separateness', 'ArrowDown');
       await expect(myDot(ada, 'separateness')).toHaveAttribute('aria-valuenow', '95');
       await expect(ada.locator('.axis-shape.mine')).toHaveCount(1);
+
+      // The tuning arm runs right from the centre: the pointer halfway along it reads 50%.
+      const frame = await ada.getByTestId('axis-frame').boundingBox();
+      if (frame === null) throw new Error('the compass frame must be laid out');
+      const from = await centreOf(myDot(ada, 'tuning'));
+      await ada.mouse.move(from.x, from.y);
+      await ada.mouse.down();
+      await ada.mouse.move(frame.x + frame.width * 0.6625, frame.y + frame.height * 0.5, {
+        steps: 6,
+      });
+      await ada.mouse.up();
+      await expect(myDot(ada, 'tuning')).toHaveAttribute('aria-valuenow', '50');
 
       await advanceTo(room, '2 — Our compass');
       await expect(ada.locator('[data-testid="axis-dot"]')).toHaveCount(4);

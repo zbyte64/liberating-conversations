@@ -10,8 +10,9 @@
  * half: the person at one end meets the person at the other, the next two in meet, and so on,
  * so every pair holds different views. Three statements, each placed and then folded.
  */
+import { FOLDING_SPECTROGRAM_BOARD_SVG } from './boards/folding-spectrogram.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { Layout, StepInput, StructureInput } from './schema.js';
+import type { StepInput, StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Folding Spectrogram. */
 export const FOLDING_SPECTROGRAM_URL = 'https://www.liberatingstructures.com/folding-spectrogram';
@@ -21,12 +22,14 @@ export const FOLDING_SPECTROGRAM_ID = 'folding-spectrogram';
 
 const PLACE_MS = 240_000;
 const FOLD_MS = 240_000;
-const SPECTRUM_LAYOUT: Layout = {
-  kind: 'spectrum',
-  id: 'stance',
-  low: 'Strongly disagree',
-  high: 'Strongly agree',
-};
+const SPECTRUM_AXES = [
+  {
+    id: 'stance',
+    label: 'Where I stand',
+    low: 'Strongly disagree',
+    high: 'Strongly agree',
+  },
+] as const;
 
 /**
  * One statement: a place step (the facilitator writes it, everybody stands somewhere) and a
@@ -56,7 +59,7 @@ function statementSteps(index: number, placePrompt: string): StepInput[] {
   };
   const surface = {
     component: 'axis-board' as const,
-    layout: SPECTRUM_LAYOUT,
+    board: 'spectrum',
     artifacts: [statementId, 'stance'],
   };
   return [
@@ -106,6 +109,14 @@ export const foldingSpectrogram: StructureInput = {
   produces: ['stance'],
   accepts: ['stance'],
   totalDurationMs: 3 * (PLACE_MS + FOLD_MS),
+  boards: [
+    {
+      id: 'spectrum',
+      title: 'The spectrum: strongly disagree to strongly agree',
+      svg: FOLDING_SPECTROGRAM_BOARD_SVG,
+      axes: [...SPECTRUM_AXES],
+    },
+  ],
   steps: [
     ...statementSteps(
       1,

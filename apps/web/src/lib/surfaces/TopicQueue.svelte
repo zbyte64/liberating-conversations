@@ -3,16 +3,23 @@
   // ordered by the revealed dot vote. The round's topic is round k's k-th ranked card — a view
   // rule, not engine state. Before the vote opens the topics stay in write order and only the
   // sealed count is shown; each round's keep-going / move-on poll sits under the current topic.
+  import { SvelteMap } from 'svelte/reactivity';
+
   import type { BoardCard } from './board';
   import { colorIndexOf, NOTE_COLORS, tiltOf } from './board';
   import { asCard, type SurfaceProps } from './props';
   import { sealedOf, sealedSentence } from './sealed';
+  import SvgBoard from './SvgBoard.svelte';
+  import { type BoardRect, type SvgBoardApi } from './svg-board';
   import {
     topicColumns,
+    topicLaneOf,
     topicQueue,
     topicRoundOf,
     topicVotesFromRungs,
-    topicsInStatus,
+    topicsInColumn,
+    type QueueTopic,
+    type TopicColumn,
   } from './topics';
 
   let { view, onSaveNote, onVote, onChoose }: SurfaceProps = $props();
@@ -57,6 +64,7 @@
             stepId: rung.stepId,
             bornStepId: rung.stepId,
             held: false,
+            ...(entry.zone !== undefined ? { zone: entry.zone } : {}),
           },
         ];
       });
@@ -106,12 +114,56 @@
     topicRoundOf({ round: view.round, rounds: view.rounds, stepId: view.stepId }, discussion),
   );
   const queue = $derived(topicQueue({ cards, votesByNote, revealed, round }));
-  const columns = $derived(topicColumns(view.surface?.layout));
+  const board = $derived(view.surface?.board);
+  const declaredZones = $derived.by(() => {
+    for (const artifact of view.artifacts) {
+      if (artifact.artifactId !== topicArtifactId) continue;
+      if (artifact.zones !== undefined) return artifact.zones.map((zone) => ({ ...zone }));
+    }
+    return [];
+  });
+  const columns = $derived(topicColumns(declaredZones));
 
+  /** The lanes' boxes inside the SVG board, measured once the frame document is ready. */
+  let svgBoard = $state<SvgBoardApi | null>(null);
+  let boardEpoch = $state(0);
+  function receiveBoard(api: SvgBoardApi): void {
+    svgBoard = api;
+  }
+  function boardReady(): void {
+    boardEpoch += 1;
+  }
+  const laneBounds = $derived.by(() => {
+    void boardEpoch;
+    const bounds = new SvelteMap<string, BoardRect>();
+    if (board === undefined || svgBoard === null) return bounds;
+    for (const column of columns) {
+      const box = svgBoard.zoneBounds(column.id);
+      if (box !== null) bounds.set(column.id, box);
+    }
+    return bounds;
+  });
+  const laneEntries = $derived.by(() => {
+    const entries = new SvelteMap<string, QueueTopic[]>();
+    for (const column of columns) {
+      entries.set(column.id, topicsInColumn(queue, columns, column.id));
+    }
+    return entries;
+  });
+  const occupiedZones = $derived(
+    columns
+      .filter((column) => (laneEntries.get(column.id)?.length ?? 0) > 0)
+      .map((column) => column.id),
+  );
   const current = $derived(
     queue.currentNoteId === undefined
       ? undefined
       : queue.topics.find((entry) => entry.card.noteId === queue.currentNoteId),
+  );
+  const activeLaneId = $derived(
+    current === undefined
+      ? undefined
+      : columns.find((column) => column.id === topicLaneOf(current, columns))?.id,
   );
   const pollCard = $derived(
     choice === undefined || queue.currentNoteId === undefined
@@ -172,6 +224,95 @@
   }
 </script>
 
+{#snippet topicLane(column: TopicColumn, bounds: BoardRect | undefined)}
+  {@const entries = laneEntries.get(column.id) ?? []}
+  <section
+    class="topic-column"
+    class:topic-lane={bounds !== undefined}
+    data-testid="topic-column"
+    data-column={column.id}
+    data-role={column.role}
+    aria-labelledby={`topic-column-${column.id}`}
+    style:left={bounds !== undefined ? `${bounds.x * 100}%` : undefined}
+    style:top={bounds !== undefined ? `${bounds.y * 100}%` : undefined}
+    style:width={bounds !== undefined ? `${bounds.width * 100}%` : undefined}
+    style:height={bounds !== undefined ? `${bounds.height * 100}%` : undefined}
+  >
+    {#if bounds !== undefined}
+      <h3 id={`topic-column-${column.id}`} class="topic-column-title sr-only">
+        {column.label}
+      </h3>
+      <p class="topic-lane-count" aria-hidden="true">
+        <span class="topic-column-count" data-testid="topic-column-count">{entries.length}</span>
+      </p>
+    {:else}
+      <h3 id={`topic-column-${column.id}`} class="topic-column-title">
+        {column.label}
+        <span class="topic-column-count" data-testid="topic-column-count">{entries.length}</span>
+      </h3>
+    {/if}
+    {#if entries.length === 0}
+      <p class="topic-column-empty" data-testid="topic-column-empty">Nothing here.</p>
+    {:else}
+      <ul class="topic-list">
+        {#each entries as entry (entry.card.noteId)}
+          {@const isCurrent = entry.card.noteId === queue.currentNoteId}
+          <li>
+            <article
+              class="topic-card"
+              class:current={isCurrent}
+              data-testid="topic-card"
+              data-note={entry.card.noteId}
+              data-owner={entry.card.owner}
+              data-status={entry.status}
+              data-rank={revealed ? entry.rank : undefined}
+              data-current={isCurrent ? 'true' : undefined}
+              style:background={NOTE_COLORS[colorIndexOf(entry.card.owner, view.roster)]}
+              style:--tilt="{tiltOf(entry.card.noteId)}deg"
+            >
+              {#if isCurrent}
+                <span class="topic-now" data-testid="topic-now">Now</span>
+              {/if}
+              <p class="topic-card-text" data-testid="topic-card-text">{entry.card.text}</p>
+              <footer class="topic-card-foot">
+                <span class="topic-author">{entry.card.ownerName}</span>
+                {#if showVotes}
+                  <span class="topic-votes" data-testid="topic-votes">
+                    {entry.votes}
+                    {entry.votes === 1 ? 'vote' : 'votes'}
+                  </span>
+                {/if}
+                {#if canVote}
+                  {@const dotted = myDotOn(entry.card)}
+                  <button
+                    type="button"
+                    class="topic-dot"
+                    class:on={dotted}
+                    data-testid="topic-dot"
+                    data-note={entry.card.noteId}
+                    aria-pressed={dotted}
+                    aria-label={dotted ? 'Take your dot back' : `Give a dot to ${entry.card.text}`}
+                    disabled={(!dotted && dotsLeft <= 0) || (dotted && takeBackLocked)}
+                    onclick={(event) => {
+                      event.stopPropagation();
+                      castDot(entry.card);
+                    }}
+                  >
+                    <span class="dot-mark" aria-hidden="true"></span>
+                    {#if dotted}
+                      <span class="sr-only">Your dot</span>
+                    {/if}
+                  </button>
+                {/if}
+              </footer>
+            </article>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+{/snippet}
+
 <section class="topic-queue" data-testid="topic-queue" aria-label="Topic queue">
   <header class="topic-head">
     <h2 class="topic-title">Topics</h2>
@@ -223,84 +364,31 @@
     <p class="topic-empty" data-testid="topic-queue-empty">No topics yet.</p>
   {/if}
 
-  <div class="topic-grid" style:--topic-cols={columns.length}>
-    {#each columns as column (column.id)}
-      {@const entries = topicsInStatus(queue, column.role)}
-      <section
-        class="topic-column"
-        data-testid="topic-column"
-        data-column={column.id}
-        data-role={column.role}
-        aria-labelledby={`topic-column-${column.id}`}
+  {#if board}
+    <div class="topic-board-wrap">
+      <SvgBoard
+        {board}
+        zones={declaredZones}
+        activeZone={activeLaneId}
+        occupied={occupiedZones}
+        onapi={receiveBoard}
+        onready={boardReady}
       >
-        <h3 id={`topic-column-${column.id}`} class="topic-column-title">
-          {column.label}
-          <span class="topic-column-count" data-testid="topic-column-count">{entries.length}</span>
-        </h3>
-        {#if entries.length === 0}
-          <p class="topic-column-empty" data-testid="topic-column-empty">Nothing here.</p>
-        {:else}
-          <ul class="topic-list">
-            {#each entries as entry (entry.card.noteId)}
-              {@const isCurrent = entry.card.noteId === queue.currentNoteId}
-              <li>
-                <article
-                  class="topic-card"
-                  class:current={isCurrent}
-                  data-testid="topic-card"
-                  data-note={entry.card.noteId}
-                  data-owner={entry.card.owner}
-                  data-status={entry.status}
-                  data-rank={revealed ? entry.rank : undefined}
-                  data-current={isCurrent ? 'true' : undefined}
-                  style:background={NOTE_COLORS[colorIndexOf(entry.card.owner, view.roster)]}
-                  style:--tilt="{tiltOf(entry.card.noteId)}deg"
-                >
-                  {#if isCurrent}
-                    <span class="topic-now" data-testid="topic-now">Now</span>
-                  {/if}
-                  <p class="topic-card-text" data-testid="topic-card-text">{entry.card.text}</p>
-                  <footer class="topic-card-foot">
-                    <span class="topic-author">{entry.card.ownerName}</span>
-                    {#if showVotes}
-                      <span class="topic-votes" data-testid="topic-votes">
-                        {entry.votes}
-                        {entry.votes === 1 ? 'vote' : 'votes'}
-                      </span>
-                    {/if}
-                    {#if canVote}
-                      {@const dotted = myDotOn(entry.card)}
-                      <button
-                        type="button"
-                        class="topic-dot"
-                        class:on={dotted}
-                        data-testid="topic-dot"
-                        data-note={entry.card.noteId}
-                        aria-pressed={dotted}
-                        aria-label={dotted
-                          ? 'Take your dot back'
-                          : `Give a dot to ${entry.card.text}`}
-                        disabled={(!dotted && dotsLeft <= 0) || (dotted && takeBackLocked)}
-                        onclick={(event) => {
-                          event.stopPropagation();
-                          castDot(entry.card);
-                        }}
-                      >
-                        <span class="dot-mark" aria-hidden="true"></span>
-                        {#if dotted}
-                          <span class="sr-only">Your dot</span>
-                        {/if}
-                      </button>
-                    {/if}
-                  </footer>
-                </article>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
-    {/each}
-  </div>
+        {#each columns as column (column.id)}
+          {@const bounds = laneBounds.get(column.id)}
+          {#if bounds !== undefined}
+            {@render topicLane(column, bounds)}
+          {/if}
+        {/each}
+      </SvgBoard>
+    </div>
+  {:else}
+    <div class="topic-grid" style:--topic-cols={columns.length}>
+      {#each columns as column (column.id)}
+        {@render topicLane(column, undefined)}
+      {/each}
+    </div>
+  {/if}
 
   {#if queueDone}
     <p class="topic-done" data-testid="topic-queue-done">
@@ -393,6 +481,11 @@
     font-weight: 400;
     opacity: 0.75;
   }
+  .topic-board-wrap {
+    width: 100%;
+    max-width: 60rem;
+    margin-inline: auto;
+  }
   .topic-grid {
     display: grid;
     grid-template-columns: repeat(var(--topic-cols, 3), minmax(0, 1fr));
@@ -410,6 +503,42 @@
   }
   .topic-column[data-role='discussing'] {
     background: color-mix(in oklab, var(--color-accent) 12%, var(--color-base-200));
+  }
+  /* On the SVG lanes board each lane is a transparent box over its zone, so the drawing shows
+     through and the lane title is the board's own data-text label. */
+  .topic-column.topic-lane {
+    position: absolute;
+    gap: 0.4rem;
+    padding: 0.35rem 0.45rem 0.45rem;
+    border-radius: 0.75rem;
+    background: transparent;
+    box-sizing: border-box;
+    overflow-y: auto;
+  }
+  .topic-lane-count {
+    display: flex;
+    justify-content: flex-end;
+    margin: 0;
+  }
+  .topic-lane-count .topic-column-count {
+    background: color-mix(in oklab, var(--color-base-100) 75%, transparent);
+    border-color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
+  }
+  .topic-lane .topic-card {
+    padding: 0.5rem 0.55rem 0.4rem;
+    border-radius: 0.75rem;
+  }
+  .topic-lane .topic-card-text {
+    font-size: 0.92rem;
+  }
+  .topic-lane .topic-card-foot {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    font-size: 0.68rem;
+  }
+  .topic-lane .topic-author,
+  .topic-lane .topic-votes {
+    white-space: nowrap;
   }
   .topic-column-title {
     display: flex;

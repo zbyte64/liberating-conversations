@@ -15,9 +15,9 @@ import {
   STATEMENT_BUILDER_ID,
   VALUE_CHAIN_MAP_ID,
   findStructure,
-  layoutZoneIds,
   resolvedHold,
   resolvedReveal,
+  stepBoard,
   structureDefinitionSchema,
   summarizeStructure,
   type StructureDefinition,
@@ -96,6 +96,19 @@ describe('Lean Coffee (§6)', () => {
   });
 
   it('runs timed rounds with a public keep-going / move-on choice and the topic queue', () => {
+    const topics = artifactOf(stepOf(definition, 'topics'), 'topics');
+    if (topics.kind.kind !== 'notes') throw new Error('Lean Coffee topics are notes');
+    expect(topics.kind.zones?.map((zone) => zone.id)).toEqual([
+      'to-discuss',
+      'discussing',
+      'discussed',
+    ]);
+    expect(topics.kind.zones?.every((zone) => zone.prompt !== undefined)).toBe(true);
+    const board = definition.boards?.find((candidate) => candidate.id === 'lanes');
+    expect(board?.svg).toContain('data-zone="to-discuss"');
+    expect(board?.svg).toContain('data-zone="discussing"');
+    expect(board?.svg).toContain('data-zone="discussed"');
+    expect(board?.svg).toContain('data-text="zone.discussing"');
     for (const id of ['r1', 'r2', 'r3', 'r4', 'r5']) {
       const step = stepOf(definition, id);
       const poll = artifactOf(step, 'poll');
@@ -111,11 +124,11 @@ describe('Lean Coffee (§6)', () => {
       expect(resolvedHold(poll)).toBe(false);
       expect(step.durationMs).toBe(6 * 60_000);
       expect(step.surface?.component).toBe('topic-queue');
-      const layout = step.surface?.layout;
-      if (layout?.kind !== 'grid') throw new Error('Lean Coffee needs a grid layout');
-      expect(layoutZoneIds(layout)).toEqual(['to-discuss', 'discussing', 'discussed']);
+      expect(step.surface?.board).toBe('lanes');
+      expect(step.surface?.layout).toBeUndefined();
     }
     expect(definition.steps.every((step) => step.surface?.component === 'topic-queue')).toBe(true);
+    expect(definition.steps.every((step) => step.surface?.board === 'lanes')).toBe(true);
     expect(definition.attribution.authors).toMatch(/Benson.*Lightsmith/);
   });
 });
@@ -140,17 +153,25 @@ describe('Impact & Effort Map', () => {
     });
     expect(resolvedHold(placements)).toBe(true);
     expect(resolvedReveal(placements)).toBe('step-end');
-    const layout = place.surface?.layout;
-    if (layout?.kind !== 'plane') throw new Error('impact-effort needs a plane layout');
-    expect(layout.x.id).toBe('effort');
-    expect(layout.y.id).toBe('impact');
-    expect(layout.quadrants?.map((quadrant) => quadrant.id)).toEqual([
+    if (options.kind.kind !== 'notes') throw new Error('options are notes');
+    expect(options.kind.zones?.map((zone) => zone.id)).toEqual([
       'quick-wins',
       'big-bets',
       'fill-ins',
       'thankless',
     ]);
+    const board = stepBoard(definition, place);
+    if (board === undefined) throw new Error('impact-effort needs a board');
+    expect(board.id).toBe('impact-effort');
+    expect(board.axes?.map((axis) => [axis.id, axis.label, axis.low, axis.high])).toEqual([
+      ['effort', 'Effort', 'Low effort', 'High effort'],
+      ['impact', 'Impact', 'Low impact', 'High impact'],
+    ]);
+    expect(board.svg).toContain('data-axis="effort"');
+    expect(board.svg).toContain('data-axis="impact"');
+    expect(board.svg).toContain('data-text="zone.quick-wins"');
     expect(place.surface?.component).toBe('placement-board');
+    expect(place.surface?.board).toBe('impact-effort');
     expect(definition.steps.some((step) => step.id === 'reveal')).toBe(true);
     expect(
       plan.steps.find((step) => step.id === 'place')?.artifacts.find((a) => a.id === 'placements'),
@@ -222,7 +243,8 @@ describe('Nine Whys (§4)', () => {
     expect(whyChain.rounds).toBe(8);
     for (const step of definition.steps) {
       expect(step.surface?.component).toBe('chain-ladder');
-      expect(step.surface?.layout).toEqual({ kind: 'chain', direction: 'down' });
+      expect(step.surface?.direction).toBe('down');
+      expect(step.surface?.layout).toBeUndefined();
     }
     expect(stepOf(definition, 'share').surface).toMatchObject({ readOnly: true });
     const plan = planOf(NINE_WHYS_ID);
@@ -230,8 +252,13 @@ describe('Nine Whys (§4)', () => {
       attachTo: 'whys',
       depth: 9,
     });
+    expect(plan.steps[0]?.surface).toMatchObject({
+      component: 'chain-ladder',
+      direction: 'down',
+    });
     expect(plan.steps.find((step) => step.id === 'share')?.surface).toMatchObject({
       component: 'chain-ladder',
+      direction: 'down',
       readOnly: true,
     });
     expect(definition.attribution.url).toBe('https://www.liberatingstructures.com/nine-whys');
@@ -360,11 +387,20 @@ describe('Value Chain Map (§2, §14)', () => {
       of: 'components',
       axes: ['evolution', 'visibility'],
     });
-    const layout = place.surface?.layout;
-    if (layout?.kind !== 'plane') throw new Error('value chain map needs a plane layout');
-    expect(layout.x.id).toBe('evolution');
-    expect(layout.x.stops).toEqual(['Genesis', 'Custom-built', 'Product', 'Commodity']);
-    expect(layout.y.id).toBe('visibility');
+    const board = stepBoard(definition, place);
+    if (board === undefined) throw new Error('value chain map needs a board');
+    expect(board.id).toBe('value-chain');
+    expect(board.axes?.map((axis) => [axis.id, axis.label, axis.low, axis.high])).toEqual([
+      ['evolution', 'Evolution', 'Genesis', 'Commodity'],
+      ['visibility', 'Visibility to the user', 'Invisible to the user', 'Visible to the user'],
+    ]);
+    expect(board.slots?.map((slot) => ('text' in slot ? slot.text : slot.from.artifact))).toEqual([
+      'Custom-built',
+      'Product',
+    ]);
+    expect(board.svg).toContain('data-axis="evolution"');
+    expect(board.svg).toContain('data-text="slot.stop-custom"');
+    expect(place.surface?.board).toBe('value-chain');
     const plan = planOf(VALUE_CHAIN_MAP_ID);
     const planPositions = plan.steps
       .find((step) => step.id === 'place')
@@ -380,6 +416,7 @@ describe('Value Chain Map (§2, §14)', () => {
   it('links components with depends-on on the network map and credits Wardley CC BY-SA 4.0', () => {
     const links = stepOf(definition, 'links');
     expect(links.surface?.component).toBe('network-map');
+    expect(links.surface?.board).toBe('value-chain');
     expect(artifactOf(links, 'dependencies').kind).toMatchObject({
       kind: 'links',
       between: 'components',

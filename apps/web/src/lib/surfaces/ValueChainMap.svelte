@@ -1,10 +1,11 @@
 <script lang="ts">
-  // The value chain map (ADR 0035 §14): components placed by the group on a plane of evolution
-  // against visibility, and the depends-on links between them. The `network-map` surface names
-  // this view when its layout is a plane (social network webbing keeps the ring map).
-  import { boardTemplateOf } from './layout';
+  // The value chain map (ADR 0035 §14, ADR 0040 §4): components placed by the group on a board
+  // of evolution against visibility, and the depends-on links between them. The `network-map`
+  // surface names this view when its step shows a placement board (social network webbing keeps
+  // the ring map).
   import { axisPairOf, dotPoint } from './placement';
-  import TemplateArt from './TemplateArt.svelte';
+  import SvgBoard from './SvgBoard.svelte';
+  import { boardAspect, type SvgBoardApi } from './svg-board';
   import { briefly } from './template';
   import type { SurfaceProps } from './props';
   import {
@@ -17,8 +18,17 @@
 
   let { view, ownPeerId, onLink }: Pick<SurfaceProps, 'view' | 'ownPeerId' | 'onLink'> = $props();
 
-  const layout = $derived(view.surface?.layout?.kind === 'plane' ? view.surface.layout : undefined);
-  const template = $derived(boardTemplateOf(layout));
+  const board = $derived(view.surface?.board);
+  const aspect = $derived(board === undefined ? undefined : boardAspect(board.svg));
+  /** The board's imperative API, and a tick that changes when its frame document loads. */
+  let svgBoard = $state<SvgBoardApi | null>(null);
+  let boardEpoch = $state(0);
+  function receiveBoard(api: SvgBoardApi): void {
+    svgBoard = api;
+  }
+  function boardReady(): void {
+    boardEpoch += 1;
+  }
   const surfaceIds = $derived(view.surface?.artifacts ?? []);
   const declares = (artifactId: string): boolean =>
     surfaceIds.length === 0 || surfaceIds.includes(artifactId);
@@ -39,11 +49,7 @@
   const placement = $derived(
     view.placements.find((candidate) => candidate.of === notesId) ?? view.placements[0],
   );
-  const axes = $derived(
-    layout === undefined || placement === undefined
-      ? undefined
-      : axisPairOf(layout, placement.axes),
-  );
+  const axes = $derived(placement === undefined ? undefined : axisPairOf(placement.axes));
 
   const cards = $derived(
     notesId === undefined
@@ -84,7 +90,8 @@
   $effect(() => {
     const plane = planeEl;
     if (plane === null) return;
-    // Re-measure when the cards or their names change.
+    // Re-measure when the cards, their names, or the board's dots change.
+    void boardEpoch;
     void cards.map((card) => `${card.noteId}:${card.text}`).join('\u0000');
     let last = '';
     const measure = () => {
@@ -111,14 +118,20 @@
     return () => observer.disconnect();
   });
 
-  /** Where each component sits on the plane, as screen fractions from its top-left. */
+  /** Where each component sits on the board, as fractions from its top-left. */
   const positions = $derived.by((): Readonly<Record<string, { x: number; y: number }>> => {
-    if (placement === undefined || axes === undefined) return {};
+    void boardEpoch;
+    if (placement === undefined || axes === undefined || svgBoard === null) return {};
     const points: { id: string; x: number; y: number }[] = [];
     for (const card of placement.cards) {
       const values = card.mine ?? card.placements[0]?.values;
       if (values === undefined) continue;
-      const point = dotPoint(values, axes);
+      const point = dotPoint(
+        values,
+        axes,
+        (axis, value) => svgBoard?.axisPointAt(axis, value) ?? null,
+      );
+      if (point === undefined) continue;
       points.push({ id: card.noteId, x: point.x, y: point.y });
     }
     return spreadChips(points, nodeSizes);
@@ -181,7 +194,7 @@
 </script>
 
 <section class="value-chain-map" data-testid="value-chain-map" aria-label="Value chain map">
-  {#if layout === undefined || template === undefined}
+  {#if board === undefined}
     <p class="text-base-content/70" data-testid="value-chain-missing">
       This build cannot draw this step's map.
     </p>
@@ -192,58 +205,58 @@
         bind:this={planeEl}
         data-plane-frame={placement?.artifactId ?? 'value-chain'}
         data-testid="value-chain-plane"
-        style:--board-aspect={template.aspect}
+        style:--board-aspect={aspect ?? 8 / 5}
       >
-        <TemplateArt drawing={template} layer="strokes" />
-        <svg class="vc-edges" viewBox="0 0 1000 {1000 / template.aspect}" aria-hidden="true">
-          {#each links as link (link.noteId)}
-            {@const from = positions[link.from]}
-            {@const to = positions[link.to]}
-            {#if from !== undefined && to !== undefined}
-              {@const edge = trimmedEdge(from, to, nodeSizes[link.from], nodeSizes[link.to])}
-              <line
-                x1={edge.x1 * 1000}
-                y1={(edge.y1 * 1000) / template.aspect}
-                x2={edge.x2 * 1000}
-                y2={(edge.y2 * 1000) / template.aspect}
-                marker-end="url(#vc-arrow)"
-              />
-            {/if}
-          {/each}
-          <defs>
-            <marker
-              id="vc-arrow"
-              viewBox="0 0 10 10"
-              refX="10"
-              refY="5"
-              markerUnits="userSpaceOnUse"
-              markerWidth="34"
-              markerHeight="34"
-              orient="auto-start-reverse"
-              preserveAspectRatio="xMidYMid meet"
+        <SvgBoard {board} onapi={receiveBoard} onready={boardReady}>
+          <svg class="vc-edges" viewBox="0 0 1000 {1000 / (aspect ?? 1.6)}" aria-hidden="true">
+            {#each links as link (link.noteId)}
+              {@const from = positions[link.from]}
+              {@const to = positions[link.to]}
+              {#if from !== undefined && to !== undefined}
+                {@const edge = trimmedEdge(from, to, nodeSizes[link.from], nodeSizes[link.to])}
+                <line
+                  x1={edge.x1 * 1000}
+                  y1={(edge.y1 * 1000) / (aspect ?? 1.6)}
+                  x2={edge.x2 * 1000}
+                  y2={(edge.y2 * 1000) / (aspect ?? 1.6)}
+                  marker-end="url(#vc-arrow)"
+                />
+              {/if}
+            {/each}
+            <defs>
+              <marker
+                id="vc-arrow"
+                viewBox="0 0 10 10"
+                refX="10"
+                refY="5"
+                markerUnits="userSpaceOnUse"
+                markerWidth="34"
+                markerHeight="34"
+                orient="auto-start-reverse"
+                preserveAspectRatio="xMidYMid meet"
+              >
+                <path d="M 0 0 L 10 5 L 0 10 z" />
+              </marker>
+            </defs>
+          </svg>
+          {#each cards.filter((candidate) => positions[candidate.noteId] !== undefined) as card (card.noteId)}
+            {@const point = positions[card.noteId] as { x: number; y: number }}
+            <div
+              class="vc-node"
+              data-testid="value-chain-node"
+              data-note={card.noteId}
+              data-owner={card.owner}
+              style:left="{point.x * 100}%"
+              style:top="{point.y * 100}%"
+              style:--vc-tx={point.x < 0.15 ? '0%' : point.x > 0.85 ? '-100%' : '-50%'}
+              style:--vc-ty={point.y < 0.15 ? '0%' : point.y > 0.85 ? '-100%' : '-50%'}
+              title={card.text}
             >
-              <path d="M 0 0 L 10 5 L 0 10 z" />
-            </marker>
-          </defs>
-        </svg>
-        {#each cards.filter((candidate) => positions[candidate.noteId] !== undefined) as card (card.noteId)}
-          {@const point = positions[card.noteId] as { x: number; y: number }}
-          <div
-            class="vc-node"
-            data-testid="value-chain-node"
-            data-note={card.noteId}
-            data-owner={card.owner}
-            style:left="{point.x * 100}%"
-            style:top="{point.y * 100}%"
-            style:--vc-tx={point.x < 0.15 ? '0%' : point.x > 0.85 ? '-100%' : '-50%'}
-            style:--vc-ty={point.y < 0.15 ? '0%' : point.y > 0.85 ? '-100%' : '-50%'}
-            title={card.text}
-          >
-            <span class="vc-node-mark" aria-hidden="true">{initials.get(card.noteId)}</span>
-            <span class="vc-node-name">{shortNameOf(card.text)}</span>
-          </div>
-        {/each}
-        <TemplateArt drawing={template} layer="labels" />
+              <span class="vc-node-mark" aria-hidden="true">{initials.get(card.noteId)}</span>
+              <span class="vc-node-name">{shortNameOf(card.text)}</span>
+            </div>
+          {/each}
+        </SvgBoard>
       </div>
     </div>
 
@@ -363,6 +376,9 @@
     width: min(100cqw, calc(100cqh * var(--board-aspect, 1.6)));
     margin: auto;
     aspect-ratio: var(--board-aspect, 8 / 5);
+  }
+  .vc-plane :global(.svg-board) {
+    height: 100%;
   }
   .vc-edges {
     position: absolute;

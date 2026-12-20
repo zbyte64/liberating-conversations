@@ -40,11 +40,12 @@ function journalCard(page: Page, text: string): Locator {
   return page.getByTestId('note-card').filter({ hasText: text });
 }
 
-/** Whether the card's centre sits inside the named quadrant. False while the card is not laid out. */
+/** Whether the card's centre sits inside the named quadrant of the board. False while unlaid out. */
 async function inZone(page: Page, card: Locator, zone: string): Promise<boolean> {
   const at = await card.boundingBox();
   const box = await page
-    .locator(`[data-testid="template-zone"][data-zone="${zone}"]`)
+    .frameLocator('iframe[data-testid="svg-board-frame"]')
+    .locator(`[data-zone="${zone}"]`)
     .boundingBox();
   if (!at || !box) return false;
   const x = at.x + at.width / 2;
@@ -64,13 +65,14 @@ test.describe('the Spiral Journal', () => {
     if (!ada) throw new Error('the journal test needs a guest');
     try {
       const board = ada.page.getByTestId('template-board');
-      await expect(board).toHaveAttribute('data-template', 'spiral-journal');
+      await expect(board).toHaveAttribute('data-template', 'spiral-page');
       await expect(ada.page.getByTestId('template-caption')).toHaveText(
         'All spirals are perfect, whether neat or wobbly.',
       );
-      await expect(board.locator('path').first()).toBeAttached();
+      const frame = ada.page.frameLocator('iframe[data-testid="svg-board-frame"]');
+      await expect(frame.locator('path').first()).toBeAttached();
+      await expect(frame.locator('svg')).toBeVisible();
       await expect(ada.page.getByTestId('note-input')).toHaveCount(0);
-      await expect(ada.page.getByTestId('template-zone')).toHaveCount(0);
     } finally {
       await room.close();
     }

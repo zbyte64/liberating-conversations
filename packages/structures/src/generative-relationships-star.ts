@@ -12,8 +12,9 @@
  * combination produces, and picks actions for the weakest points. The STAR is a `position`
  * with four axes: 0 at the centre of the compass, 1 at its rim.
  */
+import { GENERATIVE_RELATIONSHIPS_STAR_BOARD_SVG } from './boards/generative-relationships-star.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { Layout, StepInput, StructureInput } from './schema.js';
+import type { StepInput, StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Generative Relationships STAR. */
 export const GENERATIVE_RELATIONSHIPS_STAR_URL =
@@ -24,15 +25,12 @@ export const GENERATIVE_RELATIONSHIPS_STAR_ID = 'generative-relationships-star';
 
 type ArtifactInput = NonNullable<StepInput['artifacts']>[number];
 
-const STAR_LAYOUT: Layout = {
-  kind: 'radial',
-  axes: [
-    { id: 'separateness', label: 'Separateness' },
-    { id: 'tuning', label: 'Tuning' },
-    { id: 'action', label: 'Action' },
-    { id: 'reason', label: 'Reason to\nwork together' },
-  ],
-};
+const STAR_AXES = [
+  { id: 'separateness', label: 'Separateness', low: 'Not at all', high: 'Fully' },
+  { id: 'tuning', label: 'Tuning', low: 'Not at all', high: 'Fully' },
+  { id: 'action', label: 'Action', low: 'Not at all', high: 'Fully' },
+  { id: 'reason', label: 'Reason to work together', low: 'Not at all', high: 'Fully' },
+] as const;
 
 const STAR: ArtifactInput = {
   id: 'star',
@@ -80,6 +78,14 @@ export const generativeRelationshipsStar: StructureInput = {
   produces: ['actions', 'patterns'],
   accepts: ['star'],
   totalDurationMs: 240_000 + 300_000 + 300_000 + 300_000 + 300_000,
+  boards: [
+    {
+      id: 'compass',
+      title: 'The STAR compass: separateness, tuning, action and reason',
+      svg: GENERATIVE_RELATIONSHIPS_STAR_BOARD_SVG,
+      axes: [...STAR_AXES],
+    },
+  ],
   steps: [
     {
       id: 'solo',
@@ -93,7 +99,7 @@ export const generativeRelationshipsStar: StructureInput = {
       artifacts: [STAR],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'axis-board', layout: STAR_LAYOUT, artifacts: ['star'] },
+      surface: { component: 'axis-board', board: 'compass', artifacts: ['star'] },
     },
     {
       id: 'compare',
@@ -106,7 +112,7 @@ export const generativeRelationshipsStar: StructureInput = {
       artifacts: [STAR],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'axis-board', layout: STAR_LAYOUT, artifacts: ['star'] },
+      surface: { component: 'axis-board', board: 'compass', artifacts: ['star'] },
     },
     {
       id: 'patterns',
@@ -120,7 +126,7 @@ export const generativeRelationshipsStar: StructureInput = {
       artifacts: [STAR, PATTERNS],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'axis-board', layout: STAR_LAYOUT, artifacts: ['star', 'patterns'] },
+      surface: { component: 'axis-board', board: 'compass', artifacts: ['star', 'patterns'] },
     },
     {
       id: 'actions',
@@ -135,7 +141,7 @@ export const generativeRelationshipsStar: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'axis-board',
-        layout: STAR_LAYOUT,
+        board: 'compass',
         artifacts: ['star', 'patterns', 'actions'],
       },
     },
@@ -153,7 +159,7 @@ export const generativeRelationshipsStar: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'axis-board',
-        layout: STAR_LAYOUT,
+        board: 'compass',
         artifacts: ['star', 'patterns', 'actions'],
       },
     },

@@ -790,6 +790,8 @@ export interface FlowView {
     readonly layout?: Layout;
     /** The SVG board the step draws, resolved from the structure's `boards` (ADR 0040 §4). */
     readonly board?: SvgBoardPlan;
+    /** `chain-ladder`: the direction its chain grows (ADR 0040 §8); absent means down. */
+    readonly direction?: 'down' | 'up' | 'left';
     /** The layout's zone ids to light for this step (e.g. the trap zones). */
     readonly highlight?: readonly string[];
     /** The earlier drawing artifacts a drawing board shows, by id. */
@@ -839,6 +841,8 @@ export interface FlowView {
       readonly dots?: number;
       /** The card's status as of the rung (circled, shared), when it carries one. */
       readonly status?: string;
+      /** The zone the card sat in as of the rung (ADR 0040 §7), when it carries one. */
+      readonly zone?: string;
       /** Where the card was brought up from, when a person copied it up a rung. */
       readonly broughtFrom?: {
         /** The author's display name on the card it was copied from. */
@@ -2866,15 +2870,20 @@ export class FlowSession {
       .map((partner) => ({ partner, partnerName: nameOf(partner) }));
     const priorRungs: Array<FlowView['priorRungs'][number]> = [];
     const earlier = structure?.steps.slice(0, viewStepIndex) ?? [];
-    // A scenario matrix's axes are the cards an earlier step dotted most: keep that step's
-    // votes, and every rung of the artifacts it declares, since a carried card's text sits in
-    // the record at the step it was last written in.
-    const layout = step?.surface?.layout as Layout | undefined;
-    const axesFrom = layout?.kind === 'plane' ? layout.axesFrom : undefined;
-    const axesIds = new Set(
+    // A board's slots read an earlier artifact (the scenario matrix's axes are the cards an
+    // earlier step dotted most): keep that step's votes, and every rung of the artifacts it
+    // declares, since a carried card's text sits in the record at the step it was last written.
+    const board =
+      step?.surface?.board === undefined
+        ? undefined
+        : structure?.boards?.find((candidate) => candidate.id === step.surface?.board);
+    const slotArtifacts = new Set(
+      (board?.slots ?? []).flatMap((slot) => ('from' in slot ? [slot.from.artifact] : [])),
+    );
+    const slotIds = new Set(
       earlier
-        .find((prior) => prior.artifacts.some((artifact) => artifact.id === axesFrom))
-        ?.artifacts.map((artifact) => artifact.id) ?? [],
+        .filter((prior) => prior.artifacts.some((artifact) => slotArtifacts.has(artifact.id)))
+        .flatMap((prior) => prior.artifacts.map((artifact) => artifact.id)),
     );
     const stepOrder = new Map(earlier.map((candidate, index) => [candidate.id, index]));
     for (const [priorIndex, prior] of earlier.entries()) {
@@ -2887,7 +2896,7 @@ export class FlowSession {
         } else if (
           step?.surface?.artifacts &&
           !step.surface.artifacts.includes(artifact.id) &&
-          !axesIds.has(artifact.id)
+          !slotIds.has(artifact.id)
         ) {
           continue;
         }
@@ -2965,6 +2974,7 @@ export class FlowSession {
                 ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
                 ...(dots !== undefined ? { dots } : {}),
                 ...(value.status !== undefined ? { status: value.status } : {}),
+                ...(value.zone !== undefined ? { zone: value.zone } : {}),
                 ...(value.broughtFrom !== undefined
                   ? {
                       broughtFrom: {
@@ -3106,6 +3116,9 @@ export class FlowSession {
                     );
                     return board === undefined ? {} : { board: copyBoardPlan(board) };
                   })()
+                : {}),
+              ...(step.surface.direction !== undefined
+                ? { direction: step.surface.direction }
                 : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
               ...(step.surface.drawingsFrom !== undefined

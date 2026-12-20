@@ -1,7 +1,5 @@
 // The pure arithmetic of the axis board (`AxisBoard.svelte`): no DOM, so the node tests load it.
 
-import type { TemplateAxis } from './template';
-
 /** The precision a position is stored at: the engine rounds `setPosition` to three decimals. */
 export function roundPosition(value: number): number {
   return Math.round(value * 1000) / 1000;
@@ -50,7 +48,13 @@ export function lanesOf(values: readonly (number | undefined)[], gap: number): n
  * direction: on a line that runs right, Right is up; on one that runs up, Up is up. `0` for a
  * key the axis does not use.
  */
-export function directionOf(axis: TemplateAxis, key: string): 1 | -1 | 0 {
+export function directionOf(
+  axis: {
+    readonly from: { readonly x: number; readonly y: number };
+    readonly to: { readonly x: number; readonly y: number };
+  },
+  key: string,
+): 1 | -1 | 0 {
   const dx = axis.to.x - axis.from.x;
   const dy = axis.to.y - axis.from.y;
   const horizontal = Math.abs(dx) >= Math.abs(dy);

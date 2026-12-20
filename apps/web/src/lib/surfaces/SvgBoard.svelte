@@ -20,12 +20,14 @@
     boardAspect,
     boardIssues,
     readBoardTheme,
+    zoneBounds as zoneBoundsInFrame,
     zoneCentre as zoneCentreInFrame,
     zoneRole as zoneRoleInFrame,
     zoneSpot as zoneSpotInFrame,
     zonesAtFraction,
     zonesAtPage,
     type BoardPoint,
+    type BoardRect,
     type SvgBoardApi,
     type ZoneRole,
   } from './svg-board';
@@ -86,6 +88,11 @@
     return frame === null ? [] : zonesAtFraction(frame, point);
   }
 
+  /** A zone's bounding box as a board fraction (0–1), or null before the frame loads. */
+  export function zoneBounds(zoneId: string): BoardRect | null {
+    return frame === null ? null : zoneBoundsInFrame(frame, zoneId);
+  }
+
   /** The centre of a zone's bounding box, as a board fraction; null before the frame loads. */
   export function zoneCentre(zoneId: string): BoardPoint | null {
     return frame === null ? null : zoneCentreInFrame(frame, zoneId);
@@ -115,6 +122,7 @@
     onapi?.({
       zonesAt,
       zonesAtPlace,
+      zoneBounds,
       zoneCentre,
       zoneSpot,
       zoneRole,

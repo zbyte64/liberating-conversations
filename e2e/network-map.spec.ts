@@ -259,3 +259,29 @@ test.describe('the network map on Social Network Webbing', () => {
     });
   }
 });
+
+test.describe('the value chain map on the network map', () => {
+  test('draws the plane board and its axes instead of the ring map', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const room = await newRoom(browser, 'value-chain-map', []);
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('List the components');
+      await advanceTo(room, 'Place the components');
+      await advanceTo(room, 'Draw dependencies');
+      await expect(room.page.getByTestId('value-chain-map')).toBeVisible();
+      await expect(room.page.locator('.svelte-flow')).toHaveCount(0);
+      const board = room.page.frameLocator('iframe[data-testid="svg-board-frame"]');
+      await expect(board.locator('[data-axis="evolution"]')).toHaveCount(1);
+      await expect(board.locator('[data-axis="visibility"]')).toHaveCount(1);
+      await expect(board.locator('[data-text="axis.evolution.label"]')).toHaveText('Evolution');
+      await expect(board.locator('[data-text="axis.visibility.label"]')).toHaveText(
+        'Visibility to the user',
+      );
+      await expect(board.locator('[data-text="slot.stop-custom"]')).toHaveText('Custom-built');
+      await expect(board.locator('[data-text="axis.evolution.high"]')).toHaveText('Commodity');
+    } finally {
+      await room.close();
+    }
+  });
+});

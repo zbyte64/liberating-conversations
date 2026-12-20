@@ -6,8 +6,23 @@ import { CARD_CENTRE, type BoardTemplate, type Place } from './template';
 /** The four futures of the scenario matrix, by the standard plane quadrant zone ids. */
 export type Quadrant = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
-/** The order groups take quadrants in (catalog: "quadrants are assigned in group order"). */
-const ORDER: readonly Quadrant[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+/** The four quadrants, in the order groups take them (catalog: "quadrants are assigned in group order"). */
+export const SCENARIO_QUADRANTS: readonly Quadrant[] = [
+  'top-left',
+  'top-right',
+  'bottom-left',
+  'bottom-right',
+];
+
+const ORDER: readonly Quadrant[] = SCENARIO_QUADRANTS;
+
+/** The standard plane's four quadrant boxes, in board fractions. */
+const PLANE_QUADRANTS: Readonly<Record<Quadrant, Rect>> = {
+  'top-left': { x: 0, y: 0, w: 0.5, h: 0.5 },
+  'top-right': { x: 0.5, y: 0, w: 0.5, h: 0.5 },
+  'bottom-left': { x: 0, y: 0.5, w: 0.5, h: 0.5 },
+  'bottom-right': { x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
+};
 
 interface Rect {
   readonly x: number;
@@ -45,6 +60,19 @@ export function quadrantsOf(
 
 const within = (value: number, low: number, high: number): number =>
   Math.min(Math.max(value, low), high);
+
+/**
+ * A card's place kept inside its own future on a standard two-by-two plane (an SVG board): its
+ * centre stays within the quadrant, and a card dragged across the centre lines lands at the
+ * nearest edge of its own quadrant.
+ */
+export function clampToPlaneQuadrant(pos: Place, quadrant: Quadrant): Place {
+  const rect = PLANE_QUADRANTS[quadrant];
+  return {
+    x: clamp01(within(pos.x, rect.x - CARD_CENTRE.x, rect.x + rect.w - CARD_CENTRE.x)),
+    y: clamp01(within(pos.y, rect.y - CARD_CENTRE.y, rect.y + rect.h - CARD_CENTRE.y)),
+  };
+}
 
 /**
  * A card's place (its top-left) moved so its centre stays inside `quadrant`, and inside the

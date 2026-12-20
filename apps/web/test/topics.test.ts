@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Layout } from '@libcon/structures';
-
 import type { BoardCard } from '#lib/surfaces/board';
 import { sealedSentence, sealedOf } from '#lib/surfaces/sealed';
 import {
   rankTopics,
   topicColumns,
+  topicLaneOf,
   topicQueue,
   topicRoundOf,
   topicStatusAt,
@@ -140,42 +139,33 @@ describe('the topic queue helper', () => {
     expect(votes).toEqual({ a: 2, b: 1 });
   });
 
-  it('maps grid columns to queue roles by id, label, then position', () => {
-    const layout: Layout = {
-      kind: 'grid',
-      columns: [
-        { id: 'discussed', label: 'Done' },
-        { id: 'to-discuss', label: 'Queue' },
-        { id: 'discussing', label: 'Now' },
-      ],
-    };
-    expect(topicColumns(layout).map((column) => column.role)).toEqual([
+  it('maps declared zones to queue roles by id, label, then position', () => {
+    const byId = [
+      { id: 'discussed', label: 'Done' },
+      { id: 'to-discuss', label: 'Queue' },
+      { id: 'discussing', label: 'Now' },
+    ];
+    expect(topicColumns(byId).map((column) => column.role)).toEqual([
       'discussed',
       'to-discuss',
       'discussing',
     ]);
-    const labels: Layout = {
-      kind: 'grid',
-      columns: [
-        { id: 'first', label: 'To discuss' },
-        { id: 'second', label: 'Discussing' },
-        { id: 'third', label: 'Discussed' },
-      ],
-    };
-    expect(topicColumns(labels).map((column) => column.role)).toEqual([
+    const byLabel = [
+      { id: 'first', label: 'To discuss' },
+      { id: 'second', label: 'Discussing' },
+      { id: 'third', label: 'Discussed' },
+    ];
+    expect(topicColumns(byLabel).map((column) => column.role)).toEqual([
       'to-discuss',
       'discussing',
       'discussed',
     ]);
-    const positional: Layout = {
-      kind: 'grid',
-      columns: [
-        { id: 'one', label: 'One' },
-        { id: 'two', label: 'Two' },
-        { id: 'three', label: 'Three' },
-      ],
-    };
-    expect(topicColumns(positional).map((column) => column.role)).toEqual([
+    const byPosition = [
+      { id: 'one', label: 'One' },
+      { id: 'two', label: 'Two' },
+      { id: 'three', label: 'Three' },
+    ];
+    expect(topicColumns(byPosition).map((column) => column.role)).toEqual([
       'to-discuss',
       'discussing',
       'discussed',
@@ -185,6 +175,25 @@ describe('the topic queue helper', () => {
       'discussing',
       'discussed',
     ]);
+  });
+
+  it('uses a topic’s stored zone when it names a lane, else its rank’s status lane', () => {
+    const columns = topicColumns([
+      { id: 'to-discuss', label: 'To discuss' },
+      { id: 'discussing', label: 'Discussing' },
+      { id: 'discussed', label: 'Discussed' },
+    ]);
+    const queue = topicQueue({
+      cards: [{ ...card('a'), zone: 'discussed' }, card('b')],
+      votesByNote: { a: 1, b: 3 },
+      revealed: true,
+      round: 1,
+    });
+    const [first, second] = queue.topics;
+    if (first === undefined || second === undefined) throw new Error('the queue has both topics');
+    expect(first.card.noteId).toBe('b');
+    expect(topicLaneOf(first, columns)).toBe('discussing');
+    expect(topicLaneOf(second, columns)).toBe('discussed');
   });
 });
 

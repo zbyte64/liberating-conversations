@@ -41,6 +41,8 @@ export interface StructureSurfaceSummary {
   readonly layout?: Layout;
   /** The SVG board this step draws (ADR 0040 §4), by id in the structure's `boards`. */
   readonly board?: string;
+  /** `chain-ladder`: the direction its chain grows (ADR 0040 §8); absent means down. */
+  readonly direction?: 'down' | 'up' | 'left';
   readonly highlight?: readonly string[];
   readonly drawingsFrom?: readonly string[];
   readonly weaveFrom?: string;
@@ -426,11 +428,16 @@ export function migrateStoredSurface(raw: unknown): StructureSurfaceSummary | un
   const artifacts = stringsOf(record['artifacts']);
   const highlight = stringsOf(record['highlight']);
   const drawingsFrom = stringsOf(record['drawingsFrom']);
+  const direction =
+    record['direction'] === 'down' || record['direction'] === 'up' || record['direction'] === 'left'
+      ? record['direction']
+      : undefined;
   return {
     component,
     ...(artifacts !== undefined ? { artifacts } : {}),
     ...(layout !== undefined ? { layout } : {}),
     ...(typeof record['board'] === 'string' ? { board: record['board'] } : {}),
+    ...(direction !== undefined ? { direction } : {}),
     ...(highlight !== undefined ? { highlight } : {}),
     ...(drawingsFrom !== undefined ? { drawingsFrom } : {}),
     ...(typeof record['weaveFrom'] === 'string' ? { weaveFrom: record['weaveFrom'] } : {}),
@@ -560,6 +567,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
               ...(step.surface.layout ? { layout: copyLayout(step.surface.layout) } : {}),
               ...(step.surface.board ? { board: step.surface.board } : {}),
+              ...(step.surface.direction ? { direction: step.surface.direction } : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
               ...(step.surface.drawingsFrom
                 ? { drawingsFrom: [...step.surface.drawingsFrom] }

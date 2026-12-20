@@ -1,4 +1,4 @@
-import type { Layout } from '@libcon/structures';
+import type { Zone } from '@libcon/structures';
 
 import type { BoardCard } from './board';
 
@@ -29,7 +29,7 @@ export interface TopicQueue {
   readonly round: number;
 }
 
-/** One-column worth of the topic queue's grid layout. */
+/** One lane of the topic queue, drawn over a zone of its notes artifact. */
 export interface TopicColumn {
   readonly id: string;
   readonly label: string;
@@ -146,25 +146,44 @@ export function topicVotesFromRungs(
   return votes;
 }
 
-/** The role a grid column plays for the queue, by id, label, then position. */
-export function topicColumns(layout: Layout | undefined): TopicColumn[] {
+/** The role a declared zone plays for the queue, by id, label, then position. */
+export function topicColumns(zones: readonly Zone[] | undefined): TopicColumn[] {
   const fallback: TopicColumn[] = [
     { id: 'to-discuss', label: 'To discuss', role: 'to-discuss' },
     { id: 'discussing', label: 'Discussing', role: 'discussing' },
     { id: 'discussed', label: 'Discussed', role: 'discussed' },
   ];
-  if (layout?.kind !== 'grid' || layout.columns.length === 0) return fallback;
+  if (zones === undefined || zones.length === 0) return fallback;
   const byPosition: TopicStatus[] = ['to-discuss', 'discussing', 'discussed'];
-  return layout.columns.map((column, index) => {
-    const id = column.id.toLowerCase();
-    const label = column.label.toLowerCase();
+  return zones.map((zone, index) => {
+    const id = zone.id.toLowerCase();
+    const label = zone.label.toLowerCase();
     let role: TopicStatus;
     if (id === 'to-discuss' || label.startsWith('to discuss')) role = 'to-discuss';
     else if (id === 'discussing' || label.includes('discussing')) role = 'discussing';
     else if (id === 'discussed' || label.includes('discussed')) role = 'discussed';
     else role = byPosition[index] ?? 'to-discuss';
-    return { id: column.id, label: column.label, role };
+    return { id: zone.id, label: zone.label, role };
   });
+}
+
+/** The lane a topic sits in: its stored zone when declared, else its rank's status lane. */
+export function topicLaneOf(
+  entry: QueueTopic,
+  columns: readonly TopicColumn[],
+): string | undefined {
+  const stored = entry.card.zone;
+  if (stored !== undefined && columns.some((column) => column.id === stored)) return stored;
+  return columns.find((column) => column.role === entry.status)?.id;
+}
+
+/** The queue's topics in one lane, in queue order. */
+export function topicsInColumn(
+  queue: TopicQueue,
+  columns: readonly TopicColumn[],
+  columnId: string,
+): QueueTopic[] {
+  return queue.topics.filter((entry) => topicLaneOf(entry, columns) === columnId);
 }
 
 /** The column heading a queue's ring uses: the column's own words. */

@@ -10,8 +10,9 @@
  * matrices. A challenge on the "simple" side is one the group agrees on and is sure how to
  * meet; a challenge on the "chaotic" side has neither.
  */
+import { AGREEMENT_CERTAINTY_BOARD_SVG } from './boards/agreement-certainty.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { Layout, StructureInput } from './schema.js';
+import type { StructureInput, Zone } from './schema.js';
 
 /** Canonical Liberating Structures page for Agreement & Certainty. */
 export const AGREEMENT_AND_CERTAINTY_URL =
@@ -20,18 +21,15 @@ export const AGREEMENT_AND_CERTAINTY_URL =
 /** The structure id used in sessions, strings and exports. */
 export const AGREEMENT_AND_CERTAINTY_ID = 'agreement-and-certainty';
 
-const AGREEMENT_LAYOUT: Layout = {
-  kind: 'scene',
-  scene: 'nested-corners',
-  zones: [
-    { id: 'simple', label: 'Simple' },
-    { id: 'complicated', label: 'Complicated' },
-    { id: 'complex', label: 'Complex' },
-    { id: 'chaotic', label: 'Chaotic' },
-  ],
-  x: { low: 'Close to certainty', high: 'Far from certainty →' },
-  y: { low: 'Close to agreement', high: '↑ Far from agreement' },
-};
+/** The four nested bands a challenge can sit in (ADR 0040 §6). */
+const AGREEMENT_ZONES: readonly Zone[] = [
+  { id: 'simple', label: 'Simple' },
+  { id: 'complicated', label: 'Complicated' },
+  { id: 'complex', label: 'Complex' },
+  { id: 'chaotic', label: 'Chaotic' },
+];
+
+const zones = (): Zone[] => AGREEMENT_ZONES.map((zone) => ({ ...zone }));
 
 /**
  * Agreement & Certainty.
@@ -55,6 +53,27 @@ export const agreementAndCertainty: StructureInput = {
   produces: ['approaches', 'challenges'],
   accepts: ['challenges'],
   totalDurationMs: 300_000 + 600_000 + 900_000 + 600_000,
+  boards: [
+    {
+      id: 'agreement-certainty',
+      title: 'The Agreement & Certainty matrix: four nested bands',
+      svg: AGREEMENT_CERTAINTY_BOARD_SVG,
+      axes: [
+        {
+          id: 'x',
+          label: 'Certainty',
+          low: 'Close to certainty',
+          high: 'Far from certainty →',
+        },
+        {
+          id: 'y',
+          label: 'Agreement',
+          low: 'Close to agreement',
+          high: '↑ Far from agreement',
+        },
+      ],
+    },
+  ],
   steps: [
     {
       id: 'solo',
@@ -69,7 +88,7 @@ export const agreementAndCertainty: StructureInput = {
       artifacts: [
         {
           id: 'challenges',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'My challenges',
@@ -79,7 +98,7 @@ export const agreementAndCertainty: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: AGREEMENT_LAYOUT,
+        board: 'agreement-certainty',
         artifacts: ['challenges'],
       },
     },
@@ -95,7 +114,7 @@ export const agreementAndCertainty: StructureInput = {
       artifacts: [
         {
           id: 'challenges',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'My challenges',
@@ -105,7 +124,7 @@ export const agreementAndCertainty: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: AGREEMENT_LAYOUT,
+        board: 'agreement-certainty',
         artifacts: ['challenges'],
       },
     },
@@ -122,7 +141,7 @@ export const agreementAndCertainty: StructureInput = {
       artifacts: [
         {
           id: 'challenges',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'My challenges',
@@ -139,7 +158,7 @@ export const agreementAndCertainty: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: AGREEMENT_LAYOUT,
+        board: 'agreement-certainty',
         artifacts: ['challenges', 'approaches'],
       },
     },
@@ -156,7 +175,7 @@ export const agreementAndCertainty: StructureInput = {
       artifacts: [
         {
           id: 'challenges',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'My challenges',
@@ -173,7 +192,7 @@ export const agreementAndCertainty: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: AGREEMENT_LAYOUT,
+        board: 'agreement-certainty',
         artifacts: ['challenges', 'approaches'],
       },
     },

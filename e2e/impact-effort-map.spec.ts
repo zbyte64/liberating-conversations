@@ -29,6 +29,33 @@ test.describe('Impact & Effort Map', () => {
       await advanceTo(room, 'Place every option');
       await expect(room.page.getByTestId('placement-unplaced')).toHaveCount(15);
 
+      // The plane is an SVG board drawn in its sandboxed frame with the definition's words.
+      const board = room.page.frameLocator('iframe[data-testid="svg-board-frame"]');
+      await expect(board.locator('[data-axis="effort"]')).toHaveCount(1);
+      await expect(board.locator('[data-axis="impact"]')).toHaveCount(1);
+      await expect(board.locator('[data-text="axis.effort.label"]')).toHaveText('Effort');
+      await expect(board.locator('[data-text="axis.impact.label"]')).toHaveText('Impact');
+      await expect(board.locator('[data-text="zone.quick-wins"]')).toHaveText('Quick wins');
+
+      // A drag reads both values from the board's axis paths: 25% effort and 75% impact.
+      await room.page.setViewportSize({ width: 1440, height: 900 });
+      const frame = await room.page.locator('[data-plane-frame]').boundingBox();
+      if (frame === null) throw new Error('the placement plane must be laid out');
+      const chip = await room.page.getByTestId('placement-unplaced').first().boundingBox();
+      if (chip === null) throw new Error('the first unplaced option chip must be laid out');
+      await room.page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
+      await room.page.mouse.down();
+      await room.page.mouse.move(
+        frame.x + frame.width * ((36 + 928 * 0.25) / 1000),
+        frame.y + frame.height * ((593 - 561 * 0.75) / 625),
+        { steps: 8 },
+      );
+      await room.page.mouse.up();
+      const mine = room.page.getByTestId('placement-dot-mine');
+      await expect(mine).toHaveCount(1);
+      await expect(mine).toHaveAttribute('aria-valuetext', 'Effort 25%, Impact 75%');
+      await expect(room.page.getByTestId('placement-unplaced')).toHaveCount(14);
+
       // The tray scrolls on its own and the plane keeps its floor at both desktop sizes.
       for (const viewport of [
         { width: 1440, height: 900 },

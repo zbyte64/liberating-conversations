@@ -99,8 +99,8 @@
   let commitDraft = $state('');
   let introductionDraft = $state('');
 
-  /** A plane layout on the network map is a value chain map, not the ring of people. */
-  const planeLayout = $derived(view.surface?.layout?.kind === 'plane');
+  /** A placement board on the network map is a value chain map, not the ring of people. */
+  const planeLayout = $derived(view.surface?.board !== undefined && view.placements.length > 0);
 
   const steps = $derived(view.structureSteps.map((step) => step.id));
   const declares = (artifactId: string): boolean =>

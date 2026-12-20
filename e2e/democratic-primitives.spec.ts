@@ -146,6 +146,24 @@ test.describe('democratic primitives in the browser', () => {
         room.page.locator('[data-testid="topic-card"][data-rank="1"]').getByTestId('topic-votes'),
       ).toHaveText('3 votes');
 
+      // The lanes are the SVG board's zones, occupied by the topics in each lane.
+      const lanes = room.page.frameLocator('iframe[data-testid="svg-board-frame"]');
+      await expect(lanes.locator('[data-text="zone.to-discuss"]')).toHaveText('To discuss');
+      await expect(lanes.locator('[data-text="zone.discussing"]')).toHaveText('Discussing');
+      await expect(lanes.locator('[data-text="zone.discussed"]')).toHaveText('Discussed');
+      await expect(lanes.locator('[data-zone="discussing"]')).toHaveAttribute(
+        'data-occupied',
+        'true',
+      );
+      await expect(lanes.locator('[data-zone="to-discuss"]')).toHaveAttribute(
+        'data-occupied',
+        'true',
+      );
+      await expect(lanes.locator('[data-zone="discussed"]')).not.toHaveAttribute(
+        'data-occupied',
+        'true',
+      );
+
       // The public keep-going / move-on poll belongs to the round's current topic.
       await expect(room.page.getByTestId('topic-poll')).toBeVisible();
       await expect(room.page.getByTestId('topic-poll-topic')).toHaveText('Tooling budget');
@@ -369,6 +387,7 @@ test.describe('democratic primitives in the browser', () => {
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('Write the root purpose');
       await expect(room.page.getByTestId('chain-ladder')).toBeVisible();
+      await expect(room.page.getByTestId('chain-ladder')).toHaveAttribute('data-direction', 'down');
       await room.page.getByTestId('chain-root-input').fill('We meet so people feel heard');
       await room.page.getByTestId('chain-root-save').click();
       await expect(room.page.getByTestId('chain-card')).toHaveCount(1);
@@ -710,6 +729,29 @@ test.describe('democratic primitives in the browser', () => {
       await advanceTo(room, 'Draw dependencies');
       await expect(room.page.getByTestId('value-chain-map')).toBeVisible();
       await expect(room.page.getByTestId('value-chain-node')).toHaveCount(3);
+      const chainBoard = room.page.frameLocator('iframe[data-testid="svg-board-frame"]');
+      await expect(chainBoard.locator('[data-axis="evolution"]')).toHaveCount(1);
+      await expect(chainBoard.locator('[data-axis="visibility"]')).toHaveCount(1);
+      await expect(chainBoard.locator('[data-text="axis.evolution.label"]')).toHaveText(
+        'Evolution',
+      );
+      await expect(chainBoard.locator('[data-text="axis.visibility.label"]')).toHaveText(
+        'Visibility to the user',
+      );
+      await expect(chainBoard.locator('[data-text="slot.stop-custom"]')).toHaveText('Custom-built');
+      await expect(chainBoard.locator('[data-text="slot.stop-product"]')).toHaveText('Product');
+      // The nodes sit by the board's paths: Checkout is least evolved and more visible.
+      const checkoutBox = await room.page
+        .locator(`[data-testid="value-chain-node"][data-note="${checkoutId}"]`)
+        .boundingBox();
+      const paymentBox = await room.page
+        .locator(`[data-testid="value-chain-node"][data-note="${paymentId}"]`)
+        .boundingBox();
+      if (checkoutBox === null || paymentBox === null) {
+        throw new Error('the placed value chain nodes must be laid out');
+      }
+      expect(paymentBox.x).toBeGreaterThan(checkoutBox.x);
+      expect(checkoutBox.y).toBeLessThan(paymentBox.y);
       const paymentRow = room.page.locator(
         `[data-testid="value-chain-component"][data-note="${paymentId}"]`,
       );

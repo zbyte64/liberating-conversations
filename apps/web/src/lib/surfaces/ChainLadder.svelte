@@ -1,6 +1,6 @@
 <script lang="ts">
   // The chain ladder (ADR 0035 §4): a self-attaching notes board drawn as a chain or tree in the
-  // direction its `chain` layout declares. Each card can carry a "why?" card under it; the
+  // direction its surface option declares. Each card can carry a "why?" card under it; the
   // declaration's `depth` caps how deep the chain may go, and the surface refuses the control
   // past that cap instead of letting the engine turn the gesture back.
   import { Plus } from '@lucide/svelte';
@@ -29,7 +29,7 @@
   );
   const artifactId = $derived(declaration?.artifactId);
   const maxDepth = $derived(declaration?.depth);
-  const direction = $derived(chainDirection(view.surface?.layout));
+  const direction = $derived(chainDirection(view.surface));
 
   /** The live cards of the self-attaching artifact, in write order. */
   const cards = $derived(

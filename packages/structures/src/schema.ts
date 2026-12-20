@@ -1047,17 +1047,29 @@ export const surfaceSchema = z
       .string()
       .regex(/^[a-z][a-z0-9-]{0,31}$/)
       .optional(),
+    /** `chain-ladder`: the direction its chain grows (ADR 0040 §8); absent means down. */
+    direction: z.enum(['down', 'up', 'left']).optional(),
     /** Client-only: draw the surface read-only (a chain's share step shows the chains, not the composer). */
     readOnly: z.boolean().optional(),
   })
   .superRefine((surface, ctx) => {
     const issue = (
       message: string,
-      path: 'layout' | 'board' | 'highlight' | 'drawingsFrom' | 'weaveFrom' | 'activeZone',
+      path:
+        | 'layout'
+        | 'board'
+        | 'direction'
+        | 'highlight'
+        | 'drawingsFrom'
+        | 'weaveFrom'
+        | 'activeZone',
     ) => ctx.addIssue({ code: 'custom', message, path: [path] });
     const { component, layout, board } = surface;
     if (layout !== undefined && board !== undefined) {
       issue('a surface names a board or a layout, never both', 'board');
+    }
+    if (surface.direction !== undefined && component !== 'chain-ladder') {
+      issue('only a chain-ladder surface takes direction', 'direction');
     }
     if (surface.activeZone !== undefined && component !== 'template-board') {
       issue('only a template-board surface takes activeZone', 'activeZone');
@@ -1097,8 +1109,8 @@ export const surfaceSchema = z
     if (surface.weaveFrom !== undefined)
       issue('only a network-map surface takes weaveFrom', 'weaveFrom');
     if (component === 'chain-ladder') {
-      if (board === undefined && (layout === undefined || layout.kind !== 'chain')) {
-        issue('a chain-ladder surface needs a chain layout or a board', 'layout');
+      if (layout !== undefined && layout.kind !== 'chain') {
+        issue('a chain-ladder surface takes only a chain layout', 'layout');
       }
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');

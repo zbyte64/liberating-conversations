@@ -312,6 +312,8 @@ export interface StepPlan {
     readonly layout?: unknown;
     /** The SVG board this step draws (ADR 0040 §4); an id declared on the structure's `boards`. */
     readonly board?: string;
+    /** `chain-ladder`: the direction its chain grows (ADR 0040 §8); opaque to the engine. */
+    readonly direction?: 'down' | 'up' | 'left';
     readonly highlight?: readonly string[];
     /** `drawing-board`: the drawing artifacts of earlier steps the board shows. */
     readonly drawingsFrom?: readonly string[];

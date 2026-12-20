@@ -73,12 +73,12 @@ describe('the chain ladder helper', () => {
     expect(tree.deepest).toBe(2);
   });
 
-  it('reads the chain direction from its layout, defaulting down', () => {
-    expect(chainDirection({ kind: 'chain', direction: 'up' })).toBe('up');
-    expect(chainDirection({ kind: 'chain', direction: 'left' })).toBe('left');
-    expect(chainDirection({ kind: 'chain', direction: 'down' })).toBe('down');
+  it('reads the chain direction from its surface option, defaulting down', () => {
+    expect(chainDirection({ direction: 'up' })).toBe('up');
+    expect(chainDirection({ direction: 'left' })).toBe('left');
+    expect(chainDirection({ direction: 'down' })).toBe('down');
+    expect(chainDirection({})).toBe('down');
     expect(chainDirection(undefined)).toBe('down');
-    expect(chainDirection({ kind: 'grid', columns: [{ id: 'a', label: 'A' }] })).toBe('down');
   });
 
   it('offers Why only on the viewer’s own chain, at its last card, within depth', () => {

@@ -12,49 +12,59 @@ import {
   valuesAt,
   type PlacementMove,
   type PlacementValue,
-  type PlaneLayout,
 } from '#lib/surfaces/placement';
 
-const PLANE: PlaneLayout = {
-  kind: 'plane',
-  x: { id: 'impact', low: 'Low impact', high: 'High impact' },
-  y: { id: 'effort', low: 'Easy', high: 'Hard' },
+const BOARD = {
+  axes: [
+    { id: 'effort', label: 'Effort', low: 'Low effort', high: 'High effort' },
+    { id: 'impact', label: 'Impact', low: 'Low impact', high: 'High impact' },
+  ],
 };
 
-const LABELLED: PlaneLayout = {
-  kind: 'plane',
-  x: { id: 'x', low: 'Low', high: 'High', label: 'Value' },
-  y: { id: 'y', low: 'Down', high: 'Up', label: 'Reach' },
-};
+/** A scratch board: effort runs horizontally, impact up. */
+const pointAt = (axisId: string, value: number) =>
+  axisId === 'effort' ? { x: value, y: 0.5 } : { x: 0.5, y: 1 - value };
+const valueAt = (axisId: string, point: { x: number; y: number }) =>
+  axisId === 'effort' ? point.x : 1 - point.y;
 
 describe('placement axes and geometry', () => {
-  it('matches the placement axes to the plane by id, in either order', () => {
-    expect(axisPairOf(PLANE, ['impact', 'effort'])).toEqual({ x: 'impact', y: 'effort' });
-    expect(axisPairOf(PLANE, ['effort', 'impact'])).toEqual({ x: 'impact', y: 'effort' });
-    expect(axisPairOf(PLANE, ['impact'])).toEqual({ x: 'impact', y: null });
+  it('takes the placement axes in the order they are shown', () => {
+    expect(axisPairOf(['effort', 'impact'])).toEqual({ x: 'effort', y: 'impact' });
+    expect(axisPairOf(['impact', 'effort'])).toEqual({ x: 'impact', y: 'effort' });
+    expect(axisPairOf(['effort'])).toEqual({ x: 'effort', y: null });
   });
 
-  it('names an axis by its label, else by its two end words', () => {
-    expect(axisName(PLANE, 'impact')).toBe('Low impact → High impact');
-    expect(axisName(LABELLED, 'x')).toBe('Value');
-    expect(axisName(LABELLED, 'y')).toBe('Reach');
-    expect(axisName(PLANE, 'other')).toBe('other');
+  it('names an axis by its board-declared label, else its id', () => {
+    expect(axisName(BOARD, 'effort')).toBe('Effort');
+    expect(axisName(BOARD, 'impact')).toBe('Impact');
+    expect(axisName(BOARD, 'other')).toBe('other');
+    expect(axisName(undefined, 'effort')).toBe('effort');
   });
 
-  it('puts a value on the plane with y flipped, and an unplaced axis in the middle', () => {
-    const axes = axisPairOf(PLANE, ['impact', 'effort']);
-    expect(dotPoint({ impact: 0.25, effort: 0.75 }, axes)).toEqual({ x: 0.25, y: 0.25 });
-    expect(dotPoint({ impact: 0, effort: 0 }, axes)).toEqual({ x: 0, y: 1 });
-    expect(dotPoint(null, axes)).toEqual({ x: 0.5, y: 0.5 });
-    expect(dotPoint({ impact: 0.9 }, axes)).toEqual({ x: 0.9, y: 0.5 });
+  it('puts each value on its own axis path, and an unplaced axis in the middle', () => {
+    const axes = axisPairOf(['effort', 'impact']);
+    expect(dotPoint({ effort: 0.25, impact: 0.75 }, axes, pointAt)).toEqual({
+      x: 0.25,
+      y: 0.25,
+    });
+    expect(dotPoint({ effort: 0, impact: 0 }, axes, pointAt)).toEqual({ x: 0, y: 1 });
+    expect(dotPoint(null, axes, pointAt)).toEqual({ x: 0.5, y: 0.5 });
+    expect(dotPoint({ effort: 0.9 }, axes, pointAt)).toEqual({ x: 0.9, y: 0.5 });
+    expect(dotPoint({ effort: 0.9, impact: 0.5 }, axes, () => null)).toBeUndefined();
+    const oneAxis = axisPairOf(['effort']);
+    expect(dotPoint({ effort: 0.3 }, oneAxis, pointAt)).toEqual({ x: 0.3, y: 0.5 });
   });
 
-  it('reads a drop back to values at three decimals, clamping to the plane', () => {
-    const axes = axisPairOf(PLANE, ['impact', 'effort']);
-    expect(valuesAt({ x: 0.1234, y: 0.8766 }, axes)).toEqual({ impact: 0.123, effort: 0.123 });
-    expect(valuesAt({ x: 1.4, y: -0.2 }, axes)).toEqual({ impact: 1, effort: 1 });
-    const oneAxis = axisPairOf(PLANE, ['impact']);
-    expect(valuesAt({ x: 0.5, y: 0.2 }, oneAxis)).toEqual({ impact: 0.5 });
+  it('reads a drop back from each axis path at three decimals, clamping to it', () => {
+    const axes = axisPairOf(['effort', 'impact']);
+    expect(valuesAt({ x: 0.1234, y: 0.8766 }, axes, valueAt)).toEqual({
+      effort: 0.123,
+      impact: 0.123,
+    });
+    expect(valuesAt({ x: 1.4, y: -0.2 }, axes, valueAt)).toEqual({ effort: 1, impact: 1 });
+    const oneAxis = axisPairOf(['effort']);
+    expect(valuesAt({ x: 0.5, y: 0.2 }, oneAxis, valueAt)).toEqual({ effort: 0.5 });
+    expect(valuesAt({ x: 0.5, y: 0.2 }, axes, () => null)).toBeUndefined();
   });
 
   it('clamps and rounds a stored fraction', () => {
@@ -65,47 +75,47 @@ describe('placement axes and geometry', () => {
   });
 
   it('moves with the arrow keys, anchors unplaced cards and honours Shift', () => {
-    const axes = axisPairOf(PLANE, ['impact', 'effort']);
-    const current = { impact: 0.5, effort: 0.5 };
+    const axes = axisPairOf(['effort', 'impact']);
+    const current = { effort: 0.5, impact: 0.5 };
     expect(nudgeValues(current, axes, 'ArrowRight')).toEqual({
-      axis: 'impact',
-      values: { impact: 0.55, effort: 0.5 },
+      axis: 'effort',
+      values: { effort: 0.55, impact: 0.5 },
     });
     expect(nudgeValues(current, axes, 'ArrowLeft', true)).toEqual({
-      axis: 'impact',
-      values: { impact: 0.3, effort: 0.5 },
+      axis: 'effort',
+      values: { effort: 0.3, impact: 0.5 },
     });
     expect(nudgeValues(current, axes, 'ArrowUp')).toEqual({
-      axis: 'effort',
-      values: { impact: 0.5, effort: 0.55 },
+      axis: 'impact',
+      values: { effort: 0.5, impact: 0.55 },
     });
     expect(nudgeValues(current, axes, 'ArrowDown')).toEqual({
-      axis: 'effort',
-      values: { impact: 0.5, effort: 0.45 },
+      axis: 'impact',
+      values: { effort: 0.5, impact: 0.45 },
     });
     expect(nudgeValues(current, axes, 'Home')).toEqual({
-      axis: 'impact',
-      values: { impact: 0, effort: 0.5 },
+      axis: 'effort',
+      values: { effort: 0, impact: 0.5 },
     });
     expect(nudgeValues(current, axes, 'End')).toEqual({
-      axis: 'impact',
-      values: { impact: 1, effort: 0.5 },
+      axis: 'effort',
+      values: { effort: 1, impact: 0.5 },
     });
     expect(nudgeValues(null, axes, 'ArrowUp')).toEqual({
-      axis: 'effort',
-      values: { impact: 0.5, effort: 0.55 },
+      axis: 'impact',
+      values: { effort: 0.5, impact: 0.55 },
     });
     expect(nudgeValues(null, axes, 'ArrowLeft')).toEqual({
-      axis: 'impact',
-      values: { impact: 0.45, effort: 0.5 },
+      axis: 'effort',
+      values: { effort: 0.45, impact: 0.5 },
     });
     expect(nudgeValues(current, axes, 'Enter')).toBeNull();
   });
 
   it('leaves vertical keys unused on a one-axis placement', () => {
-    const axes = axisPairOf(PLANE, ['impact']);
-    expect(nudgeValues({ impact: 0.5 }, axes, 'ArrowUp')).toBeNull();
-    expect(nudgeValues({ impact: 0.5 }, axes, 'ArrowRight')?.values).toEqual({ impact: 0.55 });
+    const axes = axisPairOf(['effort']);
+    expect(nudgeValues({ effort: 0.5 }, axes, 'ArrowUp')).toBeNull();
+    expect(nudgeValues({ effort: 0.5 }, axes, 'ArrowRight')?.values).toEqual({ effort: 0.55 });
   });
 });
 

@@ -7,8 +7,9 @@
  * placements stay held until the step ends, reveal as a spread rather than a mean, and the
  * room talks through the map before choosing what to act on first.
  */
+import { IMPACT_EFFORT_BOARD_SVG } from './boards/impact-effort.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { Layout, StepInput, StructureInput } from './schema.js';
+import type { StepInput, StructureInput, Zone } from './schema.js';
 
 /** Attribution link for our own adaptation. */
 export const IMPACT_EFFORT_MAP_URL = 'https://www.liberatingstructures.com/';
@@ -20,25 +21,21 @@ const MINUTE = 60_000;
 
 type ArtifactInput = NonNullable<StepInput['artifacts']>[number];
 
-const MAP_LAYOUT: Layout = {
-  kind: 'plane',
-  x: { id: 'effort', low: 'Low effort', high: 'High effort', label: 'Effort' },
-  y: { id: 'impact', low: 'Low impact', high: 'High impact', label: 'Impact' },
-  quadrants: [
-    { id: 'quick-wins', label: 'Quick wins', prompt: 'High impact, low effort: do these first.' },
-    {
-      id: 'big-bets',
-      label: 'Big bets',
-      prompt: 'High impact, high effort: plan these carefully.',
-    },
-    { id: 'fill-ins', label: 'Fill-ins', prompt: 'Low impact, low effort: nice to have.' },
-    { id: 'thankless', label: 'Thankless', prompt: 'Low impact, high effort: drop these.' },
-  ],
-};
+/** The four quadrants a card can sit in (ADR 0040 §6): the board draws them as zones. */
+const QUADRANT_ZONES: readonly Zone[] = [
+  { id: 'quick-wins', label: 'Quick wins', prompt: 'High impact, low effort: do these first.' },
+  {
+    id: 'big-bets',
+    label: 'Big bets',
+    prompt: 'High impact, high effort: plan these carefully.',
+  },
+  { id: 'fill-ins', label: 'Fill-ins', prompt: 'Low impact, low effort: nice to have.' },
+  { id: 'thankless', label: 'Thankless', prompt: 'Low impact, high effort: drop these.' },
+];
 
 const OPTIONS: ArtifactInput = {
   id: 'options',
-  kind: { kind: 'notes' },
+  kind: { kind: 'notes', zones: QUADRANT_ZONES.map((zone) => ({ ...zone })) },
   scope: 'participant',
   carry: 'group',
   multiple: true,
@@ -78,6 +75,17 @@ export const impactEffortMap: StructureInput = {
     note: 'Our own pattern for this app; the impact-and-effort grid is a widely used prioritisation tool and we make no claim to have originated it.',
   },
   invitation: 'Which options give the most impact for the effort they ask of us?',
+  boards: [
+    {
+      id: 'impact-effort',
+      title: 'The impact and effort map',
+      svg: IMPACT_EFFORT_BOARD_SVG,
+      axes: [
+        { id: 'effort', label: 'Effort', low: 'Low effort', high: 'High effort' },
+        { id: 'impact', label: 'Impact', low: 'Low impact', high: 'High impact' },
+      ],
+    },
+  ],
   serves: ['ideas', 'choose'],
   produces: ['options', 'picks'],
   accepts: ['ideas', 'builds', 'options'],
@@ -95,7 +103,7 @@ export const impactEffortMap: StructureInput = {
       artifacts: [OPTIONS],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'placement-board', layout: MAP_LAYOUT, artifacts: ['options'] },
+      surface: { component: 'placement-board', board: 'impact-effort', artifacts: ['options'] },
     },
     {
       id: 'place',
@@ -112,7 +120,7 @@ export const impactEffortMap: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'placement-board',
-        layout: MAP_LAYOUT,
+        board: 'impact-effort',
         artifacts: ['options', 'placements'],
       },
     },
@@ -131,7 +139,7 @@ export const impactEffortMap: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'placement-board',
-        layout: MAP_LAYOUT,
+        board: 'impact-effort',
         artifacts: ['options', 'placements'],
       },
     },
@@ -149,7 +157,7 @@ export const impactEffortMap: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'placement-board',
-        layout: MAP_LAYOUT,
+        board: 'impact-effort',
         artifacts: ['options', 'placements', 'picks'],
       },
     },

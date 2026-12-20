@@ -54,6 +54,7 @@ export interface BoardTextSource {
 export interface SvgBoardApi {
   zonesAt(clientX: number, clientY: number): string[];
   zonesAtPlace(point: BoardPoint): string[];
+  zoneBounds(zoneId: string): BoardRect | null;
   zoneCentre(zoneId: string): BoardPoint | null;
   zoneSpot(zoneId: string, noteId: string): BoardPoint | null;
   zoneRole(zoneId: string): ZoneRole | null;

@@ -9,8 +9,9 @@
  *
  * The round's topic is round *k*'s *k*-th ranked card: a view rule, not engine state.
  */
+import { LEAN_COFFEE_BOARD_SVG } from './boards/lean-coffee.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { Layout, StepInput, StructureInput } from './schema.js';
+import type { StepInput, StructureInput, Zone } from './schema.js';
 
 /** Canonical Lean Coffee site. */
 export const LEAN_COFFEE_URL = 'https://leancoffee.org/';
@@ -26,22 +27,20 @@ const DISCUSS_MS = 6 * MINUTE;
 
 type ArtifactInput = NonNullable<StepInput['artifacts']>[number];
 
-const TOPIC_LAYOUT: Layout = {
-  kind: 'grid',
-  columns: [
-    { id: 'to-discuss', label: 'To discuss', prompt: 'Topics waiting their turn, in vote order.' },
-    { id: 'discussing', label: 'Discussing', prompt: 'The topic on the table now.' },
-    { id: 'discussed', label: 'Discussed', prompt: 'Topics the room has finished with.' },
-  ],
-};
+/** The three lanes a topic moves through, as zones on the topics artifact (ADR 0040 §6). */
+const TOPIC_ZONES: Zone[] = [
+  { id: 'to-discuss', label: 'To discuss', prompt: 'Topics waiting their turn, in vote order.' },
+  { id: 'discussing', label: 'Discussing', prompt: 'The topic on the table now.' },
+  { id: 'discussed', label: 'Discussed', prompt: 'Topics the room has finished with.' },
+];
 
-const TOPICS: ArtifactInput = {
+const topics = (): ArtifactInput => ({
   id: 'topics',
-  kind: { kind: 'notes' },
+  kind: { kind: 'notes', zones: TOPIC_ZONES.map((zone) => ({ ...zone })) },
   scope: 'participant',
   carry: 'group',
   label: 'Topic',
-};
+});
 
 const TOPIC_DOTS: ArtifactInput = {
   id: 'topic-dots',
@@ -79,12 +78,12 @@ function discussRound(round: number): StepInput {
     grouping: { kind: 'all' },
     durationMs: DISCUSS_MS,
     rounds: 1,
-    artifacts: [TOPICS, POLL],
+    artifacts: [topics(), POLL],
     visibility: 'all',
     views: ['all', 'participant', 'facilitator'],
     surface: {
       component: 'topic-queue',
-      layout: TOPIC_LAYOUT,
+      board: 'lanes',
       artifacts: ['topics', 'topic-dots', 'poll'],
     },
   };
@@ -111,6 +110,13 @@ export const leanCoffee: StructureInput = {
   produces: ['topics'],
   accepts: ['ideas', 'topics', 'next-step'],
   totalDurationMs: (2 + 3 + 2 + LEAN_COFFEE_ROUNDS * 6) * MINUTE,
+  boards: [
+    {
+      id: 'lanes',
+      title: 'Lean Coffee topics: to discuss, discussing and discussed',
+      svg: LEAN_COFFEE_BOARD_SVG,
+    },
+  ],
   steps: [
     {
       id: 'topics',
@@ -121,10 +127,10 @@ export const leanCoffee: StructureInput = {
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 2 * MINUTE,
       rounds: 1,
-      artifacts: [TOPICS],
+      artifacts: [topics()],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'topic-queue', layout: TOPIC_LAYOUT, artifacts: ['topics'] },
+      surface: { component: 'topic-queue', board: 'lanes', artifacts: ['topics'] },
     },
     {
       id: 'introduce',
@@ -135,10 +141,10 @@ export const leanCoffee: StructureInput = {
       grouping: { kind: 'all' },
       durationMs: 3 * MINUTE,
       rounds: 1,
-      artifacts: [TOPICS],
+      artifacts: [topics()],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
-      surface: { component: 'topic-queue', layout: TOPIC_LAYOUT, artifacts: ['topics'] },
+      surface: { component: 'topic-queue', board: 'lanes', artifacts: ['topics'] },
     },
     {
       id: 'vote',
@@ -150,12 +156,12 @@ export const leanCoffee: StructureInput = {
       grouping: { kind: 'all' },
       durationMs: 2 * MINUTE,
       rounds: 1,
-      artifacts: [TOPICS, TOPIC_DOTS],
+      artifacts: [topics(), TOPIC_DOTS],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'topic-queue',
-        layout: TOPIC_LAYOUT,
+        board: 'lanes',
         artifacts: ['topics', 'topic-dots'],
       },
     },

@@ -1,5 +1,3 @@
-import type { Layout } from '@libcon/structures';
-
 import type { BoardCard } from './board';
 
 /** One card of a self-attached chain or tree, with its depth (the root is 1) and children. */
@@ -18,12 +16,14 @@ export interface ChainTree {
   readonly maxDepth?: number;
 }
 
-/** The direction a chain layout grows: down, up or to the left. */
+/** The direction a chain grows: down, up or to the left. */
 export type ChainDirection = 'down' | 'up' | 'left';
 
-/** The drawing direction a chain layout declares; `down` when there is no chain layout. */
-export function chainDirection(layout: Layout | undefined): ChainDirection {
-  return layout?.kind === 'chain' ? layout.direction : 'down';
+/** The drawing direction a chain surface declares; `down` when it declares none. */
+export function chainDirection(
+  surface: { readonly direction?: ChainDirection } | undefined,
+): ChainDirection {
+  return surface?.direction ?? 'down';
 }
 
 /**
