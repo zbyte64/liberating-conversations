@@ -126,6 +126,16 @@ export interface ResilientFlowOptions {
    * than leaving the room without anyone to run it.
    */
   readonly reclaim?: boolean;
+  /**
+   * Continue a saved state as the state host under a new socket (a restarted bridge, a host
+   * whose relay socket was redialed): adopt the snapshot with the owner's host duties and move
+   * the previous member identity to this one.
+   */
+  readonly resume?: {
+    readonly state: SessionState;
+    readonly log?: readonly SequencedEvent[];
+    readonly previousPeerId?: string;
+  };
 }
 
 /**
@@ -262,6 +272,7 @@ export class ResilientFlow {
       ...(options.hostOffset !== undefined ? { hostOffset: options.hostOffset } : {}),
       ...(options.stateHostAgent !== undefined ? { stateHostAgent: options.stateHostAgent } : {}),
       ...(options.roomHostPeer !== undefined ? { roomHostPeer: options.roomHostPeer } : {}),
+      ...(options.resume !== undefined ? { resume: options.resume } : {}),
       // A participant addresses (and accepts) the host's own socket; the page learns it from
       // the room, and the resilience layer keeps it current across a migration.
       ...(options.hostPeerId !== undefined ? { hostPeerId: options.hostPeerId } : {}),
@@ -275,7 +286,24 @@ export class ResilientFlow {
       // Every command this browser runs as the host goes through this layer (the commit rule,
       // the election) rather than straight to the engine: one path, one log.
       this.inner.setCommandHost((command) => this.#runHostCommand(command));
-      if (this.#host) this.#startHost();
+      if (this.#host) {
+        if (options.resume !== undefined && this.#host !== null) {
+          // The peers that stayed in the room were addressing the old socket: announce the
+          // host they should follow now and hand them the state it continued from.
+          this.#link.broadcast({
+            type: 'flow-host-elected',
+            peer: this.#ownPeer,
+            term: this.#term,
+          });
+          this.#link.broadcast({
+            type: 'flow-snapshot',
+            from: this.#ownPeer,
+            snapshot: snapshotOf(this.#host.state, this.#host.state.updatedAt),
+          });
+        }
+        this.#startHost();
+        if (options.resume !== undefined) this.#announce();
+      }
     } else {
       this.#watch();
     }

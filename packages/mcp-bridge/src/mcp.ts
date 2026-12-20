@@ -298,6 +298,18 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   );
 
   server.registerResource(
+    'usage',
+    'libcon://usage',
+    {
+      title: 'Bridge usage',
+      description:
+        'Relay frames and bytes in/out, reconnects, saves, and estimated relay requests (connects + ceil(framesOut / 20)).',
+      mimeType: 'application/json',
+    },
+    async (uri) => json(uri.href, peer.usage),
+  );
+
+  server.registerResource(
     'catalog',
     'libcon://catalog',
     {

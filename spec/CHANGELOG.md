@@ -3,6 +3,20 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-19 — durable peer
+
+Additive, no version bump.
+
+- **Agent interface**: resource `libcon://usage` (HTTP `/resources/usage`): the bridge's own relay
+  traffic since start: `{ since, framesIn, framesOut, bytesIn, bytesOut, reconnects, saves,
+  estimatedRequests }`, where `estimatedRequests` = connects + ⌈frames sent / 20⌉ (Durable
+  Object billing; frames the relay sends are free).
+- **Engine**: `identityChanged` for the state host's own member also moves `stateHost` to the
+  new peer id, so a host that reconnects under a new socket stays the state host.
+- **Bridge state file** (`--state`): `libcon.bridge-state` version 1; only room id, mode,
+  saved-at and seq are in plaintext, the snapshot and log are sealed under the room key
+  (epoch 1, AAD `libcon.bridge-state|<roomId>`). The key lives in a separate file.
+
 ## 2026-12-19 — personal links, proxy authorship, headless bridge
 
 Additive, no version bump (ADR 0037). Headless mode is experimental.

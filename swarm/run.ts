@@ -554,22 +554,23 @@ function renderReport(reports: PhaseReport[]): string {
     )
     .join('\n');
 
-  // The comparison sentence, computed from the measurement itself: frames per hour against
-  // the daily Durable Object message budget (1,000,000 per direction on the free plan).
+  // The comparison sentence, computed from the measurement itself: incoming frames per hour,
+  // billed as Durable Object requests at 20:1, plus one request per socket upgrade, against
+  // the free plan's 100,000 Durable Object requests per day. Outgoing frames are free.
   const p2p = reports.find((report) => !report.forceRelay);
   const relayOnly = reports.find((report) => report.forceRelay);
   const comparison = [p2p ? extrapolate(p2p) : null, relayOnly ? extrapolate(relayOnly) : null].map(
     (hour, index) => {
       if (!hour) return '';
       const label = index === 0 ? 'P2P enabled' : 'forced relay';
-      const daily = Math.max(hour.in, hour.out);
-      const sessions = daily > 0 ? Math.floor(1_000_000 / daily) : Infinity;
+      const billed = Math.ceil(hour.in / 20) + 30;
+      const sessions = Math.floor(100_000 / billed);
       return (
         `- **${label}:** ${hour.in} frames in and ${hour.out} out for one hour of the whole room ` +
-        `(= ${Math.round(hour.in / 30)} / ${Math.round(hour.out / 30)} per participant). At the ` +
-        `free plan's 1,000,000 Durable Object messages per direction per day, that is roughly ` +
-        `**${Number.isFinite(sessions) ? sessions : '—'} one-hour sessions per day** in this ` +
-        `direction before the daily budget is reached (the smaller of the two directions binds).`
+        `(= ${Math.round(hour.in / 30)} / ${Math.round(hour.out / 30)} per participant). Billed ` +
+        `as ${hour.in} / 20 + 30 upgrades ≈ **${billed} Durable Object requests**, so the free ` +
+        `plan's 100,000 requests per day hold roughly **${sessions} one-hour sessions per day**. ` +
+        `The ${hour.out} outgoing frames are free.`
       );
     },
   );
@@ -632,13 +633,16 @@ free plan as last seen on the dates noted.
 | Durable Objects requests | 100,000 per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
 | Durable Objects duration | 13,000 GB-s per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
 | Durable Object SQLite rows read / written | 5,000,000 read / 100,000 written per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
-| Durable Object WebSocket messages in / out | 1,000,000 in / 1,000,000 out per day | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-11-30 (not re-fetched) |
+| Durable Object WebSocket messages | No separate limit: each incoming message is billed as 1/20 of a Durable Object request (100 messages = 5 requests); outgoing messages and protocol pings are free; each WebSocket connection is 1 request | <https://developers.cloudflare.com/durable-objects/platform/pricing/> | 2026-12-19 (re-read; the earlier "1,000,000 in / 1,000,000 out per day" row was wrong) |
 | Service bindings (Worker → Worker) | No extra request charge | <https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/> | 2026-11-30 (not re-fetched) |
 
 The room never reads or writes SQLite rows, so the row limits do not apply to this design (the
-class is SQLite-backed only because the free plan requires it). A WebSocket frame counts
-against the **Durable Object** message limits, not against Workers requests; the frames in the
-table above are the closest local measurement of that number.
+class is SQLite-backed only because the free plan requires it). An incoming WebSocket frame
+counts against the **Durable Object requests** budget at 20:1, not against Workers requests;
+the relay's "frames in" above are the closest local measurement of that number. Application
+pings answered by \`setWebSocketAutoResponse\` (the 10 s leg ping) are not billed for duration;
+the page does not say whether they count as incoming messages, so the leg ping is a possible
+extra ~432 requests per socket per day.
 
 Figure labels say "as recorded" for this reason: this report is produced by a local run, and a
 local run cannot fetch Cloudflare's pages. Re-read the links before relying on a limit.

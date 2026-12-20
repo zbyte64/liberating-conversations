@@ -19,12 +19,30 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 import { onTrace } from '@libcon/agent-peer';
+import type { SequencedEvent, SessionState } from '@libcon/engine';
 import type { WebRtcFactory } from '@libcon/transport';
 
 import { serveHttp } from './http.js';
-import { parseBridgeInvite, startHostRoom, type BridgeInvite } from './invite.js';
+import {
+  bridgeInviteUrl,
+  hostInviteFor,
+  parseBridgeInvite,
+  startHostRoom,
+  type BridgeInvite,
+  type HostedRoom,
+} from './invite.js';
 import { createMcpServer } from './mcp.js';
-import { BridgePeer } from './peer.js';
+import { BridgePeer, type BridgePersistence } from './peer.js';
+import {
+  BridgeStateError,
+  defaultKeyFilePath,
+  openBridgeState,
+  readKeyFile,
+  readStateFile,
+  saveBridgeState,
+  writeKeyFile,
+  type BridgeStateMode,
+} from './state.js';
 import { loadWeriftFactory } from './webrtc.js';
 
 /** The scope a bridge asks for when the operator does not narrow it. */
@@ -42,6 +60,10 @@ interface CliOptions {
   readonly stunUrls?: readonly string[];
   /** Print the session's trace to stderr as it happens (a failing run is diagnosable). */
   readonly verbose: boolean;
+  /** Keep the host state sealed on disk and resume it on restart. */
+  readonly state?: string;
+  /** The room key file for `--state` (default: `<state>.key`). */
+  readonly keyFile?: string;
 }
 
 /** The command line usage names: the downloaded single-file bundle names itself. */
@@ -63,6 +85,8 @@ function usage(): string {
     '  --relay              never negotiate WebRTC',
     '  --stdio              MCP over stdio (default)',
     '  --http <port>        MCP at /mcp and plain curl HTTP on 127.0.0.1 (see GET /)',
+    '  --state <path>       keep the host state in a sealed file and resume it on restart',
+    '  --key-file <path>    room key file for --state (default: <state>.key, mode 0600)',
     '  --verbose, -v        print the session trace to stderr as it happens',
   ].join('\n');
 }
@@ -79,6 +103,8 @@ function parseArgs(argv: readonly string[]): CliOptions {
   let origin = 'http://localhost:5173';
   let stunUrls: readonly string[] | undefined;
   let verbose = false;
+  let state: string | undefined;
+  let keyFile: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     switch (arg) {
@@ -106,6 +132,20 @@ function parseArgs(argv: readonly string[]): CliOptions {
       case '--verbose':
       case '-v':
         verbose = true;
+        break;
+      case '--state':
+        state = argv[++index];
+        if (state === undefined || state === '') {
+          process.stderr.write('bridge: --state needs a file path\n');
+          process.exit(2);
+        }
+        break;
+      case '--key-file':
+        keyFile = argv[++index];
+        if (keyFile === undefined || keyFile === '') {
+          process.stderr.write('bridge: --key-file needs a file path\n');
+          process.exit(2);
+        }
         break;
       case '--stdio':
         break;
@@ -147,6 +187,14 @@ function parseArgs(argv: readonly string[]): CliOptions {
     process.stderr.write(`bridge: an invite link is required (or --host)\n${usage()}\n`);
     process.exit(2);
   }
+  if (keyFile !== undefined && state === undefined) {
+    process.stderr.write('bridge: --key-file requires --state\n');
+    process.exit(2);
+  }
+  if (state !== undefined && (!host || invite !== undefined)) {
+    process.stderr.write('bridge: --state works only with --host or --headless, not an invite\n');
+    process.exit(2);
+  }
   if (httpPort !== undefined && (!Number.isInteger(httpPort) || httpPort <= 0)) {
     process.stderr.write('bridge: --http needs a port\n');
     process.exit(2);
@@ -162,6 +210,8 @@ function parseArgs(argv: readonly string[]): CliOptions {
     origin,
     ...(stunUrls !== undefined ? { stunUrls } : {}),
     verbose,
+    ...(state !== undefined ? { state } : {}),
+    ...(keyFile !== undefined ? { keyFile } : {}),
   };
 }
 
@@ -178,22 +228,76 @@ async function webrtcFor(options: CliOptions): Promise<WebRtcFactory | null> {
   }
 }
 
+/** Print the room's mode and (when hosted) its invite link. */
+function announceHosted(invite: BridgeInvite, url: string, options: CliOptions): void {
+  if (options.headless) {
+    // A room id and key exist only to build personal links; no relay serves this room.
+    process.stderr.write(`bridge: headless room ${invite.roomId}\n`);
+  } else {
+    process.stderr.write(`bridge: hosting room ${invite.roomId}\nbridge: invite link ${url}\n`);
+  }
+}
+
 /** The room this process joins: parsed from the argument, or minted in host mode. */
 function roomFor(options: CliOptions): BridgeInvite {
   if (!options.host) return parseBridgeInvite(options.invite as string);
-  const hosted = startHostRoom(options.origin);
-  if (options.headless) {
-    // A room id and key exist only to build personal links; no relay serves this room.
-    process.stderr.write(`bridge: headless room ${hosted.invite.roomId}\n`);
-  } else {
-    process.stderr.write(
-      `bridge: hosting room ${hosted.invite.roomId}\nbridge: invite link ${hosted.url}\n`,
-    );
-  }
+  const hosted: HostedRoom = startHostRoom(options.origin);
+  announceHosted(hosted.invite, hosted.url, options);
   return hosted.invite;
 }
 
-async function main(): Promise<void> {
+/** Build the room invite, sealed state persistence and first-run key file for `--state`. */
+async function durableRoom(options: CliOptions): Promise<{
+  readonly invite: BridgeInvite;
+  readonly persistence: BridgePersistence;
+}> {
+  const statePath = options.state as string;
+  const keyPath = options.keyFile ?? defaultKeyFilePath(statePath);
+  const mode: BridgeStateMode = options.headless ? 'headless' : 'host';
+  const existing = await readStateFile(statePath);
+  let invite: BridgeInvite;
+  let saved: BridgePersistence['saved'];
+  if (existing === null) {
+    const hosted = startHostRoom(options.origin);
+    await writeKeyFile(keyPath, hosted.invite.roomKey);
+    announceHosted(hosted.invite, hosted.url, options);
+    invite = hosted.invite;
+  } else {
+    const roomKey = await readKeyFile(keyPath);
+    const loaded = await openBridgeState(existing, roomKey);
+    invite = hostInviteFor(options.origin, loaded.roomId, roomKey);
+    if (options.headless) {
+      process.stderr.write(`bridge: headless room ${invite.roomId} (resumed)\n`);
+    } else {
+      process.stderr.write(
+        `bridge: resuming room ${invite.roomId}\n` +
+          `bridge: invite link ${bridgeInviteUrl(options.origin, loaded.roomId, roomKey)}\n`,
+      );
+    }
+    saved = { state: loaded.state, log: loaded.log };
+  }
+  const roomId = invite.roomId;
+  const roomKey = invite.roomKey;
+  return {
+    invite,
+    persistence: {
+      ...(saved !== undefined ? { saved } : {}),
+      write: async (state: SessionState, log: readonly SequencedEvent[]) => {
+        await saveBridgeState({
+          statePath,
+          roomId,
+          roomKey,
+          mode,
+          state,
+          log,
+          at: Date.now(),
+        });
+      },
+    },
+  };
+}
+
+async function run(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   if (options.verbose) {
     // The session's own trace (`libcon://trace` has the same ring), printed as it happens.
@@ -202,7 +306,8 @@ async function main(): Promise<void> {
       process.stderr.write(`[trace] ${entry.source}${detail}\n`);
     });
   }
-  const invite = roomFor(options);
+  const durable = options.state !== undefined ? await durableRoom(options) : undefined;
+  const invite = durable?.invite ?? roomFor(options);
   const webrtc = await webrtcFor(options);
   const peer = await BridgePeer.start({
     invite,
@@ -213,6 +318,7 @@ async function main(): Promise<void> {
     relay: options.relay,
     webrtc,
     ...(options.stunUrls !== undefined ? { stunUrls: options.stunUrls } : {}),
+    ...(durable !== undefined ? { persistence: durable.persistence } : {}),
   });
   process.stderr.write(
     `bridge: joined ${invite.roomId} as ${peer.peerId}${peer.isHost ? ' (state host)' : ''}\n`,
@@ -230,12 +336,50 @@ async function main(): Promise<void> {
     process.stderr.write('bridge: MCP on stdio\n');
   }
 
-  const shutdown = (): void => {
-    peer.close();
+  const usageLine = (): string => {
+    const usage = peer.usage;
+    return (
+      `bridge: usage since=${new Date(usage.since).toISOString()} ` +
+      `framesIn=${usage.framesIn} framesOut=${usage.framesOut} ` +
+      `bytesIn=${usage.bytesIn} bytesOut=${usage.bytesOut} ` +
+      `reconnects=${usage.reconnects} saves=${usage.saves} ` +
+      `estimatedRequests=${usage.estimatedRequests}`
+    );
+  };
+  const usageTimer = options.verbose
+    ? setInterval(() => process.stderr.write(`${usageLine()}\n`), 3_600_000)
+    : undefined;
+  usageTimer?.unref();
+
+  let stopping = false;
+  const shutdown = async (): Promise<void> => {
+    if (stopping) return;
+    stopping = true;
+    clearInterval(usageTimer);
+    try {
+      await peer.close();
+    } catch (error) {
+      process.stderr.write(
+        `bridge: close failed: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+    }
+    if (options.verbose) process.stderr.write(`${usageLine()}\n`);
     process.exit(0);
   };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown());
+}
+
+async function main(): Promise<void> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof BridgeStateError) {
+      process.stderr.write(`bridge: ${error.message}\n`);
+      process.exit(2);
+    }
+    throw error;
+  }
 }
 
 await main();

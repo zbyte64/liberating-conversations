@@ -790,6 +790,16 @@ export interface FlowSessionOptions {
   readonly stateHostAgent?: boolean;
   /** The person the room belongs to, when a participant knows the elected host's socket. */
   readonly roomHostPeer?: string;
+  /**
+   * Continue a saved state as the state host (a restarted agent bridge, or the same host on a
+   * new relay socket): adopt the snapshot with the owner's host duties and, when the socket
+   * changed, move the previous member identity to this one.
+   */
+  readonly resume?: {
+    readonly state: SessionState;
+    readonly log?: readonly SequencedEvent[];
+    readonly previousPeerId?: string;
+  };
 }
 
 /** One command a host refused, with the card ids it named (for a surface's rollback). */
@@ -921,6 +931,16 @@ export class FlowSession {
         addressTo: (peer) => peer,
       });
       this.#peer = null;
+      if (options.resume !== undefined) {
+        this.#host.adopt(options.resume.state, options.resume.log ?? [], {
+          name: this.#ownName,
+          ownerReclaim: true,
+        });
+        const previous = options.resume.previousPeerId ?? '';
+        if (previous !== '' && previous !== this.#ownPeerId) {
+          this.#host.rekey(previous, this.#ownPeerId, this.#ownName);
+        }
+      }
     } else {
       this.#host = null;
       this.#peer = new FlowPeer({

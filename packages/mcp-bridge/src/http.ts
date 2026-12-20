@@ -27,6 +27,7 @@ const RESOURCE_NAMES = [
   'catalog',
   'schema',
   'trace',
+  'usage',
 ];
 
 /** Above `wait_for_instruction`'s 300 s maximum, so the SDK client does not time it out first. */

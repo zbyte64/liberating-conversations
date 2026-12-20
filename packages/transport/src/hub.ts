@@ -61,6 +61,8 @@ export interface HubEvents {
   ) => void;
   readonly onPath?: (peerId: string, path: PathKind) => void;
   readonly onDisconnected?: (retryInMs: number) => void;
+  /** The relay leg reconnected after a drop; the hub has a fresh relay peer id. */
+  readonly onReconnected?: (info: { peerId: string; downtimeMs: number }) => void;
   readonly onError?: (code: string, message: string) => void;
 }
 
@@ -75,12 +77,16 @@ export class Hub {
   readonly #removedPeers = new Set<string>();
   /** Names of removed peers, so a reconnect cannot re-register by name under a new socket. */
   readonly #removedNames = new Set<string>();
+  /** Admitted peers' names, kept across a drop of this hub's own relay leg for re-admission. */
+  readonly #knownPeers = new Map<string, string>();
   /** Last name each knocking socket gave, so a refusal can still name a pruned knock. */
   readonly #knockNames = new Map<string, string>();
   /** Highest `seq` seen per participant, across both paths (see `#onEnvelope`). */
   readonly #dedupe = new DeDuplicator();
   #leg: RelayLeg | null = null;
   #peerId: string | null = null;
+  /** When the current relay leg dropped, until a fresh welcome arrives (for onReconnected). */
+  #disconnectedAt: number | null = null;
   #joining: Promise<{ peerId: string; roomId: string; peers: readonly string[] }> | null = null;
   /** The sockets the room held when this hub's welcome arrived (none for a room that is new). */
   #welcomePeers: readonly string[] = [];
@@ -225,6 +231,7 @@ export class Hub {
     peer.displayName = name;
     peer.adopted = false;
     this.#peers.set(peerId, peer);
+    this.#knownPeers.set(peerId, name);
     await this.#sendTo(peerId, {
       type: 'admit',
       seq: this.#seq++,
@@ -250,10 +257,14 @@ export class Hub {
    * Nothing is admitted by this call — the room's `presence` never admits anyone — and the
    * hub's own socket is never a `HubPeer`.
    */
-  adopt(peerId: string): void {
+  adopt(peerId: string, name?: string): void {
     if (peerId === this.#peerId) return;
     if (this.#peers.has(peerId) || this.#removedPeers.has(peerId)) return;
     const peer = this.#createPeer(peerId);
+    if (name !== undefined) {
+      peer.displayName = name;
+      this.#knownPeers.set(peerId, name);
+    }
     peer.adopted = true;
     this.#peers.set(peerId, peer);
     void this.#sendRosterTo(peer);
@@ -271,6 +282,7 @@ export class Hub {
     this.#removedPeers.add(peerId);
     if (name !== '') this.#removedNames.add(name);
     this.#knocks.delete(peerId);
+    this.#knownPeers.delete(peerId);
     if (!peer) return;
     this.#peers.delete(peerId);
     peer.close();
@@ -359,6 +371,7 @@ export class Hub {
     this.#stopHeartbeat();
     for (const peer of this.#peers.values()) peer.close();
     this.#peers.clear();
+    this.#knownPeers.clear();
     this.#leg?.close();
     this.#leg = null;
   }
@@ -394,6 +407,7 @@ export class Hub {
     for (const peer of this.#peers.values()) peer.close();
     this.#peers.clear();
     const retryInMs = this.#backoff.next(this.#now());
+    this.#disconnectedAt ??= this.#now();
     this.#events.onDisconnected?.(retryInMs);
     if (this.#peerId !== null) this.#redialIn(retryInMs);
   }
@@ -432,20 +446,30 @@ export class Hub {
       envelope?: unknown;
     };
     switch (typed.type) {
-      case 'welcome':
+      case 'welcome': {
         // Every socket gets a fresh opaque ID from the room, and every body this hub seals
         // must carry the ID of the socket it travels on: after a reconnect the old ID names a
         // socket nobody holds, so rooms would ignore everything the hub says.
-        this.#peerId = typed.peerId ?? '';
-        this.#welcomePeers = typed.peers ?? [];
-        this.#box.setPeerId(typed.peerId ?? '');
+        const peerId = typed.peerId ?? '';
+        const peers = typed.peers ?? [];
+        const reconnected = this.#disconnectedAt !== null;
+        const downtimeMs = reconnected ? this.#now() - (this.#disconnectedAt as number) : 0;
+        this.#peerId = peerId;
+        this.#welcomePeers = peers;
+        this.#box.setPeerId(peerId);
         this.#backoff.resetIfStable(this.#now());
         if (timer) clearTimeout(timer);
         this.#joinTimer = null;
         this.#joinWant = null;
-        this.#events.onJoined?.({ peerId: typed.peerId ?? '', roomId: typed.roomId ?? '' });
-        join?.resolve({ peerId: typed.peerId ?? '', roomId: typed.roomId ?? '' });
+        if (reconnected) {
+          this.#readmit(peers, peerId);
+          this.#disconnectedAt = null;
+          this.#events.onReconnected?.({ peerId, downtimeMs });
+        }
+        this.#events.onJoined?.({ peerId, roomId: typed.roomId ?? '' });
+        join?.resolve({ peerId, roomId: typed.roomId ?? '' });
         return;
+      }
       case 'presence':
         this.#onPresenceFrame(typed.peers ?? []);
         return;
@@ -512,6 +536,7 @@ export class Hub {
       const returning = this.#peerForName(typed.name, from);
       if (returning) {
         this.#peers.delete(returning.peerId);
+        this.#knownPeers.delete(returning.peerId);
         returning.close();
         this.#events.onLeft?.(returning.peerId);
       } else if (peer && !peer.adopted) {
@@ -658,10 +683,12 @@ export class Hub {
     const previous = this.#peerForName(name, from);
     if (!previous) return false;
     this.#peers.delete(previous.peerId);
+    this.#knownPeers.delete(previous.peerId);
     previous.close();
     const peer = this.#createPeer(from);
     peer.displayName = previous.displayName;
     this.#peers.set(from, peer);
+    this.#knownPeers.set(from, previous.displayName);
     this.#events.onLeft?.(previous.peerId);
     // Re-greet: the admit is what tells a participant which hub address to use from now on.
     void this.#sendTo(from, {
@@ -722,9 +749,32 @@ export class Hub {
       if (present.has(peerId)) continue;
       peer.close();
       this.#peers.delete(peerId);
+      this.#knownPeers.delete(peerId);
       this.#events.onLeft?.(peerId);
     }
     this.#events.onPresence?.(peers);
+  }
+
+  /**
+   * Re-admit the peers this hub knew before its own leg dropped and that are still in the
+   * room. A redial gives the hub a new socket id, not its participants a new identity: the
+   * room's presence still lists their sockets, so the hub can carry the room to them again
+   * without asking anyone to re-knock. Participants that did drop reconnect and knock as usual.
+   */
+  #readmit(peers: readonly string[], ownPeerId: string): void {
+    const present = new Set(peers);
+    for (const [peerId, name] of [...this.#knownPeers]) {
+      if (peerId === ownPeerId || !present.has(peerId) || this.#removedPeers.has(peerId)) {
+        this.#knownPeers.delete(peerId);
+        continue;
+      }
+      if (this.#peers.has(peerId)) continue;
+      const peer = this.#createPeer(peerId);
+      peer.displayName = name;
+      peer.adopted = false;
+      this.#peers.set(peerId, peer);
+    }
+    if (this.#peers.size > 0) void this.#broadcastRoster();
   }
 
   /**

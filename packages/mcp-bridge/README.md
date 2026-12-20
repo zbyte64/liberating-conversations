@@ -52,18 +52,93 @@ and the personal `code` is how people reach the round through the steward's Arti
 room id and key are still minted only to build personal links. Follow the `libcon-steward`
 skill.
 
-| Flag               | Meaning                                                                                      |
-| ------------------ | -------------------------------------------------------------------------------------------- |
-| `--name <display>` | The name the room shows (default `Libcon Agent`).                                            |
-| `--scope <list>`   | Comma-separated scopes to ask for (default `observe,contribute,organize,facilitate,design`). |
-| `--host`           | Create the room and act as its state host; prints the invite link.                           |
-| `--headless`       | Experimental: hold the room in-process, no relay (implies `--host`).                         |
-| `--origin <url>`   | The instance origin for that link (default `http://localhost:5173`).                         |
-| `--relay`          | Never negotiate WebRTC (the documented fallback).                                            |
-| `--http <port>`    | MCP at `/mcp` plus plain curl HTTP on 127.0.0.1 instead of stdio.                            |
-| `--verbose`, `-v`  | Print the bounded session trace (`libcon://trace`) to stderr.                                |
+| Flag                | Meaning                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| `--name <display>`  | The name the room shows (default `Libcon Agent`).                                             |
+| `--scope <list>`    | Comma-separated scopes to ask for (default `observe,contribute,organize,facilitate,design`).  |
+| `--host`            | Create the room and act as its state host; prints the invite link.                            |
+| `--headless`        | Experimental: hold the room in-process, no relay (implies `--host`).                          |
+| `--origin <url>`    | The instance origin for that link (default `http://localhost:5173`).                          |
+| `--relay`           | Never negotiate WebRTC (the documented fallback).                                             |
+| `--http <port>`     | MCP at `/mcp` plus plain curl HTTP on 127.0.0.1 instead of stdio.                             |
+| `--state <path>`    | Keep the host/headless state in a sealed file and resume the same room after a restart.       |
+| `--key-file <path>` | Room key file for `--state` (default: `<state>.key`, created exclusively with mode 0600).     |
+| `--verbose`, `-v`   | Print the bounded session trace (`libcon://trace`) to stderr; hourly and shutdown usage line. |
 
 Logging goes to **stderr**: stdout is the MCP channel.
+
+## Durable host state (`--state`)
+
+`--state <path>` works only with `--host` or `--headless` (an invite link or guest mode is
+refused, exit 2). The room key is kept in a separate file, `--key-file <path>` (default
+`<state>.key`), written on the first run with mode 0600, created exclusively, and never
+overwritten. The state file itself is JSON with only its envelope in plaintext:
+
+```json
+{
+  "format": "libcon.bridge-state",
+  "version": 1,
+  "roomId": "…",
+  "mode": "host",
+  "savedAt": 0,
+  "seq": 2,
+  "sealed": { "iv": "…", "epoch": 1, "ct": "…" }
+}
+```
+
+`sealed` is AES-GCM ciphertext of `{ snapshot, events }` (the committed state snapshot plus up
+to 500 trailing events), sealed under a key derived from the room key with
+`libcon.bridge-state|<roomId>` as additional authenticated data. Nothing about the session
+(notes, names, artifacts) is readable in the file. The key file is what protects the state: a
+missing or wrong key, or a tampered state file, is a clear refusal (exit 2) naming the file.
+
+Every committed change is saved after a short debounce (≤ 1 s, one write in flight and newer
+changes coalesced); the file is written atomically (`<path>.tmp`, fsync, rename). SIGINT and
+SIGTERM wait for the final save before exiting. A failed write is logged to stderr and retried
+on the next change; it never takes the room down.
+
+On **first run** the bridge mints the room as usual and writes the key file, then the state
+file. On **restart** it reads the room id from the state file and the key from the key file,
+reopens the **same room id with the same key**, and resumes as state host and room owner with
+host capabilities: its previous member identity is moved to the new socket (one bridge member
+on the roster, not two) and the previous state and event log continue. Members return through
+their seats as after a browser host reload, and can keep posting. `--headless` resumes the same
+way with no relay. A member bridge whose relay socket drops also resumes the host state on the
+new socket, re-admits the members that stayed in the room, keeps the log, and saves after the
+reconnect.
+
+## Usage counters and the long-room experiment
+
+The bridge counts every relay frame and UTF-8 byte in and out on its sockets, plus reconnects
+and saves. The MCP resource `libcon://usage` (and `GET /resources/usage` on `--http`) returns:
+
+```json
+{
+  "since": 0,
+  "framesIn": 0,
+  "framesOut": 0,
+  "bytesIn": 0,
+  "bytesOut": 0,
+  "reconnects": 0,
+  "saves": 0,
+  "estimatedRequests": 0
+}
+```
+
+`estimatedRequests = connects + ceil(framesOut / 20)`: the relay bills Durable Object WebSocket
+messages **in** to the room at 20:1 (a connect counts as one request), while messages the relay
+sends out are free. Frames the bridge sends are the relay's incoming messages; frames the relay
+sends are free on that leg. Leg heartbeat pings that the relay auto-answers may or may not be
+counted by the relay's billing — the bridge counts them as frames out, so treat that small
+difference as unknown. `--verbose` prints a one-line usage summary every hour and at shutdown.
+
+To run the long-room experiment, start a headless or hosted bridge with `--state`, let it sit
+idle (no conversation) and read `libcon://usage` or `/resources/usage` after a day: the
+expected idle cost is one connect plus the leg heartbeat pings, which stays under 1,000
+estimated requests per day against the catalog's free-tier estimate (1,000,000 Durable Object
+WebSocket messages in/out per day). Compare the measured `estimatedRequests` with the catalog
+estimate and the `framesIn`/`framesOut` ratio; a busy room's cost is dominated by relayed
+frames, not by connecting.
 
 ## Reference agent configuration
 
@@ -146,12 +221,12 @@ curl-friendly API whose handlers connect an in-process MCP client to a dedicated
 `createMcpServer(peer)` over the SDK's `InMemoryTransport`, so tools and resources have one
 implementation:
 
-| Request                 | Response                                                                                             |
-| ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| `GET /`                 | Plain-text usage of these endpoints.                                                                 |
-| `GET /resources/<name>` | JSON resource: `session`, `step`, `contract`, `artifacts`, `activity`, `catalog`, `schema`, `trace`. |
-| `GET /tools`            | The tool list with input schemas (`{ tools: [...] }`).                                               |
-| `POST /tools/<name>`    | JSON body is the arguments object. `200 { ok: true, result }`, or `4xx { ok: false, error }`.        |
+| Request                 | Response                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `GET /`                 | Plain-text usage of these endpoints.                                                                          |
+| `GET /resources/<name>` | JSON resource: `session`, `step`, `contract`, `artifacts`, `activity`, `catalog`, `schema`, `trace`, `usage`. |
+| `GET /tools`            | The tool list with input schemas (`{ tools: [...] }`).                                                        |
+| `POST /tools/<name>`    | JSON body is the arguments object. `200 { ok: true, result }`, or `4xx { ok: false, error }`.                 |
 
 `wait_for_instruction` long-polls through the same client; its request timeout is 330 s, above
 the 300 s maximum. Example:

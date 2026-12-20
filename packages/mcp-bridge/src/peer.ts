@@ -28,7 +28,13 @@ import {
   type FlowView,
   type ResilientFlowOptions,
 } from '@libcon/agent-peer';
-import { seatHash, type Command, type LsStringPlan, type SessionState } from '@libcon/engine';
+import {
+  seatHash,
+  type Command,
+  type LsStringPlan,
+  type SequencedEvent,
+  type SessionState,
+} from '@libcon/engine';
 import {
   Hub,
   nodeSocketFactory,
@@ -37,6 +43,7 @@ import {
   type Knock,
   type Participant as ParticipantType,
   type SocketFactory,
+  type SocketLike,
   type WebRtcFactory,
 } from '@libcon/transport';
 
@@ -49,6 +56,117 @@ const KNOCK_INTERVAL_MS = 300;
 /** The outcome of one command, as an MCP tool reports it. */
 export type CommandOutcome =
   { readonly accepted: true } | { readonly accepted: false; readonly reason: string };
+
+/** The bridge's own traffic and lifecycle counters (`libcon://usage`). */
+export interface BridgeUsage {
+  readonly since: number;
+  readonly framesIn: number;
+  readonly framesOut: number;
+  readonly bytesIn: number;
+  readonly bytesOut: number;
+  readonly reconnects: number;
+  readonly saves: number;
+  readonly estimatedRequests: number;
+}
+
+/**
+ * The bridge's durable state wiring: the saved snapshot to resume from (state file present)
+ * and the sink that atomically seals and writes each committed change.
+ */
+export interface BridgePersistence {
+  readonly saved?: {
+    readonly state: SessionState;
+    readonly log?: readonly SequencedEvent[];
+  };
+  readonly write: (state: SessionState, log: readonly SequencedEvent[]) => Promise<void>;
+}
+
+/** How long after a committed change the state file is written (coalesced). */
+const SAVE_DEBOUNCE_MS = 250;
+
+/** Counters for the bridge's relay traffic and lifecycle. */
+class BridgeMetrics {
+  readonly #since: number;
+  #framesIn = 0;
+  #framesOut = 0;
+  #bytesIn = 0;
+  #bytesOut = 0;
+  #connects = 0;
+  #reconnects = 0;
+  #saves = 0;
+
+  constructor(since: number) {
+    this.#since = since;
+  }
+
+  recordConnect(): void {
+    this.#connects += 1;
+  }
+
+  recordSent(data: string): void {
+    this.#framesOut += 1;
+    this.#bytesOut += Buffer.byteLength(data, 'utf8');
+  }
+
+  recordReceived(data: string): void {
+    this.#framesIn += 1;
+    this.#bytesIn += Buffer.byteLength(data, 'utf8');
+  }
+
+  recordReconnect(): void {
+    this.#reconnects += 1;
+  }
+
+  recordSave(): void {
+    this.#saves += 1;
+  }
+
+  get usage(): BridgeUsage {
+    return {
+      since: this.#since,
+      framesIn: this.#framesIn,
+      framesOut: this.#framesOut,
+      bytesIn: this.#bytesIn,
+      bytesOut: this.#bytesOut,
+      reconnects: this.#reconnects,
+      saves: this.#saves,
+      estimatedRequests: this.#connects + Math.ceil(this.#framesOut / 20),
+    };
+  }
+}
+
+/** Wrap a socket factory to count every relay frame, byte and connection at the socket edge. */
+function countingSocketFactory(factory: SocketFactory, metrics: BridgeMetrics): SocketFactory {
+  return (url) => {
+    const socket = factory(url);
+    metrics.recordConnect();
+    return {
+      get readyState() {
+        return socket.readyState;
+      },
+      send(data: string) {
+        if (typeof data === 'string') metrics.recordSent(data);
+        socket.send(data);
+      },
+      close(code?: number, reason?: string) {
+        socket.close(code, reason);
+      },
+      addEventListener(type, listener) {
+        if (type === 'message') {
+          const count = (...args: never[]) => {
+            const event = args[0] as { readonly data?: unknown } | undefined;
+            const data = event?.data;
+            if (typeof data === 'string') metrics.recordReceived(data);
+            listener(...args);
+          };
+          socket.addEventListener?.(type, count);
+          return;
+        }
+        socket.addEventListener?.(type, listener);
+      },
+    } satisfies SocketLike;
+  };
+}
 
 /** One facilitator instruction waiting for the model behind the bridge to read it. */
 export interface QueuedInstruction {
@@ -94,6 +212,8 @@ export interface BridgePeerOptions {
     readonly jitter?: number;
     readonly resetAfterMs?: number;
   };
+  /** Sealed state-file persistence and the snapshot to resume from (host/headless). */
+  readonly persistence?: BridgePersistence;
 }
 
 /** The session the peer currently runs. A reconnect replaces it (a new socket id). */
@@ -160,6 +280,15 @@ export class BridgePeer {
   readonly #scope: readonly string[];
   readonly #inbox: InstructionQueue;
   readonly #ping?: ReturnType<typeof setInterval>;
+  readonly #metrics: BridgeMetrics;
+  readonly #persistence: BridgePersistence | undefined;
+  readonly #listeners = new Set<(view: FlowView) => void>();
+  #stopSessionListener: (() => void) | null = null;
+  #lastQueuedState: SessionState | null = null;
+  #pendingSave: { state: SessionState; log: readonly SequencedEvent[] } | null = null;
+  #saveTimer: ReturnType<typeof setTimeout> | undefined;
+  #draining: Promise<void> | null = null;
+  #closing: Promise<void> | null = null;
   #closed = false;
 
   constructor(options: {
@@ -172,6 +301,8 @@ export class BridgePeer {
     readonly scope: readonly string[];
     readonly inbox: InstructionQueue;
     readonly ping?: ReturnType<typeof setInterval>;
+    readonly metrics: BridgeMetrics;
+    readonly persistence?: BridgePersistence;
   }) {
     this.#holder = options.holder;
     this.#participant = options.participant;
@@ -182,6 +313,9 @@ export class BridgePeer {
     this.#scope = options.scope;
     this.#inbox = options.inbox;
     this.#ping = options.ping;
+    this.#metrics = options.metrics;
+    this.#persistence = options.persistence;
+    this.#subscribeSession(this.#holder.current);
   }
 
   /**
@@ -189,8 +323,15 @@ export class BridgePeer {
    * socket id; a guest's admission is asynchronous and is reported through `onChange`.
    */
   static async start(options: BridgePeerOptions): Promise<BridgePeer> {
-    if (options.headless === true) return openHeadless(options);
-    return options.host === true ? openHost(options) : joinRoom(options);
+    const metrics = new BridgeMetrics((options.now ?? Date.now)());
+    const peer =
+      options.headless === true
+        ? await openHeadless(options, metrics)
+        : options.host === true
+          ? await openHost(options, metrics)
+          : await joinRoom(options, metrics);
+    if (options.persistence !== undefined) await peer.#flushPersistence();
+    return peer;
   }
 
   /** True when this bridge holds the room in-process, with no relay connection or peers. */
@@ -236,6 +377,11 @@ export class BridgePeer {
     return this.#hub;
   }
 
+  /** Traffic, reconnect and save counters (`libcon://usage`). */
+  get usage(): BridgeUsage {
+    return this.#metrics.usage;
+  }
+
   /** The personal invite link for a member secret, or null in headless mode (no relay). */
   personalLink(code: string): string | null {
     if (this.#headless || this.#invite === undefined) return null;
@@ -248,7 +394,80 @@ export class BridgePeer {
   }
 
   onChange(listener: (view: FlowView) => void): () => void {
-    return this.session.onChange(listener);
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /**
+   * Swap in a session rebuilt under a new relay socket (a reconnect replaces it), keeping the
+   * listeners and persisting the state the new session carries.
+   */
+  replaceSession(session: ResilientFlow): void {
+    if (this.#closed) return;
+    this.#holder.current = session;
+    this.#subscribeSession(session);
+    for (const listener of this.#listeners) listener(session.view());
+    if (this.#persistence !== undefined && session.isHost) {
+      this.#pendingSave = { state: session.state, log: [...session.log] };
+      this.#lastQueuedState = session.state;
+      clearTimeout(this.#saveTimer);
+      this.#saveTimer = undefined;
+      void this.#drainSaves();
+    }
+  }
+
+  #subscribeSession(session: ResilientFlow): void {
+    this.#stopSessionListener?.();
+    this.#stopSessionListener = session.onChange((view) => {
+      for (const listener of this.#listeners) listener(view);
+      if (this.#persistence === undefined || !session.isHost) return;
+      const state = session.state;
+      if (state === this.#lastQueuedState) return;
+      this.#lastQueuedState = state;
+      this.#pendingSave = { state, log: [...session.log] };
+      if (this.#saveTimer !== undefined || this.#draining !== null) return;
+      this.#saveTimer = setTimeout(() => {
+        this.#saveTimer = undefined;
+        void this.#drainSaves();
+      }, SAVE_DEBOUNCE_MS);
+      this.#saveTimer.unref?.();
+    });
+  }
+
+  async #drainSaves(): Promise<void> {
+    if (this.#draining !== null) {
+      await this.#draining;
+      return;
+    }
+    this.#draining = (async () => {
+      while (this.#pendingSave !== null) {
+        const next = this.#pendingSave;
+        this.#pendingSave = null;
+        try {
+          await this.#persistence?.write(next.state, next.log);
+          this.#metrics.recordSave();
+        } catch (error) {
+          process.stderr.write(
+            `bridge: state save failed: ${error instanceof Error ? error.message : String(error)}\n`,
+          );
+        }
+      }
+    })();
+    try {
+      await this.#draining;
+    } finally {
+      this.#draining = null;
+    }
+  }
+
+  async #flushPersistence(): Promise<void> {
+    if (this.#persistence === undefined) return;
+    if (!this.session.isHost) return;
+    this.#pendingSave = { state: this.session.state, log: [...this.session.log] };
+    this.#lastQueuedState = this.session.state;
+    clearTimeout(this.#saveTimer);
+    this.#saveTimer = undefined;
+    await this.#drainSaves();
   }
 
   /** Ask the host for the scopes this peer did not get (a guest repeats its knock). */
@@ -373,11 +592,27 @@ export class BridgePeer {
     }
   }
 
-  close(): void {
+  close(): Promise<void> {
+    if (this.#closing !== null) return this.#closing;
+    this.#closing = this.#closeInternal();
+    return this.#closing;
+  }
+
+  async #closeInternal(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
     clearInterval(this.#ping);
     this.#inbox.close();
+    if (this.#persistence !== undefined && this.session.isHost) {
+      this.#pendingSave = { state: this.session.state, log: [...this.session.log] };
+      this.#lastQueuedState = this.session.state;
+      clearTimeout(this.#saveTimer);
+      this.#saveTimer = undefined;
+      await this.#drainSaves();
+    }
+    this.#stopSessionListener?.();
+    this.#stopSessionListener = null;
+    this.#listeners.clear();
     this.session.close();
     this.#participant?.close();
     this.#hub?.close();
@@ -474,16 +709,18 @@ function bridgeKnock(session: ResilientFlow, name: string, scope: readonly strin
 }
 
 /** The guest path: relay in, knock, replica, and a rebuild on reconnect. */
-async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
+async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Promise<BridgePeer> {
   const holder = { current: null as unknown as ResilientFlow };
   const inbox = new InstructionQueue();
   let presence: readonly string[] = [];
+  let bridge: BridgePeer | null = null;
   /** The socket id this person had before a reconnect (the rejoin claim names it). */
   let heldPeerId = '';
   /** The identity to claim as soon as the reconnected socket is admitted. */
   let rejoinFrom = '';
   /** Last knock the heartbeat loop sent (milliseconds), so it does not fire per body. */
   let lastKnockAt = 0;
+  const webSocket = countingSocketFactory(options.webSocket ?? nodeSocketFactory(), metrics);
 
   const participant: ParticipantType = new Participant(
     {
@@ -494,7 +731,7 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
       kind: 'bridge',
       forceRelay: options.relay === true,
       webrtc: options.webrtc ?? null,
-      webSocket: options.webSocket ?? nodeSocketFactory(),
+      webSocket,
       ...(options.stunUrls ? { ice: { stunUrls: [...options.stunUrls] } } : {}),
       ...(options.now ? { now: options.now } : {}),
       ...(options.backoff ? { backoff: options.backoff } : {}),
@@ -548,15 +785,20 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
         bridgeKnock(session, options.name, options.scope);
       },
       onReconnected: (info) => {
+        metrics.recordReconnect();
         trace('bridge-reconnected', { peer: info.peerId, previous: heldPeerId });
         // A fresh socket id: rebuild the session under it and remember the identity to claim.
         // The claim itself waits for `onAdmitted` (a body from an unadmitted socket is lost);
         // the transport re-knocks by itself, so the admit arrives right after this.
         // The new session keeps the seat secret of the old one: the claim proves the seat with it.
-        buildSession(info.peerId, holder.current?.seatSecret);
+        const previous = holder.current;
+        const seatSecret = previous?.seatSecret;
+        const next = buildSession(info.peerId, seatSecret);
+        bridge?.replaceSession(next);
+        previous?.close();
         rejoinFrom = heldPeerId;
         heldPeerId = info.peerId;
-        bridgeKnock(holder.current, options.name, options.scope);
+        bridgeKnock(next, options.name, options.scope);
       },
       onError: (code, message) => {
         trace('bridge-error', `${code}: ${message}`);
@@ -616,7 +858,9 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
     scope: options.scope,
     inbox,
     ping,
+    metrics,
   });
+  bridge = peer;
 
   // Knock now and repeat a few times: the state host may not have the flow session up the
   // moment the room admitted this peer (the same race the page retries through).
@@ -637,9 +881,12 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
 }
 
 /** The host path: open the Hub, admit the invited people, carry the state. */
-async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
+async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Promise<BridgePeer> {
   const holder = { current: null as unknown as ResilientFlow };
   const inbox = new InstructionQueue();
+  let ownPeerId = '';
+  let bridge: BridgePeer | null = null;
+  const webSocket = countingSocketFactory(options.webSocket ?? nodeSocketFactory(), metrics);
   const hub = new Hub(
     {
       roomId: options.invite.roomId,
@@ -648,7 +895,7 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
       displayName: options.name,
       forceRelay: options.relay === true,
       webrtc: options.webrtc ?? null,
-      webSocket: options.webSocket ?? nodeSocketFactory(),
+      webSocket,
       ...(options.stunUrls ? { ice: { stunUrls: [...options.stunUrls] } } : {}),
       ...(options.now ? { now: options.now } : {}),
     },
@@ -672,12 +919,27 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
         if (holder.current.state.roster.some((member) => member.peer === from)) return;
         admitFlowKnock(holder, from, payload);
       },
+      onReconnected: (info) => {
+        metrics.recordReconnect();
+        const previous = holder.current;
+        const state = previous.state;
+        const log = [...previous.log];
+        const previousPeerId = previous.ownPeerId;
+        ownPeerId = info.peerId;
+        trace('bridge-reconnected', { peer: info.peerId, previous: previousPeerId });
+        // The Hub re-admitted the sockets that stayed in the room; rebuild the state host on
+        // the new socket, moving its own member and announcing the host the room should follow.
+        const next = buildHostSession({ state, log, previousPeerId });
+        bridge?.replaceSession(next);
+        previous.close();
+      },
       onError: (code, message) => {
         process.stderr.write(`bridge: ${code}: ${message}\n`);
       },
     },
   );
   const joined = await hub.connect();
+  ownPeerId = joined.peerId;
   const link: ResilientFlowOptions['transport'] = {
     send: (peer, body) => {
       void hub.appTo(peer, FLOW_TOPIC, body).catch(() => undefined);
@@ -685,24 +947,69 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
     broadcast: (body) => hub.app(FLOW_TOPIC, body).catch(() => undefined),
     remove: (peer) => hub.remove(peer),
   };
-  holder.current = new ResilientFlow({
-    role: 'state-host',
-    ownPeerId: joined.peerId,
-    sessionId: options.invite.roomId,
-    transport: link,
-    ownName: options.name,
-    // The bridge is an agent that happens to hold the room's state: badge it and exclude it.
-    stateHostAgent: true,
-    presence: () =>
-      hub.roster.map((entry) => ({
-        peer: entry.peerId,
-        kind: entry.peerId === joined.peerId ? 'bridge' : 'browser',
-        stable: true,
-      })),
-    present: (peer) => peer === joined.peerId || hub.roster.some((entry) => entry.peerId === peer),
-    ...(options.now ? { now: options.now } : {}),
-  });
-  return new BridgePeer({
+
+  const saved = options.persistence?.saved;
+  if (saved !== undefined) {
+    // Members still connected to the room kept their sockets across the old host's exit:
+    // adopt those the saved roster names so the recovered host can reach them again.
+    for (const peerId of joined.peers) {
+      if (peerId === ownPeerId) continue;
+      const member = saved.state.roster.find((candidate) => candidate.peer === peerId);
+      if (member !== undefined) hub.adopt(peerId, member.name);
+    }
+  }
+
+  function buildHostSession(resume?: {
+    readonly state: SessionState;
+    readonly log: readonly SequencedEvent[];
+    readonly previousPeerId: string;
+  }): ResilientFlow {
+    const session = new ResilientFlow({
+      role: 'state-host',
+      ownPeerId,
+      sessionId: options.invite.roomId,
+      transport: link,
+      ownName: options.name,
+      // The bridge is an agent that happens to hold the room's state: badge it and exclude it.
+      stateHostAgent: true,
+      presence: () =>
+        hub.roster.map((entry) => ({
+          peer: entry.peerId,
+          kind: entry.peerId === ownPeerId ? 'bridge' : 'browser',
+          stable: true,
+        })),
+      present: (peer) => peer === ownPeerId || hub.roster.some((entry) => entry.peerId === peer),
+      ...(options.now ? { now: options.now } : {}),
+      ...(resume !== undefined
+        ? {
+            resume: {
+              state: resume.state,
+              log: resume.log,
+              previousPeerId: resume.previousPeerId,
+            },
+          }
+        : {}),
+    });
+    holder.current = session;
+    trace('bridge-session', {
+      peer: ownPeerId,
+      mode: 'host',
+      ...(resume !== undefined ? { resumed: true } : {}),
+    });
+    return session;
+  }
+
+  buildHostSession(
+    saved !== undefined
+      ? {
+          state: saved.state,
+          log: saved.log ?? [],
+          previousPeerId:
+            saved.state.roomHost !== '' ? saved.state.roomHost : saved.state.stateHost,
+        }
+      : undefined,
+  );
+  bridge = new BridgePeer({
     holder,
     participant: null,
     hub,
@@ -710,7 +1017,10 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
     name: options.name,
     scope: options.scope,
     inbox,
+    metrics,
+    ...(options.persistence !== undefined ? { persistence: options.persistence } : {}),
   });
+  return bridge;
 }
 
 /**
@@ -718,10 +1028,14 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
  * with no relay connection and no peers. The flow transport is a no-op, presence is empty, and
  * the state host's own admission carries every capability, including `relay`.
  */
-async function openHeadless(options: BridgePeerOptions): Promise<BridgePeer> {
+async function openHeadless(
+  options: BridgePeerOptions,
+  metrics: BridgeMetrics,
+): Promise<BridgePeer> {
   const holder = { current: null as unknown as ResilientFlow };
   const inbox = new InstructionQueue();
   const ownPeerId = 'bridge';
+  const saved = options.persistence?.saved;
   holder.current = new ResilientFlow({
     role: 'state-host',
     ownPeerId,
@@ -736,6 +1050,16 @@ async function openHeadless(options: BridgePeerOptions): Promise<BridgePeer> {
     presence: () => [],
     present: (peer) => peer === ownPeerId,
     ...(options.now ? { now: options.now } : {}),
+    ...(saved !== undefined
+      ? {
+          resume: {
+            state: saved.state,
+            log: saved.log ?? [],
+            previousPeerId:
+              saved.state.roomHost !== '' ? saved.state.roomHost : saved.state.stateHost,
+          },
+        }
+      : {}),
   });
   trace('bridge-session', { peer: ownPeerId, mode: 'headless' });
   return new BridgePeer({
@@ -747,6 +1071,8 @@ async function openHeadless(options: BridgePeerOptions): Promise<BridgePeer> {
     name: options.name,
     scope: options.scope,
     inbox,
+    metrics,
+    ...(options.persistence !== undefined ? { persistence: options.persistence } : {}),
   });
 }
 

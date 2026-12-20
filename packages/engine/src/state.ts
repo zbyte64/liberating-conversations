@@ -411,8 +411,11 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         ...(previous.kind !== undefined ? { kind: previous.kind } : {}),
         ...(previous.seat !== undefined ? { seat: previous.seat } : {}),
       };
-      // The room's owner keeps the room's protection under the new socket: the host duties are
-      // delegated from the person the room belongs to, not from a socket id.
+      // The peer running the engine follows its socket to the new id (a host that restarted or
+      // came back after a network change), and the room's owner keeps the room's protection
+      // under the new socket: the host duties are delegated from the person the room belongs
+      // to, not from a socket id.
+      if (next.stateHost === event.from) next.stateHost = event.peer;
       if (next.roomHost === event.from) next.roomHost = event.peer;
       if (next.acting?.peer === event.from) next.acting = { ...next.acting, peer: event.peer };
       // One entry for the person, under their new socket: the old id and the briefly-admitted

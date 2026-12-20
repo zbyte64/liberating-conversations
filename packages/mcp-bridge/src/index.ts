@@ -13,18 +13,37 @@ export {
   BridgePeer,
   hostAdmissionFor,
   type BridgePeerOptions,
+  type BridgePersistence,
+  type BridgeUsage,
   type CommandOutcome,
   type QueuedInstruction,
 } from './peer.js';
 export { serveHttp, type BridgeHttpServer } from './http.js';
 export {
   bridgeInviteUrl,
+  hostInviteFor,
   parseBridgeInvite,
   personalInviteUrl,
   startHostRoom,
   type BridgeInvite,
   type HostedRoom,
 } from './invite.js';
+export {
+  BRIDGE_STATE_FORMAT,
+  BRIDGE_STATE_VERSION,
+  BridgeStateError,
+  defaultKeyFilePath,
+  openBridgeState,
+  readKeyFile,
+  readStateFile,
+  saveBridgeState,
+  sealBridgeState,
+  writeKeyFile,
+  writeStateFile,
+  type BridgeStateFile,
+  type BridgeStateMode,
+  type LoadedBridgeState,
+} from './state.js';
 export {
   adaptWerift,
   loadWeriftFactory,

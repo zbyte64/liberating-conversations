@@ -68,6 +68,11 @@ export function bridgeInviteUrl(origin: string, roomId: string, roomKey: string)
   return url.toString();
 }
 
+/** The invite for an existing room id and key (a bridge resuming its sealed state). */
+export function hostInviteFor(origin: string, roomId: string, roomKey: string): BridgeInvite {
+  return parseBridgeInvite(bridgeInviteUrl(origin, roomId, roomKey));
+}
+
 /**
  * A personal invite link for an already-minted member secret: `/r/<roomId>#k=<key>&m=<secret>`
  * (never sent to a server; the fragment carries both the room key and the member secret).
