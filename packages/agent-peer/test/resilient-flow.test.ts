@@ -1324,14 +1324,14 @@ function gatePlan(
   gate: Omit<Gate, 'silence'> & { readonly silence?: Gate['silence'] },
 ): LsStringPlan {
   return {
-    id: 'resilient-gate',
+    id: 'x-resilient-gate',
     title: 'Resilient gate',
     summary: 'An async step, then a sync step.',
     invitation: 'What waits for the gate?',
-    steps: [{ structureId: 'resilient-gate', run: 'full', carryOver: [] }],
+    steps: [{ structureId: 'x-resilient-gate', run: 'full', carryOver: [] }],
     structures: [
       {
-        id: 'resilient-gate',
+        id: 'x-resilient-gate',
         title: 'Resilient gate',
         summary: 'An async step, then a sync step.',
         invitation: 'What waits for the gate?',

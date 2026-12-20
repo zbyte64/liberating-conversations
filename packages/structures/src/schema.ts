@@ -31,8 +31,8 @@ export const artifactIdSchema = z
   .meta({ id: 'ArtifactId', description: 'Stable id of an artifact within one structure.' });
 
 /**
- * A zone a notes artifact declares (ADR 0040 §6) and a layout names (ADR 0035 §1): its
- * stable id, its name and an optional prompt. Cards stored in the zone carry its id.
+ * A zone a notes artifact declares (ADR 0040 §6): its stable id, its name and an optional
+ * prompt. Cards stored in the zone carry its id.
  */
 export const zoneSchema = z
   .strictObject({
@@ -703,155 +703,6 @@ export const stepViewSchema = z
   .enum(['facilitator', 'participant', 'all'])
   .meta({ id: 'StepView' });
 
-const layoutIdSchema = z
-  .string()
-  .regex(/^[a-z][a-z0-9-]{0,31}$/, 'layout ids are lower-case kebab-case');
-
-/** One axis of a `plane` layout: its id, the two end words and optional stops along it. */
-const planeAxisSchema = z
-  .strictObject({
-    id: layoutIdSchema,
-    low: z.string().min(1).max(80),
-    high: z.string().min(1).max(80),
-    label: z.string().min(1).max(80).optional(),
-    stops: z.array(z.string().min(1).max(80)).min(3).max(6).optional(),
-  })
-  .meta({ id: 'PlaneAxis' });
-
-/** The axis words of an illustrated scene: the two ends of its x and y axes. */
-const sceneAxisSchema = z
-  .strictObject({
-    low: z.string().min(1).max(80),
-    high: z.string().min(1).max(80),
-  })
-  .meta({ id: 'SceneAxis' });
-
-/** The fixed zone ids of each illustrated scene; a scene layout must name exactly these. */
-export const SCENE_ZONES = {
-  ecocycle: [
-    'birth',
-    'maturity',
-    'creative-destruction',
-    'renewal',
-    'rigidity-trap',
-    'scarcity-trap',
-  ],
-  'nested-corners': ['simple', 'complicated', 'complex', 'chaotic'],
-  spiral: ['top-left', 'top-right', 'bottom-right', 'bottom-left'],
-} as const satisfies Record<string, readonly string[]>;
-export const sceneKindSchema = z
-  .enum(['ecocycle', 'nested-corners', 'spiral'])
-  .meta({ id: 'SceneKind' });
-
-/**
- * How a client draws a board (ADR 0035 §1). `surface.layout` is this declaration; the client
- * turns it into a drawing, and the engine never reads it. Zone ids are what `highlight` and
- * `activeZone` name; in a grid with rows a cell is `<row>-<column>`.
- */
-export const layoutSchema = z
-  .discriminatedUnion('kind', [
-    z
-      .strictObject({
-        kind: z.literal('grid'),
-        /** The columns of the grid, left to right. */
-        columns: z.array(zoneSchema).min(1).max(6),
-        /** Optional lanes across the columns, top to bottom; cells take `<row>-<column>` ids. */
-        rows: z.array(zoneSchema).min(2).max(5).optional(),
-      })
-      .meta({ title: 'GridLayout' }),
-    z
-      .strictObject({
-        kind: z.literal('plane'),
-        x: planeAxisSchema,
-        y: planeAxisSchema,
-        /** Four quadrants in top-left, top-right, bottom-left, bottom-right order. */
-        quadrants: z.tuple([zoneSchema, zoneSchema, zoneSchema, zoneSchema]).optional(),
-        /** A spot where the quadrants meet (for example, robust strategies). */
-        centre: zoneSchema.optional(),
-        /** Labels come from an earlier votes artifact's top two cards (Critical Uncertainties). */
-        axesFrom: artifactIdSchema.optional(),
-      })
-      .meta({ title: 'PlaneLayout' }),
-    z
-      .strictObject({
-        kind: z.literal('spectrum'),
-        id: layoutIdSchema,
-        low: z.string().min(1).max(80),
-        high: z.string().min(1).max(80),
-        stops: z.array(z.string().min(1).max(80)).min(3).max(7).optional(),
-      })
-      .meta({ title: 'SpectrumLayout' }),
-    z
-      .strictObject({
-        kind: z.literal('radial'),
-        /** Axes around the compass, 0 at the centre and 1 at the rim. */
-        axes: z.array(zoneSchema).min(3).max(8),
-      })
-      .meta({ title: 'RadialLayout' }),
-    z
-      .strictObject({
-        kind: z.literal('chain'),
-        direction: z.enum(['down', 'up', 'left']),
-      })
-      .meta({ title: 'ChainLayout' }),
-    z
-      .strictObject({
-        kind: z.literal('scene'),
-        scene: sceneKindSchema,
-        /** Exactly the scene's own zone ids, with the labels as data. */
-        zones: z.array(zoneSchema),
-        x: sceneAxisSchema.optional(),
-        y: sceneAxisSchema.optional(),
-      })
-      .meta({ title: 'SceneLayout' }),
-  ])
-  .superRefine((layout, ctx) => {
-    const unique = (ids: readonly string[]): boolean => new Set(ids).size === ids.length;
-    const add = (message: string, path: (string | number)[] = []) =>
-      ctx.addIssue({ code: 'custom', message, path });
-    if (layout.kind === 'grid') {
-      const columns = layout.columns.map((column) => column.id);
-      const rows = layout.rows?.map((row) => row.id) ?? [];
-      if (!unique(columns)) add('grid column ids must be unique', ['columns']);
-      if (!unique(rows)) add('grid row ids must be unique', ['rows']);
-      if (layout.rows) {
-        const cells = layout.rows.flatMap((row) =>
-          layout.columns.map((column) => `${row.id}-${column.id}`),
-        );
-        if (!unique(cells)) add('grid cell ids must be unique', ['rows']);
-      }
-      return;
-    }
-    if (layout.kind === 'plane') {
-      if (layout.x.id === layout.y.id) add('plane axes need different ids', ['y', 'id']);
-      if (layout.quadrants) {
-        const ids = layout.quadrants.map((quadrant) => quadrant.id);
-        if (layout.centre) ids.push(layout.centre.id);
-        if (!unique(ids)) add('plane quadrant ids must be unique', ['quadrants']);
-      }
-      return;
-    }
-    if (layout.kind === 'radial') {
-      if (!unique(layout.axes.map((axis) => axis.id)))
-        add('radial axis ids must be unique', ['axes']);
-      return;
-    }
-    if (layout.kind === 'scene') {
-      const expected: readonly string[] = SCENE_ZONES[layout.scene];
-      const ids = layout.zones.map((zone) => zone.id);
-      if (!unique(ids)) add('scene zone ids must be unique', ['zones']);
-      const missing = expected.filter((id) => !ids.includes(id));
-      const extra = ids.filter((id) => !expected.includes(id));
-      if (missing.length > 0 || extra.length > 0) {
-        add(`a ${layout.scene} scene must name exactly its own zones: ${expected.join(', ')}`, [
-          'zones',
-        ]);
-      }
-    }
-  })
-  .meta({ id: 'BoardLayout' });
-export type Layout = z.infer<typeof layoutSchema>;
-
 /** Stable identifier of an SVG board within one structure (ADR 0040 §4). */
 export const boardIdSchema = z
   .string()
@@ -887,6 +738,15 @@ const boardSlotSchema = z
 
 /** The largest SVG board a definition may carry (ADR 0040 §8), in UTF-8 bytes. */
 export const MAX_BOARD_SVG_BYTES = 48 * 1024;
+
+/** The largest total SVG size a string's boards may carry (ADR 0040 §8), in UTF-8 bytes. */
+export const MAX_STRING_BOARD_BYTES = 192 * 1024;
+
+/** The UTF-8 byte length of a set of boards' SVG markup. */
+export function boardsBytes(boards: readonly { readonly svg: string }[]): number {
+  const encoder = new TextEncoder();
+  return boards.reduce((total, board) => total + encoder.encode(board.svg).length, 0);
+}
 
 /** True when the markup starts with `<svg`, after optional whitespace, an XML declaration or comments. */
 function startsWithSvg(svg: string): boolean {
@@ -964,33 +824,7 @@ export function stepBoard(
 }
 
 /**
- * The zone ids a layout declares: the columns of a grid without rows, the cells of a grid
- * with rows (`<row>-<column>`), quadrants and centre of a plane, the axes of a radial, and the
- * zones of a scene. Spectrum and chain layouts have no zones.
- */
-export function layoutZoneIds(layout: Layout): string[] {
-  switch (layout.kind) {
-    case 'grid':
-      return layout.rows
-        ? layout.rows.flatMap((row) => layout.columns.map((column) => `${row.id}-${column.id}`))
-        : layout.columns.map((column) => column.id);
-    case 'plane':
-      return [
-        ...(layout.quadrants?.map((quadrant) => quadrant.id) ?? []),
-        ...(layout.centre ? [layout.centre.id] : []),
-      ];
-    case 'radial':
-      return layout.axes.map((axis) => axis.id);
-    case 'spectrum':
-    case 'chain':
-      return [];
-    case 'scene':
-      return layout.zones.map((zone) => zone.id);
-  }
-}
-
-/**
- * The purpose-built visual surface a step renders (Phase 7; layouts ADR 0035 §1). `component`
+ * The purpose-built visual surface a step renders (Phase 7; ADR 0040 §4–§6). `component`
  * is the name of a view component the client knows how to draw — data the engine carries and
  * never interprets, like `visibility`, so declaring a surface cannot change what the engine
  * does. `artifacts` names the artifact ids the surface reads; absent, it reads every artifact
@@ -1023,14 +857,11 @@ export const surfaceSchema = z
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
-    /**
-     * The board layout the surface draws: grid, plane or scene for `template-board`; spectrum or
-     * radial for `axis-board`; a plane backdrop for `network-map`; chain for `chain-ladder`.
-     */
-    layout: layoutSchema.optional(),
     /** The SVG board this step draws (ADR 0040 §4); an id declared in the structure's `boards`. */
     board: boardIdSchema.optional(),
-    /** The layout's zone ids that light up while a card sits in them (for example, traps). */
+    /** Template-board pages: one journal page per zone rather than a board people fill (ADR 0040 §6). */
+    pages: z.literal(true).optional(),
+    /** The step's zone ids that light up while a card sits in them (for example, traps). */
     highlight: z
       .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
       .max(8)
@@ -1056,31 +887,20 @@ export const surfaceSchema = z
     const issue = (
       message: string,
       path:
-        | 'layout'
-        | 'board'
-        | 'direction'
-        | 'highlight'
-        | 'drawingsFrom'
-        | 'weaveFrom'
-        | 'activeZone',
+        'board' | 'pages' | 'direction' | 'highlight' | 'drawingsFrom' | 'weaveFrom' | 'activeZone',
     ) => ctx.addIssue({ code: 'custom', message, path: [path] });
-    const { component, layout, board } = surface;
-    if (layout !== undefined && board !== undefined) {
-      issue('a surface names a board or a layout, never both', 'board');
-    }
+    const { component, board } = surface;
     if (surface.direction !== undefined && component !== 'chain-ladder') {
       issue('only a chain-ladder surface takes direction', 'direction');
+    }
+    if (surface.pages !== undefined && component !== 'template-board') {
+      issue('only a template-board surface takes pages', 'pages');
     }
     if (surface.activeZone !== undefined && component !== 'template-board') {
       issue('only a template-board surface takes activeZone', 'activeZone');
     }
     if (component === 'axis-board') {
-      if (
-        board === undefined &&
-        (layout === undefined || (layout.kind !== 'spectrum' && layout.kind !== 'radial'))
-      ) {
-        issue('an axis-board surface needs a spectrum or radial layout or a board', 'layout');
-      }
+      if (board === undefined) issue('an axis-board surface needs a board', 'board');
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');
       if (surface.drawingsFrom !== undefined)
@@ -1090,12 +910,6 @@ export const surfaceSchema = z
       return;
     }
     if (component === 'drawing-board' || component === 'network-map') {
-      if (component === 'network-map' && layout !== undefined && layout.kind !== 'plane') {
-        issue('a network-map surface takes only a plane layout', 'layout');
-      }
-      if (component === 'drawing-board' && layout !== undefined) {
-        issue('a drawing-board surface takes no layout', 'layout');
-      }
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');
       if (component === 'drawing-board' && surface.weaveFrom !== undefined)
@@ -1109,55 +923,28 @@ export const surfaceSchema = z
     if (surface.weaveFrom !== undefined)
       issue('only a network-map surface takes weaveFrom', 'weaveFrom');
     if (component === 'chain-ladder') {
-      if (layout !== undefined && layout.kind !== 'chain') {
-        issue('a chain-ladder surface takes only a chain layout', 'layout');
-      }
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');
       return;
     }
     if (component === 'topic-queue') {
-      if (board === undefined && (layout === undefined || layout.kind !== 'grid')) {
-        issue('a topic-queue surface needs a grid layout or a board', 'layout');
-      }
+      if (board === undefined) issue('a topic-queue surface needs a board', 'board');
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');
       return;
     }
     if (component === 'placement-board') {
-      if (board === undefined && (layout === undefined || layout.kind !== 'plane')) {
-        issue('a placement-board surface needs a plane layout or a board', 'layout');
-      }
+      if (board === undefined) issue('a placement-board surface needs a board', 'board');
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');
       return;
     }
     if (component !== 'template-board') {
-      if (layout !== undefined) {
-        issue(
-          'only a template-board, axis-board, network-map or chain-ladder surface takes a layout',
-          'layout',
-        );
-      }
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');
       return;
     }
-    if (board !== undefined) return;
-    if (
-      layout === undefined ||
-      (layout.kind !== 'grid' && layout.kind !== 'plane' && layout.kind !== 'scene')
-    ) {
-      issue('a template-board surface needs a grid, plane or scene layout or a board', 'layout');
-      return;
-    }
-    const zones = layoutZoneIds(layout);
-    for (const zone of surface.highlight ?? []) {
-      if (!zones.includes(zone)) issue(`${zone} is not a zone of this layout`, 'highlight');
-    }
-    if (surface.activeZone !== undefined && !zones.includes(surface.activeZone)) {
-      issue(`${surface.activeZone} is not a zone of this layout`, 'activeZone');
-    }
+    if (board === undefined) issue('a template-board surface needs a board', 'board');
   })
   .meta({ id: 'StepSurface', description: 'The purpose-built visual surface a step renders.' });
 
@@ -1376,13 +1163,26 @@ export const structureStepSchema = z
   })
   .meta({ id: 'StructureStep' });
 
-/** Attribution of a Liberating Structures structure: our words, their idea, their page. */
+/** The prefix every custom structure id carries (ADR 0040 §1); library ids never do. */
+export const CUSTOM_STRUCTURE_PREFIX = 'x-';
+
+/** True when an id names a custom structure defined inside an LS string. */
+export function isCustomStructureId(id: string): boolean {
+  return id.startsWith(CUSTOM_STRUCTURE_PREFIX);
+}
+
+/**
+ * Attribution of a structure: our words, their idea, their page. A library structure names a
+ * canonical `https://` page; for a custom `x-` structure the URL is optional and the authors
+ * are free text (a person's or an agent's name). The definition schema enforces the URL for a
+ * non-custom id.
+ */
 export const attributionSchema = z
   .object({
     /** Who created the structure, e.g. "Henri Lipmanowicz and Keith McCandless". */
     authors: z.string().min(1).max(200),
-    /** The canonical Liberating Structures page. */
-    url: z.string().url().startsWith('https://'),
+    /** The canonical page of a library structure; optional for a custom structure. */
+    url: z.string().url().startsWith('https://').optional(),
     /** How this definition relates to the original: original wording, or adapted LS text. */
     note: z.string().min(1).max(400).optional(),
   })
@@ -1443,7 +1243,7 @@ export const structureDefinitionSchema = z
       .optional(),
     /**
      * SVG boards the structure's steps draw (ADR 0040 §4), one to six with unique ids. A step
-     * names one with `surface.board`; layout stays for older definitions during the rollout.
+     * names one with `surface.board`.
      */
     boards: z
       .array(boardSchema)
@@ -1474,6 +1274,13 @@ export const structureDefinitionSchema = z
   })
   .superRefine((structure, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: 'custom', message, path: ['steps'] });
+    if (!isCustomStructureId(structure.id) && structure.attribution.url === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a library structure needs a canonical https attribution URL',
+        path: ['attribution', 'url'],
+      });
+    }
     const boards = new Map((structure.boards ?? []).map((board) => [board.id, board]));
     const declared = new Set(
       structure.steps.flatMap((step) => step.artifacts.map((artifact) => artifact.id)),
@@ -1631,16 +1438,19 @@ export const structureDefinitionSchema = z
               );
             }
           }
-        }
-      }
-      const axesFrom = surface?.layout?.kind === 'plane' ? surface.layout.axesFrom : undefined;
-      if (axesFrom !== undefined) {
-        const votes = structure.steps
-          .slice(0, index)
-          .flatMap((earlier) => earlier.artifacts)
-          .find((artifact) => artifact.id === axesFrom);
-        if (votes?.kind.kind !== 'votes') {
-          issue(`axesFrom ${axesFrom} must name a votes artifact of an earlier step`);
+          if (surface.component === 'axis-board') {
+            const expected = (board.axes ?? []).map((axis) => axis.id);
+            const named = surface.artifacts ?? step.artifacts.map((artifact) => artifact.id);
+            const matches = step.artifacts.some((artifact) => {
+              const axes = named.includes(artifact.id) ? positionAxes(artifact.kind) : undefined;
+              return axes !== undefined && expected.length > 0 && sameAxes(axes, expected);
+            });
+            if (!matches) {
+              issue(
+                `axis-board in step ${step.id} needs a position artifact with the axes of board ${board.id}`,
+              );
+            }
+          }
         }
       }
       if (surface?.drawingsFrom !== undefined) {
@@ -1664,25 +1474,6 @@ export const structureDefinitionSchema = z
         const weave = structure.steps.findIndex((other) => other.id === surface.weaveFrom);
         if (weave < 0 || weave > index) {
           issue(`weaveFrom ${surface.weaveFrom} must name this step or an earlier one`);
-        }
-      }
-      if (surface?.component === 'axis-board' && surface.layout !== undefined) {
-        const { layout } = surface;
-        const expected =
-          layout.kind === 'spectrum'
-            ? [layout.id]
-            : layout.kind === 'radial'
-              ? layout.axes.map((axis) => axis.id)
-              : undefined;
-        const named = surface.artifacts ?? step.artifacts.map((artifact) => artifact.id);
-        const matches = step.artifacts.some((artifact) => {
-          const axes = named.includes(artifact.id) ? positionAxes(artifact.kind) : undefined;
-          return axes !== undefined && expected !== undefined && sameAxes(axes, expected);
-        });
-        if (!matches) {
-          issue(
-            `axis-board in step ${step.id} needs a position artifact with the axes of its ${layout.kind} layout`,
-          );
         }
       }
     });

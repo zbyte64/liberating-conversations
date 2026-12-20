@@ -34,11 +34,14 @@ import {
   type StepPlan,
   type StructurePlan,
 } from '@libcon/engine';
-import { migrateStoredSurface, stepBoard, type Layout } from '@libcon/structures';
+import {
+  isCustomStructureId,
+  resolveStructure,
+  stepBoard,
+  summarizeStructure,
+  surfaceUsesLayout,
+} from '@libcon/structures';
 import { assembleStatement, type StatementCardInput } from '@libcon/agent-peer';
-
-import { boardTemplateOf } from './surfaces/layout';
-import { cardZones } from './surfaces/template';
 
 export const SESSION_FILE_FORMAT = 'libcon.session';
 export const SESSION_FILE_VERSION = '0.1';
@@ -115,7 +118,7 @@ export function importSessionJson(
     version,
     roomId: typeof record['roomId'] === 'string' ? record['roomId'] : '',
     exportedAt: typeof record['exportedAt'] === 'number' ? record['exportedAt'] : 0,
-    snapshot: { ...snapshot, state: withStoredLayouts(snapshot.state) },
+    snapshot: { ...snapshot, state: withStoredPlans(snapshot.state) },
     events,
   };
   return { ok: true, file, state: reviewState(file) };
@@ -149,22 +152,21 @@ function parseEventLog(value: unknown): SequencedEvent[] | undefined {
 }
 
 /**
- * Stored-data migration (ADR 0035 §1): a saved session from before layouts records its steps'
- * surfaces with `template`. Convert those once to the equivalent `layout` before the state is
- * reviewed, so old saved sessions still render. New plans already carry `layout`.
+ * Stored-data migration (ADR 0040 §10): a saved session whose library plans still carry the
+ * removed layout or older template fields takes the current library plan for each library id.
  */
-function withStoredLayouts(state: SessionState): SessionState {
+function withStoredPlans(state: SessionState): SessionState {
   const string = state.string;
   if (string?.structures === undefined) return state;
-  const structures = string.structures.map((structure) => ({
-    ...structure,
-    steps: structure.steps.map((step) => {
-      if (step.surface === undefined) return step;
-      const surface = migrateStoredSurface(step.surface);
-      return surface === undefined ? step : { ...step, surface };
-    }),
-  }));
-  return { ...state, string: { ...string, structures } };
+  let changed = false;
+  const structures = string.structures.map((structure) => {
+    if (!structure.steps.some((step) => surfaceUsesLayout(step.surface))) return structure;
+    const current = resolveStructure(structure.id);
+    if (current === undefined) return structure;
+    changed = true;
+    return summarizeStructure(current);
+  });
+  return changed ? { ...state, string: { ...string, structures } } : state;
 }
 
 /**
@@ -172,7 +174,7 @@ function withStoredLayouts(state: SessionState): SessionState {
  * log is fine — what came before the snapshot is inside it, `outputs` included.
  */
 export function reviewState(file: SessionFile): SessionState {
-  return withStoredLayouts(
+  return withStoredPlans(
     replay(
       restore(file.snapshot),
       file.events.filter((event) => event.seq > file.snapshot.seq),
@@ -281,10 +283,7 @@ function valuesForStep(
     for (const [owner, value] of earlier) {
       if (!seenOwners.has(owner)) result.push(value);
     }
-  } else if (
-    declared.kind === 'notes' &&
-    (step.surface?.layout !== undefined || step.surface?.board !== undefined)
-  ) {
+  } else if (declared.kind === 'notes' && step.surface?.board !== undefined) {
     for (const [key, value] of earlier) {
       if ((value.pos !== undefined || value.zone !== undefined) && !seenCards.has(key)) {
         result.push(value);
@@ -296,35 +295,12 @@ function valuesForStep(
 
 /**
  * The zone names a card sits in: its stored zone and the declaration's label on a board step
- * (ADR 0040 §7), or the layout geometry for a step not yet migrated.
+ * (ADR 0040 §7). A card saved before zones were stored has none, so its export names no zone.
  */
 function zoneLabelsFor(step: StepPlan, declared: ArtifactPlan, value: Artifact): string[] {
-  if (step.surface?.board !== undefined) {
-    if (value.zone === undefined) return [];
-    const label = declared.zones?.find((zone) => zone.id === value.zone)?.label;
-    return [(label ?? value.zone).replace(/\n/g, ' ')];
-  }
-  const pos = value.pos;
-  if (pos === undefined) return [];
-  const layout = step.surface?.layout as Layout | undefined;
-  const template = boardTemplateOf(layout);
-  if (template === undefined) return [];
-  const zones = cardZones(template, pos).flatMap((id) => {
-    const zone = template.zones.find((candidate) => candidate.id === id);
-    return zone === undefined ? [] : [zone];
-  });
-  const spots = zones.filter((zone) => zone.role === 'spot');
-  const regions = zones.filter((zone) => zone.role === 'region');
-  // A spot over a single region names both (a trap in its phase); a spot straddling several
-  // regions names the spot alone (the robust centre is not four quadrants).
-  const named = spots.length > 0 && regions.length > 1 ? spots : [...regions, ...spots];
-  return named.map((zone) => {
-    const label = zone.label.replace(/\n/g, ' ');
-    if (layout?.kind === 'plane' && layout.axesFrom !== undefined && zone.role === 'region') {
-      return `Quadrant ${label}`;
-    }
-    return label;
-  });
+  if (step.surface?.board === undefined || value.zone === undefined) return [];
+  const label = declared.zones?.find((zone) => zone.id === value.zone)?.label;
+  return [(label ?? value.zone).replace(/\n/g, ' ')];
 }
 
 /** The cards of a votes artifact ranked by their "yes" dots, most-dotted first. */
@@ -348,31 +324,27 @@ function votedTitles(instance: readonly Artifact[], dotsArtifactId: string): str
     .filter((text): text is string => text !== undefined);
 }
 
-/** The axis titles a step shows: a board's vote-derived slots, else a plane's `axesFrom`. */
+/** The axis titles a step shows: a board's vote-derived slots. */
 function stepAxes(
   instance: readonly Artifact[],
   structure: StructurePlan,
   step: StepPlan,
 ): string[] {
   const board = stepBoard(structure, step);
-  if (board?.slots !== undefined) {
-    const ranked = new Map<string, string[]>();
-    const titles: string[] = [];
-    for (const slot of board.slots) {
-      if (!('from' in slot)) continue;
-      let list = ranked.get(slot.from.artifact);
-      if (list === undefined) {
-        list = votedTitles(instance, slot.from.artifact);
-        ranked.set(slot.from.artifact, list);
-      }
-      const title = list[slot.from.rank - 1];
-      if (title !== undefined) titles.push(title);
+  if (board?.slots === undefined) return [];
+  const ranked = new Map<string, string[]>();
+  const titles: string[] = [];
+  for (const slot of board.slots) {
+    if (!('from' in slot)) continue;
+    let list = ranked.get(slot.from.artifact);
+    if (list === undefined) {
+      list = votedTitles(instance, slot.from.artifact);
+      ranked.set(slot.from.artifact, list);
     }
-    if (titles.length > 0) return titles;
+    const title = list[slot.from.rank - 1];
+    if (title !== undefined) titles.push(title);
   }
-  const layout = step.surface?.layout as Layout | undefined;
-  if (layout?.kind !== 'plane' || layout.axesFrom === undefined) return [];
-  return votedTitles(instance, layout.axesFrom);
+  return titles;
 }
 
 /** The nested bullets of every chain rooted in this step's values, for a self-attaching board. */
@@ -642,7 +614,8 @@ export function exportSessionMarkdown(options: {
           (total, step) => total + step.durationMs * step.rounds,
           0,
         );
-        return `${index + 1}. ${structure.title} (${structure.steps.length} steps, ${Math.round(
+        const custom = isCustomStructureId(structure.id) ? 'Custom, ' : '';
+        return `${index + 1}. ${structure.title} (${custom}${structure.steps.length} steps, ${Math.round(
           ms / 60_000,
         )} min)`;
       })
@@ -651,10 +624,17 @@ export function exportSessionMarkdown(options: {
 
   for (const { index, structure } of entriesOf(string)) {
     const entry = string.steps[index];
-    blocks.push(`## ${index + 1}. ${structure.title}`);
+    const custom = isCustomStructureId(structure.id);
+    blocks.push(`## ${index + 1}. ${structure.title}${custom ? ' (Custom)' : ''}`);
     blocks.push(`Invitation: ${entry?.invitation ?? structure.invitation}`);
     blocks.push(structure.summary);
-    blocks.push(`Attribution: ${structure.attribution.authors} — ${structure.attribution.url}`);
+    blocks.push(
+      [
+        `Attribution:${custom ? ' Custom —' : ''} ${structure.attribution.authors}`,
+        ...(structure.attribution.url !== undefined ? [`— ${structure.attribution.url}`] : []),
+        ...(structure.attribution.note !== undefined ? [`— ${structure.attribution.note}`] : []),
+      ].join(' '),
+    );
 
     // One structure instance's values: a step id repeats across structures, so the values of
     // another instance of the same structure (or another structure) never appear here.
@@ -766,8 +746,9 @@ export function sessionSummaryText(state: SessionState, viewer: string | null = 
       if (kind === 'list') listEntries += listOf(output).length;
       if (kind === 'commitment') commitments += 1;
     }
+    const custom = isCustomStructureId(structure.id) ? ' (Custom)' : '';
     lines.push(
-      `${position + 1}. ${structure.title}: ${notes} notes, ${listEntries} list entries, ${commitments} commitments`,
+      `${position + 1}. ${structure.title}${custom}: ${notes} notes, ${listEntries} list entries, ${commitments} commitments`,
     );
   });
   const boardNotes = state.outputs.filter(

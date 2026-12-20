@@ -16,31 +16,36 @@
  * Everything here is pure; the builder UI and the room both call it.
  */
 import {
+  MAX_STRING_BOARD_BYTES,
   boardSchema,
+  boardsBytes,
   cohortEligibilityIssue,
-  layoutSchema,
+  isCustomStructureId,
   resolvedHold,
   resolvedReveal,
   tempoSchema,
 } from './schema.js';
-import type { Board, Layout, Tempo, Zone } from './schema.js';
+import type { Board, Tempo, Zone } from './schema.js';
 import { deepFreeze, expandedLsStringSchema, lsStringSchema } from './string.js';
 import type { LsString, StringStep } from './string.js';
+import { findStructure } from './library.js';
+import { structurePlanSchema } from './plan-schema.js';
+import { resolveStructure } from './resolve.js';
 
 /** The `format` written at the top of a string file. */
 export const STRING_FILE_FORMAT = 'libcon.ls-string';
 
-/** The version of that file format (additive changes bump the minor part). */
-export const STRING_FILE_VERSION = '0.1';
+/** The version of that file format (breaking changes bump the minor part before 1.0). */
+export const STRING_FILE_VERSION = '0.2';
 
-/** The recorded surface of a step (Phase 7; layouts ADR 0035 §1). */
+/** The recorded surface of a step (Phase 7; ADR 0040 §4–§6). */
 export interface StructureSurfaceSummary {
   readonly component: string;
   readonly artifacts?: readonly string[];
-  /** The board layout the surface draws; absent when the component needs none. */
-  readonly layout?: Layout;
   /** The SVG board this step draws (ADR 0040 §4), by id in the structure's `boards`. */
   readonly board?: string;
+  /** Template-board pages: one journal page per zone rather than a board people fill. */
+  readonly pages?: true;
   /** `chain-ladder`: the direction its chain grows (ADR 0040 §8); absent means down. */
   readonly direction?: 'down' | 'up' | 'left';
   readonly highlight?: readonly string[];
@@ -56,6 +61,8 @@ export interface StructureStepSummary {
   readonly id: string;
   readonly title: string;
   readonly prompt: string;
+  /** Extra guidance for the facilitator; absent when the definition declares none. */
+  readonly facilitatorNote?: string;
   /** The grouping rule: its kind and the numbers the engine's algorithm reads. */
   readonly grouping: {
     readonly kind: string;
@@ -182,7 +189,11 @@ export interface StructurePlan {
   readonly title: string;
   readonly summary: string;
   readonly invitation: string;
-  readonly attribution: { readonly authors: string; readonly url: string };
+  readonly attribution: {
+    readonly authors: string;
+    readonly url?: string;
+    readonly note?: string;
+  };
   /**
    * The screen shown between this structure and the next one (Phase 3). Optional: a structure
    * that declares none gets the engine's own default wording.
@@ -202,7 +213,11 @@ export interface ResolvableStructure {
   readonly title: string;
   readonly summary: string;
   readonly invitation: string;
-  readonly attribution: { readonly authors: string; readonly url: string };
+  readonly attribution: {
+    readonly authors: string;
+    readonly url?: string;
+    readonly note?: string;
+  };
   /** The screen between this structure and the next, when the definition declares one. */
   readonly summaryScreen?: {
     readonly title: string;
@@ -214,6 +229,7 @@ export interface ResolvableStructure {
     readonly id: string;
     readonly title: string;
     readonly prompt: string;
+    readonly facilitatorNote?: string;
     readonly grouping: {
       readonly kind: string;
       readonly min?: number;
@@ -315,116 +331,25 @@ export interface StringFile {
   readonly structures: readonly StructurePlan[];
 }
 
-/**
- * Stored-data migration (ADR 0035 §1): before layouts, a plan recorded `surface.template` from
- * the hard-coded enum (`ecocycle`, `agreement-certainty`, `scenario-matrix`, `spiral-journal`,
- * `spectrum`, `star`) and, for the scenario matrix, a surface-level `axesFrom`. A stored plan
- * is read once into the equivalent layout; new plans never write `template`.
- */
-export function layoutFromStoredTemplate(template: string, axesFrom?: string): Layout | undefined {
-  switch (template) {
-    case 'ecocycle':
-      return {
-        kind: 'scene',
-        scene: 'ecocycle',
-        zones: [
-          { id: 'renewal', label: 'Renewal' },
-          { id: 'maturity', label: 'Maturity' },
-          { id: 'creative-destruction', label: 'Creative destruction' },
-          { id: 'birth', label: 'Birth' },
-          { id: 'rigidity-trap', label: 'Rigidity\ntrap' },
-          { id: 'scarcity-trap', label: 'Scarcity\ntrap' },
-        ],
-      };
-    case 'agreement-certainty':
-      return {
-        kind: 'scene',
-        scene: 'nested-corners',
-        zones: [
-          { id: 'simple', label: 'Simple' },
-          { id: 'complicated', label: 'Complicated' },
-          { id: 'complex', label: 'Complex' },
-          { id: 'chaotic', label: 'Chaotic' },
-        ],
-        x: { low: 'Close to certainty', high: 'Far from certainty →' },
-        y: { low: 'Close to agreement', high: '↑ Far from agreement' },
-      };
-    case 'scenario-matrix':
-      return {
-        kind: 'plane',
-        x: { id: 'x', low: 'less', high: 'First axis' },
-        y: { id: 'y', low: 'less', high: 'Second axis' },
-        quadrants: [
-          { id: 'top-left', label: 'A' },
-          { id: 'top-right', label: 'B' },
-          { id: 'bottom-left', label: 'C' },
-          { id: 'bottom-right', label: 'D' },
-        ],
-        centre: { id: 'robust', label: 'Robust' },
-        ...(axesFrom !== undefined ? { axesFrom } : {}),
-      };
-    case 'spiral-journal':
-      return {
-        kind: 'scene',
-        scene: 'spiral',
-        zones: [
-          { id: 'top-left', label: 'Protect' },
-          { id: 'top-right', label: 'Resist' },
-          { id: 'bottom-right', label: 'Invent' },
-          { id: 'bottom-left', label: 'Let go' },
-        ],
-      };
-    case 'spectrum':
-      return {
-        kind: 'spectrum',
-        id: 'stance',
-        low: 'Strongly disagree',
-        high: 'Strongly agree',
-      };
-    case 'star':
-      return {
-        kind: 'radial',
-        axes: [
-          { id: 'separateness', label: 'Separateness' },
-          { id: 'tuning', label: 'Tuning' },
-          { id: 'action', label: 'Action' },
-          { id: 'reason', label: 'Reason to\nwork together' },
-        ],
-      };
-    default:
-      return undefined;
-  }
-}
-
 function stringsOf(value: unknown): string[] | undefined {
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string')
     : undefined;
 }
 
-/**
- * Normalise a recorded surface, migrating a stored `template` (and its surface-level
- * `axesFrom`) to the equivalent layout once at read time. Used by the string-file reader and
- * the web's saved-session reader so sessions saved before ADR 0035 §1 still render.
- */
-export function migrateStoredSurface(raw: unknown): StructureSurfaceSummary | undefined {
+/** A surface that still carries a removed layout or older template field. */
+export function surfaceUsesLayout(raw: unknown): boolean {
+  if (typeof raw !== 'object' || raw === null) return false;
+  const record = raw as Record<string, unknown>;
+  return 'layout' in record || 'template' in record || 'axesFrom' in record;
+}
+
+/** Normalise a recorded surface, dropping any removed layout or template fields. */
+function readSurface(raw: unknown): StructureSurfaceSummary | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const record = raw as Record<string, unknown>;
   const component = record['component'];
   if (typeof component !== 'string' || component === '') return undefined;
-  let layout: Layout | undefined;
-  const storedLayout = record['layout'];
-  if (storedLayout !== undefined) {
-    const parsed = layoutSchema.safeParse(storedLayout);
-    if (parsed.success) layout = parsed.data;
-  }
-  const template = record['template'];
-  if (layout === undefined && typeof template === 'string' && template !== '') {
-    layout = layoutFromStoredTemplate(
-      template,
-      typeof record['axesFrom'] === 'string' ? record['axesFrom'] : undefined,
-    );
-  }
   const artifacts = stringsOf(record['artifacts']);
   const highlight = stringsOf(record['highlight']);
   const drawingsFrom = stringsOf(record['drawingsFrom']);
@@ -435,8 +360,8 @@ export function migrateStoredSurface(raw: unknown): StructureSurfaceSummary | un
   return {
     component,
     ...(artifacts !== undefined ? { artifacts } : {}),
-    ...(layout !== undefined ? { layout } : {}),
     ...(typeof record['board'] === 'string' ? { board: record['board'] } : {}),
+    ...(record['pages'] === true ? { pages: true as const } : {}),
     ...(direction !== undefined ? { direction } : {}),
     ...(highlight !== undefined ? { highlight } : {}),
     ...(drawingsFrom !== undefined ? { drawingsFrom } : {}),
@@ -444,46 +369,6 @@ export function migrateStoredSurface(raw: unknown): StructureSurfaceSummary | un
     ...(typeof record['activeZone'] === 'string' ? { activeZone: record['activeZone'] } : {}),
     ...(record['readOnly'] === true ? { readOnly: true } : {}),
   };
-}
-
-/** A deep copy of a layout, so a plan never shares mutable arrays with its definition. */
-function copyLayout(layout: Layout): Layout {
-  switch (layout.kind) {
-    case 'grid':
-      return {
-        ...layout,
-        columns: layout.columns.map((zone) => ({ ...zone })),
-        ...(layout.rows ? { rows: layout.rows.map((zone) => ({ ...zone })) } : {}),
-      };
-    case 'plane':
-      return {
-        ...layout,
-        x: { ...layout.x, ...(layout.x.stops ? { stops: [...layout.x.stops] } : {}) },
-        y: { ...layout.y, ...(layout.y.stops ? { stops: [...layout.y.stops] } : {}) },
-        ...(layout.quadrants
-          ? {
-              quadrants: layout.quadrants.map((zone) => ({ ...zone })) as [Zone, Zone, Zone, Zone],
-            }
-          : {}),
-        ...(layout.centre ? { centre: { ...layout.centre } } : {}),
-      };
-    case 'spectrum':
-      return {
-        ...layout,
-        ...(layout.stops ? { stops: [...layout.stops] } : {}),
-      };
-    case 'radial':
-      return { ...layout, axes: layout.axes.map((axis) => ({ ...axis })) };
-    case 'chain':
-      return { ...layout };
-    case 'scene':
-      return {
-        ...layout,
-        zones: layout.zones.map((zone) => ({ ...zone })),
-        ...(layout.x ? { x: { ...layout.x } } : {}),
-        ...(layout.y ? { y: { ...layout.y } } : {}),
-      };
-  }
 }
 
 /** A board declaration copied so a plan shares nothing mutable with its definition. */
@@ -510,7 +395,11 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
     title: structure.title,
     summary: structure.summary,
     invitation: structure.invitation,
-    attribution: { authors: structure.attribution.authors, url: structure.attribution.url },
+    attribution: {
+      authors: structure.attribution.authors,
+      ...(structure.attribution.url !== undefined ? { url: structure.attribution.url } : {}),
+      ...(structure.attribution.note !== undefined ? { note: structure.attribution.note } : {}),
+    },
     ...(structure.summaryScreen
       ? {
           summaryScreen: {
@@ -524,6 +413,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       id: step.id,
       title: step.title,
       prompt: step.prompt,
+      ...(step.facilitatorNote !== undefined ? { facilitatorNote: step.facilitatorNote } : {}),
       grouping: groupingOf(step.grouping),
       durationMs: step.durationMs,
       rounds: step.rounds ?? 1,
@@ -565,8 +455,8 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
             surface: {
               component: step.surface.component,
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
-              ...(step.surface.layout ? { layout: copyLayout(step.surface.layout) } : {}),
               ...(step.surface.board ? { board: step.surface.board } : {}),
+              ...(step.surface.pages === true ? { pages: true as const } : {}),
               ...(step.surface.direction ? { direction: step.surface.direction } : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
               ...(step.surface.drawingsFrom
@@ -767,16 +657,37 @@ export function checkTempoOverrides(
   return tempoOverrideIssues(string, plans);
 }
 
+/** The whole-string board budget (ADR 0040 §8), or undefined when every string fits. */
+function boardBudgetIssue(
+  plans: readonly { readonly id: string; readonly boards?: readonly Board[] }[],
+): string | undefined {
+  const total = plans.reduce((sum, plan) => sum + boardsBytes(plan.boards ?? []), 0);
+  return total > MAX_STRING_BOARD_BYTES
+    ? `the string's boards total ${total} bytes, over the ${MAX_STRING_BOARD_BYTES}-byte limit`
+    : undefined;
+}
+
+/** Replace a stored library plan with the current library plan (ADR 0040 §10). */
+function currentLibraryPlan(plan: StructurePlan): StructurePlan {
+  const structure = findStructure(plan.id);
+  return structure === undefined ? plan : summarizeStructure(structure);
+}
+
 /** The plans an LS string needs, in first-use order; throws with the id when one is missing. */
-export function plansFor(string: LsString, resolve: StructureResolver): StructurePlan[] {
+export function plansFor(
+  string: LsString,
+  resolve: StructureResolver = (id) => resolveStructure(id, string),
+): StructurePlan[] {
   const seen = new Map<string, StructurePlan>();
   for (const step of string.steps) {
     if (seen.has(step.structureId)) continue;
-    const structure = resolve(step.structureId);
+    const structure = resolve(step.structureId) ?? resolveStructure(step.structureId, string);
     if (!structure) throw new Error(`unknown structure ${step.structureId}`);
     seen.set(step.structureId, summarizeStructure(structure));
   }
   const plans = [...seen.values()];
+  const budget = boardBudgetIssue(plans);
+  if (budget !== undefined) throw new Error(budget);
   const issues = tempoOverrideIssues(string, plans);
   if (issues.length > 0) {
     const first = issues[0] as { readonly index: number; readonly message: string };
@@ -786,7 +697,10 @@ export function plansFor(string: LsString, resolve: StructureResolver): Structur
 }
 
 /** Build the export document for a string. Validates both halves before returning them. */
-export function toStringFile(string: LsString, resolve: StructureResolver): StringFile {
+export function toStringFile(
+  string: LsString,
+  resolve: StructureResolver = (id) => resolveStructure(id, string),
+): StringFile {
   const validated = lsStringSchema.parse(string) as LsString;
   return deepFreeze({
     format: STRING_FILE_FORMAT,
@@ -803,10 +717,12 @@ export type StringFileResult =
 /** Read the plan array of a file, rejecting duplicates and missing ids. */
 function readPlans(
   input: unknown,
-): { readonly plans: StructurePlan[] } | { readonly error: string } {
+  string?: LsString,
+): { readonly plans: StructurePlan[]; readonly usedLayout: boolean } | { readonly error: string } {
   if (!Array.isArray(input)) return { error: 'That string file lists no structures.' };
   const plans: StructurePlan[] = [];
   const ids = new Set<string>();
+  let usedLayout = false;
   for (const entry of input) {
     if (typeof entry !== 'object' || entry === null) {
       return { error: 'A structure in that file is not an object.' };
@@ -874,13 +790,17 @@ function readPlans(
             : 'group';
       // A surface is recorded only when the writer declared one; a missing component means no
       // surface, so the reader falls back to the generic panels rather than drawing a blank.
-      // A stored `template` from before ADR 0035 §1 is migrated to its layout here.
-      const surface = migrateStoredSurface(value['surface']);
+      const rawSurface = value['surface'];
+      if (surfaceUsesLayout(rawSurface)) usedLayout = true;
+      const surface = readSurface(rawSurface);
       const tempo = readTempo(value['tempo']);
       return {
         id: String(value['id'] ?? `${id}-${index}`),
         title: String(value['title'] ?? ''),
         prompt: String(value['prompt'] ?? ''),
+        ...(typeof value['facilitatorNote'] === 'string' && value['facilitatorNote'] !== ''
+          ? { facilitatorNote: value['facilitatorNote'] }
+          : {}),
         grouping: {
           kind: String(grouping['kind'] ?? ''),
           min: number('min'),
@@ -1044,14 +964,34 @@ function readPlans(
           return parsed.success ? [parsed.data] : [];
         })
       : [];
-    plans.push({
+    if (isCustomStructureId(id)) {
+      const definition = resolveStructure(id, string);
+      if (definition === undefined) {
+        return { error: `That file carries no definition for custom structure ${id}.` };
+      }
+      const plan = summarizeStructure(definition);
+      const checked = structurePlanSchema.safeParse(plan);
+      if (!checked.success) {
+        return {
+          error: `The custom structure ${id} does not plan: ${checked.error.issues[0]?.message ?? 'invalid'}`,
+        };
+      }
+      plans.push(plan);
+      continue;
+    }
+    const plan: StructurePlan = {
       id,
       title: String(record['title'] ?? id),
       summary: String(record['summary'] ?? ''),
       invitation: String(record['invitation'] ?? ''),
       attribution: {
         authors: String(attribution['authors'] ?? ''),
-        url: String(attribution['url'] ?? ''),
+        ...(typeof attribution['url'] === 'string' && attribution['url'] !== ''
+          ? { url: attribution['url'] }
+          : {}),
+        ...(typeof attribution['note'] === 'string' && attribution['note'] !== ''
+          ? { note: attribution['note'] }
+          : {}),
       },
       // A structure file records the screen only when the definition declared one; absent, the
       // engine's own default wording is used.
@@ -1065,9 +1005,16 @@ function readPlans(
         : {}),
       ...(boards.length > 0 ? { boards } : {}),
       steps: normalized,
-    });
+    };
+    const checked = structurePlanSchema.safeParse(plan);
+    if (!checked.success) {
+      return {
+        error: `The plan for ${id} does not validate: ${checked.error.issues[0]?.message ?? 'invalid'}`,
+      };
+    }
+    plans.push(plan);
   }
-  return { plans };
+  return { plans, usedLayout };
 }
 
 /**
@@ -1115,13 +1062,17 @@ export function readStringFile(text: string): StringFileResult {
     };
   }
   const string = parsed.data as LsString;
-  const read = readPlans(record['structures']);
+  const read = readPlans(record['structures'], string);
   if ('error' in read) return { ok: false, error: read.error };
   const ids = new Set(read.plans.map((plan) => plan.id));
   const missing = string.steps.map((step) => step.structureId).find((id) => !ids.has(id));
   if (missing !== undefined)
     return { ok: false, error: `That file is missing the structure ${missing}.` };
-  const tempoIssues = tempoOverrideIssues(string, read.plans);
+  const plans =
+    version === '0.1' || read.usedLayout ? read.plans.map(currentLibraryPlan) : read.plans;
+  const budget = boardBudgetIssue(plans);
+  if (budget !== undefined) return { ok: false, error: budget };
+  const tempoIssues = tempoOverrideIssues(string, plans);
   if (tempoIssues.length > 0) {
     return {
       ok: false,
@@ -1134,7 +1085,7 @@ export function readStringFile(text: string): StringFileResult {
       format: STRING_FILE_FORMAT,
       version,
       string,
-      structures: read.plans,
+      structures: plans,
     }),
   };
 }
@@ -1145,12 +1096,21 @@ export function readStringFile(text: string): StringFileResult {
  */
 export function toExpandedString(
   string: LsString,
-  resolve: StructureResolver,
+  resolve: StructureResolver = (id) => resolveStructure(id, string),
 ): ReturnType<typeof expandedLsStringSchema.parse> {
+  const distinct = new Map<string, ResolvableStructure>();
+  for (const step of string.steps) {
+    if (distinct.has(step.structureId)) continue;
+    const structure = resolve(step.structureId) ?? resolveStructure(step.structureId, string);
+    if (!structure) throw new Error(`unknown structure ${step.structureId}`);
+    distinct.set(step.structureId, structure);
+  }
+  const budget = boardBudgetIssue([...distinct.values()]);
+  if (budget !== undefined) throw new Error(budget);
   return expandedLsStringSchema.parse({
     string,
     structures: string.steps.map((step) => {
-      const structure = resolve(step.structureId);
+      const structure = distinct.get(step.structureId);
       if (!structure) throw new Error(`unknown structure ${step.structureId}`);
       return structure;
     }),

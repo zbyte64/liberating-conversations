@@ -20,7 +20,7 @@ Invitation: What is one thing we could each do, starting this week, to make our 
 
 Work one question four ways: alone, in pairs, in foursomes, then with everyone. Each larger group starts from what the smaller ones wrote, so the whole room contributes before anyone decides.
 
-Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingstructures.com/1-2-4-all
+Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingstructures.com/1-2-4-all — Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.
 
 ### 1 — Think alone
 
@@ -63,7 +63,7 @@ Invitation: What is something you care about that you could move forward this mo
 
 Find the part of a problem you can act on yourself, then get help making that first move better. Small, permitted actions add up; the structure turns a big concern into one commitment per person.
 
-Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingstructures.com/15-percent-solutions
+Attribution: Henri Lipmanowicz and Keith McCandless — https://www.liberatingstructures.com/15-percent-solutions — Part of the Liberating Structures repertoire. This definition restates the pattern in our own words for this app, with the canonical page linked for the original.
 
 ### What can you do on your own?
 

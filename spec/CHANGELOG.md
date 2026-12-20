@@ -3,6 +3,30 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 0.4.0-draft — custom structures and SVG boards
+
+Breaking (ADR 0040). `surface.layout` and its six layout kinds are removed. A structure
+declares its boards once as `boards: [{ id, title, svg, axes?, slots? }]` and a step names one
+with `surface.board`; `svg` is at most 48 KiB and a string's boards total at most 192 KiB.
+Surface `highlight` and `activeZone` name zones declared on the step's notes artifacts. A
+surface may declare `pages: true` (`template-board`) to lay cards out as one journal page per
+zone. `axis-board`, `placement-board`, `topic-queue` and `template-board` require a board;
+`network-map` and `chain-ladder` may use one or none.
+
+- **Custom structures.** `LsString.structures` carries up to six inline definitions (`x-` ids
+  only; library ids never start with `x-`). The schema and host plan schema
+  (`structurePlanSchema`) validate definitions and plans in `start`, `proposeString` and
+  `changeNext`. Plans carry `facilitatorNote` and the step's resolved board.
+- **Zones and boards.** Notes artifacts declare `zones: [{ id, label, prompt? }]`; `moveNote`
+  takes `{ artifactId, noteId, x?, y?, zone? }`, the engine refuses undeclared zones, and cards
+  store their `zone`. A plan's `boards` travel in the plan, and exports read the stored zone.
+  The board markup contract is in [`boards.md`](boards.md).
+- **Agent and board tools.** The bridge exposes `libcon://board`, `generate_board` (authoring
+  helper) and `place_in_zone` (`contribute`). A step's board also travels in `FlowView.surface`.
+- **String files.** `STRING_FILE_VERSION` is `0.2`. Reading a `0.1` file (or any plan whose
+  surface still names a removed `layout` or `template`) takes the current library plan for each
+  library structure id. Snapshots of the largest allowed string still fit the 512 KiB envelope.
+
 ## 2026-12-20 — change the next structure on the summary
 
 Additive, no version bump.

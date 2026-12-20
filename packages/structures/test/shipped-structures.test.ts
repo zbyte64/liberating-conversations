@@ -125,7 +125,6 @@ describe('Lean Coffee (§6)', () => {
       expect(step.durationMs).toBe(6 * 60_000);
       expect(step.surface?.component).toBe('topic-queue');
       expect(step.surface?.board).toBe('lanes');
-      expect(step.surface?.layout).toBeUndefined();
     }
     expect(definition.steps.every((step) => step.surface?.component === 'topic-queue')).toBe(true);
     expect(definition.steps.every((step) => step.surface?.board === 'lanes')).toBe(true);
@@ -244,7 +243,6 @@ describe('Nine Whys (§4)', () => {
     for (const step of definition.steps) {
       expect(step.surface?.component).toBe('chain-ladder');
       expect(step.surface?.direction).toBe('down');
-      expect(step.surface?.layout).toBeUndefined();
     }
     expect(stepOf(definition, 'share').surface).toMatchObject({ readOnly: true });
     const plan = planOf(NINE_WHYS_ID);

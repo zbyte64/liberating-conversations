@@ -238,10 +238,10 @@ describe('MCP side boards and democratic primitives', () => {
         summary: 'A step with side boards, sealed ballots and open seats.',
         invitation: 'What shall we try?',
         boards: [{ id: 'parking-lot', label: 'Parking lot' }],
-        steps: [{ structureId: 'mcp-primitives', run: 'full', carryOver: [] }],
+        steps: [{ structureId: 'x-mcp-primitives', run: 'full', carryOver: [] }],
         structures: [
           {
-            id: 'mcp-primitives',
+            id: 'x-mcp-primitives',
             title: 'MCP primitives',
             summary: 'A step with side boards, sealed ballots and open seats.',
             invitation: 'What shall we try?',
@@ -453,10 +453,10 @@ describe('MCP side boards and democratic primitives', () => {
         title: 'MCP gate',
         summary: 'An async step, then a sync step.',
         invitation: 'What waits for the gate?',
-        steps: [{ structureId: 'mcp-gate', run: 'full', carryOver: [] }],
+        steps: [{ structureId: 'x-mcp-gate', run: 'full', carryOver: [] }],
         structures: [
           {
-            id: 'mcp-gate',
+            id: 'x-mcp-gate',
             title: 'MCP gate',
             summary: 'An async step, then a sync step.',
             invitation: 'What waits for the gate?',
@@ -896,10 +896,10 @@ describe('MCP progress projection and reach ledger', () => {
         title: 'MCP reach',
         summary: 'An async step for the reach ledger.',
         invitation: 'What waits for the gate?',
-        steps: [{ structureId: 'mcp-reach', run: 'full', carryOver: [] }],
+        steps: [{ structureId: 'x-mcp-reach', run: 'full', carryOver: [] }],
         structures: [
           {
-            id: 'mcp-reach',
+            id: 'x-mcp-reach',
             title: 'MCP reach',
             summary: 'An async step for the reach ledger.',
             invitation: 'What waits for the gate?',
@@ -1028,10 +1028,10 @@ describe('MCP cohort overview and node close', () => {
         title: 'MCP cohort',
         summary: 'A cohort step, then a sync step.',
         invitation: 'What waits for each person?',
-        steps: [{ structureId: 'mcp-cohort', run: 'full', carryOver: [] }],
+        steps: [{ structureId: 'x-mcp-cohort', run: 'full', carryOver: [] }],
         structures: [
           {
-            id: 'mcp-cohort',
+            id: 'x-mcp-cohort',
             title: 'MCP cohort',
             summary: 'A cohort step, then a sync step.',
             invitation: 'What waits for each person?',

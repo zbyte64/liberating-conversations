@@ -730,7 +730,7 @@ describe('carry-over defaults and transition screens', () => {
 function primitivePlan(): LsStringPlan {
   const structure = summarizeStructure(
     structureDefinitionSchema.parse({
-      id: 'primitives',
+      id: 'x-primitives',
       title: 'Primitives',
       summary: 'A structure that exercises the democratic primitives.',
       attribution: { authors: 'Tests', url: 'https://example.test/primitives' },
@@ -886,7 +886,7 @@ function primitivePlan(): LsStringPlan {
     summary: 'A string that exercises the democratic primitives.',
     invitation: 'Try the primitives.',
     boards: [{ id: 'parking', label: 'Parking lot', prompt: 'Leave it for later.' }],
-    steps: [{ structureId: 'primitives', run: 'full', carryOver: [] }],
+    steps: [{ structureId: 'x-primitives', run: 'full', carryOver: [] }],
     structures: [structure],
   };
 }

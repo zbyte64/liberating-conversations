@@ -36,8 +36,12 @@ import {
 } from '@libcon/engine';
 import {
   STRUCTURES,
-  findStructure,
+  gridBoard,
   parseLsString,
+  planeBoard,
+  radialBoard,
+  resolveStructure,
+  spectrumBoard,
   summarizeStructure,
   toJsonSchemas,
 } from '@libcon/structures';
@@ -61,9 +65,12 @@ const SERVER_INSTRUCTIONS = [
   'Before the session starts the room may be in design mode: read libcon://catalog and',
   'libcon://schema, start from the builder draft the instruction carries as `draft` (an',
   'LS string document), and propose a revised string with propose_string; the facilitator',
-  'accepts or rejects it on the room board.',
+  'accepts or rejects it on the room board. For a custom structure, generate_board returns SVG',
+  'markup for a grid, plane, spectrum or radial board following the board markup contract.',
   '',
   'During the session read libcon://step and libcon://artifacts, then act with the tools.',
+  'On a step with a board, read libcon://board for its markup, declared zones and axes, and',
+  'place your own cards in a zone with place_in_zone.',
   'Keep the room’s parking lot, agreements and decisions on the side boards with the board_note',
   'tools; agents never cast their own ballot, consent, take a seat or join a commitment.',
   'Agents-excluded steps refuse agent writes (agents-excluded) and hide their values.',
@@ -296,6 +303,48 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         entryTags: view.entryTags,
         harvest: view.harvest,
         dots: view.dots,
+      });
+    },
+  );
+
+  server.registerResource(
+    'board',
+    'libcon://board',
+    {
+      title: 'Current board',
+      description:
+        'The current step’s SVG board markup, its declared axes and slots, and the zones its notes artifacts declare (ADR 0040 §5–§7).',
+      mimeType: 'application/json',
+    },
+    async (uri) => {
+      const view = peer.view;
+      const board = view.surface?.board ?? null;
+      const zones: Array<{
+        artifactId: string;
+        id: string;
+        label: string;
+        prompt?: string;
+      }> = [];
+      const seen = new Set<string>();
+      for (const artifact of view.artifacts) {
+        for (const zone of artifact.zones ?? []) {
+          const key = `${artifact.artifactId}\u0000${zone.id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          zones.push({
+            artifactId: artifact.artifactId,
+            id: zone.id,
+            label: zone.label,
+            ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+          });
+        }
+      }
+      return json(uri.href, {
+        stepId: view.stepId,
+        stepTitle: view.stepTitle,
+        board,
+        zones,
+        axes: board?.axes ?? [],
       });
     },
   );
@@ -618,6 +667,24 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   );
 
   server.registerTool(
+    'place_in_zone',
+    {
+      title: 'Place a card in a zone',
+      description:
+        'Move one of this peer’s own note cards into a zone its notes artifact declares (contribute; ADR 0040 §7). Sends moveNote with only the zone, so the card’s drawn position stays; the engine refuses a zone the artifact does not declare, an agents-excluded step and cards you do not own. Agents never move another member’s card: use place_card with onBehalfOf to relay a member’s own axis placement.',
+      inputSchema: {
+        artifactId: z.string(),
+        noteId: z.string(),
+        zone: z.string(),
+      },
+    },
+    async ({ artifactId, noteId, zone }) => {
+      const result = await run({ type: 'moveNote', artifactId, noteId, zone });
+      return result.ok ? ok({ placed: noteId, artifactId, zone }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'markDone',
     {
       title: 'Mark done',
@@ -825,10 +892,11 @@ export function createMcpServer(peer: BridgePeer): McpServer {
           content: [{ type: 'text', text: reason }],
         };
       }
+      const planned = command.type === 'changeNext' ? command.structure : undefined;
+      const known = peer.state.string.structures.find((plan) => plan.id === structureId) ?? planned;
+      const title = known?.title ?? resolveStructure(structureId)?.title ?? structureId;
       const result = await run(command);
-      return result.ok
-        ? ok({ next: structureId, title: findStructure(structureId)?.title ?? structureId })
-        : result.result;
+      return result.ok ? ok({ next: structureId, title }) : result.result;
     },
   );
 
@@ -862,6 +930,63 @@ export function createMcpServer(peer: BridgePeer): McpServer {
                 : ({ type: 'skipTimer' } as const);
       const result = await run(command);
       return result.ok ? ok({ timer: action, timeLeft: peer.view.timeLeft }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'generate_board',
+    {
+      title: 'Generate a board SVG',
+      description:
+        'Return SVG markup for a common board shape while writing a custom structure (ADR 0040 §9). Shapes: grid { columns, rows? } (one zone per column, or `row-column` cells when rows are given), plane { x, y, quadrants? [TL,TR,BL,BR], centre? }, spectrum { axis, stops? } and radial { arms (3–8) }. The markup follows the board contract (data-zone, data-zone-role="spot", data-axis, data-text with id fallbacks, --libcon-* theme properties and zone state selectors) and bakes in no words; edit it before storing it in a definition.',
+      inputSchema: {
+        shape: z.enum(['grid', 'plane', 'spectrum', 'radial']),
+        columns: z.array(z.string()).optional(),
+        rows: z.array(z.string()).optional(),
+        x: z.string().optional(),
+        y: z.string().optional(),
+        quadrants: z.array(z.string()).optional(),
+        centre: z.string().optional(),
+        axis: z.string().optional(),
+        stops: z.number().int().optional(),
+        arms: z.array(z.string()).optional(),
+      },
+    },
+    async ({ shape, columns, rows, x, y, quadrants, centre, axis, stops, arms }) => {
+      try {
+        let svg: string;
+        if (shape === 'grid') {
+          if (columns === undefined) throw new Error('grid needs columns (zone ids)');
+          svg = gridBoard({ columns, ...(rows !== undefined ? { rows } : {}) });
+        } else if (shape === 'plane') {
+          if (x === undefined || y === undefined) throw new Error('plane needs x and y axis ids');
+          if (quadrants !== undefined && quadrants.length !== 4) {
+            throw new Error(
+              'plane quadrants need four ids in top-left, top-right, bottom-left, bottom-right order',
+            );
+          }
+          svg = planeBoard({
+            x,
+            y,
+            ...(quadrants !== undefined
+              ? { quadrants: quadrants as [string, string, string, string] }
+              : {}),
+            ...(centre !== undefined ? { centre } : {}),
+          });
+        } else if (shape === 'spectrum') {
+          if (axis === undefined) throw new Error('spectrum needs an axis id');
+          svg = spectrumBoard({ axis, ...(stops !== undefined ? { stops } : {}) });
+        } else {
+          if (arms === undefined) throw new Error('radial needs arms (3-8 axis ids)');
+          svg = radialBoard({ arms });
+        }
+        return ok({ shape, svg });
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: `generate_board refused: ${(error as Error).message}` }],
+        };
+      }
     },
   );
 
@@ -1143,6 +1268,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       .catch(() => undefined);
     void server.server.sendResourceUpdated({ uri: 'libcon://step' }).catch(() => undefined);
     void server.server.sendResourceUpdated({ uri: 'libcon://artifacts' }).catch(() => undefined);
+    void server.server.sendResourceUpdated({ uri: 'libcon://board' }).catch(() => undefined);
   });
 
   return server;

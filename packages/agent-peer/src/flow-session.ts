@@ -63,11 +63,14 @@ import {
   type Tempo,
 } from '@libcon/engine';
 import {
+  MAX_STRING_BOARD_BYTES,
+  boardsBytes,
   defaultCarryOver,
-  findStructure,
+  isCustomStructureId,
   lsStringSchema,
   plansFor,
-  type Layout,
+  resolveStructure,
+  structurePlanSchema,
   type LsString,
   type StructureDefinition,
 } from '@libcon/structures';
@@ -94,14 +97,6 @@ import {
 import { rankCards, type RatedCard, type RatingView, type ReleasedScore } from './ratings.js';
 import { assembleStatement, type StatementCardInput } from './statement.js';
 import { verdictOf } from './verdict.js';
-
-/** The name a placement axis goes by in a step's layout, when the layout names it. */
-function layoutAxisLabel(layout: Layout | undefined, axis: string): string | undefined {
-  if (layout?.kind !== 'plane') return undefined;
-  if (layout.x.id === axis) return layout.x.label ?? layout.x.high;
-  if (layout.y.id === axis) return layout.y.label ?? layout.y.high;
-  return undefined;
-}
 
 export type {
   BoardNoteView,
@@ -140,11 +135,6 @@ export type { FlowTransport };
  */
 export const DEFAULT_STRUCTURE = '1-2-4-all';
 
-/** The library the app ships, as a resolver for `plansFor`. */
-function resolve(id: string): StructureDefinition | undefined {
-  return findStructure(id);
-}
-
 /**
  * The plan the engine runs for an LS string: the string's own text, its entries, and the
  * summary of every structure it names. The engine holds no library, so this is how a session
@@ -156,7 +146,7 @@ function resolve(id: string): StructureDefinition | undefined {
  * override the structure's own for this use.
  */
 export function planForString(string: LsString): LsStringPlan {
-  const plans = plansFor(string, resolve);
+  const plans = plansFor(string, (id) => resolveStructure(id, string));
   const byId = new Map(plans.map((plan) => [plan.id, plan]));
   for (const entry of string.steps) {
     const plan = byId.get(entry.structureId);
@@ -222,8 +212,9 @@ export function planForString(string: LsString): LsStringPlan {
  */
 export function changeNextCommand(state: SessionState, structureId: string): Command | undefined {
   const summary = state.summary;
-  if (!summary || summary.last || !findStructure(structureId)) return undefined;
+  if (!summary || summary.last) return undefined;
   const carried = state.string.structures.find((plan) => plan.id === structureId);
+  if (!carried && resolveStructure(structureId) === undefined) return undefined;
   const structure = carried ?? planForStructure(structureId).structures[0];
   if (!structure) return undefined;
   const into = defaultCarryOver(summary.structureId, structureId);
@@ -287,7 +278,7 @@ function copyTempo(tempo: Tempo): Tempo {
 
 /** The plan for running one structure on its own: a string of one full entry. */
 export function planForStructure(id: string): LsStringPlan {
-  const definition = resolve(id);
+  const definition = resolveStructure(id);
   if (!definition) throw new Error(`no structure ${id}`);
   return planForString(
     lsStringSchema.parse({
@@ -301,7 +292,156 @@ export function planForStructure(id: string): LsStringPlan {
 }
 
 /** The library the app ships, exposed so the UI can list structures without importing twice. */
-export { findStructure };
+export { findStructure } from '@libcon/structures';
+
+/** Key-order-independent JSON, so two equal plans compare equal. */
+function stablePlanJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stablePlanJson).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record)
+    .filter((key) => record[key] !== undefined)
+    .sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stablePlanJson(record[key])}`).join(',')}}`;
+}
+
+/** The duration scale a library plan's step lengths encode, or undefined when none fits. */
+function durationScaleOf(
+  definition: StructureDefinition,
+  steps: ReadonlyArray<{ readonly durationMs: number }>,
+): number | undefined {
+  if (definition.steps.length === 0 || definition.steps.length !== steps.length) return undefined;
+  const candidates = new Set<number>([250, 1000, 3000]);
+  for (const [index, step] of definition.steps.entries()) {
+    const wanted = steps[index]?.durationMs;
+    if (wanted === undefined) return undefined;
+    if (wanted === 5_000) {
+      const floor = Math.floor((5_000 * 1_000) / step.durationMs);
+      for (const scale of [250, floor, floor - 1, floor + 1]) {
+        if (scale > 0) candidates.add(scale);
+      }
+    } else {
+      const approximate = Math.round((wanted * 1_000) / step.durationMs);
+      for (const delta of [-2, -1, 0, 1, 2]) candidates.add(approximate + delta);
+    }
+  }
+  const matches = (scale: number): boolean =>
+    definition.steps.every(
+      (step, index) =>
+        Math.max(5_000, Math.round((step.durationMs * scale) / 1_000)) === steps[index]?.durationMs,
+    );
+  for (const scale of candidates) {
+    if (scale >= 250 && scale <= 3_600_000 && matches(scale)) return scale;
+  }
+  return undefined;
+}
+
+/** Check one plan: schema-valid, and a library id must match the library up to overrides. */
+function checkStructurePlan(
+  input: unknown,
+  string?: LsStringPlan,
+  entry?: LsStringPlan['steps'][number],
+): string | undefined {
+  const parsed = structurePlanSchema.safeParse(input);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = issue?.path.length ? `${issue.path.join('.')}: ` : '';
+    return `invalid structure plan: ${where}${issue?.message ?? 'malformed'}`;
+  }
+  const plan = parsed.data;
+  const planBytes = boardsBytes(plan.boards ?? []);
+  if (planBytes > MAX_STRING_BOARD_BYTES) {
+    return `the plan's boards total ${planBytes} bytes, over the ${MAX_STRING_BOARD_BYTES}-byte limit`;
+  }
+  const definition = resolveStructure(plan.id);
+  if (definition === undefined) {
+    if (!isCustomStructureId(plan.id)) return `no structure ${plan.id}`;
+    return undefined;
+  }
+  const used = entry ?? string?.steps.find((step) => step.structureId === plan.id);
+  const scale = durationScaleOf(definition, plan.steps);
+  if (scale === undefined) {
+    return `the plan for ${plan.id} does not match the library structure`;
+  }
+  const synthetic: LsString = {
+    id: 'plan-check',
+    title: definition.title,
+    summary: definition.summary,
+    invitation: definition.invitation,
+    steps: [
+      {
+        structureId: plan.id,
+        ...(used?.invitation !== undefined ? { invitation: used.invitation } : {}),
+        ...(used?.prompt !== undefined ? { prompt: used.prompt } : {}),
+        ...(used?.tempo !== undefined ? { tempo: used.tempo } : {}),
+        durationMs: scale,
+        run: used?.run ?? 'full',
+        carryOver: used?.carryOver.map((carry) => ({ ...carry })) ?? [],
+      },
+    ],
+  };
+  let expected: unknown;
+  try {
+    expected = planForString(synthetic).structures.find((candidate) => candidate.id === plan.id);
+  } catch (error) {
+    return `the plan for ${plan.id} could not be built: ${(error as Error).message}`;
+  }
+  if (expected === undefined) return `the library has no plan for ${plan.id}`;
+  const expectedParsed = structurePlanSchema.safeParse(expected);
+  if (!expectedParsed.success) {
+    return `the library plan for ${plan.id} is invalid`;
+  }
+  if (stablePlanJson(plan) !== stablePlanJson(expectedParsed.data)) {
+    return `the plan for ${plan.id} differs from the library structure`;
+  }
+  return undefined;
+}
+
+/** The whole-string board budget (ADR 0040 §8), or undefined when the string fits. */
+function boardBudgetIssue(
+  structures: readonly {
+    readonly id: string;
+    readonly boards?: readonly { readonly svg: string }[];
+  }[],
+): string | undefined {
+  const unique = new Map(structures.map((structure) => [structure.id, structure]));
+  const total = boardsBytes([...unique.values()].flatMap((structure) => structure.boards ?? []));
+  return total > MAX_STRING_BOARD_BYTES
+    ? `the string's boards total ${total} bytes, over the ${MAX_STRING_BOARD_BYTES}-byte limit`
+    : undefined;
+}
+
+/** Validate every plan a command carries (`start`, `proposeString`, `changeNext`). */
+export function checkCommandPlans(state: SessionState, command: Command): string | undefined {
+  if (command.type === 'start') {
+    if (command.string === undefined) return undefined;
+    for (const structure of command.string.structures) {
+      const issue = checkStructurePlan(structure, command.string);
+      if (issue !== undefined) return issue;
+    }
+    return boardBudgetIssue(command.string.structures);
+  }
+  if (command.type === 'proposeString') {
+    for (const structure of command.string.structures) {
+      const issue = checkStructurePlan(structure, command.string);
+      if (issue !== undefined) return issue;
+    }
+    return boardBudgetIssue(command.string.structures);
+  }
+  if (command.type === 'changeNext') {
+    const issue =
+      command.structure === undefined
+        ? undefined
+        : checkStructurePlan(command.structure, undefined, command.entry);
+    if (issue !== undefined) return issue;
+    const structures = new Map(
+      state.string.structures.map((structure) => [structure.id, structure]),
+    );
+    if (command.structure !== undefined) structures.set(command.structure.id, command.structure);
+    return boardBudgetIssue([...structures.values()]);
+  }
+  return undefined;
+}
 
 /** How this browser participates in the session. */
 export type FlowRole = 'state-host' | 'participant';
@@ -786,19 +926,19 @@ export interface FlowView {
   readonly surface?: {
     readonly component: string;
     readonly artifacts?: readonly string[];
-    /** The board layout the client turns into a drawing (ADR 0035 §1). */
-    readonly layout?: Layout;
     /** The SVG board the step draws, resolved from the structure's `boards` (ADR 0040 §4). */
     readonly board?: SvgBoardPlan;
+    /** `template-board`: one journal page per zone rather than a board people fill. */
+    readonly pages?: true;
     /** `chain-ladder`: the direction its chain grows (ADR 0040 §8); absent means down. */
     readonly direction?: 'down' | 'up' | 'left';
-    /** The layout's zone ids to light for this step (e.g. the trap zones). */
+    /** The board's zone ids to light for this step (e.g. the trap zones). */
     readonly highlight?: readonly string[];
     /** The earlier drawing artifacts a drawing board shows, by id. */
     readonly drawingsFrom?: readonly string[];
     /** The step ids whose drawings this step weaves together (`drawing-board` only). */
     readonly weaveFrom?: string;
-    /** The layout zone new cards of this step land in (`template-board` only). */
+    /** The zone new cards of this step land in (`template-board` only). */
     readonly activeZone?: string;
     /** Client-only: draw the surface read-only (a chain's share step). */
     readonly readOnly?: boolean;
@@ -1064,6 +1204,7 @@ export class FlowSession {
         // answers and every refusal would be dropped after the first round.
         selfPeerId: options.ownPeerId,
         addressTo: (peer) => peer,
+        checkCommand: checkCommandPlans,
       });
       this.#peer = null;
       if (options.resume !== undefined) {
@@ -2428,7 +2569,10 @@ export class FlowSession {
           if (kind === 'placement') {
             const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
             const step = stepById(info.lastStepId);
-            const layout = step?.surface?.layout as Layout | undefined;
+            const board =
+              step?.surface?.board === undefined
+                ? undefined
+                : block.boards?.find((candidate) => candidate.id === step.surface?.board);
             const placements = new Map<
               string,
               Array<{ readonly owner: string; readonly values: Readonly<Record<string, number>> }>
@@ -2452,7 +2596,7 @@ export class FlowSession {
                   .filter((value): value is number => typeof value === 'number');
                 if (points.length === 0) continue;
                 const name =
-                  layoutAxisLabel(layout, axis) ??
+                  board?.axes?.find((candidate) => candidate.id === axis)?.label ??
                   step?.artifacts.find((candidate) => candidate.id === axis)?.label ??
                   axis;
                 const low = Math.min(...points);
@@ -3106,9 +3250,6 @@ export class FlowSession {
             surface: {
               component: step.surface.component,
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
-              ...(step.surface.layout !== undefined
-                ? { layout: step.surface.layout as Layout }
-                : {}),
               ...(step.surface.board !== undefined
                 ? (() => {
                     const board = structure?.boards?.find(
@@ -3117,6 +3258,7 @@ export class FlowSession {
                     return board === undefined ? {} : { board: copyBoardPlan(board) };
                   })()
                 : {}),
+              ...(step.surface.pages === true ? { pages: true as const } : {}),
               ...(step.surface.direction !== undefined
                 ? { direction: step.surface.direction }
                 : {}),
@@ -3209,6 +3351,7 @@ export class FlowSession {
       stateHostName: this.#ownName,
       selfPeerId: peer,
       addressTo: (candidate) => candidate,
+      checkCommand: checkCommandPlans,
     });
     // The events this node replicated are its history: handing them over lets the promoted
     // host keep replicating it to its own deputy (ADR 0026), rather than starting a log that

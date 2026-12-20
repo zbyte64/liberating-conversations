@@ -4,7 +4,8 @@
  * declare `produces` and `accepts`; what a structure consumes is derived from its first step,
  * so there is no second table to keep in step with the definitions.
  */
-import { findStructure, STRUCTURES } from './library.js';
+import { STRUCTURES } from './library.js';
+import { resolveStructure, type StructureSource } from './resolve.js';
 import type { ArtifactKindName, StepArtifact, StructureDefinition } from './schema.js';
 import type { CarryOver } from './string.js';
 
@@ -26,8 +27,11 @@ function artifactOf(definition: StructureDefinition, id: string): StepArtifact |
 }
 
 /** The artifact ids a structure produces, most important first. */
-export function harvestOutputIds(structureId: string): readonly string[] {
-  return findStructure(structureId)?.produces ?? [];
+export function harvestOutputIds(
+  structureId: string,
+  source?: StructureSource | null,
+): readonly string[] {
+  return resolveStructure(structureId, source)?.produces ?? [];
 }
 
 /**
@@ -51,11 +55,11 @@ export function consumedArtifacts(definition: StructureDefinition): readonly Ste
  * `fromId` produces. Ordered by the priority of the produced artifact that matched, then by
  * the library's own order; the same structure is never suggested as its own next step.
  */
-export function suggestNext(fromId: string): readonly string[] {
-  const previous = findStructure(fromId);
+export function suggestNext(fromId: string, source?: StructureSource | null): readonly string[] {
+  const previous = resolveStructure(fromId, source);
   if (!previous) return [];
   const kindPriority = new Map<ArtifactKindName, number>();
-  for (const [index, id] of harvestOutputIds(fromId).entries()) {
+  for (const [index, id] of harvestOutputIds(fromId, source).entries()) {
     const artifact = artifactOf(previous, id);
     if (artifact !== undefined && !kindPriority.has(artifact.kind.kind)) {
       kindPriority.set(artifact.kind.kind, index);
@@ -91,28 +95,34 @@ function compatibleSlots(target: StepArtifact, source: StepArtifact): boolean {
  * worst result) and artifacts that do not carry are never chosen; an unaccepted pair carries
  * nothing by default.
  */
-export function defaultCarryOver(fromId: string, toId: string): CarryOver | undefined {
-  const previous = findStructure(fromId);
-  const next = findStructure(toId);
+export function defaultCarryOver(
+  fromId: string,
+  toId: string,
+  source?: StructureSource | null,
+): CarryOver | undefined {
+  const previous = resolveStructure(fromId, source);
+  const next = resolveStructure(toId, source);
   if (!previous || !next) return undefined;
   const accepted = new Set(next.accepts ?? []);
   if (accepted.size === 0) return undefined;
   const targets = consumedArtifacts(next);
-  for (const id of harvestOutputIds(fromId)) {
+  for (const id of harvestOutputIds(fromId, source)) {
     if (!accepted.has(id)) continue;
-    const source = artifactOf(previous, id);
-    if (!source) continue;
+    const sourceArtifact = artifactOf(previous, id);
+    if (!sourceArtifact) continue;
     const target = targets.find(
-      (artifact) => artifact.kind.kind === source.kind.kind && compatibleSlots(artifact, source),
+      (artifact) =>
+        artifact.kind.kind === sourceArtifact.kind.kind &&
+        compatibleSlots(artifact, sourceArtifact),
     );
     if (!target) continue;
     const scope: 'own' | 'group' =
       target.kind.kind === 'commitment'
         ? 'own'
-        : source.scope === 'group' || target.scope === 'group'
+        : sourceArtifact.scope === 'group' || target.scope === 'group'
           ? 'group'
           : 'own';
-    return { fromArtifact: source.id, toArtifact: target.id, scope };
+    return { fromArtifact: sourceArtifact.id, toArtifact: target.id, scope };
   }
   return undefined;
 }

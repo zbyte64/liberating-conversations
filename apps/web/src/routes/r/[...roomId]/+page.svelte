@@ -26,7 +26,7 @@
     type OwnerAwayView,
     type ResilientFlow,
   } from '@libcon/agent-peer';
-  import { findStructure, type LsString } from '@libcon/structures';
+  import { isCustomStructureId, type LsString } from '@libcon/structures';
   import { formatRemaining, invitedPeerId, seatHash, type SessionState } from '@libcon/engine';
   import {
     consumeRoomCreated,
@@ -401,11 +401,12 @@
 
   /** Every string entry's structure title, in string order, for the progress line's segments. */
   const structureTitles = $derived(
-    sessionState?.string.steps.map(
-      (entry) =>
+    sessionState?.string.steps.map((entry) => {
+      const title =
         sessionState?.string.structures.find((structure) => structure.id === entry.structureId)
-          ?.title ?? entry.structureId,
-    ) ?? [],
+          ?.title ?? entry.structureId;
+      return isCustomStructureId(entry.structureId) ? `${title} · Custom` : title;
+    }) ?? [],
   );
 
   /** The facilitator's timer controls; only the facilitator's time pill is given them. */
@@ -1199,8 +1200,12 @@
   /** The line a member sees while their cohort node is closed and the next has not opened. */
   const cohortWait = $derived(waitingLine(flowView?.cohort ?? null));
   const cohortWaiting = $derived(cohortWait !== '');
-  /** The running structure's definition: its summary, attribution and facilitator notes. */
-  const structure = $derived(flowView ? findStructure(flowView.structureId) : undefined);
+  /** The running structure's plan: its summary, attribution and facilitator notes. */
+  const structure = $derived(
+    flowView
+      ? sessionState?.string.structures.find((candidate) => candidate.id === flowView?.structureId)
+      : undefined,
+  );
   /** The running step's visibility: who sees what it writes (the composer's audience line). */
   const stepVisibility = $derived(
     structure?.steps.find((step) => step.id === flowView?.stepId)?.visibility ?? 'group',
@@ -2142,20 +2147,32 @@
       {/if}
 
       {#if structure}
-        <section class="flex flex-col gap-2 text-sm">
-          <p class="label-caps opacity-75">{structure.title}</p>
+        <section class="flex flex-col gap-2 text-sm" data-testid="instructions-structure">
+          <p class="label-caps flex items-center gap-2 opacity-75">
+            {structure.title}
+            {#if isCustomStructureId(structure.id)}
+              <span class="badge badge-outline badge-sm" data-testid="custom-structure">
+                Custom
+              </span>
+            {/if}
+          </p>
           <p>{structure.summary}</p>
           {#if structure.attribution}
             <p class="opacity-75">
               By {structure.attribution.authors}.
-              <a
-                class="link font-semibold"
-                href={structure.attribution.url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Read the original<span class="sr-only"> (opens in a new tab)</span>
-              </a>
+              {#if structure.attribution.url}
+                <a
+                  class="link font-semibold"
+                  href={structure.attribution.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Read the original<span class="sr-only"> (opens in a new tab)</span>
+                </a>
+              {/if}
+              {#if structure.attribution.note}
+                <span class="block">{structure.attribution.note}</span>
+              {/if}
             </p>
           {/if}
         </section>

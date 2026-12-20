@@ -25,7 +25,7 @@ function hostSession(): FlowSession {
 function excludedPlan(): LsStringPlan {
   const structure = summarizeStructure(
     structureDefinitionSchema.parse({
-      id: 'progress-fixture',
+      id: 'x-progress-fixture',
       title: 'Progress fixture',
       summary: 'An agents-excluded async step.',
       attribution: { authors: 'Tests', url: 'https://example.test/progress' },
@@ -59,7 +59,7 @@ function excludedPlan(): LsStringPlan {
     title: 'Progress string',
     summary: 'A progress fixture.',
     invitation: 'What is waiting?',
-    steps: [{ structureId: 'progress-fixture', run: 'full', carryOver: [] }],
+    steps: [{ structureId: 'x-progress-fixture', run: 'full', carryOver: [] }],
     structures: [structure],
   };
 }

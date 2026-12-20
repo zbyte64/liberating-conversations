@@ -21,7 +21,7 @@ import {
 function privacyString(): LsStringPlan {
   const plan = summarizeStructure(
     structureDefinitionSchema.parse({
-      id: 'privacy-fixture',
+      id: 'x-privacy-fixture',
       title: 'Privacy fixture',
       summary: 'A private takeaway and an uncircled journal card.',
       attribution: { authors: 'Tests', url: 'https://example.test/privacy' },

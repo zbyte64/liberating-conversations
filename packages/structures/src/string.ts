@@ -15,7 +15,15 @@
  */
 import { z } from 'zod';
 
-import { cohortEligibilityIssue, structureDefinitionSchema, tempoSchema } from './schema.js';
+import {
+  MAX_STRING_BOARD_BYTES,
+  boardsBytes,
+  cohortEligibilityIssue,
+  isCustomStructureId,
+  structureDefinitionSchema,
+  tempoSchema,
+  type StructureInput,
+} from './schema.js';
 
 /**
  * One string-level side board (ADR 0035 §5): a free-standing note board that outlives every
@@ -100,8 +108,50 @@ export const lsStringSchema = z
     steps: z.array(stringStepSchema).min(1).max(12),
     /** Up to three side boards carried across the whole string (ADR 0035 §5). */
     boards: z.array(sideBoardSchema).max(3).optional(),
+    /**
+     * Custom structure definitions carried inside the string (ADR 0040 §1), at most six.
+     * Every id starts with `x-`, so no custom definition can shadow a library structure.
+     */
+    structures: z.array(structureDefinitionSchema).max(6).optional(),
   })
   .superRefine((string, ctx) => {
+    const customBytes = boardsBytes(
+      (string.structures ?? []).flatMap((structure) => structure.boards ?? []),
+    );
+    if (customBytes > MAX_STRING_BOARD_BYTES) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `the string's boards total ${customBytes} bytes, over the ${MAX_STRING_BOARD_BYTES}-byte limit`,
+        path: ['structures'],
+      });
+    }
+    const customIds = new Set<string>();
+    for (const [index, structure] of (string.structures ?? []).entries()) {
+      if (!isCustomStructureId(structure.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `custom structure ${structure.id} must have an id starting with x-`,
+          path: ['structures', index, 'id'],
+        });
+      }
+      if (customIds.has(structure.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `duplicate custom structure id ${structure.id}`,
+          path: ['structures', index, 'id'],
+        });
+      }
+      customIds.add(structure.id);
+    }
+    for (const [index, step] of string.steps.entries()) {
+      if (isCustomStructureId(step.structureId) && !customIds.has(step.structureId)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `no inline definition for custom structure ${step.structureId}`,
+          path: ['steps', index, 'structureId'],
+        });
+      }
+    }
     const boardIds = new Set<string>();
     for (const [index, board] of (string.boards ?? []).entries()) {
       if (boardIds.has(board.id)) {
@@ -145,6 +195,23 @@ export const expandedLsStringSchema = z
   })
   .superRefine((expanded, ctx) => {
     const byId = new Map(expanded.structures.map((structure) => [structure.id, structure]));
+    const definitions = new Map<
+      string,
+      { readonly boards?: readonly { readonly svg: string }[] }
+    >();
+    for (const structure of expanded.string.structures ?? [])
+      definitions.set(structure.id, structure);
+    for (const structure of expanded.structures) definitions.set(structure.id, structure);
+    const totalBytes = boardsBytes(
+      [...definitions.values()].flatMap((structure) => structure.boards ?? []),
+    );
+    if (totalBytes > MAX_STRING_BOARD_BYTES) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `the string's boards total ${totalBytes} bytes, over the ${MAX_STRING_BOARD_BYTES}-byte limit`,
+        path: ['structures'],
+      });
+    }
     for (const [index, entry] of expanded.string.steps.entries()) {
       if (entry.tempo === undefined) continue;
       const structure = byId.get(entry.structureId);
@@ -176,7 +243,10 @@ export const expandedLsStringSchema = z
 export type SideBoard = z.infer<typeof sideBoardSchema>;
 export type CarryOver = z.infer<typeof carryOverSchema>;
 export type StringStep = z.infer<typeof stringStepSchema>;
-export type LsString = z.infer<typeof lsStringSchema>;
+/** The parsed string shape, with custom definitions accepted as their input form. */
+export type LsString = Omit<z.infer<typeof lsStringSchema>, 'structures'> & {
+  readonly structures?: readonly StructureInput[];
+};
 export type ExpandedLsString = z.infer<typeof expandedLsStringSchema>;
 
 /**

@@ -477,38 +477,41 @@ describe('session export: validation and votes', () => {
 
 describe('session export: where cards sat, what was promised and why chains', () => {
   it('prints zone names, chosen axes, dates, helpers, invitation and chains grouped by root', () => {
-    const ECOCYCLE = {
-      kind: 'scene',
-      scene: 'ecocycle',
-      zones: [
-        { id: 'renewal', label: 'Renewal' },
-        { id: 'maturity', label: 'Maturity' },
-        { id: 'creative-destruction', label: 'Creative destruction' },
-        { id: 'birth', label: 'Birth' },
-        { id: 'rigidity-trap', label: 'Rigidity\ntrap' },
-        { id: 'scarcity-trap', label: 'Scarcity\ntrap' },
+    const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"></svg>';
+    const ACTIVITY_ZONES = [
+      { id: 'maturity', label: 'Maturity' },
+      { id: 'birth', label: 'Birth' },
+    ];
+    const STRATEGY_ZONES = [
+      { id: 'top-left', label: 'Quadrant A' },
+      { id: 'top-right', label: 'Quadrant B' },
+      { id: 'bottom-left', label: 'Quadrant C' },
+      { id: 'bottom-right', label: 'Quadrant D' },
+      { id: 'robust', label: 'Robust' },
+    ];
+    const ECOCYCLE_BOARD = { id: 'ecocycle', title: 'Ecocycle', svg: SVG };
+    const SPECTRUM_BOARD = {
+      id: 'spectrum',
+      title: 'Where I stand',
+      svg: SVG,
+      axes: [
+        {
+          id: 'stance',
+          label: 'Where I stand',
+          low: 'Strongly disagree',
+          high: 'Strongly agree',
+        },
       ],
     };
-    const SCENARIO = {
-      kind: 'plane',
-      x: { id: 'x', low: 'less', high: 'First axis' },
-      y: { id: 'y', low: 'less', high: 'Second axis' },
-      quadrants: [
-        { id: 'top-left', label: 'A' },
-        { id: 'top-right', label: 'B' },
-        { id: 'bottom-left', label: 'C' },
-        { id: 'bottom-right', label: 'D' },
+    const SCENARIO_BOARD = {
+      id: 'scenario-matrix',
+      title: 'The scenario matrix',
+      svg: SVG,
+      slots: [
+        { id: 'x-title', from: { artifact: 'axis-dots', rank: 1 } },
+        { id: 'y-title', from: { artifact: 'axis-dots', rank: 2 } },
       ],
-      centre: { id: 'robust', label: 'Robust' },
-      axesFrom: 'axis-dots',
     };
-    const SPECTRUM = {
-      kind: 'spectrum',
-      id: 'stance',
-      low: 'Strongly disagree',
-      high: 'Strongly agree',
-    };
-    const CHAIN = { kind: 'chain', direction: 'down' };
     const plan = summarizeStructure(
       structureDefinitionSchema.parse({
         id: 'record-fixture',
@@ -516,6 +519,7 @@ describe('session export: where cards sat, what was promised and why chains', ()
         summary: 'A structure with maps, promises and chains.',
         attribution: { authors: 'Tests', url: 'https://example.test/record' },
         invitation: 'What did the room decide?',
+        boards: [ECOCYCLE_BOARD, SPECTRUM_BOARD, SCENARIO_BOARD],
         steps: [
           {
             id: 'map',
@@ -526,7 +530,7 @@ describe('session export: where cards sat, what was promised and why chains', ()
             artifacts: [
               {
                 id: 'activities',
-                kind: { kind: 'notes' },
+                kind: { kind: 'notes', zones: ACTIVITY_ZONES },
                 scope: 'participant',
                 carry: 'own',
                 label: 'Activities',
@@ -534,7 +538,7 @@ describe('session export: where cards sat, what was promised and why chains', ()
             ],
             visibility: 'all',
             views: ['all', 'participant', 'facilitator'],
-            surface: { component: 'template-board', layout: ECOCYCLE, artifacts: ['activities'] },
+            surface: { component: 'template-board', board: 'ecocycle', artifacts: ['activities'] },
           },
           {
             id: 'shared',
@@ -545,7 +549,7 @@ describe('session export: where cards sat, what was promised and why chains', ()
             artifacts: [
               {
                 id: 'activities',
-                kind: { kind: 'notes' },
+                kind: { kind: 'notes', zones: ACTIVITY_ZONES },
                 scope: 'participant',
                 carry: 'own',
                 label: 'Activities',
@@ -553,7 +557,7 @@ describe('session export: where cards sat, what was promised and why chains', ()
             ],
             visibility: 'all',
             views: ['all', 'participant', 'facilitator'],
-            surface: { component: 'template-board', layout: ECOCYCLE, artifacts: ['activities'] },
+            surface: { component: 'template-board', board: 'ecocycle', artifacts: ['activities'] },
           },
           {
             id: 'stand',
@@ -572,7 +576,7 @@ describe('session export: where cards sat, what was promised and why chains', ()
             ],
             visibility: 'all',
             views: ['all', 'participant', 'facilitator'],
-            surface: { component: 'axis-board', layout: SPECTRUM, artifacts: ['stance'] },
+            surface: { component: 'axis-board', board: 'spectrum', artifacts: ['stance'] },
           },
           {
             id: 'fold',
@@ -591,7 +595,7 @@ describe('session export: where cards sat, what was promised and why chains', ()
             ],
             visibility: 'all',
             views: ['all', 'participant', 'facilitator'],
-            surface: { component: 'axis-board', layout: SPECTRUM, artifacts: ['stance'] },
+            surface: { component: 'axis-board', board: 'spectrum', artifacts: ['stance'] },
           },
           {
             id: 'axes',
@@ -634,7 +638,7 @@ describe('session export: where cards sat, what was promised and why chains', ()
               },
               {
                 id: 'strategies',
-                kind: { kind: 'notes' },
+                kind: { kind: 'notes', zones: STRATEGY_ZONES },
                 scope: 'participant',
                 carry: 'own',
                 label: 'Strategies',
@@ -644,7 +648,7 @@ describe('session export: where cards sat, what was promised and why chains', ()
             views: ['all', 'participant', 'facilitator'],
             surface: {
               component: 'template-board',
-              layout: SCENARIO,
+              board: 'scenario-matrix',
               artifacts: ['uncertainties', 'strategies'],
             },
           },
@@ -665,7 +669,7 @@ describe('session export: where cards sat, what was promised and why chains', ()
             ],
             visibility: 'all',
             views: ['all', 'participant', 'facilitator'],
-            surface: { component: 'chain-ladder', layout: CHAIN, artifacts: ['whys'] },
+            surface: { component: 'chain-ladder', direction: 'down', artifacts: ['whys'] },
           },
           {
             id: 'commit',
@@ -726,10 +730,12 @@ describe('session export: where cards sat, what was promised and why chains', ()
         output('map', 'activities', 'p1', 'Weekly newsletter', {
           noteId: 'n1',
           pos: { x: 0.6, y: 0.2 },
+          zone: 'maturity',
         }),
         output('map', 'activities', 'p179794', 'Orphaned activity', {
           noteId: 'n2',
           pos: { x: 0.6, y: 0.2 },
+          zone: 'maturity',
         }),
         output('stand', 'stance', 'p1', JSON.stringify({ stance: 0.25 })),
         output('axes', 'uncertainties', 'p1', 'Demand rises', { noteId: 'n10' }),
@@ -752,10 +758,12 @@ describe('session export: where cards sat, what was promised and why chains', ()
         output('scenario', 'strategies', 'p1', 'Quadrant strategy', {
           noteId: 'n20',
           pos: { x: 0.2, y: 0.2 },
+          zone: 'top-left',
         }),
         output('scenario', 'strategies', 'p2', 'Robust strategy', {
           noteId: 'n21',
           pos: { x: 0.425, y: 0.43 },
+          zone: 'robust',
         }),
         output('why', 'whys', 'p1', 'Root purpose', { noteId: 'n30' }),
         output('why', 'whys', 'p2', 'Because it matters', { noteId: 'n31', attachedTo: 'n30' }),
@@ -916,8 +924,8 @@ describe('session export: the assembled statement', () => {
   });
 });
 
-describe('session export: stored template layouts migrate on read', () => {
-  it('converts a saved plan whose surface still has template into the equivalent layout', () => {
+describe('session export: stored plans migrate on read', () => {
+  it('takes the current library plan for a saved library plan that still names a template', () => {
     const base = createSession({ sessionId: ROOM, stateHost: 'p0' });
     const oldState = {
       ...base,
@@ -964,8 +972,9 @@ describe('session export: stored template layouts migrate on read', () => {
     const imported = importSessionJson(json);
     if (!imported.ok) throw new Error(imported.error);
     const surface = imported.state.string.structures[0]?.steps[0]?.surface;
-    expect(surface?.layout).toMatchObject({ kind: 'scene', scene: 'ecocycle' });
-    expect(surface !== undefined && 'template' in surface).toBe(false);
+    expect(surface).toMatchObject({ component: 'template-board', board: 'ecocycle' });
+    expect(surface).not.toHaveProperty('layout');
+    expect(surface).not.toHaveProperty('template');
   });
 });
 

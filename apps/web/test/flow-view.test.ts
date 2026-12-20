@@ -516,10 +516,10 @@ function heldPlan(): LsStringPlan {
     title: 'Held string',
     summary: 'One step whose submissions are held until released.',
     invitation: 'What is your idea?',
-    steps: [{ structureId: 'held', run: 'full', carryOver: [] }],
+    steps: [{ structureId: 'x-held', run: 'full', carryOver: [] }],
     structures: [
       {
-        id: 'held',
+        id: 'x-held',
         title: 'Held',
         summary: 'A step that holds what people write.',
         invitation: 'What is your idea?',

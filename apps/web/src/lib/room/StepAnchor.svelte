@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { FlowView } from '@libcon/agent-peer';
+  import { isCustomStructureId } from '@libcon/structures';
 
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { skipNotice } from '#lib/room/skip-notice';
@@ -82,6 +83,11 @@
       <h1 class="step-title font-display" data-testid="step-title" tabindex="-1">
         {view.stepTitle}
       </h1>
+      {#if isCustomStructureId(view.structureId)}
+        <span class="badge badge-outline badge-sm self-start" data-testid="room-custom-structure">
+          Custom
+        </span>
+      {/if}
       {#if view.rounds > 1}
         <p class="round label-caps opacity-75" data-testid="round">
           round {view.round} of {view.rounds}

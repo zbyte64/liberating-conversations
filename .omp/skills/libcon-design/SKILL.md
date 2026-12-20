@@ -176,11 +176,23 @@ invitations to the group; keep the shape.
 The definitions are data; these declarations are the choices available when adapting a string
 (or proposing a new structure):
 
-- **Layouts (`surface.layout`).** `grid` (columns, optional lanes), `plane` (two axes, optional
-  quadrants and centre; a Wardley-style map is a continuous `plane` with four evolution stops),
-  `spectrum`, `radial`, `chain` (`down`/`up`/`left`) and illustrated `scene`s (`ecocycle`,
-  `nested-corners`, `spiral`). `template-board` takes grid/plane/scene, `axis-board` takes a
-  spectrum/radial; `highlight` and `activeZone` name zone ids.
+- **Boards (`boards` and `surface.board`).** Every board is an SVG drawn as written in a
+  sandboxed frame (ADR 0040). A definition declares `boards: [{ id, title, svg, axes?, slots? }]`
+  and a step names one with `surface.board`. Zones are declared on the notes artifact whose
+  cards go in them: `zones: [{ id, label, prompt? }]` (1–12); `highlight` and `activeZone` name
+  zone ids. Axes are declared on the board (`{ id, label, low, high }`) and used by
+  `position`/`placement` artifacts; slots draw fixed text or the rank-th most-dotted card of an
+  earlier `votes` artifact. Markup uses `data-zone`, `data-zone-role="spot"`, `data-axis` and
+  `data-text` references (grammar in §8b); the room sets `data-active`/`data-lit`/`data-occupied`
+  and the `--libcon-*` theme properties. Use `generate_board` to start a grid, plane, spectrum
+  or radial board and edit the SVG it returns. `template-board`, `axis-board`, `placement-board`,
+  `topic-queue`, `network-map` and `chain-ladder` (`surface.direction`) draw cards on boards;
+  `surface.artifacts` limits what a surface reads.
+- **Custom structures (`x-` ids).** A string may carry its own definitions in
+  `structures: [StructureDefinition]` (at most six), each with an id starting `x-`;
+  `attribution.authors` is free text and `url` is optional. The host validates every plan; a
+  variation of a library structure is a custom structure that keeps the original authors and
+  URL and says what changed in `note`. See §8b for a worked example.
 - **Placement (`placement`).** Cards of a notes artifact placed on 1–2 axes: participant scope
   means everyone places every card independently; group scope means the group places together.
   Held by default and revealed together; the view shows spread (min/max, outliers), never just a
@@ -210,12 +222,94 @@ The definitions are data; these declarations are the choices available when adap
   builder suggests next structures and pre-wires carry-overs only for accepted outputs whose
   kinds match.
 
+## 8b. A custom structure with an SVG board (worked example)
+
+Suppose the room needs to sort cards into **now, next and later** on a three-column board.
+Custom structure ids start with `x-`; the definition travels in the string's `structures` list.
+
+1. Ask for a starting board with `generate_board`:
+
+   ```json
+   { "shape": "grid", "columns": ["now", "next", "later"] }
+   ```
+
+   It returns `{ "shape": "grid", "svg": "<svg …>" }`. Edit the SVG freely: a board is at most
+   48 KiB, and all boards of one string at most 192 KiB. The markup contract:
+
+   - `data-zone="id"` on any element marks a zone; `data-zone-role="spot"` on a zone makes it an
+     overlay spot (a card is in it only when its centre is inside its bounding box).
+   - `data-axis="id"` on `line`, `polyline` or `path` marks an axis: 0 at the path start, 1 at
+     its end.
+   - `data-text` references `zone.<id>`, `zone.<id>.prompt`, `axis.<id>.label|low|high` or
+     `slot.<id>`. Whatever text the element holds is shown until the room fills the word, and
+     stays if the reference resolves to nothing; write the id as the fallback.
+   - The room sets `data-active`, `data-lit` and `data-occupied` on zone elements and
+     `--libcon-ink`, `--libcon-paper`, `--libcon-accent`, `--libcon-font` on the frame root; use
+     them (with readable fallbacks) so the board works in both themes.
+   - The board renders in `<iframe sandbox="allow-same-origin">` under CSP
+     `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:` — no
+     scripts, no external images/fonts/CSS, `<style>` and SMIL allowed.
+
+2. Put the SVG in `boards`, declare the zone words once on the notes artifact, and point the
+   step at the board. This definition is valid on its own:
+
+   ```json
+   {
+     "id": "x-where-next",
+     "title": "Where next",
+     "summary": "Sort each card into now, next or later, then talk through the first column.",
+     "invitation": "What should we do now, next and later?",
+     "attribution": { "authors": "Our team", "note": "Custom structure for this session." },
+     "boards": [
+       {
+         "id": "where-next",
+         "title": "Now, next and later",
+         "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 400\"><style>.z{fill:var(--libcon-ink,#12141c);fill-opacity:.03;stroke:var(--libcon-ink,#12141c);stroke-opacity:.2;pointer-events:all}[data-zone][data-occupied] .z{fill-opacity:.08}[data-zone][data-lit] .z{fill:var(--libcon-accent,#ffc21a);fill-opacity:.16}[data-zone][data-active] .z{fill:var(--libcon-accent,#ffc21a);fill-opacity:.24}.t{fill:var(--libcon-ink,#12141c);font:700 18px var(--libcon-font,system-ui)}</style><rect width=\"600\" height=\"400\" fill=\"var(--libcon-paper,#eef0f5)\"/><g data-zone=\"now\"><rect class=\"z\" x=\"20\" y=\"20\" width=\"170\" height=\"360\" rx=\"16\"/><text class=\"t\" data-text=\"zone.now\" x=\"105\" y=\"56\" text-anchor=\"middle\">now</text></g><g data-zone=\"next\"><rect class=\"z\" x=\"215\" y=\"20\" width=\"170\" height=\"360\" rx=\"16\"/><text class=\"t\" data-text=\"zone.next\" x=\"300\" y=\"56\" text-anchor=\"middle\">next</text></g><g data-zone=\"later\"><rect class=\"z\" x=\"410\" y=\"20\" width=\"170\" height=\"360\" rx=\"16\"/><text class=\"t\" data-text=\"zone.later\" x=\"495\" y=\"56\" text-anchor=\"middle\">later</text></g></svg>"
+       }
+     ],
+     "steps": [
+       {
+         "id": "sort",
+         "title": "Sort into now, next and later",
+         "prompt": "Write each item on a card, then drag it into now, next or later.",
+         "grouping": { "kind": "all" },
+         "durationMs": 300000,
+         "artifacts": [
+           {
+             "id": "cards",
+             "kind": {
+               "kind": "notes",
+               "zones": [
+                 { "id": "now", "label": "Now", "prompt": "Do it this week." },
+                 { "id": "next", "label": "Next", "prompt": "Do it after now." },
+                 { "id": "later", "label": "Later", "prompt": "Revisit when it matters." }
+               ]
+             },
+             "scope": "participant",
+             "carry": "own",
+             "label": "Card"
+           }
+         ],
+         "surface": { "component": "template-board", "board": "where-next", "artifacts": ["cards"] }
+       }
+     ]
+   }
+   ```
+
+3. Send a string document whose `structures` array contains that complete definition object
+   (alone, or beside library steps) and whose `steps` names it — e.g. the string `id`,
+   `title`, `summary`, `invitation`, `steps: [{ "structureId": "x-where-next", "run": "full",
+   "carryOver": [] }]` and `structures: [<the definition from step 2>]` — then propose it with
+   `propose_string { string }`. The host validates every plan: a changed library structure must
+   take an `x-` id, and an `x-` definition resolves only from the string that carries it.
+
 ## 9. The proposal
 
 A string document may also declare `boards: [{ id, label, prompt? }]` (up to three). Keep board
 ids kebab-case; shipped ids are `parking-lot`, `agreements` and `decisions`. Structures run
-with `layout` surfaces, resolved held ballots (`held`/`reveal`) and the primitive declarations
-above; `libcon://schema` carries their JSON Schemas.
+with SVG boards (`boards` + `surface.board`), custom `x-` definitions in `structures`, resolved
+held ballots (`held`/`reveal`) and the primitive declarations above; `libcon://schema` carries
+their JSON Schemas.
 
 ```json
 {

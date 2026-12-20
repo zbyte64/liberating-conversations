@@ -177,6 +177,8 @@ name its `activeZone`. A peer that knows none of this sees the notes as ordinary
 
 **Station vocabulary (0.3).** A grouping may be `stations`, with `from` (a notes artifact whose live cards name the presenters, one station each) and `round` (1 to 7). The audience is dealt across the stations once; round `r` moves every audience group one station on from round `r-1`, so each group visits every station in as many rounds as there are stations. A presenter is the first member of their station's group. A notes artifact may `attachTo` a station card. A value attached to a card stays visible to that card's author in every step, even after the audience has moved on; other groups keep the usual group hiding. A surface may use `component: 'station-map'`.
 
+**Custom structures and stored zones (0.4, ADR 0040).** `LsString.structures` carries up to six inline definitions (`x-` ids only). Plans carry `facilitatorNote` and their resolved `boards`, and hosts validate plans in `start`, `proposeString` and `changeNext` with `structurePlanSchema`. `moveNote` takes `{ artifactId, noteId, x?, y?, zone? }` and cards carry `zone`; the engine refuses undeclared zones. `FlowView.surface` carries the step's resolved `board` and optional `pages`; string files are version 0.2. The board markup contract is [`../boards.md`](../boards.md).
+
 **Structure transitions.** When a structure ends, `finishStructure` emits `summarized { summary }`
 and the room sits on the summary screen; `nextStructure` starts the entry after it. After the
 last entry the summary is the closing one (`last: true`) and nothing follows it. While a
@@ -198,19 +200,18 @@ with `missing-capability`. Like `held`, hiding is a view contract; the room key 
 boundary.
 
 **Democratic-primitive vocabulary (0.3, ADR 0035).** Additive declarations, commands, events
-and state from the technique study. A 0.2 peer ignores unknown commands, events and plan fields;
-a string stored with an old `template` loads as the matching layout.
+and state from the technique study. A 0.2 peer ignores unknown commands, events and plan fields.
+In 0.4, a string stored with an old `template` or `layout` field takes the current library plan
+on read.
 
-- **Board layouts.** `surface.layout` replaces `surface.template` and the `BOARD_TEMPLATES` /
-  `AXIS_TEMPLATES` enums. A layout is one of: `grid` (`columns` 1–6, optional `rows` 2–5; a cell
-  id is `<row>-<column>` when rows are present); `plane` (`x` and `y` axes with `id`, `low`,
-  `high`, optional `label` and `stops` 3–6, optional `quadrants` `[top-left, top-right,
-bottom-left, bottom-right]`, `centre`, and `axesFrom` naming an earlier votes artifact);
-  `spectrum` (`id`, `low`, `high`, `stops` 3–7); `radial` (`axes` 3–8); `chain` (`direction:
-'down' | 'up' | 'left'`); or `scene` (`ecocycle`, `nested-corners`, `spiral`, with the scene's
-  fixed zone ids and data labels, optional `x`/`y`). Zone ids are what `highlight` and
-  `activeZone` name. `axis-board` takes a `spectrum` or `radial` layout; `template-board` takes a
-  `grid`, `plane` or `scene`.
+- **SVG boards (0.4, ADR 0040).** `surface.layout` and the six layout kinds are removed. A
+  structure declares `boards: [{ id, title, svg, axes?, slots? }]` once (one board may serve
+  several steps) and a step names one with `surface.board <id>`. A board's `svg` is at most
+  48 KiB and all boards of a string total at most 192 KiB. `axes` are `{ id, label, low, high }`
+  and `slots` are fixed text or `{ id, from: { artifact, rank } }` from an earlier `votes`
+  artifact. Notes artifacts declare `zones: [{ id, label, prompt? }]`; `highlight` and
+  `activeZone` name them. `template-board`, `axis-board`, `placement-board` and `topic-queue`
+  require a board; `template-board` may declare `pages: true` for one page per zone.
 - **Card placement.** Artifact kind `placement` (`of`, a notes artifact of the same step; `axes`,
   1–2) stores one owner's placements as text JSON `{ [noteId]: { [axis]: 0–1 } }` (three
   decimals). `scope: 'participant'` means each person places every card independently;
@@ -289,7 +290,7 @@ step: 10 }` is ten $10 chips. On a budget (`step > 1`) a repeated `vote` on the 
   `peer-help`, `strategy-check`, `showcase`.
 - **New structures.** `lean-coffee`, `impact-effort-map`, `consent-round`, `nine-whys`,
   `fishbowl`, `brainwriting-round`, `statement-builder` and `value-chain-map`; `next-step`
-  reviews the side boards. Existing definitions change only in `layout` and in ballots being
+  reviews the side boards. Existing definitions change only in their boards and in ballots being
   held until the step ends.
 
 **Rate limits.** The relay keeps a per-socket token bucket: a burst of 300 frames, refilled at

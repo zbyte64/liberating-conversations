@@ -2,23 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { FlowView } from '@libcon/agent-peer';
 
-import { boardTemplateOf } from '#lib/surfaces/layout';
-import { axisTitles, clampToQuadrant, quadrantsOf } from '#lib/surfaces/scenario';
-import { CARD_CENTRE, type BoardTemplate } from '#lib/surfaces/template';
-
-const SCENARIO_MATRIX = boardTemplateOf({
-  kind: 'plane',
-  x: { id: 'x', low: 'less', high: 'First axis' },
-  y: { id: 'y', low: 'less', high: 'Second axis' },
-  quadrants: [
-    { id: 'top-left', label: 'A' },
-    { id: 'top-right', label: 'B' },
-    { id: 'bottom-left', label: 'C' },
-    { id: 'bottom-right', label: 'D' },
-  ],
-  centre: { id: 'robust', label: 'Robust' },
-  axesFrom: 'axis-dots',
-}) as BoardTemplate;
+import { clampToPlaneQuadrant, quadrantsOf, rankedVoteTitles } from '#lib/surfaces/scenario';
+import { CARD_CENTRE } from '#lib/surfaces/template';
 
 type Rung = FlowView['priorRungs'][number];
 
@@ -77,38 +62,30 @@ describe('the quadrants a scenario matrix hands out', () => {
 
 describe('a card kept in its own future', () => {
   it('moves a centre that strays past the board edge back to the nearest edge of its quadrant', () => {
-    const pos = clampToQuadrant({ x: 0.9, y: 0.9 }, 'top-left', SCENARIO_MATRIX);
+    const pos = clampToPlaneQuadrant({ x: 0.9, y: 0.9 }, 'top-left');
     expect(pos.x).toBeCloseTo(0.5 - CARD_CENTRE.x, 9);
     expect(pos.y).toBeCloseTo(0.5 - CARD_CENTRE.y, 9);
   });
 
   it('keeps a centre that is already inside its quadrant where it is', () => {
-    expect(clampToQuadrant({ x: 0.1, y: 0.2 }, 'top-left', SCENARIO_MATRIX)).toEqual({
-      x: 0.1,
-      y: 0.2,
-    });
+    expect(clampToPlaneQuadrant({ x: 0.1, y: 0.2 }, 'top-left')).toEqual({ x: 0.1, y: 0.2 });
   });
 
-  it('keeps a bottom-right card inside the bottom-right quadrant, clear of its axis title', () => {
-    const pos = clampToQuadrant({ x: 0, y: 0 }, 'bottom-right', SCENARIO_MATRIX);
-    expect(pos.x).toBeCloseTo(0.5 - CARD_CENTRE.x, 9);
-    // The horizontal statement and the quadrants' own top labels reserve a band below the line.
-    const zone = SCENARIO_MATRIX.zones.find((candidate) => candidate.id === 'bottom-right');
-    expect(pos.y).toBeCloseTo(0.5 + (zone?.cardInset?.top ?? 0), 9);
-    expect(pos.y).toBeGreaterThan(0.5);
+  it('keeps a bottom-right card inside the bottom-right quadrant', () => {
+    expect(clampToPlaneQuadrant({ x: 0, y: 0 }, 'bottom-right')).toEqual({
+      x: 0.5 - CARD_CENTRE.x,
+      y: 0.5 - CARD_CENTRE.y,
+    });
   });
 });
 
 describe('the two axis titles of a scenario matrix', () => {
   it('takes the two most-dotted uncertainties, the most-dotted first', () => {
-    expect(axisTitles(rungs, 'axis-dots')).toEqual({
-      'x-title': 'rules change',
-      'y-title': 'demand rises',
-    });
+    expect(rankedVoteTitles(rungs, 'axis-dots')).toEqual(['rules change', 'demand rises']);
   });
 
   it('gives no title when no one has dotted', () => {
-    expect(axisTitles(rungs.slice(0, 1), 'axis-dots')).toEqual({});
+    expect(rankedVoteTitles(rungs.slice(0, 1), 'axis-dots')).toEqual([]);
   });
 
   it('gives only the first title when one card is dotted', () => {
@@ -120,7 +97,7 @@ describe('the two axis titles of a scenario matrix', () => {
           }
         : rung,
     );
-    expect(axisTitles(onlyOne, 'axis-dots')).toEqual({ 'x-title': 'supply shifts' });
+    expect(rankedVoteTitles(onlyOne, 'axis-dots')).toEqual(['supply shifts']);
   });
 
   it('shows a dotted card as its latest text, written in a later step', () => {
@@ -133,9 +110,6 @@ describe('the two axis titles of a scenario matrix', () => {
         entries: [{ owner: 'a', ownerName: 'Ada', text: 'demand collapses', noteId: 'n1' }],
       },
     ];
-    expect(axisTitles(reworded, 'axis-dots')).toEqual({
-      'x-title': 'rules change',
-      'y-title': 'demand collapses',
-    });
+    expect(rankedVoteTitles(reworded, 'axis-dots')).toEqual(['rules change', 'demand collapses']);
   });
 });

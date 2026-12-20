@@ -1,7 +1,7 @@
 import type { FlowView } from '@libcon/agent-peer';
 
 import { clamp01 } from './board';
-import { CARD_CENTRE, type BoardTemplate, type Place } from './template';
+import { CARD_CENTRE, type Place } from './template';
 
 /** The four futures of the scenario matrix, by the standard plane quadrant zone ids. */
 export type Quadrant = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -29,12 +29,6 @@ interface Rect {
   readonly y: number;
   readonly w: number;
   readonly h: number;
-}
-
-function quadrantRect(template: BoardTemplate, quadrant: Quadrant): Rect {
-  const zone = template.zones.find((candidate) => candidate.id === quadrant);
-  if (zone?.shape.kind !== 'rect') throw new Error(`no rectangle for quadrant ${quadrant}`);
-  return zone.shape;
 }
 
 /**
@@ -71,27 +65,6 @@ export function clampToPlaneQuadrant(pos: Place, quadrant: Quadrant): Place {
   return {
     x: clamp01(within(pos.x, rect.x - CARD_CENTRE.x, rect.x + rect.w - CARD_CENTRE.x)),
     y: clamp01(within(pos.y, rect.y - CARD_CENTRE.y, rect.y + rect.h - CARD_CENTRE.y)),
-  };
-}
-
-/**
- * A card's place (its top-left) moved so its centre stays inside `quadrant`, and inside the
- * board. A card dragged across the centre lines lands at the nearest edge of its own future.
- * The quadrant's top and bottom label bands (`cardInset`) are kept clear of the card's edges.
- */
-export function clampToQuadrant(pos: Place, quadrant: Quadrant, template: BoardTemplate): Place {
-  const rect = quadrantRect(template, quadrant);
-  const zone = template.zones.find((candidate) => candidate.id === quadrant);
-  const topInset = zone?.cardInset?.top ?? 0;
-  const bottomInset = zone?.cardInset?.bottom ?? 0;
-  const top = rect.y + topInset;
-  const bottom =
-    bottomInset > 0
-      ? rect.y + rect.h - bottomInset - 2 * CARD_CENTRE.y
-      : rect.y + rect.h - CARD_CENTRE.y;
-  return {
-    x: clamp01(within(pos.x, rect.x - CARD_CENTRE.x, rect.x + rect.w - CARD_CENTRE.x)),
-    y: clamp01(within(pos.y, top, bottom)),
   };
 }
 
@@ -138,22 +111,4 @@ export function rankedVoteTitles(
     .sort((a, b) => b[1] - a[1])
     .map(([note]) => textOf.get(note))
     .filter((text): text is string => text !== undefined);
-}
-
-/**
- * The two axis titles of a scenario matrix: the two uncertainties with the most "yes" dots,
- * the most-dotted as the first axis and the next as the second. `dotsArtifactId` names the
- * votes artifact the plane layout's `axesFrom` points at.
- */
-export function axisTitles(
-  priorRungs: FlowView['priorRungs'],
-  dotsArtifactId: string,
-): Record<string, string> {
-  const ranked = rankedVoteTitles(priorRungs, dotsArtifactId);
-  const titles: Record<string, string> = {};
-  const first = ranked[0];
-  const second = ranked[1];
-  if (first !== undefined) titles['x-title'] = first;
-  if (second !== undefined) titles['y-title'] = second;
-  return titles;
 }

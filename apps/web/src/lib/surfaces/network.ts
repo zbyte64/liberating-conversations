@@ -3,8 +3,6 @@
 // place means the same ring at every width. Chips are measured in pixels: a chip is a name, one
 // line tall, and is never wider than its name needs (up to a cap).
 
-import type { Drawing } from './template';
-
 export interface Place {
   readonly x: number;
   readonly y: number;
@@ -58,25 +56,6 @@ export function chipBox(name: string): Box {
 
 /** Ring radii as fractions of the square: Core inside `core`, Immediate between, Periphery outside. */
 export const RING_RADIUS = { core: 0.18, immediate: 0.36 } as const;
-
-/** The three rings as one drawing for `TemplateArt`: the periphery is the open ground outside. */
-export const RING_DRAWING: Drawing = {
-  id: 'network-rings',
-  title: 'Core, immediate and periphery rings',
-  aspect: 1,
-  seed: 11,
-  strokes: [
-    { kind: 'ellipse', cx: 0.5, cy: 0.5, rx: RING_RADIUS.core, ry: RING_RADIUS.core },
-    {
-      kind: 'ellipse',
-      cx: 0.5,
-      cy: 0.5,
-      rx: RING_RADIUS.immediate,
-      ry: RING_RADIUS.immediate,
-      dashed: true,
-    },
-  ],
-};
 
 /** What a node on the map carries: one person's chip. */
 export type MapNodeData = {

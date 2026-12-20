@@ -106,6 +106,8 @@ export class SessionHost {
    */
   readonly #rateLimit: RateLimit;
   readonly #buckets = new Map<string, { tokens: number; updated: number }>();
+  /** A host-runtime check run before the engine validates a command (e.g. plan checks). */
+  readonly #checkCommand: ((state: SessionState, command: Command) => string | undefined) | null;
 
   constructor(options: {
     readonly sessionId: string;
@@ -116,11 +118,14 @@ export class SessionHost {
     readonly onNumbered?: (event: SequencedEvent) => void;
     /** Commands one peer may send, burst and refill; defaults to {@link DEFAULT_RATE_LIMIT}. */
     readonly rateLimit?: RateLimit;
+    /** Host-runtime validation before the engine's own command check. */
+    readonly checkCommand?: (state: SessionState, command: Command) => string | undefined;
   }) {
     this.#state = createSession(options);
     this.#clock = options.clock;
     this.#onNumbered = options.onNumbered ?? null;
     this.#rateLimit = options.rateLimit ?? DEFAULT_RATE_LIMIT;
+    this.#checkCommand = options.checkCommand ?? null;
   }
 
   get state(): SessionState {
@@ -145,6 +150,10 @@ export class SessionHost {
         detail: 'too many commands; slow down',
         state: this.#state,
       };
+    }
+    const checked = this.#checkCommand?.(this.#state, command);
+    if (checked !== undefined) {
+      return { accepted: false, reason: 'invalid', detail: checked, state: this.#state };
     }
     const result = validateCommand(this.#state, from, command, { now });
     if (!result.ok) {

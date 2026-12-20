@@ -5,18 +5,19 @@ protocol, the structure and LS-string JSON Schemas, and the agent peer interface
 licensed **MIT** (`LICENSE`), so anyone can use it to build clients, agents, or bridges
 against any instance.
 
-> **Status:** draft. Current version [`0.3.0-draft`](VERSION) — a 0.x draft (see
+> **Status:** draft. Current version [`0.4.0-draft`](VERSION) — a 0.x draft (see
 > [`CHANGELOG.md`](CHANGELOG.md)). Nothing here is frozen until the spec reaches 1.0
 > (ROADMAP Phase 10).
 
 ## What lives here
 
-| Path                                   | Contents                                                                                     | Filled in                             |
-| -------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------- |
-| [`protocol/`](protocol/)               | Wire protocol: envelope, message types, encryption, sequencing                               | Phase 1                               |
-| [`schemas/`](schemas/)                 | JSON Schemas for structure definitions and LS strings — generated from `packages/structures` | Phase 2 (Phase 3 vocabulary included) |
-| [`agent-interface/`](agent-interface/) | The raw peer protocol and the MCP surface an agent uses                                      | Phase 6 (0.2)                         |
-| [`conformance/`](conformance/)         | Fixtures and checks third parties run to prove compatibility                                 | Phase 10 (agent check in 0.2)         |
+| Path                                   | Contents                                                                                           | Filled in                             |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| [`protocol/`](protocol/)               | Wire protocol: envelope, message types, encryption, sequencing                                     | Phase 1                               |
+| [`schemas/`](schemas/)                 | JSON Schemas for structure definitions and LS strings — generated from `packages/structures`       | Phase 2 (Phase 3 vocabulary included) |
+| [`agent-interface/`](agent-interface/) | The raw peer protocol and the MCP surface an agent uses                                            | Phase 6 (0.2)                         |
+| [`boards.md`](boards.md)               | SVG board markup contract: zones, axes, `data-text`, theme properties, sandbox, limits, generators | Phase 10 (ADR 0040)                   |
+| [`conformance/`](conformance/)         | Fixtures and checks third parties run to prove compatibility                                       | Phase 10 (agent check in 0.2)         |
 
 ### Schemas (Phase 2)
 
@@ -25,12 +26,13 @@ from the same Zod definitions the code validates against. `pnpm generate:schemas
 them; `pnpm test` regenerates them in memory and fails when the committed copies are stale,
 so this directory cannot describe a structure format the engine does not accept.
 
-| Document                                                                     | Source                                 | What it describes                                                                                                                                                                                   |
-| ---------------------------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`schemas/structure.schema.json`](schemas/structure.schema.json)             | `packages/structures/src/schema.ts`    | One Liberating Structure as data: metadata, invitation, attribution (with the canonical https page), and ordered steps with their grouping rule, duration, prompts, artifacts and carry-over rules. |
-| [`schemas/string.schema.json`](schemas/string.schema.json)                   | `packages/structures/src/string.ts`    | An **LS string**: an ordered list of structures with the carry-over mappings between them.                                                                                                          |
-| [`schemas/expanded-string.schema.json`](schemas/expanded-string.schema.json) | `packages/structures/src/string.ts`    | The same string with its structure definitions inlined, for export/import without depending on a particular library version.                                                                        |
-| [`protocol/schemas/`](protocol/schemas/)                                     | `packages/protocol/src/json-schema.ts` | The wire envelope and plaintext message bodies (Phase 1).                                                                                                                                           |
+| Document                                                                     | Source                                   | What it describes                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`schemas/structure.schema.json`](schemas/structure.schema.json)             | `packages/structures/src/schema.ts`      | One Liberating Structure as data: metadata, invitation, attribution (with the canonical https page for library ids; optional for custom `x-` structures), and ordered steps with their grouping rule, duration, prompts, artifacts and carry-over rules. |
+| [`schemas/string.schema.json`](schemas/string.schema.json)                   | `packages/structures/src/string.ts`      | An **LS string**: an ordered list of structures with the carry-over mappings between them.                                                                                                                                                               |
+| [`schemas/expanded-string.schema.json`](schemas/expanded-string.schema.json) | `packages/structures/src/string.ts`      | The same string with its structure definitions inlined, for export/import without depending on a particular library version.                                                                                                                             |
+| [`schemas/structure-plan.schema.json`](schemas/structure-plan.schema.json)   | `packages/structures/src/plan-schema.ts` | A resolved structure plan a host runs: the summary, boards and steps a client sends in `start`, `proposeString` and `changeNext`.                                                                                                                        |
+| [`protocol/schemas/`](protocol/schemas/)                                     | `packages/protocol/src/json-schema.ts`   | The wire envelope and plaintext message bodies (Phase 1).                                                                                                                                                                                                |
 
 Grouping rules a structure may declare, exactly as the schema spells them: `solo`, `pairs`,
 `groupsOf` (`min`/`max`), `merge` (`size`, optional `max` — the 1-2-4 move), `rotatePairs`

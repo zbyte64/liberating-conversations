@@ -6,11 +6,22 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  PROTOCOL_VERSION,
+  generateRoomKey,
+  parseEnvelopeJson,
+  sealMessage,
+} from '@libcon/protocol';
+
+import {
   CRITICAL_UNCERTAINTIES_ID,
   ECOCYCLE_PLANNING_ID,
   FIFTEEN_PERCENT_SOLUTIONS_ID,
+  MAX_BOARD_SVG_BYTES,
+  MAX_STRING_BOARD_BYTES,
   SPIRAL_JOURNAL_ID,
   STRING_FILE_FORMAT,
+  STRING_FILE_VERSION,
+  boardsBytes,
   checkCarryOvers,
   expandedLsStringSchema,
   findStructure,
@@ -25,6 +36,7 @@ import {
   summarizeStructure,
   toExpandedString,
   toStringFile,
+  type StructureInput,
 } from '../src/index.js';
 
 const resolve = findStructure;
@@ -58,6 +70,7 @@ describe('export → import', () => {
     expect(read.file).toEqual(file);
     expect(read.file.string).toEqual(string);
     expect(read.file.format).toBe(STRING_FILE_FORMAT);
+    expect(read.file.version).toBe(STRING_FILE_VERSION);
   });
 
   it('round-trips both starter templates', () => {
@@ -287,29 +300,41 @@ describe('what a declared surface needs from the plan (Phase 7)', () => {
   });
 });
 
-describe('stored templates migrate to layouts at read time (ADR 0035 §1)', () => {
+describe('older string files take the current library plans (ADR 0040 §10)', () => {
+  interface StoredStep {
+    surface?: Record<string, unknown>;
+  }
+  interface StoredStructure {
+    id: string;
+    boards?: unknown[];
+    steps: StoredStep[];
+  }
+  interface StoredFile {
+    version: string;
+    structures: StoredStructure[];
+  }
+
   const stringOf = (structureId: string, id: string) =>
     parseLsString({
       id,
       title: 'Old saved string',
-      summary: 'Saved before layouts existed.',
+      summary: 'Saved before boards existed.',
       invitation: 'What should we revisit?',
       steps: [{ structureId }],
     });
 
-  it('reads an old scene template as the equivalent scene layout with its labels', () => {
-    const file = toStringFile(stringOf(ECOCYCLE_PLANNING_ID, 'old-ecocycle'), resolve);
-    const stored = JSON.parse(JSON.stringify(file)) as {
-      structures: Array<{
-        steps: Array<{ surface?: Record<string, unknown> }>;
-      }>;
-    };
+  const oldFile = (structureId: string, id: string, template: string): StoredFile => {
+    const stored = JSON.parse(
+      JSON.stringify(toStringFile(stringOf(structureId, id), resolve)),
+    ) as StoredFile;
+    stored.version = '0.1';
     for (const structure of stored.structures) {
+      delete structure.boards;
       for (const step of structure.steps) {
         if (step.surface === undefined) continue;
         step.surface = {
           component: 'template-board',
-          template: 'ecocycle',
+          template,
           artifacts: step.surface['artifacts'],
           ...(step.surface['highlight'] !== undefined
             ? { highlight: step.surface['highlight'] }
@@ -317,55 +342,58 @@ describe('stored templates migrate to layouts at read time (ADR 0035 §1)', () =
         };
       }
     }
-    const read = readStringFile(JSON.stringify(stored));
+    return stored;
+  };
+
+  it('reads a 0.1 file whose plans use a layout as the current library plan', () => {
+    const read = readStringFile(
+      JSON.stringify(oldFile(ECOCYCLE_PLANNING_ID, 'old-ecocycle', 'ecocycle')),
+    );
     if (!read.ok) throw new Error(read.error);
-    const steps = read.file.structures[0]?.steps ?? [];
-    const layout = steps[0]?.surface?.layout;
-    expect(layout).toMatchObject({ kind: 'scene', scene: 'ecocycle' });
-    if (layout?.kind !== 'scene') throw new Error('the stored template became a scene layout');
-    expect(layout.zones.find((zone) => zone.id === 'rigidity-trap')?.label).toBe('Rigidity\ntrap');
+    const structure = read.file.structures[0];
+    expect(structure?.boards?.[0]?.id).toBe('ecocycle');
+    const steps = structure?.steps ?? [];
+    expect(steps[0]?.surface).toMatchObject({
+      component: 'template-board',
+      board: 'ecocycle',
+    });
     expect(steps.find((step) => step.id === 'traps')?.surface).toMatchObject({
       highlight: ['rigidity-trap', 'scarcity-trap'],
     });
-    expect(steps.every((step) => !('template' in (step.surface ?? {})))).toBe(true);
+    expect(JSON.stringify(steps)).not.toContain('"layout"');
+    expect(JSON.stringify(steps)).not.toContain('"template"');
   });
 
-  it('moves an old scenario-matrix axesFrom into the migrated plane layout', () => {
-    const file = toStringFile(stringOf(CRITICAL_UNCERTAINTIES_ID, 'old-critical'), resolve);
-    const stored = JSON.parse(JSON.stringify(file)) as {
-      structures: Array<{
-        steps: Array<{ surface?: Record<string, unknown> }>;
-      }>;
-    };
+  it('gives an old scenario-matrix plan the current slots board', () => {
+    const stored = oldFile(CRITICAL_UNCERTAINTIES_ID, 'old-critical', 'scenario-matrix');
     for (const structure of stored.structures) {
       for (const step of structure.steps) {
         if (step.surface?.['component'] !== 'template-board') continue;
-        step.surface = {
-          component: 'template-board',
-          template: 'scenario-matrix',
-          artifacts: step.surface['artifacts'],
-          axesFrom: 'axis-dots',
-          ...(step.surface['highlight'] !== undefined
-            ? { highlight: step.surface['highlight'] }
-            : {}),
-        };
+        step.surface['axesFrom'] = 'axis-dots';
       }
     }
     const read = readStringFile(JSON.stringify(stored));
     if (!read.ok) throw new Error(read.error);
-    const layout = read.file.structures[0]?.steps[3]?.surface?.layout;
-    expect(layout).toMatchObject({
-      kind: 'plane',
-      axesFrom: 'axis-dots',
-      centre: { id: 'robust', label: 'Robust' },
-    });
-    if (layout?.kind !== 'plane') throw new Error('the stored template became a plane layout');
-    expect(layout.quadrants?.map((quadrant) => quadrant.id)).toEqual([
-      'top-left',
-      'top-right',
-      'bottom-left',
-      'bottom-right',
+    const structure = read.file.structures[0];
+    const board = structure?.boards?.find((candidate) => candidate.id === 'scenario-matrix');
+    expect(board?.slots).toEqual([
+      { id: 'x-title', from: { artifact: 'axis-dots', rank: 1 } },
+      { id: 'y-title', from: { artifact: 'axis-dots', rank: 2 } },
     ]);
+    const scenario = structure?.steps.find((step) => step.id === 'scenarios');
+    expect(scenario?.surface).toMatchObject({
+      component: 'template-board',
+      board: 'scenario-matrix',
+    });
+    expect(JSON.stringify(structure?.steps)).not.toContain('axesFrom');
+  });
+
+  it('refreshes a 0.2 file whose library plan still names a layout', () => {
+    const stored = oldFile(ECOCYCLE_PLANNING_ID, 'old-ecocycle', 'ecocycle');
+    stored.version = STRING_FILE_VERSION;
+    const read = readStringFile(JSON.stringify(stored));
+    if (!read.ok) throw new Error(read.error);
+    expect(read.file.structures[0]?.boards?.[0]?.id).toBe('ecocycle');
   });
 });
 
@@ -387,6 +415,7 @@ describe('the Spiral Journal status and zone fields survive a file round-trip', 
     const steps = structure?.steps ?? [];
     expect(steps.find((step) => step.id === 'protect')?.surface).toMatchObject({
       activeZone: 'top-left',
+      pages: true,
     });
     expect(steps.find((step) => step.id === 'circle')?.artifacts[0]).toMatchObject({
       statuses: ['circled'],
@@ -395,6 +424,123 @@ describe('the Spiral Journal status and zone fields survive a file round-trip', 
     expect(steps.find((step) => step.id === 'share')?.artifacts[0]).toMatchObject({
       carryStatus: ['circled'],
     });
+  });
+});
+
+const encoder = new TextEncoder();
+
+/** An SVG of at least `bytes` UTF-8 bytes: whitespace padding inside root <svg>. */
+function svgOfBytes(bytes: number, filler = ' '): string {
+  const open = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">';
+  const close = '</svg>';
+  const pad = bytes - encoder.encode(open).length - encoder.encode(close).length;
+  if (pad < 0) throw new Error(`cannot pad an SVG to ${bytes} bytes`);
+  return `${open}${filler.repeat(pad)}${close}`;
+}
+
+/** A structure whose boards fill the whole-string budget, or exceed it by one small board. */
+function hugeStructure(boardCount: number): StructureInput {
+  return {
+    id: 'x-huge',
+    title: 'Huge board string',
+    summary: 'A structure whose boards fill the string budget.',
+    attribution: { authors: 'Tests', url: 'https://example.test/huge' },
+    invitation: 'What is on the board?',
+    boards: Array.from({ length: boardCount }, (_, index) => ({
+      id: `board-${index}`,
+      title: `Board ${index}`,
+      svg:
+        index < 4
+          ? svgOfBytes(MAX_BOARD_SVG_BYTES)
+          : '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    })),
+    steps: [
+      {
+        id: 'solo',
+        title: 'Solo',
+        prompt: 'Write.',
+        grouping: { kind: 'solo' },
+        durationMs: 60_000,
+        artifacts: [
+          {
+            id: 'notes',
+            kind: { kind: 'notes' },
+            scope: 'participant',
+            carry: 'own',
+            label: 'My notes',
+          },
+        ],
+      },
+    ],
+  };
+}
+
+const hugeDefinition = structureDefinitionSchema.parse(hugeStructure(4));
+
+const hugeString = parseLsString({
+  id: 'huge-string',
+  title: 'Huge board string',
+  summary: 'The largest boards a string may carry.',
+  invitation: 'What is on the board?',
+  steps: [{ structureId: 'x-huge' }],
+  structures: [hugeStructure(4)],
+});
+
+const resolveHuge = (id: string) => (id === 'x-huge' ? hugeDefinition : undefined);
+
+describe('the whole-string board budget (ADR 0040 §8)', () => {
+  it('accepts boards totalling exactly 192 KiB', () => {
+    const plans = plansFor(hugeString, resolveHuge);
+    expect(boardsBytes(plans[0]?.boards ?? [])).toBe(MAX_STRING_BOARD_BYTES);
+  });
+
+  it('refuses plans, expanded strings and files whose boards exceed 192 KiB', () => {
+    const over = structureDefinitionSchema.parse(hugeStructure(5));
+    const resolveOver = (id: string) => (id === 'x-huge' ? over : undefined);
+    expect(() => plansFor(hugeString, resolveOver)).toThrow(/over the 196608-byte limit/);
+    expect(() => toExpandedString(hugeString, resolveOver)).toThrow(/over the 196608-byte limit/);
+
+    const file = JSON.parse(JSON.stringify(toStringFile(hugeString, resolveHuge))) as {
+      string: { structures?: Array<{ boards?: Array<Record<string, unknown>> }> };
+    };
+    file.string.structures?.[0]?.boards?.push({
+      id: 'board-extra',
+      title: 'Board extra',
+      svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    });
+    const read = readStringFile(JSON.stringify(file));
+    expect(read.ok ? '' : read.error).toMatch(/over the 196608-byte limit/);
+  });
+
+  it('seals a snapshot of the largest allowed string inside the 512 KiB envelope', async () => {
+    const plan = summarizeStructure(hugeDefinition);
+    const state = {
+      sessionId: 'room_huge_boards_0001',
+      seq: 0,
+      string: {
+        id: hugeString.id,
+        title: hugeString.title,
+        summary: hugeString.summary,
+        invitation: hugeString.invitation,
+        steps: [{ structureId: 'x-huge', run: 'full', carryOver: [] }],
+        structures: [plan],
+      },
+    };
+    const roomKey = generateRoomKey();
+    const roomId = 'room_huge_boards_0001';
+    const envelope = await sealMessage(
+      roomKey,
+      { v: PROTOCOL_VERSION, roomId, from: 'p1', seq: 1, type: 'relay' },
+      {
+        type: 'flow-snapshot',
+        seq: 1,
+        clock: { offset: 0, age: 0 },
+        snapshot: { seq: 0, at: 0, state },
+      },
+    );
+    const text = JSON.stringify(envelope);
+    expect(text.length).toBeLessThanOrEqual(512 * 1024);
+    expect(parseEnvelopeJson(text)).not.toBeNull();
   });
 });
 

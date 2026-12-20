@@ -22,11 +22,11 @@ export {
   groupingRuleSchema,
   isBallotArtifact,
   LINK_RELATIONS,
-  layoutSchema,
-  layoutZoneIds,
+  CUSTOM_STRUCTURE_PREFIX,
   MAX_BOARD_SVG_BYTES,
-  SCENE_ZONES,
-  sceneKindSchema,
+  MAX_STRING_BOARD_BYTES,
+  boardsBytes,
+  isCustomStructureId,
   resolvedHold,
   resolvedReveal,
   stepArtifactSchema,
@@ -53,7 +53,6 @@ export {
   type Gate,
   type GroupingRule,
   type HoldableArtifact,
-  type Layout,
   type StepArtifact,
   type StepSurface,
   type StepView,
@@ -68,6 +67,16 @@ export {
   type Zone,
 } from './schema.js';
 export { resolveBoardText, type BoardTextContext } from './board-text.js';
+export {
+  gridBoard,
+  planeBoard,
+  radialBoard,
+  spectrumBoard,
+  type GridBoardOptions,
+  type PlaneBoardOptions,
+  type RadialBoardOptions,
+  type SpectrumBoardOptions,
+} from './board-generators.js';
 export { ONE_TWO_FOUR_ALL_ID, ONE_TWO_FOUR_ALL_URL, oneTwoFourAll } from './one-two-four-all.js';
 export {
   IMPROMPTU_NETWORKING_ID,
@@ -189,6 +198,8 @@ export {
   valueChainMapDefinition,
 } from './value-chain-map.js';
 export { STRUCTURES, findStructure } from './library.js';
+export { resolveStructure, resolverFor, type StructureSource } from './resolve.js';
+export { structurePlanSchema, type StructurePlanData } from './plan-schema.js';
 export { consumedArtifacts, defaultCarryOver, harvestOutputIds, suggestNext } from './outputs.js';
 export {
   CHOOSE_IDEAS_TEMPLATE_ID,
@@ -217,11 +228,10 @@ export {
   checkCarryOvers,
   checkTempoOverrides,
   instantiateString,
-  layoutFromStoredTemplate,
-  migrateStoredSurface,
   plansFor,
   readStringFile,
   summarizeStructure,
+  surfaceUsesLayout,
   toExpandedString,
   toStringFile,
   type CarryOverIssue,

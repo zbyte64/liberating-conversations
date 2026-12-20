@@ -24,6 +24,13 @@ Contents:
   percent — `1000` is the definition unchanged, `1500` is half again as long).
 - `expanded-string.schema.json` — a string with its structure definitions inlined, which is
   how a string travels to a client that may not have the same library version.
+- `structure-plan.schema.json` — a resolved structure plan a host runs: the summary, boards and
+  steps a client sends in `start`, `proposeString` and `changeNext`.
+
+Custom structure definitions travel inline in a string's optional `structures` list (at most
+six). Their ids start with `x-`, which no library id may use; for those ids
+`attribution.authors` is free text and `attribution.url` is optional. A library id always names
+the shipped library and its canonical `https://` page.
 
 Not published yet: a session-state snapshot schema (the engine's state is internal and
 changes as the roadmap progresses; it will be published when Phase 10 freezes spec 1.0).

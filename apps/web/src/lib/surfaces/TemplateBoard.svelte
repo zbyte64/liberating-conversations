@@ -1,68 +1,43 @@
 <script lang="ts">
-  // A fixed template (catalog §2, "Fixed template"; VISUAL_LIBRARIES.md §4.6): the step's
-  // cards placed on a pre-drawn diagram. Ecocycle Planning, Agreement & Certainty, the
-  // Critical Uncertainties scenario matrix and the Spiral Journal all draw here.
+  // A fixed board (catalog §2, "Fixed template"; VISUAL_LIBRARIES.md §4.6): the step's cards
+  // placed on a pre-drawn diagram. Ecocycle Planning, Agreement & Certainty, Critical
+  // Uncertainties and the Spiral Journal draw here on an SVG board in a sandboxed frame.
   //
-  // The diagram is drawn by rough.js under the template's fixed seed (`TemplateArt`), so every
-  // peer sees the same hand-drawn wobble; it is loaded with this surface, not with the app.
-  // Zones are invisible dnd-kit drop targets laid over the drawing. Where a card sits is its ordinary
-  // `pos`, and which zones it is in is derived from it (`template.ts`), never stored: the
-  // board shows everybody's cards where their authors put them, so placement disagreement is
-  // visible, and a zone the step highlights lights up while a card sits in it. Placement is
-  // the vote — there is no separate voting control.
+  // Where a card sits is its ordinary `pos`, and its zone is stored with it (ADR 0040 §7):
+  // the board shows everybody's cards where their authors put them, and a zone the step
+  // highlights lights up while a card sits in it. Placement is the vote — there is no separate
+  // voting control.
   //
   // A step may declare several notes artifacts for its cards (the scenario and its strategies):
   // each card carries a small kind label, and a choice says which artifact a new card goes to.
-  // A notes artifact with `attachTo` (Ecocycle's first steps, A&C's current approach, the
-  // strategies' first steps) hangs a note on a card. On the scenario matrix a person's cards
-  // stay in their group's quadrant, and the two axis titles come from the dots the group cast.
+  // A notes artifact with `attachTo` hangs a note on a card. On the scenario matrix a person's
+  // cards stay in their group's quadrant, and the two axis titles come from the board's slots.
   //
-  // The Spiral Journal (catalog §2.2) adds three things. A prompt step's `activeZone` is the one
-  // quadrant that is lit and that new cards land in (once, on arrival; the author's client
-  // places them). A declared status (`circled`) is a toggle on each card, drawn as a hand-drawn
-  // circle. The share step lays each person's carried cards out as four quarter lists on a
-  // journal page beside a small spiral.
+  // A `pages` surface (the Spiral Journal, catalog §2.2) lays each person's carried cards out
+  // as quarter lists on a journal page beside a small board. A prompt step's `activeZone` is
+  // the one quadrant that is lit and that new cards land in. A declared status is a toggle on
+  // each card.
 
   import type { Attachment } from 'svelte/attachments';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-
-  import { SPIRAL_JOURNAL_ID } from '@libcon/structures';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { asPlacedCard, type SurfaceProps } from './props';
   import { clamp01, type BoardCard } from './board';
   import { getUndoContext } from '../ui/undo.svelte';
   import CircleMark from './CircleMark.svelte';
-  import DropZone from './DropZone.svelte';
   import { rungMark } from './ladder';
-  import { autoList, reducedMotion } from './motion';
+  import { autoList } from './motion';
   import NoteBoard from './NoteBoard.svelte';
-  import { boardTemplateOf } from './layout';
   import {
-    axisTitles,
     SCENARIO_QUADRANTS,
     clampToPlaneQuadrant,
-    clampToQuadrant,
     quadrantsOf,
     rankedVoteTitles,
   } from './scenario';
   import SvgBoard from './SvgBoard.svelte';
   import { boardAspect, type SvgBoardApi } from './svg-board';
-  import TemplateArt from './TemplateArt.svelte';
-  import {
-    attachmentOf,
-    briefly,
-    CARD_CENTRE,
-    cardZones,
-    clampToZone,
-    inkOf,
-    clearOfTitles,
-    freeSpot,
-    occupiedZones,
-    zoneBox,
-    type BoardTemplate,
-    type Place,
-  } from './template';
+  import { attachmentOf, briefly, CARD_CENTRE, inkOf, type Place } from './template';
 
   let {
     view,
@@ -74,14 +49,12 @@
     onDeleteNote,
   }: SurfaceProps = $props();
 
-  const layout = $derived(view.surface?.layout);
   const board = $derived(view.surface?.board);
-  const template = $derived(board ? undefined : boardTemplateOf(layout));
   const highlight = $derived(new Set(view.surface?.highlight ?? []));
   const boardHighlight = $derived(view.surface?.highlight ?? []);
-  const currentAspect = $derived(board ? boardAspect(board.svg) : template?.aspect);
-  /** The Spiral Journal: a journal of circled cards, not a diagram people fill (catalog §2.2). */
-  const journal = $derived(view.structureId === SPIRAL_JOURNAL_ID);
+  const currentAspect = $derived(board ? boardAspect(board.svg) : 8 / 5);
+  /** Journal pages: the definition declared one page per zone rather than a board to fill. */
+  const journal = $derived(view.surface?.pages === true);
   const undo = getUndoContext();
 
   /**
@@ -206,7 +179,6 @@
 
   /** The quadrant a prompt step fills: its cards land there, and it is the only one lit. */
   const activeId = $derived(view.surface?.activeZone);
-  const activeZone = $derived(template?.zones.find((zone) => zone.id === activeId));
   const activeBoardZone = $derived(declaredZones.find((zone) => zone.id === activeId));
   /** A prompt's title minus its name: "Protect — what must we protect?" titles the quadrant "What must we protect?". */
   function questionOf(title: string): string {
@@ -233,42 +205,28 @@
   const pageOwners = $derived([
     ...new Map(items.map((card) => [card.owner, card.ownerName] as const)),
   ]);
-  /** The zones a journal page lists in order: the board's declared zones, or the layout's. */
-  const journalZones = $derived(
-    template ? template.zones.map(({ id, label }) => ({ id, label })) : declaredZones,
-  );
+  /** The zones a journal page lists in order: the board's declared zones. */
+  const journalZones = $derived(declaredZones);
 
   const occupied = $derived.by(() => {
-    if (board) {
-      // A hit-test for an older card with no stored zone reruns once the frame is loaded.
-      void boardEpoch;
-      const zones = new SvelteSet<string>();
-      for (const card of items) {
-        if (card.zone !== undefined) {
-          zones.add(card.zone);
-          continue;
-        }
-        if (card.pos === undefined) continue;
-        for (const id of boardZonesAtCentre(
-          card.pos.x + CARD_CENTRE.x,
-          card.pos.y + CARD_CENTRE.y,
-        )) {
-          zones.add(id);
-        }
+    // A hit-test for an older card with no stored zone reruns once the frame is loaded.
+    void boardEpoch;
+    const zones = new SvelteSet<string>();
+    for (const card of items) {
+      if (card.zone !== undefined) {
+        zones.add(card.zone);
+        continue;
       }
-      return zones;
+      if (card.pos === undefined) continue;
+      for (const id of boardZonesAtCentre(card.pos.x + CARD_CENTRE.x, card.pos.y + CARD_CENTRE.y)) {
+        zones.add(id);
+      }
     }
-    return template
-      ? occupiedZones(
-          template,
-          items.flatMap((card) => (card.pos ? [card.pos] : [])),
-        )
-      : new Set<string>();
+    return zones;
   });
 
   /** Cards as drawn: a zone-only card on an SVG board sits at a deterministic spot in its zone. */
   const displayItems = $derived.by(() => {
-    if (!board) return items;
     void boardEpoch;
     return items.map((card) => {
       if (card.pos !== undefined || card.zone === undefined) return card;
@@ -277,20 +235,15 @@
     });
   });
 
-  /** The two axis titles of a scenario matrix, from the votes the group cast. */
-  const axesFrom = $derived(layout?.kind === 'plane' ? layout.axesFrom : undefined);
-  const titles = $derived(axesFrom === undefined ? {} : axisTitles(view.priorRungs, axesFrom));
-
   /**
-   * The scenario matrix's quadrants (scenario.ts). Only a plane (or board) that takes its axis
-   * titles from earlier votes places people in quadrants; the strategies' "robust" step
-   * highlights a zone and lets anyone move a card.
+   * The scenario matrix's quadrants (scenario.ts). Only a board that takes its axis titles from
+   * earlier votes places people in quadrants; the strategies' "robust" step highlights a zone
+   * and lets anyone move a card.
    */
   const scenario = $derived(
-    (layout?.kind === 'plane' && layout.axesFrom !== undefined && layout.quadrants !== undefined) ||
-      (board !== undefined &&
-        board.slots?.some((slot) => 'from' in slot) === true &&
-        SCENARIO_QUADRANTS.every((id) => declaredZones.some((zone) => zone.id === id))),
+    board !== undefined &&
+      board.slots?.some((slot) => 'from' in slot) === true &&
+      SCENARIO_QUADRANTS.every((id) => declaredZones.some((zone) => zone.id === id)),
   );
   const agents = $derived(
     new Set(view.roster.filter((member) => member.agent).map((member) => member.peer)),
@@ -300,37 +253,8 @@
     scenario && view.surface?.highlight === undefined ? quadrants.get(ownPeerId) : undefined,
   );
 
-  /** The names of the people writing in a quadrant, for the quiet label beside its letter. */
-  function namesIn(zoneId: string): string {
-    return view.groups
-      .filter((group) => group.members.some((peer) => quadrants.get(peer) === zoneId))
-      .flatMap((group) => group.names)
-      .map((name) => name.trim())
-      .filter((name) => name !== '')
-      .join(', ');
-  }
-
-  /**
-   * The quarter a share-page card belongs to: the zone whose rectangle holds the card's
-   * centre (a card on the centre line counts for the first quarter).
-   */
-  function quarterOf(template: BoardTemplate, pos: Place | undefined): string | undefined {
-    if (pos === undefined) return undefined;
-    const centre = { x: pos.x + CARD_CENTRE.x, y: pos.y + CARD_CENTRE.y };
-    const zone = template.zones.find(
-      (candidate) =>
-        candidate.shape.kind === 'rect' &&
-        centre.x >= candidate.shape.x &&
-        centre.x <= candidate.shape.x + candidate.shape.w &&
-        centre.y >= candidate.shape.y &&
-        centre.y <= candidate.shape.y + candidate.shape.h,
-    );
-    return zone?.id ?? cardZones(template, pos)[0];
-  }
-
   /** The quarter a card belongs to on a journal page: its stored zone, else its place. */
   function zoneOfCard(card: BoardCard): string | undefined {
-    if (template) return quarterOf(template, card.pos);
     if (card.zone !== undefined && declaredZones.some((zone) => zone.id === card.zone)) {
       return card.zone;
     }
@@ -345,21 +269,14 @@
    * journal clear of a quadrant's name; anywhere else otherwise.
    */
   function placedAt(x: number, y: number): Place {
-    if (board) {
-      if (activeBoardZone !== undefined) {
-        const centre = svgBoard?.zoneCentre(activeBoardZone.id);
-        if (centre) {
-          return { x: clamp01(centre.x - CARD_CENTRE.x), y: clamp01(centre.y - CARD_CENTRE.y) };
-        }
+    if (activeBoardZone !== undefined) {
+      const centre = svgBoard?.zoneCentre(activeBoardZone.id);
+      if (centre) {
+        return { x: clamp01(centre.x - CARD_CENTRE.x), y: clamp01(centre.y - CARD_CENTRE.y) };
       }
-      if (myQuadrant !== undefined) return clampToPlaneQuadrant({ x, y }, myQuadrant);
-      return { x: clamp01(x), y: clamp01(y) };
     }
-    if (activeZone !== undefined) return clampToZone({ x, y }, activeZone);
-    if (myQuadrant !== undefined && template !== undefined) {
-      return clampToQuadrant({ x, y }, myQuadrant, template);
-    }
-    return template ? clearOfTitles(template, { x, y }) : { x, y };
+    if (myQuadrant !== undefined) return clampToPlaneQuadrant({ x, y }, myQuadrant);
+    return { x: clamp01(x), y: clamp01(y) };
   }
 
   /**
@@ -368,48 +285,32 @@
    */
   const arrived = new SvelteSet<string>();
   $effect(() => {
-    if (board) {
-      if (activeBoardZone === undefined) return;
-      void boardEpoch;
-      for (const card of items) {
-        if (
-          card.owner !== ownPeerId ||
-          card.pos !== undefined ||
-          card.zone !== undefined ||
-          arrived.has(card.noteId)
-        ) {
-          continue;
-        }
-        const spot = svgBoard?.zoneSpot(activeBoardZone.id, card.noteId);
-        if (spot === undefined || spot === null) continue;
-        arrived.add(card.noteId);
-        queueMicrotask(() =>
-          onMoveNote(card.artifactId, card.noteId, spot.x, spot.y, activeBoardZone.id),
-        );
-      }
-      return;
-    }
-    if (activeZone === undefined) return;
-    const taken = items.flatMap((card) => (card.pos ? [card.pos] : []));
+    if (activeBoardZone === undefined) return;
+    void boardEpoch;
     for (const card of items) {
-      if (card.owner !== ownPeerId || card.pos !== undefined || arrived.has(card.noteId)) continue;
+      if (
+        card.owner !== ownPeerId ||
+        card.pos !== undefined ||
+        card.zone !== undefined ||
+        arrived.has(card.noteId)
+      ) {
+        continue;
+      }
+      const spot = svgBoard?.zoneSpot(activeBoardZone.id, card.noteId);
+      if (spot === undefined || spot === null) continue;
       arrived.add(card.noteId);
-      const spot = freeSpot(activeZone, taken);
-      taken.push(spot);
-      queueMicrotask(() => onMoveNote(card.artifactId, card.noteId, spot.x, spot.y));
+      queueMicrotask(() =>
+        onMoveNote(card.artifactId, card.noteId, spot.x, spot.y, activeBoardZone.id),
+      );
     }
   });
 
   function inHighlight(card: BoardCard): boolean {
-    if (board) {
-      if (card.zone !== undefined) return highlight.has(card.zone);
-      if (card.pos === undefined) return false;
-      return boardZonesAtCentre(card.pos.x + CARD_CENTRE.x, card.pos.y + CARD_CENTRE.y).some(
-        (zone) => highlight.has(zone),
-      );
-    }
-    if (!template || !card.pos) return false;
-    return cardZones(template, card.pos).some((zone) => highlight.has(zone));
+    if (card.zone !== undefined) return highlight.has(card.zone);
+    if (card.pos === undefined) return false;
+    return boardZonesAtCentre(card.pos.x + CARD_CENTRE.x, card.pos.y + CARD_CENTRE.y).some((zone) =>
+      highlight.has(zone),
+    );
   }
 
   /**
@@ -496,48 +397,16 @@
 <section
   class="template-surface"
   data-testid="template-board"
-  data-template={board?.id ?? template?.id}
+  data-template={board?.id}
   aria-labelledby="template-board-heading"
 >
   <h3 id="template-board-heading" class="sr-only">
-    {template?.title ?? board?.title ?? 'The board'}
+    {board?.title ?? 'The board'}
   </h3>
 
-  {#if board || template}
-    {#snippet zoneLabels()}
-      {#if template}
-        {@const current = template}
-        {#each current.zones as zone (zone.id)}
-          {@const lines = (zoneTitles.get(zone.id) ?? zone.label).split('\n')}
-          {@const anchor = zone.labelAnchor ?? 'middle'}
-          <text
-            class="template-label"
-            class:spot={zone.role === 'spot'}
-            x={zone.labelAt.x * 1000}
-            y={(zone.labelAt.y * 1000) / current.aspect}
-            text-anchor={anchor}
-          >
-            {#each lines as line, index (index)}
-              <tspan x={zone.labelAt.x * 1000} dy={index === 0 ? 0 : '1.1em'}>{line}</tspan>
-            {/each}
-          </text>
-          {#if !journal && namesIn(zone.id) !== ''}
-            <text
-              class="template-members"
-              x={zone.labelAt.x * 1000}
-              y={((zone.labelAt.y + (zone.labelAt.y < 0.5 ? 0.06 * lines.length : -0.06)) * 1000) /
-                current.aspect}
-              text-anchor={anchor}
-            >
-              {namesIn(zone.id)}
-            </text>
-          {/if}
-        {/each}
-      {/if}
-    {/snippet}
-
+  {#if board}
     {#snippet zoneMenu(card: BoardCard)}
-      {#if board && !journal && card.owner === ownPeerId && declaredZones.length > 0}
+      {#if !journal && card.owner === ownPeerId && declaredZones.length > 0}
         <select
           class="zone-menu"
           data-testid="zone-menu"
@@ -558,7 +427,7 @@
       {/if}
     {/snippet}
 
-    {#if journalPages && (board || template)}
+    {#if journalPages}
       <div class="journal-pages" data-testid="journal-pages">
         {#each pageOwners as [owner, ownerName] (owner)}
           {@const mine = items.filter((card) => card.owner === owner)}
@@ -566,11 +435,7 @@
             <header class="journal-page-head">
               <h4 class="journal-page-title">{ownerName}</h4>
               <div class="journal-page-art" style:--board-aspect={currentAspect ?? 8 / 5}>
-                {#if board}
-                  <SvgBoard {board} zones={declaredZones} {slotText} />
-                {:else if template}
-                  <TemplateArt drawing={template} />
-                {/if}
+                <SvgBoard {board} zones={declaredZones} {slotText} />
               </div>
             </header>
             <div class="journal-quarters">
@@ -664,47 +529,18 @@
           cardExtras={zoneMenu}
         >
           {#snippet backdrop()}
-            {#if board}
-              <div class="template-board-art">
-                <SvgBoard
-                  {board}
-                  zones={declaredZones}
-                  {slotText}
-                  activeZone={activeId}
-                  highlight={boardHighlight}
-                  occupied={[...occupied]}
-                  onapi={receiveBoard}
-                  onready={boardReady}
-                />
-              </div>
-            {:else if template}
-              {@const current = template}
-              <TemplateArt drawing={current} slots={titles} layer="strokes" />
-              <TemplateArt drawing={current} slots={titles} layer="labels">
-                {@render zoneLabels()}
-              </TemplateArt>
-              {#each current.zones as zone (zone.id)}
-                {@const box = zoneBox(zone.shape)}
-                {@const watched = highlight.has(zone.id)}
-                {@const lit = watched && occupied.has(zone.id)}
-                {@const active = zone.id === activeId}
-                {@const away = activeId !== undefined && !active}
-                <DropZone
-                  id="zone:{zone.id}"
-                  priority={zone.layer ?? (zone.role === 'spot' ? 2 : 1)}
-                  class="template-zone {zone.role}{zone.shape.kind === 'ellipse'
-                    ? ' round'
-                    : ''}{watched ? ' watched' : ''}{lit ? ' lit' : ''}{active
-                    ? ' active'
-                    : ''}{away ? ' away' : ''}{zone.id === myQuadrant ? ' mine' : ''}"
-                  style="left: {box.left}%; top: {box.top}%; width: {box.width}%; height: {box.height}%"
-                  data-testid="template-zone"
-                  data-zone={zone.id}
-                  data-lit={lit}
-                  aria-hidden="true"
-                />
-              {/each}
-            {/if}
+            <div class="template-board-art">
+              <SvgBoard
+                {board}
+                zones={declaredZones}
+                {slotText}
+                activeZone={activeId}
+                highlight={boardHighlight}
+                occupied={[...occupied]}
+                onapi={receiveBoard}
+                onready={boardReady}
+              />
+            </div>
           {/snippet}
           {#snippet cardAttachments(card)}
             {@const steps = firstSteps.filter((step) => step.attachedTo === card.noteId)}
@@ -822,19 +658,7 @@
           {/snippet}
         </NoteBoard>
       </div>
-    {:else if template}
-      {@const current = template}
-      <div class="template-frame" style:--board-aspect={current.aspect}>
-        <div class="template-page">
-          <TemplateArt drawing={current} drawOn={!reducedMotion()}>
-            {@render zoneLabels()}
-          </TemplateArt>
-        </div>
-      </div>
-      <p class="template-caption" data-testid="template-caption">
-        All spirals are perfect, whether neat or wobbly.
-      </p>
-    {:else if board}
+    {:else}
       <div class="template-frame" style:--board-aspect={currentAspect ?? 8 / 5}>
         <div class="template-board-art">
           <SvgBoard

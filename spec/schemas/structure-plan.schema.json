@@ -1,0 +1,844 @@
+{
+  "$id": "spec/schemas/structure-plan.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Liberating Conversations v0: structure-plan",
+  "$ref": "#/$defs/StructurePlan",
+  "$defs": {
+    "StructurePlan": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "invitation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "attribution": {
+          "type": "object",
+          "properties": {
+            "authors": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "url": {
+              "type": "string",
+              "format": "starts_with",
+              "pattern": "^https:\\/\\/.*"
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            }
+          },
+          "required": [
+            "authors"
+          ]
+        },
+        "summaryScreen": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "prompt": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            }
+          },
+          "required": [
+            "title",
+            "prompt"
+          ]
+        },
+        "boards": {
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Board"
+          }
+        },
+        "steps": {
+          "minItems": 1,
+          "maxItems": 24,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
+              },
+              "facilitatorNote": {
+                "type": "string",
+                "maxLength": 600
+              },
+              "grouping": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "solo",
+                      "pairs",
+                      "groupsOf",
+                      "merge",
+                      "rotatePairs",
+                      "all",
+                      "fold",
+                      "stations",
+                      "exact",
+                      "callout"
+                    ]
+                  },
+                  "min": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 30
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 30
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 30
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 30
+                  },
+                  "from": {
+                    "$ref": "#/$defs/ArtifactId"
+                  },
+                  "axis": {
+                    "$ref": "#/$defs/ArtifactId"
+                  },
+                  "round": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  },
+                  "without": {
+                    "type": "string",
+                    "const": "spotlight"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 9007199254740991
+              },
+              "rounds": {
+                "default": 1,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              },
+              "timer": {
+                "type": "object",
+                "properties": {
+                  "pausable": {
+                    "type": "boolean"
+                  },
+                  "extendable": {
+                    "type": "boolean"
+                  },
+                  "skippable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "pausable",
+                  "extendable",
+                  "skippable"
+                ]
+              },
+              "tempo": {
+                "$ref": "#/$defs/Tempo"
+              },
+              "visibility": {
+                "$ref": "#/$defs/StepVisibility"
+              },
+              "roles": {
+                "type": "object",
+                "properties": {
+                  "round": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "pick": {
+                    "type": "string",
+                    "enum": [
+                      "rotate",
+                      "chosen",
+                      "open"
+                    ]
+                  },
+                  "seats": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 8
+                  }
+                },
+                "required": [
+                  "round",
+                  "pick"
+                ]
+              },
+              "routing": {
+                "type": "object",
+                "properties": {
+                  "of": {
+                    "$ref": "#/$defs/ArtifactId"
+                  },
+                  "round": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "rate",
+                      "build"
+                    ]
+                  },
+                  "deal": {
+                    "type": "string",
+                    "enum": [
+                      "rotate",
+                      "shuffle"
+                    ]
+                  }
+                },
+                "required": [
+                  "of",
+                  "round"
+                ]
+              },
+              "skipWhenWhole": {
+                "type": "boolean"
+              },
+              "surface": {
+                "type": "object",
+                "properties": {
+                  "component": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "artifacts": {
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/ArtifactId"
+                    }
+                  },
+                  "board": {
+                    "$ref": "#/$defs/BoardId"
+                  },
+                  "pages": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "down",
+                      "up",
+                      "left"
+                    ]
+                  },
+                  "highlight": {
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "drawingsFrom": {
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/ArtifactId"
+                    }
+                  },
+                  "weaveFrom": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "activeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "readOnly": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "component"
+                ]
+              },
+              "artifacts": {
+                "default": [],
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/$defs/ArtifactId"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "notes",
+                        "list",
+                        "votes",
+                        "choice",
+                        "placement",
+                        "commitment",
+                        "position",
+                        "links",
+                        "drawing",
+                        "rating"
+                      ]
+                    },
+                    "scope": {
+                      "type": "string",
+                      "enum": [
+                        "participant",
+                        "group"
+                      ]
+                    },
+                    "carry": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "own",
+                        "group"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "held": {
+                      "type": "boolean"
+                    },
+                    "reveal": {
+                      "type": "string",
+                      "enum": [
+                        "release",
+                        "step-end",
+                        "gate",
+                        "never"
+                      ]
+                    },
+                    "jar": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "step": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "maxPerEntry": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "perSlot": {
+                      "type": "boolean"
+                    },
+                    "of": {
+                      "$ref": "#/$defs/ArtifactId"
+                    },
+                    "options": {
+                      "minItems": 2,
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/$defs/ArtifactId"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ]
+                      }
+                    },
+                    "consent": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "prefix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "slots": {
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/$defs/ArtifactId"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "prefix": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ]
+                      }
+                    },
+                    "sentence": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "attachTo": {
+                      "$ref": "#/$defs/ArtifactId"
+                    },
+                    "depth": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "maximum": 12
+                    },
+                    "due": {
+                      "type": "boolean"
+                    },
+                    "joinable": {
+                      "type": "boolean"
+                    },
+                    "writer": {
+                      "type": "string",
+                      "const": "facilitator"
+                    },
+                    "hiddenFrom": {
+                      "type": "string",
+                      "const": "client"
+                    },
+                    "axes": {
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/ArtifactId"
+                      }
+                    },
+                    "between": {
+                      "$ref": "#/$defs/ArtifactId"
+                    },
+                    "relations": {
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "knows",
+                          "influences",
+                          "advises",
+                          "depends-on"
+                        ]
+                      }
+                    },
+                    "statuses": {
+                      "maxItems": 4,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "marker": {
+                      "type": "string",
+                      "enum": [
+                        "author",
+                        "group"
+                      ]
+                    },
+                    "zones": {
+                      "maxItems": 12,
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/Zone"
+                      }
+                    },
+                    "carryStatus": {
+                      "maxItems": 4,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "dropStatus": {
+                      "maxItems": 4,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "multiple": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "scope",
+                    "carry"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "prompt",
+              "grouping",
+              "durationMs"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "invitation",
+        "attribution",
+        "steps"
+      ],
+      "description": "A resolved structure plan a host runs: the summary and boards its steps need."
+    },
+    "Board": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/BoardId"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "svg": {
+          "type": "string"
+        },
+        "axes": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/BoardId"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "low": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "high": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "low",
+              "high"
+            ],
+            "additionalProperties": false,
+            "title": "BoardAxis"
+          }
+        },
+        "slots": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/BoardId"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/BoardId"
+                  },
+                  "from": {
+                    "type": "object",
+                    "properties": {
+                      "artifact": {
+                        "$ref": "#/$defs/ArtifactId"
+                      },
+                      "rank": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4
+                      }
+                    },
+                    "required": [
+                      "artifact",
+                      "rank"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "title": "BoardSlot"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "svg"
+      ],
+      "additionalProperties": false,
+      "description": "An SVG board a step draws, with its axes and slots."
+    },
+    "BoardId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "ArtifactId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "Stable id of an artifact within one structure."
+    },
+    "Tempo": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sync"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "async"
+            },
+            "gate": {
+              "$ref": "#/$defs/Gate"
+            },
+            "personalTimerMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 3600000
+            }
+          },
+          "required": [
+            "kind",
+            "gate"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cohort"
+            },
+            "gate": {
+              "$ref": "#/$defs/Gate"
+            }
+          },
+          "required": [
+            "kind",
+            "gate"
+          ]
+        }
+      ]
+    },
+    "Gate": {
+      "type": "object",
+      "properties": {
+        "deadline": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "afterMs": {
+          "type": "integer",
+          "minimum": 60000,
+          "maximum": 2592000000
+        },
+        "quorum": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            {
+              "type": "string",
+              "const": "all"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "allBut": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 500
+                }
+              },
+              "required": [
+                "allBut"
+              ]
+            }
+          ]
+        },
+        "whenAllDone": {
+          "type": "boolean"
+        },
+        "hand": {
+          "type": "boolean"
+        },
+        "silence": {
+          "default": "abstain",
+          "type": "string",
+          "enum": [
+            "abstain",
+            "not-yet"
+          ]
+        }
+      }
+    },
+    "StepVisibility": {
+      "type": "string",
+      "enum": [
+        "all",
+        "group",
+        "agents-excluded"
+      ]
+    },
+    "Zone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

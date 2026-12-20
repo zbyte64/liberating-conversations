@@ -283,6 +283,8 @@ export interface StepPlan {
   readonly id: string;
   readonly title: string;
   readonly prompt: string;
+  /** Extra guidance for the facilitator, carried from the plan (ADR 0040 §1). */
+  readonly facilitatorNote?: string;
   readonly grouping: GroupingPlan;
   /** Length of one round. */
   readonly durationMs: number;
@@ -305,13 +307,10 @@ export interface StepPlan {
   readonly surface?: {
     readonly component: string;
     readonly artifacts?: readonly string[];
-    /**
-     * The board layout declaration (ADR 0035 §1), carried data the engine never reads: the
-     * client turns it into a drawing. Deliberately untyped here so the engine stays agnostic.
-     */
-    readonly layout?: unknown;
     /** The SVG board this step draws (ADR 0040 §4); an id declared on the structure's `boards`. */
     readonly board?: string;
+    /** `template-board`: one journal page per zone rather than a board people fill (opaque). */
+    readonly pages?: true;
     /** `chain-ladder`: the direction its chain grows (ADR 0040 §8); opaque to the engine. */
     readonly direction?: 'down' | 'up' | 'left';
     readonly highlight?: readonly string[];
@@ -388,7 +387,7 @@ export interface StructurePlan {
   readonly invitation: string;
   readonly attribution: {
     readonly authors: string;
-    readonly url: string;
+    readonly url?: string;
     readonly note?: string;
   };
   /** The screen shown between this structure and the next one in a string. */

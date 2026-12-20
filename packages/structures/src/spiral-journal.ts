@@ -85,7 +85,7 @@ export const spiralJournal: StructureInput = {
       durationMs: 120_000,
       artifacts: [],
       visibility: 'group',
-      surface: { component: 'template-board', board: 'spiral-page' },
+      surface: { component: 'template-board', board: 'spiral-page', pages: true },
     },
     {
       id: 'protect',
@@ -108,6 +108,7 @@ export const spiralJournal: StructureInput = {
       surface: {
         component: 'template-board',
         board: 'spiral-journal',
+        pages: true,
         artifacts: ['journal'],
         activeZone: 'top-left',
       },
@@ -133,6 +134,7 @@ export const spiralJournal: StructureInput = {
       surface: {
         component: 'template-board',
         board: 'spiral-journal',
+        pages: true,
         artifacts: ['journal'],
         activeZone: 'top-right',
       },
@@ -158,6 +160,7 @@ export const spiralJournal: StructureInput = {
       surface: {
         component: 'template-board',
         board: 'spiral-journal',
+        pages: true,
         artifacts: ['journal'],
         activeZone: 'bottom-right',
       },
@@ -183,6 +186,7 @@ export const spiralJournal: StructureInput = {
       surface: {
         component: 'template-board',
         board: 'spiral-journal',
+        pages: true,
         artifacts: ['journal'],
         activeZone: 'bottom-left',
       },
@@ -209,6 +213,7 @@ export const spiralJournal: StructureInput = {
       surface: {
         component: 'template-board',
         board: 'spiral-journal',
+        pages: true,
         artifacts: ['journal'],
       },
     },
@@ -235,6 +240,7 @@ export const spiralJournal: StructureInput = {
       surface: {
         component: 'template-board',
         board: 'spiral-journal',
+        pages: true,
         artifacts: ['journal'],
       },
     },

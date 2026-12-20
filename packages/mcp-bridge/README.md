@@ -221,12 +221,12 @@ curl-friendly API whose handlers connect an in-process MCP client to a dedicated
 `createMcpServer(peer)` over the SDK's `InMemoryTransport`, so tools and resources have one
 implementation:
 
-| Request                 | Response                                                                                                      |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `GET /`                 | Plain-text usage of these endpoints.                                                                          |
-| `GET /resources/<name>` | JSON resource: `session`, `step`, `contract`, `artifacts`, `activity`, `catalog`, `schema`, `trace`, `usage`. |
-| `GET /tools`            | The tool list with input schemas (`{ tools: [...] }`).                                                        |
-| `POST /tools/<name>`    | JSON body is the arguments object. `200 { ok: true, result }`, or `4xx { ok: false, error }`.                 |
+| Request                 | Response                                                                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `GET /`                 | Plain-text usage of these endpoints.                                                                                   |
+| `GET /resources/<name>` | JSON resource: `session`, `step`, `contract`, `artifacts`, `board`, `activity`, `catalog`, `schema`, `trace`, `usage`. |
+| `GET /tools`            | The tool list with input schemas (`{ tools: [...] }`).                                                                 |
+| `POST /tools/<name>`    | JSON body is the arguments object. `200 { ok: true, result }`, or `4xx { ok: false, error }`.                          |
 
 `wait_for_instruction` long-polls through the same client; its request timeout is 330 s, above
 the 300 s maximum. Example:
@@ -300,11 +300,12 @@ left out), `libcon://step` (inside a cohort span the agent gets the overview: `c
 every node with state and counts, never content), `libcon://contract` (the current step
 contract or the viewer's cohort node: ask, re-entry, cost, visibility, tempo, gate and inputs,
 with no presentation; agents-excluded steps keep the ask but empty `over` lists),
-`libcon://artifacts`, `libcon://activity`, `libcon://progress`, `libcon://catalog`,
+`libcon://artifacts`, `libcon://board` (the current step’s SVG board markup and declared
+zones and axes), `libcon://activity`, `libcon://progress`, `libcon://catalog`,
 `libcon://schema`, and `libcon://trace` (the bridge's own diagnostics).
 
 Tools: `wait_for_instruction`, `reply_to_facilitator`, `post_note`, `vote`, `choose`,
-`place_card`, `invite_member`, `member_for_code`, `cluster_artifacts`, `tag_artifact`,
+`place_card`, `place_in_zone`, `generate_board`, `invite_member`, `member_for_code`, `cluster_artifacts`, `tag_artifact`,
 `release`, `markDone`, `closeGate` (`{ nodeId?, stepId? }` closes an async gate or one open
 `cohort node), `flag_entry`, `summarize_step`, `advance_step`, `change_next`, `set_timer`,
 `propose_string`, `accept_proposal`, `reject_proposal`, `ask_group`, `start_session`,

@@ -155,10 +155,10 @@ describe('the readable results view', () => {
         title: 'Friday retro',
         summary: '',
         invitation: 'Room invitation',
-        steps: [{ structureId: 'fixture', run: 'full', carryOver: [] }],
+        steps: [{ structureId: 'x-fixture', run: 'full', carryOver: [] }],
         structures: [
           {
-            id: 'fixture',
+            id: 'x-fixture',
             title: 'Fixture structure',
             summary: '',
             invitation: 'Structure invitation',

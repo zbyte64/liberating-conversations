@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { SHIPPED_BOARDS } from '@libcon/structures';
+  import { isCustomStructureId, SHIPPED_BOARDS } from '@libcon/structures';
   import { ArrowRight, ChevronDown, ChevronUp, Download, Plus, X } from '@lucide/svelte';
 
   import {
@@ -212,7 +212,7 @@
   ): void {
     const entry = draft.entries[index];
     if (!entry) return;
-    const tempo = tempoOfStep(entry, entry.structureId, stepId);
+    const tempo = tempoOfStep(entry, entry.structureId, stepId, draft);
     const gate = tempo.kind === 'sync' ? undefined : tempo.gate;
     const patch =
       mode === 'none'
@@ -237,7 +237,7 @@
   ): void {
     const entry = draft.entries[index];
     if (!entry) return;
-    const tempo = tempoOfStep(entry, entry.structureId, stepId);
+    const tempo = tempoOfStep(entry, entry.structureId, stepId, draft);
     const quorum = tempo.kind === 'sync' ? undefined : tempo.gate.quorum;
     const next =
       mode === 'none'
@@ -350,12 +350,16 @@
       data-testid="builder-entries"
     >
       {#each draft.entries as entry, index (entry.key)}
-        {@const structure = structureOf(entry.structureId)}
-        {@const nextChoices = nextSuggestions(entry.structureId)}
-        {@const previousSources = artifactsOf(draft.entries[index - 1]?.structureId ?? '')}
-        {@const carryTargets = artifactsOf(entry.structureId, 'first')}
+        {@const structure = structureOf(entry.structureId, draft)}
+        {@const nextChoices = nextSuggestions(entry.structureId, draft)}
+        {@const previousSources = artifactsOf(
+          draft.entries[index - 1]?.structureId ?? '',
+          'all',
+          draft,
+        )}
+        {@const carryTargets = artifactsOf(entry.structureId, 'first', draft)}
         {@const mapping = newMapping(draft, index)}
-        {@const noTargets = noCarryTargetsReason(entry.structureId)}
+        {@const noTargets = noCarryTargetsReason(entry.structureId, draft)}
         <li
           class="flex flex-col gap-4 rounded-box bg-base-200 p-4 shadow-[var(--shadow-paper)]"
           data-testid="builder-entry"
@@ -366,6 +370,14 @@
             <h4 class="font-display min-w-0 flex-1 pt-1 text-2xl" data-testid="builder-entry-title">
               <span class="sr-only">{index + 1}.</span>
               {structure?.title ?? entry.structureId}
+              {#if isCustomStructureId(entry.structureId)}
+                <span
+                  class="badge badge-outline badge-sm align-middle"
+                  data-testid="builder-entry-custom"
+                >
+                  Custom
+                </span>
+              {/if}
             </h4>
             <div class="join">
               <button
@@ -402,7 +414,7 @@
             <span class="flex items-baseline justify-between gap-2 text-sm">
               <span class="font-semibold">Duration</span>
               <span class="tabular opacity-80" data-testid="builder-duration-label">
-                {durationLabel(entry.structureId, entry.durationMs)}
+                {durationLabel(entry.structureId, entry.durationMs, draft)}
               </span>
             </span>
             <input
@@ -430,8 +442,8 @@
                 gives each pair or group its own gate, so one group can move on before another.
               </p>
               {#each structure.steps as step (step.id)}
-                {@const tempo = tempoOfStep(entry, entry.structureId, step.id)}
-                {@const cohortIssue = cohortUnavailableReason(entry.structureId, step.id)}
+                {@const tempo = tempoOfStep(entry, entry.structureId, step.id, draft)}
+                {@const cohortIssue = cohortUnavailableReason(entry.structureId, step.id, draft)}
                 {@const asyncTempo = tempo.kind === 'async' ? tempo : null}
                 {@const gate = tempo.kind === 'sync' ? null : tempo.gate}
                 {@const deadlineMode =
@@ -992,14 +1004,16 @@
                 <span class="text-sm opacity-75">
                   Groups: {choice.groups}. About {formatDuration(choice.timeMs)} as written.
                 </span>
-                <a
-                  class="link text-sm"
-                  href={choice.originalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Read the original<span class="sr-only"> (opens in a new tab)</span>
-                </a>
+                {#if choice.originalUrl}
+                  <a
+                    class="link text-sm"
+                    href={choice.originalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Read the original<span class="sr-only"> (opens in a new tab)</span>
+                  </a>
+                {/if}
               </div>
               <button
                 type="button"

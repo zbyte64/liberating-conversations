@@ -1,6 +1,6 @@
-/* Fixed-template and axis boards (TemplateBoard, TemplateArt, AxisBoard). The drawing is rough.js
- * in base-content ink at reduced opacity, so both themes share one rule. Amber marks "now" only:
- * the quadrant the prompt is about. Everything else is ink on the field. */
+/* Fixed boards and axis boards (TemplateBoard, AxisBoard). The SVG board is drawn in its own
+ * sandboxed frame; the network map's rings use `.template-art` as a plain decorative SVG.
+ * Amber marks "now" only: the quadrant the prompt is about. Everything else is ink on the field. */
 
 .template-surface {
   display: flex;
@@ -97,14 +97,7 @@
   font-size: 0.7rem;
 }
 
-/* A page drawing (the Spiral Journal's spiral) fits its frame with the same aspect rule. */
-.template-page {
-  position: relative;
-  width: min(100cqw, calc(100cqh * var(--board-aspect)));
-  margin-inline: auto;
-  aspect-ratio: var(--board-aspect);
-}
-
+/* The network map's rings: a plain decorative SVG in the map square. */
 .template-art {
   position: absolute;
   inset: 0;
@@ -113,42 +106,13 @@
   fill: none;
   stroke: color-mix(in oklab, var(--color-base-content) 62%, transparent);
   pointer-events: none;
-  /* Zone names near the edge stay whole rather than clipped at the drawing's box. */
   overflow: visible;
-}
-/* The words of a diagram sit above the cards, so a card never hides an axis or quadrant label. */
-.template-art.template-labels {
-  z-index: 2;
-}
-
-.template-art path.draw-on {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: draw-on 900ms var(--ease-out-expo) forwards;
 }
 
 @keyframes draw-on {
   to {
     stroke-dashoffset: 0;
   }
-}
-
-/* Labels are in the drawing's 1000-wide units: --label-min (set by TemplateArt) keeps each
- * at least 12px on screen when the drawing is shrunk to fit a phone. */
-.template-label {
-  fill: color-mix(in oklab, var(--color-base-content) 78%, transparent);
-  stroke: none;
-  font-size: max(26px, var(--label-min, 0px));
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.template-label.spot {
-  font-size: max(20px, var(--label-min, 0px));
-  font-weight: 500;
-}
-.template-label.large {
-  font-size: max(32px, var(--label-min, 0px));
 }
 
 /* Zoom: on a phone only (the fit is the desktop default already). */
@@ -167,43 +131,6 @@
   .zoom-row {
     display: none;
   }
-}
-
-/* Zones are drop targets over the drawing. Watched: a dashed ring. Lit (watched and occupied): a
- * solid ring on a base-content wash. Active (the prompt's quadrant): the only amber. Away: dimmed. */
-.template-zone {
-  position: absolute;
-  border-radius: 0.5rem;
-  transition:
-    background-color 200ms var(--ease-out-expo),
-    outline-color 200ms var(--ease-out-expo);
-}
-.template-zone.round {
-  border-radius: 50%;
-}
-.template-zone.over {
-  background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
-}
-.template-zone.watched {
-  outline: 2px dashed color-mix(in oklab, var(--color-base-content) 55%, transparent);
-  outline-offset: -2px;
-}
-.template-zone.lit {
-  background: color-mix(in oklab, var(--color-base-content) 14%, transparent);
-  outline: 2px solid var(--color-base-content);
-  outline-offset: -2px;
-}
-.template-zone.active {
-  background: color-mix(in oklab, var(--color-accent) 16%, transparent);
-  outline: 2px dashed color-mix(in oklab, var(--color-accent) 75%, transparent);
-  outline-offset: -2px;
-}
-.template-zone.away {
-  background: color-mix(in oklab, var(--color-base-100) 45%, transparent);
-}
-.template-zone.mine {
-  /* A marker, not a box over the quadrant: my group's future is marked by its title alone. */
-  background: transparent;
 }
 
 /* The circle: a hand-drawn ring in base-content ink. It never takes pointer events. */
@@ -360,14 +287,6 @@
   color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
 }
 
-.template-members {
-  fill: color-mix(in oklab, var(--color-base-content) 70%, transparent);
-  stroke: none;
-  font-size: max(18px, var(--label-min, 0px));
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
 /* First steps: an action attached to a card. Outlined, not coloured, so it reads apart from a
  * participant's ink. */
 .first-steps {
@@ -407,7 +326,7 @@
   padding: 0.5rem 1rem 0;
 }
 
-/* The axis board (AxisBoard.svelte): dots on a template's axes, drawn over TemplateArt. The field
+/* The axis board (AxisBoard.svelte): dots on the board's axes, drawn over SvgBoard. The field
  * is the cell the frame fits, as the template frame is. */
 /* The compass and its note boards: side by side on a wide screen, stacked on a phone. */
 .axis-layout {

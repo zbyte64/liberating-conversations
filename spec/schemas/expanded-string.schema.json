@@ -60,6 +60,13 @@
           "items": {
             "$ref": "#/$defs/SideBoard"
           }
+        },
+        "structures": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StructureDefinition"
+          }
         }
       },
       "required": [
@@ -398,8 +405,7 @@
         }
       },
       "required": [
-        "authors",
-        "url"
+        "authors"
       ]
     },
     "StuckRung": {
@@ -1411,11 +1417,12 @@
             "$ref": "#/$defs/ArtifactId"
           }
         },
-        "layout": {
-          "$ref": "#/$defs/BoardLayout"
-        },
         "board": {
           "$ref": "#/$defs/BoardId"
+        },
+        "pages": {
+          "type": "boolean",
+          "const": true
         },
         "highlight": {
           "maxItems": 8,
@@ -1458,275 +1465,6 @@
       ],
       "additionalProperties": false,
       "description": "The purpose-built visual surface a step renders."
-    },
-    "BoardLayout": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "grid"
-            },
-            "columns": {
-              "minItems": 1,
-              "maxItems": 6,
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Zone"
-              }
-            },
-            "rows": {
-              "minItems": 2,
-              "maxItems": 5,
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Zone"
-              }
-            }
-          },
-          "required": [
-            "kind",
-            "columns"
-          ],
-          "additionalProperties": false,
-          "title": "GridLayout"
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "plane"
-            },
-            "x": {
-              "$ref": "#/$defs/PlaneAxis"
-            },
-            "y": {
-              "$ref": "#/$defs/PlaneAxis"
-            },
-            "quadrants": {
-              "type": "array",
-              "prefixItems": [
-                {
-                  "$ref": "#/$defs/Zone"
-                },
-                {
-                  "$ref": "#/$defs/Zone"
-                },
-                {
-                  "$ref": "#/$defs/Zone"
-                },
-                {
-                  "$ref": "#/$defs/Zone"
-                }
-              ],
-              "items": false,
-              "minItems": 4,
-              "maxItems": 4
-            },
-            "centre": {
-              "$ref": "#/$defs/Zone"
-            },
-            "axesFrom": {
-              "$ref": "#/$defs/ArtifactId"
-            }
-          },
-          "required": [
-            "kind",
-            "x",
-            "y"
-          ],
-          "additionalProperties": false,
-          "title": "PlaneLayout"
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "spectrum"
-            },
-            "id": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,31}$"
-            },
-            "low": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 80
-            },
-            "high": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 80
-            },
-            "stops": {
-              "minItems": 3,
-              "maxItems": 7,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 80
-              }
-            }
-          },
-          "required": [
-            "kind",
-            "id",
-            "low",
-            "high"
-          ],
-          "additionalProperties": false,
-          "title": "SpectrumLayout"
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "radial"
-            },
-            "axes": {
-              "minItems": 3,
-              "maxItems": 8,
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Zone"
-              }
-            }
-          },
-          "required": [
-            "kind",
-            "axes"
-          ],
-          "additionalProperties": false,
-          "title": "RadialLayout"
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "chain"
-            },
-            "direction": {
-              "type": "string",
-              "enum": [
-                "down",
-                "up",
-                "left"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "direction"
-          ],
-          "additionalProperties": false,
-          "title": "ChainLayout"
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "scene"
-            },
-            "scene": {
-              "$ref": "#/$defs/SceneKind"
-            },
-            "zones": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Zone"
-              }
-            },
-            "x": {
-              "$ref": "#/$defs/SceneAxis"
-            },
-            "y": {
-              "$ref": "#/$defs/SceneAxis"
-            }
-          },
-          "required": [
-            "kind",
-            "scene",
-            "zones"
-          ],
-          "additionalProperties": false,
-          "title": "SceneLayout"
-        }
-      ]
-    },
-    "PlaneAxis": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,31}$"
-        },
-        "low": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "high": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "label": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "stops": {
-          "minItems": 3,
-          "maxItems": 6,
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 80
-          }
-        }
-      },
-      "required": [
-        "id",
-        "low",
-        "high"
-      ],
-      "additionalProperties": false
-    },
-    "SceneKind": {
-      "type": "string",
-      "enum": [
-        "ecocycle",
-        "nested-corners",
-        "spiral"
-      ]
-    },
-    "SceneAxis": {
-      "type": "object",
-      "properties": {
-        "low": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "high": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        }
-      },
-      "required": [
-        "low",
-        "high"
-      ],
-      "additionalProperties": false
     }
   }
 }

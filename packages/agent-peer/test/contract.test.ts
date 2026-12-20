@@ -184,7 +184,7 @@ describe('stepContractOf on an agents-excluded step', () => {
   it('keeps the ask and the choices but leaves every over list empty', () => {
     const host = hostSession();
     host.startString(
-      oneStepPlan('excluded-fixture', 'agents-excluded', [
+      oneStepPlan('x-excluded-fixture', 'agents-excluded', [
         { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' },
         {
           id: 'verdict',
@@ -230,7 +230,7 @@ describe('stepContractOf on an agents-excluded step', () => {
   it('reports a step with an unsupported artifact kind as unsupported with no inputs', () => {
     const host = hostSession();
     host.startString(
-      oneStepPlan('drawing-fixture', 'all', [
+      oneStepPlan('x-drawing-fixture', 'all', [
         { id: 'drawing', kind: { kind: 'drawing' }, label: 'My drawing', carry: 'none' },
       ]),
     );
@@ -271,7 +271,7 @@ describe('proxy authorship through the flow layer', () => {
     host.admitPeer('bridge', 'Bridge', ['observe', 'relay']);
     bridge.resync();
     host.startString(
-      oneStepPlan('relay-fixture', 'all', [
+      oneStepPlan('x-relay-fixture', 'all', [
         { id: 'notes', kind: { kind: 'notes' }, label: 'Notes' },
       ]),
     );

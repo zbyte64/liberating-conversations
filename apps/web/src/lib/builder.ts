@@ -29,21 +29,26 @@ import {
   cohortEligibilityIssue,
   consumedArtifacts,
   defaultCarryOver,
-  findStructure,
   harvestOutputIds,
+  isCustomStructureId,
   lsStringSchema,
   parseLsString,
   plansFor,
   readStringFile,
+  resolveStructure,
   suggestNext,
   toStringFile,
   type SideBoard,
   type CarryOver,
   type Gate,
+  type StructureInput,
+  type StructureSource,
   type StuckRung,
   type StructureDefinition,
   type Tempo,
 } from '@libcon/structures';
+
+import { structureDefinitionFromPlan, type PlanStructureLike } from '#lib/plan-definition';
 
 export type { StuckRung };
 
@@ -117,7 +122,7 @@ export const MAX_BOARDS = 3;
 /** The whole string's running time at each entry's own duration scale. */
 export function stringTimeMs(draft: BuilderDraft): number {
   return draft.entries.reduce((total, entry) => {
-    const structure = findStructure(entry.structureId);
+    const structure = resolveStructure(entry.structureId, draft);
     return structure ? total + structureTimeMs(structure, entry.durationMs) : total;
   }, 0);
 }
@@ -144,8 +149,12 @@ export function formatDuration(ms: number): string {
 }
 
 /** The duration control's label: the time the structure runs now, beside what it was written at. */
-export function durationLabel(structureId: string, scale: number): string {
-  const structure = findStructure(structureId);
+export function durationLabel(
+  structureId: string,
+  scale: number,
+  source?: StructureSource | null,
+): string {
+  const structure = resolveStructure(structureId, source);
   if (structure === undefined) return '';
   const written = formatDuration(structureTimeMs(structure, FULL_DURATION));
   if (scale === FULL_DURATION) return `${written} (as written)`;
@@ -178,6 +187,8 @@ export interface BuilderDraft {
   readonly invitation: string;
   /** String-level side boards carried across every step (ADR 0035 §5). */
   readonly boards?: readonly SideBoard[];
+  /** Custom structure definitions carried inside the string (ADR 0040 §1). */
+  readonly structures?: readonly StructureInput[];
   readonly entries: readonly DraftEntry[];
 }
 
@@ -191,7 +202,7 @@ export interface PaletteEntry {
   /** How long it runs as written. */
   readonly timeMs: number;
   /** The canonical page of the structure, for "Read the original". */
-  readonly originalUrl: string;
+  readonly originalUrl: string | undefined;
   /** The rungs of the "Where is the group stuck?" ladder this structure serves. */
   readonly serves: readonly StuckRung[];
 }
@@ -323,9 +334,12 @@ export function palette(rung?: StuckRung | null): readonly PaletteEntry[] {
  * The structures that go well after `structureId` (from `suggestNext`), as palette entries so
  * the builder can list them by title.
  */
-export function nextSuggestions(structureId: string): readonly PaletteEntry[] {
+export function nextSuggestions(
+  structureId: string,
+  source?: StructureSource | null,
+): readonly PaletteEntry[] {
   const entries = new Map(palette().map((entry) => [entry.id, entry]));
-  return suggestNext(structureId)
+  return suggestNext(structureId, source)
     .map((id) => entries.get(id))
     .filter((entry): entry is PaletteEntry => entry !== undefined);
 }
@@ -335,9 +349,12 @@ export function canAdd(draft: BuilderDraft): boolean {
   return draft.entries.length < MAX_ENTRIES;
 }
 
-/** The definition of one structure in the library, or undefined. */
-export function structureOf(id: string): StructureDefinition | undefined {
-  return findStructure(id);
+/** The definition of one structure: its string's inline custom one, else the library. */
+export function structureOf(
+  id: string,
+  source?: StructureSource | null,
+): StructureDefinition | undefined {
+  return resolveStructure(id, source);
 }
 
 /** A key that is stable for one draft entry: the structure, plus a counter for repeats. */
@@ -359,7 +376,7 @@ function keyFor(draft: BuilderDraft, structureId: string): string {
  * its own key.
  */
 export function add(draft: BuilderDraft, structureId: string): BuilderDraft {
-  if (!findStructure(structureId) || !canAdd(draft)) return draft;
+  if (!resolveStructure(structureId, draft) || !canAdd(draft)) return draft;
   const entry: DraftEntry = {
     key: keyFor(draft, structureId),
     structureId,
@@ -377,8 +394,8 @@ export function add(draft: BuilderDraft, structureId: string): BuilderDraft {
  */
 export function addAfter(draft: BuilderDraft, index: number, structureId: string): BuilderDraft {
   const anchor = draft.entries[index];
-  if (!anchor || !findStructure(structureId) || !canAdd(draft)) return draft;
-  const suggestion = defaultCarryOver(anchor.structureId, structureId);
+  if (!anchor || !resolveStructure(structureId, draft) || !canAdd(draft)) return draft;
+  const suggestion = defaultCarryOver(anchor.structureId, structureId, draft);
   const entry: DraftEntry = {
     key: keyFor(draft, structureId),
     structureId,
@@ -481,17 +498,26 @@ function copyTempoRecord(record: Readonly<Record<string, Tempo>>): Record<string
 function overrideTempoRecord(
   record: Readonly<Record<string, Tempo>>,
   structureId: string,
+  source?: StructureSource | null,
 ): Record<string, Tempo> | undefined {
   const kept: Record<string, Tempo> = {};
   for (const [stepId, tempo] of Object.entries(record)) {
-    if (!tempoEquals(tempo, definitionTempo(structureId, stepId))) kept[stepId] = copyTempo(tempo);
+    if (!tempoEquals(tempo, definitionTempo(structureId, stepId, source))) {
+      kept[stepId] = copyTempo(tempo);
+    }
   }
   return Object.keys(kept).length === 0 ? undefined : kept;
 }
 
 /** The tempo a structure's step declares; absent means sync. */
-function definitionTempo(structureId: string, stepId: string): Tempo {
-  const step = findStructure(structureId)?.steps.find((candidate) => candidate.id === stepId);
+function definitionTempo(
+  structureId: string,
+  stepId: string,
+  source?: StructureSource | null,
+): Tempo {
+  const step = resolveStructure(structureId, source)?.steps.find(
+    (candidate) => candidate.id === stepId,
+  );
   return step?.tempo ?? { kind: 'sync' };
 }
 
@@ -533,8 +559,14 @@ export function defaultCohortTempo(): { readonly kind: 'cohort'; readonly gate: 
  * Why a structure step cannot run with cohort tempo, or undefined when it can. The builder
  * offers Cohort only where this says nothing; elsewhere the reason is shown beside the control.
  */
-export function cohortUnavailableReason(structureId: string, stepId: string): string | undefined {
-  const step = findStructure(structureId)?.steps.find((candidate) => candidate.id === stepId);
+export function cohortUnavailableReason(
+  structureId: string,
+  stepId: string,
+  source?: StructureSource | null,
+): string | undefined {
+  const step = resolveStructure(structureId, source)?.steps.find(
+    (candidate) => candidate.id === stepId,
+  );
   return step === undefined ? undefined : cohortEligibilityIssue(step);
 }
 
@@ -543,9 +575,10 @@ export function tempoOfStep(
   entry: Pick<DraftEntry, 'tempo'>,
   structureId: string,
   stepId: string,
+  source?: StructureSource | null,
 ): Tempo {
   const override = entry.tempo?.[stepId];
-  return copyTempo(override ?? definitionTempo(structureId, stepId));
+  return copyTempo(override ?? definitionTempo(structureId, stepId, source));
 }
 
 /**
@@ -559,11 +592,14 @@ export function setStepTempo(
   tempo: Tempo,
 ): BuilderDraft {
   const entry = draft.entries[index];
-  if (!entry || !findStructure(entry.structureId)?.steps.some((step) => step.id === stepId)) {
+  if (
+    !entry ||
+    !resolveStructure(entry.structureId, draft)?.steps.some((step) => step.id === stepId)
+  ) {
     return draft;
   }
   const next: Record<string, Tempo> = { ...(entry.tempo ?? {}) };
-  if (tempoEquals(tempo, definitionTempo(entry.structureId, stepId))) delete next[stepId];
+  if (tempoEquals(tempo, definitionTempo(entry.structureId, stepId, draft))) delete next[stepId];
   else next[stepId] = copyTempo(tempo);
   return replace(draft, index, {
     ...entry,
@@ -580,10 +616,10 @@ export function setStepTempoMode(
 ): BuilderDraft {
   const entry = draft.entries[index];
   if (!entry) return draft;
-  const current = tempoOfStep(entry, entry.structureId, stepId);
+  const current = tempoOfStep(entry, entry.structureId, stepId, draft);
   if (mode === 'sync') return setStepTempo(draft, index, stepId, { kind: 'sync' });
   if (mode === 'cohort') {
-    if (cohortUnavailableReason(entry.structureId, stepId) !== undefined) return draft;
+    if (cohortUnavailableReason(entry.structureId, stepId, draft) !== undefined) return draft;
     if (current.kind === 'cohort') return draft;
     const gate = current.kind === 'async' ? current.gate : defaultCohortTempo().gate;
     return setStepTempo(draft, index, stepId, { kind: 'cohort', gate });
@@ -615,7 +651,7 @@ export function patchStepGate(
 ): BuilderDraft {
   const entry = draft.entries[index];
   if (!entry) return draft;
-  const current = tempoOfStep(entry, entry.structureId, stepId);
+  const current = tempoOfStep(entry, entry.structureId, stepId, draft);
   if (current.kind === 'sync') return draft;
   const deadline = patch.deadline !== undefined ? patch.deadline : (current.gate.deadline ?? null);
   const afterMs = patch.afterMs !== undefined ? patch.afterMs : (current.gate.afterMs ?? null);
@@ -774,13 +810,14 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
 export function artifactsOf(
   structureId: string,
   which: 'all' | 'first' = 'all',
+  source?: StructureSource | null,
 ): readonly {
   readonly id: string;
   readonly kind: string;
   /** What it is, in words: "notes from Solo reflection". */
   readonly label: string;
 }[] {
-  const structure = findStructure(structureId);
+  const structure = resolveStructure(structureId, source);
   if (!structure) return [];
   const seen = new Map<string, { kind: string; label: string }>();
   const usedLabels = new Set<string>();
@@ -818,10 +855,10 @@ export function newMapping(draft: BuilderDraft, index: number): CarryOver | unde
   const previous = draft.entries[index - 1];
   const entry = draft.entries[index];
   if (!previous || !entry) return undefined;
-  const sources = artifactsOf(previous.structureId);
-  const targets = artifactsOf(entry.structureId, 'first');
+  const sources = artifactsOf(previous.structureId, 'all', draft);
+  const targets = artifactsOf(entry.structureId, 'first', draft);
   // Harvest outputs first (in `produces` order), then the rest in step order.
-  const harvest = harvestOutputIds(previous.structureId);
+  const harvest = harvestOutputIds(previous.structureId, draft);
   const ordered = [
     ...harvest.flatMap((id) => sources.filter((artifact) => artifact.id === id)),
     ...sources.filter((artifact) => !harvest.includes(artifact.id)),
@@ -842,8 +879,11 @@ export function newMapping(draft: BuilderDraft, index: number): CarryOver | unde
 }
 
 /** Why a structure offers no carry-over targets, in words; undefined when it takes cards in. */
-export function noCarryTargetsReason(structureId: string): string | undefined {
-  const structure = findStructure(structureId);
+export function noCarryTargetsReason(
+  structureId: string,
+  source?: StructureSource | null,
+): string | undefined {
+  const structure = resolveStructure(structureId, source);
   if (!structure || consumedArtifacts(structure).length > 0) return undefined;
   const first = structure.steps[0];
   const framing = first?.artifacts.some((artifact) => artifact.writer === 'facilitator') ?? false;
@@ -863,7 +903,7 @@ export function suggestionFor(draft: BuilderDraft, index: number): CarryOver | u
   const entry = draft.entries[index];
   const previous = draft.entries[index - 1];
   if (!entry || !previous) return undefined;
-  return defaultCarryOver(previous.structureId, entry.structureId);
+  return defaultCarryOver(previous.structureId, entry.structureId, draft);
 }
 
 /** Fill every entry's carry-over with the suggestion when it has none yet. */
@@ -900,8 +940,12 @@ function isPossible(draft: BuilderDraft, index: number, carry: CarryOver): boole
   const previous = draft.entries[index - 1];
   if (!entry || !previous) return false;
   return (
-    artifactsOf(previous.structureId).some((artifact) => artifact.id === carry.fromArtifact) &&
-    artifactsOf(entry.structureId, 'first').some((artifact) => artifact.id === carry.toArtifact)
+    artifactsOf(previous.structureId, 'all', draft).some(
+      (artifact) => artifact.id === carry.fromArtifact,
+    ) &&
+    artifactsOf(entry.structureId, 'first', draft).some(
+      (artifact) => artifact.id === carry.toArtifact,
+    )
   );
 }
 
@@ -915,6 +959,9 @@ export function toStringInput(draft: BuilderDraft): unknown {
     invitation: draft.invitation,
     ...(draft.boards !== undefined && draft.boards.length > 0
       ? { boards: draft.boards.map((board) => ({ ...board })) }
+      : {}),
+    ...(draft.structures !== undefined && draft.structures.length > 0
+      ? { structures: draft.structures.map((structure) => ({ ...structure })) }
       : {}),
     steps: draft.entries.map((entry) => ({
       structureId: entry.structureId,
@@ -954,12 +1001,12 @@ export function build(draft: BuilderDraft): BuildResult {
   const string = parseLsString(parsed.data);
   const issues: BuilderIssue[] = [];
   for (const step of string.steps) {
-    if (!findStructure(step.structureId)) {
+    if (!resolveStructure(step.structureId, string)) {
       issues.push({ index: -1, message: `no structure ${step.structureId}` });
     }
   }
   for (const [index, step] of string.steps.entries()) {
-    const structure = findStructure(step.structureId);
+    const structure = resolveStructure(step.structureId, string);
     if (!structure || step.tempo === undefined) continue;
     const stepIds = new Set(structure.steps.map((candidate) => candidate.id));
     for (const [stepId, tempo] of Object.entries(step.tempo)) {
@@ -971,12 +1018,12 @@ export function build(draft: BuilderDraft): BuildResult {
         continue;
       }
       if (tempo.kind !== 'cohort') continue;
-      const stepIssue = cohortUnavailableReason(step.structureId, stepId);
+      const stepIssue = cohortUnavailableReason(step.structureId, stepId, string);
       if (stepIssue !== undefined) issues.push({ index, message: `${stepId}: ${stepIssue}` });
     }
   }
   if (issues.length > 0) return { ok: false, issues };
-  const plans = plansFor(string, findStructure);
+  const plans = plansFor(string);
   const carryIssues = checkCarryOvers(string, plans);
   if (carryIssues.length > 0) {
     return {
@@ -984,8 +1031,8 @@ export function build(draft: BuilderDraft): BuildResult {
       issues: carryIssues.map((issue) => ({ index: issue.index, message: issue.message })),
     };
   }
-  // A string that passes the schema and the carry-over rules must still name structures the
-  // library has; `plansFor` throws for an unknown one, so check every id first.
+  // A string that passes the schema and the carry-over rules must still name structures it
+  // can resolve (inline custom or library); `plansFor` throws for an unknown one.
   return { ok: true, string };
 }
 
@@ -1001,7 +1048,7 @@ export function exportDraft(draft: BuilderDraft): string {
       `the string is not valid yet: ${result.issues.map((issue) => issue.message).join('; ')}`,
     );
   }
-  return JSON.stringify(toStringFile(result.string, findStructure), null, 2);
+  return JSON.stringify(toStringFile(result.string), null, 2);
 }
 
 /** What an import did: the draft, or why the text is not a builder document. */
@@ -1023,17 +1070,64 @@ export type ImportResult =
  */
 export function importDraft(text: string): ImportResult {
   const read = readStringFile(text);
-  if (!read.ok) {
-    if (read.error.startsWith('That string does not validate')) {
-      return {
-        ok: false,
-        error: 'The string in that file has a setting this app cannot read.',
-        detail: read.error,
-      };
-    }
-    return { ok: false, error: read.error };
+  if (read.ok) return { ok: true, draft: draftOf(read.file.string) };
+  if (read.error === 'That file is not an LS string.') {
+    const document = readStringDocument(text);
+    if (document !== undefined) return document;
   }
-  return { ok: true, draft: draftOf(read.file.string) };
+  if (read.error.startsWith('That string does not validate')) {
+    return {
+      ok: false,
+      error: 'The string in that file has a setting this app cannot read.',
+      detail: read.error,
+    };
+  }
+  return { ok: false, error: read.error };
+}
+
+/**
+ * A string document that is not the builder's own file format: an expanded string (a string
+ * plus its definitions) or a bare LS string with inline custom definitions (ADR 0040 §1).
+ * Custom `x-` definitions are kept; library ids resolve to this app's library.
+ */
+function readStringDocument(text: string): ImportResult | undefined {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const record = raw as Record<string, unknown>;
+  const wrapped = typeof record['string'] === 'object' && record['string'] !== null;
+  const rawString = (wrapped ? record['string'] : record) as Record<string, unknown>;
+  if (!Array.isArray(rawString['steps'])) return undefined;
+  const existing = Array.isArray(rawString['structures']) ? rawString['structures'] : [];
+  const custom = new Map<string, unknown>();
+  const consider = (entries: readonly unknown[]): void => {
+    for (const entry of entries) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      const id = (entry as Record<string, unknown>)['id'];
+      if (typeof id === 'string' && isCustomStructureId(id) && !custom.has(id)) {
+        custom.set(id, entry);
+      }
+    }
+  };
+  consider(existing);
+  if (wrapped && Array.isArray(record['structures'])) consider(record['structures']);
+  const stringInput = {
+    ...rawString,
+    ...(custom.size > 0 ? { structures: [...custom.values()] } : {}),
+  };
+  const parsed = lsStringSchema.safeParse(stringInput);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: 'The string in that file has a setting this app cannot read.',
+      detail: `That string does not validate: ${parsed.error.issues[0]?.message ?? 'unknown'}`,
+    };
+  }
+  return { ok: true, draft: draftOf(parseLsString(parsed.data)) };
 }
 
 /** Rebuild a draft from a validated string. */
@@ -1043,6 +1137,7 @@ export function draftOf(string: {
   readonly summary: string;
   readonly invitation: string;
   readonly boards?: readonly SideBoard[];
+  readonly structures?: readonly StructureInput[];
   readonly steps: readonly {
     readonly structureId: string;
     readonly invitation?: string;
@@ -1059,6 +1154,9 @@ export function draftOf(string: {
     ...(string.boards !== undefined && string.boards.length > 0
       ? { boards: string.boards.map((board) => ({ ...board })) }
       : {}),
+    ...(string.structures !== undefined && string.structures.length > 0
+      ? { structures: string.structures.map((structure) => ({ ...structure })) }
+      : {}),
     entries: string.steps.map((step, index) => ({
       key: `${step.structureId}-${index + 1}`,
       structureId: step.structureId,
@@ -1066,7 +1164,7 @@ export function draftOf(string: {
       durationMs: step.durationMs ?? FULL_DURATION,
       ...(step.tempo !== undefined
         ? (() => {
-            const tempo = overrideTempoRecord(step.tempo, step.structureId);
+            const tempo = overrideTempoRecord(step.tempo, step.structureId, string);
             return tempo === undefined ? {} : { tempo };
           })()
         : {}),
@@ -1116,22 +1214,24 @@ export function draftFromPlan(plan: {
     readonly tempo?: Readonly<Record<string, Tempo>>;
     readonly carryOver: readonly CarryOver[];
   }[];
-  readonly structures?: readonly {
-    readonly id?: string;
-    readonly steps: readonly { readonly durationMs: number }[];
-  }[];
+  readonly structures?: readonly PlanStructureLike[];
 }): BuilderDraft {
+  const customDefinitions = (plan.structures ?? []).flatMap((structure) => {
+    const definition = structureDefinitionFromPlan(structure);
+    return definition === undefined ? [] : [definition];
+  });
   return draftOf({
     id: plan.id,
     title: plan.title,
     summary: plan.summary,
     invitation: plan.invitation,
     ...(plan.boards !== undefined ? { boards: plan.boards } : {}),
+    ...(customDefinitions.length > 0 ? { structures: customDefinitions } : {}),
     steps: plan.steps.map((step, index) => {
       const planned =
         plan.structures?.[index] ??
         plan.structures?.find((structure) => structure.id === step.structureId);
-      const definition = findStructure(step.structureId);
+      const definition = resolveStructure(step.structureId);
       return {
         structureId: step.structureId,
         ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),

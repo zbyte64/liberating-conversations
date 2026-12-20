@@ -23,7 +23,6 @@ import {
   stepBoard,
   structureDefinitionSchema,
   surfaceSchema,
-  type Layout,
   type StructureInput,
 } from '../src/index.js';
 
@@ -328,7 +327,6 @@ describe('the Ecocycle board as data', () => {
     expect(parsed.boards?.[0]?.svg).toContain('data-zone="rigidity-trap"');
     const solo = parsed.steps[0];
     expect(solo?.surface?.board).toBe('ecocycle');
-    expect(solo?.surface?.layout).toBeUndefined();
     const activities = solo?.artifacts.find((artifact) => artifact.id === 'activities');
     expect(
       activities?.kind.kind === 'notes' ? activities.kind.zones?.map((zone) => zone.id) : [],
@@ -342,18 +340,15 @@ describe('the Ecocycle board as data', () => {
     ]);
   });
 
-  it('rejects a template-board surface without a layout or a board', () => {
+  it('rejects a template-board surface without a board', () => {
     const input = copy();
     delete step(input, 0).surface?.board;
     expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
   });
 
-  it('rejects a layout on a surface that is not a template board', () => {
+  it('rejects pages on a surface that is not a template board', () => {
     const input = copy();
-    step(input, 0).surface = {
-      component: 'chatterfall',
-      layout: { kind: 'grid', columns: [{ id: 'one', label: 'One' }] },
-    };
+    step(input, 0).surface = { component: 'chatterfall', pages: true };
     expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
   });
 
@@ -452,16 +447,10 @@ describe('the template family as data', () => {
     expect(valid(named)).toBe(true);
   });
 
-  it('refuses an axis-board with no board or with a card-board layout', () => {
+  it('refuses an axis-board with no board', () => {
     const none = copyOf(FOLDING_SPECTROGRAM_ID);
     delete at(none, 0).surface?.board;
     expect(valid(none)).toBe(false);
-    const board = copyOf(AGREEMENT_AND_CERTAINTY_ID);
-    at(board, 0).surface = {
-      component: 'axis-board',
-      layout: { kind: 'grid', columns: [{ id: 'one', label: 'One' }] },
-    };
-    expect(valid(board)).toBe(false);
   });
 
   it('refuses highlight on an axis-board', () => {
@@ -469,77 +458,6 @@ describe('the template family as data', () => {
     const board = at(input, 0).surface?.board;
     if (board === undefined) throw new Error('the spectrogram step draws a board');
     at(input, 0).surface = { component: 'axis-board', board, highlight: ['x'] };
-    expect(valid(input)).toBe(false);
-  });
-
-  it('refuses a template-board that names an axis layout', () => {
-    const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
-    at(input, 3).surface = {
-      component: 'template-board',
-      layout: { kind: 'spectrum', id: 'stance', low: 'No', high: 'Yes' },
-    };
-    expect(valid(input)).toBe(false);
-  });
-
-  const plane: Extract<Layout, { kind: 'plane' }> = {
-    kind: 'plane' as const,
-    x: { id: 'x', low: 'less', high: 'more' },
-    y: { id: 'y', low: 'less', high: 'more' },
-    quadrants: [
-      { id: 'top-left', label: 'A' },
-      { id: 'top-right', label: 'B' },
-      { id: 'bottom-left', label: 'C' },
-      { id: 'bottom-right', label: 'D' },
-    ],
-  };
-
-  it('refuses axesFrom outside a plane layout and inside a non-plane layout', () => {
-    const input = copyOf(AGREEMENT_AND_CERTAINTY_ID);
-    const board = at(input, 0).surface?.board;
-    if (board === undefined) throw new Error('the Agreement step draws a board');
-    at(input, 0).surface = { component: 'template-board', board, axesFrom: 'x' } as never;
-    expect(valid(input)).toBe(false);
-    const scene = copyOf(AGREEMENT_AND_CERTAINTY_ID);
-    at(scene, 0).surface = {
-      component: 'template-board',
-      layout: { kind: 'grid', columns: [{ id: 'one', label: 'One' }], axesFrom: 'x' } as never,
-    };
-    expect(valid(scene)).toBe(false);
-  });
-
-  it('accepts a plane layout without axesFrom as well as with it', () => {
-    const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
-    at(input, 3).surface = {
-      component: 'template-board',
-      layout: { ...plane, axesFrom: 'axis-dots' },
-    };
-    expect(valid(input)).toBe(true);
-    const without = copyOf(CRITICAL_UNCERTAINTIES_ID);
-    at(without, 3).surface = { component: 'template-board', layout: plane };
-    expect(valid(without)).toBe(true);
-  });
-
-  it('refuses axesFrom that names a non-votes artifact', () => {
-    const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
-    at(input, 3).surface = {
-      component: 'template-board',
-      layout: { ...plane, axesFrom: 'uncertainties' },
-    };
-    expect(valid(input)).toBe(false);
-  });
-
-  it('refuses axesFrom that names a votes artifact of a later step', () => {
-    const input = copyOf(CRITICAL_UNCERTAINTIES_ID);
-    at(input, 4).artifacts?.push({
-      id: 'late-votes',
-      kind: { kind: 'votes', allocation: 1 },
-      scope: 'participant',
-      carry: 'none',
-    } as Art);
-    at(input, 3).surface = {
-      component: 'template-board',
-      layout: { ...plane, axesFrom: 'late-votes' },
-    };
     expect(valid(input)).toBe(false);
   });
 
@@ -559,104 +477,44 @@ describe('the template family as data', () => {
   });
 });
 
-describe('board layouts as data (ADR 0035 §1)', () => {
-  const grid = {
-    kind: 'grid' as const,
-    columns: [{ id: 'now', label: 'Now' }],
-    rows: [
-      { id: 'ours', label: 'Ours' },
-      { id: 'theirs', label: 'Theirs' },
-    ],
-  };
-  const plane = {
-    kind: 'plane' as const,
-    x: { id: 'effort', low: 'Easy', high: 'Hard' },
-    y: { id: 'impact', low: 'Low', high: 'High' },
-    quadrants: [
-      { id: 'top-left', label: 'Quick wins' },
-      { id: 'top-right', label: 'Big bets' },
-      { id: 'bottom-left', label: 'Fill-ins' },
-      { id: 'bottom-right', label: 'Thanksless' },
-    ],
-  };
-
-  it('names a grid cell <row>-<column> for highlight and rejects a bare row id', () => {
-    expect(
-      surfaceSchema.safeParse({
-        component: 'template-board',
-        layout: grid,
-        highlight: ['ours-now'],
-      }).success,
-    ).toBe(true);
-    expect(
-      surfaceSchema.safeParse({
-        component: 'template-board',
-        layout: grid,
-        highlight: ['ours'],
-      }).success,
-    ).toBe(false);
-  });
-
-  it('accepts the layouts wave 2 surfaces declare and refuses the wrong kind', () => {
-    expect(surfaceSchema.safeParse({ component: 'topic-queue', layout: grid }).success).toBe(true);
-    expect(surfaceSchema.safeParse({ component: 'topic-queue', layout: plane }).success).toBe(
-      false,
-    );
-    expect(surfaceSchema.safeParse({ component: 'placement-board', layout: plane }).success).toBe(
+describe('surfaces and boards as data (ADR 0040)', () => {
+  it('requires a board on the surfaces that draw one', () => {
+    for (const component of ['template-board', 'axis-board', 'placement-board', 'topic-queue']) {
+      expect(surfaceSchema.safeParse({ component }).success, component).toBe(false);
+      expect(surfaceSchema.safeParse({ component, board: 'field' }).success, component).toBe(true);
+    }
+    expect(surfaceSchema.safeParse({ component: 'network-map' }).success).toBe(true);
+    expect(surfaceSchema.safeParse({ component: 'network-map', board: 'field' }).success).toBe(
       true,
     );
-    expect(surfaceSchema.safeParse({ component: 'placement-board', layout: grid }).success).toBe(
-      false,
-    );
-    expect(surfaceSchema.safeParse({ component: 'network-map', layout: plane }).success).toBe(true);
-    expect(
-      surfaceSchema.safeParse({
-        component: 'chain-ladder',
-        layout: { kind: 'chain', direction: 'down' },
-      }).success,
-    ).toBe(true);
+  });
+
+  it('accepts chain-ladder with a direction and no board, and rejects a wrong direction', () => {
     expect(surfaceSchema.safeParse({ component: 'chain-ladder' }).success).toBe(true);
     expect(surfaceSchema.safeParse({ component: 'chain-ladder', direction: 'left' }).success).toBe(
       true,
     );
-    expect(surfaceSchema.safeParse({ component: 'chain-ladder', layout: grid }).success).toBe(
-      false,
-    );
     expect(
       surfaceSchema.safeParse({ component: 'chain-ladder', direction: 'around' }).success,
     ).toBe(false);
+  });
+
+  it('rejects direction on other surfaces and highlight on non-template surfaces', () => {
     expect(
-      surfaceSchema.safeParse({ component: 'topic-queue', layout: grid, direction: 'down' })
+      surfaceSchema.safeParse({ component: 'topic-queue', board: 'field', direction: 'down' })
         .success,
     ).toBe(false);
     expect(
-      surfaceSchema.safeParse({
-        component: 'template-board',
-        layout: { kind: 'chain', direction: 'down' },
-      }).success,
+      surfaceSchema.safeParse({ component: 'axis-board', board: 'field', highlight: ['one'] })
+        .success,
     ).toBe(false);
   });
 
-  it('accepts a scene with exactly its fixed zones and refuses missing or unknown ones', () => {
-    const spiral = {
-      kind: 'scene' as const,
-      scene: 'spiral' as const,
-      zones: [
-        { id: 'top-left', label: 'Protect' },
-        { id: 'top-right', label: 'Resist' },
-        { id: 'bottom-right', label: 'Invent' },
-        { id: 'bottom-left', label: 'Let go' },
-      ],
-    };
-    expect(surfaceSchema.safeParse({ component: 'template-board', layout: spiral }).success).toBe(
-      true,
-    );
+  it('accepts pages on a template-board with a board and rejects it elsewhere', () => {
     expect(
-      surfaceSchema.safeParse({
-        component: 'template-board',
-        layout: { ...spiral, zones: spiral.zones.slice(0, 3) },
-      }).success,
-    ).toBe(false);
+      surfaceSchema.safeParse({ component: 'template-board', board: 'field', pages: true }).success,
+    ).toBe(true);
+    expect(surfaceSchema.safeParse({ component: 'network-map', pages: true }).success).toBe(false);
   });
 });
 
@@ -843,14 +701,6 @@ describe('SVG boards and stored zones (ADR 0040 §5–§7)', () => {
     if (activeStep?.surface === undefined) throw new Error('the map step has a surface');
     activeStep.surface.activeZone = 'closed-elsewhere';
     expect(valid(active)).toBe(false);
-  });
-
-  it('refuses a surface that names both a board and a layout', () => {
-    const input = boarded();
-    const step = input.steps[1];
-    if (step?.surface === undefined) throw new Error('the map step has a surface');
-    step.surface.layout = { kind: 'grid', columns: [{ id: 'one', label: 'One' }] };
-    expect(valid(input)).toBe(false);
   });
 
   it('refuses an oversized SVG and markup that does not start with <svg', () => {

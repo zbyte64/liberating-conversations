@@ -1,0 +1,277 @@
+/**
+ * Board authoring and placement over the MCP bridge (ADR 0040 §5–§9): `generate_board` and
+ * `place_in_zone` tools, and the `libcon://board` resource exposing the current step's markup,
+ * declared zones and axes.
+ */
+import { describe, expect, it } from 'vitest';
+
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+
+import type { LsStringPlan } from '@libcon/engine';
+import { planeBoard } from '@libcon/structures';
+
+import { fakeRoom } from '../../transport/test/fake-relay.js';
+import { connectInProcess } from '../src/client.js';
+import type { BridgeInvite } from '../src/invite.js';
+import { BridgePeer } from '../src/peer.js';
+
+const ROOM_KEY = 'a'.repeat(43);
+
+function inviteOf(roomId: string): BridgeInvite {
+  return {
+    roomId,
+    roomKey: ROOM_KEY,
+    relayUrl: `ws://relay.test/room/${roomId}`,
+    origin: 'http://app.test',
+  };
+}
+
+async function clientFor(peer: BridgePeer): Promise<Client> {
+  return connectInProcess(peer, 'test-client');
+}
+
+type ToolResult = Awaited<ReturnType<Client['callTool']>>;
+
+function textOf(result: ToolResult): string {
+  const content = result.content as Array<{ type: string; text?: string }>;
+  return content.map((entry) => entry.text ?? '').join('\n');
+}
+
+function resourceText(contents: readonly { text?: string; blob?: string }[]): string {
+  return contents[0]?.text ?? '';
+}
+
+const BOARD_SVG = planeBoard({
+  x: 'x',
+  y: 'y',
+  quadrants: ['q1', 'q2', 'q3', 'q4'],
+  centre: 'mid',
+});
+
+const ZONES = [
+  { id: 'q1', label: 'One', prompt: 'First quadrant' },
+  { id: 'q2', label: 'Two' },
+  { id: 'q3', label: 'Three' },
+  { id: 'q4', label: 'Four' },
+  { id: 'mid', label: 'Middle' },
+];
+
+function boardPlan(): LsStringPlan {
+  return {
+    id: 'mcp-board',
+    title: 'MCP board',
+    summary: 'A step with an SVG board and zoned cards.',
+    invitation: 'Where does each card belong?',
+    steps: [{ structureId: 'x-mcp-board', run: 'full', carryOver: [] }],
+    structures: [
+      {
+        id: 'x-mcp-board',
+        title: 'MCP board',
+        summary: 'A step with an SVG board and zoned cards.',
+        invitation: 'Where does each card belong?',
+        attribution: { authors: 'Test', url: 'https://example.test' },
+        boards: [
+          {
+            id: 'map',
+            title: 'The map',
+            svg: BOARD_SVG,
+            axes: [
+              { id: 'x', label: 'Horizontal', low: 'Low', high: 'High' },
+              { id: 'y', label: 'Vertical', low: 'Low', high: 'High' },
+            ],
+          },
+        ],
+        steps: [
+          {
+            id: 'place',
+            title: 'Place cards',
+            prompt: 'Write a card and place it in a zone.',
+            grouping: { kind: 'all' },
+            visibility: 'all',
+            durationMs: 60_000,
+            rounds: 1,
+            artifacts: [
+              {
+                id: 'cards',
+                kind: 'notes',
+                zones: ZONES,
+                scope: 'participant',
+                carry: 'own',
+                label: 'Cards',
+              },
+            ],
+            surface: { component: 'template-board', board: 'map', artifacts: ['cards'] },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+describe('MCP board authoring and placement', () => {
+  it('generates boards, exposes the current board and moves a card into a zone', async () => {
+    const peer = await BridgePeer.start({
+      host: true,
+      invite: inviteOf('rmcpboard'),
+      name: 'Claude',
+      scope: [],
+      relay: true,
+      webSocket: fakeRoom().factory,
+    });
+    try {
+      const client = await clientFor(peer);
+      const tools = (await client.listTools()).tools.map((tool) => tool.name);
+      expect(tools).toEqual(expect.arrayContaining(['generate_board', 'place_in_zone']));
+
+      const grid = await client.callTool({
+        name: 'generate_board',
+        arguments: { shape: 'grid', columns: ['a', 'b'], rows: ['top', 'bottom'] },
+      });
+      expect(grid.isError ?? false, textOf(grid)).toBe(false);
+      const gridPayload = JSON.parse(textOf(grid)) as { shape: string; svg: string };
+      expect(gridPayload.shape).toBe('grid');
+      expect(gridPayload.svg.startsWith('<svg')).toBe(true);
+      expect(gridPayload.svg).toContain('data-zone="top-a"');
+      expect(gridPayload.svg).toContain('data-zone="bottom-b"');
+
+      const plane = await client.callTool({
+        name: 'generate_board',
+        arguments: {
+          shape: 'plane',
+          x: 'effort',
+          y: 'impact',
+          quadrants: ['a', 'b', 'c', 'd'],
+          centre: 'mid',
+        },
+      });
+      expect(plane.isError ?? false, textOf(plane)).toBe(false);
+      const planeSvg = (JSON.parse(textOf(plane)) as { svg: string }).svg;
+      expect(planeSvg).toContain('data-zone="mid" data-zone-role="spot"');
+      expect(planeSvg).toContain('data-axis="effort"');
+      expect(planeSvg).toContain('data-axis="impact"');
+
+      const spectrum = await client.callTool({
+        name: 'generate_board',
+        arguments: { shape: 'spectrum', axis: 'stance', stops: 4 },
+      });
+      expect(spectrum.isError ?? false, textOf(spectrum)).toBe(false);
+      const spectrumPayload = JSON.parse(textOf(spectrum)) as { svg: string };
+      expect(spectrumPayload.svg.match(/class="tick"/g)).toHaveLength(4);
+
+      const radial = await client.callTool({
+        name: 'generate_board',
+        arguments: { shape: 'radial', arms: ['n', 'e', 's', 'w'] },
+      });
+      expect(radial.isError ?? false, textOf(radial)).toBe(false);
+      const radialPayload = JSON.parse(textOf(radial)) as { svg: string };
+      const radialSvg = radialPayload.svg;
+      expect(radialSvg).toContain('data-axis="n"');
+      expect(radialSvg).toContain('data-axis="w"');
+
+      const badRadial = await client.callTool({
+        name: 'generate_board',
+        arguments: { shape: 'radial', arms: ['n', 'e'] },
+      });
+      expect(badRadial.isError).toBe(true);
+      expect(textOf(badRadial)).toContain('3 to 8');
+
+      const missing = await client.callTool({
+        name: 'generate_board',
+        arguments: { shape: 'grid' },
+      });
+      expect(missing.isError).toBe(true);
+      expect(textOf(missing)).toContain('columns');
+
+      peer.startString(boardPlan());
+      await peer.waitFor(() => peer.view.stepId === 'place');
+
+      const boardResource = await client.readResource({ uri: 'libcon://board' });
+      const board = JSON.parse(resourceText(boardResource.contents) || '{}') as {
+        stepId: string;
+        stepTitle: string;
+        board: { id: string; title: string; svg: string; axes?: Array<{ id: string }> } | null;
+        zones: Array<{ artifactId: string; id: string; label: string; prompt?: string }>;
+        axes: Array<{ id: string; label: string; low: string; high: string }>;
+      };
+      expect(board.stepId).toBe('place');
+      expect(board.stepTitle).toBe('Place cards');
+      expect(board.board?.id).toBe('map');
+      expect(board.board?.svg).toBe(BOARD_SVG);
+      expect(board.axes.map((axis) => axis.id)).toEqual(['x', 'y']);
+      expect(board.zones).toEqual(ZONES.map((zone) => ({ artifactId: 'cards', ...zone })));
+
+      const posted = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'cards', text: 'A card in need of a zone' },
+      });
+      expect(posted.isError ?? false, textOf(posted)).toBe(false);
+      const artifacts = await client.readResource({ uri: 'libcon://artifacts' });
+      const parsed = JSON.parse(resourceText(artifacts.contents) || '{}') as {
+        artifacts: Array<{ artifactId: string; noteId?: string }>;
+      };
+      const noteId = parsed.artifacts.find((entry) => entry.artifactId === 'cards')?.noteId;
+      expect(typeof noteId).toBe('string');
+
+      const placed = await client.callTool({
+        name: 'place_in_zone',
+        arguments: { artifactId: 'cards', noteId, zone: 'q2' },
+      });
+      expect(placed.isError ?? false, textOf(placed)).toBe(false);
+      const stored = peer.state.artifacts.find(
+        (artifact) => artifact.artifactId === 'cards' && artifact.noteId === noteId,
+      );
+      expect(stored?.zone).toBe('q2');
+
+      const refusedZone = await client.callTool({
+        name: 'place_in_zone',
+        arguments: { artifactId: 'cards', noteId, zone: 'nowhere' },
+      });
+      expect(refusedZone.isError).toBe(true);
+      expect(textOf(refusedZone)).toContain('invalid');
+      expect(stored?.zone).toBe('q2');
+
+      const refusedCard = await client.callTool({
+        name: 'place_in_zone',
+        arguments: { artifactId: 'cards', noteId: 'n999', zone: 'q2' },
+      });
+      expect(refusedCard.isError).toBe(true);
+      expect(textOf(refusedCard)).toContain('unknown-note');
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
+  it('refuses place_in_zone to an agent admitted with observe only', async () => {
+    const roomId = 'rmcpboardperm';
+    const { room, factory } = fakeRoom();
+    const host = await BridgePeer.start({
+      host: true,
+      invite: inviteOf(roomId),
+      name: 'HostBot',
+      scope: [],
+      relay: true,
+      webSocket: factory,
+    });
+    host.startString(boardPlan());
+    const guest = await BridgePeer.start({
+      invite: inviteOf(roomId),
+      name: 'Observer',
+      scope: ['observe'],
+      relay: true,
+      webSocket: room.factory,
+    });
+    try {
+      await host.waitFor(() => host.state.roster.some((member) => member.peer === guest.peerId));
+      const client = await clientFor(guest);
+      const refused = await client.callTool({
+        name: 'place_in_zone',
+        arguments: { artifactId: 'cards', noteId: 'n1', zone: 'q1' },
+      });
+      expect(refused.isError).toBe(true);
+      expect(textOf(refused)).toContain('missing-capability');
+    } finally {
+      guest.close();
+      host.close();
+    }
+  }, 20_000);
+});

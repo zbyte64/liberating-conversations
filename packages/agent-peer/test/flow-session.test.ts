@@ -209,7 +209,7 @@ describe('flow session: participant view', () => {
   it('shows a card’s stored zone in my notes and the artifact view', () => {
     const { host, participant } = room();
     const definition = structureDefinitionSchema.parse({
-      id: 'zoned-flow',
+      id: 'x-zoned-flow',
       title: 'Zoned flow',
       summary: 'One step with declared zones.',
       attribution: { authors: 'Us', url: 'https://example.test/zoned-flow' },
@@ -540,10 +540,10 @@ function asyncGatePlan(gate: Gate, personalTimerMs = 120_000): LsStringPlan {
     title: 'Gate string',
     summary: 'An async step, then a sync step.',
     invitation: 'What waits for the gate?',
-    steps: [{ structureId: 'gate-structure', run: 'full', carryOver: [] }],
+    steps: [{ structureId: 'x-gate-structure', run: 'full', carryOver: [] }],
     structures: [
       {
-        id: 'gate-structure',
+        id: 'x-gate-structure',
         title: 'Gate structure',
         summary: 'An async step, then a sync step.',
         invitation: 'What waits for the gate?',

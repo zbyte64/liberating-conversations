@@ -40,6 +40,7 @@ export {
 export {
   capabilityFor,
   changeNextCommand,
+  checkCommandPlans,
   DEFAULT_STRUCTURE,
   findStructure,
   FLOW_TOPIC,

@@ -17,7 +17,6 @@
   import { NOTE_COLORS } from './board';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { asPlacedCard, type SurfaceProps } from './props';
-  import TemplateArt from './TemplateArt.svelte';
   import ValueChainMap from './ValueChainMap.svelte';
   import {
     bandOfStep,
@@ -33,7 +32,7 @@
     type Place,
     placeOfTopLeft,
     placePeople,
-    RING_DRAWING,
+    RING_RADIUS,
     relationsBetween,
     ringLabelRects,
     ringOf,
@@ -100,7 +99,7 @@
   let introductionDraft = $state('');
 
   /** A placement board on the network map is a value chain map, not the ring of people. */
-  const planeLayout = $derived(view.surface?.board !== undefined && view.placements.length > 0);
+  const planeBoard = $derived(view.surface?.board !== undefined && view.placements.length > 0);
 
   const steps = $derived(view.structureSteps.map((step) => step.id));
   const declares = (artifactId: string): boolean =>
@@ -545,7 +544,34 @@
   onDestroy(commitTorn);
 </script>
 
-{#if planeLayout}
+{#snippet rings()}
+  <svg
+    class="template-art"
+    viewBox="0 0 1000 1000"
+    preserveAspectRatio="none"
+    aria-hidden="true"
+    data-testid="template-art"
+    data-drawn="true"
+  >
+    <ellipse
+      cx="500"
+      cy="500"
+      rx={RING_RADIUS.core * 1000}
+      ry={RING_RADIUS.core * 1000}
+      stroke-width="2.5"
+    />
+    <ellipse
+      cx="500"
+      cy="500"
+      rx={RING_RADIUS.immediate * 1000}
+      ry={RING_RADIUS.immediate * 1000}
+      stroke-width="2.5"
+      stroke-dasharray="10 8"
+    />
+  </svg>
+{/snippet}
+
+{#if planeBoard}
   <ValueChainMap {view} {ownPeerId} {onLink} />
 {:else}
   <section class="surface network-map" class:nm-room={sideBySide} data-testid="network-map">
@@ -572,7 +598,7 @@
             <section class="nm-mini" data-testid="network-mini-map" data-owner={map.owner}>
               <h4 class="nm-mini-title">{map.ownerName}’s map</h4>
               <div class="nm-mini-square">
-                <TemplateArt drawing={RING_DRAWING} />
+                {@render rings()}
                 <svg
                   class="nm-mini-edges"
                   viewBox="0 0 100 100"
@@ -675,7 +701,7 @@
               style:width="{square.side}px"
               style:height="{square.side}px"
             >
-              <TemplateArt drawing={RING_DRAWING} />
+              {@render rings()}
               <span class="nm-ring-label nm-label-core">Core</span>
               <span class="nm-ring-label nm-label-immediate">Immediate</span>
               <span class="nm-ring-label nm-label-periphery">Periphery</span>

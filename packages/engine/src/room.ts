@@ -161,6 +161,8 @@ export class FlowHost {
     readonly stateHostAgent?: boolean;
     /** Commands one peer may send; forwarded to the engine's host. */
     readonly rateLimit?: RateLimit;
+    /** Host-runtime validation before the engine's own command check. */
+    readonly checkCommand?: (state: SessionState, command: Command) => string | undefined;
   }) {
     this.#transport = options.transport;
     this.#stateHostPeer = options.stateHost;
@@ -173,6 +175,7 @@ export class FlowHost {
       ...(options.roomHost !== undefined ? { roomHost: options.roomHost } : {}),
       clock: options.clock ?? fixedClock(0),
       ...(options.rateLimit !== undefined ? { rateLimit: options.rateLimit } : {}),
+      ...(options.checkCommand !== undefined ? { checkCommand: options.checkCommand } : {}),
       // Every seq this host issues lands in the log as it is numbered (ADR 0026). `run`,
       // `admitMember`, `rename` and `rekey` all number events themselves, and a log built only
       // from broadcasts would skip the admissions — a hole that stops every replica for good,

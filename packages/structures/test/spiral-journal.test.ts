@@ -10,8 +10,11 @@ import {
   STRUCTURES,
   artifactKindSchema,
   findStructure,
+  spiralJournal,
   stepArtifactSchema,
+  structureDefinitionSchema,
   surfaceSchema,
+  type StructureInput,
 } from '../src/index.js';
 
 describe('note statuses on an artifact kind', () => {
@@ -59,40 +62,43 @@ describe('carrying a status through a step artifact', () => {
 });
 
 describe('the active zone of a template board', () => {
-  const spiralLayout = {
-    kind: 'scene' as const,
-    scene: 'spiral' as const,
-    zones: [
-      { id: 'top-left', label: 'Protect' },
-      { id: 'top-right', label: 'Resist' },
-      { id: 'bottom-right', label: 'Invent' },
-      { id: 'bottom-left', label: 'Let go' },
-    ],
+  const copy = (): StructureInput => structuredClone(spiralJournal);
+  const protect = (input: StructureInput) => {
+    const step = input.steps.find((candidate) => candidate.id === 'protect');
+    if (step === undefined) throw new Error('the protect step exists');
+    return step;
   };
-  it('names a zone of the layout it is drawn on', () => {
-    expect(
-      surfaceSchema.safeParse({
-        component: 'template-board',
-        layout: spiralLayout,
-        activeZone: 'top-left',
-      }).success,
-    ).toBe(true);
+  const valid = (input: StructureInput): boolean =>
+    structureDefinitionSchema.safeParse(input).success;
+
+  it('names a zone the step’s notes artifact declares', () => {
+    expect(valid(copy())).toBe(true);
   });
 
-  it('rejects a zone the layout does not have', () => {
-    expect(
-      surfaceSchema.safeParse({
-        component: 'template-board',
-        layout: spiralLayout,
-        activeZone: 'centre',
-      }).success,
-    ).toBe(false);
+  it('rejects a zone the notes artifact does not have', () => {
+    const input = copy();
+    const step = protect(input);
+    if (step.surface === undefined) throw new Error('the protect step draws a board');
+    step.surface.activeZone = 'centre';
+    expect(valid(input)).toBe(false);
   });
 
   it('rejects an active zone on a surface that is not a template board', () => {
     expect(
       surfaceSchema.safeParse({ component: 'chatterfall', activeZone: 'top-left' }).success,
     ).toBe(false);
+  });
+
+  it('declares pages on every template-board step, and the schema accepts pages there only', () => {
+    const boardSteps = spiralJournal.steps.filter(
+      (step) => step.surface?.component === 'template-board',
+    );
+    expect(boardSteps.length).toBeGreaterThan(0);
+    for (const step of boardSteps) expect(step.surface?.pages).toBe(true);
+    expect(
+      surfaceSchema.safeParse({ component: 'template-board', board: 'page', pages: true }).success,
+    ).toBe(true);
+    expect(surfaceSchema.safeParse({ component: 'chatterfall', pages: true }).success).toBe(false);
   });
 });
 
