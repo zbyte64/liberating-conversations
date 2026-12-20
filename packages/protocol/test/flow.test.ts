@@ -106,6 +106,22 @@ describe('flow engine bodies (Phase 2 wiring)', () => {
         type: 'flow-knock',
         seq: 0,
         clock,
+        requested: ['relay'],
+      }).success,
+    ).toBe(true);
+    expect(
+      flowKnockMessageSchema.safeParse({
+        type: 'flow-knock',
+        seq: 0,
+        clock,
+        requested: Array.from({ length: 11 }, () => 'observe'),
+      }).success,
+    ).toBe(false);
+    expect(
+      flowKnockMessageSchema.safeParse({
+        type: 'flow-knock',
+        seq: 0,
+        clock,
         requested: ['not-a-capability'],
       }).success,
     ).toBe(false);

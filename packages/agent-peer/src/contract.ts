@@ -1,0 +1,268 @@
+/**
+ * The step contract: what the current step asks, as pure data for a surface with no room UI
+ * (ADR 0037). It carries the ask, the re-entry lines, cost, visibility, tempo, the gate and one
+ * input per artifact a person writes in the step. It names no presentation (no surface, layout
+ * or board names): a surface decides how to show the ask.
+ *
+ * Derived from the view's already-computed visibility (so held values and agent exclusions are
+ * never leaked) and the session state's current step plan (duration, declarations, options).
+ * When a step declares an artifact kind the contract cannot express, `inputs` is empty and
+ * `unsupported` says why. On an `agents-excluded` step the contract still states the ask, but
+ * every `over` card list is empty (pointer-only).
+ */
+import { currentStep, type SessionState, type StepPlan } from '@libcon/engine';
+
+import type { FlowView, GateView } from './flow-session.js';
+
+/** One visible card a choice, vote or placement input is cast over. */
+export interface ContractCard {
+  readonly noteId: string;
+  readonly text: string;
+  readonly ownerName: string;
+}
+
+/** When an input's values open: immediately, or as the declaration seals them. */
+export type ContractReveal = 'immediate' | 'release' | 'step-end' | 'gate' | 'never';
+
+interface ContractInputBase {
+  readonly artifactId: string;
+  readonly label: string;
+  readonly held: boolean;
+  readonly reveal: ContractReveal;
+}
+
+export interface ContractTextInput extends ContractInputBase {
+  readonly kind: 'text';
+  readonly prefix?: string;
+  /** Maximum length of the text (characters). */
+  readonly max: number;
+}
+
+export interface ContractChooseInput extends ContractInputBase {
+  readonly kind: 'choose';
+  readonly options: readonly { readonly id: string; readonly label: string }[];
+  readonly over: readonly ContractCard[];
+}
+
+export interface ContractVoteInput extends ContractInputBase {
+  readonly kind: 'vote';
+  /** The points budget a voter may spend. */
+  readonly budget: number;
+  readonly over: readonly ContractCard[];
+}
+
+export interface ContractPlaceInput extends ContractInputBase {
+  readonly kind: 'place';
+  readonly axes: readonly string[];
+  readonly over: readonly ContractCard[];
+}
+
+export type ContractInput =
+  ContractTextInput | ContractChooseInput | ContractVoteInput | ContractPlaceInput;
+
+/** The current step's contract, as `libcon://contract` serves it. */
+export interface StepContract {
+  readonly structureId: string;
+  readonly structureName: string;
+  readonly stepId: string;
+  readonly stepTitle: string;
+  /** The step how-to / question shown to people. */
+  readonly prompt: string;
+  /** 2–3 lines: where we are, what came before. */
+  readonly reentry: readonly string[];
+  /** How long the step takes and what it asks for, e.g. "about 4 minutes, one proposal". */
+  readonly cost: string;
+  readonly visibility: 'group' | 'all' | 'agents-excluded';
+  readonly tempo: 'sync' | 'async';
+  readonly gate: GateView | null;
+  /** One per artifact a person writes in this step. */
+  readonly inputs: readonly ContractInput[];
+  /** Set when the step cannot be expressed (`inputs` is empty then). */
+  readonly unsupported?: string;
+}
+
+/** The engine's text ceiling for a note (characters). */
+const NOTE_MAX_CHARS = 2000;
+
+/** Two or three lines: where we are, what came before. */
+function reentryOf(state: SessionState, view: FlowView): string[] {
+  const lines: string[] = [];
+  if (view.stepTitle !== '') {
+    lines.push(
+      `Structure ${view.structureIndex + 1} of ${view.structureCount} (${view.structureTitle}), ` +
+        `step ${view.stepIndex + 1} of ${view.stepCount}: ${view.stepTitle}.`,
+    );
+  } else {
+    lines.push('No step is running yet.');
+  }
+  const previousStep = view.structureSteps[view.stepIndex - 1];
+  if (previousStep !== undefined) {
+    lines.push(`Before this: ${previousStep.title}.`);
+  } else if (view.structureIndex > 0) {
+    const previousEntry = state.string.steps[view.structureIndex - 1];
+    const previousStructure = state.string.structures.find(
+      (structure) => structure.id === previousEntry?.structureId,
+    );
+    lines.push(
+      previousStructure !== undefined
+        ? `Opens after ${previousStructure.title}.`
+        : `Opens structure ${view.structureIndex + 1} of ${view.structureCount}.`,
+    );
+  } else {
+    lines.push('This is the first step of the string.');
+  }
+  if (view.rounds > 1) {
+    lines.push(`Round ${view.round} of ${view.rounds}.`);
+  } else if (view.question !== '') {
+    lines.push(`Invitation: ${view.question}`);
+  }
+  return lines.slice(0, 3);
+}
+
+/** One readable phrase for an input in the cost line. */
+function askOf(input: ContractInput): string {
+  const label = input.label.toLowerCase();
+  switch (input.kind) {
+    case 'text':
+      return `one ${label}`;
+    case 'choose':
+      return `one ${label} choice per card`;
+    case 'vote':
+      return `a budget of ${input.budget} points for ${label}`;
+    case 'place':
+      return `one placement per card for ${label}`;
+  }
+}
+
+/** The cost line: approximate minutes and what the step asks for. */
+function costOf(step: StepPlan, inputs: readonly ContractInput[]): string {
+  const minutes = Math.max(1, Math.round(step.durationMs / 60_000));
+  const duration = `about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  const asks = inputs.map(askOf);
+  return asks.length === 0 ? duration : `${duration}, ${asks.join('; ')}`;
+}
+
+/** Visible cards of one artifact (or of every note artifact when `artifactId` is omitted). */
+function cardsOf(
+  view: FlowView,
+  artifactId: string | undefined,
+  excludeArtifactId?: string,
+): ContractCard[] {
+  const seen = new Set<string>();
+  const cards: ContractCard[] = [];
+  for (const artifact of view.artifacts) {
+    if (artifact.noteId === undefined) continue;
+    if (artifactId !== undefined) {
+      if (artifact.artifactId !== artifactId) continue;
+    } else if (artifact.artifactId === excludeArtifactId) {
+      continue;
+    }
+    if (seen.has(artifact.noteId)) continue;
+    seen.add(artifact.noteId);
+    cards.push({
+      noteId: artifact.noteId,
+      text: artifact.text,
+      ownerName: artifact.ownerName,
+    });
+  }
+  return cards;
+}
+
+/** The step contract derived from the current view and session state. */
+export function stepContractOf(state: SessionState, view: FlowView): StepContract {
+  const step = currentStep(state);
+  const base = {
+    structureId: view.structureId,
+    structureName: view.structureTitle,
+    stepId: view.stepId,
+    stepTitle: view.stepTitle,
+    prompt: view.prompt,
+    visibility: view.visibility,
+    tempo: view.tempo,
+    gate: view.gate,
+  };
+  const reentry = reentryOf(state, view);
+  if (step === undefined || view.stepId === '') {
+    return {
+      ...base,
+      reentry,
+      cost: 'no step is running',
+      inputs: [],
+      unsupported: 'No step is running.',
+    };
+  }
+
+  const pointersOnly = step.visibility === 'agents-excluded';
+  const inputs: ContractInput[] = [];
+  const unsupported: string[] = [];
+  for (const declared of step.artifacts) {
+    if (declared.kind === 'none' || declared.writer === 'facilitator') continue;
+    const label = declared.label ?? declared.id;
+    const held = declared.held === true;
+    const reveal: ContractReveal = held ? (declared.reveal ?? 'release') : 'immediate';
+    switch (declared.kind) {
+      case 'notes':
+      case 'list':
+      case 'commitment':
+        inputs.push({
+          kind: 'text',
+          artifactId: declared.id,
+          label,
+          ...(declared.prefix !== undefined ? { prefix: declared.prefix } : {}),
+          max: NOTE_MAX_CHARS,
+          held,
+          reveal,
+        });
+        break;
+      case 'choice':
+        inputs.push({
+          kind: 'choose',
+          artifactId: declared.id,
+          label,
+          options: (declared.options ?? []).map((option) => ({
+            id: option.id,
+            label: option.label,
+          })),
+          over: pointersOnly ? [] : cardsOf(view, declared.of),
+          held,
+          reveal,
+        });
+        break;
+      case 'votes':
+        inputs.push({
+          kind: 'vote',
+          artifactId: declared.id,
+          label,
+          budget: declared.jar ?? 3,
+          over: pointersOnly ? [] : cardsOf(view, undefined, declared.id),
+          held,
+          reveal,
+        });
+        break;
+      case 'placement':
+        inputs.push({
+          kind: 'place',
+          artifactId: declared.id,
+          label,
+          axes: [...(declared.axes ?? [])],
+          over: pointersOnly ? [] : cardsOf(view, declared.of),
+          held,
+          reveal,
+        });
+        break;
+      default:
+        unsupported.push(`${label} is ${declared.kind}, which the step contract cannot express`);
+        break;
+    }
+  }
+  if (unsupported.length > 0) {
+    return {
+      ...base,
+      reentry,
+      cost: costOf(step, []),
+      inputs: [],
+      unsupported: unsupported.join('; '),
+    };
+  }
+  return { ...base, reentry, cost: costOf(step, inputs), inputs };
+}

@@ -203,6 +203,7 @@ interface Commitment {
   readonly stepId: string;
   readonly artifactId: string;
   readonly due?: string;
+  readonly relayedBy?: string;
   readonly updatedAt: number;
 }
 
@@ -225,6 +226,7 @@ function commitmentsOf(state: SessionState, viewer: string | null = null): Commi
         stepId: output.stepId,
         artifactId: output.artifactId,
         ...(output.due !== undefined ? { due: output.due } : {}),
+        ...(output.relayedBy !== undefined ? { relayedBy: output.relayedBy } : {}),
         updatedAt: output.updatedAt,
       });
     }
@@ -380,11 +382,15 @@ function chainBullets(
     ) {
       continue;
     }
-    bullets.push(`- ${ownerLabel(state, chain.root.owner)}:`);
+    const relayed = (value: Artifact): string =>
+      value.relayedBy === undefined ? '' : ` (relayed by ${ownerLabel(state, value.relayedBy)})`;
+    bullets.push(`- ${ownerLabel(state, chain.root.owner)}${relayed(chain.root)}:`);
     for (const node of chain.nodes) {
       const tag =
         node.value.owner === chain.root.owner ? '' : ` (${ownerLabel(state, node.value.owner)})`;
-      bullets.push(`${'  '.repeat(node.depth + 1)}- ${node.value.text}${tag}`);
+      bullets.push(
+        `${'  '.repeat(node.depth + 1)}- ${node.value.text}${tag}${relayed(node.value)}`,
+      );
     }
   }
   return bullets;
@@ -543,6 +549,10 @@ function declaredBlock(
         ? chainBullets(state, structure, stepIndex, declared, instance, values)
         : values.flatMap((value) => {
             const who = ownerLabel(state, value.owner);
+            const relayed =
+              value.relayedBy === undefined
+                ? ''
+                : ` (relayed by ${ownerLabel(state, value.relayedBy)})`;
             const zones = declared.kind === 'notes' ? zoneLabelsFor(step, value.pos) : [];
             const suffix = zones.length > 0 ? ` — ${zones.join(', ')}` : '';
             const lines = linesOf(state, declared, [value], instance, step.artifacts, outputs).map(
@@ -551,9 +561,9 @@ function declaredBlock(
             if (declared.kind === 'list') {
               return lines.length === 0
                 ? []
-                : [`- ${who}:`, ...lines.map((item, i) => `  ${i + 1}. ${item}`)];
+                : [`- ${who}${relayed}:`, ...lines.map((item, i) => `  ${i + 1}. ${item}`)];
             }
-            return lines.map((line) => `- ${who}: ${line}`);
+            return lines.map((line) => `- ${who}${relayed}: ${line}`);
           });
   if (bullets.length === 0) return statement;
   const cards = `#### ${declared.label ?? declared.id}\n\n${bullets.join('\n')}`;
@@ -687,10 +697,13 @@ export function exportSessionMarkdown(options: {
   } else {
     blocks.push(
       commitments
-        .map(
-          (commitment) =>
-            `- ${ownerLabel(state, commitment.owner)}: ${commitmentLine(state, commitment)}`,
-        )
+        .map((commitment) => {
+          const relayed =
+            commitment.relayedBy === undefined
+              ? ''
+              : ` (relayed by ${ownerLabel(state, commitment.relayedBy)})`;
+          return `- ${ownerLabel(state, commitment.owner)}${relayed}: ${commitmentLine(state, commitment)}`;
+        })
         .join('\n'),
     );
   }
@@ -729,7 +742,13 @@ export function sessionSummaryText(state: SessionState, viewer: string | null = 
   if (commitments.length > 0) {
     lines.push('Commitments:');
     for (const commitment of commitments) {
-      lines.push(`- ${ownerLabel(state, commitment.owner)}: ${commitmentLine(state, commitment)}`);
+      const relayed =
+        commitment.relayedBy === undefined
+          ? ''
+          : ` (relayed by ${ownerLabel(state, commitment.relayedBy)})`;
+      lines.push(
+        `- ${ownerLabel(state, commitment.owner)}${relayed}: ${commitmentLine(state, commitment)}`,
+      );
     }
   }
   return lines.join('\n');

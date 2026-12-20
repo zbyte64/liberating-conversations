@@ -32,6 +32,7 @@ export const CAPABILITIES = [
   'organize',
   'facilitate',
   'design',
+  'relay',
   'host:admit',
   'host:grant',
   'host:kick',
@@ -52,6 +53,7 @@ export const HOST_CAPABILITIES: readonly CapabilityName[] = [
   'host:kick',
   'host:settings',
   'facilitate',
+  'relay',
 ];
 
 /** The scopes a human holds on admission — what the host hands somebody who asks for nothing. */
@@ -69,6 +71,7 @@ export const AGENT_CAPABILITIES: readonly CapabilityName[] = [
   'organize',
   'facilitate',
   'design',
+  'relay',
 ];
 
 /** What a host grants an agent knock that requests no scope: read, and contribute. */

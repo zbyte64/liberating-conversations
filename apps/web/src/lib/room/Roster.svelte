@@ -27,6 +27,8 @@
 
   /** The member whose removal is waiting for a second press, if any. */
   let confirming = $state<string | null>(null);
+  /** The member whose relay grant was just made: a host's decision worth a warning line. */
+  let relayWarned = $state<string | null>(null);
 </script>
 
 <section class="flex flex-col gap-3" aria-labelledby="roster-heading" data-testid="flow-roster">
@@ -58,6 +60,11 @@
               <span data-testid="agent-badge">agent</span>
             </span>
           {/if}
+          {#if member.invited}
+            <span class="badge badge-outline badge-sm" data-testid="roster-invited">
+              invited · not joined yet
+            </span>
+          {/if}
           <span class="text-sm opacity-75">{member.roles.join(', ')}</span>
         </div>
         <p class="text-xs opacity-75" data-testid="member-capabilities">
@@ -79,15 +86,31 @@
                     data-testid="cap-toggle"
                     data-cap={capability}
                     checked={member.capabilities.includes(capability)}
-                    onchange={(event) =>
-                      event.currentTarget.checked
-                        ? onGrant(member.peer, [capability])
-                        : onRevoke(member.peer, [capability])}
+                    onchange={(event) => {
+                      if (event.currentTarget.checked) {
+                        if (capability === 'relay') relayWarned = member.peer;
+                        onGrant(member.peer, [capability]);
+                      } else {
+                        if (relayWarned === member.peer && capability === 'relay')
+                          relayWarned = null;
+                        onRevoke(member.peer, [capability]);
+                      }
+                    }}
                   />
                   {PERMISSION_WORDS[capability]}
                 </label>
               {/each}
             </div>
+            {#if relayWarned === member.peer || member.capabilities.includes('relay')}
+              <p
+                class="mt-2 text-xs leading-snug text-warning"
+                role="status"
+                data-testid="relay-warning"
+              >
+                Relay lets {member.name} write as another member, verbatim — only grant it to someone
+                trusted.
+              </p>
+            {/if}
             <div class="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"

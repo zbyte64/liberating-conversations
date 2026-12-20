@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildInviteUrl,
+  buildPersonalInviteUrl,
   generateKey,
   generateRoomId,
   insecureContextMessage,
   keyStorageName,
   parseInviteUrl,
+  parsePersonalInviteUrl,
   readKeyFromHash,
+  readMemberSecretFromHash,
   recallRoomKey,
   rememberRoomKey,
   roomKeyFromInvite,
+  stripInviteSecretsFromHash,
   toRoomWebSocketUrl,
 } from '../src/lib/urls';
 
@@ -85,5 +89,47 @@ describe('room creation in the browser', () => {
     rememberRoomKey(roomId, key, storage as unknown as Storage);
     expect(recallRoomKey(roomId, storage as unknown as Storage)).toBe(key);
     expect(keyStorageName(roomId)).toContain(roomId);
+  });
+});
+
+describe('personal links', () => {
+  const secret = 'ab'.repeat(32);
+  const key = 'k'.repeat(43);
+
+  it('puts the key and member secret in the fragment, key first', () => {
+    const link = buildPersonalInviteUrl('https://example.test', 'r1', 'key-1', secret);
+    expect(link).toBe(`https://example.test/r/r1#k=key-1&m=${secret}`);
+    const url = new URL(link);
+    expect(url.search).toBe('');
+    expect(url.hash).toBe(`#k=key-1&m=${secret}`);
+  });
+
+  it('round-trips room, key and member secret out of a personal link', () => {
+    const link = buildPersonalInviteUrl('http://localhost:5173', 'Rm_9-x', key, secret);
+    expect(parsePersonalInviteUrl(link)).toEqual({
+      url: link,
+      roomId: 'Rm_9-x',
+      key,
+      memberSecret: secret,
+    });
+  });
+
+  it('rejects a personal link missing its key or member secret', () => {
+    expect(() => parsePersonalInviteUrl(`https://example.test/r/r1#k=${key}`)).toThrow(
+      'member secret',
+    );
+    expect(() => parsePersonalInviteUrl(`https://example.test/r/r1#m=${secret}`)).toThrow(
+      'room key',
+    );
+    expect(readMemberSecretFromHash(`#m=${secret.toUpperCase()}`)).toBeNull();
+    expect(readMemberSecretFromHash(`#m=${secret}`)).toBe(secret);
+  });
+
+  it('strips both secrets from the hash and keeps other parameters', () => {
+    expect(stripInviteSecretsFromHash(`#k=key-1&m=${secret}`)).toBe('');
+    expect(stripInviteSecretsFromHash(`#k=key-1&m=${secret}&x=1`)).toBe('#x=1');
+    expect(stripInviteSecretsFromHash('#k=key-1')).toBe('');
+    expect(stripInviteSecretsFromHash('#x=1')).toBe('#x=1');
+    expect(stripInviteSecretsFromHash('')).toBe('');
   });
 });

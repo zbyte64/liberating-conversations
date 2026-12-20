@@ -1,0 +1,306 @@
+/**
+ * The step contract (`libcon://contract`): consent-round steps, an agents-excluded step
+ * (pointer-only `over` lists) and an unsupported artifact kind. Also covers proxy authorship
+ * through the flow layer: a sender holding `relay` may send a relayed write it lacks the
+ * command's own capability for, and views carry `relayedBy` as the relayer's name.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { seatHash, type FlowTransport, type LsStringPlan } from '@libcon/engine';
+import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
+
+import { stepContractOf } from '../src/contract.js';
+import { FlowSession, planForStructure } from '../src/flow-session.js';
+import type {
+  ContractChooseInput,
+  ContractPlaceInput,
+  ContractTextInput,
+} from '../src/contract.js';
+
+function hostSession(ownName = 'Steward'): FlowSession {
+  return new FlowSession({
+    role: 'state-host',
+    ownPeerId: 'host',
+    sessionId: 'contract-room',
+    transport: { send: () => undefined, broadcast: () => undefined },
+    ownName,
+    now: () => 1_000,
+  });
+}
+
+/** A one-step structure with the given visibility and artifacts, as an LsStringPlan. */
+function oneStepPlan(
+  id: string,
+  visibility: 'all' | 'group' | 'agents-excluded',
+  artifacts: readonly Record<string, unknown>[],
+): LsStringPlan {
+  const structure = summarizeStructure(
+    structureDefinitionSchema.parse({
+      id,
+      title: 'Fixture',
+      summary: 'A step-contract fixture.',
+      attribution: { authors: 'Tests', url: 'https://example.test/fixture' },
+      invitation: 'What are we doing?',
+      steps: [
+        {
+          id: 'step',
+          title: 'Step',
+          prompt: 'Do the step.',
+          grouping: { kind: 'all' },
+          durationMs: 120_000,
+          artifacts,
+          visibility,
+        },
+      ],
+    }),
+  );
+  return {
+    id: `${id}-string`,
+    title: 'Fixture string',
+    summary: 'A step-contract fixture.',
+    invitation: 'What are we doing?',
+    steps: [{ structureId: id, run: 'full', carryOver: [] }],
+    structures: [structure],
+  };
+}
+
+describe('stepContractOf on consent-round', () => {
+  it('states the propose step as one prefixed text input', () => {
+    const host = hostSession();
+    host.startString(planForStructure('consent-round'));
+    expect(host.view().stepId).toBe('propose');
+    const contract = stepContractOf(host.state, host.view());
+    expect(contract).toMatchObject({
+      structureId: 'consent-round',
+      structureName: 'Consent Round',
+      stepId: 'propose',
+      stepTitle: 'Compose proposals',
+      visibility: 'group',
+      tempo: 'sync',
+      gate: null,
+    });
+    expect(contract.prompt).toContain('We propose that');
+    expect(contract.reentry.length).toBeGreaterThanOrEqual(2);
+    expect(contract.reentry.length).toBeLessThanOrEqual(3);
+    expect(contract.cost).toContain('minutes');
+    expect(contract.unsupported).toBeUndefined();
+    const input = contract.inputs.find(
+      (candidate): candidate is ContractTextInput =>
+        candidate.kind === 'text' && candidate.artifactId === 'proposals',
+    );
+    expect(input).toEqual({
+      kind: 'text',
+      artifactId: 'proposals',
+      label: 'Proposal',
+      prefix: 'We propose that ',
+      max: 2000,
+      held: false,
+      reveal: 'immediate',
+    });
+  });
+
+  it('states the consent step over the carried proposal cards and seals the verdict', () => {
+    const host = hostSession();
+    host.admitPeer('ada', 'Ada', ['observe', 'contribute']);
+    host.admitPeer('bo', 'Bo', ['observe', 'contribute']);
+    host.startString(planForStructure('consent-round'));
+    host.command({
+      type: 'postNote',
+      artifactId: 'proposals',
+      text: 'We propose that we publish on Friday',
+      relayFor: 'ada',
+    });
+    host.command({
+      type: 'postNote',
+      artifactId: 'proposals',
+      text: 'We propose that we keep a written agenda',
+      relayFor: 'bo',
+    });
+    host.advance();
+
+    const contract = stepContractOf(host.state, host.view());
+    expect(contract.stepId).toBe('consent');
+    expect(contract.stepTitle).toBe('Consent round');
+    expect(contract.visibility).toBe('all');
+    expect(contract.unsupported).toBeUndefined();
+    const choose = contract.inputs.find(
+      (candidate): candidate is ContractChooseInput =>
+        candidate.kind === 'choose' && candidate.artifactId === 'verdict',
+    );
+    expect(choose).toMatchObject({
+      kind: 'choose',
+      artifactId: 'verdict',
+      label: 'Consent',
+      held: true,
+      reveal: 'step-end',
+    });
+    expect(choose?.options).toEqual([
+      { id: 'agree', label: 'Agree' },
+      { id: 'not-yet', label: 'Not yet' },
+      { id: 'object', label: 'Object' },
+    ]);
+    expect(choose?.over.map((card) => [card.text, card.ownerName])).toEqual([
+      ['We propose that we publish on Friday', 'Ada'],
+      ['We propose that we keep a written agenda', 'Bo'],
+    ]);
+    for (const card of choose?.over ?? []) expect(card.noteId).not.toBe('');
+  });
+
+  it('states the rework step with the verdict unsealed and the rework notes as text', () => {
+    const host = hostSession();
+    host.startString(planForStructure('consent-round'));
+    host.command({
+      type: 'postNote',
+      artifactId: 'proposals',
+      text: 'We propose that we meet monthly',
+    });
+    host.advance();
+    host.advance();
+    expect(host.view().stepId).toBe('rework');
+    const contract = stepContractOf(host.state, host.view());
+    expect(contract.stepId).toBe('rework');
+    expect(contract.unsupported).toBeUndefined();
+    const verdict = contract.inputs.find(
+      (candidate): candidate is ContractChooseInput =>
+        candidate.kind === 'choose' && candidate.artifactId === 'verdict',
+    );
+    expect(verdict).toMatchObject({ held: false, reveal: 'immediate' });
+    const rework = contract.inputs.find(
+      (candidate): candidate is ContractTextInput =>
+        candidate.kind === 'text' && candidate.artifactId === 'rework',
+    );
+    expect(rework).toMatchObject({
+      kind: 'text',
+      artifactId: 'rework',
+      label: 'Rework note',
+      max: 2000,
+      held: false,
+      reveal: 'immediate',
+    });
+  });
+});
+
+describe('stepContractOf on an agents-excluded step', () => {
+  it('keeps the ask and the choices but leaves every over list empty', () => {
+    const host = hostSession();
+    host.startString(
+      oneStepPlan('excluded-fixture', 'agents-excluded', [
+        { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' },
+        {
+          id: 'verdict',
+          kind: {
+            kind: 'choice',
+            of: 'ideas',
+            options: [
+              { id: 'agree', label: 'Agree' },
+              { id: 'not-yet', label: 'Not yet' },
+              { id: 'object', label: 'Object' },
+            ],
+            consent: true,
+          },
+          label: 'Consent',
+        },
+        {
+          id: 'map',
+          kind: { kind: 'placement', of: 'ideas', axes: ['x'] },
+          label: 'Map',
+          reveal: 'release',
+        },
+      ]),
+    );
+    host.command({ type: 'postNote', artifactId: 'ideas', text: 'kept away from agents' });
+    const contract = stepContractOf(host.state, host.view());
+    expect(contract.visibility).toBe('agents-excluded');
+    expect(contract.unsupported).toBeUndefined();
+    const choose = contract.inputs.find(
+      (candidate): candidate is ContractChooseInput => candidate.kind === 'choose',
+    );
+    expect(choose?.options.map((option) => option.id)).toEqual(['agree', 'not-yet', 'object']);
+    expect(choose?.over).toEqual([]);
+    const place = contract.inputs.find(
+      (candidate): candidate is ContractPlaceInput => candidate.kind === 'place',
+    );
+    expect(place).toMatchObject({ axes: ['x'], over: [] });
+    const text = contract.inputs.find(
+      (candidate): candidate is ContractTextInput => candidate.kind === 'text',
+    );
+    expect(text?.artifactId).toBe('ideas');
+  });
+
+  it('reports a step with an unsupported artifact kind as unsupported with no inputs', () => {
+    const host = hostSession();
+    host.startString(
+      oneStepPlan('drawing-fixture', 'all', [
+        { id: 'drawing', kind: { kind: 'drawing' }, label: 'My drawing', carry: 'none' },
+      ]),
+    );
+    const contract = stepContractOf(host.state, host.view());
+    expect(contract.inputs).toEqual([]);
+    expect(contract.unsupported).toContain('drawing');
+  });
+});
+
+describe('proxy authorship through the flow layer', () => {
+  it('lets a relay-only sender relay a note it lacks contribute for, and names the relayer', () => {
+    let bridge: FlowSession | null = null;
+    const toBridge: FlowTransport = {
+      send: (_to, body) => bridge?.receive('host', body),
+      broadcast: (body) => bridge?.receive('host', body),
+    };
+    const toHost: FlowTransport = {
+      send: (_to, body) => host.receive('bridge', body),
+      broadcast: (body) => host.receive('bridge', body),
+    };
+    const host = new FlowSession({
+      role: 'state-host',
+      ownPeerId: 'host',
+      sessionId: 'relay-room',
+      transport: toBridge,
+      ownName: 'Steward',
+      now: () => 1_000,
+    });
+    bridge = new FlowSession({
+      role: 'participant',
+      ownPeerId: 'bridge',
+      sessionId: 'relay-room',
+      transport: toHost,
+      ownName: 'Bridge',
+      now: () => 1_000,
+    });
+    host.admitPeer('ada', 'Ada', ['observe', 'contribute']);
+    host.admitPeer('bridge', 'Bridge', ['observe', 'relay']);
+    bridge.resync();
+    host.startString(
+      oneStepPlan('relay-fixture', 'all', [
+        { id: 'notes', kind: { kind: 'notes' }, label: 'Notes' },
+      ]),
+    );
+    bridge.command({ type: 'postNote', artifactId: 'notes', text: 'without relay' });
+    expect(bridge.view().refusal).toBe('missing-capability');
+
+    bridge.command({
+      type: 'postNote',
+      artifactId: 'notes',
+      text: 'Ada’s words, verbatim',
+      relayFor: 'ada',
+    });
+    expect(bridge.view().refusal).toBe('');
+    const value = host.state.artifacts.find(
+      (artifact) => artifact.text === 'Ada’s words, verbatim',
+    );
+    expect(value).toMatchObject({ owner: 'ada', relayedBy: 'bridge' });
+    const shown = host
+      .view()
+      .artifacts.find((artifact) => artifact.text === 'Ada’s words, verbatim');
+    expect(shown).toMatchObject({ owner: 'ada', ownerName: 'Ada', relayedBy: 'Bridge' });
+  });
+
+  it('shows an invited-but-not-joined member on the roster', () => {
+    const host = hostSession();
+    const secret = 'ab'.repeat(32);
+    host.command({ type: 'inviteMember', name: 'Cy', seat: seatHash(secret) });
+    const invited = host.view().roster.find((member) => member.name === 'Cy');
+    expect(invited?.invited).toBe(true);
+    expect(invited?.peer).toBe(`m-${seatHash(secret).slice(0, 16)}`);
+  });
+});

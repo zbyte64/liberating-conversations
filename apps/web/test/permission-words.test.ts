@@ -11,6 +11,10 @@ describe('permission words', () => {
     );
   });
 
+  it('names relay in plain words, saying the writing is verbatim', () => {
+    expect(permissionWords(['relay'])).toBe('write for others (verbatim)');
+  });
+
   it('offers only the scopes an agent asked for, in canonical order', () => {
     expect(agentKnockScopes(['design', 'observe'])).toEqual(['observe', 'design']);
   });

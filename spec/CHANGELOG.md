@@ -3,6 +3,25 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-19 — personal links, proxy authorship, headless bridge
+
+Additive, no version bump (ADR 0037). Headless mode is experimental.
+
+- **Capability `relay`** (the tenth; capability lists now hold up to 10). In no default list.
+- **Command `inviteMember { name, seat }`** (`host:admit`) and event `memberInvited { peer,
+  name, seat }`: the member's peer id is `'m-' + seat.slice(0, 16)`, the roster entry carries
+  `invited: true` until the seat is claimed. A flow knock whose `seat` matches an invited
+  member is admitted without the lobby; `flow-identity` with `previous` set to the invited id
+  and the member secret claims it.
+- **`relayFor`** on `postNote`, `vote`, `choose`, `placeCard`, `markDone` and
+  `joinCommitment`: written for that member, validated as theirs, owned by them; values and
+  events carry `relayedBy`. Refused with `forOwner`, for an agent or banned target, and for an
+  agent sender on `agents-excluded` steps.
+- **Personal invite link**: `/r/<roomId>#k=<room key>&m=<member secret>`.
+- **Agent interface**: resource `libcon://contract` (the step contract); tools `invite_member`,
+  `member_for_code`, `vote`, `choose` and `place_card` (relay only: `onBehalfOf` required),
+  and `onBehalfOf` on `post_note` and `markDone`.
+
 ## 2026-12-19 — per-step tempo and the reveal gate
 
 Additive, no version bump (ADR 0036).

@@ -23,6 +23,7 @@
     stationIdOf,
     stationTiles,
   } from '#lib/surfaces/stations';
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import { getUndoContext } from '#lib/ui/undo.svelte';
 
   type Props = SurfaceProps;
@@ -203,6 +204,7 @@
         style:--tilt="{tiltOf(myStation.noteId)}deg"
       >
         <p class="label-caps station-presenter">{myStation.ownerName}</p>
+        <RelayedBy name={myStation.relayedBy} />
         <p class="station-topic">{myStation.text}</p>
       </article>
       {@render slips(myStation.noteId)}
@@ -307,6 +309,7 @@
           in:scale={popIn()}
         >
           <p class="label-caps station-presenter">{card.ownerName}</p>
+          <RelayedBy name={card.relayedBy} />
           <p class="station-topic">{card.text}</p>
           {#if list.length > 0}
             <details class="station-fold" data-testid="station-fold">
@@ -405,6 +408,7 @@
           out:fly={tearOut()}
         >
           <p class="label-caps station-presenter">{card.ownerName}</p>
+          <RelayedBy name={card.relayedBy} />
           {#if editingId === card.noteId}
             <textarea
               class="station-edit"

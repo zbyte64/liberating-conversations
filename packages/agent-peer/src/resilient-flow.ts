@@ -1141,7 +1141,7 @@ export class ResilientFlow {
     text: string,
     attachedTo?: string,
     broughtFrom?: NoteOrigin,
-    options: { readonly slot?: string; readonly due?: string } = {},
+    options: { readonly slot?: string; readonly due?: string; readonly relayFor?: string } = {},
   ): void {
     this.command({
       type: 'postNote',
@@ -1151,6 +1151,7 @@ export class ResilientFlow {
       ...(broughtFrom !== undefined ? { broughtFrom } : {}),
       ...(options.slot !== undefined ? { slot: options.slot } : {}),
       ...(options.due !== undefined && options.due !== '' ? { due: options.due } : {}),
+      ...(options.relayFor !== undefined ? { relayFor: options.relayFor } : {}),
     });
   }
 
@@ -1209,8 +1210,13 @@ export class ResilientFlow {
   }
 
   /** Mark this person done with the current async step's gate (or no longer done). */
-  markDone(done: boolean, stepId?: string): void {
-    this.command({ type: 'markDone', done, ...(stepId !== undefined ? { stepId } : {}) });
+  markDone(done: boolean, stepId?: string, relayFor?: string): void {
+    this.command({
+      type: 'markDone',
+      done,
+      ...(stepId !== undefined ? { stepId } : {}),
+      ...(relayFor !== undefined ? { relayFor } : {}),
+    });
   }
 
   /** Close the current async step's gate by hand; the step stays until advanced. */
@@ -1246,6 +1252,7 @@ export class ResilientFlow {
     readonly noteFor?: string;
     readonly side?: 'yes' | 'no';
     readonly allocation?: number;
+    readonly relayFor?: string;
   }): void {
     this.command({ type: 'vote', side: 'yes', ...options });
   }
@@ -1260,8 +1267,14 @@ export class ResilientFlow {
   }
 
   /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
-  choose(artifactId: string, noteId: string, option: string | null): void {
-    this.command({ type: 'choose', artifactId, noteId, option });
+  choose(artifactId: string, noteId: string, option: string | null, relayFor?: string): void {
+    this.command({
+      type: 'choose',
+      artifactId,
+      noteId,
+      option,
+      ...(relayFor !== undefined ? { relayFor } : {}),
+    });
   }
 
   /** Place one card on some of a `placement` artifact's axes, or lift it with `null`. */
@@ -1269,12 +1282,14 @@ export class ResilientFlow {
     artifactId: string,
     noteId: string,
     values: Readonly<Record<string, number>> | null,
+    relayFor?: string,
   ): void {
     this.command({
       type: 'placeCard',
       artifactId,
       noteId,
       values: values === null ? null : { ...values },
+      ...(relayFor !== undefined ? { relayFor } : {}),
     });
   }
 
@@ -1284,6 +1299,7 @@ export class ResilientFlow {
     readonly owner: string;
     readonly join: boolean;
     readonly stepId?: string;
+    readonly relayFor?: string;
   }): void {
     this.command({ type: 'joinCommitment', ...options });
   }

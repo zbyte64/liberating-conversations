@@ -262,6 +262,8 @@ export interface RosterView {
   readonly seat?: string;
   /** Admission order, kept across a rejoin: the first six people take the first six inks. */
   readonly joinedAt?: number;
+  /** True while a personally invited member has not opened their link yet. */
+  readonly invited?: boolean;
 }
 
 /** One group of the current step, by name. */
@@ -327,6 +329,11 @@ export interface NoteCardView {
   readonly statusBy?: string;
   /** The reason given with the status, 1 to 140 characters. */
   readonly reason?: string;
+  /**
+   * The relayer's display name when this value was written on its author's behalf
+   * (`relayFor`); absent when its owner wrote it. The owner stays the author.
+   */
+  readonly relayedBy?: string;
 }
 
 /** One value a step collects, as the view shows it. */
@@ -370,6 +377,11 @@ export interface ArtifactView {
   readonly statusBy?: string;
   /** The reason given with the status, 1 to 140 characters. */
   readonly reason?: string;
+  /**
+   * The relayer's display name when this value was written on its author's behalf
+   * (`relayFor`); absent when its owner wrote it. The owner stays the author.
+   */
+  readonly relayedBy?: string;
   /** Only the facilitator may write this artifact (the declaration's `writer`). */
   readonly writer?: 'facilitator';
   /** True when the artifact is settled and read-only for everyone (a voted statement, §8). */
@@ -1051,7 +1063,10 @@ export class FlowSession {
       // A participant knows what its own capabilities allow: it can refuse locally, before
       // asking the host. The host still checks (a peer can lie about its own capabilities).
       const me = this.#state().roster.find((member) => member.peer === this.#ownPeerId);
-      const needed = COMMAND_CAPABILITY[command.type];
+      // A relayed write is evaluated by the engine as the target author: the sender needs
+      // `relay`, not the command's own capability (which the target must hold).
+      const relayFor = 'relayFor' in command ? command.relayFor : undefined;
+      const needed = relayFor !== undefined ? 'relay' : COMMAND_CAPABILITY[command.type];
       if (needed && !(me?.capabilities.includes(needed) ?? false)) {
         this.#refuse('missing-capability', command);
       } else {
@@ -1123,6 +1138,7 @@ export class FlowSession {
     readonly side?: 'yes' | 'no';
     readonly allocation?: number;
     readonly remove?: boolean;
+    readonly relayFor?: string;
   }): void {
     this.command({ type: 'vote', side: 'yes', ...options });
   }
@@ -1137,8 +1153,14 @@ export class FlowSession {
   }
 
   /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
-  choose(artifactId: string, noteId: string, option: string | null): void {
-    this.command({ type: 'choose', artifactId, noteId, option });
+  choose(artifactId: string, noteId: string, option: string | null, relayFor?: string): void {
+    this.command({
+      type: 'choose',
+      artifactId,
+      noteId,
+      option,
+      ...(relayFor !== undefined ? { relayFor } : {}),
+    });
   }
 
   /** Place one card on some of a `placement` artifact's axes, or lift it with `null`. */
@@ -1146,12 +1168,14 @@ export class FlowSession {
     artifactId: string,
     noteId: string,
     values: Readonly<Record<string, number>> | null,
+    relayFor?: string,
   ): void {
     this.command({
       type: 'placeCard',
       artifactId,
       noteId,
       values: values === null ? null : { ...values },
+      ...(relayFor !== undefined ? { relayFor } : {}),
     });
   }
 
@@ -1161,6 +1185,7 @@ export class FlowSession {
     readonly owner: string;
     readonly join: boolean;
     readonly stepId?: string;
+    readonly relayFor?: string;
   }): void {
     this.command({ type: 'joinCommitment', ...options });
   }
@@ -1250,7 +1275,7 @@ export class FlowSession {
     text: string,
     attachedTo?: string,
     broughtFrom?: NoteOrigin,
-    options: { readonly slot?: string; readonly due?: string } = {},
+    options: { readonly slot?: string; readonly due?: string; readonly relayFor?: string } = {},
   ): void {
     this.command({
       type: 'postNote',
@@ -1260,6 +1285,7 @@ export class FlowSession {
       ...(broughtFrom !== undefined ? { broughtFrom } : {}),
       ...(options.slot !== undefined ? { slot: options.slot } : {}),
       ...(options.due !== undefined && options.due !== '' ? { due: options.due } : {}),
+      ...(options.relayFor !== undefined ? { relayFor: options.relayFor } : {}),
     });
   }
 
@@ -1318,8 +1344,13 @@ export class FlowSession {
   }
 
   /** Mark this person done with the current async step's gate (or no longer done). */
-  markDone(done: boolean, stepId?: string): void {
-    this.command({ type: 'markDone', done, ...(stepId !== undefined ? { stepId } : {}) });
+  markDone(done: boolean, stepId?: string, relayFor?: string): void {
+    this.command({
+      type: 'markDone',
+      done,
+      ...(stepId !== undefined ? { stepId } : {}),
+      ...(relayFor !== undefined ? { relayFor } : {}),
+    });
   }
 
   /** Close the current async step's gate by hand; the step stays until advanced. */
@@ -1579,6 +1610,7 @@ export class FlowSession {
         ...(value.status !== undefined ? { status: value.status } : {}),
         ...(value.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
         ...(value.reason !== undefined ? { reason: value.reason } : {}),
+        ...(value.relayedBy !== undefined ? { relayedBy: nameOfOwner(value.relayedBy) } : {}),
       };
     };
     const myNotesBoard = [...myCards.values()].map(cardView);
@@ -2339,6 +2371,7 @@ export class FlowSession {
           ...(value?.status !== undefined ? { status: value.status } : {}),
           ...(value?.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
           ...(value?.reason !== undefined ? { reason: value.reason } : {}),
+          ...(value?.relayedBy !== undefined ? { relayedBy: nameOfOwner(value.relayedBy) } : {}),
           ...(artifact.statuses !== undefined ? { statuses: [...artifact.statuses] } : {}),
           ...(artifact.marker !== undefined ? { marker: artifact.marker } : {}),
           ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
@@ -2653,6 +2686,7 @@ export class FlowSession {
         capabilities: [...member.capabilities],
         ...(member.seat !== undefined ? { seat: member.seat } : {}),
         joinedAt: member.joinedAt,
+        ...(member.invited === true ? { invited: true } : {}),
       })),
       roomHost: state.roomHost,
       acting: state.acting?.peer ?? null,

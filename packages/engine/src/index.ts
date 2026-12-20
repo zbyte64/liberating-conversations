@@ -247,4 +247,4 @@ export {
   type ResilienceLink,
   type ResilienceTiming,
 } from './resilience.js';
-export { isSeatValue, seatHash, seatSecretFromBytes } from './seat.js';
+export { invitedPeerId, isSeatValue, seatHash, seatSecretFromBytes } from './seat.js';

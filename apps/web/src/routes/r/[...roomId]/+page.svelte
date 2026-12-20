@@ -4,7 +4,12 @@
   import { quintOut } from 'svelte/easing';
   import { SvelteMap } from 'svelte/reactivity';
 
-  import { buildInviteUrl, toRoomWebSocketUrl } from '#lib/urls';
+  import {
+    buildInviteUrl,
+    buildPersonalInviteUrl,
+    readMemberSecretFromHash,
+    toRoomWebSocketUrl,
+  } from '#lib/urls';
   import {
     AGENT_TOPIC,
     announcementOf,
@@ -22,7 +27,7 @@
     type ResilientFlow,
   } from '@libcon/agent-peer';
   import { findStructure, type LsString } from '@libcon/structures';
-  import { formatRemaining, type SessionState } from '@libcon/engine';
+  import { formatRemaining, invitedPeerId, seatHash, type SessionState } from '@libcon/engine';
   import {
     consumeRoomCreated,
     loadDisplayName,
@@ -57,6 +62,7 @@
   import ConsolePanel from '#lib/room/ConsolePanel.svelte';
   import ProgressLine from '#lib/room/ProgressLine.svelte';
   import Door from '#lib/room/Door.svelte';
+  import PersonalLinks from '#lib/room/PersonalLinks.svelte';
   import Proposals from '#lib/room/Proposals.svelte';
   import Roster from '#lib/room/Roster.svelte';
   import StepAnchor from '#lib/room/StepAnchor.svelte';
@@ -92,6 +98,7 @@
     indexedDbSessionStore,
     loadRejoinToken,
     restoreEnabled,
+    saveRejoinToken,
     setRestoreEnabled,
     type RestoredSession,
     type SessionStore,
@@ -138,6 +145,24 @@
    */
   let view = $state<RoomState | null>(null);
   let inviteUrl = $state('');
+  /** The room key, kept in memory for building personal links (never sent anywhere). */
+  let roomKeyValue = $state('');
+  /** True when this page was opened from a personal link (`#k=…&m=…`). */
+  let personalArrival = false;
+  /** Personal links minted on this host page: the link is shown once, then only kept here. */
+  let personalLinks = $state<
+    readonly { readonly id: number; readonly name: string; readonly url: string }[]
+  >([]);
+  let personalLinkSeq = 0;
+  /** A newly invited member: the secret goes into the link, its hash into the room. */
+  function inviteMember(name: string, secret: string): void {
+    const trimmed = name.trim();
+    if (trimmed === '' || roomKeyValue === '') return;
+    const url = buildPersonalInviteUrl(origin, data.roomId, roomKeyValue, secret);
+    personalLinkSeq += 1;
+    personalLinks = [{ id: personalLinkSeq, name: trimmed, url }, ...personalLinks];
+    flow?.command({ type: 'inviteMember', name: trimmed, seat: seatHash(secret) });
+  }
   let isHost = $state(false);
   /** An invite arrival (not this tab's room, not a room it hosted): only ever a guest. */
   let inviteArrival = $state(false);
@@ -273,6 +298,8 @@
   const LOBBY_PAUSED = 'Nobody can be let in while the room reconnects to its host.';
   /** The rejoin claim this tab made, until the host acknowledges it by rekeying. */
   let rejoinClaimed = $state(false);
+  /** The invited member's name, once the room's roster tells this browser who it is. */
+  let invitedName = '';
   /** The opt-in session restore from IndexedDB (off unless this browser turned it on). */
   let restoreOn = $state(false);
   /** The saved session found on load, offered back to the person (display only). */
@@ -689,6 +716,17 @@
       );
       viewAt = Date.now();
       sessionState = created.state;
+      // A personal link's invited name is the room's to say: once the roster names this
+      // socket's member, show that name (and keep it for a later reload).
+      if (personalArrival) {
+        const known = next.roster.find((member) => member.peer === created.ownPeerId)?.name;
+        if (known && known !== invitedName) {
+          invitedName = known;
+          name = known;
+          mounted.setName(known);
+          saveDisplayName(known);
+        }
+      }
       if (created.isHost) electedHost = created.ownSocket;
       syncDoor();
       if (created.isHost) completeAdmissions();
@@ -702,9 +740,13 @@
     });
     if (!isHost) {
       // The rejoin claimed the identity this tab had before the refresh (the host moved the
-      // person, their group and notes to the new socket); say so on the page.
+      // person, their group and notes to the new socket); say so on the page. A first personal
+      // link arrival is not a return, so it does not say "welcome back".
       rejoinClaimed =
-        context.previousPeerId !== '' && context.previousPeerId !== ownPeerId && ownPeerId !== '';
+        !personalArrival &&
+        context.previousPeerId !== '' &&
+        context.previousPeerId !== ownPeerId &&
+        ownPeerId !== '';
     } else {
       rejoinClaimed = false;
     }
@@ -761,7 +803,8 @@
       view = blocked.state;
       return;
     }
-    const roomKey = resolveRoomKey(window.location.hash, data.roomId);
+    const hash = window.location.hash;
+    const roomKey = resolveRoomKey(hash, data.roomId);
     if (roomKey === null) {
       // No key in this link: say so instead of opening anything.
       const missing = new RoomSession({
@@ -772,9 +815,22 @@
       view = missing.state;
       return;
     }
+    roomKeyValue = roomKey;
+    const memberSecret = readMemberSecretFromHash(hash);
+    personalArrival = memberSecret !== null;
+    if (memberSecret !== null) {
+      // A personal link's secret is this member's seat secret: keep it like a rejoin token so
+      // a reload still belongs to the same invited member, and claim it as that member below.
+      // The token's peer id is the invited seat's known id until the first claim moves it.
+      saveRejoinToken(data.roomId, {
+        peerId: invitedPeerId(seatHash(memberSecret)),
+        name: loadDisplayName(),
+        secret: memberSecret,
+      });
+    }
     inviteUrl = buildInviteUrl(here, data.roomId, roomKey);
-    // The key is kept for this browser now; drop it from the address bar.
-    stripKeyFromAddress(window.location.hash);
+    // Both fragment secrets are kept for this browser now; drop them from the address bar.
+    stripKeyFromAddress(hash);
     // Rejoin: the identity this browser had in the room (localStorage), and the opt-in
     // session cache (IndexedDB) offered back for display. Both are local; neither is sent.
     store = indexedDbSessionStore();
@@ -808,7 +864,16 @@
     const returningHost = loadHostedRooms().includes(data.roomId);
     inviteArrival = !createdHere && !returningHost;
     const hostAction = returningHostAction({ hostedHere: returningHost, token: rejoinToken });
-    trace('page', { returningHost, rejoining, hostAction });
+    trace('page', { returningHost, rejoining, hostAction, personalArrival });
+    if (personalArrival) {
+      // The link names the member: open the room and knock with the invited seat, without
+      // asking who is here or waiting in the lobby (the host admits the seat automatically).
+      isHost = false;
+      inviteArrival = true;
+      name = loadDisplayName() || 'Invited member';
+      void autoJoin();
+      return;
+    }
     if (hostAction === 'rejoin') {
       // A host that refreshes still holds its seat (with the secret it kept for this tab): it
       // reopens the room and rejoins the live session as the person it was, host scopes intact.
@@ -1726,6 +1791,10 @@
         {@render inviteSection()}
       {/if}
 
+      {#if canAdmit && roomKeyValue !== ''}
+        <PersonalLinks links={personalLinks} onInvite={inviteMember} />
+      {/if}
+
       {#if flowView.canFacilitate}
         <section class="flex flex-col gap-2" aria-labelledby="prestart-agent-heading">
           <h2 id="prestart-agent-heading" class="label-caps opacity-75">AI agent</h2>
@@ -1898,6 +1967,11 @@
       testid="facilitator-panel"
       wide
     >
+      {#if canAdmit && roomKeyValue !== ''}
+        <div class="mb-8">
+          <PersonalLinks links={personalLinks} onInvite={inviteMember} />
+        </div>
+      {/if}
       <ConsolePanel
         view={flowView}
         ownPeerId={flow?.ownPeerId ?? ''}

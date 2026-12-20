@@ -15,6 +15,7 @@
     ownChainIds,
     type ChainNode,
   } from './chain';
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import { asPlacedCard, type SurfaceProps } from './props';
   import { briefly } from './template';
 
@@ -121,6 +122,7 @@
     <p class="chain-text" data-testid="chain-card-text">{card.text}</p>
     <footer class="chain-foot">
       <span class="chain-author">{card.ownerName}</span>
+      <RelayedBy name={card.relayedBy} />
       <span class="chain-depth-tag" data-testid="chain-node-depth">{node.depth}</span>
     </footer>
     {#if canAdd}

@@ -6,6 +6,7 @@
   // slot; a tie goes to the card written first, and an empty slot leaves its placeholder visible.
   import type { SealedView, SlotTally } from '@libcon/agent-peer';
 
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import { tiltOf } from './board';
   import type { SurfaceProps } from './props';
   import { inkOf } from './template';
@@ -51,9 +52,9 @@
   const takeBackLocked = $derived(revealed && votesDecl?.reveal !== undefined);
   const allocation = $derived(slotAllocation(votesDecl ?? {}));
 
-  const cards = $derived.by((): StatementCardInput[] => {
+  const cards = $derived.by((): (StatementCardInput & { readonly relayedBy?: string })[] => {
     if (notesId === undefined) return [];
-    const found: StatementCardInput[] = [];
+    const found: (StatementCardInput & { readonly relayedBy?: string })[] = [];
     for (const artifact of view.artifacts) {
       if (
         artifact.kind !== 'notes' ||
@@ -73,6 +74,7 @@
         text: artifact.text,
         slot: artifact.slot,
         dots: 0,
+        ...(artifact.relayedBy ? { relayedBy: artifact.relayedBy } : {}),
       });
     }
     return found;
@@ -94,7 +96,7 @@
   }
 
   /** The cards with the dot count this person may see now. */
-  const statementCards = $derived.by((): StatementCardInput[] =>
+  const statementCards = $derived.by((): (StatementCardInput & { readonly relayedBy?: string })[] =>
     cards.map((card) => ({
       ...card,
       dots: revealed
@@ -105,6 +107,14 @@
     })),
   );
   const assembled = $derived(assembleStatement(notesDecl?.sentence, slots, statementCards));
+  /** Relayed-by per card, kept separately: the assembled picks carry only the package's card shape. */
+  const relayedByNote = $derived(
+    new Map(
+      statementCards.flatMap((card) =>
+        card.relayedBy === undefined ? [] : [[card.noteId, card.relayedBy] as const],
+      ),
+    ),
+  );
   const missingLabels = $derived(
     assembled.missing.map((id) => slots.find((slot) => slot.id === id)?.label ?? id),
   );
@@ -324,6 +334,7 @@
                         {card.ownerName}{#if card.owner === ownPeerId}
                           (you){/if}
                       </span>
+                      <RelayedBy name={relayedByNote.get(card.noteId)} />
                       {#if pick.winner?.noteId === card.noteId}
                         <span class="note-tag" data-testid="slot-leading">
                           {pick.tied.length > 0 ? 'Tied for lead' : 'Leading'}

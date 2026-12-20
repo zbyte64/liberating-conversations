@@ -20,6 +20,7 @@ export { serveHttp, type BridgeHttpServer } from './http.js';
 export {
   bridgeInviteUrl,
   parseBridgeInvite,
+  personalInviteUrl,
   startHostRoom,
   type BridgeInvite,
   type HostedRoom,

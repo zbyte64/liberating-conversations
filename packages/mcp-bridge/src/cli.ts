@@ -8,11 +8,13 @@
  * - `--http <port>`: on 127.0.0.1, the streamable-HTTP MCP endpoint at `/mcp` (one server per
  *   session id) plus the plain JSON endpoints for curl (`http.ts`).
  *
- * Two room modes:
+ * Room modes:
  *
  * - an invite link argument: join a human-hosted room as a guest agent;
  * - `--host`: mint a room (id + key), print its invite link to stderr, and carry the state
- *   host role — an agent-run session with no human host.
+ *   host role — an agent-run session with no human host;
+ * - `--headless` (experimental): hold the room in-process with no relay connection or peers
+ *   (implies `--host`; incompatible with an invite link and `--relay`).
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
@@ -33,6 +35,7 @@ interface CliOptions {
   readonly name: string;
   readonly scope: readonly string[];
   readonly host: boolean;
+  readonly headless: boolean;
   readonly relay: boolean;
   readonly httpPort?: number;
   readonly origin: string;
@@ -55,6 +58,7 @@ function usage(): string {
     '  --scope <list>       comma-separated capability scopes',
     `                       (default: ${DEFAULT_SCOPE.join(',')})`,
     '  --host               create the room and act as its state host (no invite needed)',
+    '  --headless           experimental: hold the room in-process, no relay (implies --host)',
     '  --origin <url>       the instance origin for the invite link in --host mode',
     '  --relay              never negotiate WebRTC',
     '  --stdio              MCP over stdio (default)',
@@ -69,6 +73,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
   let name = 'Libcon Agent';
   let scope: readonly string[] = DEFAULT_SCOPE;
   let host = false;
+  let headless = false;
   let relay = false;
   let httpPort: number | undefined;
   let origin = 'http://localhost:5173';
@@ -88,6 +93,9 @@ function parseArgs(argv: readonly string[]): CliOptions {
         break;
       case '--host':
         host = true;
+        break;
+      case '--headless':
+        headless = true;
         break;
       case '--origin':
         origin = argv[++index] ?? origin;
@@ -124,6 +132,17 @@ function parseArgs(argv: readonly string[]): CliOptions {
         break;
     }
   }
+  if (headless) {
+    if (invite !== undefined) {
+      process.stderr.write('bridge: --headless takes no invite link\n');
+      process.exit(2);
+    }
+    if (relay) {
+      process.stderr.write('bridge: --headless cannot be combined with --relay\n');
+      process.exit(2);
+    }
+    host = true;
+  }
   if (!host && invite === undefined) {
     process.stderr.write(`bridge: an invite link is required (or --host)\n${usage()}\n`);
     process.exit(2);
@@ -137,6 +156,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     name,
     scope,
     host,
+    headless,
     relay,
     ...(httpPort !== undefined ? { httpPort } : {}),
     origin,
@@ -147,7 +167,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
 
 /** Load the WebRTC stack unless the run is relay-only; a failure falls back to the relay. */
 async function webrtcFor(options: CliOptions): Promise<WebRtcFactory | null> {
-  if (options.relay) return null;
+  if (options.relay || options.headless) return null;
   try {
     return await loadWeriftFactory();
   } catch (error) {
@@ -162,9 +182,14 @@ async function webrtcFor(options: CliOptions): Promise<WebRtcFactory | null> {
 function roomFor(options: CliOptions): BridgeInvite {
   if (!options.host) return parseBridgeInvite(options.invite as string);
   const hosted = startHostRoom(options.origin);
-  process.stderr.write(
-    `bridge: hosting room ${hosted.invite.roomId}\nbridge: invite link ${hosted.url}\n`,
-  );
+  if (options.headless) {
+    // A room id and key exist only to build personal links; no relay serves this room.
+    process.stderr.write(`bridge: headless room ${hosted.invite.roomId}\n`);
+  } else {
+    process.stderr.write(
+      `bridge: hosting room ${hosted.invite.roomId}\nbridge: invite link ${hosted.url}\n`,
+    );
+  }
   return hosted.invite;
 }
 
@@ -184,6 +209,7 @@ async function main(): Promise<void> {
     name: options.name,
     scope: options.scope,
     host: options.host,
+    headless: options.headless,
     relay: options.relay,
     webrtc,
     ...(options.stunUrls !== undefined ? { stunUrls: options.stunUrls } : {}),

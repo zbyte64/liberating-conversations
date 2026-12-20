@@ -691,7 +691,7 @@
         },
         "requested": {
           "default": [],
-          "maxItems": 9,
+          "maxItems": 10,
           "type": "array",
           "items": {
             "$ref": "#/$defs/CapabilityName"
@@ -727,7 +727,7 @@
     },
     "CapabilityName": {
       "type": "string",
-      "pattern": "^(observe|contribute|organize|facilitate|design|host:(admit|grant|kick|settings))$"
+      "pattern": "^(observe|contribute|organize|facilitate|design|relay|host:(admit|grant|kick|settings))$"
     },
     "FlowRefusalBody": {
       "type": "object",

@@ -64,4 +64,7 @@ const outfile = path.join(OUT_DIR, `${path.basename(entry, path.extname(entry))}
 writeFileSync(outfile, built.outputFiles[0]?.text ?? '');
 process.env['LIBCON_ROOT'] = ROOT;
 process.env['LIBCON_ENTRY_DIR'] = path.dirname(entry);
+// The entry receives only its own arguments: `run-node-ts entry.ts --flag` looks like
+// `node entry.mjs --flag` to the entry (process.argv[2] is the first flag, not the path).
+process.argv = [process.argv[0] ?? 'node', outfile, ...process.argv.slice(3)];
 await import(pathToFileURL(outfile).href);

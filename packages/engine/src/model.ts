@@ -41,6 +41,11 @@ export interface SessionMember {
    * secret is the same person (see `identityChanged`); absent means the seat was never taken.
    */
   readonly seat?: string;
+  /**
+   * True while a personally invited member has not opened their link yet. The member is on the
+   * roster for every rule already; the first identity claim clears the flag (`identityChanged`).
+   */
+  readonly invited?: boolean;
 }
 
 /** Where the session is in its structure: an index into the structure's steps. */
@@ -453,6 +458,11 @@ export interface Artifact {
    */
   readonly held?: boolean;
   /**
+   * The peer that wrote this value on its author's behalf (proxy authorship, `relayFor`). The
+   * value's `owner` stays its author; absent on a value written by its owner.
+   */
+  readonly relayedBy?: string;
+  /**
    * The string entry (index into `string.steps`) the value was written in, recorded on the
    * session's `outputs`. Step ids repeat across structures of one string, so a record is
    * matched to its structure instance by this index. Absent on values written before it existed.
@@ -755,6 +765,7 @@ export type Capability =
   | 'organize'
   | 'facilitate'
   | 'design'
+  | 'relay'
   | 'host:admit'
   | 'host:grant'
   | 'host:kick'
@@ -762,6 +773,12 @@ export type Capability =
 
 /** What one command asks for. */
 export type Command =
+  | {
+      readonly type: 'inviteMember';
+      readonly name: string;
+      /** The seat hash (see `seat.ts`): the invited member's 64-hex seat. */
+      readonly seat: string;
+    }
   | { readonly type: 'admit'; readonly peer: string; readonly capabilities?: readonly string[] }
   | { readonly type: 'deny'; readonly peer: string }
   | { readonly type: 'grant'; readonly peer: string; readonly capabilities: readonly string[] }
@@ -775,7 +792,12 @@ export type Command =
   | { readonly type: 'start'; readonly structureId?: string; readonly string?: LsStringPlan }
   | { readonly type: 'advanceStep'; readonly from?: StepRef }
   /** Mark the sender done with the current async step's gate (any admitted participant). */
-  | { readonly type: 'markDone'; readonly done: boolean; readonly stepId?: string }
+  | {
+      readonly type: 'markDone';
+      readonly done: boolean;
+      readonly stepId?: string;
+      readonly relayFor?: string;
+    }
   /** Close the current async step's gate by hand without advancing (`facilitate`). */
   | { readonly type: 'closeGate'; readonly stepId?: string }
   /** End the current structure and show its summary screen (or finish the string). */
@@ -816,6 +838,8 @@ export type Command =
       readonly allocation?: number;
       /** Budget votes: take one chip back from the card instead of adding one. */
       readonly remove?: boolean;
+      /** Proxy authorship: the member whose vote this is (`relay` capability required). */
+      readonly relayFor?: string;
     }
   /**
    * Choose an option for one card of a `choice` artifact (ADR 0035 §12); `null` clears the
@@ -826,6 +850,8 @@ export type Command =
       readonly artifactId: string;
       readonly noteId: string;
       readonly option: string | null;
+      /** Proxy authorship: the member whose choice this is (`relay` capability required). */
+      readonly relayFor?: string;
     }
   /**
    * Place one card of a `placement` artifact on some of its axes (fractions 0–1, rounded to
@@ -837,6 +863,8 @@ export type Command =
       readonly artifactId: string;
       readonly noteId: string;
       readonly values: Readonly<Record<string, number>> | null;
+      /** Proxy authorship: the member whose placement this is (`relay` capability required). */
+      readonly relayFor?: string;
     }
   /**
    * Write an entry. `artifact` is the receiving artifact, `artifactId` the alias some
@@ -858,6 +886,8 @@ export type Command =
       readonly entry?: string;
       /** Write on behalf of the owner: only a facilitator may name somebody else. */
       readonly forOwner?: string;
+      /** Proxy authorship: the member whose note this is (`relay` capability required). */
+      readonly relayFor?: string;
       /** A card brought up from an earlier rung: the card it was copied from. */
       readonly broughtFrom?: NoteOrigin;
     }
@@ -880,6 +910,8 @@ export type Command =
       readonly owner: string;
       readonly join: boolean;
       readonly stepId?: string;
+      /** Proxy authorship: the member joining or leaving as helper (`relay` capability required). */
+      readonly relayFor?: string;
     }
   /**
    * Take a free seat in an open-seat step (`roles.pick: 'open'`, ADR 0035 §13). Agents never sit.
@@ -1027,6 +1059,13 @@ export type Event =
       /** A running rotation's state with the newcomer appended; omitted when none runs. */
       readonly rotation?: RotationState | null;
     }
+  /** A person was invited by a personal link; on the roster until their first claim. */
+  | {
+      readonly type: 'memberInvited';
+      readonly peer: string;
+      readonly name: string;
+      readonly seat: string;
+    }
   | { readonly type: 'lobbyJoined'; readonly knock: PendingKnock }
   | {
       readonly type: 'lobbyDenied';
@@ -1146,6 +1185,7 @@ export type Event =
       readonly peer: string;
       readonly stepId: string;
       readonly done: boolean;
+      readonly relayedBy?: string;
     }
   /** The current step's gate closed; `abstained` is set when silence is `abstain`. */
   | {
@@ -1158,7 +1198,7 @@ export type Event =
   | { readonly type: 'summarized'; readonly summary: SummaryState }
   | { readonly type: 'timerChanged'; readonly timer: TimerState | null }
   | { readonly type: 'groupingChanged'; readonly groups: readonly Group[] }
-  | { readonly type: 'artifactPosted'; readonly artifact: Artifact }
+  | { readonly type: 'artifactPosted'; readonly artifact: Artifact; readonly relayedBy?: string }
   /** One note card was edited in place; its identity, place and provenance are unchanged. */
   | { readonly type: 'noteEdited'; readonly artifact: Artifact }
   /** One note card moved on its board. */
@@ -1175,6 +1215,7 @@ export type Event =
       readonly forId: string;
       readonly forOwner: string;
       readonly side: 'yes' | 'no';
+      readonly relayedBy?: string;
     }
   /** A rating was written, or the same rater replaced it within the step. */
   | { readonly type: 'rated'; readonly artifact: Artifact }
@@ -1186,6 +1227,7 @@ export type Event =
       readonly owner: string;
       readonly helper: string;
       readonly joined: boolean;
+      readonly relayedBy?: string;
     }
   /** A person took a seat in an open-seat step (ADR 0035 §13). */
   | {
@@ -1202,9 +1244,9 @@ export type Event =
       readonly peer: string;
     }
   /** One person's choices for a `choice` artifact were written (`option` absent: cleared). */
-  | { readonly type: 'chose'; readonly artifact: Artifact }
+  | { readonly type: 'chose'; readonly artifact: Artifact; readonly relayedBy?: string }
   /** One owner's placements for a `placement` artifact were written (`null`: a card removed). */
-  | { readonly type: 'placed'; readonly artifact: Artifact }
+  | { readonly type: 'placed'; readonly artifact: Artifact; readonly relayedBy?: string }
   /** A step's artifact values were gathered into labelled clusters (`organize`). */
   | {
       readonly type: 'artifactsClustered';

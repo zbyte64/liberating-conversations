@@ -17,7 +17,7 @@ import {
   type SocketFactory,
 } from '@libcon/transport';
 
-import { rememberRoomKey, recallRoomKey } from './urls';
+import { rememberRoomKey, recallRoomKey, stripInviteSecretsFromHash } from './urls';
 import { loadDisplayName } from './identity';
 import { RoomSession, type RoomTransport } from './room-session';
 
@@ -42,15 +42,11 @@ export function resolveRoomKey(
   return recallRoomKey(roomId, storage);
 }
 
-/** Drop the key from the address bar once it is in memory (no history entry keeps it). */
+/** Drop the key and member secret from the address bar once they are in memory. */
 export function stripKeyFromAddress(hash: string): void {
-  const text = hash.startsWith('#') ? hash.slice(1) : hash;
-  if (text === '') return;
-  const params = new URLSearchParams(text);
-  if (!params.has('k')) return;
-  params.delete('k');
-  const rest = params.toString();
-  const url = `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ''}`;
+  const next = stripInviteSecretsFromHash(hash);
+  if (next === hash) return;
+  const url = `${window.location.pathname}${window.location.search}${next}`;
   window.history.replaceState(window.history.state, '', url);
 }
 

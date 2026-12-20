@@ -28,6 +28,11 @@ export function seatSecretFromBytes(random: Uint8Array): string {
   return toHex(random);
 }
 
+/** The peer id an invited seat is known by until its holder claims it (`m-` + seat hash prefix). */
+export function invitedPeerId(seat: string): string {
+  return `m-${seat.slice(0, 16)}`;
+}
+
 function toHex(bytes: Uint8Array): string {
   let out = '';
   for (const byte of bytes) out += byte.toString(16).padStart(2, '0');

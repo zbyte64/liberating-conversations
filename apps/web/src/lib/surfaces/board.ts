@@ -20,6 +20,8 @@ export interface BoardCard {
   readonly status?: string;
   readonly statusBy?: string;
   readonly reason?: string;
+  /** The relayer's display name, when a proxy wrote this card for its author. */
+  readonly relayedBy?: string;
 }
 
 /** The participant ink palette (app.css `--color-ink-1…6`), the same in both themes. */

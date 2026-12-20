@@ -8,6 +8,7 @@
     SlotTally,
   } from '@libcon/agent-peer';
 
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import {
     budgetState,
     canAddOn,
@@ -206,6 +207,7 @@
           {/if}
         {/if}
       </h3>
+      <RelayedBy name={artifact.relayedBy} block />
 
       {#if artifact.kind === 'notes' || artifact.kind === 'commitment'}
         {#if artifact.text}
@@ -529,7 +531,12 @@
       <ul class="flex flex-col gap-1" data-testid="dots">
         {#each votables() as candidate (candidate.owner + ':' + candidate.artifactId + ':' + (candidate.noteId ?? ''))}
           <li class="flex items-baseline justify-between gap-3" data-testid="dot-entry">
-            <span>{candidate.ownerName}: {candidate.text || candidate.entries.join(', ')}</span>
+            <span>
+              {candidate.ownerName}: {candidate.text || candidate.entries.join(', ')}
+              {#if candidate.relayedBy}
+                <span class="text-xs opacity-60">· relayed by {candidate.relayedBy}</span>
+              {/if}
+            </span>
             {#if sealedVotesId === undefined || myDotsOn(candidate) > 0}
               <strong data-testid="dot-count">
                 {votesBudget.budget ? formatPoints(pointsOnEntry(candidate)) : dotsOn(candidate)}

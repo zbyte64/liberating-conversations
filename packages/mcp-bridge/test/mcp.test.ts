@@ -239,16 +239,13 @@ describe('MCP side boards and democratic primitives', () => {
       await peer.waitFor(() => peer.view.stepId === 'board-and-ballots');
       const client = await clientFor(peer);
 
-      const tools = (await client.listTools()).tools.map((tool) => tool.name);
-      for (const forbidden of [
-        'vote',
-        'choose',
-        'place_card',
-        'placeCard',
-        'take_seat',
-        'leave_seat',
-        'join_commitment',
-      ]) {
+      const listed = (await client.listTools()).tools;
+      const tools = listed.map((tool) => tool.name);
+      for (const relayTool of ['post_note', 'vote', 'choose', 'place_card', 'markDone']) {
+        const tool = listed.find((candidate) => candidate.name === relayTool);
+        expect(tool?.description, relayTool).toContain('Verbatim only');
+      }
+      for (const forbidden of ['placeCard', 'take_seat', 'leave_seat', 'join_commitment']) {
         expect(tools).not.toContain(forbidden);
       }
 

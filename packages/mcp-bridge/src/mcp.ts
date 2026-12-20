@@ -9,6 +9,8 @@
  * `redactForAgent` (agents-excluded steps and the lobby leave), which is the MCP half of the
  * exclusion boundary in ADR 0028.
  */
+import { randomBytes } from 'node:crypto';
+
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
@@ -18,10 +20,18 @@ import {
   activityOf,
   planForString,
   planForStructure,
+  stepContractOf,
   traceTail,
   type FlowView,
 } from '@libcon/agent-peer';
-import { redactForAgent, type LsStringPlan, type SessionState } from '@libcon/engine';
+import {
+  invitedPeerId,
+  redactForAgent,
+  seatHash,
+  seatSecretFromBytes,
+  type LsStringPlan,
+  type SessionState,
+} from '@libcon/engine';
 import { STRUCTURES, parseLsString, summarizeStructure, toJsonSchemas } from '@libcon/structures';
 
 import { REMOVED_MESSAGE, type BridgePeer, type CommandOutcome } from './peer.js';
@@ -47,10 +57,23 @@ const SERVER_INSTRUCTIONS = [
   '',
   'During the session read libcon://step and libcon://artifacts, then act with the tools.',
   'Keep the room’s parking lot, agreements and decisions on the side boards with the board_note',
-  'tools; agents never vote, place cards, choose, consent, take a seat or join a commitment.',
+  'tools; agents never cast their own ballot, consent, take a seat or join a commitment.',
   'Agents-excluded steps refuse agent writes (agents-excluded) and hide their values.',
+  '',
+  'Relay (proxy authorship; the `relay` capability is required, and a headless bridge holds',
+  'every capability): on a Consent Round, read libcon://contract before every step, invite',
+  'people with invite_member (hand each their personal code privately), bind a pasted code to',
+  'its member with member_for_code, and relay a member’s own words with onBehalfOf on',
+  'post_note, vote, choose, place_card or markDone. Verbatim only: relay exactly what the',
+  'member wrote — no paraphrase, no summarising, no edits — and never vote, choose, place,',
+  'consent or mark done for someone who gave no answer. The target must be a member (not an',
+  'agent, not banned); an agent may not relay content on agents-excluded steps.',
   'Every tool is enforced by the room engine; a refusal comes back as an error naming why.',
 ].join('\n');
+
+/** The verbatim rule every relayable tool description carries (ADR 0037). */
+const RELAY_RULE =
+  'Verbatim only: relay exactly what the member wrote — no paraphrase, no summarising, no edits — and never answer for someone who did not answer.';
 
 /** The MCP server for one connected bridge peer. */
 export function createMcpServer(peer: BridgePeer): McpServer {
@@ -220,6 +243,18 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   );
 
   server.registerResource(
+    'contract',
+    'libcon://contract',
+    {
+      title: 'Current step contract',
+      description:
+        'Pure data for the current step: ask, re-entry, cost, visibility, tempo, gate and inputs (no presentation).',
+      mimeType: 'application/json',
+    },
+    async (uri) => json(uri.href, stepContractOf(servedState(), peer.view)),
+  );
+
+  server.registerResource(
     'artifacts',
     'libcon://artifacts',
     {
@@ -291,7 +326,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     'post_note',
     {
       title: 'Post a note',
-      description: 'Write into the current step’s artifact (contribute).',
+      description:
+        'Write into the current step’s artifact (contribute). With onBehalfOf (a member peer id) this relays that member’s own note (`relay`), stored owned by them with relayedBy. ' +
+        RELAY_RULE +
+        ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent.',
       inputSchema: {
         artifactId: z.string(),
         text: z.string().optional(),
@@ -300,9 +338,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         attachedTo: z.string().optional(),
         slot: z.string().optional(),
         due: z.string().optional(),
+        onBehalfOf: z.string().optional(),
       },
     },
-    async ({ artifactId, text, list, forOwner, attachedTo, slot, due }) => {
+    async ({ artifactId, text, list, forOwner, attachedTo, slot, due, onBehalfOf }) => {
       const result = await run({
         type: 'postNote',
         artifactId,
@@ -312,6 +351,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         ...(attachedTo !== undefined ? { attachedTo } : {}),
         ...(slot !== undefined ? { slot } : {}),
         ...(due !== undefined ? { due } : {}),
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
       return result.ok ? ok({ posted: artifactId }) : result.result;
     },
@@ -454,16 +494,162 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   );
 
   server.registerTool(
+    'vote',
+    {
+      title: 'Relay a dot',
+      description:
+        'Relay one member’s own dot in the current step’s vote artifact (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy. Agents never vote for themselves, so there is no form without onBehalfOf. ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: z.string(),
+        forOwner: z.string(),
+        forId: z.string(),
+        noteFor: z.string().optional(),
+        side: z.enum(['yes', 'no']).optional(),
+        allocation: z.number().int().positive().optional(),
+        remove: z.boolean().optional(),
+        onBehalfOf: z.string(),
+      },
+    },
+    async ({ artifactId, forOwner, forId, noteFor, side, allocation, remove, onBehalfOf }) => {
+      const result = await run({
+        type: 'vote',
+        artifactId,
+        forOwner,
+        forId,
+        side: side ?? 'yes',
+        ...(noteFor !== undefined ? { noteFor } : {}),
+        ...(allocation !== undefined ? { allocation } : {}),
+        ...(remove !== undefined ? { remove } : {}),
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ voted: forId, forOwner }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'choose',
+    {
+      title: 'Relay a choice',
+      description:
+        'Relay one member’s own option for one card of a choice artifact (consent included), or clear it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. Agents never choose or consent for themselves, so there is no form without onBehalfOf. ' +
+        RELAY_RULE +
+        ' Never consent, object or choose for someone who gave no answer.',
+      inputSchema: {
+        artifactId: z.string(),
+        noteId: z.string(),
+        option: z.string().nullable(),
+        onBehalfOf: z.string(),
+      },
+    },
+    async ({ artifactId, noteId, option, onBehalfOf }) => {
+      const result = await run({
+        type: 'choose',
+        artifactId,
+        noteId,
+        option,
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ chosen: noteId, option }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'place_card',
+    {
+      title: 'Relay a placement',
+      description:
+        'Relay one member’s own placement of a card on a placement artifact’s axes, or lift it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. Agents never place for themselves, so there is no form without onBehalfOf. ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: z.string(),
+        noteId: z.string(),
+        values: z.record(z.string(), z.number()).nullable(),
+        onBehalfOf: z.string(),
+      },
+    },
+    async ({ artifactId, noteId, values, onBehalfOf }) => {
+      const result = await run({
+        type: 'placeCard',
+        artifactId,
+        noteId,
+        values: values === null ? null : { ...values },
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ placed: noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'markDone',
     {
       title: 'Mark done',
       description:
-        'Mark yourself done with the current async step’s gate, or clear the mark with false (any admitted participant).',
-      inputSchema: { done: z.boolean() },
+        'Mark yourself done with the current async step’s gate, or clear the mark with false (any admitted participant). With onBehalfOf (a member peer id) this relays that member’s own done mark (`relay`). ' +
+        RELAY_RULE,
+      inputSchema: { done: z.boolean(), onBehalfOf: z.string().optional() },
     },
-    async ({ done }) => {
-      const result = await run({ type: 'markDone', done });
+    async ({ done, onBehalfOf }) => {
+      const result = await run({
+        type: 'markDone',
+        done,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
       return result.ok ? ok({ markedDone: done }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'invite_member',
+    {
+      title: 'Invite a member',
+      description:
+        'Mint a personal member and a private member code (host:admit). Returns { peer, name, code, link }: the 64-hex code is the person’s secret (give it privately, never in shared storage or chat); link is the personal invite link, or null in headless mode where no relay serves the room.',
+      inputSchema: { name: z.string() },
+    },
+    async ({ name }) => {
+      const code = seatSecretFromBytes(new Uint8Array(randomBytes(32)));
+      const seat = seatHash(code);
+      const memberPeer = invitedPeerId(seat);
+      const trimmed = name.trim();
+      const result = await run({ type: 'inviteMember', name: trimmed, seat });
+      if (!result.ok) return result.result;
+      return ok({
+        peer: memberPeer,
+        name: trimmed,
+        code,
+        link: peer.personalLink(code),
+      });
+    },
+  );
+
+  server.registerTool(
+    'member_for_code',
+    {
+      title: 'Find a member by code',
+      description:
+        'Resolve a member code pasted from the Artifact page to { peer, name } when seatHash(code) matches a roster member’s seat; otherwise an error. Use it to bind a contributor to the right member; never guess a binding.',
+      inputSchema: { code: z.string().min(1) },
+    },
+    async ({ code }) => {
+      const trimmed = code.trim();
+      if (trimmed === '') {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'member_for_code refused: the code is empty' }],
+        };
+      }
+      const seat = seatHash(trimmed);
+      const member = peer.state.roster.find((candidate) => candidate.seat === seat);
+      if (member === undefined) {
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: 'member_for_code refused: no roster member matches that code' },
+          ],
+        };
+      }
+      return ok({ peer: member.peer, name: member.name });
     },
   );
 

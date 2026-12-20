@@ -1,0 +1,1558 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Consent Round</title>
+    <style>
+      :root {
+        --field: #eef0f5;
+        --sheet: #ffffff;
+        --hairline: #d6dae5;
+        --control-border: #6d7387;
+        --ink: #12141c;
+        --slate: #2b2f45;
+        --muted: #4b5167;
+        --info: #1d5fd1;
+        --success: #127254;
+        --success-bg: #e8f5ef;
+        --warning: #8a5200;
+        --warning-bg: #fff6e0;
+        --error: #b4232a;
+        --error-bg: #fbeceb;
+        --radius: 0.625rem;
+        --radius-note: 0.9rem;
+        --radius-box: 1rem;
+        --font: 'Archivo', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        -webkit-text-size-adjust: 100%;
+      }
+
+      body {
+        margin: 0;
+        background: var(--field);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 1rem;
+        line-height: 1.5;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      .shell {
+        width: 100%;
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 1rem;
+      }
+
+      @media (min-width: 640px) {
+        .shell {
+          padding: 1.5rem;
+        }
+      }
+
+      .top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.75rem;
+      }
+
+      .brand {
+        font-weight: 800;
+        font-size: 1.0625rem;
+        letter-spacing: 0.005em;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        min-height: 1.75rem;
+        padding: 0.15rem 0.7rem;
+        border-radius: 999px;
+        background: var(--ink);
+        color: #ffffff;
+        font-size: 0.8125rem;
+        font-weight: 700;
+      }
+
+      .sheet {
+        background: var(--sheet);
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-box);
+        padding: 1rem;
+        box-shadow:
+          0 1px 2px rgb(18 20 28 / 0.06),
+          0 8px 24px rgb(18 20 28 / 0.06);
+      }
+
+      @media (min-width: 640px) {
+        .sheet {
+          padding: 1.5rem;
+        }
+      }
+
+      h1 {
+        margin: 0 0 0.6rem;
+        font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
+        font-weight: 800;
+        line-height: 1.1;
+        letter-spacing: 0.005em;
+        text-wrap: balance;
+      }
+
+      p {
+        margin: 0 0 0.75rem;
+      }
+
+      .prompt {
+        font-size: 1.0625rem;
+        line-height: 1.45;
+      }
+
+      .privacy {
+        margin: 0 0 1rem;
+        padding: 0.75rem 0.9rem;
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius);
+        background: #f5f7fb;
+        color: var(--slate);
+        font-size: 0.9375rem;
+        line-height: 1.45;
+      }
+
+      .privacy strong {
+        color: var(--ink);
+      }
+
+      .muted {
+        color: var(--muted);
+        font-size: 0.9375rem;
+      }
+
+      .hint {
+        margin: 0.4rem 0 0;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+
+      .status {
+        margin: 0 0 0.75rem;
+        padding: 0.65rem 0.85rem;
+        border-radius: var(--radius);
+        border: 1px solid var(--hairline);
+        background: var(--sheet);
+        color: var(--slate);
+        font-size: 0.9375rem;
+      }
+
+      .status.is-error {
+        border-color: var(--error);
+        background: var(--error-bg);
+        color: var(--error);
+        font-weight: 600;
+      }
+
+      .status.is-notice {
+        border-color: var(--success);
+        background: var(--success-bg);
+        color: var(--success);
+        font-weight: 600;
+      }
+
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 0.85rem;
+      }
+
+      .field-label {
+        display: block;
+        margin-bottom: 0.35rem;
+        font-weight: 700;
+      }
+
+      textarea,
+      input[type='text'],
+      input[type='password'] {
+        width: 100%;
+        min-height: 44px;
+        padding: 0.65rem 0.75rem;
+        border: 1.5px solid var(--control-border);
+        border-radius: var(--radius);
+        background: var(--sheet);
+        color: var(--ink);
+        font: inherit;
+        line-height: 1.45;
+      }
+
+      textarea {
+        min-height: 5rem;
+        resize: vertical;
+      }
+
+      textarea::placeholder,
+      input::placeholder {
+        color: #646a80;
+        opacity: 1;
+      }
+
+      textarea:focus-visible,
+      input:focus-visible,
+      button:focus-visible,
+      .choice:has(input:focus-visible) {
+        outline: 3px solid var(--info);
+        outline-offset: 2px;
+      }
+
+      .starter {
+        margin: 0 0 0.35rem;
+        font-weight: 700;
+      }
+
+      .starter span {
+        font-weight: 500;
+        color: var(--muted);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0.65rem 1rem;
+        border: 1.5px solid transparent;
+        border-radius: var(--radius);
+        font: inherit;
+        font-weight: 700;
+        line-height: 1.2;
+        cursor: pointer;
+        text-align: center;
+      }
+
+      .btn-primary {
+        background: var(--ink);
+        color: #ffffff;
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        background: var(--slate);
+      }
+
+      .btn-secondary {
+        background: var(--sheet);
+        color: var(--ink);
+        border-color: var(--control-border);
+      }
+
+      .btn-secondary:hover:not(:disabled) {
+        background: var(--field);
+      }
+
+      .btn-text {
+        background: transparent;
+        color: var(--error);
+        border-color: transparent;
+        padding-inline: 0.5rem;
+      }
+
+      .btn-text:hover:not(:disabled) {
+        background: var(--error-bg);
+      }
+
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .form-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        align-items: center;
+      }
+
+      .own-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+      }
+
+      .own-item {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.75rem 0.85rem;
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-note);
+        background: var(--sheet);
+      }
+
+      .own-item p {
+        margin: 0;
+        overflow-wrap: anywhere;
+        min-width: 0;
+        flex: 1;
+      }
+
+      .proposal {
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-note);
+        background: var(--sheet);
+        padding: 0.9rem;
+      }
+
+      @media (min-width: 640px) {
+        .proposal {
+          padding: 1rem;
+        }
+      }
+
+      .proposal + .proposal {
+        margin-top: 0.75rem;
+      }
+
+      .proposal-text {
+        margin: 0;
+        font-size: 1.0625rem;
+        font-weight: 600;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+
+      .meta {
+        margin: 0.35rem 0 0;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+
+      fieldset {
+        border: 0;
+        margin: 0.85rem 0 0;
+        padding: 0;
+        min-width: 0;
+      }
+
+      legend {
+        padding: 0;
+        margin-bottom: 0.4rem;
+        font-size: 0.875rem;
+        font-weight: 700;
+        color: var(--slate);
+      }
+
+      .choices {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.5rem;
+      }
+
+      .choice {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0.5rem 0.35rem;
+        border: 1.5px solid var(--control-border);
+        border-radius: var(--radius);
+        background: var(--sheet);
+        color: var(--ink);
+        font-weight: 600;
+        font-size: 0.9375rem;
+        text-align: center;
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .choice input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        margin: 0;
+        pointer-events: none;
+      }
+
+      .choice:hover {
+        background: var(--field);
+      }
+
+      .choice[data-option='agree']:has(input:checked) {
+        border-color: var(--success);
+        background: var(--success-bg);
+        color: var(--success);
+      }
+
+      .choice[data-option='not-yet']:has(input:checked) {
+        border-color: var(--warning);
+        background: var(--warning-bg);
+        color: var(--warning);
+      }
+
+      .choice[data-option='object']:has(input:checked) {
+        border-color: var(--error);
+        background: var(--error-bg);
+        color: var(--error);
+      }
+
+      .tallies {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.5rem;
+        margin: 0.75rem 0 0;
+      }
+
+      .tally {
+        padding: 0.5rem 0.6rem;
+        border-radius: var(--radius);
+        background: var(--field);
+      }
+
+      .tally dt {
+        font-size: 0.8125rem;
+        color: var(--muted);
+        font-weight: 600;
+      }
+
+      .tally dd {
+        margin: 0.1rem 0 0;
+        font-size: 1.25rem;
+        font-weight: 800;
+        line-height: 1.15;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .verdict-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin-top: 0.75rem;
+      }
+
+      .verdict {
+        display: inline-flex;
+        align-items: center;
+        min-height: 1.9rem;
+        padding: 0.2rem 0.7rem;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        font-size: 0.875rem;
+        font-weight: 800;
+      }
+
+      .verdict-agreed {
+        border-color: var(--success);
+        background: var(--success-bg);
+        color: var(--success);
+      }
+
+      .verdict-objected {
+        border-color: var(--error);
+        background: var(--error-bg);
+        color: var(--error);
+      }
+
+      .verdict-unanswered {
+        border-color: var(--warning);
+        background: var(--warning-bg);
+        color: var(--warning);
+      }
+
+      .verdict-pending {
+        border-color: var(--control-border);
+        background: var(--field);
+        color: var(--slate);
+      }
+
+      .verdict-detail {
+        margin: 0;
+        color: var(--slate);
+        font-size: 0.9375rem;
+      }
+
+      .own-answer {
+        margin: 0.5rem 0 0;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+
+      .footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-top: 0.85rem;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+
+      .footer .btn-text {
+        color: var(--slate);
+        min-height: 44px;
+      }
+
+      .footer .btn-text:hover {
+        background: var(--field);
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="top">
+        <span class="brand">Consent Round</span>
+        <span id="phase-pill" class="pill" hidden></span>
+      </header>
+      <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+      <main id="main" class="sheet" aria-live="off"></main>
+      <footer id="footer" class="footer"></footer>
+    </div>
+    <script>
+      (function () {
+        'use strict';
+
+        var POLL_MS = 2500;
+        var OPTIONS = [
+          { id: 'agree', label: 'Agree' },
+          { id: 'not-yet', label: 'Not yet' },
+          { id: 'object', label: 'Object' },
+        ];
+        var PHASE_LABELS = {
+          propose: 'Compose',
+          consent: 'Consent',
+          revealed: 'Revealed',
+          closed: 'Closed',
+        };
+        var DEFAULT_PREFIX = 'We propose that ';
+        var DEFAULT_PRIVACY =
+          'Your answers are stored in the Artifact, readable by the operator; sealing is a rule of the page, not encryption.';
+
+        var state = {
+          code: null,
+          prefix: null,
+          round: null,
+          roundSignature: null,
+          roundError: '',
+          proposals: [],
+          consent: {},
+          draft: '',
+          busy: false,
+          storageReady: false,
+          codeChecked: false,
+        };
+
+        var main = document.getElementById('main');
+        var footer = document.getElementById('footer');
+        var pill = document.getElementById('phase-pill');
+        var statusBox = document.getElementById('status');
+        var statusTimer = null;
+
+        function el(tag, props) {
+          var node = document.createElement(tag);
+          var key;
+          if (props) {
+            for (key in props) {
+              if (!Object.prototype.hasOwnProperty.call(props, key)) continue;
+              var value = props[key];
+              if (key === 'class') node.className = value;
+              else if (key === 'text') node.textContent = value;
+              else if (key === 'dataset') {
+                Object.keys(value).forEach(function (name) {
+                  node.dataset[name] = value[name];
+                });
+              } else if (key.indexOf('on') === 0 && typeof value === 'function') {
+                node.addEventListener(key.slice(2).toLowerCase(), value);
+              } else if (value === true) {
+                node.setAttribute(key, '');
+              } else if (value !== false && value !== null && value !== undefined) {
+                node.setAttribute(key, String(value));
+              }
+            }
+          }
+          for (var index = 2; index < arguments.length; index += 1) {
+            append(node, arguments[index]);
+          }
+          return node;
+        }
+
+        function append(parent, child) {
+          if (child === null || child === undefined || child === false) return;
+          if (Array.isArray(child)) {
+            child.forEach(function (item) {
+              append(parent, item);
+            });
+            return;
+          }
+          if (typeof child === 'string' || typeof child === 'number') {
+            parent.appendChild(document.createTextNode(String(child)));
+            return;
+          }
+          parent.appendChild(child);
+        }
+
+        function clear(node) {
+          while (node.firstChild) node.removeChild(node.firstChild);
+        }
+
+        function showStatus(message, kind) {
+          if (statusTimer !== null) {
+            window.clearTimeout(statusTimer);
+            statusTimer = null;
+          }
+          if (!message) {
+            statusBox.hidden = true;
+            statusBox.textContent = '';
+            statusBox.className = 'status';
+            return;
+          }
+          statusBox.hidden = false;
+          statusBox.textContent = message;
+          statusBox.className = 'status ' + (kind === 'error' ? 'is-error' : 'is-notice');
+          if (kind !== 'error') {
+            statusTimer = window.setTimeout(function () {
+              statusBox.hidden = true;
+              statusBox.textContent = '';
+              statusBox.className = 'status';
+              statusTimer = null;
+            }, 3000);
+          }
+        }
+
+        function showError(message) {
+          showStatus(message, 'error');
+        }
+
+        function storageAvailable() {
+          return (
+            typeof window !== 'undefined' &&
+            window.storage &&
+            typeof window.storage.get === 'function' &&
+            typeof window.storage.set === 'function'
+          );
+        }
+
+        // Every window.storage call is wrapped in try/catch. A missing key throws in the
+        // Artifact storage API; reads treat that as "not written yet".
+        async function readStorage(key, shared) {
+          if (!storageAvailable()) return null;
+          try {
+            var value = await window.storage.get(key, shared);
+            return typeof value === 'string' ? value : null;
+          } catch (error) {
+            return null;
+          }
+        }
+
+        async function writeStorage(key, value, shared) {
+          if (!storageAvailable()) {
+            throw new Error('Storage is unavailable on this page.');
+          }
+          try {
+            await window.storage.set(key, value, shared);
+          } catch (error) {
+            throw new Error(
+              error && error.message ? error.message : 'Storage refused to save the value.',
+            );
+          }
+        }
+
+        async function readPersonalCode() {
+          return readStorage('code', false);
+        }
+
+        async function savePersonalCode(code) {
+          return writeStorage('code', code, false);
+        }
+
+        async function readSharedKey(key) {
+          return readStorage(key, true);
+        }
+
+        async function writeSharedKey(key, value) {
+          return writeStorage(key, value, true);
+        }
+
+        function parseJson(text, fallback) {
+          if (text === null || text === undefined) return fallback;
+          try {
+            return JSON.parse(text);
+          } catch (error) {
+            return fallback;
+          }
+        }
+
+        async function hashPrefixOf(code) {
+          if (
+            typeof crypto === 'undefined' ||
+            !crypto.subtle ||
+            typeof crypto.subtle.digest !== 'function'
+          ) {
+            throw new Error(
+              'This page needs a secure connection (crypto.subtle is unavailable here).',
+            );
+          }
+          var bytes = new TextEncoder().encode(code);
+          var digest = await crypto.subtle.digest('SHA-256', bytes);
+          var hex = '';
+          var view = new Uint8Array(digest);
+          for (var index = 0; index < view.length; index += 1) {
+            hex += view[index].toString(16).padStart(2, '0');
+          }
+          return hex.slice(0, 16);
+        }
+
+        function normalizeConsentOption(value) {
+          if (value === 'agree' || value === 'not-yet' || value === 'object') return value;
+          if (value === 'notYet' || value === 'not_yet' || value === 'not yet') return 'not-yet';
+          return null;
+        }
+
+        async function loadOwnContributions() {
+          if (!state.prefix) {
+            state.proposals = [];
+            state.consent = {};
+            return;
+          }
+          var proposalKey = 'contrib/' + state.prefix + '/proposals';
+          var consentKey = 'contrib/' + state.prefix + '/consent';
+          var proposalsRaw = await readSharedKey(proposalKey);
+          var consentRaw = await readSharedKey(consentKey);
+
+          var proposals = parseJson(proposalsRaw, []);
+          state.proposals = Array.isArray(proposals)
+            ? proposals.filter(function (item) {
+                return typeof item === 'string';
+              })
+            : [];
+
+          var consent = parseJson(consentRaw, {});
+          var cleaned = {};
+          if (consent && typeof consent === 'object' && !Array.isArray(consent)) {
+            Object.keys(consent).forEach(function (noteId) {
+              var option = normalizeConsentOption(consent[noteId]);
+              if (option) cleaned[noteId] = option;
+            });
+          }
+          state.consent = cleaned;
+        }
+
+        function currentRound() {
+          return state.round && typeof state.round === 'object' ? state.round : null;
+        }
+
+        function privacyText(round) {
+          if (
+            round &&
+            typeof round.privacy === 'string' &&
+            round.privacy.trim() !== ''
+          ) {
+            return round.privacy.trim();
+          }
+          return DEFAULT_PRIVACY;
+        }
+
+        function prefixText(round) {
+          if (round && typeof round.prefix === 'string') return round.prefix;
+          return DEFAULT_PREFIX;
+        }
+
+        function fullProposalText(tail, prefix) {
+          var trimmedTail = String(tail).trim();
+          if (prefix === '' || trimmedTail.startsWith(prefix)) return trimmedTail;
+          return prefix + trimmedTail;
+        }
+
+        function proposalsOf(round) {
+          if (!round || !Array.isArray(round.proposals)) return [];
+          return round.proposals.filter(function (proposal) {
+            return proposal && typeof proposal === 'object' && typeof proposal.text === 'string';
+          });
+        }
+
+        function tallyCountsOf(tallies, noteId) {
+          var counts = { agree: 0, 'not-yet': 0, object: 0 };
+          if (!tallies || typeof tallies !== 'object') return null;
+
+          var entry = Array.isArray(tallies) ? tallies : tallies[noteId];
+          if (entry === undefined) return counts;
+
+          if (Array.isArray(entry)) {
+            entry.forEach(function (item) {
+              if (!item || typeof item !== 'object') return;
+              var option = normalizeConsentOption(item.option || item.id);
+              if (!option) return;
+              var raw = Number(item.count);
+              counts[option] = Number.isFinite(raw) && raw > 0 ? raw : 0;
+            });
+            return counts;
+          }
+
+          if (entry && typeof entry === 'object') {
+            if (Array.isArray(entry.tallies)) {
+              return tallyCountsOf({ [noteId]: entry.tallies }, noteId);
+            }
+            Object.keys(entry).forEach(function (key) {
+              var option = normalizeConsentOption(key);
+              if (!option) return;
+              var value = entry[key];
+              var raw =
+                typeof value === 'number'
+                  ? value
+                  : value && typeof value === 'object'
+                    ? Number(value.count)
+                    : 0;
+              counts[option] = Number.isFinite(raw) && raw > 0 ? raw : 0;
+            });
+            return counts;
+          }
+
+          return counts;
+        }
+
+        function verdictOf(counts) {
+          var total = counts.agree + counts['not-yet'] + counts.object;
+          if (total === 0) {
+            return {
+              outcome: 'unanswered',
+              label: 'No one responded',
+              detail: 'Unanswered is never agreed.',
+              className: 'verdict-unanswered',
+            };
+          }
+          if (counts.object > 0) {
+            var objections =
+              counts.object + (counts.object === 1 ? ' objection' : ' objections');
+            var detail =
+              counts['not-yet'] > 0
+                ? objections +
+                  '; ' +
+                  counts['not-yet'] +
+                  (counts['not-yet'] === 1 ? ' person' : ' people') +
+                  ' asked to be heard first.'
+                : objections + '.';
+            return {
+              outcome: 'objected',
+              label: 'Objected',
+              detail: detail,
+              className: 'verdict-objected',
+            };
+          }
+          return {
+            outcome: 'agreed',
+            label: 'Agreed',
+            detail:
+              counts['not-yet'] > 0
+                ? 'No objections; ' +
+                  counts['not-yet'] +
+                  (counts['not-yet'] === 1 ? ' person' : ' people') +
+                  ' asked to be heard first.'
+                : 'No objections.',
+            className: 'verdict-agreed',
+          };
+        }
+
+        function optionLabel(id) {
+          var found = OPTIONS.find(function (option) {
+            return option.id === id;
+          });
+          return found ? found.label : id;
+        }
+
+        function privacyBand(round) {
+          return el(
+            'p',
+            { class: 'privacy' },
+            el('strong', { text: 'Privacy. ' }),
+            privacyText(round),
+          );
+        }
+
+        function render() {
+          clear(main);
+          clear(footer);
+
+          if (!state.storageReady) {
+            pill.hidden = true;
+            main.appendChild(
+              el(
+                'div',
+                { class: 'stack' },
+                el('h1', { text: 'Storage is unavailable' }),
+                el('p', {
+                  text: 'This page needs the Artifact storage (window.storage) to read the round and keep your answers.',
+                }),
+                el(
+                  'div',
+                  { class: 'form-row' },
+                  el('button', {
+                    class: 'btn btn-secondary',
+                    type: 'button',
+                    text: 'Try again',
+                    onclick: boot,
+                  }),
+                ),
+              ),
+            );
+            return;
+          }
+
+          if (!state.codeChecked) {
+            pill.hidden = true;
+            main.appendChild(el('h1', { text: 'Loading the round…' }));
+            return;
+          }
+
+          if (!state.code) {
+            pill.hidden = true;
+            var round = currentRound();
+            if (round) main.appendChild(privacyBand(round));
+            renderCodeEntry();
+            return;
+          }
+
+          var activeRound = currentRound();
+          if (activeRound) {
+            var phase = PHASE_LABELS[activeRound.phase];
+            pill.hidden = false;
+            pill.textContent = phase || String(activeRound.phase || 'Round');
+          } else {
+            pill.hidden = true;
+          }
+
+          if (state.roundError !== '') {
+            main.appendChild(
+              el(
+                'div',
+                { class: 'stack' },
+                el('h1', { text: 'Round unavailable' }),
+                el('p', { class: 'muted', text: state.roundError }),
+                el('p', {
+                  class: 'muted',
+                  text: 'This page keeps checking for a valid round every few seconds.',
+                }),
+              ),
+            );
+            renderFooter();
+            return;
+          }
+
+          if (!activeRound) {
+            main.appendChild(
+              el(
+                'div',
+                { class: 'stack' },
+                el('h1', { text: 'Waiting for the round' }),
+                el('p', {
+                  class: 'muted',
+                  text: 'The steward has not published the round yet. This page checks again every few seconds.',
+                }),
+              ),
+            );
+            renderFooter();
+            return;
+          }
+
+          main.appendChild(privacyBand(activeRound));
+
+          if (activeRound.phase === 'propose') renderPropose(activeRound);
+          else if (activeRound.phase === 'consent') renderConsent(activeRound);
+          else if (activeRound.phase === 'revealed') renderRevealed(activeRound);
+          else if (activeRound.phase === 'closed') renderClosed(activeRound);
+          else {
+            main.appendChild(
+              el(
+                'div',
+                { class: 'stack' },
+                el('h1', { text: 'Unknown phase' }),
+                el('p', {
+                  class: 'muted',
+                  text:
+                    'The round has an unrecognised phase (' +
+                    String(activeRound.phase) +
+                    '). Ask the steward to check the round.',
+                }),
+              ),
+            );
+          }
+
+          renderFooter();
+        }
+
+        function renderCodeEntry() {
+          var input = el('input', {
+            id: 'code-input',
+            type: 'password',
+            autocomplete: 'off',
+            autocapitalize: 'none',
+            spellcheck: 'false',
+            required: true,
+            'aria-describedby': 'code-hint',
+            placeholder: 'Paste your member code',
+          });
+          input.value = '';
+          if (state.busy) input.disabled = true;
+          var button = el('button', {
+            class: 'btn btn-primary',
+            type: 'submit',
+            text: state.busy ? 'Checking…' : 'Continue',
+          });
+          if (state.busy) button.disabled = true;
+          var form = el(
+            'form',
+            {
+              class: 'stack',
+              onsubmit: function (event) {
+                event.preventDefault();
+                submitCode(input.value);
+              },
+            },
+            el('div', {}, el('label', { class: 'field-label', for: 'code-input', text: 'Member code' }), input),
+            el(
+              'p',
+              {
+                class: 'hint',
+                id: 'code-hint',
+                text: 'Paste the code the steward sent you privately. It stays in this browser’s personal storage.',
+              },
+            ),
+            el('div', { class: 'form-row' }, button),
+          );
+          main.appendChild(
+            el(
+              'div',
+              {},
+              el('h1', { text: 'Enter your member code' }),
+              el(
+                'p',
+                {
+                  class: 'muted',
+                  text: 'Your code identifies you to the steward so your proposals and consent are recorded under your name. It is never shown to other people.',
+                },
+              ),
+              form,
+            ),
+          );
+        }
+
+        function renderPropose(round) {
+          var prefix = prefixText(round);
+          var heading = el('h1', { text: 'Compose proposals' });
+          main.appendChild(heading);
+          if (typeof round.prompt === 'string' && round.prompt.trim() !== '') {
+            main.appendChild(el('p', { class: 'prompt', text: round.prompt }));
+          }
+
+          var proposals = state.proposals;
+          if (proposals.length > 0) {
+            var list = el('ul', { class: 'own-list', 'aria-label': 'Your proposals' });
+            proposals.forEach(function (text, index) {
+              var remove = el('button', {
+                class: 'btn btn-text',
+                type: 'button',
+                text: 'Remove',
+                'aria-label': 'Remove proposal: ' + text,
+                disabled: state.busy,
+                onclick: function () {
+                  removeProposal(index);
+                },
+              });
+              list.appendChild(
+                el(
+                  'li',
+                  { class: 'own-item' },
+                  el('p', { text: text }),
+                  remove,
+                ),
+              );
+            });
+            main.appendChild(
+              el(
+                'div',
+                { class: 'stack' },
+                el('p', { class: 'muted', text: 'Your proposals (only you and the steward see these until the consent round):' }),
+                list,
+              ),
+            );
+          } else {
+            main.appendChild(
+              el('p', {
+                class: 'muted',
+                text: 'You have not proposed anything yet. One proposal per card; say what we would do, plainly enough for someone to agree with or object to.',
+              }),
+            );
+          }
+
+          var input = el('textarea', {
+            id: 'proposal-input',
+            'aria-describedby': 'starter-hint',
+            placeholder: 'say what we would do, plainly enough for someone to agree with or object to',
+            disabled: state.busy,
+          });
+          input.value = state.draft;
+          input.addEventListener('input', function () {
+            state.draft = input.value;
+          });
+
+          var addButton = el('button', {
+            class: 'btn btn-primary',
+            type: 'submit',
+            text: state.busy ? 'Saving…' : 'Add proposal',
+            disabled: state.busy,
+          });
+          var form = el(
+            'form',
+            {
+              class: 'stack',
+              onsubmit: function (event) {
+                event.preventDefault();
+                addProposal(input.value, prefix);
+              },
+            },
+            el('div', {},
+              el('label', { class: 'field-label', for: 'proposal-input', text: 'Your proposal' }),
+              el(
+                'p',
+                { class: 'starter', id: 'starter-hint' },
+                'Starter: ',
+                el('span', { text: JSON.stringify(prefix) }),
+                ' — the page adds it to the front of your sentence.',
+              ),
+              input,
+            ),
+            el('div', { class: 'form-row' }, addButton),
+          );
+          main.appendChild(el('div', { class: 'stack' }, form));
+        }
+
+        function renderConsent(round) {
+          main.appendChild(el('h1', { text: 'Consent round' }));
+          if (typeof round.prompt === 'string' && round.prompt.trim() !== '') {
+            main.appendChild(el('p', { class: 'prompt', text: round.prompt }));
+          }
+          main.appendChild(
+            el('p', {
+              class: 'muted',
+              text: 'Choose Agree, Not yet, or Object for each proposal. Only you see your answers until the reveal.',
+            }),
+          );
+
+          var proposals = proposalsOf(round);
+          if (proposals.length === 0) {
+            main.appendChild(
+              el('p', {
+                class: 'muted',
+                text: 'No proposals are open yet. They appear here once the steward publishes them.',
+              }),
+            );
+            return;
+          }
+
+          proposals.forEach(function (proposal, index) {
+            var noteId = String(proposal.noteId);
+            var current = state.consent[noteId];
+            var fieldset = el('fieldset', {});
+            fieldset.appendChild(
+              el('legend', { class: 'sr-only', text: 'Your answer for proposal ' + (index + 1) }),
+            );
+            var choices = el('div', { class: 'choices' });
+            OPTIONS.forEach(function (option) {
+              var radioId = 'consent-' + index + '-' + option.id;
+              var radio = el('input', {
+                id: radioId,
+                type: 'radio',
+                name: 'consent-' + index,
+                value: option.id,
+              });
+              radio.checked = current === option.id;
+              radio.disabled = state.busy;
+              radio.addEventListener('change', function () {
+                if (radio.checked) setConsent(noteId, option.id);
+              });
+              var label = el(
+                'label',
+                { class: 'choice', for: radioId, dataset: { option: option.id } },
+                radio,
+                el('span', { text: option.label }),
+              );
+              choices.appendChild(label);
+            });
+            fieldset.appendChild(choices);
+
+            var card = el(
+              'article',
+              { class: 'proposal' },
+              el('p', { class: 'proposal-text', text: proposal.text }),
+            );
+            if (typeof proposal.author === 'string' && proposal.author.trim() !== '') {
+              card.appendChild(el('p', { class: 'meta', text: 'Proposed by ' + proposal.author }));
+            }
+            card.appendChild(fieldset);
+            main.appendChild(card);
+          });
+        }
+
+        function proposalSummary(round, proposal) {
+          var card = el(
+            'article',
+            { class: 'proposal' },
+            el('p', { class: 'proposal-text', text: proposal.text }),
+          );
+          if (typeof proposal.author === 'string' && proposal.author.trim() !== '') {
+            card.appendChild(el('p', { class: 'meta', text: 'Proposed by ' + proposal.author }));
+          }
+          var noteId = String(proposal.noteId);
+          var counts = tallyCountsOf(round.tallies, noteId);
+          if (counts === null) {
+            card.appendChild(
+              el('p', {
+                class: 'meta',
+                text: 'Tallies have not been published yet.',
+              }),
+            );
+            return card;
+          }
+          var verdict = verdictOf(counts);
+          var tallies = el(
+            'dl',
+            { class: 'tallies' },
+            OPTIONS.map(function (option) {
+              return el(
+                'div',
+                { class: 'tally' },
+                el('dt', { text: option.label }),
+                el('dd', { text: String(counts[option.id] || 0) }),
+              );
+            }),
+          );
+          card.appendChild(tallies);
+          card.appendChild(
+            el(
+              'div',
+              { class: 'verdict-row' },
+              el('span', { class: 'verdict ' + verdict.className, text: verdict.label }),
+              el('p', { class: 'verdict-detail', text: verdict.detail }),
+            ),
+          );
+          if (state.consent[noteId]) {
+            card.appendChild(
+              el('p', {
+                class: 'own-answer',
+                text: 'Your answer: ' + optionLabel(state.consent[noteId]),
+              }),
+            );
+          }
+          return card;
+        }
+
+        function renderRevealed(round) {
+          main.appendChild(el('h1', { text: 'Revealed tallies' }));
+          if (typeof round.prompt === 'string' && round.prompt.trim() !== '') {
+            main.appendChild(el('p', { class: 'prompt', text: round.prompt }));
+          }
+          var proposals = proposalsOf(round);
+          if (proposals.length === 0) {
+            main.appendChild(
+              el('p', { class: 'muted', text: 'There are no proposals in this round.' }),
+            );
+            return;
+          }
+          proposals.forEach(function (proposal) {
+            main.appendChild(proposalSummary(round, proposal));
+          });
+        }
+
+        function renderClosed(round) {
+          main.appendChild(el('h1', { text: 'Round closed' }));
+          main.appendChild(
+            el('p', {
+              class: 'muted',
+              text: 'This consent round is closed. Thank you for your proposals and answers.',
+            }),
+          );
+          var proposals = proposalsOf(round);
+          if (proposals.length > 0 && round.tallies) {
+            proposals.forEach(function (proposal) {
+              main.appendChild(proposalSummary(round, proposal));
+            });
+          }
+        }
+
+        function renderFooter() {
+          if (!state.code || !state.prefix) return;
+          footer.appendChild(
+            el('span', { text: 'Writing as m-' + state.prefix }),
+          );
+          footer.appendChild(
+            el('button', {
+              class: 'btn btn-text',
+              type: 'button',
+              text: 'Use a different code',
+              onclick: resetCode,
+            }),
+          );
+        }
+
+        async function submitCode(rawCode) {
+          if (state.busy) return;
+          var code = String(rawCode || '').trim();
+          if (code === '') {
+            showError('Enter your member code first.');
+            return;
+          }
+          state.busy = true;
+          showStatus('');
+          render();
+          try {
+            var prefix = await hashPrefixOf(code);
+            await savePersonalCode(code);
+            state.code = code;
+            state.prefix = prefix;
+            state.consent = {};
+            state.proposals = [];
+            state.draft = '';
+            state.codeChecked = true;
+            await loadOwnContributions();
+            await refreshRound(true);
+            showStatus('Code saved on this device.');
+          } catch (error) {
+            showError(error && error.message ? error.message : 'Could not save your code.');
+          } finally {
+            state.busy = false;
+            render();
+          }
+        }
+
+        function resetCode() {
+          state.code = null;
+          state.prefix = null;
+          state.proposals = [];
+          state.consent = {};
+          state.draft = '';
+          showStatus('');
+          render();
+        }
+
+        async function addProposal(rawTail, prefix) {
+          if (state.busy) return;
+          var tail = String(rawTail || '').trim();
+          if (tail === '') {
+            showError('Write a proposal before adding it.');
+            return;
+          }
+          var full = fullProposalText(tail, prefix);
+          if (state.proposals.indexOf(full) !== -1) {
+            showStatus('That proposal is already in your list.');
+            return;
+          }
+          var next = state.proposals.concat([full]);
+          state.busy = true;
+          render();
+          try {
+            await writeSharedKey(
+              'contrib/' + state.prefix + '/proposals',
+              JSON.stringify(next),
+            );
+            state.proposals = next;
+            state.draft = '';
+            showStatus('Proposal saved for the steward.');
+          } catch (error) {
+            showError(
+              error && error.message ? error.message : 'Could not save your proposal.',
+            );
+          } finally {
+            state.busy = false;
+            render();
+            var input = document.getElementById('proposal-input');
+            if (input) input.focus();
+          }
+        }
+
+        async function removeProposal(index) {
+          if (state.busy) return;
+          var next = state.proposals.filter(function (_, position) {
+            return position !== index;
+          });
+          state.busy = true;
+          render();
+          try {
+            await writeSharedKey(
+              'contrib/' + state.prefix + '/proposals',
+              JSON.stringify(next),
+            );
+            state.proposals = next;
+            showStatus('Proposal removed.');
+          } catch (error) {
+            showError(
+              error && error.message ? error.message : 'Could not remove the proposal.',
+            );
+          } finally {
+            state.busy = false;
+            render();
+          }
+        }
+
+        async function setConsent(noteId, option) {
+          if (state.busy) return;
+          var next = {};
+          Object.keys(state.consent).forEach(function (key) {
+            next[key] = state.consent[key];
+          });
+          next[noteId] = option;
+          try {
+            await writeSharedKey(
+              'contrib/' + state.prefix + '/consent',
+              JSON.stringify(next),
+            );
+            state.consent = next;
+            showStatus('Your answer is saved.');
+          } catch (error) {
+            showError(
+              error && error.message ? error.message : 'Could not save your answer.',
+            );
+            render();
+          }
+        }
+
+        async function refreshRound(force) {
+          var raw = await readSharedKey('round');
+          if (raw === null) {
+            if (state.round !== null || state.roundError !== '') {
+              state.round = null;
+              state.roundSignature = null;
+              state.roundError = '';
+              render();
+            }
+            return;
+          }
+          var signature = raw;
+          if (!force && signature === state.roundSignature) return;
+          var parsed;
+          try {
+            parsed = JSON.parse(raw);
+          } catch (error) {
+            state.roundSignature = signature;
+            state.roundError = 'The round could not be read: it is not valid JSON.';
+            render();
+            return;
+          }
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            state.roundSignature = signature;
+            state.roundError = 'The round could not be read: expected a JSON object.';
+            render();
+            return;
+          }
+          state.roundSignature = signature;
+          state.round = parsed;
+          state.roundError = '';
+          render();
+        }
+
+        async function boot() {
+          state.storageReady = storageAvailable();
+          state.codeChecked = false;
+          render();
+          if (!state.storageReady) return;
+          try {
+            var stored = await readPersonalCode();
+            if (stored && stored.trim() !== '') {
+              var code = stored.trim();
+              state.code = code;
+              state.prefix = await hashPrefixOf(code);
+              await loadOwnContributions();
+            }
+          } catch (error) {
+            showError(
+              error && error.message ? error.message : 'Could not read your saved code.',
+            );
+          }
+          state.codeChecked = true;
+          await refreshRound(true);
+          render();
+        }
+
+        // Focus preservation across re-renders while the steward updates the round.
+        var renderOriginal = render;
+        render = function () {
+          var active = document.activeElement;
+          var activeId = active && active.id ? active.id : null;
+          var selectionStart = null;
+          var selectionEnd = null;
+          if (activeId && typeof active.selectionStart === 'number') {
+            selectionStart = active.selectionStart;
+            selectionEnd = active.selectionEnd;
+          }
+          renderOriginal();
+          if (activeId) {
+            var restored = document.getElementById(activeId);
+            if (restored && typeof restored.focus === 'function') {
+              restored.focus();
+              if (
+                selectionStart !== null &&
+                typeof restored.setSelectionRange === 'function'
+              ) {
+                try {
+                  restored.setSelectionRange(selectionStart, selectionEnd);
+                } catch (error) {
+                  // Some input types do not support setSelectionRange.
+                }
+              }
+            }
+          }
+        };
+
+        boot();
+        if (storageAvailable()) {
+          window.setInterval(function () {
+            if (storageAvailable()) {
+              refreshRound(false).catch(function () {});
+            }
+          }, POLL_MS);
+        } else {
+          // The storage wrapper may be injected just after load; keep trying to start.
+          var bootAttempts = 0;
+          var bootTimer = window.setInterval(function () {
+            bootAttempts += 1;
+            if (storageAvailable()) {
+              window.clearInterval(bootTimer);
+              boot();
+              window.setInterval(function () {
+                refreshRound(false).catch(function () {});
+              }, POLL_MS);
+            } else if (bootAttempts > 20) {
+              window.clearInterval(bootTimer);
+            }
+          }, 500);
+        }
+      })();
+    </script>
+  </body>
+</html>

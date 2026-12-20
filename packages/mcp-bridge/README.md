@@ -44,11 +44,20 @@ An **agent-run** room (no human host) is `--host`: the bridge mints a room id an
 the invite link to stderr, opens the room's Hub, admits the people who join, and carries the
 state host role itself.
 
+**Headless (experimental).** `--headless` holds the room in-process as its state host and room
+owner, with **no relay connection** and no peers: it implies `--host`, is incompatible with an
+invite link and `--relay`, and the flow transport is a no-op with empty presence. It holds every
+capability, including `relay`; `invite_member` returns `link: null` (no relay serves the room),
+and the personal `code` is how people reach the round through the steward's Artifact page. A
+room id and key are still minted only to build personal links. Follow the `libcon-steward`
+skill.
+
 | Flag               | Meaning                                                                                      |
 | ------------------ | -------------------------------------------------------------------------------------------- |
 | `--name <display>` | The name the room shows (default `Libcon Agent`).                                            |
 | `--scope <list>`   | Comma-separated scopes to ask for (default `observe,contribute,organize,facilitate,design`). |
 | `--host`           | Create the room and act as its state host; prints the invite link.                           |
+| `--headless`       | Experimental: hold the room in-process, no relay (implies `--host`).                         |
 | `--origin <url>`   | The instance origin for that link (default `http://localhost:5173`).                         |
 | `--relay`          | Never negotiate WebRTC (the documented fallback).                                            |
 | `--http <port>`    | MCP at `/mcp` plus plain curl HTTP on 127.0.0.1 instead of stdio.                            |
@@ -137,12 +146,12 @@ curl-friendly API whose handlers connect an in-process MCP client to a dedicated
 `createMcpServer(peer)` over the SDK's `InMemoryTransport`, so tools and resources have one
 implementation:
 
-| Request                 | Response                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------------------- |
-| `GET /`                 | Plain-text usage of these endpoints.                                                          |
-| `GET /resources/<name>` | JSON resource: `session`, `step`, `artifacts`, `activity`, `catalog`, `schema`, `trace`.      |
-| `GET /tools`            | The tool list with input schemas (`{ tools: [...] }`).                                        |
-| `POST /tools/<name>`    | JSON body is the arguments object. `200 { ok: true, result }`, or `4xx { ok: false, error }`. |
+| Request                 | Response                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET /`                 | Plain-text usage of these endpoints.                                                                 |
+| `GET /resources/<name>` | JSON resource: `session`, `step`, `contract`, `artifacts`, `activity`, `catalog`, `schema`, `trace`. |
+| `GET /tools`            | The tool list with input schemas (`{ tools: [...] }`).                                               |
+| `POST /tools/<name>`    | JSON body is the arguments object. `200 { ok: true, result }`, or `4xx { ok: false, error }`.        |
 
 `wait_for_instruction` long-polls through the same client; its request timeout is 330 s, above
 the 300 s maximum. Example:
@@ -167,9 +176,9 @@ curl -s -X POST http://127.0.0.1:7331/tools/reply_to_facilitator \
   gives the download command, MCP configuration and curl examples, admission, the working
   loop, design mode, the full tool/resource reference and etiquette, and links the agent skills.
 - `GET <origin>/agent/skills/<skill>/<file>` — the repo's `.omp/skills/libcon-*` markdown
-  (`libcon-design`, `libcon-facilitate` and their `reference/` files), bundled at build time
-  with `<origin>` bound to the request origin, so an outside agent gets the same method as one
-  working in this repo.
+  (`libcon-design`, `libcon-facilitate`, `libcon-steward` and their reference files), bundled
+  at build time with `<origin>` bound to the request origin, so an outside agent gets the same
+  method as one working in this repo.
 
 ## The three reference runs (Phase 6 criteria 6.1a–c)
 
@@ -212,14 +221,25 @@ activity log, and the started session running the proposed string.
 ## What the agent can see
 
 Resources: `libcon://session` (redacted for an agent: agents-excluded values and the lobby are
-left out), `libcon://step`, `libcon://artifacts`, `libcon://activity`, `libcon://catalog`,
+left out), `libcon://step`, `libcon://contract` (the current step contract: ask, re-entry, cost,
+visibility, tempo, gate and inputs, with no presentation; agents-excluded steps keep the ask
+but empty `over` lists), `libcon://artifacts`, `libcon://activity`, `libcon://catalog`,
 `libcon://schema`, and `libcon://trace` (the bridge's own diagnostics).
 
-Tools: `wait_for_instruction`, `reply_to_facilitator`, `post_note`, `cluster_artifacts`,
-`tag_artifact`, `release`, `markDone`, `closeGate`, `flag_entry`, `summarize_step`,
-`advance_step`, `set_timer`, `propose_string`, `accept_proposal`, `reject_proposal`,
-`ask_group`, `start_session`, `admit_peer`, `deny_peer`, `grant`, `revoke`, `kick`.
-Capability enforcement is the engine's: a refusal is a tool error whose text names why.
+Tools: `wait_for_instruction`, `reply_to_facilitator`, `post_note`, `vote`, `choose`,
+`place_card`, `invite_member`, `member_for_code`, `cluster_artifacts`, `tag_artifact`,
+`release`, `markDone`, `closeGate`, `flag_entry`, `summarize_step`, `advance_step`, `set_timer`,
+`propose_string`, `accept_proposal`, `reject_proposal`, `ask_group`, `start_session`,
+`admit_peer`, `deny_peer`, `grant`, `revoke`, `kick`. `post_note` and `markDone` take an
+optional `onBehalfOf` (member peer id, mapped to `relayFor`); `vote`, `choose` and `place_card`
+require it, because an agent never casts its own ballot. `onBehalfOf` is proxy authorship
+requiring `relay`, stored owned by the member with `relayedBy`, refused on `agents-excluded`
+steps for an agent. Their descriptions state the rule: relay
+verbatim, no paraphrase or summarising, and never answer for someone who did not answer.
+`invite_member { name }` mints a member secret and returns `{ peer, name, code, link }`
+(`host:admit`; `link` is null in headless mode); `member_for_code { code }` binds a pasted code
+to `{ peer, name }` by `seatHash(code)` or returns an error. Capability enforcement is the
+engine's: a refusal is a tool error whose text names why.
 
 ## Verification
 

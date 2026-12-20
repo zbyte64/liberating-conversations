@@ -18,7 +18,16 @@ import { createMcpServer } from './mcp.js';
 import type { BridgePeer } from './peer.js';
 
 /** The resource names the plain HTTP surface serves (the registered `libcon://` resources). */
-const RESOURCE_NAMES = ['session', 'step', 'artifacts', 'activity', 'catalog', 'schema', 'trace'];
+const RESOURCE_NAMES = [
+  'session',
+  'step',
+  'contract',
+  'artifacts',
+  'activity',
+  'catalog',
+  'schema',
+  'trace',
+];
 
 /** Above `wait_for_instruction`'s 300 s maximum, so the SDK client does not time it out first. */
 const TOOL_REQUEST_TIMEOUT_MS = 330_000;

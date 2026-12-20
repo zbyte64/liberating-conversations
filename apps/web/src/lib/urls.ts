@@ -6,10 +6,20 @@
 /** The room key travels in the URL fragment, which browsers never send to a server. */
 export const KEY_FRAGMENT_PARAM = 'k';
 
+/** A personal link's member secret also travels in the fragment, beside the room key. */
+export const MEMBER_FRAGMENT_PARAM = 'm';
+
 export interface Invite {
   /** Absolute invite URL, e.g. `${origin}/r/<roomId>#k=<key>`. */
   readonly url: string;
   readonly roomId: string;
+}
+
+export interface PersonalInvite extends Invite {
+  /** The room key (the `k` fragment parameter). */
+  readonly key: string;
+  /** The member's seat secret (the `m` fragment parameter), 64 hex digits. */
+  readonly memberSecret: string;
 }
 
 /** Normalise an origin to `scheme://host[:port]` with no trailing slash. */
@@ -46,6 +56,30 @@ export function parseInviteUrl(invite: string): Invite {
     throw new Error('Invite URL is missing a room id');
   }
   return { url: url.toString(), roomId };
+}
+
+/** Build a personal link for one member: the room key plus their seat secret, in the fragment. */
+export function buildPersonalInviteUrl(
+  origin: string,
+  roomId: string,
+  key: string,
+  memberSecret: string,
+): string {
+  const url = new URL(`r/${encodeURIComponent(roomId)}`, `${normalizeOrigin(origin)}/`);
+  url.hash = `${KEY_FRAGMENT_PARAM}=${key}&${MEMBER_FRAGMENT_PARAM}=${memberSecret}`;
+  return url.toString();
+}
+
+/** Read a personal link's room, room key and member secret back out of the URL. */
+export function parsePersonalInviteUrl(invite: string): PersonalInvite {
+  const url = new URL(invite);
+  const roomId = decodeURIComponent(url.pathname.replace(/^\/r\//, ''));
+  if (!roomId) throw new Error('Personal link is missing a room id');
+  const key = readKeyFromHash(url.hash);
+  if (key === null) throw new Error('Personal link is missing a room key');
+  const memberSecret = readMemberSecretFromHash(url.hash);
+  if (memberSecret === null) throw new Error('Personal link is missing a member secret');
+  return { url: url.toString(), roomId, key, memberSecret };
 }
 
 /** Build the signaling WebSocket URL for a room from the public origin. */
@@ -131,6 +165,30 @@ export function roomKeyFromInvite(invite: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Read the member secret out of a URL fragment (`#…&m=…`), 64 lowercase hex digits. */
+export function readMemberSecretFromHash(hash: string): string | null {
+  const text = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (text === '') return null;
+  const params = new URLSearchParams(text);
+  const secret = params.get(MEMBER_FRAGMENT_PARAM);
+  return secret !== null && /^[0-9a-f]{64}$/.test(secret) ? secret : null;
+}
+
+/**
+ * Drop the room key and member secret from a fragment, keeping any other parameters. The
+ * page uses this to take both secrets out of the address bar once they are stored locally.
+ */
+export function stripInviteSecretsFromHash(hash: string): string {
+  const text = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (text === '') return '';
+  const params = new URLSearchParams(text);
+  if (!params.has(KEY_FRAGMENT_PARAM) && !params.has(MEMBER_FRAGMENT_PARAM)) return hash;
+  params.delete(KEY_FRAGMENT_PARAM);
+  params.delete(MEMBER_FRAGMENT_PARAM);
+  const rest = params.toString();
+  return rest === '' ? '' : `#${rest}`;
 }
 
 /**

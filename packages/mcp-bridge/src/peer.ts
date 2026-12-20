@@ -40,7 +40,7 @@ import {
   type WebRtcFactory,
 } from '@libcon/transport';
 
-import type { BridgeInvite } from './invite.js';
+import { personalInviteUrl, type BridgeInvite } from './invite.js';
 
 /** How many times a guest repeats its knock, and how far apart (the page's own pattern). */
 const KNOCK_ATTEMPTS = 10;
@@ -72,6 +72,11 @@ export interface BridgePeerOptions {
   readonly scope: readonly string[];
   /** Run the room as its host: open the Hub and carry the state host role. */
   readonly host?: boolean;
+  /**
+   * Experimental headless mode: hold the room in this process with no relay connection and no
+   * peers. Implies `host`; the bridge holds every capability, including `relay`.
+   */
+  readonly headless?: boolean;
   /** Never negotiate WebRTC (deterministic, and the documented fallback). */
   readonly relay?: boolean;
   /** An already-loaded WebRTC factory; `null` with `relay` keeps the bridge on the relay. */
@@ -149,6 +154,8 @@ export class BridgePeer {
   readonly #holder: SessionHolder;
   readonly #participant: ParticipantType | null;
   readonly #hub: HubType | null;
+  readonly #invite: BridgeInvite | undefined;
+  readonly #headless: boolean;
   readonly #name: string;
   readonly #scope: readonly string[];
   readonly #inbox: InstructionQueue;
@@ -159,6 +166,8 @@ export class BridgePeer {
     readonly holder: SessionHolder;
     readonly participant: ParticipantType | null;
     readonly hub: HubType | null;
+    readonly invite?: BridgeInvite;
+    readonly headless?: boolean;
     readonly name: string;
     readonly scope: readonly string[];
     readonly inbox: InstructionQueue;
@@ -167,6 +176,8 @@ export class BridgePeer {
     this.#holder = options.holder;
     this.#participant = options.participant;
     this.#hub = options.hub;
+    this.#invite = options.invite;
+    this.#headless = options.headless === true;
     this.#name = options.name;
     this.#scope = options.scope;
     this.#inbox = options.inbox;
@@ -178,7 +189,13 @@ export class BridgePeer {
    * socket id; a guest's admission is asynchronous and is reported through `onChange`.
    */
   static async start(options: BridgePeerOptions): Promise<BridgePeer> {
+    if (options.headless === true) return openHeadless(options);
     return options.host === true ? openHost(options) : joinRoom(options);
+  }
+
+  /** True when this bridge holds the room in-process, with no relay connection or peers. */
+  get headless(): boolean {
+    return this.#headless;
   }
 
   /** The session this peer runs (replaced on a reconnect: a new socket, the same person). */
@@ -217,6 +234,12 @@ export class BridgePeer {
 
   get hub(): HubType | null {
     return this.#hub;
+  }
+
+  /** The personal invite link for a member secret, or null in headless mode (no relay). */
+  personalLink(code: string): string | null {
+    if (this.#headless || this.#invite === undefined) return null;
+    return personalInviteUrl(this.#invite, code);
   }
 
   /** The last refusal the state host sent (or this host produced): `''` when none. */
@@ -588,6 +611,7 @@ async function joinRoom(options: BridgePeerOptions): Promise<BridgePeer> {
     holder,
     participant,
     hub: null,
+    invite: options.invite,
     name: options.name,
     scope: options.scope,
     inbox,
@@ -682,6 +706,44 @@ async function openHost(options: BridgePeerOptions): Promise<BridgePeer> {
     holder,
     participant: null,
     hub,
+    invite: options.invite,
+    name: options.name,
+    scope: options.scope,
+    inbox,
+  });
+}
+
+/**
+ * The headless path (experimental): the bridge is the state host and room owner in-process,
+ * with no relay connection and no peers. The flow transport is a no-op, presence is empty, and
+ * the state host's own admission carries every capability, including `relay`.
+ */
+async function openHeadless(options: BridgePeerOptions): Promise<BridgePeer> {
+  const holder = { current: null as unknown as ResilientFlow };
+  const inbox = new InstructionQueue();
+  const ownPeerId = 'bridge';
+  holder.current = new ResilientFlow({
+    role: 'state-host',
+    ownPeerId,
+    sessionId: options.invite.roomId,
+    transport: {
+      send: () => undefined,
+      broadcast: () => undefined,
+    },
+    ownName: options.name,
+    // The bridge is an agent that holds the room's state: badge it and apply exclusions.
+    stateHostAgent: true,
+    presence: () => [],
+    present: (peer) => peer === ownPeerId,
+    ...(options.now ? { now: options.now } : {}),
+  });
+  trace('bridge-session', { peer: ownPeerId, mode: 'headless' });
+  return new BridgePeer({
+    holder,
+    participant: null,
+    hub: null,
+    invite: options.invite,
+    headless: true,
     name: options.name,
     scope: options.scope,
     inbox,

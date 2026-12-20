@@ -5,8 +5,12 @@ import { agentSkillFile, agentSkillFiles, agentSkills } from '../src/lib/agent-s
 const ORIGIN = 'https://meet.example.test';
 
 describe('agent skills served to outside agents', () => {
-  it('serves the design and facilitate skills with their front-matter descriptions', () => {
-    expect(agentSkills.map((skill) => skill.name)).toEqual(['libcon-design', 'libcon-facilitate']);
+  it('serves the design, facilitate and steward skills with their front-matter descriptions', () => {
+    expect(agentSkills.map((skill) => skill.name)).toEqual([
+      'libcon-design',
+      'libcon-facilitate',
+      'libcon-steward',
+    ]);
     for (const skill of agentSkills) expect(skill.description).toMatch(/^Use when /);
   });
 

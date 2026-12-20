@@ -25,7 +25,7 @@ import type {
   StepPosition,
   Tempo,
 } from './model.js';
-import { holds, HOST_CAPABILITIES } from './capabilities.js';
+import { DEFAULT_MEMBER_CAPABILITIES, holds, HOST_CAPABILITIES } from './capabilities.js';
 
 /** The mutable working shape the reducer fills in before freezing the result. */
 type Draft = {
@@ -358,6 +358,23 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       }
       return next;
     }
+    case 'memberInvited': {
+      // An invited member is on the roster from the invite: member defaults, a person, with
+      // the seat hash their personal link will prove. The first claim clears `invited`.
+      const member: SessionMember = {
+        peer: event.peer,
+        name: event.name,
+        capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+        agent: false,
+        joinedAt: at,
+        seat: event.seat,
+        invited: true,
+      };
+      const others = next.roster.filter((candidate) => candidate.peer !== event.peer);
+      next.roster = [...others, member];
+      next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);
+      return next;
+    }
     case 'lobbyJoined': {
       if (next.roster.some((member) => member.peer === event.knock.peer)) return next;
       if (next.banned.includes(event.knock.peer)) return next;
@@ -383,10 +400,16 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       if (next.roster.some((member) => member.peer === event.peer)) {
         moveOwnership(next, event.peer, event.from);
       }
+      // The move clears `invited`: the first claim is when a personally invited member took
+      // their seat. Copy the fields explicitly so the flag cannot ride along.
       const moved: SessionMember = {
-        ...previous,
         peer: event.peer,
-        ...(event.name !== undefined ? { name: event.name } : {}),
+        name: event.name ?? previous.name,
+        capabilities: previous.capabilities,
+        agent: previous.agent,
+        joinedAt: previous.joinedAt,
+        ...(previous.kind !== undefined ? { kind: previous.kind } : {}),
+        ...(previous.seat !== undefined ? { seat: previous.seat } : {}),
       };
       // The room's owner keeps the room's protection under the new socket: the host duties are
       // delegated from the person the room belongs to, not from a socket id.

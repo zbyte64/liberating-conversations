@@ -6,6 +6,7 @@
   // does). Objected cards open for rework notes attached to the proposal.
   import type { ChoiceView, SealedView } from '@libcon/agent-peer';
 
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import { tiltOf } from './board';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
@@ -54,6 +55,7 @@
               noteId: note.noteId,
               ownerName: note.ownerName,
               text: note.text,
+              ...(note.relayedBy ? { relayedBy: note.relayedBy } : {}),
             },
           ],
     );
@@ -217,7 +219,10 @@
                             data-note={note.noteId}
                           >
                             <p class="font-semibold">{note.text}</p>
-                            <p class="text-xs opacity-75">{note.ownerName}</p>
+                            <p class="text-xs opacity-75">
+                              {note.ownerName}{#if note.relayedBy}
+                                <RelayedBy name={note.relayedBy} />{/if}
+                            </p>
                           </li>
                         {/each}
                       </ul>

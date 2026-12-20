@@ -12,6 +12,7 @@
   import HandMark from './HandMark.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
   import { popIn, reducedMotion, tearOut } from './motion';
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import { asCard, type SurfaceProps } from './props';
   import {
     counterText,
@@ -400,7 +401,10 @@
           {#each firstSteps as step, index (index)}
             <li class="commit-step" data-testid="first-step-entry">
               <span class="commit-text">{step.text}</span>
-              <span class="commit-by">{step.ownerName}</span>
+              <span class="commit-by">
+                {step.ownerName}
+                <RelayedBy name={step.relayedBy} />
+              </span>
             </li>
           {/each}
         </ul>

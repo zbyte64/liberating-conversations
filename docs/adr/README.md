@@ -35,6 +35,7 @@ and marking the old one superseded; decisions are not edited away.
 | 27  | Facilitator-directed agents: room instructions, downloadable bridge, agent guide     | [0034](0034-facilitator-agent-channel-and-downloadable-bridge.md)           |
 | 28  | Democratic primitives from a study of workshop techniques                            | [0035](0035-democratic-primitives-from-technique-study.md)                  |
 | 29  | Per-step tempo: async steps with gates, and the reveal gate                          | [0036](0036-per-step-tempo-and-reveal-gate.md)                              |
+| 30  | Personal invite links, proxy authorship (`relay`), experimental headless bridge      | [0037](0037-personal-links-proxy-authorship-headless.md)                    |
 
 ## Format
 

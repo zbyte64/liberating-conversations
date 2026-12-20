@@ -7,6 +7,7 @@ export const PERMISSION_WORDS: Readonly<Record<CapabilityName, string>> = {
   organize: 'reshape',
   facilitate: 'run the session',
   design: 'co-design the string',
+  relay: 'write for others (verbatim)',
   'host:admit': 'let people in',
   'host:grant': 'give permissions',
   'host:kick': 'remove people',

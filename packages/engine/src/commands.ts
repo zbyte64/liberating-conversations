@@ -75,9 +75,11 @@ import type {
   TimerState,
 } from './model.js';
 import { routedTo, routingOrder, type RoutedCard } from './routing.js';
+import { invitedPeerId, isSeatValue } from './seat.js';
 
 /** The capability each command requires. `null` means any admitted participant may send it. */
 export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | null>> = {
+  inviteMember: 'host:admit',
   admit: 'host:admit',
   deny: 'host:admit',
   grant: 'host:grant',
@@ -133,6 +135,46 @@ function reject(reason: RejectionReason, detail: string): CommandResult {
   return { ok: false, reason, detail };
 }
 
+/** Commands a relayed write may name (`relayFor`), each validated as if its author sent it. */
+const RELAYABLE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>> = {
+  postNote: true,
+  vote: true,
+  choose: true,
+  placeCard: true,
+  markDone: true,
+  joinCommitment: true,
+};
+
+/** The relay target named by a command: `undefined` when absent, `null` when malformed. */
+function relayTargetOf(command: Command): string | null | undefined {
+  if (!('relayFor' in command)) return undefined;
+  const raw = command.relayFor;
+  if (raw === undefined) return undefined;
+  return typeof raw === 'string' && raw !== '' ? raw : null;
+}
+
+/** Stamp `relayedBy` on a relayed command's contribution events (and their stored values). */
+function decorateRelayed(result: CommandResult, relayedBy: string | undefined): CommandResult {
+  if (!result.ok || relayedBy === undefined) return result;
+  return {
+    ok: true,
+    events: result.events.map((event) => {
+      switch (event.type) {
+        case 'artifactPosted':
+        case 'voted':
+        case 'chose':
+        case 'placed':
+          return { ...event, relayedBy, artifact: { ...event.artifact, relayedBy } };
+        case 'doneMarked':
+        case 'commitmentJoined':
+          return { ...event, relayedBy };
+        default:
+          return event;
+      }
+    }),
+  };
+}
+
 /** Per-command context: the host clock. */
 export interface CommandContext {
   readonly now: number;
@@ -152,12 +194,43 @@ export function validateCommand(
   if (!sender) return reject('not-member', `${from} is not admitted to this session`);
 
   const required = COMMAND_CAPABILITY[command.type];
-  if (required !== null && !sender.capabilities.includes(required)) {
+  const relayFor = relayTargetOf(command);
+  let author = from;
+  let relayedBy: string | undefined;
+  if (relayFor !== undefined) {
+    if (RELAYABLE_COMMANDS[command.type] !== true || relayFor === null) {
+      return reject('invalid', 'this command cannot relay for another member');
+    }
+    if (!sender.capabilities.includes('relay')) {
+      return reject('missing-capability', `${from} lacks relay`);
+    }
+    const target = memberOf(state, relayFor);
+    if (!target || target.agent === true || state.banned.includes(relayFor)) {
+      return reject('invalid', `${relayFor} cannot be relayed for`);
+    }
+    if (command.type === 'postNote' && command.forOwner !== undefined) {
+      return reject('invalid', 'relayFor and forOwner cannot both be used');
+    }
+    const step =
+      command.type === 'joinCommitment' && command.stepId !== undefined
+        ? targetedStep(state, command.stepId)
+        : currentStep(state);
+    if (sender.agent && step?.visibility === 'agents-excluded') {
+      return reject('agents-excluded', 'this step keeps its content away from agents');
+    }
+    if (required !== null && !target.capabilities.includes(required)) {
+      return reject('missing-capability', `${target.peer} lacks ${required}`);
+    }
+    author = target.peer;
+    relayedBy = from;
+  } else if (required !== null && !sender.capabilities.includes(required)) {
     return reject('missing-capability', `${from} lacks ${required}`);
   }
 
   const result = ((): CommandResult => {
     switch (command.type) {
+      case 'inviteMember':
+        return inviteMember(state, command);
       case 'admit':
         return admit(state, sender, command);
       case 'deny':
@@ -175,7 +248,7 @@ export function validateCommand(
       case 'advanceStep':
         return advanceStep(state, command, context);
       case 'markDone':
-        return markDone(state, from, command);
+        return markDone(state, author, command);
       case 'closeGate':
         return closeGate(state, command);
       case 'finishStructure':
@@ -193,49 +266,49 @@ export function validateCommand(
       case 'skipTimer':
         return skipTimer(state);
       case 'vote':
-        return vote(state, from, command, context);
+        return vote(state, author, command, context);
       case 'choose':
-        return choose(state, from, command, context);
+        return choose(state, author, command, context);
       case 'placeCard':
-        return placeCard(state, from, command, context);
+        return placeCard(state, author, command, context);
       case 'rate':
-        return rate(state, from, command, context);
+        return rate(state, author, command, context);
       case 'postNote':
-        return postNote(state, from, command, context);
+        return postNote(state, author, command, context);
       case 'joinCommitment':
-        return joinCommitment(state, from, command);
+        return joinCommitment(state, author, command);
       case 'takeSeat':
-        return takeSeat(state, from);
+        return takeSeat(state, author);
       case 'leaveSeat':
-        return leaveSeat(state, from, command);
+        return leaveSeat(state, author, command);
       case 'postBoardNote':
-        return postBoardNote(state, from, command, context);
+        return postBoardNote(state, author, command, context);
       case 'editBoardNote':
-        return editBoardNote(state, from, command, context);
+        return editBoardNote(state, author, command, context);
       case 'deleteBoardNote':
-        return deleteBoardNote(state, from, command);
+        return deleteBoardNote(state, author, command);
       case 'markBoardNote':
-        return markBoardNote(state, from, command, context);
+        return markBoardNote(state, author, command, context);
       case 'setPosition':
-        return setPosition(state, from, command, context);
+        return setPosition(state, author, command, context);
       case 'link':
-        return link(state, from, command, context);
+        return link(state, author, command, context);
       case 'draw':
-        return draw(state, from, command, context);
+        return draw(state, author, command, context);
       case 'undoMark':
-        return undoMark(state, from, command, context);
+        return undoMark(state, author, command, context);
       case 'editNote':
-        return editNote(state, from, command, context);
+        return editNote(state, author, command, context);
       case 'moveNote':
-        return moveNote(state, from, command, context);
+        return moveNote(state, author, command, context);
       case 'deleteNote':
-        return deleteNote(state, from, command);
+        return deleteNote(state, author, command);
       case 'makeListener':
         return makeListener(state, command);
       case 'markNote':
-        return markNote(state, from, command, context);
+        return markNote(state, author, command, context);
       case 'spotlight':
-        return spotlight(state, from, command);
+        return spotlight(state, author, command);
       case 'cluster':
         return cluster(state, command);
       case 'tag':
@@ -243,19 +316,44 @@ export function validateCommand(
       case 'release':
         return release(state, command);
       case 'flagEntry':
-        return flagEntry(state, from, command);
+        return flagEntry(state, author, command);
       case 'proposeString':
-        return proposeString(state, from, command, context);
+        return proposeString(state, author, command, context);
       case 'acceptProposal':
         return acceptProposal(state, command);
       case 'rejectProposal':
         return rejectProposal(state, command);
     }
   })();
-  return closeGateAfterCommand(state, command.type, result, context);
+  return closeGateAfterCommand(state, command.type, decorateRelayed(result, relayedBy), context);
 }
 
 // ------------------------------------------------------------------ admission
+
+/** Invite a person by a personal link: a seat hash known before they arrive. */
+function inviteMember(
+  state: SessionState,
+  command: Extract<Command, { type: 'inviteMember' }>,
+): CommandResult {
+  const name = command.name.trim();
+  if (name === '' || name.length > 60) {
+    return reject('invalid', 'a member name is 1 to 60 characters');
+  }
+  if (!isSeatValue(command.seat)) {
+    return reject('invalid', 'a member seat is 64 lowercase hex digits');
+  }
+  const peer = invitedPeerId(command.seat);
+  if (state.roster.some((member) => member.seat === command.seat || member.peer === peer)) {
+    return reject('invalid', 'that seat is already on the roster');
+  }
+  if (state.banned.includes(peer)) {
+    return reject('invalid', `${peer} is banned`);
+  }
+  return {
+    ok: true,
+    events: [{ type: 'memberInvited', peer, name, seat: command.seat }],
+  };
+}
 
 function admit(
   state: SessionState,
@@ -2036,6 +2134,8 @@ export function carryArtifacts(
       ...(source.due !== undefined ? { due: source.due } : {}),
       // A card brought up from an earlier rung still says where it came from.
       ...(source.broughtFrom !== undefined ? { broughtFrom: { ...source.broughtFrom } } : {}),
+      // Proxy authorship travels with the value: the card is still the person's, relayed by the same peer.
+      ...(source.relayedBy !== undefined ? { relayedBy: source.relayedBy } : {}),
       bornStepId: source.bornStepId ?? source.stepId,
       ...(source.pos !== undefined ? { pos: { ...source.pos } } : {}),
       // A card's status, and the reason it carries, travel with it.

@@ -26,6 +26,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import { asPlacedCard, type SurfaceProps } from './props';
   import type { BoardCard } from './board';
   import { getUndoContext } from '../ui/undo.svelte';
@@ -502,7 +503,10 @@
                 {#each steps as step (step.noteId)}
                   <li class="first-step" data-testid="first-step" data-note={step.noteId}>
                     <span class="first-step-text">{step.text}</span>
-                    <span class="first-step-by">{step.ownerName}</span>
+                    <span class="first-step-by">
+                      {step.ownerName}
+                      <RelayedBy name={step.relayedBy} />
+                    </span>
                     {#if step.owner === ownPeerId}
                       <button
                         type="button"

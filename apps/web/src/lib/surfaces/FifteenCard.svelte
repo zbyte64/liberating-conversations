@@ -16,6 +16,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import { colorIndexOf, NOTE_COLORS, type BoardCard } from '#lib/surfaces/board';
   import {
     CONTROL_FLAG,
@@ -240,6 +241,7 @@
             <p class="note-text">{card.text}</p>
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
+              <RelayedBy name={card.relayedBy} />
               {#if consulting}
                 <button
                   type="button"
@@ -280,6 +282,7 @@
             <p class="fifteen-help-text">{note.text}</p>
             <span class="fifteen-help-by">
               {note.ownerName}
+              <RelayedBy name={note.relayedBy} />
               {#if note.owner === ownPeerId}
                 <button
                   type="button"
@@ -420,6 +423,7 @@
             <p class="note-text">{value.text}</p>
             <footer class="note-foot">
               <span class="note-author">{value.ownerName}</span>
+              <RelayedBy name={value.relayedBy} />
             </footer>
           </li>
         {/each}

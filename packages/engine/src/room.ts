@@ -694,6 +694,32 @@ export class FlowHost {
         const kind = body['kind'];
         const name = body['name'];
         const seat = body['seat'];
+        // A knock carrying a personally invited seat's hash joins directly, without waiting in
+        // the lobby: the invite already put the member on the roster, and their identity claim
+        // (`flow-identity`) moves the entry to this socket and clears `invited`.
+        if (
+          typeof seat === 'string' &&
+          !this.#host.state.banned.includes(from) &&
+          !this.#host.state.roster.some((member) => member.peer === from)
+        ) {
+          const invited = this.#host.state.roster.find(
+            (member) =>
+              member.seat === seat &&
+              member.invited === true &&
+              !this.#host.state.banned.includes(member.peer),
+          );
+          if (invited !== undefined) {
+            this.admitMember({
+              peer: from,
+              name: invited.name,
+              capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+              agent: false,
+              ...(typeof kind === 'string' ? { kind } : {}),
+              seat,
+            });
+            return;
+          }
+        }
         const knocked = this.#host.knock({
           peer: from,
           name: typeof name === 'string' && name.trim() !== '' ? name : from,

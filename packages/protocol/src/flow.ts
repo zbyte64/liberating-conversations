@@ -28,10 +28,10 @@ export const structureIdSchema = z
 /** A capability name, e.g. `host:admit`, `organize` or `design`. */
 export const capabilityNameSchema = z
   .string()
-  .regex(/^(observe|contribute|organize|facilitate|design|host:(admit|grant|kick|settings))$/)
+  .regex(/^(observe|contribute|organize|facilitate|design|relay|host:(admit|grant|kick|settings))$/)
   .meta({ id: 'CapabilityName' });
 
-const capabilitiesSchema = z.array(capabilityNameSchema).max(9);
+const capabilitiesSchema = z.array(capabilityNameSchema).max(10);
 
 /**
  * A command, as a peer sends it. `payload` is the engine command object; the engine validates

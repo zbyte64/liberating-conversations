@@ -8,6 +8,7 @@
   // away from me. The release itself is the facilitator's (the console owns the button).
 
   import type { SurfaceProps } from '#lib/surfaces/props';
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
@@ -182,6 +183,7 @@
         <p class="note-text" data-testid="chatterfall-text">{card.text}</p>
         <footer class="note-foot">
           <span class="note-author">{card.ownerName}</span>
+          <RelayedBy name={card.relayedBy} />
         </footer>
       </article>
     {/each}

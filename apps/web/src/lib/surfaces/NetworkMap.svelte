@@ -15,6 +15,7 @@
 
   import type { BoardCard } from './board';
   import { NOTE_COLORS } from './board';
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import { asPlacedCard, type SurfaceProps } from './props';
   import TemplateArt from './TemplateArt.svelte';
   import ValueChainMap from './ValueChainMap.svelte';
@@ -634,7 +635,10 @@
                 {#each introductions as card (card.noteId)}
                   <li class="nm-row" data-testid="introduction-text">
                     <span class="nm-row-name">{card.text}</span>
-                    <span class="nm-intro-by">{card.ownerName}</span>
+                    <span class="nm-intro-by">
+                      {card.ownerName}
+                      <RelayedBy name={card.relayedBy} />
+                    </span>
                   </li>
                 {/each}
               </ul>

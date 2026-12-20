@@ -119,6 +119,7 @@ const STROKE = encodeMark({
 
 /** Every command type with a request that is valid in the seeded session for a capable peer. */
 const SAMPLE: Record<Command['type'], Command> = {
+  inviteMember: { type: 'inviteMember', name: 'New Person', seat: 'ab'.repeat(32) },
   admit: { type: 'admit', peer: 'knocker', capabilities: [] },
   deny: { type: 'deny', peer: 'knocker' },
   grant: { type: 'grant', peer: 'mate', capabilities: ['facilitate'] },

@@ -19,6 +19,7 @@
   import { SvelteMap } from 'svelte/reactivity';
   import { axisTemplateOf } from './layout';
   import NoteBoard from './NoteBoard.svelte';
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import TemplateArt from './TemplateArt.svelte';
   import {
     axisDirection,
@@ -433,7 +434,10 @@
                       {@attach settleMotion(value)}
                     >
                       {#if view.visibility === 'all'}
-                        <span class="axis-dot-name">{person.ownerName}</span>
+                        <span class="axis-dot-name">
+                          {person.ownerName}
+                          <RelayedBy name={person.relayedBy} />
+                        </span>
                       {/if}
                     </div>
                   {/if}
@@ -472,7 +476,13 @@
         </div>
         {#if partners.length > 0 && template.axes.some((axis) => myValue(axis) !== undefined)}
           <p class="axis-fold text-base-content/70" data-testid="axis-fold">
-            Folded with {partners.map((person) => person.ownerName).join(', ')}
+            Folded with {partners
+              .map((person) =>
+                person.relayedBy
+                  ? `${person.ownerName} (relayed by ${person.relayedBy})`
+                  : person.ownerName,
+              )
+              .join(', ')}
           </p>
         {/if}
         {#if template.axes.some((axis) => myValue(axis) === undefined)}

@@ -37,6 +37,7 @@
   import { tick, untrack, type Snippet } from 'svelte';
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import { getUndoContext, type UndoEntry } from '#lib/ui/undo.svelte';
 
   import {
@@ -788,6 +789,7 @@
     {/if}
     <footer class="note-foot">
       <span class="note-author">{card.ownerName}</span>
+      <RelayedBy name={card.relayedBy} />
       {#if rungLabel && (card.bornStepId !== card.stepId || card.bornStructure !== undefined)}
         {@const origin = card.bornStructure ?? rungLabel(card.bornStepId)}
         <span
