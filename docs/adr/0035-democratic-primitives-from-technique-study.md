@@ -35,6 +35,9 @@ engine plan and commands (`packages/engine`), the bridge and the public spec.
 
 ### 1. Parameterised board layouts
 
+> **Superseded by [ADR 0040](0040-custom-structures-and-svg-boards.md):** every board is now an
+> SVG drawn as written, with zones and axes marked in the markup.
+
 `surface.template` and the hard-coded `BOARD_TEMPLATES` / `AXIS_TEMPLATES` enums are replaced
 by `surface.layout`, a declaration a client turns into a drawing:
 
