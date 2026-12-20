@@ -1205,9 +1205,16 @@ export class ResilientFlow {
     });
   }
 
-  /** Move one of this person's own cards on its board (fractions of the board, 0–1). */
-  moveNote(artifactId: string, noteId: string, x: number, y: number): void {
-    this.command({ type: 'moveNote', artifactId, noteId, x, y });
+  /** Move one of this person's own cards on its board: a position (0–1), a zone, or both. */
+  moveNote(artifactId: string, noteId: string, x?: number, y?: number, zone?: string): void {
+    this.command({
+      type: 'moveNote',
+      artifactId,
+      noteId,
+      ...(x !== undefined ? { x } : {}),
+      ...(y !== undefined ? { y } : {}),
+      ...(zone !== undefined ? { zone } : {}),
+    });
   }
 
   /** Tear one of this person's own cards off the board. */

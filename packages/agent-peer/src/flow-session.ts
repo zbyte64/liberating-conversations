@@ -59,6 +59,7 @@ import {
   type SkippedStep,
   type StepPlan,
   type StepRef,
+  type SvgBoardPlan,
   type Tempo,
 } from '@libcon/engine';
 import {
@@ -184,6 +185,7 @@ export function planForString(string: LsString): LsStringPlan {
       summary: plan.summary,
       invitation: entry?.invitation ?? plan.invitation,
       attribution: plan.attribution,
+      ...(plan.boards ? { boards: plan.boards.map((board) => copyBoardPlan(board)) } : {}),
       steps,
     };
   });
@@ -241,6 +243,23 @@ export function changeNextCommand(state: SessionState, structureId: string): Com
     entry: { structureId, run: 'full', carryOver: into ? [into] : [] },
     ...(carried ? {} : { structure }),
     ...(following ? { following } : {}),
+  };
+}
+
+/** A board plan with its own axis and slot objects, so a session shares nothing mutable. */
+function copyBoardPlan(board: SvgBoardPlan): SvgBoardPlan {
+  return {
+    id: board.id,
+    title: board.title,
+    svg: board.svg,
+    ...(board.axes ? { axes: board.axes.map((axis) => ({ ...axis })) } : {}),
+    ...(board.slots
+      ? {
+          slots: board.slots.map((slot) =>
+            'text' in slot ? { ...slot } : { id: slot.id, from: { ...slot.from } },
+          ),
+        }
+      : {}),
   };
 }
 
@@ -410,6 +429,12 @@ export interface ArtifactView {
   readonly pos?: { readonly x: number; readonly y: number };
   /** The zone the card sits in (ADR 0040 §7), an id its notes artifact declares. */
   readonly zone?: string;
+  /** The zones the notes artifact declares (ADR 0040 §6): id, label and optional prompt. */
+  readonly zones?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly prompt?: string;
+  }[];
   /** A votes declaration's dot allocation (the plan's jar); absent for other kinds. */
   readonly jar?: number;
   /** The artifact this notes artifact's cards hang on (the declaration's `attachTo`). */
@@ -763,6 +788,8 @@ export interface FlowView {
     readonly artifacts?: readonly string[];
     /** The board layout the client turns into a drawing (ADR 0035 §1). */
     readonly layout?: Layout;
+    /** The SVG board the step draws, resolved from the structure's `boards` (ADR 0040 §4). */
+    readonly board?: SvgBoardPlan;
     /** The layout's zone ids to light for this step (e.g. the trap zones). */
     readonly highlight?: readonly string[];
     /** The earlier drawing artifacts a drawing board shows, by id. */
@@ -1430,9 +1457,16 @@ export class FlowSession {
     });
   }
 
-  /** Move one of this person's own cards on its board (fractions of the board, 0–1). */
-  moveNote(artifactId: string, noteId: string, x: number, y: number): void {
-    this.command({ type: 'moveNote', artifactId, noteId, x, y });
+  /** Move one of this person's own cards on its board: a position (0–1), a zone, or both. */
+  moveNote(artifactId: string, noteId: string, x?: number, y?: number, zone?: string): void {
+    this.command({
+      type: 'moveNote',
+      artifactId,
+      noteId,
+      ...(x !== undefined ? { x } : {}),
+      ...(y !== undefined ? { y } : {}),
+      ...(zone !== undefined ? { zone } : {}),
+    });
   }
 
   /** Tear one of this person's own cards off the board. */
@@ -2601,6 +2635,15 @@ export class FlowSession {
           ...(bornStructure !== undefined ? { bornStructure } : {}),
           ...(value?.pos ? { pos: { ...value.pos } } : {}),
           ...(value?.zone !== undefined ? { zone: value.zone } : {}),
+          ...(artifact.zones !== undefined
+            ? {
+                zones: artifact.zones.map((zone) => ({
+                  id: zone.id,
+                  label: zone.label ?? zone.id,
+                  ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+                })),
+              }
+            : {}),
           ...(artifact.jar !== undefined ? { jar: artifact.jar } : {}),
           ...(artifact.step !== undefined ? { step: artifact.step } : {}),
           ...(artifact.maxPerEntry !== undefined ? { maxPerEntry: artifact.maxPerEntry } : {}),
@@ -3055,6 +3098,14 @@ export class FlowSession {
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
               ...(step.surface.layout !== undefined
                 ? { layout: step.surface.layout as Layout }
+                : {}),
+              ...(step.surface.board !== undefined
+                ? (() => {
+                    const board = structure?.boards?.find(
+                      (candidate) => candidate.id === step.surface?.board,
+                    );
+                    return board === undefined ? {} : { board: copyBoardPlan(board) };
+                  })()
                 : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
               ...(step.surface.drawingsFrom !== undefined

@@ -36,8 +36,17 @@ export interface SurfaceProps {
     text: string,
     attachedTo?: string,
   ) => void;
-  /** Move one of this person's own cards (fractions of the board, 0–1). */
-  readonly onMoveNote: (artifactId: string, noteId: string, x: number, y: number) => void;
+  /**
+   * Move one of this person's own cards: a board position (fractions 0–1), a declared zone, or
+   * both (ADR 0040 §7). A zone-only move keeps the card's place.
+   */
+  readonly onMoveNote: (
+    artifactId: string,
+    noteId: string,
+    x?: number,
+    y?: number,
+    zone?: string,
+  ) => void;
   /** Set (or clear, with `null`) the status of a card whose step declares statuses (e.g. circled). */
   readonly onMarkNote: (
     artifactId: string,
@@ -116,6 +125,7 @@ export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
     bornStepId: value.bornStepId ?? value.stepId,
     ...(value.bornStructure !== undefined ? { bornStructure: value.bornStructure } : {}),
     held: value.held,
+    ...(value.zone !== undefined ? { zone: value.zone } : {}),
     ...(value.status !== undefined ? { status: value.status } : {}),
     ...(value.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
     ...(value.reason !== undefined ? { reason: value.reason } : {}),
@@ -134,6 +144,7 @@ export function asPlacedCard(value: FlowView['artifacts'][number]): BoardCard | 
   return {
     ...card,
     ...(value.pos ? { pos: { x: value.pos.x, y: value.pos.y } } : {}),
+    ...(value.zone !== undefined ? { zone: value.zone } : {}),
     ...(value.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
   };
 }

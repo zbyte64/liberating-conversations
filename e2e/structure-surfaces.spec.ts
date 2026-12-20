@@ -981,18 +981,22 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
 
       await advanceTo(room, '3 — The shared Ecocycle');
       await expect(boBoard.getByTestId('note-card')).toHaveCount(2);
+      // The board is an SVG in a sandboxed frame; cards keep their stored zones.
+      const frame = (page: Page) => page.frameLocator('iframe[data-testid="svg-board-frame"]');
+      const zone = (page: Page, id: string) => frame(page).locator(`[data-zone="${id}"]`);
+      await expect(frame(ada.page).locator('[data-text="zone.renewal"]')).toHaveText('Renewal');
+      await expect(zone(ada.page, 'rigidity-trap')).toHaveAttribute('data-occupied', 'true');
+      await expect(zone(ada.page, 'birth')).toHaveAttribute('data-occupied', 'true');
       // No trap is watched yet: nothing lights.
-      await expect(ada.page.locator('[data-testid="template-zone"][data-lit="true"]')).toHaveCount(
-        0,
-      );
+      await expect(frame(ada.page).locator('[data-zone][data-lit="true"]')).toHaveCount(0);
 
-      // The traps step watches both traps: the occupied one lights, the empty one does not.
+      // The traps step highlights both traps: both light, the occupied one says so.
       await advanceTo(room, '4 — Find the traps');
-      const zone = (page: Page, id: string) =>
-        page.locator(`[data-testid="template-zone"][data-zone="${id}"]`);
       await expect(zone(ada.page, 'rigidity-trap')).toHaveAttribute('data-lit', 'true');
       await expect(zone(bo.page, 'rigidity-trap')).toHaveAttribute('data-lit', 'true');
-      await expect(zone(ada.page, 'scarcity-trap')).toHaveAttribute('data-lit', 'false');
+      await expect(zone(ada.page, 'rigidity-trap')).toHaveAttribute('data-occupied', 'true');
+      await expect(zone(ada.page, 'scarcity-trap')).toHaveAttribute('data-lit', 'true');
+      await expect(zone(ada.page, 'scarcity-trap')).not.toHaveAttribute('data-occupied', 'true');
 
       // First steps hang on trapped cards only, in the room's view of the same card.
       await advanceTo(room, '5 — First steps');
@@ -1011,6 +1015,47 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
       // Writing the step neither edited nor moved the card it hangs on.
       await expect(ada.page.getByTestId('note-edit')).toHaveCount(0);
       await expect(zone(ada.page, 'rigidity-trap')).toHaveAttribute('data-lit', 'true');
+      await expect(zone(ada.page, 'rigidity-trap')).toHaveAttribute('data-occupied', 'true');
+    } finally {
+      await room.close();
+    }
+  });
+
+  test('keyboard placement offers the declared zones and stores the chosen one', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const room = await newRoom(browser, 'ecocycle-planning', ['Ada'], {
+      viewport: { width: 1280, height: 1200 },
+    });
+    const ada = room.guests[0];
+    if (!ada) throw new Error('the keyboard zone test needs a guest');
+    try {
+      await room.page.getByTestId('start-session').click();
+      await expect(room.page.getByTestId('step-title')).toHaveText('1 — My Ecocycle');
+      await ada.page.getByTestId('note-input').fill('Budget review');
+      await ada.page.getByTestId('note-input').press('Enter');
+      const tray = ada.page.getByTestId('board-tray');
+      await expect(tray.getByTestId('note-card')).toHaveCount(1);
+      const menu = tray.getByTestId('zone-menu');
+      await expect(menu.locator('option')).toContainText([
+        'Zone…',
+        'Renewal',
+        'Maturity',
+        'Creative destruction',
+        'Birth',
+        'Rigidity trap',
+        'Scarcity trap',
+      ]);
+      await menu.selectOption('birth');
+      const board = ada.page.getByTestId('template-cards');
+      await expect(board.getByTestId('note-card')).toHaveCount(1);
+      await expect(board.getByTestId('note-card')).toHaveClass(/placed/);
+      await expect(board.getByTestId('zone-menu')).toHaveValue('birth');
+      const birth = ada.page
+        .frameLocator('iframe[data-testid="svg-board-frame"]')
+        .locator('[data-zone="birth"]');
+      await expect(birth).toHaveAttribute('data-occupied', 'true');
     } finally {
       await room.close();
     }

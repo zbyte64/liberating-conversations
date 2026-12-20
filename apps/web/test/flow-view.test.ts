@@ -611,13 +611,41 @@ describe('flow view: a step whose values wait for release (Phase 7)', () => {
   });
 });
 
-describe('flow view: the Ecocycle board (template, zones and attached notes)', () => {
-  it('names the board layout and the trap zones the traps step lights', () => {
+describe('flow view: the Ecocycle board (SVG board, zones and attached notes)', () => {
+  it('names the SVG board, its declared zones and the trap zones the traps step lights', () => {
     const { host } = room();
-    host.startString(planForString(stringOf('ecocycle-planning')));
-    expect(host.view().surface?.layout).toMatchObject({ kind: 'scene', scene: 'ecocycle' });
+    const plan = planForString(stringOf('ecocycle-planning'));
+    expect(plan.structures[0]?.boards?.[0]?.id).toBe('ecocycle');
+    host.startString(plan);
+    const view = host.view();
+    expect(view.surface?.board?.id).toBe('ecocycle');
+    expect(view.surface?.board?.svg).toContain('data-zone="rigidity-trap"');
+    expect(
+      view.artifacts
+        .find((artifact) => artifact.artifactId === 'activities')
+        ?.zones?.map((zone) => zone.id),
+    ).toEqual([
+      'renewal',
+      'maturity',
+      'creative-destruction',
+      'birth',
+      'rigidity-trap',
+      'scarcity-trap',
+    ]);
     for (let step = 0; step < 3; step += 1) host.advance();
     expect(host.view().surface?.highlight).toEqual(['rigidity-trap', 'scarcity-trap']);
+  });
+
+  it('stores a zone-only move and keeps the card unplaced until a browser draws it', () => {
+    const { host } = room();
+    host.startString(planForString(stringOf('ecocycle-planning')));
+    host.saveNote('activities', 'Weekly report');
+    const card = host.view().artifacts.find((artifact) => artifact.artifactId === 'activities');
+    if (card?.noteId === undefined) throw new Error('the activity note is in the view');
+    host.moveNote('activities', card.noteId, undefined, undefined, 'rigidity-trap');
+    const moved = host.view().artifacts.find((artifact) => artifact.noteId === card.noteId);
+    expect(moved).toMatchObject({ zone: 'rigidity-trap' });
+    expect(moved?.pos).toBeUndefined();
   });
 
   it('a first step hangs on the card of the activity it addresses, and the view says so', () => {

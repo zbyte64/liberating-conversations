@@ -2364,7 +2364,8 @@
               onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
               onEditNote={(artifactId, noteId, text, attachedTo) =>
                 flow?.editNote(artifactId, noteId, text, attachedTo)}
-              onMoveNote={(artifactId, noteId, x, y) => flow?.moveNote(artifactId, noteId, x, y)}
+              onMoveNote={(artifactId, noteId, x, y, zone) =>
+                flow?.moveNote(artifactId, noteId, x, y, zone)}
               onMarkNote={(artifactId, noteId, status, reason) =>
                 flow?.markNote(artifactId, noteId, status, reason)}
               onSpotlight={(round, change) => flow?.spotlight(round, change)}

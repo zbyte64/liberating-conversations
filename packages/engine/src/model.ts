@@ -151,8 +151,12 @@ export interface ArtifactPlan {
   readonly statuses?: readonly string[];
   /** `notes` with `statuses`: who may set a card's status; absent means `author`. */
   readonly marker?: 'author' | 'group';
-  /** `notes`: the zones a card may be placed in (ADR 0040 §6), by id. */
-  readonly zones?: readonly { readonly id: string }[];
+  /** `notes`: the zones a card may be placed in (ADR 0040 §6), by id and label. */
+  readonly zones?: readonly {
+    readonly id: string;
+    readonly label?: string;
+    readonly prompt?: string;
+  }[];
   /** `notes`: many cards per person (`multiple: true`); absent means one answer. */
   readonly multiple?: boolean;
   /** `notes` carried with a status filter: only cards whose status is listed travel into the step. */
@@ -352,6 +356,28 @@ export interface StepPlan {
   readonly artifacts: readonly ArtifactPlan[];
 }
 
+/** One axis line on an SVG board (ADR 0040 §6), opaque data the engine carries. */
+export interface SvgBoardAxis {
+  readonly id: string;
+  readonly label: string;
+  readonly low: string;
+  readonly high: string;
+}
+
+/** One slot on an SVG board (ADR 0040 §6): fixed text or the rank-th voted card. */
+export type SvgBoardSlot =
+  | { readonly id: string; readonly text: string }
+  | { readonly id: string; readonly from: { readonly artifact: string; readonly rank: number } };
+
+/** An SVG board a step draws (ADR 0040 §4), opaque data the engine carries and never reads. */
+export interface SvgBoardPlan {
+  readonly id: string;
+  readonly title: string;
+  readonly svg: string;
+  readonly axes?: SvgBoardAxis[];
+  readonly slots?: SvgBoardSlot[];
+}
+
 /** A structure, as a session and its LS string describe it. */
 export interface StructurePlan {
   readonly id: string;
@@ -368,6 +394,8 @@ export interface StructurePlan {
     readonly title: string;
     readonly prompt: string;
   };
+  /** The SVG boards the structure's steps draw, by id (ADR 0040 §4); opaque to the engine. */
+  readonly boards?: readonly SvgBoardPlan[];
   readonly steps: readonly StepPlan[];
 }
 

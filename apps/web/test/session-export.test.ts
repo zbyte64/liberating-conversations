@@ -968,3 +968,101 @@ describe('session export: stored template layouts migrate on read', () => {
     expect(surface !== undefined && 'template' in surface).toBe(false);
   });
 });
+
+describe('session export: SVG board zones come from the stored zone and declaration', () => {
+  it('prints the declared zone label and carries a zone-only card into a later step', () => {
+    const definition = structureDefinitionSchema.parse({
+      id: 'board-record',
+      title: 'Board record',
+      summary: 'A structure with an SVG board.',
+      attribution: { authors: 'Tests', url: 'https://example.test/board-record' },
+      invitation: 'Where does it belong?',
+      boards: [
+        {
+          id: 'field',
+          title: 'The field',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g data-zone="trap"><text data-text="zone.trap">Trap</text></g></svg>',
+        },
+      ],
+      steps: [
+        {
+          id: 'map',
+          title: 'Map',
+          prompt: 'Place the activity.',
+          grouping: { kind: 'all' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'activities',
+              kind: {
+                kind: 'notes',
+                zones: [{ id: 'trap', label: 'Rigidity\ntrap' }],
+              },
+              scope: 'participant',
+              carry: 'own',
+              label: 'Activities',
+            },
+          ],
+          visibility: 'all',
+          surface: { component: 'template-board', board: 'field', artifacts: ['activities'] },
+        },
+        {
+          id: 'revisit',
+          title: 'Revisit',
+          prompt: 'Look at the map again.',
+          grouping: { kind: 'all' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'activities',
+              kind: {
+                kind: 'notes',
+                zones: [{ id: 'trap', label: 'Rigidity\ntrap' }],
+              },
+              scope: 'participant',
+              carry: 'own',
+              label: 'Activities',
+            },
+          ],
+          visibility: 'all',
+          surface: { component: 'template-board', board: 'field', artifacts: ['activities'] },
+        },
+      ],
+    });
+    const plan = summarizeStructure(definition);
+    const base = createSession({ sessionId: 'room-board', stateHost: 'p0' });
+    const state = {
+      ...base,
+      roster: [{ peer: 'p1', name: 'Ada', capabilities: [], agent: false, joinedAt: 1 }],
+      string: {
+        id: 'board-string',
+        title: 'Board string',
+        summary: '',
+        invitation: '',
+        steps: [{ structureId: 'board-record', run: 'full', carryOver: [] }],
+        structures: [plan],
+      },
+      outputs: [
+        {
+          stepId: 'map',
+          artifactId: 'activities',
+          owner: 'p1',
+          scope: 'participant',
+          text: 'Weekly report',
+          updatedAt: 1,
+          entry: 0,
+          noteId: 'n1',
+          zone: 'trap',
+        },
+      ],
+    } as unknown as SessionState;
+    const markdown = exportSessionMarkdown({
+      roomId: 'room-board',
+      state,
+      exportedAt: 1_000,
+    });
+    expect(markdown).toContain('- Ada: Weekly report — Rigidity trap');
+    const revisit = markdown.slice(markdown.indexOf('### Revisit'));
+    expect(revisit).toContain('- Ada: Weekly report — Rigidity trap');
+  });
+});

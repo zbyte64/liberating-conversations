@@ -12,8 +12,9 @@
  * finishes with a first step for each trapped activity. The map is a board of sticky notes;
  * a card's place on it is its phase.
  */
+import { ECOCYCLE_BOARD_SVG } from './boards/ecocycle.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { Layout, StructureInput } from './schema.js';
+import type { StructureInput, Zone } from './schema.js';
 
 /** Canonical Liberating Structures page for Ecocycle Planning. */
 export const ECOCYCLE_PLANNING_URL = 'https://www.liberatingstructures.com/ecocycle-planning';
@@ -21,18 +22,17 @@ export const ECOCYCLE_PLANNING_URL = 'https://www.liberatingstructures.com/ecocy
 /** The structure id used in sessions, strings and exports. */
 export const ECOCYCLE_PLANNING_ID = 'ecocycle-planning';
 
-const ECOCYCLE_LAYOUT: Layout = {
-  kind: 'scene',
-  scene: 'ecocycle',
-  zones: [
-    { id: 'renewal', label: 'Renewal' },
-    { id: 'maturity', label: 'Maturity' },
-    { id: 'creative-destruction', label: 'Creative destruction' },
-    { id: 'birth', label: 'Birth' },
-    { id: 'rigidity-trap', label: 'Rigidity\ntrap' },
-    { id: 'scarcity-trap', label: 'Scarcity\ntrap' },
-  ],
-};
+/** The four phases and two traps a card on the Ecocycle can sit in (ADR 0040 §6). */
+const ECOCYCLE_ZONES: readonly Zone[] = [
+  { id: 'renewal', label: 'Renewal' },
+  { id: 'maturity', label: 'Maturity' },
+  { id: 'creative-destruction', label: 'Creative destruction' },
+  { id: 'birth', label: 'Birth' },
+  { id: 'rigidity-trap', label: 'Rigidity\ntrap' },
+  { id: 'scarcity-trap', label: 'Scarcity\ntrap' },
+];
+
+const zones = (): Zone[] => ECOCYCLE_ZONES.map((zone) => ({ ...zone }));
 
 /**
  * Ecocycle Planning.
@@ -61,6 +61,13 @@ export const ecocyclePlanning: StructureInput = {
     title: 'Before the next structure',
     prompt: 'Which first step is the group ready to start, and how should {next} use it?',
   },
+  boards: [
+    {
+      id: 'ecocycle',
+      title: 'The Ecocycle: birth, maturity, creative destruction and renewal',
+      svg: ECOCYCLE_BOARD_SVG,
+    },
+  ],
   steps: [
     {
       id: 'solo',
@@ -75,7 +82,7 @@ export const ecocyclePlanning: StructureInput = {
       artifacts: [
         {
           id: 'activities',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'My activities',
@@ -85,7 +92,7 @@ export const ecocyclePlanning: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: ECOCYCLE_LAYOUT,
+        board: 'ecocycle',
         artifacts: ['activities'],
       },
     },
@@ -102,7 +109,7 @@ export const ecocyclePlanning: StructureInput = {
       artifacts: [
         {
           id: 'activities',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'My activities',
@@ -112,7 +119,7 @@ export const ecocyclePlanning: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: ECOCYCLE_LAYOUT,
+        board: 'ecocycle',
         artifacts: ['activities'],
       },
     },
@@ -129,7 +136,7 @@ export const ecocyclePlanning: StructureInput = {
       artifacts: [
         {
           id: 'activities',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'My activities',
@@ -139,7 +146,7 @@ export const ecocyclePlanning: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: ECOCYCLE_LAYOUT,
+        board: 'ecocycle',
         artifacts: ['activities'],
       },
     },
@@ -156,7 +163,7 @@ export const ecocyclePlanning: StructureInput = {
       artifacts: [
         {
           id: 'activities',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'My activities',
@@ -166,7 +173,7 @@ export const ecocyclePlanning: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: ECOCYCLE_LAYOUT,
+        board: 'ecocycle',
         artifacts: ['activities'],
         highlight: ['rigidity-trap', 'scarcity-trap'],
       },
@@ -184,7 +191,7 @@ export const ecocyclePlanning: StructureInput = {
       artifacts: [
         {
           id: 'activities',
-          kind: { kind: 'notes' },
+          kind: { kind: 'notes', zones: zones() },
           scope: 'participant',
           carry: 'own',
           label: 'My activities',
@@ -201,7 +208,7 @@ export const ecocyclePlanning: StructureInput = {
       views: ['all', 'participant', 'facilitator'],
       surface: {
         component: 'template-board',
-        layout: ECOCYCLE_LAYOUT,
+        board: 'ecocycle',
         artifacts: ['activities', 'actions'],
         highlight: ['rigidity-trap', 'scarcity-trap'],
       },

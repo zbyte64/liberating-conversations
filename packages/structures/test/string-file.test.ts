@@ -69,6 +69,22 @@ describe('export → import', () => {
     }
   });
 
+  it('carries a structure’s SVG boards into its plan and through a file round-trip', () => {
+    const string = parseLsString({
+      id: 'board-string',
+      title: 'Board string',
+      summary: 'One structure with an SVG board.',
+      invitation: 'What sits on the board?',
+      steps: [{ structureId: ECOCYCLE_PLANNING_ID }],
+    });
+    const file = toStringFile(string, resolve);
+    expect(file.structures[0]?.boards?.[0]?.id).toBe('ecocycle');
+    expect(file.structures[0]?.boards?.[0]?.svg).toContain('data-zone="rigidity-trap"');
+    const read = readStringFile(JSON.stringify(file));
+    if (!read.ok) throw new Error(read.error);
+    expect(read.file.structures[0]?.boards).toEqual(file.structures[0]?.boards);
+  });
+
   it('writes a file whose string validates against the published schema', () => {
     const file = toStringFile(built(), resolve);
     expect(lsStringSchema.safeParse(file.string).success).toBe(true);

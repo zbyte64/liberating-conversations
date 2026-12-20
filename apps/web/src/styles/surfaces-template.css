@@ -38,6 +38,65 @@
   width: max(40rem, min(100cqw, calc(100cqh * var(--board-aspect))));
 }
 
+/* An SVG board fills the diagram cell: the sandboxed frame is the drawing, cards sit above it. */
+.template-board-art {
+  position: absolute;
+  inset: 0;
+}
+.template-board-art > .svg-board {
+  height: 100%;
+}
+.svg-board {
+  position: relative;
+  width: 100%;
+  aspect-ratio: var(--svg-board-aspect, 8 / 5);
+}
+.svg-board-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+.svg-board-cards {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.svg-board-cards:empty {
+  display: none;
+}
+/* Development-only markup problems: a declared zone missing from the drawing, or a data-text
+   reference that resolves to nothing (ADR 0040 §6). Production never renders this list. */
+.svg-board-issues {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 6;
+  max-width: min(24rem, 90%);
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--color-warning);
+  border-radius: 0.5rem;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  list-style: none;
+}
+/* Keyboard placement on an SVG board: a card's declared zones, by their definition labels. */
+.zone-menu {
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.1rem 0.25rem;
+  border: 1px solid color-mix(in oklab, var(--color-ink-text) 35%, transparent);
+  border-radius: 0.35rem;
+  background: color-mix(in oklab, var(--color-base-200) 75%, transparent);
+  color: var(--color-ink-text);
+  font-size: 0.7rem;
+}
+
 /* A page drawing (the Spiral Journal's spiral) fits its frame with the same aspect rule. */
 .template-page {
   position: relative;

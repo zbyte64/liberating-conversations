@@ -83,18 +83,16 @@ function dotsIn(text: string): Dot[] {
 }
 
 /**
- * The two axis titles of a scenario matrix: the two uncertainties with the most "yes" dots,
- * the most-dotted as the first axis and the next as the second. Ties keep the order the cards
- * were first dotted in. `dotsArtifactId` names the votes artifact the plane layout's `axesFrom`
- * points at. A card's title is its latest text across the prior rungs, since a card carried
- * forward keeps the text of the step it was last written in.
+ * The cards of an earlier votes artifact ranked by their "yes" dots, most-dotted first. Ties
+ * keep the order the cards were first dotted in. A card's title is its latest text across the
+ * prior rungs, since a card carried forward keeps the text of the step it was last written in.
  */
-export function axisTitles(
+export function rankedVoteTitles(
   priorRungs: FlowView['priorRungs'],
   dotsArtifactId: string,
-): Record<string, string> {
+): string[] {
   const dotted = priorRungs.findLast((rung) => rung.artifactId === dotsArtifactId);
-  if (dotted === undefined) return {};
+  if (dotted === undefined) return [];
   const counts = new Map<string, number>();
   for (const entry of dotted.entries) {
     for (const dot of dotsIn(entry.text)) {
@@ -108,10 +106,22 @@ export function axisTitles(
       if (entry.noteId !== undefined) textOf.set(entry.noteId, entry.text);
     }
   }
-  const ranked = [...counts.entries()]
+  return [...counts.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([note]) => textOf.get(note))
     .filter((text): text is string => text !== undefined);
+}
+
+/**
+ * The two axis titles of a scenario matrix: the two uncertainties with the most "yes" dots,
+ * the most-dotted as the first axis and the next as the second. `dotsArtifactId` names the
+ * votes artifact the plane layout's `axesFrom` points at.
+ */
+export function axisTitles(
+  priorRungs: FlowView['priorRungs'],
+  dotsArtifactId: string,
+): Record<string, string> {
+  const ranked = rankedVoteTitles(priorRungs, dotsArtifactId);
   const titles: Record<string, string> = {};
   const first = ranked[0];
   const second = ranked[1];

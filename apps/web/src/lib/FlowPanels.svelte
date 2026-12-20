@@ -52,8 +52,14 @@
       text: string,
       attachedTo?: string,
     ) => void;
-    /** Move one of this person's own note cards on its board. */
-    readonly onMoveNote: (artifactId: string, noteId: string, x: number, y: number) => void;
+    /** Move one of this person's own note cards on its board: a position, a zone, or both. */
+    readonly onMoveNote: (
+      artifactId: string,
+      noteId: string,
+      x?: number,
+      y?: number,
+      zone?: string,
+    ) => void;
     /** Set or clear the status of one of this person's own cards (a step's declared statuses). */
     readonly onMarkNote: (
       artifactId: string,

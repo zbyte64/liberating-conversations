@@ -251,6 +251,21 @@ function cloneString(string: LsStringPlan): LsStringPlan {
     structures: string.structures.map((structure) => ({
       ...structure,
       attribution: { ...structure.attribution },
+      ...(structure.boards
+        ? {
+            boards: structure.boards.map((board) => ({
+              ...board,
+              ...(board.axes ? { axes: board.axes.map((axis) => ({ ...axis })) } : {}),
+              ...(board.slots
+                ? {
+                    slots: board.slots.map((slot) =>
+                      'text' in slot ? { ...slot } : { id: slot.id, from: { ...slot.from } },
+                    ),
+                  }
+                : {}),
+            })),
+          }
+        : {}),
       steps: structure.steps.map((step) => ({
         ...step,
         ...(step.tempo ? { tempo: cloneTempo(step.tempo) } : {}),

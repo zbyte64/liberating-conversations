@@ -13,6 +13,8 @@ export interface BoardCard {
   /** The structure the card was born in when a carry brought it from an earlier entry. */
   readonly bornStructure?: string;
   readonly pos?: { readonly x: number; readonly y: number };
+  /** The stored zone a card sits in (ADR 0040 §7), by its artifact's declared zone id. */
+  readonly zone?: string;
   readonly held: boolean;
   /** The card this one hangs on (an Ecocycle first step on its activity). */
   readonly attachedTo?: string;

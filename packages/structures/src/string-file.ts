@@ -16,13 +16,14 @@
  * Everything here is pure; the builder UI and the room both call it.
  */
 import {
+  boardSchema,
   cohortEligibilityIssue,
   layoutSchema,
   resolvedHold,
   resolvedReveal,
   tempoSchema,
 } from './schema.js';
-import type { Layout, Tempo, Zone } from './schema.js';
+import type { Board, Layout, Tempo, Zone } from './schema.js';
 import { deepFreeze, expandedLsStringSchema, lsStringSchema } from './string.js';
 import type { LsString, StringStep } from './string.js';
 
@@ -188,6 +189,8 @@ export interface StructurePlan {
     readonly title: string;
     readonly prompt: string;
   };
+  /** The SVG boards the structure's steps draw (ADR 0040 §4), by id. */
+  readonly boards?: readonly Board[];
   readonly steps: ReadonlyArray<StructureStepSummary>;
 }
 
@@ -203,6 +206,8 @@ export interface ResolvableStructure {
     readonly title: string;
     readonly prompt: string;
   };
+  /** The SVG boards the structure draws (ADR 0040 §4), copied into its plan. */
+  readonly boards?: readonly Board[];
   readonly steps: ReadonlyArray<{
     readonly id: string;
     readonly title: string;
@@ -474,6 +479,23 @@ function copyLayout(layout: Layout): Layout {
   }
 }
 
+/** A board declaration copied so a plan shares nothing mutable with its definition. */
+function copyBoard(board: Board): Board {
+  return {
+    id: board.id,
+    title: board.title,
+    svg: board.svg,
+    ...(board.axes ? { axes: board.axes.map((axis) => ({ ...axis })) } : {}),
+    ...(board.slots
+      ? {
+          slots: board.slots.map((slot) =>
+            'text' in slot ? { ...slot } : { id: slot.id, from: { ...slot.from } },
+          ),
+        }
+      : {}),
+  };
+}
+
 /** Reduce a full definition to the plan a string file records (drops text a plan never needs). */
 export function summarizeStructure(structure: ResolvableStructure): StructurePlan {
   return {
@@ -490,6 +512,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
           },
         }
       : {}),
+    ...(structure.boards ? { boards: structure.boards.map((board) => copyBoard(board)) } : {}),
     steps: structure.steps.map((step) => ({
       id: step.id,
       title: step.title,
@@ -1007,6 +1030,12 @@ function readPlans(
     });
     const attribution = (record['attribution'] ?? {}) as Record<string, unknown>;
     const screen = record['summaryScreen'];
+    const boards = Array.isArray(record['boards'])
+      ? (record['boards'] as unknown[]).flatMap((entry) => {
+          const parsed = boardSchema.safeParse(entry);
+          return parsed.success ? [parsed.data] : [];
+        })
+      : [];
     plans.push({
       id,
       title: String(record['title'] ?? id),
@@ -1026,6 +1055,7 @@ function readPlans(
             },
           }
         : {}),
+      ...(boards.length > 0 ? { boards } : {}),
       steps: normalized,
     });
   }

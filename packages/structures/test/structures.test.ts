@@ -321,21 +321,42 @@ describe('the Ecocycle board as data', () => {
     expect(structureDefinitionSchema.safeParse(ecocyclePlanning).success).toBe(true);
   });
 
-  it('rejects a template-board surface without a layout', () => {
+  it('draws on its SVG board and declares the phases and traps on its notes artifact', () => {
+    const parsed = structureDefinitionSchema.parse(ecocyclePlanning);
+    expect(parsed.boards?.map((board) => board.id)).toEqual(['ecocycle']);
+    expect(parsed.boards?.[0]?.svg).toContain('data-zone="rigidity-trap"');
+    const solo = parsed.steps[0];
+    expect(solo?.surface?.board).toBe('ecocycle');
+    expect(solo?.surface?.layout).toBeUndefined();
+    const activities = solo?.artifacts.find((artifact) => artifact.id === 'activities');
+    expect(
+      activities?.kind.kind === 'notes' ? activities.kind.zones?.map((zone) => zone.id) : [],
+    ).toEqual([
+      'renewal',
+      'maturity',
+      'creative-destruction',
+      'birth',
+      'rigidity-trap',
+      'scarcity-trap',
+    ]);
+  });
+
+  it('rejects a template-board surface without a layout or a board', () => {
     const input = copy();
-    delete step(input, 0).surface?.layout;
+    delete step(input, 0).surface?.board;
     expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
   });
 
   it('rejects a layout on a surface that is not a template board', () => {
     const input = copy();
-    const layout = step(input, 0).surface?.layout;
-    if (layout === undefined) throw new Error('the Ecocycle step has a layout');
-    step(input, 0).surface = { component: 'chatterfall', layout };
+    step(input, 0).surface = {
+      component: 'chatterfall',
+      layout: { kind: 'grid', columns: [{ id: 'one', label: 'One' }] },
+    };
     expect(structureDefinitionSchema.safeParse(input).success).toBe(false);
   });
 
-  it('rejects a highlight zone the layout does not have', () => {
+  it('rejects a highlight zone no notes artifact of the step declares', () => {
     const input = copy();
     const surface = step(input, 3).surface;
     if (surface === undefined) throw new Error('the traps step has a surface');

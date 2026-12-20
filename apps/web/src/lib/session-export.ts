@@ -281,19 +281,30 @@ function valuesForStep(
     for (const [owner, value] of earlier) {
       if (!seenOwners.has(owner)) result.push(value);
     }
-  } else if (declared.kind === 'notes' && step.surface?.layout !== undefined) {
+  } else if (
+    declared.kind === 'notes' &&
+    (step.surface?.layout !== undefined || step.surface?.board !== undefined)
+  ) {
     for (const [key, value] of earlier) {
-      if (value.pos !== undefined && !seenCards.has(key)) result.push(value);
+      if ((value.pos !== undefined || value.zone !== undefined) && !seenCards.has(key)) {
+        result.push(value);
+      }
     }
   }
   return result;
 }
 
-/** The zone names a card at `pos` sits in on the step's board layout, if the step has one. */
-function zoneLabelsFor(
-  step: StepPlan,
-  pos: { readonly x: number; readonly y: number } | undefined,
-): string[] {
+/**
+ * The zone names a card sits in: its stored zone and the declaration's label on a board step
+ * (ADR 0040 §7), or the layout geometry for a step not yet migrated.
+ */
+function zoneLabelsFor(step: StepPlan, declared: ArtifactPlan, value: Artifact): string[] {
+  if (step.surface?.board !== undefined) {
+    if (value.zone === undefined) return [];
+    const label = declared.zones?.find((zone) => zone.id === value.zone)?.label;
+    return [(label ?? value.zone).replace(/\n/g, ' ')];
+  }
+  const pos = value.pos;
   if (pos === undefined) return [];
   const layout = step.surface?.layout as Layout | undefined;
   const template = boardTemplateOf(layout);
@@ -553,7 +564,7 @@ function declaredBlock(
               value.relayedBy === undefined
                 ? ''
                 : ` (relayed by ${ownerLabel(state, value.relayedBy)})`;
-            const zones = declared.kind === 'notes' ? zoneLabelsFor(step, value.pos) : [];
+            const zones = declared.kind === 'notes' ? zoneLabelsFor(step, declared, value) : [];
             const suffix = zones.length > 0 ? ` — ${zones.join(', ')}` : '';
             const lines = linesOf(state, declared, [value], instance, step.artifacts, outputs).map(
               (line) => `${line}${suffix}`,
