@@ -306,17 +306,14 @@ with no presentation; agents-excluded steps keep the ask but empty `over` lists)
 Tools: `wait_for_instruction`, `reply_to_facilitator`, `post_note`, `vote`, `choose`,
 `place_card`, `invite_member`, `member_for_code`, `cluster_artifacts`, `tag_artifact`,
 `release`, `markDone`, `closeGate` (`{ nodeId?, stepId? }` closes an async gate or one open
-cohort node), `flag_entry`, `summarize_step`, `advance_step`, `set_timer`,
+`cohort node), `flag_entry`, `summarize_step`, `advance_step`, `change_next`, `set_timer`,
 `propose_string`, `accept_proposal`, `reject_proposal`, `ask_group`, `start_session`,
-`admit_peer`, `deny_peer`, `grant`, `revoke`, `kick`. `post_note` and `markDone` take an
-optional `onBehalfOf` (member peer id, mapped to `relayFor`); `vote`, `choose` and `place_card`
-require it, because an agent never casts its own ballot. `onBehalfOf` is proxy authorship
-requiring `relay`, stored owned by the member with `relayedBy`, refused on `agents-excluded`
-steps for an agent. Their descriptions state the rule: relay
-verbatim, no paraphrase or summarising, and never answer for someone who did not answer.
-`invite_member { name }` mints a member secret and returns `{ peer, name, code, link }`
-(`host:admit`; `link` is null in headless mode); `member_for_code { code }` binds a pasted code
-to `{ peer, name }` by `seatHash(code)` or returns an error. Capability enforcement is the
+`admit_peer`, `deny_peer`, `grant`, `revoke`, `kick`. `post_note`and`markDone`take an
+optional`onBehalfOf`(member peer id, mapped to`relayFor`); `vote`, `choose`and`place_card`require it, because an agent never casts its own ballot.`onBehalfOf`is proxy authorship
+requiring`relay`, stored owned by the member with `relayedBy`, refused on `agents-excluded`steps for an agent. Their descriptions state the rule: relay
+verbatim, no paraphrase or summarising, and never answer for someone who did not answer.`invite_member { name }`mints a member secret and returns`{ peer, name, code, link }`
+(`host:admit`; `link`is null in headless mode);`member_for_code { code }`binds a pasted code
+to`{ peer, name }`by`seatHash(code)` or returns an error. Capability enforcement is the
 engine's: a refusal is a tool error whose text names why.
 
 ## Verification

@@ -39,6 +39,7 @@ export {
 } from './diagnostics.js';
 export {
   capabilityFor,
+  changeNextCommand,
   DEFAULT_STRUCTURE,
   findStructure,
   FLOW_TOPIC,

@@ -177,6 +177,20 @@ name its `activeZone`. A peer that knows none of this sees the notes as ordinary
 
 **Station vocabulary (0.3).** A grouping may be `stations`, with `from` (a notes artifact whose live cards name the presenters, one station each) and `round` (1 to 7). The audience is dealt across the stations once; round `r` moves every audience group one station on from round `r-1`, so each group visits every station in as many rounds as there are stations. A presenter is the first member of their station's group. A notes artifact may `attachTo` a station card. A value attached to a card stays visible to that card's author in every step, even after the audience has moved on; other groups keep the usual group hiding. A surface may use `component: 'station-map'`.
 
+**Structure transitions.** When a structure ends, `finishStructure` emits `summarized { summary }`
+and the room sits on the summary screen; `nextStructure` starts the entry after it. After the
+last entry the summary is the closing one (`last: true`) and nothing follows it. While a
+non-closing summary is showing,
+`changeNext { entry, structure?, following? }` (`facilitate`) replaces the entry the summary
+leads into (`stringIndex + 1`): `entry` is the new `StringEntry`; `structure` is its plan,
+needed only when `state.string.structures` does not carry that id (a carried plan wins), and
+`following` replaces the carry-overs of the entry after the new one (omitted, the engine keeps
+only those the new structure still declares). It refuses with `invalid` (no summary, the
+closing summary, a carry-over naming undeclared artifacts, a plan id mismatch, or an unknown
+tempo step) or `unknown-structure` (no plan). The event `nextChanged { stringIndex, string,
+prompt }` replaces the string and refills the summary prompt with the new next structure's
+title.
+
 **Roles (0.3).** A step may declare `roles` (`round`, `pick: 'rotate'`): the client of each group
 is derived from the group's member order, never stored. A step artifact with `hiddenFrom:
 'client'` is not shown to the group's client in that step, and a client's write to it is refused

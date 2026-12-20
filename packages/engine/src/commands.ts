@@ -60,6 +60,7 @@ import type {
   ArtifactPlan,
   BoardPlan,
   Capability,
+  CarryOver,
   Cluster,
   CohortNode,
   CohortSpan,
@@ -103,6 +104,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   recordReach: 'facilitate',
   finishStructure: 'facilitate',
   nextStructure: 'facilitate',
+  changeNext: 'facilitate',
   startTimer: 'facilitate',
   pauseTimer: 'facilitate',
   resumeTimer: 'facilitate',
@@ -279,6 +281,8 @@ export function validateCommand(
         return finishStructure(state, context);
       case 'nextStructure':
         return nextStructure(state, context);
+      case 'changeNext':
+        return changeNext(state, command);
       case 'startTimer':
         return startTimer(state, context);
       case 'pauseTimer':
@@ -1826,6 +1830,106 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
       ...(spanStart ? spanStart.opens : gateOpenEvents(step, index, context.now)),
     ],
   };
+}
+
+/**
+ * Change the structure a summary screen leads into. Only the entry right after the summary
+ * changes, plus the carry-overs of the entry after it (they were wired to the replaced
+ * structure); the entries already run, and their record, stay exactly as they were.
+ */
+function changeNext(
+  state: SessionState,
+  command: Extract<Command, { type: 'changeNext' }>,
+): CommandResult {
+  const summary = state.summary;
+  if (!summary) return reject('invalid', 'the next structure changes on the summary screen');
+  const index = summary.stringIndex + 1;
+  const replaced = state.string.steps[index];
+  if (summary.last || !replaced) {
+    return reject('invalid', 'the string has no structure after this one');
+  }
+  const { entry } = command;
+  const carried = structureOfPlan(state, entry.structureId);
+  const sent = command.structure;
+  if (!carried && sent !== undefined && sent.id !== entry.structureId) {
+    return reject('invalid', 'the structure plan names another structure than the entry');
+  }
+  const structure = carried ?? sent;
+  if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
+  if (structure.steps.length === 0) return reject('invalid', 'a structure needs one step');
+  const unknownTempo = Object.keys(entry.tempo ?? {}).find(
+    (stepId) => !structure.steps.some((step) => step.id === stepId),
+  );
+  if (unknownTempo !== undefined) {
+    return reject('invalid', `${structure.id} has no step ${unknownTempo}`);
+  }
+  const finished = structureOfPlan(state, summary.structureId);
+  if (!carriesBetween(entry.carryOver, finished, structure)) {
+    return reject('invalid', 'a carry-over names an artifact the structures do not declare');
+  }
+  const after = state.string.steps[index + 1];
+  if (after === undefined && command.following !== undefined) {
+    return reject('invalid', 'no structure follows the next one');
+  }
+  let following: readonly CarryOver[] | undefined;
+  if (after !== undefined) {
+    if (command.following === undefined) {
+      following = after.carryOver.filter((carry) => declares(structure, carry.fromArtifact));
+    } else if (
+      carriesBetween(command.following, structure, structureOfPlan(state, after.structureId))
+    ) {
+      following = command.following;
+    } else {
+      return reject('invalid', 'a carry-over names an artifact the structures do not declare');
+    }
+  }
+  const steps = state.string.steps.map((candidate, position) =>
+    position === index
+      ? entry
+      : position === index + 1 && following !== undefined
+        ? { ...candidate, carryOver: following }
+        : candidate,
+  );
+  // The replaced structure's plan goes once no entry names it; every other plan stays.
+  const structures = [...state.string.structures, ...(carried ? [] : [structure])].filter(
+    (plan) =>
+      plan.id !== replaced.structureId || steps.some((step) => step.structureId === plan.id),
+  );
+  const written = finished?.summaryScreen ?? DEFAULT_SUMMARY;
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'nextChanged',
+        stringIndex: index,
+        string: { ...state.string, steps, structures },
+        prompt: fillSummary(
+          written.prompt,
+          finished?.title ?? summary.structureId,
+          structure.title,
+        ),
+      },
+    ],
+  };
+}
+
+/** True when `plan` declares an artifact with this id in any of its steps. */
+function declares(plan: StructurePlan | undefined, artifactId: string): boolean {
+  return (
+    plan?.steps.some((step) => step.artifacts.some((artifact) => artifact.id === artifactId)) ??
+    false
+  );
+}
+
+/** True when every carry-over moves an artifact `from` declares into one `to` declares. */
+function carriesBetween(
+  carryOver: readonly CarryOver[],
+  from: StructurePlan | undefined,
+  to: StructurePlan | undefined,
+): boolean {
+  return carryOver.every(
+    (carry) => declares(from, carry.fromArtifact) && declares(to, carry.toArtifact),
+  );
 }
 
 /** The engine's default summary text, when a structure declares none. */

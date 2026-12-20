@@ -3,6 +3,28 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-20 — change the next structure on the summary
+
+Additive, no version bump.
+
+- **Command `changeNext { entry, structure?, following? }`** (`facilitate`): while a non-closing
+  summary is showing, replaces the entry the summary leads into (`stringIndex + 1`). `entry` is
+  a `StringEntry`; `structure` is its plan, needed only when `state.string.structures` does not
+  carry that id (a carried plan wins). `following` replaces the carry-overs of the entry after
+  the new one; omitted, the engine keeps only those the new structure still declares. Refusals:
+  `invalid` (no summary, the closing summary, a carry-over naming undeclared artifacts, a plan
+  id mismatch, an unknown tempo step) and `unknown-structure` (no plan).
+- **Event `nextChanged { stringIndex, string, prompt }`**: replaces state `string` and refills
+  `state.summary.prompt` with the new next structure's title. The activity log reads "<actor>
+  changed the next structure to <title>".
+- **Agent peer and interface**: `changeNextCommand(state, structureId)`,
+  `FlowSession.changeNext(structureId)` and `ResilientFlow.changeNext(structureId)` build and
+  send the command from the library (default carry-over from the finished structure, repaired
+  following carry-overs; no-op when not applicable). `SummaryView` gains `structureId` (the
+  finished structure) and `next: { structureId, title } | null` (null on the closing summary).
+  MCP tool `change_next { structureId }` (`facilitate`) runs that structure next, refusing
+  mid-step, on the closing summary, or for an id not in the library.
+
 ## 2026-12-19 — cohort clocks
 
 Additive, no version bump (ADR 0039).

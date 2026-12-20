@@ -799,6 +799,11 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.stationWalk = null;
       return next;
     }
+    case 'nextChanged': {
+      next.string = cloneString(event.string);
+      if (next.summary) next.summary = { ...next.summary, prompt: event.prompt };
+      return next;
+    }
     case 'timerChanged': {
       next.timer = event.timer ? { ...event.timer } : null;
       return next;

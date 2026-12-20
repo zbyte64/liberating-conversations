@@ -19,6 +19,9 @@
  *   in order with only the steps the engine may skip left out, every round of a step, and the
  *   structure's summary after its last step, the last summary closing the session;
  * - what the room shows matches the string: structure titles, step titles, step and round counts;
+ * - on a summary screen the facilitator can pick a different next structure from every shipped
+ *   structure; the summary prompt then names the new structure on every page and the room runs
+ *   it next;
  * - everybody sees the same place in the string as the facilitator, a guest who reloads comes
  *   back to it, and a guest admitted mid-session lands on it;
  * - no page throws an uncaught error, and no page shows the room's error, removal or
@@ -46,6 +49,11 @@ import {
   openHostRoom,
   openSheet,
 } from '../helpers';
+import {
+  findStructure,
+  STRUCTURES,
+  summarizeStructure,
+} from '../../packages/structures/src/index.js';
 import { Rng, randomName, randomText } from './random';
 
 // --- The case file -------------------------------------------------------------------------
@@ -114,6 +122,7 @@ export type Action = {
   | { readonly kind: 'reload' }
   | { readonly kind: 'join' }
   | { readonly kind: 'advance'; readonly via: AdvanceVia }
+  | { readonly kind: 'change-next'; readonly structureId: string }
 );
 
 /** Everything a run decided: enough to replay it. */
@@ -145,6 +154,7 @@ export interface FuzzSettings {
   readonly out: string;
   readonly reloadChance: number;
   readonly joinChance: number;
+  readonly changeNextChance: number;
 }
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -166,6 +176,7 @@ export function settingsFromEnv(): FuzzSettings {
     out: path.resolve(ROOT, process.env['FUZZ_OUT'] ?? '.cache/fuzz'),
     reloadChance: number('FUZZ_RELOAD_CHANCE', 0.05),
     joinChance: number('FUZZ_JOIN_CHANCE', 0.3),
+    changeNextChance: number('FUZZ_CHANGE_NEXT_CHANCE', 0.25),
   };
 }
 
@@ -473,6 +484,13 @@ function skippable(step: PlanStep): boolean {
   );
 }
 
+/** The plan the shipped library has for a structure, in the shape the walker compares against. */
+function libraryPlan(structureId: string): Plan | undefined {
+  const structure = findStructure(structureId);
+  if (!structure) return undefined;
+  return summarizeStructure(structure);
+}
+
 // --- One run -------------------------------------------------------------------------------
 
 interface Seat {
@@ -723,13 +741,22 @@ class Run {
       const gesture = await this.#randomGesture(at, who);
       if (gesture) await this.#do(gesture);
     }
-    await this.#shoot(at);
-    if (closing) return;
-
+    if (closing) {
+      await this.#shoot(at);
+      return;
+    }
     if (view.kind === 'summary') {
+      if (this.#settings.changeNextChance > 0 && rng.chance(this.#settings.changeNextChance)) {
+        const replaced = this.#entries[this.#structure]?.structureId;
+        const choices = STRUCTURES.map((structure) => structure.id).filter((id) => id !== replaced);
+        const structureId = rng.pick(choices);
+        await this.#do({ at, who: 0, kind: 'change-next', structureId });
+      }
+      await this.#shoot(at);
       await this.#do({ at, who: 0, kind: 'advance', via: 'next-structure' });
       return;
     }
+    await this.#shoot(at);
     await this.#advanceStep(at);
   }
 
@@ -899,6 +926,8 @@ class Run {
     switch (action.kind) {
       case 'advance':
         return this.#advance(action.via);
+      case 'change-next':
+        return this.#changeNext(action.structureId);
       case 'join':
         return this.#join(action.who);
       case 'reload':
@@ -1022,6 +1051,36 @@ class Run {
       case 'next-structure':
         await page.getByTestId('next-structure').click();
         break;
+    }
+  }
+
+  /**
+   * Change the structure a non-closing summary leads into: pick it in the summary's picker,
+   * update what the walker expects the string to be from here on, and hold every present page
+   * to the summary prompt naming the new structure.
+   */
+  async #changeNext(structureId: string): Promise<void> {
+    const page = this.#host;
+    const plan = this.#plans.get(structureId) ?? libraryPlan(structureId);
+    if (!plan) throw new InvariantError(`the picker chose unknown structure “${structureId}”`);
+    if (!this.#entries[this.#structure]) {
+      throw new InvariantError(
+        `there is no next entry after structure ${this.#structure} to change`,
+      );
+    }
+    await page.getByTestId('change-next').click();
+    await page
+      .locator(`[data-testid="change-next-option"][data-structure-id="${structureId}"]`)
+      .click();
+    this.#entries = this.#entries.map((entry, position) =>
+      position === this.#structure ? { ...entry, structureId, run: 'full' } : entry,
+    );
+    this.#plans.set(structureId, plan);
+    for (const { who, page: present } of this.#present) {
+      await expect(
+        present.getByTestId('summary-prompt'),
+        `${this.#name(who)} sees the new next structure`,
+      ).toContainText(plan.title, { timeout: ROOM_MS });
     }
   }
 

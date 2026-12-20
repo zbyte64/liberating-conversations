@@ -869,6 +869,20 @@ export type Command =
   | { readonly type: 'finishStructure' }
   /** Leave the summary screen: start the next entry, or the current entry's next step. */
   | { readonly type: 'nextStructure' }
+  /**
+   * On the summary screen, run a different structure next (`facilitate`): `entry` replaces the
+   * string's next entry. `structure` is the plan of the structure `entry` names, needed only
+   * when the string does not carry that structure yet (the engine holds no library); a carried
+   * plan always wins. `following` replaces the carry-overs of the entry after the new one, which
+   * were wired to the replaced structure; without it, the ones the new structure can still feed
+   * stay. Only an entry that has not run yet can change, and the closing summary has none.
+   */
+  | {
+      readonly type: 'changeNext';
+      readonly entry: StringEntry;
+      readonly structure?: StructurePlan;
+      readonly following?: readonly CarryOver[];
+    }
   | { readonly type: 'startTimer' }
   | { readonly type: 'pauseTimer' }
   | { readonly type: 'resumeTimer' }
@@ -1282,6 +1296,17 @@ export type Event =
     }
   /** The structure ended: its summary screen is now showing. */
   | { readonly type: 'summarized'; readonly summary: SummaryState }
+  /**
+   * The facilitator changed the next structure on the summary screen: the entry that changed
+   * (`stringIndex`), the string as it now runs, and the summary prompt filled in again with the
+   * new structure's title.
+   */
+  | {
+      readonly type: 'nextChanged';
+      readonly stringIndex: number;
+      readonly string: LsStringPlan;
+      readonly prompt: string;
+    }
   | { readonly type: 'timerChanged'; readonly timer: TimerState | null }
   | { readonly type: 'groupingChanged'; readonly groups: readonly Group[] }
   | { readonly type: 'artifactPosted'; readonly artifact: Artifact; readonly relayedBy?: string }

@@ -2343,6 +2343,7 @@
               ownPeerId={flow?.ownPeerId ?? ''}
               {boardsOpen}
               onNextStructure={() => flow?.nextStructure()}
+              onChangeNext={(structureId) => flow?.changeNext(structureId)}
               onSaveNote={(artifact, text, attachedTo, broughtFrom, options) =>
                 flow?.saveNote(artifact, text, attachedTo, broughtFrom, options)}
               onVote={(options) => flow?.vote(options)}

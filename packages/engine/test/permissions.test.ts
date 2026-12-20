@@ -199,6 +199,11 @@ const SAMPLE: Record<Command['type'], Command> = {
   release: { type: 'release', artifactId: 'line' },
   rate: { type: 'rate', artifactId: 'scores', noteId: 'note-1', score: 3 },
   flagEntry: { type: 'flagEntry', artifactId: 'ideas', entry: 'one idea', tags: ['control'] },
+  // The seed runs the fixture twice; on the summary between them the second entry may change.
+  changeNext: {
+    type: 'changeNext',
+    entry: { structureId: FIXTURE, run: 'full', carryOver: [] },
+  },
   proposeString: { type: 'proposeString', string: startOf('engine-fixture').string },
   // The ids are replaced with the seeded proposal's own id in the matrix below.
   acceptProposal: { type: 'acceptProposal', proposalId: 'prop-1' },
@@ -429,7 +434,7 @@ describe('permission matrix: every command needs its capability', () => {
                         ? BALLOT_FIXTURE
                         : undefined,
         });
-        if (type === 'nextStructure') {
+        if (type === 'nextStructure' || type === 'changeNext') {
           // The command only makes sense with an open summary screen: finish the first entry.
           host.run('alice', { type: 'finishStructure' });
         }

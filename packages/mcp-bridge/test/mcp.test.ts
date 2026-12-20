@@ -73,6 +73,7 @@ describe('MCP tools over an agent-hosted room', () => {
           'flag_entry',
           'summarize_step',
           'advance_step',
+          'change_next',
           'set_timer',
           'propose_string',
           'accept_proposal',
@@ -157,6 +158,65 @@ describe('MCP tools over an agent-hosted room', () => {
     } finally {
       guest.close();
       host.close();
+    }
+  }, 20_000);
+});
+
+describe('MCP changing the next structure', () => {
+  it('changes what runs next on a summary screen and refuses it mid-step', async () => {
+    const peer = await BridgePeer.start({
+      host: true,
+      invite: inviteOf('rmcpnext'),
+      name: 'Claude',
+      scope: [],
+      relay: true,
+      webSocket: fakeRoom().factory,
+    });
+    try {
+      const first = planForStructure('1-2-4-all');
+      const second = planForStructure('fifteen-percent-solutions');
+      const plan: LsStringPlan = {
+        id: 'mcp-change-next',
+        title: 'Change next',
+        summary: 'Two structures on the way.',
+        invitation: 'What should change?',
+        steps: [
+          { structureId: '1-2-4-all', run: 'full', carryOver: [] },
+          { structureId: 'fifteen-percent-solutions', run: 'full', carryOver: [] },
+        ],
+        structures: [...first.structures, ...second.structures],
+      };
+      peer.startString(plan);
+      await peer.waitFor(() => peer.view.stepId === 'solo');
+      const client = await clientFor(peer);
+
+      const midStep = await client.callTool({
+        name: 'change_next',
+        arguments: { structureId: 'impromptu-networking' },
+      });
+      expect(midStep.isError).toBe(true);
+      expect(textOf(midStep)).toContain('summary');
+
+      const finished = await client.callTool({
+        name: 'advance_step',
+        arguments: { action: 'finish' },
+      });
+      expect(finished.isError ?? false, textOf(finished)).toBe(false);
+      expect(peer.state.summary?.last).toBe(false);
+
+      const changed = await client.callTool({
+        name: 'change_next',
+        arguments: { structureId: 'impromptu-networking' },
+      });
+      expect(changed.isError ?? false, textOf(changed)).toBe(false);
+      expect(JSON.parse(textOf(changed))).toEqual({
+        next: 'impromptu-networking',
+        title: 'Impromptu Networking',
+      });
+      expect(peer.state.string.steps[1]?.structureId).toBe('impromptu-networking');
+      expect(peer.view.summary?.next?.structureId).toBe('impromptu-networking');
+    } finally {
+      peer.close();
     }
   }, 20_000);
 });

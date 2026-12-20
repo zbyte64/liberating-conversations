@@ -45,7 +45,7 @@ import {
 } from '@libcon/engine';
 
 import { trace } from './diagnostics.js';
-import { FLOW_TOPIC, FlowSession, type FlowView } from './flow-session.js';
+import { changeNextCommand, FLOW_TOPIC, FlowSession, type FlowView } from './flow-session.js';
 
 /** The room's flow bodies travel on the `flow` topic (the page's `onApp`). */
 export { FLOW_TOPIC, FlowSession };
@@ -1146,6 +1146,12 @@ export class ResilientFlow {
 
   nextStructure(): void {
     this.command({ type: 'nextStructure' });
+  }
+
+  /** On a summary screen, run `structureId` next instead (`changeNext`). */
+  changeNext(structureId: string): void {
+    const command = changeNextCommand(this.state, structureId);
+    if (command) this.command(command);
   }
 
   startTimer(): void {

@@ -42,7 +42,7 @@ scopes**.
 | `observe` | read step, artifacts, activity | watch and answer questions |
 | `contribute` | `post_note` (also a slotted card or a commitment's due date), `summarize_step`, `flag_entry`, `post_board_note`, `edit_board_note`, `delete_board_note`, `mark_board_note` | write a summary card, keep the parking lot / agreements / decisions boards when asked |
 | `organize` | `cluster_artifacts`, `tag_artifact` | propose clusters at a harvest |
-| `facilitate` | `advance_step`, `set_timer`, `release`, `start_session` | keep time / drive the string; leaving a step also opens its step-end ballots |
+| `facilitate` | `advance_step`, `change_next`, `set_timer`, `release`, `start_session` | keep time / drive the string; leaving a step also opens its step-end ballots |
 | `design` | `propose_string` | help design before the start (see libcon-design) |
 
 The bridge deliberately has no tool for `vote`, `choose`, `placeCard`, `takeSeat`,
@@ -80,7 +80,9 @@ read step → act for this step's phase → wait (instruction or timer) → chec
 5. **Advance** with `advance_step` (no action: it picks advance / finish / next). Leaving a
    step opens every held ballot that reveals at step end (`reveal: 'step-end'`), so the room
    sees the spread before the next step builds on it. After a structure finishes, the room
-   sits on its summary screen; advance again to move on.
+   sits on its summary screen; advance again to move on. On that summary, `change_next {
+   structureId }` runs a different structure next, but only when the group asked for it — the
+   string belongs to the group, not to you.
 
 Keep the facilitator informed with one-line `reply_to_facilitator` notes at structure
 boundaries ("1-2-4-All done; 6 ideas released; moving to 15% Solutions in 1 min unless you say

@@ -18,6 +18,7 @@ import {
   ACTIVITY_LIMIT,
   AGENT_TEXT_LIMIT,
   activityOf,
+  changeNextCommand,
   planForString,
   planForStructure,
   progressOf,
@@ -33,7 +34,13 @@ import {
   type LsStringPlan,
   type SessionState,
 } from '@libcon/engine';
-import { STRUCTURES, parseLsString, summarizeStructure, toJsonSchemas } from '@libcon/structures';
+import {
+  STRUCTURES,
+  findStructure,
+  parseLsString,
+  summarizeStructure,
+  toJsonSchemas,
+} from '@libcon/structures';
 
 import { REMOVED_MESSAGE, type BridgePeer, type CommandOutcome } from './peer.js';
 
@@ -792,6 +799,36 @@ export function createMcpServer(peer: BridgePeer): McpServer {
             : ({ type: 'advanceStep' } as const);
       const result = await run(command);
       return result.ok ? ok({ moved: chosen, stepId: peer.view.stepId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'change_next',
+    {
+      title: 'Change the next structure',
+      description:
+        'On the summary screen between two structures, run a different structure next (facilitate). The finished structure’s output carries into it when the library maps one.',
+      inputSchema: { structureId: z.string() },
+    },
+    async ({ structureId }) => {
+      const command = changeNextCommand(peer.state, structureId);
+      if (command === undefined) {
+        const summary = peer.state.summary;
+        const reason =
+          summary === null
+            ? 'no summary screen is showing; change_next works only between structures'
+            : summary.last
+              ? 'this is the closing summary; there is no next structure to change'
+              : `the library has no structure with id ${structureId}`;
+        return {
+          isError: true,
+          content: [{ type: 'text', text: reason }],
+        };
+      }
+      const result = await run(command);
+      return result.ok
+        ? ok({ next: structureId, title: findStructure(structureId)?.title ?? structureId })
+        : result.result;
     },
   );
 

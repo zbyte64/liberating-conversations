@@ -1400,3 +1400,47 @@ describe('democratic primitives in the agent-peer view', () => {
     ).toBe('pieces');
   });
 });
+
+describe('changing the next structure on the summary', () => {
+  const twoStructures = (): LsStringPlan => {
+    const one = planForStructure('1-2-4-all');
+    const impromptu = planForStructure('impromptu-networking');
+    return {
+      ...one,
+      id: 'change-next',
+      steps: [...one.steps, ...impromptu.steps],
+      structures: [...one.structures, ...impromptu.structures],
+    };
+  };
+  const fifteen = planForStructure('fifteen-percent-solutions').structures[0];
+
+  it('runs the structure the facilitator picked, with the finished harvest carried in', () => {
+    const sessions = roomOf(1);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.startString(twoStructures());
+    advanceTo(sessions, 'all');
+    p1.saveNote('ideas', 'our idea');
+    host.release('ideas', 'all');
+    host.finishStructure();
+    expect(p1.view().summary?.next?.structureId).toBe('impromptu-networking');
+    host.changeNext('fifteen-percent-solutions');
+    expect(p1.view().summary?.next).toEqual({
+      structureId: 'fifteen-percent-solutions',
+      title: fifteen?.title,
+    });
+    expect(p1.view().summary?.prompt).toContain(fifteen?.title);
+    host.nextStructure();
+    expect(p1.view().structureId).toBe('fifteen-percent-solutions');
+    expect(p1.view().myNotesBoard.map((card) => card.text)).toContain('our idea');
+  });
+
+  it('leaves the next structure alone when a participant asks to change it', () => {
+    const sessions = roomOf(1);
+    const host = session(sessions, 'host');
+    host.startString(twoStructures());
+    host.finishStructure();
+    session(sessions, 'p1').changeNext('fifteen-percent-solutions');
+    expect(host.view().summary?.next?.structureId).toBe('impromptu-networking');
+  });
+});

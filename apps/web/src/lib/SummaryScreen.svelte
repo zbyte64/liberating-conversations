@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import type { SummaryArtifactView, SummaryView } from '@libcon/agent-peer';
   import { ChevronRight } from '@lucide/svelte';
+  import { formatDuration, nextSuggestions, palette, type PaletteEntry } from '#lib/builder';
 
   // The screen shown between two structures of an LS string (ROADMAP Phase 3, bullet 5).
   //
@@ -11,6 +12,10 @@
   // screen, so there is no "next structure" button then. The prompt comes from the structure's
   // own summary screen (its `summaryScreen` text, `{structure}` and `{next}` filled in).
   //
+  // A facilitator may change the next structure while the summary is up (`changeNext`): the
+  // footer names what comes next and offers an inline picker of the library's suggestions, then
+  // every other structure. Picking one updates the title and prompt for the whole room.
+  //
   // It owns the whole stage like a step does: the structure that just ended set large, the
   // question for the room, and what came out as the same cards the board used.
 
@@ -18,21 +23,78 @@
     readonly summary: SummaryView;
     readonly canFacilitate: boolean;
     readonly onNext: () => void;
+    readonly onChangeNext: (structureId: string) => void;
   }
 
-  let { summary, canFacilitate, onNext }: Props = $props();
+  let { summary, canFacilitate, onNext, onChangeNext }: Props = $props();
+
+  let pickerOpen = $state(false);
+  let pickerTrigger = $state<HTMLButtonElement | null>(null);
+  let pickerPanel = $state<HTMLElement | null>(null);
+  let footer = $state<HTMLElement | null>(null);
 
   // Only the facilitator's "go on" button needs to stay reachable while the cards scroll. Static
-  // text (the string's closing line, or "waiting") must not pin over the cards.
-  const pinned = $derived(canFacilitate && !summary.last);
+  // text (the string's closing line, or "waiting") must not pin over the cards. The picker is
+  // tall, so it unpins the footer while it is open.
+  const pinned = $derived(canFacilitate && !summary.last && !pickerOpen);
+
+  /** The picker's two groups: what goes well next, then every other structure, minus the current next. */
+  const choices = $derived.by(() => {
+    if (summary.next === null) {
+      return { suggested: [] as readonly PaletteEntry[], others: [] as readonly PaletteEntry[] };
+    }
+    const current = summary.next.structureId;
+    const suggested = nextSuggestions(summary.structureId).filter((entry) => entry.id !== current);
+    const suggestedIds = new Set(suggested.map((entry) => entry.id));
+    const others = palette().filter((entry) => entry.id !== current && !suggestedIds.has(entry.id));
+    return { suggested, others };
+  });
+
+  async function openPicker(): Promise<void> {
+    pickerOpen = true;
+    await tick();
+    // Bring the whole footer (picker and its actions) into view, then focus the first choice.
+    footer?.scrollIntoView({ block: 'end' });
+    pickerPanel
+      ?.querySelector<HTMLButtonElement>('[data-testid="change-next-option"]')
+      ?.focus({ preventScroll: true });
+  }
+
+  async function closePicker(): Promise<void> {
+    pickerOpen = false;
+    await tick();
+    pickerTrigger?.focus();
+  }
+
+  function togglePicker(): void {
+    if (pickerOpen) void closePicker();
+    else void openPicker();
+  }
+
+  async function pick(structureId: string): Promise<void> {
+    pickerOpen = false;
+    onChangeNext(structureId);
+    await tick();
+    pickerTrigger?.focus();
+  }
+
+  function onWindowKeydown(event: KeyboardEvent): void {
+    if (!pickerOpen || event.key !== 'Escape' || event.defaultPrevented) return;
+    const active = document.activeElement;
+    if (active !== pickerTrigger && !pickerPanel?.contains(active)) return;
+    event.preventDefault();
+    void closePicker();
+  }
 
   let heading = $state<HTMLElement | null>(null);
   // Finishing a structure replaces the console button with this screen; keep focus on the screen.
   onMount(() => heading?.focus());
 </script>
 
+<svelte:window onkeydown={onWindowKeydown} />
+
 <section
-  class="flex flex-col gap-6 px-4 pt-6 pb-8 md:gap-8 md:px-8 md:pt-10"
+  class="flex h-full flex-col gap-6 overflow-y-auto px-4 pt-6 pb-8 md:gap-8 md:px-8 md:pt-10"
   aria-labelledby="summary-heading"
   data-testid="summary-screen"
 >
@@ -113,25 +175,99 @@
     </p>
   {/if}
 
+  {#snippet optionGroup(entries: readonly PaletteEntry[], label: string, headingId: string)}
+    {#if entries.length > 0}
+      <section class="flex flex-col gap-1.5" aria-labelledby={headingId}>
+        <h3 id={headingId} class="label-caps opacity-75">{label}</h3>
+        <ul class="flex flex-col divide-y divide-base-300">
+          {#each entries as choice (choice.id)}
+            <li>
+              <button
+                type="button"
+                class="flex w-full flex-col gap-0.5 rounded-field px-3 py-2.5 text-left transition-colors hover:bg-base-200 focus-visible:bg-base-200"
+                data-testid="change-next-option"
+                data-structure-id={choice.id}
+                onclick={() => pick(choice.id)}
+              >
+                <span class="font-semibold">{choice.title}</span>
+                <span class="line-clamp-2 text-sm opacity-80">{choice.summary}</span>
+                <span class="text-sm opacity-75">
+                  {formatDuration(choice.timeMs)} · {choice.groups}
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+  {/snippet}
+
   <footer
+    bind:this={footer}
     class:sticky={pinned}
     class:bottom-0={pinned}
-    class="-mx-4 flex flex-col gap-2 bg-base-100 px-4 pt-2 pb-3 md:-mx-8 md:px-8"
+    class="-mx-4 flex shrink-0 flex-col gap-3 bg-base-100 px-4 pt-2 pb-3 md:-mx-8 md:px-8"
   >
     {#if summary.last}
       <p class="text-lg" data-testid="summary-last">
         That was the last structure of the string. The session is over.
       </p>
     {:else if canFacilitate}
-      <button
-        type="button"
-        class="btn btn-primary btn-lg self-start"
-        data-testid="next-structure"
-        onclick={onNext}
-      >
-        Go on to the next structure
-        <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
-      </button>
+      {#if pickerOpen && summary.next}
+        <section
+          id="change-next-picker"
+          bind:this={pickerPanel}
+          aria-labelledby="change-next-heading"
+          class="flex min-h-0 flex-col gap-3"
+          data-testid="change-next-picker"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="change-next-heading" class="font-display text-2xl">Choose what comes next</h2>
+            <button
+              type="button"
+              class="btn btn-outline btn-sm"
+              data-testid="change-next-cancel"
+              onclick={() => void closePicker()}
+            >
+              Cancel
+            </button>
+          </div>
+          <div class="flex max-h-[min(38dvh,17rem)] min-h-0 flex-col gap-4 overflow-y-auto pr-1">
+            {@render optionGroup(choices.suggested, 'Goes well next', 'change-next-suggested')}
+            {@render optionGroup(choices.others, 'Other structures', 'change-next-others')}
+          </div>
+        </section>
+      {/if}
+      {#if summary.next}
+        <p class="text-sm" data-testid="summary-next">
+          <span class="opacity-75">Up next:</span>
+          <strong class="font-semibold">{summary.next.title}</strong>
+        </p>
+      {/if}
+      <div class="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          class="btn btn-primary btn-lg"
+          data-testid="next-structure"
+          onclick={onNext}
+        >
+          Go on to the next structure
+          <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        {#if summary.next}
+          <button
+            type="button"
+            class="btn btn-outline"
+            bind:this={pickerTrigger}
+            data-testid="change-next"
+            aria-expanded={pickerOpen}
+            aria-controls={pickerOpen ? 'change-next-picker' : undefined}
+            onclick={togglePicker}
+          >
+            Change what comes next
+          </button>
+        {/if}
+      </div>
     {:else}
       <p class="opacity-75" data-testid="summary-waiting">Waiting for the facilitator to go on.</p>
     {/if}

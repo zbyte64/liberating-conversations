@@ -23,6 +23,8 @@
     /** This browser's own peer id. */
     readonly ownPeerId: string;
     readonly onNextStructure: () => void;
+    /** On a summary screen, run another structure next (a facilitator's `changeNext`). */
+    readonly onChangeNext: (structureId: string) => void;
     readonly onSaveNote: (
       artifact: string,
       text: string,
@@ -107,6 +109,7 @@
     timeLeft,
     ownPeerId,
     onNextStructure,
+    onChangeNext,
     onSaveNote,
     onVote,
     onRelease,
@@ -151,6 +154,7 @@
     summary={view.summary}
     canFacilitate={view.canFacilitate}
     onNext={onNextStructure}
+    {onChangeNext}
   />
 {/if}
 

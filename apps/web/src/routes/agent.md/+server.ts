@@ -250,6 +250,8 @@ function agentGuide(origin: string): string {
     '  closed-gate step, or within 24 h of that member\'s last digest. If refused, do not send.',
     '- `summarize_step { text, artifactId? }` — post a summary as your note (`contribute`).',
     '- `advance_step { action? }` — move on: `advance`, `finish` or `next` (`facilitate`).',
+    '- `change_next { structureId }` — on the summary screen between two structures, run that',
+    '  structure next (`facilitate`).',
     '- `set_timer { action, byMs? }` — start, pause, resume, extend or skip the step timer',
     '  (`facilitate`; `byMs` within an hour either way, never zero).',
     '- `start_session { string?, structureId? }` — start a string (`facilitate`).',

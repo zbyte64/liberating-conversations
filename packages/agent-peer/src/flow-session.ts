@@ -46,6 +46,7 @@ import {
   type StepRole,
   type Artifact,
   type ArtifactPlan,
+  type CarryOver,
   type CohortNode,
   type Command,
   type FlowTransport,
@@ -61,6 +62,7 @@ import {
   type Tempo,
 } from '@libcon/engine';
 import {
+  defaultCarryOver,
   findStructure,
   lsStringSchema,
   plansFor,
@@ -206,6 +208,39 @@ export function planForString(string: LsString): LsStringPlan {
       carryOver: step.carryOver.map((carry) => ({ ...carry })),
     })),
     structures,
+  };
+}
+
+/**
+ * The `changeNext` command that makes `structureId` the structure a summary screen leads into,
+ * wired the way the builder wires a string: the finished structure's harvest carries into it
+ * when the library suggests a mapping, and the entry after it keeps the carry-overs the new
+ * structure can still feed, or takes the library's suggestion when none survive. Undefined
+ * when no summary with a structure after it is showing, or the library has no such structure.
+ */
+export function changeNextCommand(state: SessionState, structureId: string): Command | undefined {
+  const summary = state.summary;
+  if (!summary || summary.last || !findStructure(structureId)) return undefined;
+  const carried = state.string.structures.find((plan) => plan.id === structureId);
+  const structure = carried ?? planForStructure(structureId).structures[0];
+  if (!structure) return undefined;
+  const into = defaultCarryOver(summary.structureId, structureId);
+  const after = state.string.steps[summary.stringIndex + 2];
+  let following: CarryOver[] | undefined;
+  if (after !== undefined) {
+    following = after.carryOver.filter((carry) =>
+      structure.steps.some((step) =>
+        step.artifacts.some((artifact) => artifact.id === carry.fromArtifact),
+      ),
+    );
+    const suggested = defaultCarryOver(structureId, after.structureId);
+    if (following.length === 0 && suggested) following = [suggested];
+  }
+  return {
+    type: 'changeNext',
+    entry: { structureId, run: 'full', carryOver: into ? [into] : [] },
+    ...(carried ? {} : { structure }),
+    ...(following ? { following } : {}),
   };
 }
 
@@ -520,8 +555,12 @@ export interface SummaryArtifactView {
 export interface SummaryView {
   readonly title: string;
   readonly prompt: string;
+  /** The structure that just finished, by id and title. */
+  readonly structureId: string;
   readonly structureTitle: string;
   readonly last: boolean;
+  /** The structure the summary leads into, which a facilitator may still change; null when last. */
+  readonly next: { readonly structureId: string; readonly title: string } | null;
   /** The structure's curated harvest outputs, named for the screen, in plain words. */
   readonly artifacts: readonly SummaryArtifactView[];
   /**
@@ -1208,6 +1247,12 @@ export class FlowSession {
   /** Leave a summary screen: start the next structure, or the next step of this one. */
   nextStructure(): void {
     this.command({ type: 'nextStructure' });
+  }
+
+  /** On a summary screen, run `structureId` next instead (facilitator, `changeNext`). */
+  changeNext(structureId: string): void {
+    const command = changeNextCommand(this.#state(), structureId);
+    if (command) this.command(command);
   }
 
   /** One dot for somebody's entry or note card (`vote`), or the same command to take it back. */
@@ -2472,14 +2517,26 @@ export class FlowSession {
         };
       });
     const summaryContent = summaryOutputs();
+    const nextEntry = state.summary ? state.string.steps[state.summary.stringIndex + 1] : undefined;
     const summary = state.summary
       ? {
           title: state.summary.title,
           prompt: state.summary.prompt,
+          structureId: state.summary.structureId,
           structureTitle:
             state.string.structures.find((candidate) => candidate.id === state.summary?.structureId)
               ?.title ?? state.summary.structureId,
           last: state.summary.last,
+          next:
+            nextEntry === undefined || state.summary.last
+              ? null
+              : {
+                  structureId: nextEntry.structureId,
+                  title:
+                    state.string.structures.find(
+                      (candidate) => candidate.id === nextEntry.structureId,
+                    )?.title ?? nextEntry.structureId,
+                },
           artifacts: summaryContent.artifacts,
           notes: summaryContent.notes,
           roomHasItems: summaryContent.roomHasItems,

@@ -21,7 +21,8 @@ import { runFuzz, type FuzzCase } from './walk';
  *                                          .cache/fuzz/<seed>/index.html to review them
  *
  * Tuning: FUZZ_MAX_STRUCTURES (3), FUZZ_MAX_GUESTS (3), FUZZ_GESTURES per person per state (3),
- * FUZZ_RELOAD_CHANCE (0.05), FUZZ_JOIN_CHANCE (0.3), FUZZ_OUT (.cache/fuzz).
+ * FUZZ_RELOAD_CHANCE (0.05), FUZZ_JOIN_CHANCE (0.3), FUZZ_CHANGE_NEXT_CHANCE (0.25), FUZZ_OUT
+ * (.cache/fuzz).
  *
  * Every run writes `case.json` and `report.json` to `.cache/fuzz/<seed>/`. A failing case
  * becomes a regression test by copying its `case.json` to `e2e/fuzz/cases/` (`cases.spec.ts`

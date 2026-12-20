@@ -198,6 +198,13 @@ export function activityOf(
       case 'summarized':
         push(sequenced, 'step', `${actor} finished ${structureTitle(event.summary.structureId)}`);
         break;
+      case 'nextChanged': {
+        const upcoming = event.string.steps[event.stringIndex]?.structureId ?? '';
+        const title =
+          event.string.structures.find((plan) => plan.id === upcoming)?.title ?? upcoming;
+        push(sequenced, 'step', `${actor} changed the next structure to ${title}`);
+        break;
+      }
       default:
         // Notes, votes, timers, groupings and roster churn are content, not decisions.
         break;
