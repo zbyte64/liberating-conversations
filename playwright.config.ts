@@ -40,7 +40,21 @@ export default defineConfig({
     // Functional runs are deterministic: no glides (ADR 0032). Motion tests opt in per context.
     reducedMotion: 'reduce',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // Chromium runs the whole suite. Firefox and WebKit only run the board sandbox acceptance
+  // spec (ADR 0040 §4): every engine must refuse scripts and external loads in a board frame.
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'firefox',
+      testMatch: 'board-sandbox.spec.ts',
+      use: { ...devices['Desktop Firefox'] },
+    },
+    {
+      name: 'webkit',
+      testMatch: 'board-sandbox.spec.ts',
+      use: { ...devices['Desktop Safari'] },
+    },
+  ],
   webServer: process.env['PLAYWRIGHT_BASE_URL']
     ? undefined
     : [
