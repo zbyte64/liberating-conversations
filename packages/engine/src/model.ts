@@ -46,6 +46,13 @@ export interface SessionMember {
    * roster for every rule already; the first identity claim clears the flag (`identityChanged`).
    */
   readonly invited?: boolean;
+  /**
+   * Step runs in which a steward already nudged this member (`recordReach`). Keyed by string
+   * entry and step id, so the same step id running again in a later entry starts fresh.
+   */
+  readonly nudgedSteps?: readonly { readonly entry: number; readonly stepId: string }[];
+  /** Host-clock timestamp of the last daily digest a steward sent this member. */
+  readonly lastDigestAt?: number;
 }
 
 /** Where the session is in its structure: an index into the structure's steps. */
@@ -800,6 +807,15 @@ export type Command =
     }
   /** Close the current async step's gate by hand without advancing (`facilitate`). */
   | { readonly type: 'closeGate'; readonly stepId?: string }
+  /**
+   * Record a nudge or a daily digest sent to a human member (`facilitate`). One nudge per
+   * member per open async step run; one digest per member per 24 hours.
+   */
+  | {
+      readonly type: 'recordReach';
+      readonly peer: string;
+      readonly kind: 'nudge' | 'digest';
+    }
   /** End the current structure and show its summary screen (or finish the string). */
   | { readonly type: 'finishStructure' }
   /** Leave the summary screen: start the next entry, or the current entry's next step. */
@@ -1194,6 +1210,14 @@ export type Event =
       readonly reason: GateCloseReason;
       readonly abstained: readonly string[];
     }
+  /** A steward recorded a nudge or digest to a human member, for transparency and limits. */
+  | {
+      readonly type: 'reachRecorded';
+      readonly peer: string;
+      readonly kind: 'nudge' | 'digest';
+      readonly stepId: string;
+      readonly at: number;
+    }
   /** The structure ended: its summary screen is now showing. */
   | { readonly type: 'summarized'; readonly summary: SummaryState }
   | { readonly type: 'timerChanged'; readonly timer: TimerState | null }
@@ -1323,7 +1347,9 @@ export type RejectionReason =
   | 'rate-limited'
   | 'unknown-proposal'
   | 'stations-unseated'
-  | 'gate-closed';
+  | 'gate-closed'
+  | 'already-nudged'
+  | 'digest-too-soon';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

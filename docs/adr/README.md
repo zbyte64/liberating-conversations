@@ -36,6 +36,7 @@ and marking the old one superseded; decisions are not edited away.
 | 28  | Democratic primitives from a study of workshop techniques                            | [0035](0035-democratic-primitives-from-technique-study.md)                  |
 | 29  | Per-step tempo: async steps with gates, and the reveal gate                          | [0036](0036-per-step-tempo-and-reveal-gate.md)                              |
 | 30  | Personal invite links, proxy authorship (`relay`), experimental headless bridge      | [0037](0037-personal-links-proxy-authorship-headless.md)                    |
+| 31  | Steward: completion projection and the reach ledger                                  | [0038](0038-steward-progress-and-reach-ledger.md)                           |
 
 ## Format
 

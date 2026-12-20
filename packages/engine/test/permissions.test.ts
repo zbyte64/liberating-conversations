@@ -133,6 +133,7 @@ const SAMPLE: Record<Command['type'], Command> = {
   advanceStep: { type: 'advanceStep' },
   markDone: { type: 'markDone', done: true },
   closeGate: { type: 'closeGate' },
+  recordReach: { type: 'recordReach', peer: 'mate', kind: 'digest' },
   // Phase 3: the summary screen between two structures, and leaving it. Both start from the
   // fixture's solo step, which `finishStructure` may end and whose summary `nextStructure`
   // has nothing to leave — so the matrix seeds each one for the state it needs below.

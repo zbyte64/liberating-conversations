@@ -20,6 +20,7 @@ import {
   activityOf,
   planForString,
   planForStructure,
+  progressOf,
   stepContractOf,
   traceTail,
   type FlowView,
@@ -252,6 +253,22 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       mimeType: 'application/json',
     },
     async (uri) => json(uri.href, stepContractOf(servedState(), peer.view)),
+  );
+
+  server.registerResource(
+    'progress',
+    'libcon://progress',
+    {
+      title: 'Step progress',
+      description:
+        'Completion counts per human member for the current step (invited, present, contributed, done, nudged, lastDigestAt): no content.',
+      mimeType: 'application/json',
+    },
+    async (uri) =>
+      json(
+        uri.href,
+        progressOf(peer.state, peer.view, (candidate) => peer.present(candidate)),
+      ),
   );
 
   server.registerResource(
@@ -676,6 +693,20 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     async () => {
       const result = await run({ type: 'closeGate' });
       return result.ok ? ok({ closedGate: true }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'record_reach',
+    {
+      title: 'Record reach pressure',
+      description:
+        'Record a nudge or a daily digest to a human member (facilitate). Call this before sending the nudge or digest through a channel; if it is refused, do not send. One nudge per member per open async step run; one digest per member per 24 hours. The room activity names who was pressed and on which step, with no content.',
+      inputSchema: { peer: z.string(), kind: z.enum(['nudge', 'digest']) },
+    },
+    async ({ peer: target, kind }) => {
+      const result = await run({ type: 'recordReach', peer: target, kind });
+      return result.ok ? ok({ recorded: kind, peer: target }) : result.result;
     },
   );
 

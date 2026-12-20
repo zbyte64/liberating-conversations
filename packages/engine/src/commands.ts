@@ -90,6 +90,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   advanceStep: 'facilitate',
   markDone: null,
   closeGate: 'facilitate',
+  recordReach: 'facilitate',
   finishStructure: 'facilitate',
   nextStructure: 'facilitate',
   startTimer: 'facilitate',
@@ -251,6 +252,8 @@ export function validateCommand(
         return markDone(state, author, command);
       case 'closeGate':
         return closeGate(state, command);
+      case 'recordReach':
+        return recordReach(state, command, context);
       case 'finishStructure':
         return finishStructure(state);
       case 'nextStructure':
@@ -4443,6 +4446,56 @@ function closeGate(
     return reject('stale-step', `the current step is ${gate.stepId}, not ${command.stepId}`);
   }
   return { ok: true, events: gateClosedEvents(state, 'hand') };
+}
+
+/** One day on the host clock: the minimum spacing between two digests to one person. */
+const DIGEST_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Record a nudge or daily digest before a steward sends it (§2 reach ledger): one nudge per
+ * member per open async step run, one digest per member per 24 hours. The event is visible to
+ * the room; it carries no content, only who was pressed and on which step.
+ */
+function recordReach(
+  state: SessionState,
+  command: Extract<Command, { type: 'recordReach' }>,
+  context: CommandContext,
+): CommandResult {
+  const target = memberOf(state, command.peer);
+  if (!target || target.agent) {
+    return reject('invalid', `${command.peer} is not a human member`);
+  }
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'the session has not started');
+  if (command.kind === 'nudge') {
+    if (step.tempo?.kind !== 'async') {
+      return reject('invalid', 'a nudge needs an async step with an open gate');
+    }
+    const gate = state.gate;
+    if (!gate || gate.stepId !== step.id) return reject('invalid', 'this step has no open gate');
+    if (gate.closed !== null) return reject('gate-closed', 'this step is closed for submissions');
+    const entry = state.stringIndex ?? 0;
+    if ((target.nudgedSteps ?? []).some((n) => n.entry === entry && n.stepId === step.id)) {
+      return reject('already-nudged', `${target.name} was already nudged in this step`);
+    }
+  } else if (
+    target.lastDigestAt !== undefined &&
+    context.now - target.lastDigestAt < DIGEST_INTERVAL_MS
+  ) {
+    return reject('digest-too-soon', `${target.name} received a digest less than 24 hours ago`);
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'reachRecorded',
+        peer: target.peer,
+        kind: command.kind,
+        stepId: step.id,
+        at: context.now,
+      },
+    ],
+  };
 }
 
 /** The capabilities a host may hand out: everything they hold. */

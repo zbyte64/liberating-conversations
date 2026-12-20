@@ -329,6 +329,11 @@ export class ResilientFlow {
     return this.#host !== null;
   }
 
+  /** True when this peer is on the relay now (false for others in headless mode). */
+  present(peer: string): boolean {
+    return this.#isPresent(peer);
+  }
+
   /** The host this browser addresses (itself when it is the host). */
   get hostPeerId(): string {
     return this.#hostPeer;

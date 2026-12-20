@@ -100,7 +100,13 @@ export function cloneState(state: SessionState): SessionState {
   return {
     ...state,
     string: cloneString(state.string),
-    roster: state.roster.map((member) => ({ ...member, capabilities: [...member.capabilities] })),
+    roster: state.roster.map((member) => ({
+      ...member,
+      capabilities: [...member.capabilities],
+      ...(member.nudgedSteps !== undefined
+        ? { nudgedSteps: member.nudgedSteps.map((entry) => ({ ...entry })) }
+        : {}),
+    })),
     lobby: state.lobby.map((knock) => ({ ...knock, requested: [...knock.requested] })),
     current: state.current ? { ...state.current } : null,
     reached: (state.reached ?? []).map((entry) => ({ ...entry })),
@@ -410,6 +416,10 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         joinedAt: previous.joinedAt,
         ...(previous.kind !== undefined ? { kind: previous.kind } : {}),
         ...(previous.seat !== undefined ? { seat: previous.seat } : {}),
+        ...(previous.nudgedSteps !== undefined
+          ? { nudgedSteps: previous.nudgedSteps.map((entry) => ({ ...entry })) }
+          : {}),
+        ...(previous.lastDigestAt !== undefined ? { lastDigestAt: previous.lastDigestAt } : {}),
       };
       // The peer running the engine follows its socket to the new id (a host that restarted or
       // came back after a network change), and the room's owner keeps the room's protection
@@ -633,6 +643,24 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         closed: { at, reason: event.reason },
         abstained: [...event.abstained],
       };
+      return next;
+    }
+    case 'reachRecorded': {
+      // Per-member reach ledger: a nudge is remembered against the current string entry and
+      // step so the same step id in a later entry starts fresh; a digest stamps the host clock.
+      const entry = next.stringIndex ?? 0;
+      next.roster = next.roster.map((member) => {
+        if (member.peer !== event.peer) return member;
+        if (event.kind === 'digest') return { ...member, lastDigestAt: event.at };
+        const nudgedSteps = member.nudgedSteps ?? [];
+        if (nudgedSteps.some((nudge) => nudge.entry === entry && nudge.stepId === event.stepId)) {
+          return member;
+        }
+        return {
+          ...member,
+          nudgedSteps: [...nudgedSteps, { entry, stepId: event.stepId }],
+        };
+      });
       return next;
     }
     case 'summarized': {

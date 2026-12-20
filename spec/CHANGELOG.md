@@ -3,6 +3,27 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-19 — steward progress and reach ledger
+
+Additive, no version bump.
+
+- **Completion projection**: `progressOf(state, view, present)` in `@libcon/agent-peer` and MCP
+  resource `libcon://progress` (HTTP `GET /resources/progress`):
+  `{ stepId, stepTitle, visibility, tempo, gate, members: [{ peer, name, invited, present,
+  contributed, done, nudged, lastDigestAt }] }`. Humans only, counts only (no text, ids,
+  options or tallies); contributions are counted from the full state even on
+  `agents-excluded` steps and for held values, so an agent can know *that* someone contributed,
+  never *what*.
+- **Reach ledger**: command `recordReach { peer, kind: 'nudge' | 'digest' }` (`facilitate`),
+  event `reachRecorded { peer, kind, stepId, at }`; per-member state `nudgedSteps`
+  (`{ entry, stepId }[]`, fresh when the same step id runs in a later entry) and
+  `lastDigestAt`. Refusal reasons `already-nudged` (second nudge in the same step run) and
+  `digest-too-soon` (less than 24 hours on the host clock); a nudge on a sync step (`invalid`)
+  or a closed gate (`gate-closed`), or to a non-human target (`invalid`), is refused. Activity
+  log entries: "Steward reminded Ada (step X)" and "Steward sent Ada a digest", no content.
+- **MCP**: tool `record_reach { peer, kind }` (call before sending through a channel; do not
+  send if refused).
+
 ## 2026-12-19 — durable peer
 
 Additive, no version bump.

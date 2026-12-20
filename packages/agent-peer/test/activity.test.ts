@@ -165,6 +165,32 @@ describe('activityOf', () => {
     expect(entries[0]?.agent).toBe(true);
   });
 
+  it('names reach pressure without content, for nudges and digests', () => {
+    const log: SequencedEvent[] = [
+      sequenced(1, 'host', {
+        type: 'reachRecorded',
+        peer: 'ada',
+        kind: 'nudge',
+        stepId: 'wait',
+        at: 1_000,
+      }),
+      sequenced(2, 'host', {
+        type: 'reachRecorded',
+        peer: 'ada',
+        kind: 'digest',
+        stepId: 'wait',
+        at: 2_000,
+      }),
+    ];
+    const entries = activityOf(stateOf(log), log);
+    expect(entries.map((entry) => entry.text)).toEqual([
+      'Hosty sent Ada a digest',
+      'Hosty reminded Ada (step wait)',
+    ]);
+    expect(entries.map((entry) => entry.kind)).toEqual(['reach', 'reach']);
+    expect(entries.every((entry) => !entry.text.includes('waiting text'))).toBe(true);
+  });
+
   it('keeps the newest entries up to the limit', () => {
     const log: SequencedEvent[] = Array.from({ length: 10 }, (_, index) =>
       sequenced(index + 1, 'host', { type: 'settingsChanged', settings: {} }),

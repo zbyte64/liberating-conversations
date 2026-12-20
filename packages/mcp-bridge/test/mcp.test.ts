@@ -769,6 +769,189 @@ describe('the facilitator ↔ agent channel over MCP', () => {
   }, 20_000);
 });
 
+describe('MCP progress projection and reach ledger', () => {
+  it('counts contributions on an agents-excluded step without leaking the content', async () => {
+    const roomId = 'rmcpprogress';
+    const host = await agentHostRoom(roomId);
+    const peer = await BridgePeer.start({
+      invite: inviteOf(roomId),
+      name: 'Claude',
+      scope: ['observe', 'contribute', 'facilitate'],
+      relay: true,
+      webSocket: host.room.factory,
+    });
+    try {
+      await until(() => host.flow.state.lobby.some((knock) => knock.peer === peer.peerId));
+      host.flow.admitPeer(peer.peerId, 'Claude');
+      await peer.waitFor(() =>
+        peer.state.roster.some((member) => member.peer === peer.peerId && member.agent),
+      );
+      host.flow.startString(planForStructure('1-2-4-all'));
+      await peer.waitFor(() => peer.view.stepId === 'solo');
+      host.flow.command({ type: 'postNote', artifactId: 'notes', text: 'kept away secret' });
+      await until(() =>
+        host.flow.state.artifacts.some((value) => value.text === 'kept away secret'),
+      );
+      await peer.waitFor(() =>
+        peer.state.artifacts.some((value) => value.text === 'kept away secret'),
+      );
+
+      const client = await clientFor(peer);
+      const resource = await client.readResource({ uri: 'libcon://progress' });
+      const text = resourceText(resource.contents);
+      expect(text).not.toContain('kept away secret');
+      const progress = JSON.parse(text || '{}') as {
+        stepId: string;
+        visibility: string;
+        members: Array<{ peer: string; name: string; contributed: number }>;
+      };
+      expect(progress.stepId).toBe('solo');
+      expect(progress.visibility).toBe('agents-excluded');
+      expect(progress.members.map((member) => member.peer)).not.toContain(peer.peerId);
+      const hostMember = progress.members.find(
+        (member) => member.peer === host.flow.state.stateHost,
+      );
+      expect(hostMember?.name).toBe('Host');
+      expect(hostMember?.contributed).toBe(1);
+    } finally {
+      peer.close();
+      host.hub.close();
+    }
+  }, 20_000);
+
+  it('records nudges and digests with record_reach and shows them in libcon://progress', async () => {
+    let now = 1_700_000_000_000;
+    const peer = await BridgePeer.start({
+      host: true,
+      invite: inviteOf('rmcpreach'),
+      name: 'Steward',
+      scope: [],
+      relay: true,
+      webSocket: fakeRoom().factory,
+      now: () => now,
+    });
+    try {
+      const plan: LsStringPlan = {
+        id: 'mcp-reach',
+        title: 'MCP reach',
+        summary: 'An async step for the reach ledger.',
+        invitation: 'What waits for the gate?',
+        steps: [{ structureId: 'mcp-reach', run: 'full', carryOver: [] }],
+        structures: [
+          {
+            id: 'mcp-reach',
+            title: 'MCP reach',
+            summary: 'An async step for the reach ledger.',
+            invitation: 'What waits for the gate?',
+            attribution: { authors: 'Test', url: 'https://example.test/mcp-reach' },
+            steps: [
+              {
+                id: 'wait',
+                title: 'Waiting room',
+                prompt: 'Write in your own time.',
+                grouping: { kind: 'all' },
+                visibility: 'all',
+                durationMs: 60_000,
+                rounds: 1,
+                tempo: { kind: 'async', gate: { hand: true, silence: 'abstain' } },
+                artifacts: [
+                  {
+                    id: 'ideas',
+                    kind: 'notes',
+                    scope: 'participant',
+                    carry: 'none',
+                    label: 'Ideas',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      peer.startString(plan);
+      await peer.waitFor(() => peer.view.stepId === 'wait');
+      const client = await clientFor(peer);
+
+      const invitedResult = await client.callTool({
+        name: 'invite_member',
+        arguments: { name: 'Ada' },
+      });
+      expect(invitedResult.isError ?? false, textOf(invitedResult)).toBe(false);
+      const ada = JSON.parse(textOf(invitedResult)) as { peer: string; name: string };
+
+      const nudged = await client.callTool({
+        name: 'record_reach',
+        arguments: { peer: ada.peer, kind: 'nudge' },
+      });
+      expect(nudged.isError ?? false, textOf(nudged)).toBe(false);
+      const again = await client.callTool({
+        name: 'record_reach',
+        arguments: { peer: ada.peer, kind: 'nudge' },
+      });
+      expect(again.isError).toBe(true);
+      expect(textOf(again)).toContain('already-nudged');
+
+      const digested = await client.callTool({
+        name: 'record_reach',
+        arguments: { peer: ada.peer, kind: 'digest' },
+      });
+      expect(digested.isError ?? false, textOf(digested)).toBe(false);
+      const early = await client.callTool({
+        name: 'record_reach',
+        arguments: { peer: ada.peer, kind: 'digest' },
+      });
+      expect(early.isError).toBe(true);
+      expect(textOf(early)).toContain('digest-too-soon');
+      now += 24 * 60 * 60 * 1000;
+      const later = await client.callTool({
+        name: 'record_reach',
+        arguments: { peer: ada.peer, kind: 'digest' },
+      });
+      expect(later.isError ?? false, textOf(later)).toBe(false);
+
+      const progressResource = await client.readResource({ uri: 'libcon://progress' });
+      const progress = JSON.parse(resourceText(progressResource.contents) || '{}') as {
+        stepId: string;
+        members: Array<{
+          peer: string;
+          invited: boolean;
+          present: boolean;
+          contributed: number;
+          nudged: boolean;
+          lastDigestAt: number | null;
+        }>;
+      };
+      expect(progress.stepId).toBe('wait');
+      expect(progress.members).toEqual([
+        {
+          peer: ada.peer,
+          name: 'Ada',
+          invited: true,
+          present: false,
+          contributed: 0,
+          done: false,
+          nudged: true,
+          lastDigestAt: now,
+        },
+      ]);
+
+      const activityResource = await client.readResource({ uri: 'libcon://activity' });
+      const activity = JSON.parse(resourceText(activityResource.contents) || '[]') as Array<{
+        text: string;
+        kind: string;
+      }>;
+      expect(activity.map((entry) => entry.text)).toEqual(
+        expect.arrayContaining([
+          'Steward reminded Ada (step Waiting room)',
+          'Steward sent Ada a digest',
+        ]),
+      );
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+});
+
 describe('plain HTTP over the bridge', () => {
   it('serves resources and tools with success and refusal bodies on an ephemeral port', async () => {
     const peer = await BridgePeer.start({
@@ -816,6 +999,12 @@ describe('plain HTTP over the bridge', () => {
       expect(stepResponse.status).toBe(200);
       const step = (await stepResponse.json()) as { stepId: string };
       expect(step.stepId).toBe('solo');
+
+      const progressResponse = await fetch(`${base}/resources/progress`);
+      expect(progressResponse.status).toBe(200);
+      const progress = (await progressResponse.json()) as { stepId: string; members: unknown[] };
+      expect(progress.stepId).toBe('solo');
+      expect(Array.isArray(progress.members)).toBe(true);
 
       // The bridge is an agent; the solo step excludes agents, so the engine refuses.
       const refusedResponse = await fetch(`${base}/tools/post_note`, {

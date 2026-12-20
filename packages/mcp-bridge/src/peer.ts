@@ -369,6 +369,11 @@ export class BridgePeer {
     return this.session.view();
   }
 
+  /** True when the member is on the relay now (false for humans in headless mode). */
+  present(peer: string): boolean {
+    return this.session.present(peer);
+  }
+
   get log(): readonly { readonly seq: number }[] {
     return this.session.log;
   }

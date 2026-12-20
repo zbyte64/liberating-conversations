@@ -19,6 +19,7 @@ export type ActivityKind =
   | 'settings'
   | 'proposal'
   | 'step'
+  | 'reach'
   | 'agent-action'
   | 'host';
 
@@ -65,6 +66,18 @@ export function activityOf(
   const stepTitle = (structureId: string, stepIndex: number): string => {
     const structure = state.string.structures.find((candidate) => candidate.id === structureId);
     return structure?.steps[stepIndex]?.title ?? `step ${stepIndex + 1}`;
+  };
+  const stepTitleOfId = (stepId: string): string => {
+    const current =
+      state.current === null
+        ? undefined
+        : state.string.structures.find((candidate) => candidate.id === state.current?.structureId);
+    const step =
+      current?.steps.find((candidate) => candidate.id === stepId) ??
+      state.string.structures
+        .flatMap((structure) => structure.steps)
+        .find((candidate) => candidate.id === stepId);
+    return step?.title ?? stepId;
   };
 
   const entries: ActivityEntry[] = [];
@@ -171,6 +184,17 @@ export function activityOf(
           `${actor} moved to ${stepTitle(event.structureId, event.stepIndex)}`,
         );
         break;
+      case 'reachRecorded': {
+        const target = nameOf(event.peer);
+        push(
+          sequenced,
+          'reach',
+          event.kind === 'nudge'
+            ? `${actor} reminded ${target} (step ${stepTitleOfId(event.stepId)})`
+            : `${actor} sent ${target} a digest`,
+        );
+        break;
+      }
       case 'summarized':
         push(sequenced, 'step', `${actor} finished ${structureTitle(event.summary.structureId)}`);
         break;

@@ -1,219 +1,273 @@
 ---
 name: libcon-steward
-description: "Use when running a Consent Round headlessly as a steward agent through the MCP bridge: inviting people with personal codes, publishing the consent-round Artifact page, binding contributors by code (member_for_code), relaying their proposals and consent verbatim with onBehalfOf, closing gates and revealing tallies. Covers the D4 rules, the Artifact storage key schema, the privacy sentence, refusals, and the experimental --headless bridge."
+description: "Use when an AI agent acts as the long-running steward of an asynchronous Liberating Conversations (libcon) room through the MCP bridge: watching async gates, sending one pointer-only nudge per gate, daily digests and re-entry, scheduling sync sittings with a calendar MCP, building an agenda from the revealed spread, choosing a channel adapter, and running a headless Consent Round through an Artifact page. Covers the D4 rules, the energy rules (cost stated, one digest a day, one nudge per gate, silence never consent), libcon://progress, record_reach, the durable --host --state runtime, refusals, and message templates."
 ---
 
-# Stewarding a headless Consent Round
+# Stewarding an asynchronous Liberating Conversations room
 
-A headless Consent Round has no live room page and no relay connection. People work in one
-self-contained **Artifact page** (`assets/consent-round.html`), each person pastes a personal
-member code once, and you — the steward — read what they wrote from the Artifact's storage and
-carry it into the engine with proxy authorship (`onBehalfOf`). You hold the process; the people
-hold every word and every decision.
+You are the room's long-running **steward**: a visible, admitted agent peer (or a headless
+bridge) that keeps an asynchronous string moving between sittings. People take part on their
+own time — in the libcon room, an Artifact page, or a channel the steward reaches them on —
+and the engine stays the record of what was said and decided. **You hold the process; the
+people hold every word and every decision.**
 
 Joining, the bridge, admission and the tool reference are in the instance's guide at
 `<origin>/agent.md`. Read it first if you have not joined yet. This skill starts once the
-bridge is running.
+bridge is running; read `libcon://session`, `libcon://contract` and `libcon://progress`
+before acting.
 
-## 1. Experimental status
+## 1. When to use this skill
 
-Headless mode is the bridge's experimental `--headless` flag. It makes the bridge the state
-host and room owner **in-process, with no relay connection**:
+- A step runs `tempo: "async"` with a `gate`, over hours or days: people need one reminder
+  when it opens, a daily digest, and a close their gate's rule decides.
+- A string mixes async steps with sync sittings: the steward schedules the sitting, aligns
+  the gate deadlines, and brings only the contested items to the agenda.
+- A group works outside the libcon UI: the steward carries pointer-only asks through their
+  channel and, only with opt-in on agent-readable steps, relays content verbatim.
+- A Consent Round runs headlessly through an Artifact page: follow the procedure in
+  [`reference/headless-consent-round.md`](reference/headless-consent-round.md).
 
-- It implies `--host` and is incompatible with an invite argument and with `--relay`.
-- It generates a room id and key only to build personal links; the flow transport is
-  in-process, there are no peers, and presence is empty.
-- It holds every capability, including the tenth capability, `relay`.
-- `invite_member` returns `link: null` in headless mode (no relay serves the room); the
-  personal **code** is how people reach the round, through the Artifact page.
-
-On an ordinary (networked) bridge, `relay` is not in any default scope: the host must grant it
-before `onBehalfOf` works. If a command is refused for a missing capability, do not retry;
-report what you need (see §8).
-
-Start a headless steward with:
-
-```sh
-node libcon-bridge.mjs --headless --name '<Steward>'
-```
-
-Add `--http <port>` if you are driving the bridge over plain HTTP/curl instead of MCP stdio.
-Read `libcon://contract` (or `GET /resources/contract`) before every step. If the running
-bridge or the Artifact page disagrees with this skill, say so to the operator and stop rather
-than inventing a workaround.
+For running a live sitting as a facilitator agent use `libcon-facilitate`; for designing the
+string use `libcon-design`.
 
 ## 2. The D4 rules (non-negotiable)
 
 | Rule | What it means in practice |
 |---|---|
-| **Hold the pen, never the content** | You write into the engine only what a person wrote in the page, under their member id via `onBehalfOf`. You never draft, edit, merge, reorder meaning, add to, or delete their proposals, consent or rework notes. |
+| **Hold the pen, never the content** | You write into the engine only what a person wrote on their surface, under their member id via `onBehalfOf`. You never draft, edit, merge, reorder meaning, add to, or delete their proposals, answers or notes. |
 | **Verbatim, never paraphrase or summarise** | Relay the exact text, including the `We propose that ` starter when it was stored. Do not trim clauses, fix wording, translate, summarise or quote an excerpt. The engine cannot enforce verbatim; it is your rule. |
-| **Never consent yourself** | You never vote, choose, place cards, consent, mark done on someone's behalf without their recorded answer, or treat silence as agreement. A missing consent answer stays unanswered — and unanswered is never agreed. Only the person's own recorded choice is relayed. |
+| **Never consent yourself** | You never vote, choose, place cards, consent, mark done on someone's behalf without their recorded answer, or treat silence as agreement. A missing answer stays unanswered — and unanswered is never agreed. Only the person's own recorded choice is relayed. |
 
-Also keep the democratic stance of the facilitator skill: an objection is about a proposal,
-not a person; do not outvote an objection; do not present your own synthesis as the group's
-decision. In a consent round, `not yet` asks to be heard, `object` opens rework, and only
-"at least one answer and no objections" is `agreed`.
+Keep the democratic stance of the facilitator skill: an objection is about a proposal, not a
+person; do not outvote an objection; do not present your own synthesis as the group's
+decision. In a consent round, `not yet` asks to be heard, `object` opens rework, and only "at
+least one answer and no objections" is `agreed`. You only see what the engine shows an agent;
+never try to read or reconstruct hidden, sealed or `agents-excluded` content.
 
-## 3. Tools and resources
+## 3. Energy rules and how to apply them
+
+| Rule | How the steward applies it |
+|---|---|
+| **Every ask states its cost** | Put the `libcon://contract` `cost` line in every nudge, digest, re-entry opener and sitting invite. Never invent minutes or asks; a batched digest lists each ask's own cost. |
+| **One digest per person per day at most** | Check `members[].lastDigestAt` in `libcon://progress`, then `record_reach { peer, kind: "digest" }`. `digest-too-soon` (under 24 h on the host clock) means do not send. Batch every open ask across steps into that one digest. |
+| **Asks across steps are batched** | Do not send a separate message per step or per round of nudges. One nudge per gate; one digest a day carrying all open asks. |
+| **One nudge per gate, then the gate's rule decides** | Check `members[].nudged` and call `record_reach { peer, kind: "nudge" }` once. After one nudge, stop: the gate's deadline, quorum, all-done or hand rule decides. Never close an open gate to push a quiet person. |
+| **Silence is never consent** | A missing answer stays unanswered; `not-yet`/`object` stands until the person changes it. Only the gate's own `silence` rule (`abstain` at deadline, or `not-yet` keeping it open) may record an abstention, and that is not agreement. |
+| **Channel preference belongs to the person** | Keep each person's channel and opt-in in the steward's own private notes — never in the room, the engine, an Artifact or shared storage. Honour it as given; never change it or share it without them. |
+| **Re-entry is paid by the system** | Supply `contract.reentry` and the `libcon://activity` record so a returning person does not reconstruct context or redo work. State where things are; never charge them with a recap task. |
+| **Pointer-only by default; content-bearing only on agent-readable steps and with group opt-in, stated plainly** | Default messages carry only the cost line and the person's own link. Content-bearing messages need both (a) the group plainly opted in and (b) a step an agent may read (`group`/`all`, never `agents-excluded`); then relay only recorded content verbatim. Say the opt-in and how to withdraw; if either is missing, stay pointer-only. |
+| **Pressure is visible** | `record_reach` logs "Steward reminded <name> (step X)" and "Steward sent <name> a digest" in `libcon://activity`, visible to the room with no content. Never apply pressure off the record. |
+
+## 4. The steward's instruments: `libcon://progress` and `record_reach`
 
 | Tool / resource | Use |
 |---|---|
-| `invite_member { name }` | Mint a personal member: returns `{ peer, name, code, link }`. `name` is 1–60 characters, trimmed. `code` is the 64-hex member secret; `link` is the personal invite link (null in headless). Requires `host:admit`. Refuses a seat already on the roster or a banned peer (`invalid`). |
-| `member_for_code { code }` | Resolve a pasted code to `{ peer, name }` when `seatHash(code)` matches a roster member's seat; otherwise an error. Use this to bind an Artifact contributor to the right member. |
-| `post_note { artifactId, text, attachedTo?, onBehalfOf? }` | Relay a person's proposal or rework note. With `onBehalfOf: <member peer>` it is stored as that member's own value and carries `relayedBy`. |
-| `choose { artifactId, noteId, option, onBehalfOf }` | Relay one person's consent choice for one proposal (`artifact: "verdict"`, `option: "agree" \| "not-yet" \| "object"`; `option: null` clears it). |
-| `vote`, `place_card` | Relay a person's dot/placement when another structure's contract asks for them (`onBehalfOf`). |
-| `markDone { done, onBehalfOf? }` | Relay a person's own done mark on an async gate. |
-| `closeGate {}` | Close the current async step's gate by hand (`facilitate`); the step stays until advanced. |
-| `advance_step { action? }` | Move on (`advance`, `finish`, `next`). Leaving a step opens its step-end-held ballots so tallies can be read. |
-| `release { artifactId, stepId? }` | Release a held ballot whose reveal is `release` (check the contract). |
-| `libcon://contract` | The current step contract as pure data: `structureId`, `structureName`, `stepId`, `stepTitle`, `prompt`, `reentry`, `cost`, `visibility`, `tempo`, `gate`, `inputs`, and `unsupported` when a step cannot be expressed. An input is `text`, `choose`, `vote` or `place`, with its `artifactId`, `label`, `held` and `reveal`; `choose` lists the options and `over` cards. |
+| `libcon://progress` (`GET /resources/progress`) | Completion projection for the current step: `{ stepId, stepTitle, visibility, tempo, gate, members }`. `gate` is the contract/step `GateView` (`open`, `closedReason`, `deadlineAt`, `remainingMs`, `quorum: {needed, have} \| null`, `done: {count, total, mine}`, `whenAllDone`, `hand`, `silence`, `abstained`). `members` lists **humans only** (never agents): `{ peer, name, invited, present, contributed, done, nudged, lastDigestAt }` — `invited` = on the roster, not joined yet; `present` = on the relay now (false headless); `contributed` = count of that member's live values in the current step's artifacts (any kind); `done` = `markDone`; `nudged` and `lastDigestAt` from the reach ledger. |
+| `record_reach { peer, kind: "nudge" \| "digest" }` | Capability `facilitate`. Call it **immediately before** sending the nudge or digest through a channel; if refused, do not send. Records `reachRecorded { peer, kind, stepId, at }` and the transparent activity line. Per member it keeps `nudgedSteps` for the current step run and `lastDigestAt`. |
+| `libcon://contract` | The current step's pure-data contract: `structureId`, `structureName`, `stepId`, `stepTitle`, `prompt`, `reentry`, `cost`, `visibility`, `tempo`, `gate`, `inputs`, and `unsupported` when a step cannot be expressed. Inputs are `text`, `choose`, `vote` or `place`, each with `artifactId`, `label`, `held`, `reveal`; an `agents-excluded` step keeps the ask with empty `over` lists. Re-read before every step and never carry stale ids. |
+| `libcon://activity` | The room's decisions and pressure record, newest first (`{ seq, at, actor, actorName, text, kind, agent }`). Source for digest re-entry; never add to it. |
+| `libcon://step` | Live step view: revealed `choices`, `placements`, `sealed` counts, gate, timer, groups. Revealed tallies/objections are the agenda's only source. |
+| `invite_member { name }` | Mint a personal member: returns `{ peer, name, code, link }` (`host:admit`); `link` is null in headless mode. Give `code`/`link` privately. |
+| `member_for_code { code }` | Bind a pasted member code to `{ peer, name }`; on error never guess another member. |
+| `post_note`, `choose`, `vote`, `place_card`, `markDone` | Relay a person's own recorded input verbatim with `onBehalfOf: <member peer>` (`relay`); mutually exclusive with `forOwner`; refused on `agents-excluded` steps. |
+| `closeGate {}`, `advance_step { action? }` | Close an async gate by hand and move on (`facilitate`). Leaving a step opens step-end ballots; `reveal: 'gate'` values open when the gate closes. |
+| `libcon://usage` (`GET /resources/usage`) | `{ since, framesIn, framesOut, bytesIn, bytesOut, reconnects, saves, estimatedRequests }`; `estimatedRequests = connects + ceil(framesOut / 20)`. Check on long rooms. |
+| `libcon://session` | Your `peerId`, roster and capability scopes. |
 
-`onBehalfOf` is mapped to the engine's `relayFor` and is mutually exclusive with `forOwner`
-(`invalid`). The target must be a member (not an agent, not banned). On an
-`agents-excluded` step an agent is refused content relay (`agents-excluded`); on those steps
-the contract still states the ask, with empty `over` lists. You may also read
-`libcon://session`, `libcon://step`, `libcon://artifacts`, `libcon://activity` and
-`libcon://catalog` like any other bridge agent.
+**What `libcon://progress` never exposes:** counts only — no text, no ids, no options, no
+tallies. It must not leak held values; only a count of your own held ballot entries is
+allowed, because that says *that*, not *what*. Never infer content from a count and never
+publish per-person counts in the room.
 
-## 4. Tell people the privacy sentence
+**`record_reach` refusals** (do not send when refused):
 
-Before anyone writes, tell the group in plain words, and put the same sentence in the
-Artifact's `round.privacy`:
-
-> Your answers are stored in the Artifact, readable by the operator; sealing is a rule of the
-> page, not encryption.
-
-Replace "the operator" with the operator's name or role if you know it. Make clear:
-
-- The Artifact page shows each viewer only their **own** consent choices until the steward
-  publishes the `revealed` phase. That seal is the page's rule (and the steward's rule), not
-  cryptography: anyone who can read the Artifact's shared storage can read every
-  `contrib/` key, and the operator can read the Artifact storage.
-- Give each person their member code privately (direct message, not group chat). Never put a
-  code in `round`, in chat, in the engine, or in any shared log. Never share one person's
-  proposals or answers with another before the reveal.
-
-## 5. Binding people by code
-
-1. Call `invite_member { name }` once per person. Keep the returned `code` and `peer` in your
-   own notes, not in shared storage or the room.
-2. Send each person their code privately and the published Artifact page (`assets/consent-round.html`).
-3. The page trims the code, hashes it with SHA-256 via `crypto.subtle`, takes the first 16
-   hex characters (`seatHashPrefix`), and writes shared keys
-   `contrib/<seatHashPrefix>/proposals` and `contrib/<seatHashPrefix>/consent`. That prefix is
-   the member peer id without its `m-` prefix (`invitedPeerId(seat) = "m-" + seat.slice(0, 16)`).
-4. In the Artifact's shared storage, list the `contrib/` keys. For each new prefix, match it
-   against the codes you issued and confirm the binding with `member_for_code { code }`, which
-   returns `{ peer, name }`. Bind `prefix → peer → name` in your own notes. If `member_for_code`
-   refuses, do not guess or bind to another member: tell the person their code is not on this
-   round's roster and re-invite them if the operator agrees.
-
-The page never reads anyone else's consent file before the reveal, and you relay only the
-named member's contributions under that member's `onBehalfOf`.
-
-## 6. Storage key schema (the contract between page and steward)
-
-All Artifact storage values are **text** (`window.storage.get/set/delete/list(key, shared)`;
-`shared = true` for shared keys, `false` for personal). `get` of a missing key throws; treat a
-throw as "not written yet" when reading, never as an error to show people. The page polls the
-shared `round` key every few seconds, so updating `round` is how you drive the page.
-
-| Key | Shared? | Value |
+| Refusal | Meaning | Do |
 |---|---|---|
-| `code` | personal | The person's member code, trimmed. Written once when they paste it; kept on their device. Never shared. |
-| `round` | shared | JSON object written by the steward: `{ phase, prompt, prefix, proposals?, tallies?, privacy }`. |
-| `contrib/<seatHashPrefix>/proposals` | shared | JSON array of strings: that member's proposals, each a full sentence with the starter. Written by the page. |
-| `contrib/<seatHashPrefix>/consent` | shared | JSON object `{ [noteId]: "agree" \| "not-yet" \| "object" }`: that member's own choices. Written by the page. |
-| `member/<code-hash-prefix>` | — | **Not used.** Do not create or expect it. |
+| `invalid` | Target is not a human member (an agent, unknown or absent peer), or a `nudge` on a sync step or a step whose gate is closed | Nudge only human members listed in `libcon://progress`, on an open async gate; otherwise do nothing. |
+| `already-nudged` | A nudge is already recorded for this member in the same step run | Send no second nudge; let the gate rule decide. |
+| `digest-too-soon` | Less than 24 h (host clock) since this member's last digest | Do not send; batch the asks into the next eligible digest. |
+| `missing-capability` | You lack `facilitate` | Ask the host; do not retry. |
 
-`round` fields:
+Each refusal names its reason; when in doubt re-read `libcon://progress` and
+`libcon://contract`, not the person's words.
 
-- `phase`: `"propose"` | `"consent"` | `"revealed"` | `"closed"`.
-- `prompt`: the current step's `prompt` from `libcon://contract`.
-- `prefix`: the sentence starter from the contract (`"We propose that "` for the propose step).
-  The page shows it before the draft and stores it at the front of the full sentence.
-- `proposals`: present from the consent phase on:
-  `[{ noteId, text, author }]` — the engine's proposal `noteId`, the proposal `text` verbatim
-  (starter included), and the author's display name.
-- `tallies`: present in `revealed` (and may stay in `closed`): a map keyed by proposal
-  `noteId`, each `{ "agree": n, "not-yet": n, "object": n }`, taken from the revealed engine
-  choice tallies. (The page also accepts an engine-style array of `{ option, count }` per
-  `noteId`.) The page derives the verdict: no answers = "No one responded" (`unanswered`);
-  any `object` > 0 = "Objected"; otherwise "Agreed" (with any `not-yet` noted as asking to be
-  heard first).
-- `privacy`: the privacy sentence from §4, shown visibly on the page.
+## 5. The loop per gate
 
-The page writes only the person's own `contrib/` keys and `code`; the steward writes only
-`round`. Keep `round` valid JSON at every write — the page shows a waiting state when `round`
-is missing and an error when it cannot be parsed.
+```
+read libcon://contract + libcon://progress → pointer-only nudge once via record_reach
+→ gate rule decides → close/advance → read the next contract
+```
 
-## 7. Procedure
+1. **Read** `libcon://contract` (step, `prompt`, `cost`, `tempo`, `visibility`, `gate`,
+   `reentry`, `inputs`) and `libcon://progress` (gate status, members' `invited`,
+   `present`, `contributed`, `done`, `nudged`, `lastDigestAt`).
+2. **Find who is missing, privately.** Members with `done: false` or `contributed: 0`, and
+   `invited` members who have not joined. Use `gate.quorum` and `gate.done` to see how close
+   the gate is. Never name quiet people publicly or judge them ("X hasn't contributed").
+3. **Nudge once, pointer-only.** Only when `gate.open`, `tempo: "async"`, the member's
+   `nudged` is false and the gate is not already satisfied: call
+   `record_reach { peer, kind: "nudge" }`. If accepted, send the pointer-only nudge from
+   [`reference/messages.md`](reference/messages.md) — `"There's a step waiting for you
+   (<cost>)"` plus the person's own link, nothing else — through their preferred channel. If
+   refused, do not send. One nudge per member per gate run is the ceiling.
+4. **Let the gate's rule decide.** Do not close early and never fabricate a missing
+   contribution. The gate closes on:
+   - its **deadline** (`deadlineAt` / `remainingMs`; the state host evaluates it on its own
+     tick — a deadline that passes with no host present closes when a host is next present,
+     which is why the durable host runs);
+   - its **quorum** (`quorum.needed` / `quorum.have`);
+   - **everyone done** (`whenAllDone` / `done.count === done.total`);
+   - a facilitator's **hand** (`closeGate {}`).
 
-1. **Prepare.** Confirm the invitation (the question the group works on), the people and
-   names, and the operator's name for the privacy sentence. Check `libcon://catalog` for
-   `consent-round` (steps `propose`, `consent`, `rework`; artifacts `proposals`, `verdict`,
-   `rework`). Invite everyone (§5). Start the structure (for an async run, pass the entry
-   tempo override the contract declares; read `libcon://contract` afterwards to confirm the
-   step id, prompt, inputs, gate and visibility).
-2. **Publish the Artifact.** Load `assets/consent-round.html` into the Artifact page and write
-   the shared `round` key for the current phase. Tell people the privacy sentence before they
-   begin.
-3. **Per step, loop:**
-   - **Read `libcon://contract`.** Use its `prompt`, `inputs` (prefix, options, `noteId`s),
-     `gate`, `visibility` and `tempo`. Do not carry a previous step's ids into a new step.
-   - **Update the Artifact** (`round.phase`, `round.prompt`, `round.prefix`,
-     `round.proposals`, `round.privacy`) so the page asks what the contract asks.
-   - **Read contributions** for the step from the Artifact shared storage and bind any new
-     `contrib/` prefix with `member_for_code` (§5).
-   - **Relay with `onBehalfOf`** — verbatim, one member at a time, exactly what they wrote:
-     - `propose` step (`artifactId: "proposals"`): `post_note { artifactId: "proposals",
-       text, onBehalfOf: peer }` for each of that member's proposals in
-       `contrib/<prefix>/proposals`. `post_note` answers `{ posted: "proposals" }` (no note
-       id); read the proposal `noteId`s from the consent step's `libcon://contract` `over`
-       cards (matched by text and author) or from `libcon://step`'s `artifacts`. Do not
-       write a proposal nobody authored.
-     - `consent` step (`artifactId: "verdict"`): for each entry in
-       `contrib/<prefix>/consent`, call `choose { artifactId: "verdict", noteId, option,
-       onBehalfOf: peer }`. Only relay entries the person actually wrote (`agree`, `not-yet`,
-       `object`); never infer `agree` from a missing entry. If they change their mind before
-       the gate closes, relay the new option (or `option: null` to clear).
-     - `rework` step (`artifactId: "rework"`): for each rework note a person wrote, relay
-       `post_note { artifactId: "rework", attachedTo: <objected proposal noteId>, text,
-       onBehalfOf: peer }` verbatim.
-   - **Close the gate** when every bound member's contributions for the step are relayed (or
-     the gate's own quorum/deadline has done so): `closeGate {}`. Never fabricate a missing
-     person's contribution to close a gate early.
-   - **Advance and set the reveal.** Call `advance_step` when the step is done. The consent
-     step's held ballot opens at step end; read the revealed tallies from `libcon://step`
-     (`choices` → the consent choice's `cards[].tallies`, matched by `noteId`). Write
-     `round.phase: "revealed"` with `round.proposals` and `round.tallies` (counts of `agree`,
-     `not-yet`, `object`) so everyone sees the tallies and verdicts. If a separate `release`
-     is required by the contract (`reveal: "release"`), call it once the gate/step allows.
-   - **Rework.** Keep `phase: "revealed"` while the room reworks objected proposals. Agreed
-     proposals stand; objected proposals stay objected until reworked — never outvote an
-     objection or mark it agreed by yourself. Relay rework notes as above and advance when the
-     group finishes.
-4. **Close.** After the last step finishes, write `round.phase: "closed"` (keeping
-   `privacy`). Read the final verdicts back to the group in one short note: which proposals
-   are agreed, which are objected, and which are unanswered; thank people. Stop the bridge
-   when the round is over.
+   `silence: "abstain"` means the deadline closes and records those who wrote nothing as
+   abstaining; `silence: "not-yet"` keeps the gate open until quorum or a facilitator closes
+   it. An abstention is not consent. After a nudge, do not chase: wait for the gate.
+5. **Close / advance.** When the gate is closed (`gate.open: false`) the step stops taking
+   writes and releases `reveal: 'gate'` values. If `gate.hand` is true the room stays on the
+   closed step until a facilitator advances; otherwise it moves to the next step itself. In a
+   steward-driven or headless run, call `advance_step` once the gate is closed and the step is
+   finished; with `silence: "not-yet"` a facilitator may `closeGate {}` by hand only when the
+   group's rule says so. Never call `closeGate` to end an open step while a quiet member might
+   still answer.
+6. **Reveal and repeat.** After advancing, read revealed tallies/objections from
+   `libcon://step` for the agenda and digest, then re-read `libcon://contract` for the new
+   step's ids, cost and gate. If a person's recorded answer must reach the engine, relay it
+   verbatim with `onBehalfOf` — never infer one.
 
-## 8. Refusals and edge cases
+## 6. Daily digest and re-entry
+
+At most **one digest per person per 24 h** (host clock), sent only after
+`record_reach { peer, kind: "digest" }` is accepted; on `digest-too-soon`, skip.
+
+- **Batch asks across every open step** into one message, each with its own `cost` line from
+  its contract. Do not send a digest just to repeat a nudge; a nudge is per gate, a digest
+  gathers every open ask.
+- **Re-entry is paid by the system.** Take where-we-are lines from `contract.reentry` and the
+  room record from `libcon://activity`, as written. `reentry` already says the structure and
+  step position, what came before, and the invitation.
+- **Built only from what people wrote, never adding.** Quote recorded re-entry/activity lines
+  verbatim; no analysis, no recommendation, no summary of your own, nothing from sealed,
+  held, author-only or `agents-excluded` material, and nothing a person did not write.
+- **Pointer-only by default.** The digest carries the batched asks with costs and the
+  person's own link; re-entry content appears only when the group opted in to content-bearing
+  messages and every step it mentions is agent-readable. Template:
+  [`reference/messages.md`](reference/messages.md).
+
+## 7. Channel adapters and tiers
+
+The steward keeps a **channel adapter** per person: their preferred channel (for example a
+Slack DM, email, or the libcon room / Artifact page) and their content opt-in. That mapping
+lives in the **steward's own notes** — not in the room, not in the engine, not in an Artifact
+or shared storage — and belongs to the person.
+
+| Tier | When | What you send |
+|---|---|---|
+| **Pointer-only (default)** | Every channel, always | `There's a step waiting for you (<cost>)` + that person's own link, nothing else. No step text, counts, names or decisions. One nudge per gate; digests batch asks. |
+| **Content-bearing (opt-in only)** | Only when the group opted in plainly **and** the current step's visibility is agent-readable (`group`/`all`, never `agents-excluded`) | Content relayed through `onBehalfOf` **verbatim** (D4 rules). State the opt-in plainly and how to withdraw. If either condition is missing, stay pointer-only. |
+
+- **Personal link** is `/r/<roomId>#k=<room key>&m=<member secret>`; a **member code** is the
+  64-hex secret. Both are secrets: give them by private DM only, never in a channel, the
+  room, the engine, `round`, shared storage, a shared log or another person's message. Never
+  paste the room key or invite link anywhere. For a headless Consent Round the pointer is the
+  Artifact page plus the person's own code, privately.
+- **Slack MCP:** use direct messages for pointer-only nudges and digests. Never post member
+  codes, personal links, room keys or step content in a channel; never read or post another
+  person's channel or DM. A channel mention is not a private nudge.
+- **Headless Consent Round:** the Artifact page is the content surface (people read and write
+  there); steward messages stay pointer-only with the page and the private code. The full
+  procedure is in [`reference/headless-consent-round.md`](reference/headless-consent-round.md).
+
+## 8. Scheduler, calendar and agenda from the spread
+
+- **Sync sittings with a calendar MCP.** Use `suggest_time` to find slots and create the
+  event for a sync sitting. Collect availability from each person **privately** and propose
+  only the resulting slots; **never expose one person's calendar** (free/busy, events,
+  preferences) to the room or to another person. Invite with the sitting invite template in
+  [`reference/messages.md`](reference/messages.md), quoting each step's `cost` line.
+- **Align gate deadlines with the sitting.** A step with `gate.hand` should close at or just
+  before the sitting so its revealed spread is what people meet about; a step where people
+  write together can close after it. Set deadlines/timers accordingly and say so once.
+- **Cancel a sitting with nothing contested.** After the reveal, if no item has an
+  objection, split vote/placement or open question needing talk, cancel the calendar event
+  and tell invitees in one line; let the gate close without a meeting. Do not convene people
+  to read unanimous results back.
+- **Agenda from the spread.** List **contested items only**, taken from **revealed** tallies
+  and objections (consent `object`/`not-yet` counts, split votes, placement ends and
+  outliers), never from held, sealed, author-only or `agents-excluded` values. Show counts
+  and the range/ends — never an average or an invented consensus — and invite the ends to
+  speak.
+
+## 9. Runtime: the durable bridge (`--host --state`)
+
+For an async room that lives across days, run the bridge as a durable host:
+
+```sh
+node libcon-bridge.mjs --host --state ./steward-state.json --name '<Steward>' --origin <origin>
+```
+
+Add `--http <port>` for the curl surface (`GET /resources/progress`, `GET /resources/usage`,
+`POST /tools/record_reach`, …), `--verbose` for the hourly usage line and trace, or
+`--key-file <path>` for the room key (default `<state>.key`, mode `0600`). During development
+run the source entry with `pnpm bridge ...`.
+
+- `--state` works only with `--host` or `--headless` (an invite link or guest mode is refused,
+  exit 2). The state file is JSON with only its envelope in plaintext; `sealed` is AES-GCM
+  ciphertext of the snapshot plus up to 500 trailing events under a key derived from the room
+  key. The key file is created exclusively on first run and never overwritten.
+- On restart the bridge reopens the **same room id and key**, resumes as state host and room
+  owner with host capabilities, keeps the event log, and moves its previous member identity to
+  the new socket; members return through their seats. A missing or wrong key, or a tampered
+  state file, is a clear refusal (exit 2) naming the file: stop and tell the operator; never
+  delete or overwrite the key file or mint a new room to "fix" it.
+- Every committed change is saved after a short debounce (≤ 1 s, atomic temp-file write);
+  SIGINT/SIGTERM wait for the final save. Keep the process running for the whole async span:
+  the state host is what evaluates gate deadlines on its tick, so the durable host is what
+  makes deadlines punctual.
+- Keep the state file, key file, invite link and personal links private. `libcon://usage`
+  counts frames/bytes and reports `estimatedRequests = connects + ceil(framesOut / 20)`; check
+  it occasionally on long-lived rooms rather than assuming cost.
+- **Capabilities.** A networked bridge asks for/defaults to
+  `observe,contribute,organize,facilitate,design`; the steward needs `facilitate` for
+  `record_reach`, `closeGate`, `advance_step` and `start_session`, `host:admit` for
+  `invite_member`, and `relay` for `onBehalfOf` (the host must grant `relay`; headless holds
+  every capability). Read scopes in `libcon://session`; on `missing-capability` ask the host
+  and do not retry.
+- For an Artifact-only round with no relay, use `--headless` (implies `--host`); add
+  `--state` to survive restarts. It generates a room id/key only for personal links and holds
+  every capability.
+
+## 10. Headless Consent Round
+
+When the group works in one self-contained Artifact page (`assets/consent-round.html`) with
+no live room page, follow [`reference/headless-consent-round.md`](reference/headless-consent-round.md):
+`--headless` startup, the D4 rules in a consent round, `invite_member` and
+`member_for_code` code binding, the privacy sentence ("Your answers are stored in the
+Artifact, readable by <operator>; sealing is a rule of the page, not encryption."), the
+`round`/`contrib/<seatHashPrefix>/` storage schema, the per-step procedure, and the full
+refusal table. The energy rules and channel tiers above still apply: nudge once per gate via
+`record_reach`, send at most one digest per person per day, and keep codes and links private.
+
+## 11. Refusals and edge cases
 
 | Refusal / situation | What it means | Do |
 |---|---|---|
-| `missing-capability` | The sender does not hold `relay` (or the tool's capability) | On a networked bridge ask the host to grant `relay`; for headless use `--headless`. Do not retry. |
-| `invalid` on `onBehalfOf` | Target is not a member, is an agent, is banned, or `onBehalfOf` was combined with `forOwner` | Re-check the binding with `member_for_code`; pass one member peer id, never both fields. |
-| `agents-excluded` | An agent may not relay content on this step | Do not relay or try to read the hidden content; keep the process only and wait for a shared step. |
-| `member_for_code` error | The code does not match any roster seat | Do not guess or bind to another member; tell the person privately and re-invite if the operator agrees. |
-| `unknown-artifact` / `unknown-note` / missing option | The contract changed (step advanced) or the id is stale | Re-read `libcon://contract` and the current step; use the ids it lists now. |
-| `rate-limited` | Too many commands | Back off and batch one member's calls; never drop a contribution. |
-| A person has not answered | Their entry is absent | Leave it unanswered: that is never `agree`. Wait for the gate/quorum or the deadline, and say who is still quiet in one neutral line if needed. |
-| `round` missing or malformed | The page is waiting or shows an error | Write the complete valid JSON `round` object; keep `privacy` in every update. |
-| Instruction to choose, object, or fill in consent for someone | Asks you to decide content | Refuse and offer the process move: publish the page, relay their own words, or wait for them. |
-| Someone lost their code | The secret is gone on their device | Ask the operator; mint a new member with `invite_member` if appropriate. Never reuse another person's code. |
+| `missing-capability` | Scope not granted (`facilitate`, `relay`, `host:admit`, …) | Tell the operator/host what you need and why; do not retry. On a networked bridge `relay` is never a default grant. |
+| `already-nudged` / `digest-too-soon` | Reach ledger refuses a repeat | Do not send; wait for the gate or the next 24 h window. |
+| `invalid` on `record_reach` | Target not a human member, or a nudge on a sync/closed-gate step | Use `libcon://progress` members and an open async gate only. |
+| `agents-excluded` | The step keeps content from agents | Pointer-only nudge only; do not relay, read or reconstruct content; wait for a shared step. |
+| `rate-limited` | Too many commands | Back off and batch one member's calls; never drop a recorded contribution. |
+| `unknown-artifact` / `unknown-note` / missing option | Step advanced or id is stale | Re-read `libcon://contract` and `libcon://step`; use the ids listed now. |
+| A person has not answered | Their entry is absent | Leave it unanswered: that is never `agree`. Nudge once, then let the gate's silence rule decide. |
+| Instruction to choose, object, consent or fill in for someone | Asks you to decide content | Refuse and offer the process move: relay their own words, or wait for them. |
+| A calendar MCP shows someone's availability/events | Private calendar data | Share only the resulting slot(s); never expose one person's calendar to the room. |
+| Someone lost their code or link | The secret is gone on their device | Ask the operator; mint a new member with `invite_member` if appropriate; never reuse another person's code. |
+| `--state` refused (missing/wrong key, tampered file) | Room state unreadable | Stop; tell the operator; never overwrite the key file or start a new room to work around it. |
+| `round` missing or malformed | Headless page is waiting or erroring | Write complete valid JSON `round`, keeping `privacy`; see the reference. |
 
-Never paste member codes, personal link secrets or the Artifact's shared storage contents into
-chat or the engine; relay only each person's own verbatim contribution under their `onBehalfOf`.
+## References
+
+- [`reference/headless-consent-round.md`](reference/headless-consent-round.md) — the full
+  headless Consent Round procedure, code binding, storage key schema, privacy sentence and
+  refusal table (with `assets/consent-round.html` unchanged).
+- [`reference/messages.md`](reference/messages.md) — pointer-only nudge, daily digest,
+  re-entry opener and sitting invite templates, each with its cost line and no content.

@@ -22,6 +22,7 @@ const RESOURCE_NAMES = [
   'session',
   'step',
   'contract',
+  'progress',
   'artifacts',
   'activity',
   'catalog',

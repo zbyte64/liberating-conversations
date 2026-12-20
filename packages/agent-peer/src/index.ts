@@ -134,3 +134,4 @@ export {
   type ContractVoteInput,
   type StepContract,
 } from './contract.js';
+export { progressOf, type StepMemberProgress, type StepProgress } from './progress.js';
