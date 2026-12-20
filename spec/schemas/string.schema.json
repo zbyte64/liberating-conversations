@@ -40,7 +40,7 @@
           "maxItems": 3,
           "type": "array",
           "items": {
-            "$ref": "#/$defs/Board"
+            "$ref": "#/$defs/SideBoard"
           }
         }
       },
@@ -239,7 +239,7 @@
         "toArtifact"
       ]
     },
-    "Board": {
+    "SideBoard": {
       "type": "object",
       "properties": {
         "id": {

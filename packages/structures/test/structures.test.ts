@@ -16,9 +16,11 @@ import {
   lsStringSchema,
   oneTwoFourAll,
   parseLsString,
+  resolveBoardText,
   resolvedHold,
   resolvedReveal,
   stepArtifactSchema,
+  stepBoard,
   structureDefinitionSchema,
   surfaceSchema,
   type StructureInput,
@@ -683,5 +685,196 @@ describe('the canvas family as data', () => {
       weaveFrom: 'room',
     } as never;
     expect(valid(input)).toBe(false);
+  });
+});
+
+describe('SVG boards and stored zones (ADR 0040 §5–§7)', () => {
+  const SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g data-zone="open"><text data-text="zone.open">Open</text></g></svg>';
+
+  const boarded = (): StructureInput => ({
+    id: 'boarded',
+    title: 'Boarded',
+    summary: 'A structure whose second step draws an SVG board.',
+    attribution: { authors: 'Us', url: 'https://example.test/boarded' },
+    invitation: 'What is on the board?',
+    boards: [
+      {
+        id: 'field',
+        title: 'The field',
+        svg: SVG,
+        axes: [{ id: 'impact', label: 'Impact', low: 'Low', high: 'High' }],
+        slots: [
+          { id: 'top', from: { artifact: 'dots', rank: 1 } },
+          { id: 'note', text: 'A note' },
+        ],
+      },
+    ],
+    steps: [
+      {
+        id: 'write',
+        title: 'Write',
+        prompt: 'Dot the ideas.',
+        grouping: { kind: 'solo' },
+        durationMs: 60_000,
+        artifacts: [
+          {
+            id: 'dots',
+            kind: { kind: 'votes', allocation: 3 },
+            label: 'Dots',
+            carry: 'none',
+          },
+        ],
+      },
+      {
+        id: 'map',
+        title: 'Map',
+        prompt: 'Place the ideas on the field.',
+        grouping: { kind: 'solo' },
+        durationMs: 60_000,
+        artifacts: [
+          {
+            id: 'ideas',
+            kind: {
+              kind: 'notes',
+              zones: [
+                { id: 'open', label: 'Open', prompt: 'What is open?' },
+                { id: 'closed', label: 'Closed' },
+              ],
+            },
+            label: 'Ideas',
+          },
+          {
+            id: 'places',
+            kind: { kind: 'placement', of: 'ideas', axes: ['impact'] },
+            label: 'Places',
+          },
+        ],
+        surface: {
+          component: 'template-board',
+          board: 'field',
+          highlight: ['open'],
+          activeZone: 'open',
+        },
+      },
+    ],
+  });
+
+  const valid = (input: unknown): boolean => structureDefinitionSchema.safeParse(input).success;
+
+  it('accepts a definition with a board, declared axes, slots and zones', () => {
+    const parsed = structureDefinitionSchema.parse(boarded());
+    const board = stepBoard(parsed, parsed.steps[1] as (typeof parsed.steps)[number]);
+    expect(board?.id).toBe('field');
+    expect(stepBoard(parsed, parsed.steps[0] as (typeof parsed.steps)[number])).toBeUndefined();
+  });
+
+  it('refuses a surface.board that names no declared board', () => {
+    const input = boarded();
+    const step = input.steps[1];
+    if (step?.surface === undefined) throw new Error('the map step has a surface');
+    step.surface.board = 'ghost';
+    expect(valid(input)).toBe(false);
+  });
+
+  it('refuses a highlight or active zone no notes artifact of the step declares', () => {
+    const highlighted = boarded();
+    const highlightStep = highlighted.steps[1];
+    if (highlightStep?.surface === undefined) throw new Error('the map step has a surface');
+    highlightStep.surface.highlight = ['ghost'];
+    expect(valid(highlighted)).toBe(false);
+
+    const active = boarded();
+    const activeStep = active.steps[1];
+    if (activeStep?.surface === undefined) throw new Error('the map step has a surface');
+    activeStep.surface.activeZone = 'closed-elsewhere';
+    expect(valid(active)).toBe(false);
+  });
+
+  it('refuses a surface that names both a board and a layout', () => {
+    const input = boarded();
+    const step = input.steps[1];
+    if (step?.surface === undefined) throw new Error('the map step has a surface');
+    step.surface.layout = { kind: 'grid', columns: [{ id: 'one', label: 'One' }] };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('refuses an oversized SVG and markup that does not start with <svg', () => {
+    const oversized = boarded();
+    const big = oversized.boards?.[0];
+    if (big === undefined) throw new Error('the boarded definition has a board');
+    big.svg = `<svg>${'x'.repeat(48 * 1024 + 1)}</svg>`;
+    expect(valid(oversized)).toBe(false);
+
+    const notSvg = boarded();
+    const wrong = notSvg.boards?.[0];
+    if (wrong === undefined) throw new Error('the boarded definition has a board');
+    wrong.svg = '<div>not a board</div>';
+    expect(valid(notSvg)).toBe(false);
+  });
+
+  it('accepts an XML declaration and comments before the root <svg>', () => {
+    const input = boarded();
+    const board = input.boards?.[0];
+    if (board === undefined) throw new Error('the boarded definition has a board');
+    board.svg = `<?xml version="1.0"?>\n<!-- drawn by hand -->\n${SVG}`;
+    expect(valid(input)).toBe(true);
+  });
+
+  it('refuses an axis a position or placement artifact uses that the board does not declare', () => {
+    const input = boarded();
+    const map = input.steps[1];
+    const places = map?.artifacts?.find((artifact) => artifact.id === 'places');
+    if (places === undefined) throw new Error('the map step has a placement artifact');
+    places.kind = { kind: 'placement', of: 'ideas', axes: ['ghost'] };
+    expect(valid(input)).toBe(false);
+  });
+
+  it('refuses a slot that draws from a non-votes artifact or a later step', () => {
+    const nonVotes = boarded();
+    const nonVotesBoard = nonVotes.boards?.[0];
+    if (nonVotesBoard === undefined) throw new Error('the boarded definition has a board');
+    nonVotesBoard.slots = [{ id: 'top', from: { artifact: 'ideas', rank: 1 } }];
+    expect(valid(nonVotes)).toBe(false);
+
+    const later = boarded();
+    const laterBoard = later.boards?.[0];
+    if (laterBoard === undefined) throw new Error('the boarded definition has a board');
+    laterBoard.slots = [{ id: 'top', from: { artifact: 'dots', rank: 1 } }];
+    const first = later.steps[0];
+    if (first?.artifacts === undefined) throw new Error('the write step has artifacts');
+    first.surface = { component: 'template-board', board: 'field' };
+    expect(valid(later)).toBe(false);
+  });
+
+  it('resolves every data-text reference and returns undefined for unknown ones', () => {
+    const parsed = structureDefinitionSchema.parse(boarded());
+    const board = stepBoard(parsed, parsed.steps[1] as (typeof parsed.steps)[number]);
+    if (board === undefined) throw new Error('the map step draws the field board');
+    const notes = parsed.steps[1]?.artifacts.find((artifact) => artifact.kind.kind === 'notes');
+    const zones = notes?.kind.kind === 'notes' ? (notes.kind.zones ?? []) : [];
+    const ctx = {
+      zones,
+      board,
+      slotText: (id: string) => (id === 'top' ? 'Top dotted card' : undefined),
+    };
+    expect(resolveBoardText('zone.open', ctx)).toBe('Open');
+    expect(resolveBoardText('zone.open.prompt', ctx)).toBe('What is open?');
+    expect(resolveBoardText('zone.closed.prompt', ctx)).toBeUndefined();
+    expect(resolveBoardText('axis.impact.label', ctx)).toBe('Impact');
+    expect(resolveBoardText('axis.impact.low', ctx)).toBe('Low');
+    expect(resolveBoardText('axis.impact.high', ctx)).toBe('High');
+    expect(resolveBoardText('slot.top', ctx)).toBe('Top dotted card');
+    for (const ref of [
+      'zone.ghost',
+      'zone.ghost.prompt',
+      'axis.ghost.label',
+      'axis.impact.unknown',
+      'slot.ghost',
+      'note.open',
+      '',
+    ]) {
+      expect(resolveBoardText(ref, ctx), ref).toBeUndefined();
+    }
   });
 });

@@ -37,7 +37,7 @@ import {
   readStringFile,
   suggestNext,
   toStringFile,
-  type Board,
+  type SideBoard,
   type CarryOver,
   type Gate,
   type StuckRung,
@@ -177,7 +177,7 @@ export interface BuilderDraft {
   readonly summary: string;
   readonly invitation: string;
   /** String-level side boards carried across every step (ADR 0035 §5). */
-  readonly boards?: readonly Board[];
+  readonly boards?: readonly SideBoard[];
   readonly entries: readonly DraftEntry[];
 }
 
@@ -236,7 +236,7 @@ export const DEFAULT_TITLE = 'My LS string';
 export const DEFAULT_INVITATION = 'What do we want to make progress on?';
 
 /** A fresh copy of the three shipped side boards (ADR 0035 §5). */
-function shippedBoards(): Board[] {
+function shippedBoards(): SideBoard[] {
   return SHIPPED_BOARDS.map((board) => ({ ...board }));
 }
 
@@ -700,7 +700,7 @@ export function setStringField(
  * Add or remove one side board by id (ADR 0035 §5). Adding keeps the order boards were added
  * in and refuses beyond the schema's three-board maximum; removing keeps the rest in order.
  */
-export function setBoard(draft: BuilderDraft, board: Board, present: boolean): BuilderDraft {
+export function setBoard(draft: BuilderDraft, board: SideBoard, present: boolean): BuilderDraft {
   const boards = draft.boards ?? [];
   if (!present) {
     if (!boards.some((candidate) => candidate.id === board.id)) return draft;
@@ -1042,7 +1042,7 @@ export function draftOf(string: {
   readonly title: string;
   readonly summary: string;
   readonly invitation: string;
-  readonly boards?: readonly Board[];
+  readonly boards?: readonly SideBoard[];
   readonly steps: readonly {
     readonly structureId: string;
     readonly invitation?: string;
@@ -1109,7 +1109,7 @@ export function draftFromPlan(plan: {
   readonly title: string;
   readonly summary: string;
   readonly invitation: string;
-  readonly boards?: readonly Board[];
+  readonly boards?: readonly SideBoard[];
   readonly steps: readonly {
     readonly structureId: string;
     readonly invitation?: string;

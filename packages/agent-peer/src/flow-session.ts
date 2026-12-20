@@ -359,6 +359,8 @@ export interface NoteCardView {
   /** The structure the card was born in when a carry brought it from an earlier entry. */
   readonly bornStructure?: string;
   readonly pos?: { readonly x: number; readonly y: number };
+  /** The zone the card sits in (ADR 0040 §7), an id its notes artifact declares. */
+  readonly zone?: string;
   readonly held: boolean;
   /** The card (noteId) of the step's `attachTo` artifact this note hangs on; absent otherwise. */
   readonly attachedTo?: string;
@@ -406,6 +408,8 @@ export interface ArtifactView {
   readonly bornStructure?: string;
   /** Where the card sits on its board, fractions 0–1; absent means flow order. */
   readonly pos?: { readonly x: number; readonly y: number };
+  /** The zone the card sits in (ADR 0040 §7), an id its notes artifact declares. */
+  readonly zone?: string;
   /** A votes declaration's dot allocation (the plan's jar); absent for other kinds. */
   readonly jar?: number;
   /** The artifact this notes artifact's cards hang on (the declaration's `attachTo`). */
@@ -1848,6 +1852,7 @@ export class FlowSession {
         bornStepId: value.bornStepId ?? value.stepId,
         ...(bornStructure !== undefined ? { bornStructure } : {}),
         ...(value.pos ? { pos: { ...value.pos } } : {}),
+        ...(value.zone !== undefined ? { zone: value.zone } : {}),
         held: value.held === true,
         ...(value.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
         ...(value.slot !== undefined ? { slot: value.slot } : {}),
@@ -2595,6 +2600,7 @@ export class FlowSession {
           ...(value !== undefined ? { bornStepId: value.bornStepId ?? value.stepId } : {}),
           ...(bornStructure !== undefined ? { bornStructure } : {}),
           ...(value?.pos ? { pos: { ...value.pos } } : {}),
+          ...(value?.zone !== undefined ? { zone: value.zone } : {}),
           ...(artifact.jar !== undefined ? { jar: artifact.jar } : {}),
           ...(artifact.step !== undefined ? { step: artifact.step } : {}),
           ...(artifact.maxPerEntry !== undefined ? { maxPerEntry: artifact.maxPerEntry } : {}),

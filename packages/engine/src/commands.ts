@@ -3313,7 +3313,11 @@ function editNote(
   };
 }
 
-/** Move one of the sender's own cards; the position is a fraction of the board (0–1). */
+/**
+ * Move one of the sender's own cards (ADR 0040 §7): a position (fractions of the board, 0–1),
+ * a zone its artifact declares, or both. A position-only move keeps the stored zone; a
+ * zone-only move leaves `pos` unchanged; a zone the artifact does not declare is refused.
+ */
 function moveNote(
   state: SessionState,
   from: string,
@@ -3322,15 +3326,36 @@ function moveNote(
 ): CommandResult {
   const found = ownCard(state, from, command.artifactId, command.noteId, ['notes']);
   if (!found.ok) return found;
-  if (
-    !Number.isFinite(command.x) ||
-    !Number.isFinite(command.y) ||
-    command.x < 0 ||
-    command.x > 1 ||
-    command.y < 0 ||
-    command.y > 1
-  ) {
-    return reject('invalid', 'a card position is a fraction of the board, 0 to 1');
+  const hasX = command.x !== undefined;
+  const hasY = command.y !== undefined;
+  if (hasX !== hasY) {
+    return reject('invalid', 'a card position needs both x and y');
+  }
+  const hasPosition = hasX && hasY;
+  const hasZone = command.zone !== undefined;
+  if (!hasPosition && !hasZone) {
+    return reject('invalid', 'a move needs a position or a zone');
+  }
+  if (hasPosition) {
+    const { x, y } = command;
+    if (
+      x === undefined ||
+      y === undefined ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      x < 0 ||
+      x > 1 ||
+      y < 0 ||
+      y > 1
+    ) {
+      return reject('invalid', 'a card position is a fraction of the board, 0 to 1');
+    }
+  }
+  if (hasZone) {
+    const declared = found.step.artifacts.find((artifact) => artifact.id === command.artifactId);
+    if (!declared?.zones?.some((zone) => zone.id === command.zone)) {
+      return reject('invalid', `${command.zone} is not a zone of ${command.artifactId}`);
+    }
   }
   return {
     ok: true,
@@ -3339,7 +3364,10 @@ function moveNote(
         type: 'noteMoved',
         artifact: {
           ...found.artifact,
-          pos: { x: command.x, y: command.y },
+          ...(hasPosition && command.x !== undefined && command.y !== undefined
+            ? { pos: { x: command.x, y: command.y } }
+            : {}),
+          ...(command.zone !== undefined ? { zone: command.zone } : {}),
           updatedAt: context.now,
         },
       },

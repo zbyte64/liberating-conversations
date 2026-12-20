@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FlowTransport, Gate, LsStringPlan } from '@libcon/engine';
-import { parseLsString } from '@libcon/structures';
+import { parseLsString, structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
 
 import { FlowSession, planForString, planForStructure } from '../src/flow-session.js';
 
@@ -204,6 +204,57 @@ describe('flow session: participant view', () => {
     expect(host.view().harvest.map((entry) => [entry.name, entry.text])).toEqual([
       ['Ada', 'my first idea'],
     ]);
+  });
+
+  it('shows a card’s stored zone in my notes and the artifact view', () => {
+    const { host, participant } = room();
+    const definition = structureDefinitionSchema.parse({
+      id: 'zoned-flow',
+      title: 'Zoned flow',
+      summary: 'One step with declared zones.',
+      attribution: { authors: 'Us', url: 'https://example.test/zoned-flow' },
+      invitation: 'Where does it go?',
+      steps: [
+        {
+          id: 'place',
+          title: 'Place',
+          prompt: 'Write and place a card.',
+          grouping: { kind: 'solo' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'notes',
+              kind: {
+                kind: 'notes',
+                zones: [
+                  { id: 'now', label: 'Now' },
+                  { id: 'next', label: 'Next' },
+                ],
+              },
+              label: 'Notes',
+            },
+          ],
+          visibility: 'all',
+        },
+      ],
+    });
+    const plan: LsStringPlan = {
+      id: 'zoned-flow-string',
+      title: 'Zoned flow string',
+      summary: 'A test string.',
+      invitation: 'Where does it go?',
+      steps: [{ structureId: definition.id, run: 'full', carryOver: [] }],
+      structures: [summarizeStructure(definition)],
+    };
+    host.startString(plan);
+    participant.saveNote('notes', 'in a zone');
+    const noteId = participant.view().myNotesBoard[0]?.noteId;
+    if (noteId === undefined) throw new Error('the note is on the board');
+    participant.command({ type: 'moveNote', artifactId: 'notes', noteId, zone: 'now' });
+    expect(participant.view().myNotesBoard[0]).toMatchObject({ zone: 'now' });
+    expect(
+      participant.view().artifacts.find((artifact) => artifact.artifactId === 'notes')?.zone,
+    ).toBe('now');
   });
 
   it('shows a circled card with its status, who set it and why', () => {

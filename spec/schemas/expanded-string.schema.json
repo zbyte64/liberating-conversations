@@ -58,7 +58,7 @@
           "maxItems": 3,
           "type": "array",
           "items": {
-            "$ref": "#/$defs/Board"
+            "$ref": "#/$defs/SideBoard"
           }
         }
       },
@@ -257,7 +257,7 @@
         "toArtifact"
       ]
     },
-    "Board": {
+    "SideBoard": {
       "type": "object",
       "properties": {
         "id": {
@@ -328,6 +328,14 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/ArtifactId"
+          }
+        },
+        "boards": {
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Board"
           }
         },
         "totalDurationMs": {
@@ -412,6 +420,128 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,31}$",
       "description": "Stable id of an artifact within one structure."
+    },
+    "Board": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/BoardId"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "svg": {
+          "type": "string"
+        },
+        "axes": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/BoardId"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "low": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "high": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "low",
+              "high"
+            ],
+            "additionalProperties": false,
+            "title": "BoardAxis"
+          }
+        },
+        "slots": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/BoardId"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/BoardId"
+                  },
+                  "from": {
+                    "type": "object",
+                    "properties": {
+                      "artifact": {
+                        "$ref": "#/$defs/ArtifactId"
+                      },
+                      "rank": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4
+                      }
+                    },
+                    "required": [
+                      "artifact",
+                      "rank"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "title": "BoardSlot"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "svg"
+      ],
+      "additionalProperties": false,
+      "description": "An SVG board a step draws, with its axes and slots."
+    },
+    "BoardId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
     },
     "StructureStep": {
       "type": "object",
@@ -878,6 +1008,14 @@
                 "group"
               ]
             },
+            "zones": {
+              "minItems": 1,
+              "maxItems": 12,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Zone"
+              }
+            },
             "prefix": {
               "type": "string",
               "minLength": 1,
@@ -1183,6 +1321,30 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,31}$"
     },
+    "Zone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false
+    },
     "ArtifactScope": {
       "type": "string",
       "enum": [
@@ -1252,6 +1414,9 @@
         "layout": {
           "$ref": "#/$defs/BoardLayout"
         },
+        "board": {
+          "$ref": "#/$defs/BoardId"
+        },
         "highlight": {
           "maxItems": 8,
           "type": "array",
@@ -1300,7 +1465,7 @@
               "maxItems": 6,
               "type": "array",
               "items": {
-                "$ref": "#/$defs/LayoutZone"
+                "$ref": "#/$defs/Zone"
               }
             },
             "rows": {
@@ -1308,7 +1473,7 @@
               "maxItems": 5,
               "type": "array",
               "items": {
-                "$ref": "#/$defs/LayoutZone"
+                "$ref": "#/$defs/Zone"
               }
             }
           },
@@ -1336,16 +1501,16 @@
               "type": "array",
               "prefixItems": [
                 {
-                  "$ref": "#/$defs/LayoutZone"
+                  "$ref": "#/$defs/Zone"
                 },
                 {
-                  "$ref": "#/$defs/LayoutZone"
+                  "$ref": "#/$defs/Zone"
                 },
                 {
-                  "$ref": "#/$defs/LayoutZone"
+                  "$ref": "#/$defs/Zone"
                 },
                 {
-                  "$ref": "#/$defs/LayoutZone"
+                  "$ref": "#/$defs/Zone"
                 }
               ],
               "items": false,
@@ -1353,7 +1518,7 @@
               "maxItems": 4
             },
             "centre": {
-              "$ref": "#/$defs/LayoutZone"
+              "$ref": "#/$defs/Zone"
             },
             "axesFrom": {
               "$ref": "#/$defs/ArtifactId"
@@ -1420,7 +1585,7 @@
               "maxItems": 8,
               "type": "array",
               "items": {
-                "$ref": "#/$defs/LayoutZone"
+                "$ref": "#/$defs/Zone"
               }
             }
           },
@@ -1467,7 +1632,7 @@
             "zones": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/LayoutZone"
+                "$ref": "#/$defs/Zone"
               }
             },
             "x": {
@@ -1486,30 +1651,6 @@
           "title": "SceneLayout"
         }
       ]
-    },
-    "LayoutZone": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,31}$"
-        },
-        "label": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 48
-        },
-        "prompt": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 160
-        }
-      },
-      "required": [
-        "id",
-        "label"
-      ],
-      "additionalProperties": false
     },
     "PlaneAxis": {
       "type": "object",

@@ -22,7 +22,7 @@ import {
   resolvedReveal,
   tempoSchema,
 } from './schema.js';
-import type { Layout, LayoutZone, Tempo } from './schema.js';
+import type { Layout, Tempo, Zone } from './schema.js';
 import { deepFreeze, expandedLsStringSchema, lsStringSchema } from './string.js';
 import type { LsString, StringStep } from './string.js';
 
@@ -38,6 +38,8 @@ export interface StructureSurfaceSummary {
   readonly artifacts?: readonly string[];
   /** The board layout the surface draws; absent when the component needs none. */
   readonly layout?: Layout;
+  /** The SVG board this step draws (ADR 0040 §4), by id in the structure's `boards`. */
+  readonly board?: string;
   readonly highlight?: readonly string[];
   readonly drawingsFrom?: readonly string[];
   readonly weaveFrom?: string;
@@ -157,6 +159,8 @@ export interface StructureStepSummary {
     /** A notes artifact's card statuses, and who may mark them (`author` unless `group`). */
     readonly statuses?: readonly string[];
     readonly marker?: 'author' | 'group';
+    /** A notes artifact's declared zones (ADR 0040 §6), in declaration order. */
+    readonly zones?: readonly Zone[];
     /** Only the cards with one of these statuses carry into the step. */
     readonly carryStatus?: readonly string[];
     /** The cards with one of these statuses do not carry into the step. */
@@ -260,6 +264,7 @@ export interface ResolvableStructure {
           readonly label: string;
           readonly prefix?: string;
         }[];
+        readonly zones?: readonly Zone[];
         readonly sentence?: string;
         readonly attachTo?: string;
         readonly depth?: number;
@@ -420,6 +425,7 @@ export function migrateStoredSurface(raw: unknown): StructureSurfaceSummary | un
     component,
     ...(artifacts !== undefined ? { artifacts } : {}),
     ...(layout !== undefined ? { layout } : {}),
+    ...(typeof record['board'] === 'string' ? { board: record['board'] } : {}),
     ...(highlight !== undefined ? { highlight } : {}),
     ...(drawingsFrom !== undefined ? { drawingsFrom } : {}),
     ...(typeof record['weaveFrom'] === 'string' ? { weaveFrom: record['weaveFrom'] } : {}),
@@ -444,12 +450,7 @@ function copyLayout(layout: Layout): Layout {
         y: { ...layout.y, ...(layout.y.stops ? { stops: [...layout.y.stops] } : {}) },
         ...(layout.quadrants
           ? {
-              quadrants: layout.quadrants.map((zone) => ({ ...zone })) as [
-                LayoutZone,
-                LayoutZone,
-                LayoutZone,
-                LayoutZone,
-              ],
+              quadrants: layout.quadrants.map((zone) => ({ ...zone })) as [Zone, Zone, Zone, Zone],
             }
           : {}),
         ...(layout.centre ? { centre: { ...layout.centre } } : {}),
@@ -535,6 +536,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
               component: step.surface.component,
               ...(step.surface.artifacts ? { artifacts: [...step.surface.artifacts] } : {}),
               ...(step.surface.layout ? { layout: copyLayout(step.surface.layout) } : {}),
+              ...(step.surface.board ? { board: step.surface.board } : {}),
               ...(step.surface.highlight ? { highlight: [...step.surface.highlight] } : {}),
               ...(step.surface.drawingsFrom
                 ? { drawingsFrom: [...step.surface.drawingsFrom] }
@@ -571,6 +573,15 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
           : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.marker !== undefined
           ? { marker: artifact.kind.marker }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.zones !== undefined
+          ? {
+              zones: artifact.kind.zones.map((zone) => ({
+                id: zone.id,
+                label: zone.label,
+                ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+              })),
+            }
           : {}),
         ...(artifact.kind.kind === 'votes'
           ? {
@@ -948,6 +959,25 @@ function readPlans(
               : {}),
             ...(item['marker'] === 'author' ? { marker: 'author' as const } : {}),
             ...(item['marker'] === 'group' ? { marker: 'group' as const } : {}),
+            ...(Array.isArray(item['zones'])
+              ? {
+                  zones: (item['zones'] as unknown[]).flatMap((entry) => {
+                    if (typeof entry !== 'object' || entry === null) return [];
+                    const zone = entry as Record<string, unknown>;
+                    return typeof zone['id'] === 'string' && typeof zone['label'] === 'string'
+                      ? [
+                          {
+                            id: zone['id'],
+                            label: zone['label'],
+                            ...(typeof zone['prompt'] === 'string'
+                              ? { prompt: zone['prompt'] }
+                              : {}),
+                          },
+                        ]
+                      : [];
+                  }),
+                }
+              : {}),
             ...(item['multiple'] === true ? { multiple: true as const } : {}),
             ...(Array.isArray(item['carryStatus'])
               ? {

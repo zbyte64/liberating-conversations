@@ -22,13 +22,13 @@ import { cohortEligibilityIssue, structureDefinitionSchema, tempoSchema } from '
  * step and structure of the string (a parking lot, the agreements, the decisions). Its notes
  * are ordinary note cards on the pseudo-step `@board` under the board's id.
  */
-export const boardSchema = z
+export const sideBoardSchema = z
   .object({
     id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'board ids are lower-case kebab-case'),
     label: z.string().min(1).max(48),
     prompt: z.string().min(1).max(200).optional(),
   })
-  .meta({ id: 'Board' });
+  .meta({ id: 'SideBoard' });
 
 /** What one structure hands to the next. */
 export const carryOverSchema = z
@@ -99,7 +99,7 @@ export const lsStringSchema = z
     invitation: z.string().min(1).max(600),
     steps: z.array(stringStepSchema).min(1).max(12),
     /** Up to three side boards carried across the whole string (ADR 0035 §5). */
-    boards: z.array(boardSchema).max(3).optional(),
+    boards: z.array(sideBoardSchema).max(3).optional(),
   })
   .superRefine((string, ctx) => {
     const boardIds = new Set<string>();
@@ -173,7 +173,7 @@ export const expandedLsStringSchema = z
   })
   .meta({ id: 'ExpandedLsString' });
 
-export type Board = z.infer<typeof boardSchema>;
+export type SideBoard = z.infer<typeof sideBoardSchema>;
 export type CarryOver = z.infer<typeof carryOverSchema>;
 export type StringStep = z.infer<typeof stringStepSchema>;
 export type LsString = z.infer<typeof lsStringSchema>;

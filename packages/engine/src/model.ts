@@ -151,6 +151,8 @@ export interface ArtifactPlan {
   readonly statuses?: readonly string[];
   /** `notes` with `statuses`: who may set a card's status; absent means `author`. */
   readonly marker?: 'author' | 'group';
+  /** `notes`: the zones a card may be placed in (ADR 0040 §6), by id. */
+  readonly zones?: readonly { readonly id: string }[];
   /** `notes`: many cards per person (`multiple: true`); absent means one answer. */
   readonly multiple?: boolean;
   /** `notes` carried with a status filter: only cards whose status is listed travel into the step. */
@@ -304,6 +306,8 @@ export interface StepPlan {
      * client turns it into a drawing. Deliberately untyped here so the engine stays agnostic.
      */
     readonly layout?: unknown;
+    /** The SVG board this step draws (ADR 0040 §4); an id declared on the structure's `boards`. */
+    readonly board?: string;
     readonly highlight?: readonly string[];
     /** `drawing-board`: the drawing artifacts of earlier steps the board shows. */
     readonly drawingsFrom?: readonly string[];
@@ -474,6 +478,11 @@ export interface Artifact {
    * Shared state: the group sees the same arrangement.
    */
   readonly pos?: { readonly x: number; readonly y: number };
+  /**
+   * The zone this card sits in (ADR 0040 §7), an id its notes artifact declares in `zones`.
+   * Stored beside `pos`: the position says where the card is drawn, the zone what it means.
+   */
+  readonly zone?: string;
   /**
    * The card (noteId) of the step's `attachTo` artifact this note hangs on; kept by every edit,
    * move and carry. Absent on every other value.
@@ -1031,13 +1040,18 @@ export type Command =
   | { readonly type: 'draw'; readonly artifactId: string; readonly mark: string }
   /** Take back the sender's last mark on a `drawing`. */
   | { readonly type: 'undoMark'; readonly artifactId: string }
-  /** Move one note card on its board (`notes`): fractions of the board, 0–1. */
+  /**
+   * Move one note card on its board (`notes`, ADR 0040 §7): fractions of the board, 0–1, and/or
+   * the id of a zone the artifact declares. At least one of a position or a zone is required.
+   * A position-only move keeps the stored zone; a zone-only move leaves `pos` unchanged.
+   */
   | {
       readonly type: 'moveNote';
       readonly artifactId: string;
       readonly noteId: string;
-      readonly x: number;
-      readonly y: number;
+      readonly x?: number;
+      readonly y?: number;
+      readonly zone?: string;
     }
   /**
    * Place oneself on one axis of a `position` artifact: `value` is a fraction of the axis, 0–1.

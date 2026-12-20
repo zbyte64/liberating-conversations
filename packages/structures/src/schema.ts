@@ -31,6 +31,19 @@ export const artifactIdSchema = z
   .meta({ id: 'ArtifactId', description: 'Stable id of an artifact within one structure.' });
 
 /**
+ * A zone a notes artifact declares (ADR 0040 §6) and a layout names (ADR 0035 §1): its
+ * stable id, its name and an optional prompt. Cards stored in the zone carry its id.
+ */
+export const zoneSchema = z
+  .strictObject({
+    id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'zone ids are lower-case kebab-case'),
+    label: z.string().min(1).max(48),
+    prompt: z.string().min(1).max(160).optional(),
+  })
+  .meta({ id: 'Zone' });
+export type Zone = z.infer<typeof zoneSchema>;
+
+/**
  * The "Where is the group stuck?" ladder (ADR 0035 §10): the situations a structure can serve,
  * in the order a facilitator asks the questions. The first "no" is where a session starts.
  * `divided` is asked at any time, because a split group may need to hear its spread first.
@@ -312,6 +325,11 @@ export const artifactKindSchema = z
         /** Who may set a card's status: its `author` (the default) or anyone in the card's group (`group`). */
         marker: z.enum(['author', 'group']).optional(),
         /**
+         * The zones cards of this artifact may be placed in (ADR 0040 §6): one to twelve unique
+         * ids, with the words a board shows for each. `moveNote` stores a card's zone by id.
+         */
+        zones: z.array(zoneSchema).min(1).max(12).optional(),
+        /**
          * The sentence starter the composer shows before the cursor (ADR 0035 §8); the stored
          * card is the full sentence, not just the tail.
          */
@@ -484,6 +502,15 @@ export const artifactKindSchema = z
       new Set(artifact.statuses).size === artifact.statuses.length,
     {
       message: 'statuses must be unique',
+    },
+  )
+  .refine(
+    (artifact) =>
+      artifact.kind !== 'notes' ||
+      artifact.zones === undefined ||
+      new Set(artifact.zones.map((zone) => zone.id)).size === artifact.zones.length,
+    {
+      message: 'zone ids must be unique',
     },
   )
   .refine(
@@ -676,16 +703,6 @@ export const stepViewSchema = z
   .enum(['facilitator', 'participant', 'all'])
   .meta({ id: 'StepView' });
 
-/** A zone of a board layout (ADR 0035 §1): its stable id, its name and an optional prompt. */
-export const layoutZoneSchema = z
-  .strictObject({
-    id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'zone ids are lower-case kebab-case'),
-    label: z.string().min(1).max(48),
-    prompt: z.string().min(1).max(160).optional(),
-  })
-  .meta({ id: 'LayoutZone' });
-export type LayoutZone = z.infer<typeof layoutZoneSchema>;
-
 const layoutIdSchema = z
   .string()
   .regex(/^[a-z][a-z0-9-]{0,31}$/, 'layout ids are lower-case kebab-case');
@@ -737,9 +754,9 @@ export const layoutSchema = z
       .strictObject({
         kind: z.literal('grid'),
         /** The columns of the grid, left to right. */
-        columns: z.array(layoutZoneSchema).min(1).max(6),
+        columns: z.array(zoneSchema).min(1).max(6),
         /** Optional lanes across the columns, top to bottom; cells take `<row>-<column>` ids. */
-        rows: z.array(layoutZoneSchema).min(2).max(5).optional(),
+        rows: z.array(zoneSchema).min(2).max(5).optional(),
       })
       .meta({ title: 'GridLayout' }),
     z
@@ -748,11 +765,9 @@ export const layoutSchema = z
         x: planeAxisSchema,
         y: planeAxisSchema,
         /** Four quadrants in top-left, top-right, bottom-left, bottom-right order. */
-        quadrants: z
-          .tuple([layoutZoneSchema, layoutZoneSchema, layoutZoneSchema, layoutZoneSchema])
-          .optional(),
+        quadrants: z.tuple([zoneSchema, zoneSchema, zoneSchema, zoneSchema]).optional(),
         /** A spot where the quadrants meet (for example, robust strategies). */
-        centre: layoutZoneSchema.optional(),
+        centre: zoneSchema.optional(),
         /** Labels come from an earlier votes artifact's top two cards (Critical Uncertainties). */
         axesFrom: artifactIdSchema.optional(),
       })
@@ -770,7 +785,7 @@ export const layoutSchema = z
       .strictObject({
         kind: z.literal('radial'),
         /** Axes around the compass, 0 at the centre and 1 at the rim. */
-        axes: z.array(layoutZoneSchema).min(3).max(8),
+        axes: z.array(zoneSchema).min(3).max(8),
       })
       .meta({ title: 'RadialLayout' }),
     z
@@ -784,7 +799,7 @@ export const layoutSchema = z
         kind: z.literal('scene'),
         scene: sceneKindSchema,
         /** Exactly the scene's own zone ids, with the labels as data. */
-        zones: z.array(layoutZoneSchema),
+        zones: z.array(zoneSchema),
         x: sceneAxisSchema.optional(),
         y: sceneAxisSchema.optional(),
       })
@@ -836,6 +851,117 @@ export const layoutSchema = z
   })
   .meta({ id: 'BoardLayout' });
 export type Layout = z.infer<typeof layoutSchema>;
+
+/** Stable identifier of an SVG board within one structure (ADR 0040 §4). */
+export const boardIdSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{0,31}$/, 'board ids are lower-case kebab-case')
+  .meta({ id: 'BoardId' });
+
+/** One axis a board draws (ADR 0040 §6): its id and the three words the definition gives it. */
+const boardAxisSchema = z
+  .strictObject({
+    id: boardIdSchema,
+    label: z.string().min(1).max(80),
+    low: z.string().min(1).max(80),
+    high: z.string().min(1).max(80),
+  })
+  .meta({ title: 'BoardAxis' });
+
+/** A slot on a board (ADR 0040 §6): fixed text, or the rank-th card of an earlier votes artifact. */
+const boardSlotSchema = z
+  .union([
+    z.strictObject({
+      id: boardIdSchema,
+      text: z.string().min(1).max(80),
+    }),
+    z.strictObject({
+      id: boardIdSchema,
+      from: z.strictObject({
+        artifact: artifactIdSchema,
+        rank: z.number().int().min(1).max(4),
+      }),
+    }),
+  ])
+  .meta({ title: 'BoardSlot' });
+
+/** The largest SVG board a definition may carry (ADR 0040 §8), in UTF-8 bytes. */
+export const MAX_BOARD_SVG_BYTES = 48 * 1024;
+
+/** True when the markup starts with `<svg`, after optional whitespace, an XML declaration or comments. */
+function startsWithSvg(svg: string): boolean {
+  let rest = svg.startsWith('\uFEFF') ? svg.slice(1) : svg;
+  for (;;) {
+    rest = rest.trimStart();
+    if (rest.startsWith('<?xml')) {
+      const end = rest.indexOf('?>');
+      if (end < 0) return false;
+      rest = rest.slice(end + 2);
+      continue;
+    }
+    if (rest.startsWith('<!--')) {
+      const end = rest.indexOf('-->');
+      if (end < 0) return false;
+      rest = rest.slice(end + 3);
+      continue;
+    }
+    break;
+  }
+  return /^<svg(?:[\s/>]|$)/.test(rest);
+}
+
+/** An SVG board drawn as written inside a sandboxed frame (ADR 0040 §4–§6). */
+export const boardSchema = z
+  .strictObject({
+    id: boardIdSchema,
+    title: z.string().min(1).max(64),
+    /** The SVG markup, inserted verbatim into the board frame. */
+    svg: z
+      .string()
+      .refine((svg) => new TextEncoder().encode(svg).length <= MAX_BOARD_SVG_BYTES, {
+        message: `a board SVG may be at most ${MAX_BOARD_SVG_BYTES} UTF-8 bytes`,
+      })
+      .refine((svg) => startsWithSvg(svg), {
+        message:
+          'a board SVG must start with <svg (after optional whitespace, XML declaration or comments)',
+      }),
+    /** The axes this board draws, with the words `data-text` references (one to four). */
+    axes: z
+      .array(boardAxisSchema)
+      .min(1)
+      .max(4)
+      .refine((axes) => new Set(axes.map((axis) => axis.id)).size === axes.length, {
+        message: 'board axis ids must be unique',
+      })
+      .optional(),
+    /** The slots this board fills from fixed text or an earlier votes artifact (one to eight). */
+    slots: z
+      .array(boardSlotSchema)
+      .min(1)
+      .max(8)
+      .refine((slots) => new Set(slots.map((slot) => slot.id)).size === slots.length, {
+        message: 'board slot ids must be unique',
+      })
+      .optional(),
+  })
+  .meta({ id: 'Board', description: 'An SVG board a step draws, with its axes and slots.' });
+export type Board = z.infer<typeof boardSchema>;
+export type BoardAxis = z.infer<typeof boardAxisSchema>;
+export type BoardSlot = z.infer<typeof boardSlotSchema>;
+
+/**
+ * The board a step names (`surface.board`), or undefined when the step names none or the
+ * definition does not declare it. Works on a definition or any plan-like object carrying
+ * `boards` and `surface.board` (ADR 0040 §4).
+ */
+export function stepBoard(
+  definition: { readonly boards?: readonly Board[] },
+  step: { readonly surface?: { readonly board?: string } },
+): Board | undefined {
+  const id = step.surface?.board;
+  if (id === undefined) return undefined;
+  return definition.boards?.find((board) => board.id === id);
+}
 
 /**
  * The zone ids a layout declares: the columns of a grid without rows, the cells of a grid
@@ -902,6 +1028,8 @@ export const surfaceSchema = z
      * radial for `axis-board`; a plane backdrop for `network-map`; chain for `chain-ladder`.
      */
     layout: layoutSchema.optional(),
+    /** The SVG board this step draws (ADR 0040 §4); an id declared in the structure's `boards`. */
+    board: boardIdSchema.optional(),
     /** The layout's zone ids that light up while a card sits in them (for example, traps). */
     highlight: z
       .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
@@ -925,15 +1053,21 @@ export const surfaceSchema = z
   .superRefine((surface, ctx) => {
     const issue = (
       message: string,
-      path: 'layout' | 'highlight' | 'drawingsFrom' | 'weaveFrom' | 'activeZone',
+      path: 'layout' | 'board' | 'highlight' | 'drawingsFrom' | 'weaveFrom' | 'activeZone',
     ) => ctx.addIssue({ code: 'custom', message, path: [path] });
-    const { component, layout } = surface;
+    const { component, layout, board } = surface;
+    if (layout !== undefined && board !== undefined) {
+      issue('a surface names a board or a layout, never both', 'board');
+    }
     if (surface.activeZone !== undefined && component !== 'template-board') {
       issue('only a template-board surface takes activeZone', 'activeZone');
     }
     if (component === 'axis-board') {
-      if (layout === undefined || (layout.kind !== 'spectrum' && layout.kind !== 'radial')) {
-        issue('an axis-board surface needs a spectrum or radial layout', 'layout');
+      if (
+        board === undefined &&
+        (layout === undefined || (layout.kind !== 'spectrum' && layout.kind !== 'radial'))
+      ) {
+        issue('an axis-board surface needs a spectrum or radial layout or a board', 'layout');
       }
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');
@@ -963,24 +1097,24 @@ export const surfaceSchema = z
     if (surface.weaveFrom !== undefined)
       issue('only a network-map surface takes weaveFrom', 'weaveFrom');
     if (component === 'chain-ladder') {
-      if (layout === undefined || layout.kind !== 'chain') {
-        issue('a chain-ladder surface needs a chain layout', 'layout');
+      if (board === undefined && (layout === undefined || layout.kind !== 'chain')) {
+        issue('a chain-ladder surface needs a chain layout or a board', 'layout');
       }
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');
       return;
     }
     if (component === 'topic-queue') {
-      if (layout === undefined || layout.kind !== 'grid') {
-        issue('a topic-queue surface needs a grid layout', 'layout');
+      if (board === undefined && (layout === undefined || layout.kind !== 'grid')) {
+        issue('a topic-queue surface needs a grid layout or a board', 'layout');
       }
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');
       return;
     }
     if (component === 'placement-board') {
-      if (layout === undefined || layout.kind !== 'plane') {
-        issue('a placement-board surface needs a plane layout', 'layout');
+      if (board === undefined && (layout === undefined || layout.kind !== 'plane')) {
+        issue('a placement-board surface needs a plane layout or a board', 'layout');
       }
       if (surface.highlight !== undefined)
         issue('only a template-board surface takes highlight', 'highlight');
@@ -997,11 +1131,12 @@ export const surfaceSchema = z
         issue('only a template-board surface takes highlight', 'highlight');
       return;
     }
+    if (board !== undefined) return;
     if (
       layout === undefined ||
       (layout.kind !== 'grid' && layout.kind !== 'plane' && layout.kind !== 'scene')
     ) {
-      issue('a template-board surface needs a grid, plane or scene layout', 'layout');
+      issue('a template-board surface needs a grid, plane or scene layout or a board', 'layout');
       return;
     }
     const zones = layoutZoneIds(layout);
@@ -1294,6 +1429,18 @@ export const structureDefinitionSchema = z
         message: 'accepts must be unique',
       })
       .optional(),
+    /**
+     * SVG boards the structure's steps draw (ADR 0040 §4), one to six with unique ids. A step
+     * names one with `surface.board`; layout stays for older definitions during the rollout.
+     */
+    boards: z
+      .array(boardSchema)
+      .min(1)
+      .max(6)
+      .refine((boards) => new Set(boards.map((board) => board.id)).size === boards.length, {
+        message: 'board ids must be unique',
+      })
+      .optional(),
     /** Declared for validation; the engine derives it from the steps as well. */
     totalDurationMs: totalDurationMsSchema.optional(),
     /**
@@ -1315,6 +1462,7 @@ export const structureDefinitionSchema = z
   })
   .superRefine((structure, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: 'custom', message, path: ['steps'] });
+    const boards = new Map((structure.boards ?? []).map((board) => [board.id, board]));
     const declared = new Set(
       structure.steps.flatMap((step) => step.artifacts.map((artifact) => artifact.id)),
     );
@@ -1423,6 +1571,56 @@ export const structureDefinitionSchema = z
         }
       }
       const { surface } = step;
+      if (surface?.board !== undefined) {
+        const board = boards.get(surface.board);
+        if (board === undefined) {
+          issue(`step ${step.id} draws board ${surface.board}, which no step declares in boards`);
+        } else {
+          const zones = new Set(
+            step.artifacts.flatMap((artifact) =>
+              artifact.kind.kind === 'notes'
+                ? (artifact.kind.zones ?? []).map((zone) => zone.id)
+                : [],
+            ),
+          );
+          for (const zone of surface.highlight ?? []) {
+            if (!zones.has(zone)) {
+              issue(`${zone} is not a zone of a notes artifact in step ${step.id}`);
+            }
+          }
+          if (surface.activeZone !== undefined && !zones.has(surface.activeZone)) {
+            issue(`${surface.activeZone} is not a zone of a notes artifact in step ${step.id}`);
+          }
+          const boardAxes = new Set((board.axes ?? []).map((axis) => axis.id));
+          for (const artifact of step.artifacts) {
+            const axes =
+              artifact.kind.kind === 'position' || artifact.kind.kind === 'placement'
+                ? artifact.kind.axes
+                : undefined;
+            for (const axis of axes ?? []) {
+              if (!boardAxes.has(axis)) {
+                issue(`axis ${axis} in step ${step.id} is not declared on board ${board.id}`);
+              }
+            }
+          }
+          for (const slot of board.slots ?? []) {
+            if (!('from' in slot)) continue;
+            const { artifact } = slot.from;
+            const earlier = structure.steps
+              .slice(0, index)
+              .some((candidate) =>
+                candidate.artifacts.some(
+                  (value) => value.id === artifact && value.kind.kind === 'votes',
+                ),
+              );
+            if (!earlier) {
+              issue(
+                `slot ${slot.id} on board ${board.id} must draw from a votes artifact of an earlier step`,
+              );
+            }
+          }
+        }
+      }
       const axesFrom = surface?.layout?.kind === 'plane' ? surface.layout.axesFrom : undefined;
       if (axesFrom !== undefined) {
         const votes = structure.steps

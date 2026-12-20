@@ -35,9 +35,9 @@ import { VALUE_CHAIN_MAP_ID } from './value-chain-map.js';
 import { WHAT_SO_WHAT_NOW_WHAT_ID } from './what-so-what-now-what.js';
 import {
   parseLsString,
-  type Board,
   type CarryOver,
   type LsString,
+  type SideBoard,
   type StringStep,
 } from './string.js';
 
@@ -67,7 +67,7 @@ export interface TemplateSpec {
   /** The session-wide question; defaults to the first structure's own invitation. */
   readonly invitation?: string;
   /** Side boards carried across the string; defaults to {@link SHIPPED_BOARDS}. */
-  readonly boards?: readonly Board[];
+  readonly boards?: readonly SideBoard[];
   readonly entries: readonly TemplateEntry[];
 }
 
@@ -86,7 +86,7 @@ export const DECIDE_TEMPLATE_ID = 'decide';
 export const PURPOSE_TEMPLATE_ID = 'purpose';
 
 /** The side boards every recipe ships with (ADR 0035 §5); a planner can edit or remove them. */
-export const SHIPPED_BOARDS: readonly Board[] = Object.freeze([
+export const SHIPPED_BOARDS: readonly SideBoard[] = Object.freeze([
   {
     id: 'parking-lot',
     label: 'Parking lot',

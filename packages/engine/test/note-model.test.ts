@@ -16,7 +16,14 @@ import {
   type SessionMember,
 } from '../src/index.js';
 import type { LsStringPlan, StructurePlan } from '../src/index.js';
-import { ATTACH_FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf, startWith } from './fixtures.js';
+import {
+  ATTACH_FIXTURE,
+  ONE_TWO_FOUR_ALL,
+  ZONED_FIXTURE,
+  startOf,
+  startTwoOf,
+  startWith,
+} from './fixtures.js';
 
 /** Four more people, so the pairs and foursomes of a 1-2-4-All run are kept (eight in the room). */
 function admitMore(host: SessionHost): void {
@@ -129,6 +136,60 @@ describe('a notes artifact is a board of cards', () => {
       expect(refused.accepted).toBe(false);
       if (!refused.accepted) expect(refused.reason).toBe('invalid');
     }
+  });
+
+  it('stores a declared zone, keeps pos on a zone-only move, keeps zone on a position-only move', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ZONED_FIXTURE));
+    host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'in a zone' });
+    const noteId = cardsOf(host, 'ada')[0]?.noteId as string;
+
+    const placed = host.run('ada', {
+      type: 'moveNote',
+      artifactId: 'notes',
+      noteId,
+      x: 0.2,
+      y: 0.8,
+      zone: 'now',
+    });
+    expect(placed.accepted).toBe(true);
+    expect(cardsOf(host, 'ada')[0]).toMatchObject({ pos: { x: 0.2, y: 0.8 }, zone: 'now' });
+
+    const zoneOnly = host.run('ada', {
+      type: 'moveNote',
+      artifactId: 'notes',
+      noteId,
+      zone: 'next',
+    });
+    expect(zoneOnly.accepted).toBe(true);
+    expect(cardsOf(host, 'ada')[0]).toMatchObject({ pos: { x: 0.2, y: 0.8 }, zone: 'next' });
+
+    const positionOnly = host.run('ada', {
+      type: 'moveNote',
+      artifactId: 'notes',
+      noteId,
+      x: 0.5,
+      y: 0.5,
+    });
+    expect(positionOnly.accepted).toBe(true);
+    expect(cardsOf(host, 'ada')[0]).toMatchObject({ pos: { x: 0.5, y: 0.5 }, zone: 'next' });
+
+    const undeclared = host.run('ada', {
+      type: 'moveNote',
+      artifactId: 'notes',
+      noteId,
+      zone: 'later',
+    });
+    expect(undeclared.accepted).toBe(false);
+    if (!undeclared.accepted) expect(undeclared.reason).toBe('invalid');
+    expect(cardsOf(host, 'ada')[0]).toMatchObject({ pos: { x: 0.5, y: 0.5 }, zone: 'next' });
+
+    const empty = host.run('ada', { type: 'moveNote', artifactId: 'notes', noteId });
+    expect(empty.accepted).toBe(false);
+    if (!empty.accepted) expect(empty.reason).toBe('invalid');
+    const half = host.run('ada', { type: 'moveNote', artifactId: 'notes', noteId, x: 0.4 });
+    expect(half.accepted).toBe(false);
+    if (!half.accepted) expect(half.reason).toBe('invalid');
   });
 
   it('tearing a card off removes it from the board, keeps it in the record, and the event carries it', () => {

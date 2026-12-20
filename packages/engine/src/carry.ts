@@ -104,6 +104,8 @@ export function carryArtifacts(
       ...(source.relayedBy !== undefined ? { relayedBy: source.relayedBy } : {}),
       bornStepId: source.bornStepId ?? source.stepId,
       ...(source.pos !== undefined ? { pos: { ...source.pos } } : {}),
+      // A card's zone travels with it, like its place on the board (ADR 0040 §7).
+      ...(source.zone !== undefined ? { zone: source.zone } : {}),
       // A card's status, and the reason it carries, travel with it.
       ...(source.status !== undefined ? { status: source.status } : {}),
       ...(source.statusBy !== undefined ? { statusBy: source.statusBy } : {}),

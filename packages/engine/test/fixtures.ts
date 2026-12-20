@@ -729,10 +729,44 @@ export const chosenFixture: StructurePlan = oneStep({
   ],
 });
 
+/** The id of the zoned notes fixture below. */
+export const ZONED_FIXTURE = 'zoned-fixture';
+
+/** One notes step whose artifact declares zones, for `moveNote`'s stored zone (ADR 0040 §7). */
+export const zonedFixture: StructurePlan = oneStep({
+  id: ZONED_FIXTURE,
+  steps: [
+    {
+      id: 'place',
+      title: 'Place',
+      prompt: 'Write a card and put it in a zone.',
+      grouping: { kind: 'solo' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'notes',
+          kind: {
+            kind: 'notes',
+            zones: [
+              { id: 'now', label: 'Now' },
+              { id: 'next', label: 'Next' },
+            ],
+          },
+          label: 'Notes',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 /** Every step the engine can run in a test: the shipped plans plus the fixture. */
 export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   engineFixture,
   chosenFixture,
+  zonedFixture,
   heldFixture,
   positionFixture,
   facilitatorFixture,
