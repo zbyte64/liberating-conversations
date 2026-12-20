@@ -10,7 +10,7 @@
  */
 export const ECOCYCLE_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="The Ecocycle: birth, maturity, creative destruction and renewal">
   <style>
-    .ecocycle-board { --ink: var(--libcon-ink, #12141c); --paper: var(--libcon-paper, #eef0f5); --accent: var(--libcon-accent, #ffc21a); font-family: var(--libcon-font, 'Archivo', ui-sans-serif, system-ui, sans-serif); }
+    svg { --ink: var(--libcon-ink, #12141c); --paper: var(--libcon-paper, #eef0f5); --accent: var(--libcon-accent, #ffc21a); font-family: var(--libcon-font, 'Archivo', ui-sans-serif, system-ui, sans-serif); }
     .paper { fill: var(--paper); fill-opacity: 0.45; stroke: var(--ink); stroke-opacity: 0.14; stroke-width: 1.5; }
     .phase { fill: var(--ink); fill-opacity: 0.025; stroke: var(--ink); stroke-opacity: 0.16; stroke-width: 1.5; stroke-dasharray: 2 8; stroke-linecap: round; transition: fill-opacity 180ms ease, stroke-opacity 180ms ease; }
     [data-zone][data-occupied] .phase { fill-opacity: 0.07; stroke-opacity: 0.32; }
@@ -23,7 +23,7 @@ export const ECOCYCLE_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewB
     .sketch { fill: none; stroke: var(--ink); stroke-opacity: 0.18; stroke-width: 1.5; stroke-linecap: round; }
     .doodle { fill: none; stroke: var(--ink); stroke-opacity: 0.36; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .label { fill: var(--ink); fill-opacity: 0.78; font-size: 21px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
-    .trap-label { fill: var(--ink); fill-opacity: 0.62; font-size: 16px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; }
+    .trap-label { fill: var(--ink); fill-opacity: 0.62; font-size: 13px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
   </style>
   <rect class="paper" x="4" y="4" width="792" height="492" rx="28" />
   <g data-zone="renewal"><rect class="phase" x="0" y="0" width="400" height="250" /></g>
@@ -42,6 +42,6 @@ export const ECOCYCLE_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewB
   <text class="label" data-text="zone.maturity" x="600" y="48" text-anchor="middle">Maturity</text>
   <text class="label" data-text="zone.creative-destruction" x="600" y="472" text-anchor="middle">Creative destruction</text>
   <text class="label" data-text="zone.birth" x="200" y="472" text-anchor="middle">Birth</text>
-  <text class="trap-label" data-text="zone.rigidity-trap" x="760" y="138" text-anchor="end">Rigidity trap</text>
-  <text class="trap-label" data-text="zone.scarcity-trap" x="40" y="138" text-anchor="start">Scarcity trap</text>
+  <text class="trap-label" data-text="zone.rigidity-trap" x="772" y="140" text-anchor="end">Rigidity trap</text>
+  <text class="trap-label" data-text="zone.scarcity-trap" x="28" y="140" text-anchor="start">Scarcity trap</text>
 </svg>`;

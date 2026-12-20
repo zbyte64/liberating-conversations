@@ -19,7 +19,6 @@ export const GENERATIVE_RELATIONSHIPS_STAR_BOARD_SVG = `<svg xmlns="http://www.w
   <rect class="paper" x="4" y="4" width="592" height="592" rx="42" />
   <circle class="rim" cx="300" cy="300" r="195" />
   <circle class="rim" cx="300" cy="300" r="98" stroke-dasharray="4 10" />
-  <path class="sketch" d="M 302 302 C 496 300 498 304 302 498 C 100 500 102 496 302 302 Z" />
   <circle class="mark" cx="300" cy="300" r="8" />
   <path class="doodle" d="M 526 72 l 12 12 M 538 72 l -12 12 M 532 64 v 28 M 518 78 h 28" />
   <path class="doodle" d="M 72 520 q 12 -14 24 0 q 8 12 -6 18 q -12 4 -14 -8" />
