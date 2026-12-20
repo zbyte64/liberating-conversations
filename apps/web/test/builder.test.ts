@@ -40,6 +40,8 @@ import {
   artifactsOf,
   build,
   clearLocally,
+  cohortUnavailableReason,
+  defaultCohortTempo,
   draftFromPlan,
   draftFromTemplate,
   durationLabel,
@@ -464,6 +466,84 @@ describe('builder: per-step tempo', () => {
     if (!result.ok) {
       expect(result.issues[0]?.index).toBe(0);
       expect(result.issues[0]?.message).toMatch(/quorum/);
+    }
+  });
+
+  it('sets cohort tempo only on eligible steps and edits its gate like async', () => {
+    expect(cohortUnavailableReason(ONE_TWO_FOUR_ALL, SOLO)).toBeUndefined();
+    expect(cohortUnavailableReason(ONE_TWO_FOUR_ALL, 'pairs')).toBeUndefined();
+    expect(cohortUnavailableReason(ONE_TWO_FOUR_ALL, 'foursomes')).toBeUndefined();
+    expect(cohortUnavailableReason(ONE_TWO_FOUR_ALL, 'all')).toMatch(/grouping/);
+
+    let draft = draftOf(ONE_TWO_FOUR_ALL);
+    draft = setStepTempoMode(draft, 0, 'all', 'cohort');
+    expect(draft.entries[0]?.tempo).toBeUndefined();
+
+    draft = setStepTempoMode(draft, 0, SOLO, 'cohort');
+    expect(tempoOfStep(draft.entries[0]!, ONE_TWO_FOUR_ALL, SOLO)).toEqual(defaultCohortTempo());
+    draft = patchStepGate(draft, 0, SOLO, {
+      whenAllDone: true,
+      quorum: 2,
+      hand: true,
+      personalTimerMs: 600_000,
+    });
+    const result = build(draft);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.string.steps[0]?.tempo?.[SOLO]).toEqual({
+      kind: 'cohort',
+      gate: { quorum: 2, whenAllDone: true, hand: true, silence: 'abstain' },
+    });
+  });
+
+  it('round-trips a cohort override and keeps it when rebuilt from a plan', () => {
+    let draft = setStepTempoMode(draftOf(ONE_TWO_FOUR_ALL), 0, 'pairs', 'cohort');
+    draft = patchStepGate(draft, 0, 'pairs', {
+      afterMs: 3_600_000,
+      quorum: 1,
+      silence: 'not-yet',
+    });
+    const text = exportDraft(draft);
+    const read = importDraft(text);
+    expect(read.ok, read.ok ? '' : read.error).toBe(true);
+    if (!read.ok) return;
+    expect(read.draft.entries[0]?.tempo?.['pairs']).toEqual(draft.entries[0]?.tempo?.['pairs']);
+    const plan = build(draft);
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const fromPlan = draftFromPlan({
+      id: 'plan',
+      title: 'Plan',
+      summary: 'A plan',
+      invitation: 'What is next?',
+      steps: [{ structureId: ONE_TWO_FOUR_ALL, tempo: plan.string.steps[0]?.tempo, carryOver: [] }],
+    });
+    expect(fromPlan.entries[0]?.tempo?.['pairs']?.kind).toBe('cohort');
+  });
+
+  it('reports an ineligible cohort override inline on the entry', () => {
+    const base = draftOf(ONE_TWO_FOUR_ALL);
+    const entry = base.entries[0];
+    if (!entry) throw new Error('the draft should have an entry');
+    const draft = {
+      ...base,
+      entries: [
+        {
+          ...entry,
+          tempo: {
+            all: {
+              kind: 'cohort' as const,
+              gate: { whenAllDone: true as const, silence: 'abstain' as const },
+            },
+          },
+        },
+      ],
+    };
+    const result = build(draft);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues[0]?.index).toBe(0);
+      expect(result.issues[0]?.message).toMatch(/all: cohort tempo cannot run/);
     }
   });
 

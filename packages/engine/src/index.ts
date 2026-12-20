@@ -53,6 +53,7 @@ export {
   type CapabilityName,
 } from './capabilities.js';
 export { clientOfGroup, roleInGroup, spotlightOfStep, type StepRole } from './roles.js';
+export { positionOf } from './cohort.js';
 export {
   COMMAND_CAPABILITY,
   COMMAND_TYPES,
@@ -130,6 +131,8 @@ export type {
   Capability,
   CarryOver,
   Cluster,
+  CohortNode,
+  CohortSpan,
   CommitmentJoin,
   Command,
   CommandResult,

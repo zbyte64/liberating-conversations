@@ -3,6 +3,7 @@
   import type { StepRef } from '@libcon/engine';
   import { Check, ChevronRight, Play, SlidersHorizontal } from '@lucide/svelte';
 
+  import CohortSpanPanel from '#lib/room/CohortSpanPanel.svelte';
   import { releaseState } from '#lib/room/release-state';
   import { skipNotice } from '#lib/room/skip-notice';
 
@@ -34,6 +35,8 @@
     readonly onRelease: (artifactId: string) => void;
     readonly onStartTimer: () => void;
     readonly onCloseGate: () => void;
+    readonly onCloseNode: (nodeId: string) => void;
+    readonly onMoveOn: () => void;
   }
 
   let {
@@ -46,10 +49,14 @@
     onRelease,
     onStartTimer,
     onCloseGate,
+    onCloseNode,
+    onMoveOn,
   }: Props = $props();
 
   const noTimer = $derived(!view.timerRunning && !view.timerPaused && view.tempo !== 'async');
   const lastStep = $derived(view.stepIndex >= view.stepCount - 1 && view.round >= view.rounds);
+  /** Inside a cohort span the console shows the span overview and "Move everyone on". */
+  const inSpan = $derived(view.cohort !== null);
   /** Finishing the last structure ends the whole session. */
   const lastStructure = $derived(view.structureIndex >= view.structureCount - 1);
 
@@ -188,7 +195,7 @@
     {/if}
   {/each}
 
-  {#if view.gate?.open}
+  {#if view.gate?.open && !inSpan}
     <button
       type="button"
       class="btn btn-outline btn-sm"
@@ -202,7 +209,37 @@
     </button>
   {/if}
 
-  {#if confirmingFinish}
+  {#if inSpan}
+    {#if confirmingFinish}
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm finishing">
+        <p class="text-sm" data-testid="finish-confirm-text">
+          {#if lastStructure}
+            Finish and end the session? This ends the session for everyone.
+          {:else}
+            Finish this structure? Everyone moves to its summary.
+          {/if}
+        </p>
+        <button
+          type="button"
+          class="btn btn-error btn-sm"
+          data-testid="finish-confirm"
+          onclick={confirmFinish}
+        >
+          {lastStructure ? 'End the session' : 'Finish structure'}
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline btn-sm"
+          data-testid="finish-cancel"
+          onclick={() => (confirmingFinish = false)}
+        >
+          Cancel
+        </button>
+      </div>
+    {:else}
+      <CohortSpanPanel {view} {onCloseNode} {onMoveOn} onFinish={requestFinish} compact />
+    {/if}
+  {:else if confirmingFinish}
     <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm finishing">
       <p class="text-sm" data-testid="finish-confirm-text">
         {#if lastStructure}

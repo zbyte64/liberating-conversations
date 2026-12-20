@@ -52,6 +52,11 @@ function contributedBy(state: SessionState, stepId: string, peer: string): numbe
       continue;
     }
     if (value.scope === 'group') {
+      const node = state.cohorts?.nodes.find((candidate) => candidate.id === value.owner);
+      if (node !== undefined) {
+        if (node.members.includes(peer)) count += 1;
+        continue;
+      }
       const group = state.groups.find((candidate) => candidate.id === value.owner);
       if (group?.members.includes(peer)) count += 1;
     }
@@ -69,27 +74,55 @@ export function progressOf(
   view: FlowView,
   present: (peer: string) => boolean = () => false,
 ): StepProgress {
-  const step = currentStep(state);
+  const structure = state.current
+    ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
+    : undefined;
+  const step =
+    structure?.steps.find((candidate) => candidate.id === view.stepId) ?? currentStep(state);
   const stepId = view.stepId;
   const entry = state.stringIndex ?? 0;
+  const span = state.cohorts;
+  const stepIndex =
+    step === undefined || structure === undefined
+      ? -1
+      : structure.steps.findIndex((candidate) => candidate.id === step.id);
+  const viewerNode =
+    span !== null && view.cohort !== null && view.cohort.myNode !== null
+      ? span.nodes.find((candidate) => candidate.id === view.cohort?.myNode)
+      : undefined;
+  const nodeAtStep = (peer: string) =>
+    span === null || stepIndex < 0
+      ? undefined
+      : span.nodes.find(
+          (candidate) => candidate.stepIndex === stepIndex && candidate.members.includes(peer),
+        );
   const gateState =
     step !== undefined && state.gate !== null && state.gate.stepId === step.id ? state.gate : null;
-  const members = state.roster
-    .filter((member) => !member.agent)
-    .map((member): StepMemberProgress => ({
+  const humans = state.roster.filter((member) => !member.agent);
+  const listed =
+    viewerNode === undefined
+      ? humans
+      : humans.filter((member) => viewerNode.members.includes(member.peer));
+  const members = listed.map((member): StepMemberProgress => {
+    const node = span === null ? undefined : nodeAtStep(member.peer);
+    return {
       peer: member.peer,
       name: member.name,
       invited: member.invited === true,
       present: present(member.peer),
       contributed: step === undefined ? 0 : contributedBy(state, step.id, member.peer),
-      done: gateState?.done.includes(member.peer) ?? false,
+      done:
+        node !== undefined
+          ? node.gate.done.includes(member.peer)
+          : (gateState?.done.includes(member.peer) ?? false),
       nudged:
         step !== undefined &&
         (member.nudgedSteps ?? []).some(
           (nudge) => nudge.entry === entry && nudge.stepId === step.id,
         ),
       lastDigestAt: member.lastDigestAt ?? null,
-    }));
+    };
+  });
   return {
     stepId,
     stepTitle: view.stepTitle,

@@ -952,6 +952,142 @@ describe('MCP progress projection and reach ledger', () => {
   }, 20_000);
 });
 
+describe('MCP cohort overview and node close', () => {
+  it('serves the overview with counts and no content, and closes one node by nodeId', async () => {
+    const peer = await BridgePeer.start({
+      headless: true,
+      invite: inviteOf('rmcpcohort'),
+      name: 'Claude',
+      scope: [],
+    });
+    try {
+      peer.session.inner.admitPeer('a', 'Ada', ['contribute']);
+      peer.session.inner.admitPeer('b', 'Bo', ['contribute']);
+      const plan: LsStringPlan = {
+        id: 'mcp-cohort',
+        title: 'MCP cohort',
+        summary: 'A cohort step, then a sync step.',
+        invitation: 'What waits for each person?',
+        steps: [{ structureId: 'mcp-cohort', run: 'full', carryOver: [] }],
+        structures: [
+          {
+            id: 'mcp-cohort',
+            title: 'MCP cohort',
+            summary: 'A cohort step, then a sync step.',
+            invitation: 'What waits for each person?',
+            attribution: { authors: 'Test', url: 'https://example.test/mcp-cohort' },
+            steps: [
+              {
+                id: 'alone',
+                title: 'Write alone',
+                prompt: 'Write one line.',
+                grouping: { kind: 'solo' },
+                visibility: 'all',
+                durationMs: 60_000,
+                rounds: 1,
+                tempo: { kind: 'cohort', gate: { hand: true, silence: 'abstain' } },
+                artifacts: [
+                  {
+                    id: 'ideas',
+                    kind: 'notes',
+                    scope: 'participant',
+                    carry: 'own',
+                    label: 'Ideas',
+                  },
+                ],
+              },
+              {
+                id: 'talk',
+                title: 'Talk it through',
+                prompt: 'Share.',
+                grouping: { kind: 'all' },
+                visibility: 'all',
+                durationMs: 60_000,
+                rounds: 1,
+                artifacts: [],
+              },
+            ],
+          },
+        ],
+      };
+      peer.startString(plan);
+      await peer.waitFor(() => peer.view.stepId === 'alone');
+      const client = await clientFor(peer);
+      type StepResource = {
+        stepId: string;
+        cohort: null | {
+          myNode: string | null;
+          waitingFor: string[];
+          nodes: Array<{
+            id: string;
+            stepId: string;
+            members: string[];
+            state: string;
+            contributed: number;
+            done: number;
+          }>;
+        };
+      };
+      const readStep = async (): Promise<StepResource> => {
+        const resource = await client.readResource({ uri: 'libcon://step' });
+        return JSON.parse(resourceText(resource.contents) || '{}') as StepResource;
+      };
+
+      const posted = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'ideas', text: 'SECRET NOTE', onBehalfOf: 'a' },
+      });
+      expect(posted.isError ?? false, textOf(posted)).toBe(false);
+      const overview = await readStep();
+      expect(overview.stepId).toBe('alone');
+      expect(overview.cohort).not.toBeNull();
+      expect(overview.cohort?.myNode).toBeNull();
+      expect(overview.cohort?.nodes).toHaveLength(2);
+      const adaNode = overview.cohort?.nodes.find((node) => node.members.includes('Ada'));
+      expect(adaNode).toMatchObject({
+        stepId: 'alone',
+        members: ['Ada'],
+        state: 'open',
+        contributed: 1,
+        done: 0,
+      });
+      const overviewText = JSON.stringify(overview);
+      expect(overviewText).not.toContain('SECRET NOTE');
+
+      const contractResource = await client.readResource({ uri: 'libcon://contract' });
+      const contract = JSON.parse(resourceText(contractResource.contents) || '{}') as {
+        stepId: string;
+      };
+      expect(contract.stepId).toBe('alone');
+      const progressResource = await client.readResource({ uri: 'libcon://progress' });
+      const progressText = resourceText(progressResource.contents);
+      expect(progressText).not.toContain('SECRET NOTE');
+      const progress = JSON.parse(progressText || '{}') as {
+        stepId: string;
+        members: Array<{ peer: string; contributed: number }>;
+      };
+      expect(progress.stepId).toBe('alone');
+      expect(progress.members.find((member) => member.peer === 'a')?.contributed).toBe(1);
+
+      const unnamed = await client.callTool({ name: 'closeGate', arguments: {} });
+      expect(unnamed.isError).toBe(true);
+      expect(textOf(unnamed)).toContain('invalid');
+      const nodeId = adaNode?.id;
+      if (nodeId === undefined) throw new Error('Ada has a cohort node');
+      const closed = await client.callTool({ name: 'closeGate', arguments: { nodeId } });
+      expect(closed.isError ?? false, textOf(closed)).toBe(false);
+      await peer.waitFor(
+        () => peer.view.cohort?.nodes.find((node) => node.id === nodeId)?.state === 'closed',
+      );
+      const after = await readStep();
+      expect(after.cohort?.nodes.find((node) => node.id === nodeId)?.state).toBe('closed');
+      expect(after.cohort?.nodes.find((node) => node.id !== nodeId)?.state).toBe('open');
+    } finally {
+      await peer.close();
+    }
+  }, 20_000);
+});
+
 describe('plain HTTP over the bridge', () => {
   it('serves resources and tools with success and refusal bodies on an ephemeral port', async () => {
     const peer = await BridgePeer.start({

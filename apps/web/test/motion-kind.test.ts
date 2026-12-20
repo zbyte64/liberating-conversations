@@ -47,6 +47,17 @@ describe('the motion a view change gets', () => {
     expect(kindOf(view({ myGroup: null }), view())).toBe('regroup');
   });
 
+  it('regroups when my cohort node changes within a step', () => {
+    const previous = view({ cohort: { myNode: 'n2-1' } });
+    const next = view({ cohort: { myNode: 'n2-2' } });
+    expect(kindOf(previous, next)).toBe('regroup');
+  });
+
+  it('leaves an unchanged cohort node still', () => {
+    const previous = view({ cohort: { myNode: 'n2-1' } });
+    expect(kindOf(previous, view({ cohort: { myNode: 'n2-1' } }))).toBe('none');
+  });
+
   it('leaves an unchanged view still', () => {
     expect(kindOf(view(), view())).toBe('none');
   });

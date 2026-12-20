@@ -15,7 +15,7 @@
  */
 import { z } from 'zod';
 
-import { structureDefinitionSchema, tempoSchema } from './schema.js';
+import { cohortEligibilityIssue, structureDefinitionSchema, tempoSchema } from './schema.js';
 
 /**
  * One string-level side board (ADR 0035 §5): a free-standing note board that outlives every
@@ -142,6 +142,34 @@ export const expandedLsStringSchema = z
   .object({
     string: lsStringSchema,
     structures: z.array(structureDefinitionSchema),
+  })
+  .superRefine((expanded, ctx) => {
+    const byId = new Map(expanded.structures.map((structure) => [structure.id, structure]));
+    for (const [index, entry] of expanded.string.steps.entries()) {
+      if (entry.tempo === undefined) continue;
+      const structure = byId.get(entry.structureId);
+      if (structure === undefined) continue;
+      for (const [stepId, tempo] of Object.entries(entry.tempo)) {
+        const step = structure.steps.find((candidate) => candidate.id === stepId);
+        if (step === undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `unknown step ${stepId} in ${entry.structureId}`,
+            path: ['string', 'steps', index, 'tempo', stepId],
+          });
+          continue;
+        }
+        if (tempo.kind !== 'cohort') continue;
+        const issue = cohortEligibilityIssue(step);
+        if (issue !== undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `${stepId}: ${issue}`,
+            path: ['string', 'steps', index, 'tempo', stepId],
+          });
+        }
+      }
+    }
   })
   .meta({ id: 'ExpandedLsString' });
 

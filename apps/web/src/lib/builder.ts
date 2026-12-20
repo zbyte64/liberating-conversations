@@ -26,6 +26,7 @@ import {
   TEMPLATES,
   buildTemplate,
   checkCarryOvers,
+  cohortEligibilityIssue,
   consumedArtifacts,
   defaultCarryOver,
   findStructure,
@@ -451,18 +452,20 @@ function replace(draft: BuilderDraft, index: number, entry: DraftEntry): Builder
 function copyTempo(tempo: Tempo): Tempo {
   if (tempo.kind === 'sync') return { kind: 'sync' };
   const { gate } = tempo;
+  const copiedGate: Gate = {
+    ...(gate.deadline !== undefined ? { deadline: gate.deadline } : {}),
+    ...(gate.afterMs !== undefined ? { afterMs: gate.afterMs } : {}),
+    ...(gate.quorum !== undefined
+      ? { quorum: typeof gate.quorum === 'object' ? { allBut: gate.quorum.allBut } : gate.quorum }
+      : {}),
+    ...(gate.whenAllDone !== undefined ? { whenAllDone: gate.whenAllDone } : {}),
+    ...(gate.hand !== undefined ? { hand: gate.hand } : {}),
+    silence: gate.silence ?? 'abstain',
+  };
+  if (tempo.kind === 'cohort') return { kind: 'cohort', gate: copiedGate };
   return {
     kind: 'async',
-    gate: {
-      ...(gate.deadline !== undefined ? { deadline: gate.deadline } : {}),
-      ...(gate.afterMs !== undefined ? { afterMs: gate.afterMs } : {}),
-      ...(gate.quorum !== undefined
-        ? { quorum: typeof gate.quorum === 'object' ? { allBut: gate.quorum.allBut } : gate.quorum }
-        : {}),
-      ...(gate.whenAllDone !== undefined ? { whenAllDone: gate.whenAllDone } : {}),
-      ...(gate.hand !== undefined ? { hand: gate.hand } : {}),
-      silence: gate.silence ?? 'abstain',
-    },
+    gate: copiedGate,
     ...(tempo.personalTimerMs !== undefined ? { personalTimerMs: tempo.personalTimerMs } : {}),
   };
 }
@@ -498,13 +501,14 @@ function tempoKey(tempo: Tempo): string {
   if (copy.kind === 'sync') return 'sync';
   const { gate } = copy;
   return JSON.stringify({
+    kind: copy.kind,
     deadline: gate.deadline ?? null,
     afterMs: gate.afterMs ?? null,
     quorum: gate.quorum ?? null,
     whenAllDone: gate.whenAllDone === true,
     hand: gate.hand === true,
     silence: gate.silence ?? 'abstain',
-    personalTimerMs: copy.personalTimerMs ?? null,
+    personalTimerMs: copy.kind === 'async' ? (copy.personalTimerMs ?? null) : null,
   });
 }
 
@@ -518,6 +522,20 @@ export function tempoEquals(left: Tempo, right: Tempo): boolean {
 /** The start of a new async step's gate: it closes once everyone has marked done. */
 export function defaultAsyncTempo(): Tempo {
   return { kind: 'async', gate: { whenAllDone: true, silence: 'abstain' } };
+}
+
+/** The start of a cohort span's gate: each node closes once its members have marked done. */
+export function defaultCohortTempo(): { readonly kind: 'cohort'; readonly gate: Gate } {
+  return { kind: 'cohort', gate: { whenAllDone: true, silence: 'abstain' } };
+}
+
+/**
+ * Why a structure step cannot run with cohort tempo, or undefined when it can. The builder
+ * offers Cohort only where this says nothing; elsewhere the reason is shown beside the control.
+ */
+export function cohortUnavailableReason(structureId: string, stepId: string): string | undefined {
+  const step = findStructure(structureId)?.steps.find((candidate) => candidate.id === stepId);
+  return step === undefined ? undefined : cohortEligibilityIssue(step);
 }
 
 /** The tempo a draft entry runs a step at: its override, else the structure's own tempo. */
@@ -553,23 +571,28 @@ export function setStepTempo(
   });
 }
 
-/** Switch one step between the sitting timer (sync) and the gate (async). */
+/** Switch one step between the sitting timer (sync), the gate (async) and cohort tempo. */
 export function setStepTempoMode(
   draft: BuilderDraft,
   index: number,
   stepId: string,
-  mode: 'sync' | 'async',
+  mode: 'sync' | 'async' | 'cohort',
 ): BuilderDraft {
   const entry = draft.entries[index];
   if (!entry) return draft;
   const current = tempoOfStep(entry, entry.structureId, stepId);
   if (mode === 'sync') return setStepTempo(draft, index, stepId, { kind: 'sync' });
-  return setStepTempo(
-    draft,
-    index,
-    stepId,
-    current.kind === 'async' ? current : defaultAsyncTempo(),
-  );
+  if (mode === 'cohort') {
+    if (cohortUnavailableReason(entry.structureId, stepId) !== undefined) return draft;
+    if (current.kind === 'cohort') return draft;
+    const gate = current.kind === 'async' ? current.gate : defaultCohortTempo().gate;
+    return setStepTempo(draft, index, stepId, { kind: 'cohort', gate });
+  }
+  if (current.kind === 'async') return draft;
+  if (current.kind === 'cohort') {
+    return setStepTempo(draft, index, stepId, { kind: 'async', gate: current.gate });
+  }
+  return setStepTempo(draft, index, stepId, defaultAsyncTempo());
 }
 
 /** A change to one async step's gate; `null` clears an optional field. */
@@ -583,7 +606,7 @@ export interface GatePatch {
   readonly personalTimerMs?: number | null;
 }
 
-/** Change fields of an async step's gate, keeping the rest as they were. */
+/** Change fields of an async or cohort step's gate, keeping the rest as they were. */
 export function patchStepGate(
   draft: BuilderDraft,
   index: number,
@@ -593,7 +616,7 @@ export function patchStepGate(
   const entry = draft.entries[index];
   if (!entry) return draft;
   const current = tempoOfStep(entry, entry.structureId, stepId);
-  if (current.kind !== 'async') return draft;
+  if (current.kind === 'sync') return draft;
   const deadline = patch.deadline !== undefined ? patch.deadline : (current.gate.deadline ?? null);
   const afterMs = patch.afterMs !== undefined ? patch.afterMs : (current.gate.afterMs ?? null);
   const quorum = patch.quorum !== undefined ? patch.quorum : (current.gate.quorum ?? null);
@@ -601,8 +624,6 @@ export function patchStepGate(
     patch.whenAllDone !== undefined ? patch.whenAllDone : current.gate.whenAllDone === true;
   const hand = patch.hand !== undefined ? patch.hand : current.gate.hand === true;
   const silence = patch.silence ?? current.gate.silence ?? 'abstain';
-  const personalTimerMs =
-    patch.personalTimerMs !== undefined ? patch.personalTimerMs : (current.personalTimerMs ?? null);
   const gate: Gate = {
     ...(deadline !== null ? { deadline } : {}),
     ...(afterMs !== null ? { afterMs } : {}),
@@ -611,6 +632,11 @@ export function patchStepGate(
     ...(hand ? { hand: true } : {}),
     silence,
   };
+  if (current.kind === 'cohort') {
+    return setStepTempo(draft, index, stepId, { kind: 'cohort', gate });
+  }
+  const personalTimerMs =
+    patch.personalTimerMs !== undefined ? patch.personalTimerMs : (current.personalTimerMs ?? null);
   return setStepTempo(draft, index, stepId, {
     kind: 'async',
     gate,
@@ -936,13 +962,17 @@ export function build(draft: BuilderDraft): BuildResult {
     const structure = findStructure(step.structureId);
     if (!structure || step.tempo === undefined) continue;
     const stepIds = new Set(structure.steps.map((candidate) => candidate.id));
-    for (const stepId of Object.keys(step.tempo)) {
+    for (const [stepId, tempo] of Object.entries(step.tempo)) {
       if (!stepIds.has(stepId)) {
         issues.push({
           index,
           message: `There is no step "${stepId}" in ${structure.title}.`,
         });
+        continue;
       }
+      if (tempo.kind !== 'cohort') continue;
+      const stepIssue = cohortUnavailableReason(step.structureId, stepId);
+      if (stepIssue !== undefined) issues.push({ index, message: `${stepId}: ${stepIssue}` });
     }
   }
   if (issues.length > 0) return { ok: false, issues };

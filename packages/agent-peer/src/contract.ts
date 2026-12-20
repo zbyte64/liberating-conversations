@@ -168,9 +168,13 @@ function cardsOf(
   return cards;
 }
 
-/** The step contract derived from the current view and session state. */
+/** The step contract derived from the viewer's step (a cohort node's step inside a span). */
 export function stepContractOf(state: SessionState, view: FlowView): StepContract {
-  const step = currentStep(state);
+  const structure = state.current
+    ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
+    : undefined;
+  const step =
+    structure?.steps.find((candidate) => candidate.id === view.stepId) ?? currentStep(state);
   const base = {
     structureId: view.structureId,
     structureName: view.structureTitle,

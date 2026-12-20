@@ -16,8 +16,11 @@ import {
   FlowHost,
   FlowPeer,
   formatRemaining,
+  gateDeadlineAt,
   gateEligible,
+  holds,
   isCapability,
+  positionOf,
   clientOfGroup,
   remainingForClient,
   advanceHold,
@@ -43,6 +46,7 @@ import {
   type StepRole,
   type Artifact,
   type ArtifactPlan,
+  type CohortNode,
   type Command,
   type FlowTransport,
   type Gate,
@@ -209,18 +213,20 @@ export function planForString(string: LsString): LsStringPlan {
 function copyTempo(tempo: Tempo): Tempo {
   if (tempo.kind === 'sync') return { kind: 'sync' };
   const { gate } = tempo;
+  const copiedGate: Gate = {
+    ...(gate.deadline !== undefined ? { deadline: gate.deadline } : {}),
+    ...(gate.afterMs !== undefined ? { afterMs: gate.afterMs } : {}),
+    ...(gate.quorum !== undefined
+      ? { quorum: typeof gate.quorum === 'object' ? { allBut: gate.quorum.allBut } : gate.quorum }
+      : {}),
+    ...(gate.whenAllDone !== undefined ? { whenAllDone: gate.whenAllDone } : {}),
+    ...(gate.hand !== undefined ? { hand: gate.hand } : {}),
+    silence: gate.silence ?? 'abstain',
+  };
+  if (tempo.kind === 'cohort') return { kind: 'cohort', gate: copiedGate };
   return {
     kind: 'async',
-    gate: {
-      ...(gate.deadline !== undefined ? { deadline: gate.deadline } : {}),
-      ...(gate.afterMs !== undefined ? { afterMs: gate.afterMs } : {}),
-      ...(gate.quorum !== undefined
-        ? { quorum: typeof gate.quorum === 'object' ? { allBut: gate.quorum.allBut } : gate.quorum }
-        : {}),
-      ...(gate.whenAllDone !== undefined ? { whenAllDone: gate.whenAllDone } : {}),
-      ...(gate.hand !== undefined ? { hand: gate.hand } : {}),
-      silence: gate.silence ?? 'abstain',
-    },
+    gate: copiedGate,
     ...(tempo.personalTimerMs !== undefined ? { personalTimerMs: tempo.personalTimerMs } : {}),
   };
 }
@@ -463,6 +469,28 @@ export interface TimerPolicyView {
   readonly skippable: boolean;
 }
 
+/** One node of a cohort span, as the view lists it (counts only, never content). */
+export interface CohortNodeView {
+  readonly id: string;
+  readonly stepId: string;
+  readonly stepTitle: string;
+  /** Display names of the node's members. */
+  readonly members: readonly string[];
+  readonly state: 'waiting' | 'open' | 'closed';
+  /** How many members have contributed a live value in this node's step. */
+  readonly contributed: number;
+  /** How many members have marked themself done with the node's gate. */
+  readonly done: number;
+}
+
+/** The cohort span as one viewer sees it: their node, what they wait for, every node. */
+export interface CohortView {
+  readonly myNode: string | null;
+  /** Names of people in my next node's other, not-yet-closed inputs (empty unless waiting). */
+  readonly waitingFor: readonly string[];
+  readonly nodes: readonly CohortNodeView[];
+}
+
 /** The current async step's gate, as the view shows it (ADR 0036). */
 export interface GateView {
   readonly open: boolean;
@@ -625,10 +653,15 @@ export interface FlowView {
   readonly releasable?: readonly { readonly stepId: string; readonly artifactId: string }[];
   /** Timer actions the current step allows. */
   readonly timerPolicy: TimerPolicyView;
-  /** The current step's tempo: `async` runs a gate instead of the step timer. */
+  /**
+   * The current step's tempo: `async` runs a gate instead of the step timer. A cohort span
+   * reports `async` too (its gate is the viewer's node gate; the span is in `cohort`).
+   */
   readonly tempo: 'sync' | 'async';
-  /** The current async step's gate, or null on a sync step. */
+  /** The current async step's gate (a cohort node's gate inside a span), or null. */
   readonly gate: GateView | null;
+  /** The cohort span around this viewer, or null outside one. */
+  readonly cohort: CohortView | null;
   /** A personal timebox the step suggests (ms), or null; no engine state, per person. */
   readonly personalTimerMs: number | null;
   /** The summary screen, when one is showing. */
@@ -824,11 +857,10 @@ function refusedCommandOf(command: Command | RefusedCommand): RefusedCommand {
   };
 }
 
-/** Which step a state sits on: a refusal clears when the room moves to another step. */
-function stepIdentityOf(state: SessionState): string {
-  return `${state.stringIndex ?? ''}\u0000${state.current?.structureId ?? ''}\u0000${
-    state.current?.stepIndex ?? ''
-  }`;
+/** Which step a peer sits on: a refusal clears when that peer moves to another step. */
+function stepIdentityOf(state: SessionState, peer: string): string {
+  const at = positionOf(state, peer);
+  return `${state.stringIndex ?? ''}\u0000${at?.structureId ?? ''}\u0000${at?.stepIndex ?? ''}`;
 }
 
 /** True when a value carries a submission (a cleared ballot is not one). */
@@ -870,6 +902,35 @@ function gateQuorumNeeded(quorum: NonNullable<Gate['quorum']>, eligible: number)
   if (quorum === 'all') return eligible;
   if (typeof quorum === 'number') return quorum;
   return Math.max(0, eligible - quorum.allBut);
+}
+
+/** The members of a cohort node who count toward its gate (the engine's own rule). */
+function nodeEligiblePeers(state: SessionState, node: CohortNode): string[] {
+  return node.members.filter((peer) => {
+    const member = state.roster.find((candidate) => candidate.peer === peer);
+    if (member === undefined) return true;
+    return !state.banned.includes(peer) && holds(member, 'contribute');
+  });
+}
+
+/** The members of a cohort node who contributed a live value in the node's step. */
+function nodeContributorsOf(state: SessionState, step: StepPlan, node: CohortNode): Set<string> {
+  const declared = new Map(step.artifacts.map((artifact) => [artifact.id, artifact]));
+  const members = new Set(node.members);
+  const peers = new Set<string>();
+  for (const value of state.artifacts) {
+    if (value.stepId !== step.id || value.deleted === true) continue;
+    const artifact = declared.get(value.artifactId);
+    if (!artifact || !artifactContributes(artifact, value)) continue;
+    if (value.scope === 'group') {
+      if (value.owner === node.id) {
+        for (const peer of members) peers.add(peer);
+      }
+      continue;
+    }
+    if (members.has(value.owner)) peers.add(value.owner);
+  }
+  return peers;
 }
 
 /** The flow session behind one room page. */
@@ -1110,7 +1171,7 @@ export class FlowSession {
     this.#refusal = reason;
     this.#refusalId += 1;
     this.#refusedCommand = command === undefined ? null : refusedCommandOf(command);
-    this.#refusalStep = stepIdentityOf(this.#state());
+    this.#refusalStep = stepIdentityOf(this.#state(), this.#ownPeerId);
   }
 
   /** Record a refusal the resilience path received (it owns the host's command path). */
@@ -1363,7 +1424,7 @@ export class FlowSession {
     this.command({ type: 'release', artifactId, ...(stepId !== undefined ? { stepId } : {}) });
   }
 
-  /** Mark this person done with the current async step's gate (or no longer done). */
+  /** Mark this person done with their open cohort node's or current async step's gate. */
   markDone(done: boolean, stepId?: string, relayFor?: string): void {
     this.command({
       type: 'markDone',
@@ -1373,9 +1434,16 @@ export class FlowSession {
     });
   }
 
-  /** Close the current async step's gate by hand; the step stays until advanced. */
-  closeGate(stepId?: string): void {
-    this.command({ type: 'closeGate', ...(stepId !== undefined ? { stepId } : {}) });
+  /**
+   * Close an async step's gate by hand, or one cohort node inside a span (`facilitate`).
+   * The step stays until advanced.
+   */
+  closeGate(nodeId?: string, stepId?: string): void {
+    this.command({
+      type: 'closeGate',
+      ...(nodeId !== undefined ? { nodeId } : {}),
+      ...(stepId !== undefined ? { stepId } : {}),
+    });
   }
 
   /** Flag one entry of this person's own list ("control", "share"). */
@@ -1388,7 +1456,7 @@ export class FlowSession {
   /** Everything the page renders, derived from the current state. */
   view(): FlowView {
     const state = this.#state();
-    if (this.#refusal !== '' && stepIdentityOf(state) !== this.#refusalStep) {
+    if (this.#refusal !== '' && stepIdentityOf(state, this.#ownPeerId) !== this.#refusalStep) {
       this.#refusal = '';
       this.#refusedCommand = null;
       this.#refusalStep = '';
@@ -1419,11 +1487,43 @@ export class FlowSession {
       artifactId: string,
     ): 'all' | 'group' | 'agents-excluded' =>
       declaringStep(stepId, artifactId)?.visibility ?? 'group';
+    // A cohort span gives each person their own node and step; an agent, a late joiner or
+    // anyone outside every node sees the span overview instead.
+    const span = state.cohorts;
+    const structure = state.current
+      ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
+      : undefined;
+    const mySpanNodes =
+      span === null ? [] : span.nodes.filter((node) => node.members.includes(this.#ownPeerId));
+    const myOpenNode = mySpanNodes.find(
+      (node) => node.gate.opened !== null && node.gate.closed === null,
+    );
+    let myLatestNode: CohortNode | undefined;
+    for (const node of mySpanNodes) {
+      if (node.gate.opened === null) continue;
+      if (myLatestNode === undefined || node.stepIndex >= myLatestNode.stepIndex) {
+        myLatestNode = node;
+      }
+    }
+    const viewerNode = span !== null && !meAgent ? (myOpenNode ?? myLatestNode) : undefined;
+    const overview = span !== null && viewerNode === undefined;
+    const viewStepIndex =
+      span !== null
+        ? viewerNode !== undefined
+          ? viewerNode.stepIndex
+          : span.firstStep
+        : (state.current?.stepIndex ?? 0);
+    const step = structure?.steps[viewStepIndex];
     // Two boundaries, both view contracts (the room key is the trust boundary, ADR 0028):
     // a held value is its author's until a facilitator releases it, and an agent reads only
     // what the step shares with agents (plus its own values).
     // My group's members, for the role a client-hidden artifact is judged against.
-    const ownGroup = state.groups.find((group) => group.members.includes(this.#ownPeerId));
+    const ownGroup =
+      span !== null
+        ? viewerNode !== undefined
+          ? { id: viewerNode.id, members: viewerNode.members }
+          : undefined
+        : state.groups.find((group) => group.members.includes(this.#ownPeerId));
     const myMembers = ownGroup?.members ?? [];
     // A group-visible step (`visibility: 'group'`) keeps its material to the group: a person
     // who is not facilitating sees a value only when its owner is them, one of their group's
@@ -1479,10 +1579,6 @@ export class FlowSession {
       (!meAgent ||
         visibilityOf(value.stepId, value.artifactId) === 'all' ||
         value.owner === this.#ownPeerId);
-    const structure = state.current
-      ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
-      : undefined;
-    const step = state.current ? structure?.steps[state.current.stepIndex] : undefined;
     // The entry a note card was first written in, from its unique id: the structure that
     // carried it in is named on the board's provenance chip when it is not the running one.
     const originEntries = new Map<string, number>();
@@ -1509,7 +1605,7 @@ export class FlowSession {
     const leftBehind = (): Set<string> => {
       if (leftBehindCards !== undefined) return leftBehindCards;
       leftBehindCards = new Set();
-      const steps = structure?.steps.slice(0, (state.current?.stepIndex ?? -1) + 1) ?? [];
+      const steps = structure?.steps.slice(0, viewStepIndex + 1) ?? [];
       const order = new Map(steps.map((candidate, index) => [candidate.id, index]));
       for (const [index, filtering] of steps.entries()) {
         for (const declared of filtering.artifacts) {
@@ -1557,9 +1653,86 @@ export class FlowSession {
     const nameOf = (peer: string): string =>
       state.roster.find((member) => member.peer === peer)?.name ?? peer;
 
+    /** The span as this viewer sees it: every node with counts only, and my own wait. */
+    const cohort: CohortView | null = (() => {
+      if (span === null) return null;
+      const nodes: CohortNodeView[] = span.nodes.map((node) => {
+        const members = node.members.filter((peer) =>
+          state.roster.some((member) => member.peer === peer),
+        );
+        const nodeStep = structure?.steps[node.stepIndex];
+        const contributors =
+          nodeStep === undefined ? new Set<string>() : nodeContributorsOf(state, nodeStep, node);
+        return {
+          id: node.id,
+          stepId: nodeStep?.id ?? '',
+          stepTitle: nodeStep?.title ?? '',
+          members: members.map(nameOf),
+          state:
+            node.gate.closed !== null ? 'closed' : node.gate.opened !== null ? 'open' : 'waiting',
+          contributed: node.members.filter((peer) => contributors.has(peer)).length,
+          done: node.gate.done.length,
+        };
+      });
+      let waitingFor: string[] = [];
+      if (viewerNode !== undefined && viewerNode.gate.closed !== null) {
+        let nextNode: CohortNode | undefined;
+        for (const node of span.nodes) {
+          if (node.stepIndex <= viewerNode.stepIndex) continue;
+          if (!node.members.includes(this.#ownPeerId)) continue;
+          if (nextNode === undefined || node.stepIndex < nextNode.stepIndex) nextNode = node;
+        }
+        const names: string[] = [];
+        const addPeers = (node: CohortNode): void => {
+          for (const peer of node.members) {
+            if (peer === this.#ownPeerId) continue;
+            if (!state.roster.some((member) => member.peer === peer)) continue;
+            const name = nameOf(peer);
+            if (!names.includes(name)) names.push(name);
+          }
+        };
+        if (nextNode !== undefined) {
+          if (nextNode.gate.opened === null && nextNode.gate.closed === null) {
+            for (const inputId of nextNode.inputs) {
+              const input = span.nodes.find((candidate) => candidate.id === inputId);
+              if (
+                input === undefined ||
+                input.gate.closed !== null ||
+                input.members.includes(this.#ownPeerId)
+              ) {
+                continue;
+              }
+              addPeers(input);
+            }
+          }
+        } else {
+          // Last level of the span: the room waits for every last-level node to close.
+          const lastStep = span.nodes.reduce(
+            (last, node) => Math.max(last, node.stepIndex),
+            span.firstStep,
+          );
+          for (const node of span.nodes) {
+            if (node.stepIndex !== lastStep || node.id === viewerNode.id) continue;
+            if (node.gate.closed !== null) continue;
+            if (node.gate.opened !== null) {
+              addPeers(node);
+              continue;
+            }
+            for (const inputId of node.inputs) {
+              const input = span.nodes.find((candidate) => candidate.id === inputId);
+              if (input === undefined || input.gate.closed !== null) continue;
+              addPeers(input);
+            }
+          }
+        }
+        waitingFor = names;
+      }
+      return { myNode: viewerNode?.id ?? null, waitingFor, nodes };
+    })();
+
     // A group keeps a removed or departed person's id (they may be placed back on return), but
     // the people a page names are the ones in the room: never "With p5".
-    const groups: GroupView[] = state.groups.map((group) => {
+    const groupViewOf = (group: { readonly id: string; readonly members: readonly string[] }) => {
       const members = group.members.filter((peer) =>
         state.roster.some((member) => member.peer === peer),
       );
@@ -1569,12 +1742,18 @@ export class FlowSession {
         members,
         client: step === undefined ? undefined : clientOfGroup(step, group.members),
       };
-    });
-    const myGroup = groups.find((group) =>
-      state.groups
-        .find((candidate) => candidate.id === group.id)
-        ?.members.includes(this.#ownPeerId),
-    );
+    };
+    // Inside a span a person sees only their own node's group; the overview sees none.
+    const groups: GroupView[] =
+      span !== null
+        ? viewerNode !== undefined
+          ? [groupViewOf(viewerNode)]
+          : []
+        : state.groups.map(groupViewOf);
+    const myGroup =
+      ownGroup === undefined || overview
+        ? undefined
+        : groups.find((group) => group.id === ownGroup.id);
 
     // A note's owner is a peer for participant-scoped artifacts and a group id for
     // group-scoped ones; the view resolves both to a display name.
@@ -1746,6 +1925,7 @@ export class FlowSession {
         (artifact) =>
           artifact.scope === 'participant' &&
           !ratingIds.has(artifact.artifactId) &&
+          artifact.stepId === step?.id &&
           visible(artifact),
       )
       .map((artifact) => ({ name: nameOfOwner(artifact.owner), text: artifact.text }));
@@ -2456,39 +2636,63 @@ export class FlowSession {
     const boards = boardViews(state, nameOfOwner);
     const openSeats = step === undefined ? undefined : openSeatsView(state, step, this.#ownPeerId);
     const timer = step?.timer;
-    const gateConfig = step?.tempo?.kind === 'async' ? step.tempo.gate : undefined;
-    const gateState =
-      step !== undefined && state.gate !== null && state.gate.stepId === step.id
-        ? state.gate
-        : null;
+    const gateConfig =
+      span !== null
+        ? viewerNode !== undefined && step?.tempo?.kind === 'cohort'
+          ? step.tempo.gate
+          : undefined
+        : step?.tempo?.kind === 'async'
+          ? step.tempo.gate
+          : undefined;
     const gate: GateView | null = (() => {
-      if (step === undefined || gateState === null || gateConfig === undefined) return null;
-      const eligible = gateEligible(state);
-      const contributors = gateContributorsOf(state, step);
-      const have = eligible.filter((member) => contributors.has(member.peer)).length;
-      const deadlineAt = gateState.deadlineAt;
+      if (overview || step === undefined || gateConfig === undefined) return null;
+      let closed: { readonly at: number; readonly reason: GateCloseReason } | null;
+      let deadlineAt: number | null;
+      let done: readonly string[];
+      let abstained: readonly string[];
+      let eligiblePeers: readonly string[];
+      let contributors: Set<string>;
+      if (span !== null && viewerNode !== undefined) {
+        if (viewerNode.gate.opened === null) return null;
+        closed = viewerNode.gate.closed;
+        deadlineAt = gateDeadlineAt(gateConfig, viewerNode.gate.opened);
+        done = viewerNode.gate.done;
+        abstained = viewerNode.gate.abstained;
+        eligiblePeers = nodeEligiblePeers(state, viewerNode);
+        contributors = nodeContributorsOf(state, step, viewerNode);
+      } else {
+        if (state.gate === null || state.gate.stepId !== step.id) return null;
+        closed = state.gate.closed;
+        deadlineAt = state.gate.deadlineAt;
+        done = state.gate.done;
+        abstained = state.gate.abstained;
+        eligiblePeers = gateEligible(state).map((member) => member.peer);
+        contributors = gateContributorsOf(state, step);
+      }
+      const have = eligiblePeers.filter((peer) => contributors.has(peer)).length;
       return {
-        open: gateState.closed === null,
-        closedReason: gateState.closed?.reason ?? null,
+        open: closed === null,
+        closedReason: closed?.reason ?? null,
         deadlineAt,
         remainingMs:
           deadlineAt === null ? null : Math.max(0, deadlineAt - this.#hostOffset() - this.#now()),
         quorum:
           gateConfig.quorum === undefined
             ? null
-            : { needed: gateQuorumNeeded(gateConfig.quorum, eligible.length), have },
+            : { needed: gateQuorumNeeded(gateConfig.quorum, eligiblePeers.length), have },
         done: {
-          count: gateState.done.length,
-          total: eligible.length,
-          mine: gateState.done.includes(this.#ownPeerId),
+          count: done.length,
+          total: eligiblePeers.length,
+          mine: done.includes(this.#ownPeerId),
         },
         whenAllDone: gateConfig.whenAllDone === true,
         hand: gateConfig.hand === true,
         silence: gateConfig.silence,
-        abstained: gateState.abstained.map(nameOf),
+        abstained: abstained.map(nameOf),
       };
     })();
-    const tempo: 'sync' | 'async' = step?.tempo?.kind === 'async' ? 'async' : 'sync';
+    const tempo: 'sync' | 'async' =
+      span !== null || step?.tempo?.kind === 'async' ? 'async' : 'sync';
     const personalTimerMs =
       step?.tempo?.kind === 'async' ? (step.tempo.personalTimerMs ?? null) : null;
     const clusters = state.clusters
@@ -2555,7 +2759,7 @@ export class FlowSession {
       .filter((partner, index, all) => all.indexOf(partner) === index)
       .map((partner) => ({ partner, partnerName: nameOf(partner) }));
     const priorRungs: Array<FlowView['priorRungs'][number]> = [];
-    const earlier = structure?.steps.slice(0, state.current?.stepIndex ?? 0) ?? [];
+    const earlier = structure?.steps.slice(0, viewStepIndex) ?? [];
     // A scenario matrix's axes are the cards an earlier step dotted most: keep that step's
     // votes, and every rung of the artifacts it declares, since a carried card's text sits in
     // the record at the step it was last written in.
@@ -2685,7 +2889,7 @@ export class FlowSession {
       stepTitle: step?.title ?? '',
       question: entry?.invitation ?? state.string.invitation ?? structure?.invitation ?? '',
       prompt: entry?.prompt ?? step?.prompt ?? '',
-      stepIndex: state.current?.stepIndex ?? 0,
+      stepIndex: viewStepIndex,
       stepCount: structure?.steps.length ?? 0,
       structureId: structure?.id ?? '',
       structureTitle: structure?.title ?? '',
@@ -2722,14 +2926,14 @@ export class FlowSession {
           ...(spotlight.client !== undefined ? { client: spotlight.client } : {}),
           consultants: [...spotlight.consultants],
         })),
-      myNotes: ownNotes.join('\n\n'),
-      myNotesBoard,
-      myCard,
-      myScore,
-      routing: routingView,
-      ratings,
-      countdown,
-      releasable,
+      myNotes: overview ? '' : ownNotes.join('\n\n'),
+      myNotesBoard: overview ? [] : myNotesBoard,
+      myCard: overview ? null : myCard,
+      myScore: overview ? null : myScore,
+      routing: overview ? null : routingView,
+      ratings: overview ? [] : ratings,
+      countdown: overview ? false : countdown,
+      releasable: overview ? [] : releasable,
       structureSteps: (structure?.steps ?? []).map((candidate) => ({
         id: candidate.id,
         title: candidate.title,
@@ -2738,14 +2942,14 @@ export class FlowSession {
           ? { activeZone: candidate.surface.activeZone }
           : {}),
       })),
-      harvest,
-      artifacts,
-      dots,
-      myDots,
-      placements,
-      choices,
-      sealed,
-      slotTallies: slotTallyViews,
+      harvest: overview ? [] : harvest,
+      artifacts: overview ? [] : artifacts,
+      dots: overview ? [] : dots,
+      myDots: overview ? [] : myDots,
+      placements: overview ? [] : placements,
+      choices: overview ? [] : choices,
+      sealed: overview ? [] : sealed,
+      slotTallies: overview ? [] : slotTallyViews,
       boards,
       ...(openSeats !== undefined ? { openSeats } : {}),
       timerPolicy: {
@@ -2758,6 +2962,7 @@ export class FlowSession {
       remainingMs,
       tempo,
       gate,
+      cohort,
       personalTimerMs,
       timerRunning: state.timer?.endsAt !== undefined,
       timerPaused: state.timer !== null && state.timer.remainingMs !== undefined,
@@ -2778,9 +2983,9 @@ export class FlowSession {
         agent: state.roster.find((member) => member.peer === proposal.by)?.agent === true,
         string: proposal.string,
       })),
-      clusters,
-      tags,
-      ...(step?.surface
+      clusters: overview ? [] : clusters,
+      tags: overview ? [] : tags,
+      ...(step?.surface && !overview
         ? {
             surface: {
               component: step.surface.component,
@@ -2802,13 +3007,17 @@ export class FlowSession {
             },
           }
         : {}),
-      heldArtifacts: declared
-        .filter((artifact) => artifact.held === true && resolvedRevealOf(artifact) === 'release')
-        .map((artifact) => artifact.id),
-      heldCounts,
-      trail,
-      priorRungs,
-      entryTags,
+      heldArtifacts: overview
+        ? []
+        : declared
+            .filter(
+              (artifact) => artifact.held === true && resolvedRevealOf(artifact) === 'release',
+            )
+            .map((artifact) => artifact.id),
+      heldCounts: overview ? {} : heldCounts,
+      trail: overview ? [] : trail,
+      priorRungs: overview ? [] : priorRungs,
+      entryTags: overview ? [] : entryTags,
       activity: activityOf(state, this.log),
     };
   }

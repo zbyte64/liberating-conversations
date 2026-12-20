@@ -61,6 +61,7 @@
   import Console from '#lib/room/Console.svelte';
   import ConsolePanel from '#lib/room/ConsolePanel.svelte';
   import ProgressLine from '#lib/room/ProgressLine.svelte';
+  import { waitingLine } from '#lib/room/cohort-state';
   import Door from '#lib/room/Door.svelte';
   import PersonalLinks from '#lib/room/PersonalLinks.svelte';
   import Proposals from '#lib/room/Proposals.svelte';
@@ -214,7 +215,7 @@
   setUndoContext(undo);
   let undoStep = '';
   $effect(() => {
-    const step = flowView?.stepId ?? '';
+    const step = `${flowView?.stepId ?? ''}:${flowView?.cohort?.myNode ?? ''}`;
     if (step === undoStep) return;
     undoStep = step;
     undo.clear();
@@ -226,7 +227,7 @@
   $effect(() => {
     const view = flowView;
     if (!running || !view) return;
-    const key = `${view.structureIndex}:${view.stepId}:${view.round}`;
+    const key = `${view.structureIndex}:${view.stepId}:${view.round}:${view.cohort?.myNode ?? ''}`;
     if (key === shownStep) return;
     shownStep = key;
     const round = view.rounds > 1 ? `, round ${view.round} of ${view.rounds}` : '';
@@ -1195,6 +1196,9 @@
   });
   const showAnchor = $derived(running || (preStart && wide));
   const showConsole = $derived(running && flowView?.canFacilitate === true);
+  /** The line a member sees while their cohort node is closed and the next has not opened. */
+  const cohortWait = $derived(waitingLine(flowView?.cohort ?? null));
+  const cohortWaiting = $derived(cohortWait !== '');
   /** The running structure's definition: its summary, attribution and facilitator notes. */
   const structure = $derived(flowView ? findStructure(flowView.structureId) : undefined);
   /** The running step's visibility: who sees what it writes (the composer's audience line). */
@@ -1203,7 +1207,7 @@
   );
   /** A step that draws no surface of its own takes its writing in the anchor's composer. */
   const showComposer = $derived(
-    flowView !== null && surfaceFor(flowView.surface?.component) === null,
+    flowView !== null && surfaceFor(flowView.surface?.component) === null && !cohortWaiting,
   );
   const facilitatorNote = $derived(
     structure?.steps.find((step) => step.id === flowView?.stepId)?.facilitatorNote,
@@ -1701,6 +1705,8 @@
       onRelease={(artifactId) => flow?.release(artifactId)}
       onStartTimer={() => flow?.startTimer()}
       onCloseGate={() => flow?.closeGate()}
+      onCloseNode={(nodeId) => flow?.closeGate(nodeId)}
+      onMoveOn={() => flow?.advance()}
     />
   {/if}
 {/snippet}
@@ -1711,7 +1717,7 @@
       artifacts={flowView.artifacts}
       ownPeerId={flow?.ownPeerId ?? ''}
       visibility={stepVisibility}
-      stepKey={`${flowView.structureIndex}:${flowView.stepId}:${flowView.round}`}
+      stepKey={`${flowView.structureIndex}:${flowView.stepId}:${flowView.round}:${flowView.cohort?.myNode ?? ''}`}
       routing={flowView.routing}
       myCard={flowView.myCard}
       onSaveNote={(artifactId, text, attachedTo, options) =>
@@ -1725,7 +1731,16 @@
 
 {#snippet anchorNode()}
   {#if running && flowView}
-    {#key `${flowView.structureIndex}:${flowView.stepId}:${flowView.round}`}
+    {#if cohortWaiting}
+      <p
+        class="mx-4 mb-2 rounded-field bg-base-200 px-3 py-2 text-sm font-semibold md:mx-0"
+        role="status"
+        data-testid="cohort-waiting"
+      >
+        {cohortWait}
+      </p>
+    {/if}
+    {#key `${flowView.structureIndex}:${flowView.stepId}:${flowView.round}:${flowView.cohort?.myNode ?? ''}`}
       <div in:fly={{ y: 24, duration: reducedMotion() ? 0 : 360, easing: quintOut }}>
         <StepAnchor
           view={flowView}
@@ -1978,6 +1993,8 @@
         onFinishStructure={() => flow?.finishStructure()}
         onRelease={(artifactId) => flow?.release(artifactId)}
         onCloseGate={() => flow?.closeGate()}
+        onCloseNode={(nodeId) => flow?.closeGate(nodeId)}
+        onMoveOn={() => flow?.advance()}
         onGrant={(peer, capabilities) => flow?.grant(peer, capabilities)}
         onRevoke={(peer, capabilities) => flow?.revoke(peer, capabilities)}
         onKick={(peer) => flow?.kick(peer)}
@@ -2319,42 +2336,47 @@
           class:overflow-y-auto={exportInBoard}
           bind:this={surfaceRoot}
         >
-          <FlowPanels
-            view={flowView}
-            timeLeft={liveTimeLeft}
-            ownPeerId={flow?.ownPeerId ?? ''}
-            {boardsOpen}
-            onNextStructure={() => flow?.nextStructure()}
-            onSaveNote={(artifact, text, attachedTo, broughtFrom, options) =>
-              flow?.saveNote(artifact, text, attachedTo, broughtFrom, options)}
-            onVote={(options) => flow?.vote(options)}
-            onRelease={(artifactId, stepId) => flow?.release(artifactId, stepId)}
-            onRate={(artifactId, noteId, score) => flow?.rate({ artifactId, noteId, score })}
-            onChoose={(artifactId, noteId, option) => flow?.choose(artifactId, noteId, option)}
-            onPlaceCard={(artifactId, noteId, values) =>
-              flow?.placeCard(artifactId, noteId, values)}
-            onJoinCommitment={(options) => flow?.joinCommitment(options)}
-            onTakeSeat={() => flow?.takeSeat()}
-            onLeaveSeat={(peer) => flow?.leaveSeat(peer)}
-            onPostBoardNote={(boardId, text) => flow?.postBoardNote(boardId, text)}
-            onEditBoardNote={(boardId, noteId, text) => flow?.editBoardNote(boardId, noteId, text)}
-            onDeleteBoardNote={(boardId, noteId) => flow?.deleteBoardNote(boardId, noteId)}
-            onMarkBoardNote={(boardId, noteId, status) =>
-              flow?.markBoardNote(boardId, noteId, status)}
-            onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
-            onEditNote={(artifactId, noteId, text, attachedTo) =>
-              flow?.editNote(artifactId, noteId, text, attachedTo)}
-            onMoveNote={(artifactId, noteId, x, y) => flow?.moveNote(artifactId, noteId, x, y)}
-            onMarkNote={(artifactId, noteId, status, reason) =>
-              flow?.markNote(artifactId, noteId, status, reason)}
-            onSpotlight={(round, change) => flow?.spotlight(round, change)}
-            onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
-            onMakeListener={(artifactId, noteId) => flow?.makeListener(artifactId, noteId)}
-            onSetPosition={(artifactId, axis, value) => flow?.setPosition(artifactId, axis, value)}
-            onLink={(artifactId, from, to, relation) => flow?.link(artifactId, from, to, relation)}
-            onDraw={(artifactId, mark) => flow?.draw(artifactId, mark)}
-            onUndoMark={(artifactId) => flow?.undoMark(artifactId)}
-          />
+          <div class="min-h-0 flex-1" class:cohort-read-only={cohortWaiting} inert={cohortWaiting}>
+            <FlowPanels
+              view={flowView}
+              timeLeft={liveTimeLeft}
+              ownPeerId={flow?.ownPeerId ?? ''}
+              {boardsOpen}
+              onNextStructure={() => flow?.nextStructure()}
+              onSaveNote={(artifact, text, attachedTo, broughtFrom, options) =>
+                flow?.saveNote(artifact, text, attachedTo, broughtFrom, options)}
+              onVote={(options) => flow?.vote(options)}
+              onRelease={(artifactId, stepId) => flow?.release(artifactId, stepId)}
+              onRate={(artifactId, noteId, score) => flow?.rate({ artifactId, noteId, score })}
+              onChoose={(artifactId, noteId, option) => flow?.choose(artifactId, noteId, option)}
+              onPlaceCard={(artifactId, noteId, values) =>
+                flow?.placeCard(artifactId, noteId, values)}
+              onJoinCommitment={(options) => flow?.joinCommitment(options)}
+              onTakeSeat={() => flow?.takeSeat()}
+              onLeaveSeat={(peer) => flow?.leaveSeat(peer)}
+              onPostBoardNote={(boardId, text) => flow?.postBoardNote(boardId, text)}
+              onEditBoardNote={(boardId, noteId, text) =>
+                flow?.editBoardNote(boardId, noteId, text)}
+              onDeleteBoardNote={(boardId, noteId) => flow?.deleteBoardNote(boardId, noteId)}
+              onMarkBoardNote={(boardId, noteId, status) =>
+                flow?.markBoardNote(boardId, noteId, status)}
+              onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
+              onEditNote={(artifactId, noteId, text, attachedTo) =>
+                flow?.editNote(artifactId, noteId, text, attachedTo)}
+              onMoveNote={(artifactId, noteId, x, y) => flow?.moveNote(artifactId, noteId, x, y)}
+              onMarkNote={(artifactId, noteId, status, reason) =>
+                flow?.markNote(artifactId, noteId, status, reason)}
+              onSpotlight={(round, change) => flow?.spotlight(round, change)}
+              onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
+              onMakeListener={(artifactId, noteId) => flow?.makeListener(artifactId, noteId)}
+              onSetPosition={(artifactId, axis, value) =>
+                flow?.setPosition(artifactId, axis, value)}
+              onLink={(artifactId, from, to, relation) =>
+                flow?.link(artifactId, from, to, relation)}
+              onDraw={(artifactId, mark) => flow?.draw(artifactId, mark)}
+              onUndoMark={(artifactId) => flow?.undoMark(artifactId)}
+            />
+          </div>
           {#if flow && sessionState && flowView && exportAvailable && exportInBoard}
             <div class="px-4 pb-8 md:px-8">
               <SessionExport
@@ -2374,3 +2396,11 @@
     {/if}
   {/if}
 </Stage>
+
+<style>
+  /* A waiting member sees their closed node's step read-only: no add/edit composers. */
+  .cohort-read-only :global(.board-composer),
+  .cohort-read-only :global(.tear-strip) {
+    display: none;
+  }
+</style>

@@ -728,6 +728,7 @@
       ],
       "timer": null,
       "gate": null,
+      "cohorts": null,
       "summary": {
         "stringIndex": 1,
         "structureId": "fifteen-percent-solutions",

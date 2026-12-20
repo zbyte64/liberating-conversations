@@ -518,6 +518,22 @@
             "kind",
             "gate"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cohort"
+            },
+            "gate": {
+              "$ref": "#/$defs/Gate"
+            }
+          },
+          "required": [
+            "kind",
+            "gate"
+          ]
         }
       ]
     },

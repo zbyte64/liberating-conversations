@@ -7,16 +7,23 @@ import type { FlowView } from '@libcon/agent-peer';
 /** The motion a view change gets (catalog §2.3). Only state changes move things. */
 export type MotionKind = 'carry' | 'regroup' | 'none';
 
-export type MotionView = Pick<FlowView, 'started' | 'stepId' | 'round' | 'myGroup'>;
+export type MotionView = Pick<FlowView, 'started' | 'stepId' | 'round' | 'myGroup'> & {
+  /** The viewer's cohort node in a span; absent or null outside one. */
+  readonly cohort?: { readonly myNode: string | null } | null;
+};
 
 const groupKey = (group: MotionView['myGroup']): string =>
   group === null ? '' : [...group.members].sort().join('\u0000');
 
-/** Classify a view change: a new step carries cards, a new round or group regroups them. */
+/** Classify a view change: a new step carries cards, a new round, group or node regroups them. */
 export function kindOf(previous: MotionView | null, next: MotionView): MotionKind {
   if (previous === null || !previous.started) return 'none';
   if (previous.stepId !== next.stepId) return 'carry';
-  if (previous.round !== next.round || groupKey(previous.myGroup) !== groupKey(next.myGroup)) {
+  if (
+    previous.round !== next.round ||
+    groupKey(previous.myGroup) !== groupKey(next.myGroup) ||
+    (previous.cohort?.myNode ?? '') !== (next.cohort?.myNode ?? '')
+  ) {
     return 'regroup';
   }
   return 'none';

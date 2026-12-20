@@ -42,6 +42,7 @@
     setDuration,
     setInvitation,
     setStepTempoMode,
+    cohortUnavailableReason,
     setStringField,
     startFresh as freshDraft,
     stringTimeMs,
@@ -212,7 +213,7 @@
     const entry = draft.entries[index];
     if (!entry) return;
     const tempo = tempoOfStep(entry, entry.structureId, stepId);
-    const gate = tempo.kind === 'async' ? tempo.gate : undefined;
+    const gate = tempo.kind === 'sync' ? undefined : tempo.gate;
     const patch =
       mode === 'none'
         ? { deadline: null, afterMs: null }
@@ -237,7 +238,7 @@
     const entry = draft.entries[index];
     if (!entry) return;
     const tempo = tempoOfStep(entry, entry.structureId, stepId);
-    const quorum = tempo.kind === 'async' ? tempo.gate.quorum : undefined;
+    const quorum = tempo.kind === 'sync' ? undefined : tempo.gate.quorum;
     const next =
       mode === 'none'
         ? null
@@ -425,12 +426,14 @@
             <fieldset class="flex flex-col gap-3">
               <legend class="mb-1 text-sm font-semibold">How each step runs</legend>
               <p class="text-sm opacity-75">
-                Sync runs a step timer. Async closes the step when its gate closes instead.
+                Sync runs a step timer. Async closes the step when its gate closes instead. Cohort
+                gives each pair or group its own gate, so one group can move on before another.
               </p>
               {#each structure.steps as step (step.id)}
                 {@const tempo = tempoOfStep(entry, entry.structureId, step.id)}
+                {@const cohortIssue = cohortUnavailableReason(entry.structureId, step.id)}
                 {@const asyncTempo = tempo.kind === 'async' ? tempo : null}
-                {@const gate = asyncTempo?.gate ?? null}
+                {@const gate = tempo.kind === 'sync' ? null : tempo.gate}
                 {@const deadlineMode =
                   gate?.deadline !== undefined
                     ? 'datetime'
@@ -467,15 +470,28 @@
                               draft,
                               index,
                               step.id,
-                              event.currentTarget.value as 'sync' | 'async',
+                              event.currentTarget.value as 'sync' | 'async' | 'cohort',
                             ),
                           )}
                       >
                         <option value="sync">Sync</option>
                         <option value="async">Async</option>
+                        {#if cohortIssue === undefined}
+                          <option value="cohort">Cohort</option>
+                        {/if}
                       </select>
                     </label>
                   </div>
+
+                  {#if cohortIssue !== undefined}
+                    <p
+                      class="text-xs opacity-75"
+                      data-testid="builder-cohort-unavailable"
+                      data-step={step.id}
+                    >
+                      Cohort is unavailable here: {cohortIssue}.
+                    </p>
+                  {/if}
 
                   {#if gate}
                     <div class="grid gap-3 sm:grid-cols-2">
@@ -690,39 +706,41 @@
                         </select>
                       </label>
 
-                      <label class="flex flex-col gap-1 text-sm">
-                        <span class="font-semibold">Personal timebox (minutes)</span>
-                        <input
-                          type="number"
-                          class="input input-sm w-24 bg-base-200 tabular"
-                          min="1"
-                          max="60"
-                          step="1"
-                          placeholder="None"
-                          data-testid="builder-gate-personal-minutes"
-                          data-step={step.id}
-                          value={asyncTempo?.personalTimerMs === undefined
-                            ? ''
-                            : asyncTempo.personalTimerMs / 60_000}
-                          oninput={(event) => {
-                            const raw = event.currentTarget.value;
-                            const minutes = raw.trim() === '' ? null : Number(raw);
-                            const ms =
-                              minutes === null
-                                ? null
-                                : Number.isFinite(minutes)
-                                  ? Math.round(minutes * 60_000)
-                                  : 0;
-                            update(
-                              patchStepGate(draft, index, step.id, { personalTimerMs: ms }),
-                              `tempo:${index}:${step.id}:personal`,
-                            );
-                          }}
-                        />
-                        <span class="text-xs opacity-75">
-                          Optional; each person starts their own, 1 to 60 minutes.
-                        </span>
-                      </label>
+                      {#if tempo.kind === 'async'}
+                        <label class="flex flex-col gap-1 text-sm">
+                          <span class="font-semibold">Personal timebox (minutes)</span>
+                          <input
+                            type="number"
+                            class="input input-sm w-24 bg-base-200 tabular"
+                            min="1"
+                            max="60"
+                            step="1"
+                            placeholder="None"
+                            data-testid="builder-gate-personal-minutes"
+                            data-step={step.id}
+                            value={asyncTempo?.personalTimerMs === undefined
+                              ? ''
+                              : asyncTempo.personalTimerMs / 60_000}
+                            oninput={(event) => {
+                              const raw = event.currentTarget.value;
+                              const minutes = raw.trim() === '' ? null : Number(raw);
+                              const ms =
+                                minutes === null
+                                  ? null
+                                  : Number.isFinite(minutes)
+                                    ? Math.round(minutes * 60_000)
+                                    : 0;
+                              update(
+                                patchStepGate(draft, index, step.id, { personalTimerMs: ms }),
+                                `tempo:${index}:${step.id}:personal`,
+                              );
+                            }}
+                          />
+                          <span class="text-xs opacity-75">
+                            Optional; each person starts their own, 1 to 60 minutes.
+                          </span>
+                        </label>
+                      {/if}
                     </div>
                   {/if}
                 </div>

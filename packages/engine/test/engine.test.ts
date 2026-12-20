@@ -442,6 +442,19 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
     expect(replica.expected).toBe(host.state.seq);
   });
 
+  it('restores a snapshot saved before gates and cohort spans existed', () => {
+    const { host } = newHost();
+    join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });
+    accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    // An owner's saved room or an exported file from before these fields were added.
+    const { gate: _gate, cohorts: _cohorts, ...older } = snapshotOf(host.state, 0).state;
+    const replica = new Replica(older as never);
+    expect(replica.state.gate).toBeNull();
+    expect(replica.state.cohorts).toBeNull();
+    const posted = accept(host, 'p1', { type: 'postNote', artifactId: 'notes', text: 'later' });
+    for (const event of posted) expect(replica.apply(event).kind).toBe('applied');
+  });
+
   it('detects a gap and asks for a snapshot instead of applying out of order', () => {
     const { host } = newHost();
     join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });

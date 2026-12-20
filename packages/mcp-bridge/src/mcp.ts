@@ -218,6 +218,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         remainingMs: view.remainingMs,
         tempo: view.tempo,
         gate: view.gate,
+        cohort: view.cohort,
         personalTimerMs: view.personalTimerMs,
         timerRunning: view.timerRunning,
         timerPaused: view.timerPaused,
@@ -687,12 +688,21 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Close the gate',
       description:
-        'Close the current async step’s gate by hand (facilitate); the step stays until advanced.',
-      inputSchema: {},
+        'Close the current async step’s gate by hand (facilitate), or one open cohort node inside a cohort span with nodeId; the step stays until advanced.',
+      inputSchema: {
+        nodeId: z.string().optional(),
+        stepId: z.string().optional(),
+      },
     },
-    async () => {
-      const result = await run({ type: 'closeGate' });
-      return result.ok ? ok({ closedGate: true }) : result.result;
+    async ({ nodeId, stepId }) => {
+      const result = await run({
+        type: 'closeGate',
+        ...(nodeId !== undefined ? { nodeId } : {}),
+        ...(stepId !== undefined ? { stepId } : {}),
+      });
+      return result.ok
+        ? ok({ closedGate: true, ...(nodeId !== undefined ? { nodeId } : {}) })
+        : result.result;
     },
   );
 

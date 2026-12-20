@@ -1460,6 +1460,51 @@ describe('per-step tempo and the reveal gate through the resilience layer', () =
     }
   });
 
+  it('closes a cohort span at its deadline from the host heartbeat tick', () => {
+    vi.useFakeTimers();
+    const base = gatePlan({ afterMs: 60_000 });
+    const structure = base.structures[0];
+    if (structure === undefined) throw new Error('gate structure missing');
+    const plan: LsStringPlan = {
+      ...base,
+      structures: [
+        {
+          ...structure,
+          steps: structure.steps.map((step) =>
+            step.id === 'write'
+              ? {
+                  ...step,
+                  tempo: {
+                    kind: 'cohort' as const,
+                    gate: { afterMs: 60_000, silence: 'abstain' as const },
+                  },
+                }
+              : step,
+          ),
+        },
+      ],
+    };
+    const room = gateRoom(plan);
+    try {
+      expect(room.host.view().cohort?.nodes).toHaveLength(2);
+      expect(room.host.view().stepId).toBe('write');
+      room.clock.advance(60_000);
+      vi.advanceTimersByTime(RESILIENCE_TIMING.heartbeatMs);
+      settle(room.bus);
+      expect(room.host.view().stepId).toBe('talk');
+      expect(room.participant.view().stepId).toBe('talk');
+      expect(room.host.view().cohort).toBeNull();
+      expect(
+        room.host.log.some(
+          (entry) => entry.event.type === 'nodeClosed' && entry.event.reason === 'deadline',
+        ),
+      ).toBe(true);
+    } finally {
+      room.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('closes an async step at its deadline from the host heartbeat tick', () => {
     vi.useFakeTimers();
     const room = gateRoom(gatePlan({ afterMs: 60_000 }));

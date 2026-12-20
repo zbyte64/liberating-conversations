@@ -1252,9 +1252,16 @@ export class ResilientFlow {
     });
   }
 
-  /** Close the current async step's gate by hand; the step stays until advanced. */
-  closeGate(stepId?: string): void {
-    this.command({ type: 'closeGate', ...(stepId !== undefined ? { stepId } : {}) });
+  /**
+   * Close an async step's gate by hand, or one cohort node inside a span (`facilitate`).
+   * The step stays until advanced.
+   */
+  closeGate(nodeId?: string, stepId?: string): void {
+    this.command({
+      type: 'closeGate',
+      ...(nodeId !== undefined ? { nodeId } : {}),
+      ...(stepId !== undefined ? { stepId } : {}),
+    });
   }
 
   /** Flag one entry of this person's own list ("control", "share"). */

@@ -54,12 +54,14 @@ export function valuesAt(
 export function ownerLabel(state: SessionState, owner: string): string {
   const member = state.roster.find((candidate) => candidate.peer === owner);
   if (member) return member.name;
+  const node = state.cohorts?.nodes.find((candidate) => candidate.id === owner);
+  if (node) return joinNames(node.members.map((peer) => nameOf(state, peer)));
   const group = state.groups.find((candidate) => candidate.id === owner);
   if (group) {
     return joinNames(group.members.map((peer) => nameOf(state, peer)));
   }
-  // Group ids are `g<step>-<n>` (or `station-<n>`); a peer id (`p<number>`) never is.
-  if (/^(?:g\d+-|station-)\d+$/.test(owner)) {
+  // Group ids are `g<step>-<n>`, `n<step>-<n>` (a cohort node) or `station-<n>`.
+  if (/^(?:g\d+-|n\d+-|station-)\d+$/.test(owner)) {
     const number = /(\d+)$/.exec(owner)?.[1];
     return number === undefined ? 'A group' : `Group ${number}`;
   }

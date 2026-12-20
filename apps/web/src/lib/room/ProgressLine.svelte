@@ -57,7 +57,7 @@
   let longest = $state(0);
   let longestFor = $state('');
   $effect(() => {
-    const key = `${view.structureIndex}:${view.stepId}:${view.round}`;
+    const key = `${view.structureIndex}:${view.stepId}:${view.round}:${view.cohort?.myNode ?? ''}`;
     if (key !== longestFor) {
       longestFor = key;
       longest = view.remainingMs;

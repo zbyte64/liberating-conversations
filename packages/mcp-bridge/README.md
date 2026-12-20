@@ -296,14 +296,17 @@ activity log, and the started session running the proposed string.
 ## What the agent can see
 
 Resources: `libcon://session` (redacted for an agent: agents-excluded values and the lobby are
-left out), `libcon://step`, `libcon://contract` (the current step contract: ask, re-entry, cost,
-visibility, tempo, gate and inputs, with no presentation; agents-excluded steps keep the ask
-but empty `over` lists), `libcon://artifacts`, `libcon://activity`, `libcon://catalog`,
+left out), `libcon://step` (inside a cohort span the agent gets the overview: `cohort` lists
+every node with state and counts, never content), `libcon://contract` (the current step
+contract or the viewer's cohort node: ask, re-entry, cost, visibility, tempo, gate and inputs,
+with no presentation; agents-excluded steps keep the ask but empty `over` lists),
+`libcon://artifacts`, `libcon://activity`, `libcon://progress`, `libcon://catalog`,
 `libcon://schema`, and `libcon://trace` (the bridge's own diagnostics).
 
 Tools: `wait_for_instruction`, `reply_to_facilitator`, `post_note`, `vote`, `choose`,
 `place_card`, `invite_member`, `member_for_code`, `cluster_artifacts`, `tag_artifact`,
-`release`, `markDone`, `closeGate`, `flag_entry`, `summarize_step`, `advance_step`, `set_timer`,
+`release`, `markDone`, `closeGate` (`{ nodeId?, stepId? }` closes an async gate or one open
+cohort node), `flag_entry`, `summarize_step`, `advance_step`, `set_timer`,
 `propose_string`, `accept_proposal`, `reject_proposal`, `ask_group`, `start_session`,
 `admit_peer`, `deny_peer`, `grant`, `revoke`, `kick`. `post_note` and `markDone` take an
 optional `onBehalfOf` (member peer id, mapped to `relayFor`); `vote`, `choose` and `place_card`

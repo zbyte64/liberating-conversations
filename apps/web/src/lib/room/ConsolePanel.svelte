@@ -7,6 +7,7 @@
     gateReasonLabel,
     gateWaitText,
   } from '#lib/room/gate-state';
+  import CohortSpanPanel from '#lib/room/CohortSpanPanel.svelte';
   import { releaseState } from '#lib/room/release-state';
   import Roster from '#lib/room/Roster.svelte';
 
@@ -21,6 +22,8 @@
     readonly onFinishStructure: () => void;
     readonly onRelease: (artifactId: string) => void;
     readonly onCloseGate: () => void;
+    readonly onCloseNode: (nodeId: string) => void;
+    readonly onMoveOn: () => void;
     readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
     readonly onRevoke: (peer: string, capabilities: readonly string[]) => void;
     readonly onKick: (peer: string) => void;
@@ -38,6 +41,8 @@
     onFinishStructure,
     onRelease,
     onCloseGate,
+    onCloseNode,
+    onMoveOn,
     onGrant,
     onRevoke,
     onKick,
@@ -113,7 +118,7 @@
             · {gateReasonLabel(gate.closedReason)}{/if}
         {/if}
       </p>
-      {#if gate.open}
+      {#if gate.open && view.cohort === null}
         <button
           type="button"
           class="btn btn-outline btn-sm self-start"
@@ -130,6 +135,10 @@
         <p class="text-sm opacity-75" data-testid="panel-gate-wait">{gateWaitText(gate)}</p>
       {/if}
     </section>
+  {/if}
+
+  {#if view.cohort}
+    <CohortSpanPanel {view} {onCloseNode} {onMoveOn} prefix="panel-" />
   {/if}
 
   {#if view.heldArtifacts.length > 0}

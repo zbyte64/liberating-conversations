@@ -3,6 +3,35 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-19 — cohort clocks
+
+Additive, no version bump (ADR 0039).
+
+- **Step `tempo`** gains `{ kind: 'cohort', gate }`: consecutive cohort steps in one structure
+  form a **span** fixed as a DAG of (step, group) nodes when it opens. Each node opens when its
+  inputs close, carries only their values, and closes by its own gate (deadline, quorum, all
+  done, hand; `silence` as ADR 0036). Closing a node releases only its own held values
+  (`released.owners?`); when the last level closes the room moves to the next step. A string
+  entry's tempo override may set `cohort` only on eligible steps (`solo`, `pairs`, `groupsOf`,
+  `merge`; one round; no roles, routing or stations), checked by the planner and schemas.
+- **State, commands and events**: state `cohorts` (`CohortSpan | null`); events `nodeOpened`
+  and `nodeClosed { nodeId, reason, abstained }`; `closeGate { nodeId? }` closes one open node
+  (inside a span without `nodeId` is `invalid`); `advanceStep` closes every open node in DAG
+  order and ends the span; `markDone` marks the sender's open node; writes are checked against
+  the writer's node (`gate-closed`, or new refusal `not-yet-open`); late joiners sit out the
+  span and join after it; agents see the overview. The host heartbeat tick closes due nodes.
+- **Views**: `FlowView` follows the viewer's node (its `stepId`, `stepIndex`, `myGroup`,
+  `groups`, step artifacts and `gate`); `gate` is the node's gate, `tempo` reads `'async'` on a
+  span, and `FlowView.cohort` appends `CohortView | null`:
+  `{ myNode, waitingFor: names[], nodes: [{ id, stepId, stepTitle, members: names, state:
+  'waiting' | 'open' | 'closed', contributed, done }] }` — counts only, never content. A closed
+  node's step stays readable; its next waiting node's other unclosed inputs are named in
+  `waitingFor`. Agents and peers outside every node see the overview (`myNode: null`, no step
+  content).
+- **Agent interface**: `libcon://step` adds `cohort`; `libcon://contract` and
+  `libcon://progress` follow the viewer's node (an agent gets the overview with counts, no
+  content); MCP `closeGate` accepts `{ nodeId?, stepId? }`.
+
 ## 2026-12-19 — steward progress and reach ledger
 
 Additive, no version bump.

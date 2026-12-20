@@ -52,6 +52,8 @@ export {
   type ChoiceCardView,
   type ChoiceOptionTally,
   type ChoiceView,
+  type CohortNodeView,
+  type CohortView,
   type ConsentOutcome,
   type DotCount,
   type FlowRole,

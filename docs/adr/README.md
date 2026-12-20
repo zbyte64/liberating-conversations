@@ -37,6 +37,7 @@ and marking the old one superseded; decisions are not edited away.
 | 29  | Per-step tempo: async steps with gates, and the reveal gate                          | [0036](0036-per-step-tempo-and-reveal-gate.md)                              |
 | 30  | Personal invite links, proxy authorship (`relay`), experimental headless bridge      | [0037](0037-personal-links-proxy-authorship-headless.md)                    |
 | 31  | Steward: completion projection and the reach ledger                                  | [0038](0038-steward-progress-and-reach-ledger.md)                           |
+| 32  | Cohort clocks: a cursor per group inside a span of steps                             | [0039](0039-cohort-clocks.md)                                               |
 
 ## Format
 

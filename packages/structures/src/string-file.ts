@@ -15,7 +15,13 @@
  *
  * Everything here is pure; the builder UI and the room both call it.
  */
-import { layoutSchema, resolvedHold, resolvedReveal, tempoSchema } from './schema.js';
+import {
+  cohortEligibilityIssue,
+  layoutSchema,
+  resolvedHold,
+  resolvedReveal,
+  tempoSchema,
+} from './schema.js';
 import type { Layout, LayoutZone, Tempo } from './schema.js';
 import { deepFreeze, expandedLsStringSchema, lsStringSchema } from './string.js';
 import type { LsString, StringStep } from './string.js';
@@ -630,18 +636,20 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
 function copyTempo(tempo: Tempo): Tempo {
   if (tempo.kind === 'sync') return { kind: 'sync' };
   const { gate } = tempo;
+  const copiedGate = {
+    ...(gate.deadline !== undefined ? { deadline: gate.deadline } : {}),
+    ...(gate.afterMs !== undefined ? { afterMs: gate.afterMs } : {}),
+    ...(gate.quorum !== undefined
+      ? { quorum: typeof gate.quorum === 'object' ? { allBut: gate.quorum.allBut } : gate.quorum }
+      : {}),
+    ...(gate.whenAllDone !== undefined ? { whenAllDone: gate.whenAllDone } : {}),
+    ...(gate.hand !== undefined ? { hand: gate.hand } : {}),
+    silence: gate.silence ?? 'abstain',
+  };
+  if (tempo.kind === 'cohort') return { kind: 'cohort', gate: copiedGate };
   return {
     kind: 'async',
-    gate: {
-      ...(gate.deadline !== undefined ? { deadline: gate.deadline } : {}),
-      ...(gate.afterMs !== undefined ? { afterMs: gate.afterMs } : {}),
-      ...(gate.quorum !== undefined
-        ? { quorum: typeof gate.quorum === 'object' ? { allBut: gate.quorum.allBut } : gate.quorum }
-        : {}),
-      ...(gate.whenAllDone !== undefined ? { whenAllDone: gate.whenAllDone } : {}),
-      ...(gate.hand !== undefined ? { hand: gate.hand } : {}),
-      silence: gate.silence ?? 'abstain',
-    },
+    gate: copiedGate,
     ...(tempo.personalTimerMs !== undefined ? { personalTimerMs: tempo.personalTimerMs } : {}),
   };
 }
@@ -681,6 +689,42 @@ function groupingOf(rule: {
   };
 }
 
+/**
+ * Check every entry tempo override against the structure it runs: the step must exist and a
+ * cohort override must name a step that may run with cohort tempo.
+ */
+function tempoOverrideIssues(
+  string: LsString,
+  plans: readonly StructurePlan[],
+): Array<{ readonly index: number; readonly message: string }> {
+  const byId = new Map(plans.map((plan) => [plan.id, plan]));
+  const issues: Array<{ readonly index: number; readonly message: string }> = [];
+  for (const [index, entry] of string.steps.entries()) {
+    if (entry.tempo === undefined) continue;
+    const plan = byId.get(entry.structureId);
+    if (plan === undefined) continue;
+    for (const [stepId, tempo] of Object.entries(entry.tempo)) {
+      const step = plan.steps.find((candidate) => candidate.id === stepId);
+      if (step === undefined) {
+        issues.push({ index, message: `unknown step ${stepId} in ${entry.structureId}` });
+        continue;
+      }
+      if (tempo.kind !== 'cohort') continue;
+      const issue = cohortEligibilityIssue(step);
+      if (issue !== undefined) issues.push({ index, message: `${stepId}: ${issue}` });
+    }
+  }
+  return issues;
+}
+
+/** Check string tempo overrides against resolved plans; empty when they all fit. */
+export function checkTempoOverrides(
+  string: LsString,
+  plans: readonly StructurePlan[],
+): Array<{ readonly index: number; readonly message: string }> {
+  return tempoOverrideIssues(string, plans);
+}
+
 /** The plans an LS string needs, in first-use order; throws with the id when one is missing. */
 export function plansFor(string: LsString, resolve: StructureResolver): StructurePlan[] {
   const seen = new Map<string, StructurePlan>();
@@ -690,7 +734,13 @@ export function plansFor(string: LsString, resolve: StructureResolver): Structur
     if (!structure) throw new Error(`unknown structure ${step.structureId}`);
     seen.set(step.structureId, summarizeStructure(structure));
   }
-  return [...seen.values()];
+  const plans = [...seen.values()];
+  const issues = tempoOverrideIssues(string, plans);
+  if (issues.length > 0) {
+    const first = issues[0] as { readonly index: number; readonly message: string };
+    throw new Error(first.message);
+  }
+  return plans;
 }
 
 /** Build the export document for a string. Validates both halves before returning them. */
@@ -1003,6 +1053,13 @@ export function readStringFile(text: string): StringFileResult {
   const missing = string.steps.map((step) => step.structureId).find((id) => !ids.has(id));
   if (missing !== undefined)
     return { ok: false, error: `That file is missing the structure ${missing}.` };
+  const tempoIssues = tempoOverrideIssues(string, read.plans);
+  if (tempoIssues.length > 0) {
+    return {
+      ok: false,
+      error: `That string has an invalid tempo override: ${tempoIssues[0]?.message ?? ''}`,
+    };
+  }
   return {
     ok: true,
     file: deepFreeze({

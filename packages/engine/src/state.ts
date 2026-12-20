@@ -12,6 +12,8 @@
  */
 import type {
   Artifact,
+  CohortNode,
+  CohortSpan,
   Event,
   GateState,
   Group,
@@ -25,15 +27,16 @@ import type {
   StepPosition,
   Tempo,
 } from './model.js';
+import { BOARD_STEP_ID } from './model.js';
+import { carryIntoNode } from './cohort.js';
 import { DEFAULT_MEMBER_CAPABILITIES, holds, HOST_CAPABILITIES } from './capabilities.js';
+
+export { BOARD_STEP_ID };
 
 /** The mutable working shape the reducer fills in before freezing the result. */
 type Draft = {
   -readonly [Key in keyof SessionState]: SessionState[Key];
 };
-
-/** The pseudo-step a string-level side board's notes live on (ADR 0035 §5). */
-export const BOARD_STEP_ID = '@board';
 
 /**
  * The string a session carries before `start` replaces it. It has no structures, so a command
@@ -75,6 +78,7 @@ export function createSession(options: {
     outputs: [],
     timer: null,
     gate: null,
+    cohorts: null,
     summary: null,
     rotation: null,
     roleRound: null,
@@ -116,6 +120,7 @@ export function cloneState(state: SessionState): SessionState {
     outputs: state.outputs.map((artifact) => ({ ...artifact })),
     timer: state.timer ? { ...state.timer } : null,
     gate: cloneGate(state.gate),
+    cohorts: state.cohorts ? cloneCohortSpan(state.cohorts) : null,
     summary: state.summary
       ? {
           ...state.summary,
@@ -127,7 +132,10 @@ export function cloneState(state: SessionState): SessionState {
     stationWalk: state.stationWalk ? cloneStationWalk(state.stationWalk) : null,
     joins: state.joins.map((entry) => ({ ...entry, helpers: [...entry.helpers] })),
     openSeats: state.openSeats.map((entry) => ({ ...entry, seated: [...entry.seated] })),
-    releases: state.releases.map((entry) => ({ ...entry })),
+    releases: state.releases.map((entry) => ({
+      ...entry,
+      ...(entry.owners !== undefined ? { owners: [...entry.owners] } : {}),
+    })),
     banned: [...state.banned],
     settings: { ...state.settings },
     clusters: state.clusters.map((entry) => ({
@@ -155,9 +163,28 @@ function cloneGroups(groups: readonly Group[]): Group[] {
   return groups.map((group) => ({ ...group, members: [...group.members] }));
 }
 
-/** A gate state with its own lists, so no two states share mutable data. */
+/** A cohort node with its own lists, so no two states share mutable data. */
+function cloneCohortNode(node: CohortNode): CohortNode {
+  return {
+    ...node,
+    members: [...node.members],
+    inputs: [...node.inputs],
+    gate: {
+      ...node.gate,
+      closed: node.gate.closed ? { ...node.gate.closed } : null,
+      done: [...node.gate.done],
+      abstained: [...node.gate.abstained],
+    },
+  };
+}
+
+function cloneCohortSpan(span: CohortSpan): CohortSpan {
+  return { ...span, nodes: span.nodes.map(cloneCohortNode) };
+}
+
 function cloneGate(gate: GateState | null): GateState | null {
-  if (gate === null) return null;
+  // A snapshot saved before gates existed has no `gate` field at all; it had no gate.
+  if (gate === null || gate === undefined) return null;
   return {
     ...gate,
     closed: gate.closed ? { ...gate.closed } : null,
@@ -192,14 +219,16 @@ function cloneStationWalk(walk: StationWalk): StationWalk {
 function cloneTempo(tempo: Tempo): Tempo {
   if (tempo.kind === 'sync') return { kind: 'sync' };
   const { gate } = tempo;
+  const copiedGate = {
+    ...gate,
+    ...(gate.quorum !== undefined && typeof gate.quorum === 'object'
+      ? { quorum: { ...gate.quorum } }
+      : {}),
+  };
+  if (tempo.kind === 'cohort') return { kind: 'cohort', gate: copiedGate };
   return {
     kind: 'async',
-    gate: {
-      ...gate,
-      ...(gate.quorum !== undefined && typeof gate.quorum === 'object'
-        ? { quorum: { ...gate.quorum } }
-        : {}),
-    },
+    gate: copiedGate,
     ...(tempo.personalTimerMs !== undefined ? { personalTimerMs: tempo.personalTimerMs } : {}),
   };
 }
@@ -317,15 +346,42 @@ function moveIdentityReferences(state: Draft, from: string, to: string): void {
       abstained: state.gate.abstained.map((peer) => (peer === from ? to : peer)),
     };
   }
+  if (state.cohorts) {
+    state.cohorts = {
+      ...state.cohorts,
+      nodes: state.cohorts.nodes.map((node) => ({
+        ...node,
+        members: node.members.map((peer) => (peer === from ? to : peer)),
+        gate: {
+          ...node.gate,
+          done: node.gate.done.map((peer) => (peer === from ? to : peer)),
+          abstained: node.gate.abstained.map((peer) => (peer === from ? to : peer)),
+        },
+      })),
+    };
+  }
 }
 
 /** A departure drops the person from an open gate's done and abstained lists. */
 function dropFromGate(state: Draft, peer: string): void {
-  if (!state.gate) return;
-  state.gate = {
-    ...state.gate,
-    done: state.gate.done.filter((candidate) => candidate !== peer),
-    abstained: state.gate.abstained.filter((candidate) => candidate !== peer),
+  if (state.gate) {
+    state.gate = {
+      ...state.gate,
+      done: state.gate.done.filter((candidate) => candidate !== peer),
+      abstained: state.gate.abstained.filter((candidate) => candidate !== peer),
+    };
+  }
+  if (!state.cohorts) return;
+  state.cohorts = {
+    ...state.cohorts,
+    nodes: state.cohorts.nodes.map((node) => ({
+      ...node,
+      gate: {
+        ...node.gate,
+        done: node.gate.done.filter((candidate) => candidate !== peer),
+        abstained: node.gate.abstained.filter((candidate) => candidate !== peer),
+      },
+    })),
   };
 }
 
@@ -573,6 +629,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.timer = event.timer ? { ...event.timer } : null;
       next.summary = null;
       next.gate = null;
+      next.cohorts = event.cohorts ? cloneCohortSpan(event.cohorts) : null;
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       next.roleRound = event.roleRound ? cloneRoleRound(event.roleRound) : null;
       next.stationWalk = event.stationWalk ? cloneStationWalk(event.stationWalk) : null;
@@ -605,6 +662,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       }
       next.summary = null;
       next.gate = null;
+      next.cohorts = event.cohorts ? cloneCohortSpan(event.cohorts) : null;
       // A rotation's seats and rounds travel with the event, so every replica computes the
       // same next round without keeping any history of other steps.
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
@@ -629,6 +687,29 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       return next;
     }
     case 'doneMarked': {
+      if (next.cohorts) {
+        const node = next.cohorts.nodes.find(
+          (candidate) =>
+            candidate.members.includes(event.peer) &&
+            candidate.gate.closed === null &&
+            candidate.gate.opened !== null &&
+            next.string.structures.find((structure) => structure.id === next.cohorts?.structureId)
+              ?.steps[candidate.stepIndex]?.id === event.stepId,
+        );
+        if (!node) return next;
+        const done = event.done
+          ? unique([...node.gate.done, event.peer])
+          : node.gate.done.filter((peer) => peer !== event.peer);
+        next.cohorts = {
+          ...next.cohorts,
+          nodes: next.cohorts.nodes.map((candidate) =>
+            candidate.id === node.id
+              ? { ...candidate, gate: { ...candidate.gate, done } }
+              : candidate,
+          ),
+        };
+        return next;
+      }
       if (!next.gate || next.gate.stepId !== event.stepId || next.gate.closed !== null) return next;
       const done = event.done
         ? unique([...next.gate.done, event.peer])
@@ -642,6 +723,45 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         ...next.gate,
         closed: { at, reason: event.reason },
         abstained: [...event.abstained],
+      };
+      return next;
+    }
+    case 'nodeOpened': {
+      const span = next.cohorts;
+      if (!span) return next;
+      const node = span.nodes.find((candidate) => candidate.id === event.nodeId);
+      if (!node || node.gate.opened !== null || node.gate.closed !== null) return next;
+      const openedNode: CohortNode = {
+        ...node,
+        gate: { ...node.gate, opened: event.at },
+      };
+      next.cohorts = {
+        ...span,
+        nodes: span.nodes.map((candidate) => (candidate.id === node.id ? openedNode : candidate)),
+      };
+      const carried = carryIntoNode(next, next.cohorts, openedNode);
+      if (carried.length > 0) next.artifacts = [...next.artifacts, ...carried];
+      return next;
+    }
+    case 'nodeClosed': {
+      const span = next.cohorts;
+      if (!span) return next;
+      const node = span.nodes.find((candidate) => candidate.id === event.nodeId);
+      if (!node || node.gate.closed !== null) return next;
+      next.cohorts = {
+        ...span,
+        nodes: span.nodes.map((candidate) =>
+          candidate.id === node.id
+            ? {
+                ...candidate,
+                gate: {
+                  ...candidate.gate,
+                  closed: { at, reason: event.reason },
+                  abstained: [...event.abstained],
+                },
+              }
+            : candidate,
+        ),
       };
       return next;
     }
@@ -673,6 +793,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.groups = [];
       next.timer = null;
       next.gate = null;
+      next.cohorts = null;
       if (event.summary.last) next.stopped = true;
       next.roleRound = null;
       next.stationWalk = null;
@@ -840,32 +961,48 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       return next;
     }
     case 'released': {
-      // One event per (step, artifact) instead of one per value, so a wall fills in a single
-      // apply. Already-visible values are left alone: a second release is a no-op, not a move.
-      const revealed = (artifact: Artifact): Artifact =>
+      // One event per (step, artifact) or per node owner set. Already-visible values are left
+      // alone: a second release is a no-op, not a move.
+      const owners = event.owners === undefined ? null : new Set(event.owners);
+      const matches = (artifact: Artifact): boolean =>
         artifact.stepId === event.stepId &&
         artifact.artifactId === event.artifactId &&
-        artifact.held === true
-          ? { ...artifact, held: false }
-          : artifact;
-      const revealedAny = [...next.artifacts, ...next.outputs].some(
-        (artifact) =>
-          artifact.stepId === event.stepId &&
-          artifact.artifactId === event.artifactId &&
-          artifact.held === true,
-      );
+        artifact.held === true &&
+        (owners === null || owners.has(artifact.owner));
+      const revealed = (artifact: Artifact): Artifact =>
+        matches(artifact) ? { ...artifact, held: false } : artifact;
+      const revealedAny = [...next.artifacts, ...next.outputs].some(matches);
       next.artifacts = next.artifacts.map(revealed);
       next.outputs = next.outputs.map(revealed);
-      // A release that revealed a value records the artifact as open for the rest of the step:
-      // later writes post unheld instead of silently re-sealing the ballot. Releasing an empty
-      // artifact changes nothing, so a later seal is still held and needs its own release.
-      if (
-        revealedAny &&
-        !next.releases.some(
+      // A release that revealed a value records the artifact as open for the rest of the step
+      // (or for the owners named): later writes post unheld instead of silently re-sealing it.
+      if (revealedAny) {
+        const existing = next.releases.find(
           (entry) => entry.stepId === event.stepId && entry.artifactId === event.artifactId,
-        )
-      ) {
-        next.releases = [...next.releases, { stepId: event.stepId, artifactId: event.artifactId }];
+        );
+        if (existing === undefined) {
+          next.releases = [
+            ...next.releases,
+            {
+              stepId: event.stepId,
+              artifactId: event.artifactId,
+              ...(event.owners !== undefined ? { owners: [...event.owners] } : {}),
+            },
+          ];
+        } else if (event.owners === undefined) {
+          next.releases = next.releases.map((entry) =>
+            entry.stepId === event.stepId && entry.artifactId === event.artifactId
+              ? { stepId: entry.stepId, artifactId: entry.artifactId }
+              : entry,
+          );
+        } else if (existing.owners !== undefined && event.owners !== undefined) {
+          const incoming = event.owners;
+          next.releases = next.releases.map((entry) =>
+            entry.stepId === event.stepId && entry.artifactId === event.artifactId
+              ? { ...entry, owners: unique([...(entry.owners ?? []), ...incoming]) }
+              : entry,
+          );
+        }
       }
       return next;
     }
@@ -1029,9 +1166,22 @@ export function gateEligible(state: SessionState): SessionMember[] {
   );
 }
 
-/** Whether a facilitator has released this (step, artifact) while it ran (ADR 0035 §3). */
-export function releasedAt(state: SessionState, stepId: string, artifactId: string): boolean {
-  return state.releases.some((entry) => entry.stepId === stepId && entry.artifactId === artifactId);
+/**
+ * Whether a facilitator (or a closed cohort node) has released this (step, artifact) for
+ * `owner` while it ran (ADR 0035 §3). Without an owner, any release of the artifact counts.
+ */
+export function releasedAt(
+  state: SessionState,
+  stepId: string,
+  artifactId: string,
+  owner?: string,
+): boolean {
+  return state.releases.some(
+    (entry) =>
+      entry.stepId === stepId &&
+      entry.artifactId === artifactId &&
+      (owner === undefined || entry.owners === undefined || entry.owners.includes(owner)),
+  );
 }
 
 /** A pending knock with this peer id, if waiting. */

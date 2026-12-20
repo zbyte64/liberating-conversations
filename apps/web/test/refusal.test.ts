@@ -26,6 +26,7 @@ const CODES = [
   'rate-limited',
   'unknown-proposal',
   'gate-closed',
+  'not-yet-open',
   'already-nudged',
   'digest-too-soon',
 ];

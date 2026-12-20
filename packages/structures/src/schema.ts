@@ -114,7 +114,10 @@ export const gateSchema = z
   })
   .meta({ id: 'Gate' });
 
-/** How a step runs: `sync` (a running step timer) or `async` (a gate that closes the step). */
+/**
+ * How a step runs: `sync` (a running step timer), `async` (a gate that closes the step), or
+ * `cohort` (a gate per cohort node in a span of consecutive steps; see ADR 0039).
+ */
 export const tempoSchema = z
   .discriminatedUnion('kind', [
     z.object({ kind: z.literal('sync') }),
@@ -124,8 +127,43 @@ export const tempoSchema = z
       /** A personal timebox a participant may start themselves, 1 second to 1 hour. */
       personalTimerMs: z.number().int().min(1_000).max(3_600_000).optional(),
     }),
+    z.object({
+      kind: z.literal('cohort'),
+      gate: gateSchema,
+    }),
   ])
   .meta({ id: 'Tempo' });
+
+/** The grouping kinds a cohort-tempo step may use. */
+export const COHORT_GROUPING_KINDS = ['solo', 'pairs', 'groupsOf', 'merge'] as const;
+
+/** The fields a cohort-tempo eligibility check reads from a step. */
+export interface CohortEligibleStep {
+  readonly grouping: { readonly kind: string };
+  readonly rounds: number;
+  readonly roles?: unknown;
+  readonly routing?: unknown;
+}
+
+/**
+ * Why a step cannot run with cohort tempo, or undefined when it can. A cohort step runs one
+ * round, has no roles or routing, and groups people in a way a later level can merge
+ * (`solo`, `pairs`, `groupsOf` or `merge`).
+ */
+export function cohortEligibilityIssue(step: CohortEligibleStep): string | undefined {
+  const kind = step.grouping.kind;
+  if (kind === 'rotatePairs' || kind === 'fold' || kind === 'stations') {
+    return `cohort tempo cannot run a ${kind} grouping; use solo, pairs, groupsOf or merge`;
+  }
+  if (step.roles !== undefined) return 'cohort tempo cannot run a step with roles';
+  if (step.routing !== undefined) return 'cohort tempo cannot run a step with routing';
+  if (step.rounds !== 1)
+    return `cohort tempo runs one round (rounds must be 1, got ${step.rounds})`;
+  if (!(COHORT_GROUPING_KINDS as readonly string[]).includes(kind)) {
+    return `cohort tempo cannot run a ${kind} grouping; use solo, pairs, groupsOf or merge`;
+  }
+  return undefined;
+}
 
 /**
  * How a step divides the participants into groups.
@@ -1180,6 +1218,12 @@ export const structureStepSchema = z
           message: `${artifact.id} is hidden from the client, but the step declares no roles`,
           path: ['artifacts'],
         });
+      }
+    }
+    if (step.tempo?.kind === 'cohort') {
+      const issue = cohortEligibilityIssue(step);
+      if (issue !== undefined) {
+        ctx.addIssue({ code: 'custom', message: issue, path: ['tempo'] });
       }
     }
   })

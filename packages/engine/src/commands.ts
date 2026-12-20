@@ -46,13 +46,23 @@ import {
   releasedAt,
   unique,
 } from './state.js';
+import { carryArtifacts } from './carry.js';
+import {
+  deadlineAt,
+  nodeAt,
+  nodeGateConfig,
+  nodeStep,
+  openNodeOf,
+  spanStructure,
+} from './cohort.js';
 import type {
   Artifact,
   ArtifactPlan,
   BoardPlan,
   Capability,
-  CarryOver,
   Cluster,
+  CohortNode,
+  CohortSpan,
   Command,
   CommandResult,
   Event,
@@ -212,10 +222,21 @@ export function validateCommand(
     if (command.type === 'postNote' && command.forOwner !== undefined) {
       return reject('invalid', 'relayFor and forOwner cannot both be used');
     }
+    const receiving =
+      command.type === 'postNote'
+        ? (command.artifact ?? command.artifactId)
+        : 'artifactId' in command && typeof command.artifactId === 'string'
+          ? command.artifactId
+          : undefined;
+    const openNode = state.cohorts !== null ? openNodeOf(state.cohorts, target.peer) : undefined;
     const step =
       command.type === 'joinCommitment' && command.stepId !== undefined
         ? targetedStep(state, command.stepId)
-        : currentStep(state);
+        : receiving !== undefined
+          ? writeStep(state, target.peer, receiving)
+          : state.cohorts !== null && openNode !== undefined
+            ? nodeStep(state, state.cohorts, openNode)
+            : currentStep(state);
     if (sender.agent && step?.visibility === 'agents-excluded') {
       return reject('agents-excluded', 'this step keeps its content away from agents');
     }
@@ -251,11 +272,11 @@ export function validateCommand(
       case 'markDone':
         return markDone(state, author, command);
       case 'closeGate':
-        return closeGate(state, command);
+        return closeGate(state, command, context);
       case 'recordReach':
         return recordReach(state, command, context);
       case 'finishStructure':
-        return finishStructure(state);
+        return finishStructure(state, context);
       case 'nextStructure':
         return nextStructure(state, context);
       case 'startTimer':
@@ -633,6 +654,7 @@ export function runningRound(state: SessionState): number {
  * reach the next step. Empty when the advance repeats the step (a round) or cannot advance.
  */
 export function skippedOnAdvance(state: SessionState): readonly SkippedStep[] {
+  if (state.cohorts) return [];
   const entry = state.string.steps[state.stringIndex ?? 0];
   const structure = currentStructure(state);
   const step = currentStep(state);
@@ -649,6 +671,7 @@ export function skippedOnAdvance(state: SessionState): readonly SkippedStep[] {
  * is a round repeat or cannot advance at all.
  */
 export function advanceHold(state: SessionState): string | undefined {
+  if (state.cohorts) return undefined;
   const entry = state.string.steps[state.stringIndex ?? 0];
   const structure = currentStructure(state);
   const step = currentStep(state);
@@ -744,6 +767,7 @@ function missingStatement(state: SessionState, step: StepPlan): string | undefin
  * confirm on the first press so the facilitator can fix the step or deliberately move on.
  */
 export function advanceWarning(state: SessionState): string | undefined {
+  if (state.cohorts) return undefined;
   const entry = state.string.steps[state.stringIndex ?? 0];
   const structure = currentStructure(state);
   const step = currentStep(state);
@@ -792,6 +816,391 @@ function carriedStructure(state: SessionState, id: string): StructurePlan | unde
   return structureOfPlan(state, id);
 }
 
+// ------------------------------------------------------------------ cohort spans
+
+interface SpanStart {
+  readonly span: CohortSpan;
+  readonly groups: Group[];
+  readonly opens: Event[];
+}
+
+/** The groups of one level of a span, named by their node ids. */
+function spanLevelGroups(span: CohortSpan, stepIndex: number): Group[] {
+  return span.nodes
+    .filter((node) => node.stepIndex === stepIndex)
+    .map((node) => ({ id: node.id, members: [...node.members] }));
+}
+
+function spanLastStep(span: CohortSpan): number {
+  return span.nodes.reduce((last, node) => Math.max(last, node.stepIndex), span.firstStep);
+}
+
+/**
+ * Build the whole DAG of a cohort span when the room enters its first step. Levels follow the
+ * ordinary grouping rules, and `skipWhenWhole` collapses a level that seats the whole room as
+ * the landing rules would.
+ */
+function buildCohortSpan(
+  state: SessionState,
+  structure: StructurePlan,
+  stringIndex: number,
+  firstStep: number,
+  previousGroups: readonly Group[],
+  openedAt: number,
+): CohortSpan {
+  const agents = new Set(
+    state.roster.filter((member) => member.agent).map((member) => member.peer),
+  );
+  let runEnd = firstStep;
+  while (
+    runEnd + 1 < structure.steps.length &&
+    structure.steps[runEnd + 1]?.tempo?.kind === 'cohort'
+  ) {
+    runEnd += 1;
+  }
+  let previousLevel: CohortNode[] = [];
+  let previous = previousGroups;
+  let lastIncluded = firstStep;
+  const nodes: CohortNode[] = [];
+  for (let stepIndex = firstStep; stepIndex <= runEnd; stepIndex += 1) {
+    const step = structure.steps[stepIndex] as StepPlan;
+    const groups = groupsForStep(step, state.roster, previous, stepIndex);
+    let skip = false;
+    if (
+      step.skipWhenWhole === true &&
+      step.rounds === 1 &&
+      step.roles === undefined &&
+      step.routing === undefined &&
+      wholeRoom(groups, state.roster)
+    ) {
+      const following = structure.steps[stepIndex + 1];
+      if (
+        following !== undefined &&
+        following.roles === undefined &&
+        following.grouping.kind !== 'stations' &&
+        wholeRoom(groupsForStep(following, state.roster, groups, stepIndex + 1), state.roster)
+      ) {
+        skip = true;
+      }
+    }
+    if (skip) {
+      previous = groups;
+      continue;
+    }
+    const humanGroups = groups.filter((group) => group.members.some((peer) => !agents.has(peer)));
+    const level: CohortNode[] = humanGroups.map((group, index) => {
+      const members = [...group.members];
+      return {
+        id: `n${stepIndex + 1}-${index + 1}`,
+        stepIndex,
+        members,
+        inputs: previousLevel
+          .filter((previousNode) => previousNode.members.every((peer) => members.includes(peer)))
+          .map((previousNode) => previousNode.id),
+        gate: { opened: null, closed: null, done: [], abstained: [] },
+      };
+    });
+    nodes.push(...level);
+    previousLevel = level;
+    previous = groups;
+    lastIncluded = stepIndex;
+  }
+  return {
+    stringIndex,
+    structureId: structure.id,
+    firstStep,
+    lastStep: lastIncluded,
+    nodes,
+    openedAt,
+  };
+}
+
+/** The span a step enters, with its level-0 node opens, or null for a non-cohort step. */
+function spanStartFor(
+  state: SessionState,
+  structure: StructurePlan,
+  stringIndex: number,
+  stepIndex: number,
+  previousGroups: readonly Group[],
+  openedAt: number,
+): SpanStart | null {
+  const step = structure.steps[stepIndex];
+  if (step?.tempo?.kind !== 'cohort') return null;
+  const span = buildCohortSpan(state, structure, stringIndex, stepIndex, previousGroups, openedAt);
+  const groups = spanLevelGroups(span, stepIndex);
+  const opens: Event[] = span.nodes
+    .filter((node) => node.inputs.length === 0)
+    .map((node) => ({ type: 'nodeOpened', nodeId: node.id, at: openedAt }));
+  return { span, groups, opens };
+}
+
+/** The admitted contributors (or departed/kicked members) a cohort node's gate counts. */
+function nodeEligiblePeers(state: SessionState, node: CohortNode): string[] {
+  return node.members.filter((peer) => {
+    const member = memberOf(state, peer);
+    if (member === undefined) return true;
+    return !state.banned.includes(peer) && holds(member, 'contribute');
+  });
+}
+
+/** The members of a node who contributed at least one live value in its step. */
+function nodeContributors(state: SessionState, span: CohortSpan, node: CohortNode): Set<string> {
+  const step = spanStructure(state, span)?.steps[node.stepIndex];
+  const peers = new Set<string>();
+  if (!step) return peers;
+  const declared = new Map(step.artifacts.map((artifact) => [artifact.id, artifact]));
+  const members = new Set(node.members);
+  for (const value of state.artifacts) {
+    if (value.stepId !== step.id || value.deleted === true) continue;
+    const artifact = declared.get(value.artifactId);
+    if (!artifact || !contributesValue(artifact, value)) continue;
+    if (value.scope === 'group') {
+      if (value.owner === node.id) {
+        for (const peer of members) peers.add(peer);
+      }
+      continue;
+    }
+    if (members.has(value.owner)) peers.add(value.owner);
+  }
+  return peers;
+}
+
+function nodeGateReason(
+  state: SessionState,
+  span: CohortSpan,
+  node: CohortNode,
+  now: number,
+): GateCloseReason | null {
+  if (node.gate.opened === null || node.gate.closed !== null) return null;
+  const config = nodeGateConfig(state, span, node);
+  if (!config) return null;
+  const eligible = nodeEligiblePeers(state, node);
+  const contributors = nodeContributors(state, span, node);
+  const have = eligible.filter((peer) => contributors.has(peer)).length;
+  if (config.quorum !== undefined && have >= quorumNeeded(config.quorum, eligible.length)) {
+    return 'quorum';
+  }
+  if (config.whenAllDone === true) {
+    const done = new Set(node.gate.done);
+    if (eligible.every((peer) => done.has(peer))) return 'all-done';
+  }
+  const deadline = deadlineAt(config, node.gate.opened);
+  if (deadline !== null && now >= deadline) {
+    if (
+      config.silence === 'not-yet' &&
+      config.quorum !== undefined &&
+      have < quorumNeeded(config.quorum, eligible.length)
+    ) {
+      return null;
+    }
+    return 'deadline';
+  }
+  return null;
+}
+
+function nodeAbstained(state: SessionState, span: CohortSpan, node: CohortNode): string[] {
+  const config = nodeGateConfig(state, span, node);
+  if (config?.silence !== 'abstain') return [];
+  const contributors = nodeContributors(state, span, node);
+  return nodeEligiblePeers(state, node).filter((peer) => !contributors.has(peer));
+}
+
+/** The held step-end/gate values of a node's step that belong to its members or its node id. */
+function nodeReleaseEvents(state: SessionState, span: CohortSpan, node: CohortNode): Event[] {
+  const step = spanStructure(state, span)?.steps[node.stepIndex];
+  if (!step) return [];
+  const releases: Event[] = [];
+  for (const artifact of step.artifacts) {
+    if (artifact.held !== true || (artifact.reveal !== 'step-end' && artifact.reveal !== 'gate')) {
+      continue;
+    }
+    const held = state.artifacts.filter(
+      (value) =>
+        value.stepId === step.id &&
+        value.artifactId === artifact.id &&
+        value.held === true &&
+        value.deleted !== true &&
+        ((value.scope === 'group' && value.owner === node.id) ||
+          (value.scope === 'participant' && node.members.includes(value.owner))),
+    );
+    if (held.length === 0) continue;
+    const owners: string[] = [];
+    for (const member of node.members) {
+      if (held.some((value) => value.scope === 'participant' && value.owner === member)) {
+        owners.push(member);
+      }
+    }
+    if (held.some((value) => value.scope === 'group' && value.owner === node.id)) {
+      owners.push(node.id);
+    }
+    releases.push({
+      type: 'released',
+      stepId: step.id,
+      artifactId: artifact.id,
+      owners,
+    });
+  }
+  return releases;
+}
+
+function nodeClosedEvents(
+  state: SessionState,
+  span: CohortSpan,
+  node: CohortNode,
+  reason: GateCloseReason,
+): Event[] {
+  return [
+    {
+      type: 'nodeClosed',
+      nodeId: node.id,
+      reason,
+      abstained: nodeAbstained(state, span, node),
+    },
+    ...nodeReleaseEvents(state, span, node),
+  ];
+}
+
+/** The waiting nodes whose inputs are now all closed, in span order. */
+function openedDependentsEvents(state: SessionState, at: number): Event[] {
+  const span = state.cohorts;
+  if (!span) return [];
+  const closed = new Set(
+    span.nodes.filter((node) => node.gate.closed !== null).map((node) => node.id),
+  );
+  return span.nodes
+    .filter(
+      (node) =>
+        node.gate.opened === null &&
+        node.gate.closed === null &&
+        node.inputs.every((input) => closed.has(input)),
+    )
+    .map((node) => ({ type: 'nodeOpened', nodeId: node.id, at }) as const);
+}
+
+function spanComplete(state: SessionState): boolean {
+  const span = state.cohorts;
+  if (!span || span.nodes.length === 0) return false;
+  const last = spanLastStep(span);
+  return span.nodes
+    .filter((node) => node.stepIndex === last)
+    .every((node) => node.gate.closed !== null);
+}
+
+/** Transition out of a finished span through the normal step path (previous groups = last level). */
+function spanEndTransition(state: SessionState, context: CommandContext): CommandResult {
+  const span = state.cohorts;
+  if (!span) return reject('invalid', 'there is no cohort span to end');
+  const last = spanLastStep(span);
+  const previousGroups = spanLevelGroups(span, last);
+  const ready: SessionState = {
+    ...state,
+    current: { structureId: span.structureId, stepIndex: last },
+    groups: previousGroups,
+    cohorts: null,
+    gate: null,
+  };
+  return transitionFromStep(ready, context);
+}
+
+/** Close every due open node on a reactive command or host tick, in DAG order. */
+function autoCloseCohortEvents(state: SessionState, context: CommandContext): Event[] {
+  let current = state;
+  const events: Event[] = [];
+  const due = new Set(
+    state.cohorts?.nodes
+      .filter((node) => node.gate.opened !== null && node.gate.closed === null)
+      .map((node) => node.id) ?? [],
+  );
+  for (const scheduled of state.cohorts?.nodes ?? []) {
+    if (!due.has(scheduled.id)) continue;
+    const span = current.cohorts;
+    if (!span) break;
+    const node = span.nodes.find((candidate) => candidate.id === scheduled.id);
+    if (!node || node.gate.opened === null || node.gate.closed !== null) continue;
+    const reason = nodeGateReason(current, span, node, context.now);
+    if (reason === null) continue;
+    const close = nodeClosedEvents(current, span, node, reason);
+    events.push(...close);
+    current = applyEvents(current, close, context.now);
+    const opens = openedDependentsEvents(current, context.now);
+    if (opens.length > 0) {
+      events.push(...opens);
+      current = applyEvents(current, opens, context.now);
+    }
+  }
+  if (events.length > 0 && spanComplete(current)) {
+    const end = spanEndTransition(current, context);
+    if (end.ok) events.push(...end.events);
+  }
+  return events;
+}
+
+/** Close one named node by hand, opening its dependents and ending the span when complete. */
+function closeCohortNodeEvents(
+  state: SessionState,
+  nodeId: string,
+  reason: GateCloseReason,
+  context: CommandContext,
+): Event[] {
+  const span = state.cohorts;
+  if (!span) return [];
+  const node = span.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node || node.gate.opened === null || node.gate.closed !== null) return [];
+  const close = nodeClosedEvents(state, span, node, reason);
+  let current = applyEvents(state, close, context.now);
+  const events = [...close];
+  const opens = openedDependentsEvents(current, context.now);
+  if (opens.length > 0) {
+    events.push(...opens);
+    current = applyEvents(current, opens, context.now);
+  }
+  if (spanComplete(current)) {
+    const end = spanEndTransition(current, context);
+    if (end.ok) events.push(...end.events);
+  }
+  return events;
+}
+
+/** Close every remaining node by hand in DAG order, opening as needed (advance / finish). */
+function closeAllCohortNodesEvents(
+  state: SessionState,
+  context: CommandContext,
+  endSpan: boolean,
+): Event[] {
+  let current = state;
+  const events: Event[] = [];
+  for (const scheduled of state.cohorts?.nodes ?? []) {
+    const span = current.cohorts;
+    if (!span) break;
+    let node = span.nodes.find((candidate) => candidate.id === scheduled.id);
+    if (!node || node.gate.closed !== null) continue;
+    if (node.gate.opened === null) {
+      const open: Event = { type: 'nodeOpened', nodeId: node.id, at: context.now };
+      events.push(open);
+      current = applyEvents(current, [open], context.now);
+      const updated = current.cohorts;
+      if (!updated) break;
+      node = updated.nodes.find((candidate) => candidate.id === scheduled.id);
+      if (!node || node.gate.closed !== null) continue;
+    }
+    const liveSpan = current.cohorts;
+    if (!liveSpan) break;
+    const close = nodeClosedEvents(current, liveSpan, node, 'hand');
+    events.push(...close);
+    current = applyEvents(current, close, context.now);
+    const opens = openedDependentsEvents(current, context.now);
+    if (opens.length > 0) {
+      events.push(...opens);
+      current = applyEvents(current, opens, context.now);
+    }
+  }
+  if (endSpan && events.length > 0 && spanComplete(current)) {
+    const end = spanEndTransition(current, context);
+    if (end.ok) events.push(...end.events);
+  }
+  return events;
+}
+
 function start(
   state: SessionState,
   command: Extract<Command, { type: 'start' }>,
@@ -827,6 +1236,8 @@ function start(
     previousGroups: [],
     rotation,
   });
+  const spanStart = spanStartFor(state, structure, 0, stepIndex, [], context.now);
+  const groups = spanStart?.groups ?? seats.groups;
   return {
     ok: true,
     events: [
@@ -836,15 +1247,16 @@ function start(
         stringIndex: 0,
         structureId: structure.id,
         stepIndex,
-        groups: seats.groups,
+        groups,
         artifacts: boardNotes(state),
         timer: runningTimer(step, 1, context),
         rotation,
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
         skipped: landing.skipped,
+        ...(spanStart ? { cohorts: spanStart.span } : {}),
       },
-      ...gateOpenEvents(step, 0, context.now),
+      ...(spanStart ? spanStart.opens : gateOpenEvents(step, 0, context.now)),
     ],
   };
 }
@@ -880,13 +1292,7 @@ function gateOfStep(step: StepPlan | undefined): Gate | undefined {
 
 /** Resolve a gate's deadline from its start: the earlier of its deadline and afterMs. */
 export function gateDeadlineAt(gate: Gate, openedAt: number): number | null {
-  const instants: number[] = [];
-  if (gate.deadline !== undefined) {
-    const parsed = Date.parse(gate.deadline);
-    if (Number.isFinite(parsed)) instants.push(parsed);
-  }
-  if (gate.afterMs !== undefined) instants.push(openedAt + gate.afterMs);
-  return instants.length === 0 ? null : Math.min(...instants);
+  return deadlineAt(gate, openedAt);
 }
 
 /** The `gateOpened` event(s) for a step starting now: one for async, none for sync. */
@@ -953,8 +1359,15 @@ function gateTally(
   return { eligible, have: eligible.filter((member) => contributors.has(member.peer)).length };
 }
 
-/** The closing rule the current gate meets on the host clock, or null while it stays open. */
+/** The closing rule the current gate (or a cohort node) meets, or null while it stays open. */
 export function evaluateGate(state: SessionState, now: number): GateCloseReason | null {
+  if (state.cohorts) {
+    for (const node of state.cohorts.nodes) {
+      const reason = nodeGateReason(state, state.cohorts, node, now);
+      if (reason !== null) return reason;
+    }
+    return null;
+  }
   const gate = state.gate;
   const step = currentStep(state);
   if (!gate || gate.closed !== null || !step || gate.stepId !== step.id) return null;
@@ -1078,6 +1491,10 @@ function closeGateAfterCommand(
 ): CommandResult {
   if (!result.ok || GATE_REACTIVE[type] !== true) return result;
   const afterCommand = applyEvents(state, result.events, context.now);
+  if (afterCommand.cohorts) {
+    const events = autoCloseCohortEvents(afterCommand, context);
+    return events.length === 0 ? result : { ok: true, events: [...result.events, ...events] };
+  }
   const reason = evaluateGate(afterCommand, context.now);
   if (reason === null) return result;
   return {
@@ -1086,8 +1503,9 @@ function closeGateAfterCommand(
   };
 }
 
-/** The events a host tick produces for the current gate: nothing unless something is due. */
+/** The events a host tick produces for the current gate or cohort nodes: nothing unless due. */
 export function tickGate(state: SessionState, context: CommandContext): readonly Event[] {
+  if (state.cohorts) return autoCloseCohortEvents(state, context);
   const reason = evaluateGate(state, context.now);
   if (reason === null) return [];
   return gateClosingEvents(state, reason, context, true);
@@ -1102,6 +1520,7 @@ function stepEndReleases(
   state: SessionState,
   step: StepPlan,
 ): Array<Extract<Event, { readonly type: 'released' }>> {
+  if (step.tempo?.kind === 'cohort') return [];
   const async = step.tempo?.kind === 'async';
   return step.artifacts
     .filter(
@@ -1215,7 +1634,8 @@ function transitionFromStep(state: SessionState, context: CommandContext): Comma
     positions: foldPositions(state, next, step),
     spotlight: spotlightOfStep(next, state.spotlights, index),
   });
-  const groups = seats.groups;
+  const spanStart = spanStartFor(state, structure, index, nextIndex, state.groups, context.now);
+  const groups = spanStart?.groups ?? seats.groups;
   return {
     ok: true,
     events: [
@@ -1246,8 +1666,9 @@ function transitionFromStep(state: SessionState, context: CommandContext): Comma
         rotation,
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
+        ...(spanStart ? { cohorts: spanStart.span } : {}),
       },
-      ...gateOpenEvents(next, index, context.now),
+      ...(spanStart ? spanStart.opens : gateOpenEvents(next, index, context.now)),
     ],
   };
 }
@@ -1275,6 +1696,13 @@ function advanceStep(
   ) {
     return reject('stale-step', 'the session has moved on; the step is not the one you saw');
   }
+  if (state.cohorts) {
+    const last = spanLastStep(state.cohorts);
+    if (entry.run === 'next-step' || last + 1 >= structure.steps.length) {
+      return reject('not-last-step', 'the structure is finished; use finishStructure');
+    }
+    return { ok: true, events: closeAllCohortNodesEvents(state, context, true) };
+  }
   // An open gate closes by hand before the advance, in one command.
   const close = state.gate && state.gate.closed === null ? gateClosedEvents(state, 'hand') : [];
   const effective = close.length > 0 ? applyEvents(state, close, context.now) : state;
@@ -1288,7 +1716,10 @@ function advanceStep(
  * entry the string is finished, and the same event records the closing summary (the session's
  * own export belongs to Phase 5).
  */
-export function finishStructure(state: SessionState): CommandResult {
+export function finishStructure(
+  state: SessionState,
+  context: CommandContext = { now: state.updatedAt },
+): CommandResult {
   if (!state.current) return reject('no-session', 'the session has not started');
   if (state.summary) return reject('invalid', 'the summary is already showing');
   const index = state.stringIndex ?? 0;
@@ -1299,10 +1730,13 @@ export function finishStructure(state: SessionState): CommandResult {
   const written = structure?.summaryScreen ?? DEFAULT_SUMMARY;
   // After the last structure there is no next one to build on: the closing prompt says so.
   const prompt = next === undefined ? CLOSING_SUMMARY_PROMPT : written.prompt;
+  const cohortEvents = state.cohorts ? closeAllCohortNodesEvents(state, context, false) : [];
+  const finishing = cohortEvents.length > 0 ? applyEvents(state, cohortEvents, context.now) : state;
   // Finishing closes an open gate and leaves the running step, so its gate and step-end
   // ballots reveal here too (ADR 0035 §3).
-  const gateClose = state.gate && state.gate.closed === null ? gateClosedEvents(state, 'hand') : [];
-  const releases = step ? stepEndReleases(state, step) : [];
+  const gateClose =
+    finishing.gate && finishing.gate.closed === null ? gateClosedEvents(finishing, 'hand') : [];
+  const releases = step ? stepEndReleases(finishing, step) : [];
   const released = new Set(
     [...gateClose, ...releases]
       .filter(
@@ -1320,7 +1754,7 @@ export function finishStructure(state: SessionState): CommandResult {
       structure?.title ?? structure?.id ?? '',
       nextStructure?.title ?? 'the end of the string',
     ),
-    artifacts: state.artifacts
+    artifacts: finishing.artifacts
       .filter((artifact) => artifact.stepId !== BOARD_STEP_ID)
       .map((artifact) => ({
         ...artifact,
@@ -1330,7 +1764,10 @@ export function finishStructure(state: SessionState): CommandResult {
       })),
     last: next === undefined,
   };
-  return { ok: true, events: [...gateClose, ...releases, { type: 'summarized', summary }] };
+  return {
+    ok: true,
+    events: [...cohortEvents, ...gateClose, ...releases, { type: 'summarized', summary }],
+  };
 }
 
 /** Carry on after a summary: the next entry starts, with the string's carry-overs applied. */
@@ -1354,6 +1791,8 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
     previousGroups: [],
     rotation,
   });
+  const spanStart = spanStartFor(state, structure, index, stepIndex, [], context.now);
+  const groups = spanStart?.groups ?? seats.groups;
   return {
     ok: true,
     events: [
@@ -1364,7 +1803,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
         stringIndex: index,
         from: 'next',
         skipped: landing.skipped,
-        groups: seats.groups,
+        groups,
         artifacts: [
           ...carryArtifacts(
             step,
@@ -1374,7 +1813,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
             state.outputs,
             stepIdsOf(structure),
             false,
-            remapGroupOwners(state.groups, seats.groups),
+            remapGroupOwners(state.groups, groups),
           ),
           ...boardNotes(state),
         ],
@@ -1382,8 +1821,9 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
         rotation,
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
+        ...(spanStart ? { cohorts: spanStart.span } : {}),
       },
-      ...gateOpenEvents(step, index, context.now),
+      ...(spanStart ? spanStart.opens : gateOpenEvents(step, index, context.now)),
     ],
   };
 }
@@ -2036,7 +2476,7 @@ function timerOf(step: StepPlan, round: number): TimerState {
 
 /** A step's timer as a round begins: already running; an async step has no step timer. */
 function runningTimer(step: StepPlan, round: number, context: CommandContext): TimerState | null {
-  if (step.tempo?.kind === 'async') return null;
+  if (step.tempo?.kind === 'async' || step.tempo?.kind === 'cohort') return null;
   return { ...timerOf(step, round), endsAt: context.now + step.durationMs };
 }
 
@@ -2057,179 +2497,7 @@ function runningTimer(step: StepPlan, round: number, context: CommandContext): T
  * so the board can animate the same card into the wider group instead of re-typing it.
  * Config objects (`votes`) are not copied: their value is per-voter and starts empty.
  */
-export function carryArtifacts(
-  step: StepPlan,
-  previous: readonly Artifact[],
-  carryOver: readonly CarryOver[],
-  stringIndex: number,
-  outputs: readonly Artifact[] = [],
-  structureStepIds?: ReadonlySet<string>,
-  /**
-   * False when `previous` is the structure before this one (the first step of a new entry): its
-   * values reach this structure only through the string's carry-overs, never because a step id
-   * or an artifact id happens to repeat (Ecocycle's `actions` is not STAR's `actions`).
-   */
-  previousIsThisStructure = true,
-  /**
-   * Old group ids remapped to the group of the new step with the same members, so a
-   * group-scoped value stays its group's after the step changes (ADR 0035 §2, §14).
-   */
-  groupOwners?: ReadonlyMap<string, string>,
-  /** The steps of the running structure, so a `reveal: 'never'` declaration travels with its value. */
-  sourceSteps?: readonly StepPlan[],
-): Artifact[] {
-  const carried: Artifact[] = [];
-  const own = previousIsThisStructure ? previous : [];
-  // The session record of this entry only: another entry's values stay in its own record.
-  const ownOutputs = outputs.filter(
-    (value) => value.entry === undefined || value.entry === stringIndex,
-  );
-  // A string carry-over reads the previous entry's whole record (its newest copy per card)
-  // plus the last step's live values, so a source from an earlier step of that structure is
-  // not silently empty.
-  const previousEntry = stringIndex - 1;
-  const carrySources =
-    carryOver.length === 0
-      ? []
-      : newestCopies([
-          ...previous,
-          ...outputs.filter(
-            (value) =>
-              value.entry === previousEntry &&
-              value.stepId !== BOARD_STEP_ID &&
-              value.deleted !== true,
-          ),
-        ]);
-  const seen = new Set<string>();
-  const push = (source: Artifact, declared: ArtifactPlan, scope: Artifact['scope']): void => {
-    // A slotted notes artifact takes only cards that fill one of its slots (ADR 0035 §8):
-    // slotless cards from a plain notes board never land in a column.
-    if (declared.kind === 'notes' && declared.slots !== undefined) {
-      const slot = source.slot;
-      if (slot === undefined || !declared.slots.some((candidate) => candidate.id === slot)) return;
-    }
-    const declaredId = declared.id;
-    const sourceDeclared =
-      sourceSteps
-        ?.find((candidate) => candidate.id === source.stepId)
-        ?.artifacts.find((artifact) => artifact.id === source.artifactId) ??
-      step.artifacts.find((artifact) => artifact.id === source.artifactId);
-    const alwaysPrivate = sourceDeclared?.reveal === 'never' || declared.reveal === 'never';
-    const carriedScope = source.scope === 'participant' ? 'participant' : scope;
-    const owner =
-      carriedScope === 'group' ? (groupOwners?.get(source.owner) ?? source.owner) : source.owner;
-    const key = `${declaredId}\u0000${owner}\u0000${source.noteId ?? ''}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    carried.push({
-      stepId: step.id,
-      artifactId: declaredId,
-      owner,
-      scope: carriedScope,
-      text: source.text,
-      // Identity travels: the card is the same card at the next rung.
-      ...(source.noteId !== undefined ? { noteId: source.noteId } : {}),
-      // The card it hangs on keeps its place in the chain across the rung.
-      ...(source.attachedTo !== undefined ? { attachedTo: source.attachedTo } : {}),
-      // A slot card keeps its column across the rung (ADR 0035 §8).
-      ...(source.slot !== undefined ? { slot: source.slot } : {}),
-      // A commitment's by-when date travels with the promise (ADR 0035 §11).
-      ...(source.due !== undefined ? { due: source.due } : {}),
-      // A card brought up from an earlier rung still says where it came from.
-      ...(source.broughtFrom !== undefined ? { broughtFrom: { ...source.broughtFrom } } : {}),
-      // Proxy authorship travels with the value: the card is still the person's, relayed by the same peer.
-      ...(source.relayedBy !== undefined ? { relayedBy: source.relayedBy } : {}),
-      bornStepId: source.bornStepId ?? source.stepId,
-      ...(source.pos !== undefined ? { pos: { ...source.pos } } : {}),
-      // A card's status, and the reason it carries, travel with it.
-      ...(source.status !== undefined ? { status: source.status } : {}),
-      ...(source.statusBy !== undefined ? { statusBy: source.statusBy } : {}),
-      ...(source.reason !== undefined ? { reason: source.reason } : {}),
-      // A value still held stays held while the step it moves into declares that artifact held:
-      // that is the step the facilitator releases in. Carried into a step that does not hold
-      // it, the value is shared (nothing there could release it). An author-only artifact
-      // (`reveal: 'never'`) is always private to its author, wherever it travels.
-      ...(source.held === true && (alwaysPrivate || declared.held === true) ? { held: true } : {}),
-      updatedAt: source.updatedAt,
-    });
-  };
-  for (const declared of step.artifacts) {
-    if (declared.kind === 'votes' || declared.carry === 'none') continue;
-    if (declared.kind === 'notes' || declared.kind === 'links') {
-      // 1 — a notes board (or a links map) is every card of the running structure written under the id, in
-      // the order the session produced them. The current step's values shadow older copies
-      // of the same card (an edit made after the last carry), so a round never loses what
-      // was just written. Another structure's cards stay in that structure's record.
-      const cards = new Map<string, Artifact>();
-      for (const value of [...ownOutputs, ...own]) {
-        if (value.artifactId !== declared.id || value.noteId === undefined) continue;
-        if (value.deleted === true) continue;
-        // String-level board notes are never carried into a step or structure.
-        if (value.stepId === BOARD_STEP_ID) continue;
-        if (structureStepIds && !structureStepIds.has(value.stepId)) continue;
-        cards.set(`${value.owner}\u0000${value.noteId}`, value);
-      }
-      for (const card of cards.values()) {
-        // A card torn off anywhere in the structure stays off every board.
-        if (card.deleted === true) continue;
-        // A status filter (`carryStatus`) carries only the cards marked with a listed status.
-        if (declared.carryStatus !== undefined) {
-          if (card.status === undefined || !declared.carryStatus.includes(card.status)) continue;
-        }
-        // A drop filter (`dropStatus`) carries every card except those marked with a listed status.
-        if (declared.dropStatus !== undefined && card.status !== undefined) {
-          if (declared.dropStatus.includes(card.status)) continue;
-        }
-        push(card, declared, declared.scope);
-      }
-    } else {
-      // 1 — the step declares an id that already exists: it starts from the latest value per
-      // owner, so a structure can reopen a list in a later step without losing it.
-      for (const artifact of latestOf(own, declared.id)) {
-        push(artifact, declared, declared.scope);
-      }
-    }
-    // 2 — the string's carry-overs move one artifact id into another across entries. The
-    // source is the previous entry's whole record (its newest copy per card), so a carry-over
-    // from an earlier step of that structure is not silently empty (FlowContent C11).
-    // A held submission nobody released is still its author's: it does not travel to the next
-    // structure (the next step has no way to release it there).
-    for (const carry of carryOver) {
-      if (carry.toArtifact !== declared.id) continue;
-      for (const artifact of carrySources) {
-        if (artifact.artifactId !== carry.fromArtifact) continue;
-        if (artifact.stepId === BOARD_STEP_ID) continue;
-        if (artifact.held === true) continue;
-        if (carry.scope === 'own' && artifact.scope !== 'participant') continue;
-        push(artifact, declared, carry.scope === 'group' ? 'group' : declared.scope);
-      }
-    }
-  }
-  return carried;
-}
-
-/** The newest copy of each value: one per card (`noteId`) or one per owner for other kinds. */
-function newestCopies(values: readonly Artifact[]): Artifact[] {
-  const newest = new Map<string, Artifact>();
-  for (const value of values) {
-    const key = `${value.artifactId}\u0000${value.owner}\u0000${value.noteId ?? ''}`;
-    const current = newest.get(key);
-    if (current === undefined || value.updatedAt >= current.updatedAt) newest.set(key, value);
-  }
-  return [...newest.values()];
-}
-
-/** The newest value of one artifact id per owner, in first-seen order. */
-function latestOf(previous: readonly Artifact[], artifactId: string): Artifact[] {
-  const newest = new Map<string, Artifact>();
-  for (const artifact of previous) {
-    if (artifact.artifactId !== artifactId) continue;
-    if (artifact.stepId === BOARD_STEP_ID) continue;
-    const current = newest.get(artifact.owner);
-    if (!current || artifact.updatedAt >= current.updatedAt) newest.set(artifact.owner, artifact);
-  }
-  return [...newest.values()];
-}
+export { carryArtifacts };
 
 /** The step ids of one structure: the boundary a notes board carries within. */
 function stepIdsOf(structure: StructurePlan): ReadonlySet<string> {
@@ -2277,7 +2545,11 @@ export function listOf(artifact: Artifact): string[] {
  * rewriting a card would change the sentence it chose while its dots stayed on the card, so no
  * one, facilitator included, may add, edit, move or tear one off (D4/D5).
  */
-export function statementReadOnly(state: SessionState, declared: ArtifactPlan): boolean {
+export function statementReadOnly(
+  state: SessionState,
+  declared: ArtifactPlan,
+  stepIndex?: number,
+): boolean {
   if (declared.kind !== 'notes' || declared.slots === undefined || declared.slots.length === 0) {
     return false;
   }
@@ -2285,7 +2557,7 @@ export function statementReadOnly(state: SessionState, declared: ArtifactPlan): 
   const current = state.current;
   if (structure === undefined || !current) return false;
   return structure.steps
-    .slice(0, current.stepIndex)
+    .slice(0, stepIndex ?? current.stepIndex)
     .some(
       (step) =>
         step.artifacts.some(
@@ -2296,6 +2568,78 @@ export function statementReadOnly(state: SessionState, declared: ArtifactPlan): 
         ) &&
         step.artifacts.some((artifact) => artifact.kind === 'votes' && artifact.perSlot === true),
     );
+}
+
+/**
+ * The step a peer's write targets. Outside a cohort span it is the current step. Inside a
+ * span it is the writer's open node's step; if the step does not declare the artifact, a
+ * waiting node's step (which refuses with `not-yet-open`) or a closed node's step
+ * (`gate-closed`) answers, so a member past their pair cannot write into their foursome early.
+ */
+function writeStep(state: SessionState, from: string, artifactId?: string): StepPlan | undefined {
+  if (!state.cohorts) return currentStep(state);
+  const span = state.cohorts;
+  const structure = spanStructure(state, span) ?? currentStructure(state);
+  if (!structure) return currentStep(state);
+  const nodes = span.nodes.filter((node) => node.members.includes(from));
+  const declares = (node: CohortNode, id: string): boolean =>
+    structure.steps[node.stepIndex]?.artifacts.some((artifact) => artifact.id === id) === true;
+  const open = nodes.find((node) => node.gate.opened !== null && node.gate.closed === null);
+  if (open && (artifactId === undefined || declares(open, artifactId))) {
+    return structure.steps[open.stepIndex];
+  }
+  if (artifactId !== undefined) {
+    const waiting = nodes
+      .filter(
+        (node) =>
+          node.gate.opened === null && node.gate.closed === null && declares(node, artifactId),
+      )
+      .sort((first, second) => first.stepIndex - second.stepIndex)[0];
+    if (waiting) return structure.steps[waiting.stepIndex];
+    const closed = nodes
+      .filter((node) => node.gate.closed !== null && declares(node, artifactId))
+      .sort((first, second) => second.stepIndex - first.stepIndex)[0];
+    if (closed) return structure.steps[closed.stepIndex];
+    if (open) return structure.steps[open.stepIndex];
+    const spanSteps = [...new Set(span.nodes.map((node) => node.stepIndex))].sort(
+      (first, second) => first - second,
+    );
+    const declaring = spanSteps.find((stepIndex) =>
+      structure.steps[stepIndex]?.artifacts.some((artifact) => artifact.id === artifactId),
+    );
+    if (declaring !== undefined) return structure.steps[declaring];
+  }
+  if (open) return structure.steps[open.stepIndex];
+  const latest = [...nodes].sort((first, second) => second.stepIndex - first.stepIndex)[0];
+  return latest ? structure.steps[latest.stepIndex] : currentStep(state);
+}
+
+/** Refuse a write when the writer's node at the target step is waiting or closed. */
+function nodeRefusal(
+  state: SessionState,
+  peer: string,
+  step: StepPlan,
+): {
+  readonly ok: false;
+  readonly reason: 'gate-closed' | 'not-yet-open';
+  readonly detail: string;
+} | null {
+  const span = state.cohorts;
+  if (!span) return null;
+  const structure = spanStructure(state, span);
+  const stepIndex = structure?.steps.findIndex((candidate) => candidate.id === step.id) ?? -1;
+  if (stepIndex < 0 || stepIndex < span.firstStep || stepIndex > span.lastStep) return null;
+  const node = nodeAt(span, peer, stepIndex);
+  if (!node) {
+    return { ok: false, reason: 'not-yet-open', detail: 'this step is not open for you yet' };
+  }
+  if (node.gate.closed !== null) {
+    return { ok: false, reason: 'gate-closed', detail: 'this step is closed for submissions' };
+  }
+  if (node.gate.opened === null) {
+    return { ok: false, reason: 'not-yet-open', detail: 'this step is not open for you yet' };
+  }
+  return null;
 }
 
 /**
@@ -2311,12 +2655,17 @@ function writerRefusal(
   from: string,
 ): {
   readonly ok: false;
-  readonly reason: 'missing-capability' | 'invalid' | 'gate-closed';
+  readonly reason: RejectionReason;
   readonly detail: string;
 } | null {
-  const closed = gateClosedRefusal(state, step?.id);
+  const closed = gateClosedRefusal(state, step?.id, from);
   if (closed) return closed;
-  if (statementReadOnly(state, declared)) {
+  const structure = currentStructure(state);
+  const stepIndex =
+    step === undefined
+      ? undefined
+      : structure?.steps.findIndex((candidate) => candidate.id === step.id);
+  if (statementReadOnly(state, declared, stepIndex)) {
     return {
       ok: false,
       reason: 'invalid',
@@ -2350,11 +2699,22 @@ function writerRefusal(
   return null;
 }
 
-/** A refusal for writes to a step whose gate has already closed; null while it is open. */
+/** A refusal for writes to a step whose gate or cohort node has closed; null while open. */
 function gateClosedRefusal(
   state: SessionState,
   stepId?: string,
-): { readonly ok: false; readonly reason: 'gate-closed'; readonly detail: string } | null {
+  peer?: string,
+): {
+  readonly ok: false;
+  readonly reason: 'gate-closed' | 'not-yet-open';
+  readonly detail: string;
+} | null {
+  if (state.cohorts) {
+    if (peer === undefined || stepId === undefined) return null;
+    const structure = spanStructure(state, state.cohorts);
+    const step = structure?.steps.find((candidate) => candidate.id === stepId);
+    return step ? nodeRefusal(state, peer, step) : null;
+  }
   const gate = state.gate;
   if (!gate || gate.closed === null) return null;
   if (stepId !== undefined && gate.stepId !== stepId) return null;
@@ -2376,9 +2736,9 @@ function postNote(
   command: Extract<Command, { type: 'postNote' }>,
   context: CommandContext,
 ): CommandResult {
-  const step = currentStep(state);
-  if (!step) return reject('no-session', 'the session has not started');
   const receivingId = command.artifact ?? command.artifactId;
+  const step = writeStep(state, from, receivingId);
+  if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === receivingId);
   if (!declared || declared.kind === 'none') {
     return reject('unknown-artifact', `this step collects no artifact ${receivingId}`);
@@ -2529,7 +2889,7 @@ function postNote(
     // A held artifact's value is written at once but stays private to its author until a
     // facilitator releases the artifact (see `release`). Omitted otherwise, so a value of an
     // ordinary artifact is exactly what it was before holding existed.
-    ...heldFlag(state, step.id, declared),
+    ...heldFlag(state, step.id, declared, owner),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
@@ -2547,9 +2907,9 @@ function ownCard(
   noteId: string,
   kinds: readonly ArtifactPlan['kind'][],
 ):
-  | { readonly ok: true; readonly artifact: Artifact }
+  | { readonly ok: true; readonly artifact: Artifact; readonly step: StepPlan }
   | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string } {
-  const step = currentStep(state);
+  const step = writeStep(state, from, artifactId);
   if (!step) return { ok: false, reason: 'no-session', detail: 'the session has not started' };
   const declared = step.artifacts.find((artifact) => artifact.id === artifactId);
   if (!declared || !kinds.includes(declared.kind)) {
@@ -2585,7 +2945,7 @@ function ownCard(
       detail: `${noteId} is not your card on ${artifactId}`,
     };
   }
-  return { ok: true, artifact };
+  return { ok: true, artifact, step };
 }
 
 /**
@@ -2598,7 +2958,7 @@ function setPosition(
   command: Extract<Command, { type: 'setPosition' }>,
   context: CommandContext,
 ): CommandResult {
-  const step = currentStep(state);
+  const step = writeStep(state, from, command.artifactId);
   if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'position') {
@@ -2633,7 +2993,7 @@ function setPosition(
     owner: from,
     scope: 'participant',
     text: JSON.stringify(values),
-    ...heldFlag(state, step.id, declared),
+    ...heldFlag(state, step.id, declared, from),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
@@ -2650,7 +3010,7 @@ function choose(
   command: Extract<Command, { type: 'choose' }>,
   context: CommandContext,
 ): CommandResult {
-  const step = currentStep(state);
+  const step = writeStep(state, from, command.artifactId);
   if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'choice') {
@@ -2691,7 +3051,7 @@ function choose(
     owner,
     scope: declared.scope,
     text: JSON.stringify(choices),
-    ...heldFlag(state, step.id, declared),
+    ...heldFlag(state, step.id, declared, owner),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'chose', artifact }] };
@@ -2708,7 +3068,7 @@ function placeCard(
   command: Extract<Command, { type: 'placeCard' }>,
   context: CommandContext,
 ): CommandResult {
-  const step = currentStep(state);
+  const step = writeStep(state, from, command.artifactId);
   if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'placement') {
@@ -2769,7 +3129,7 @@ function placeCard(
     owner,
     scope: declared.scope,
     text: JSON.stringify(placements),
-    ...heldFlag(state, step.id, declared),
+    ...heldFlag(state, step.id, declared, owner),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'placed', artifact }] };
@@ -2787,7 +3147,7 @@ function editNote(
   const text = command.text.trim();
   if (text === '') return reject('empty-note', 'a note needs some text');
   if (text.length > 2000) return reject('invalid', 'a note is at most 2000 characters');
-  const step = currentStep(state) as StepPlan;
+  const step = found.step;
   if (command.attachedTo !== undefined) {
     const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
     if (declared?.attachTo === undefined) {
@@ -2911,7 +3271,7 @@ function markNote(
   command: Extract<Command, { type: 'markNote' }>,
   context: CommandContext,
 ): CommandResult {
-  const step = currentStep(state);
+  const step = writeStep(state, from, command.artifactId);
   if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'notes' || declared.statuses === undefined) {
@@ -3008,7 +3368,7 @@ function deleteNote(
 ): CommandResult {
   const found = ownCard(state, from, command.artifactId, command.noteId, ['notes', 'links']);
   if (!found.ok) return found;
-  const step = currentStep(state);
+  const step = found.step;
   const live = step
     ? state.artifacts.find(
         (value) =>
@@ -3139,7 +3499,9 @@ function joinCommitment(
   command: Extract<Command, { type: 'joinCommitment' }>,
 ): CommandResult {
   const step =
-    command.stepId === undefined ? currentStep(state) : targetedStep(state, command.stepId);
+    command.stepId === undefined
+      ? writeStep(state, from, command.artifactId)
+      : targetedStep(state, command.stepId);
   if (!step) {
     return reject(
       command.stepId === undefined ? 'no-session' : 'unknown-artifact',
@@ -3148,7 +3510,7 @@ function joinCommitment(
         : `no step ${command.stepId} to join a commitment in`,
     );
   }
-  const closed = gateClosedRefusal(state, step.id);
+  const closed = gateClosedRefusal(state, step.id, from);
   if (closed) return closed;
   const declared = step.artifacts.find(
     (artifact) => artifact.id === command.artifactId && artifact.kind === 'commitment',
@@ -3416,7 +3778,7 @@ function link(
   command: Extract<Command, { type: 'link' }>,
   context: CommandContext,
 ): CommandResult {
-  const step = currentStep(state);
+  const step = writeStep(state, from, command.artifactId);
   if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'links') {
@@ -3481,7 +3843,7 @@ function drawingWrite(
 ):
   | { readonly ok: true; readonly step: StepPlan; readonly current: Artifact | undefined }
   | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string } {
-  const step = currentStep(state);
+  const step = writeStep(state, from, artifactId);
   if (!step) return { ok: false, reason: 'no-session', detail: 'the session has not started' };
   const declared = step.artifacts.find((artifact) => artifact.id === artifactId);
   if (!declared || declared.kind !== 'drawing') {
@@ -3577,6 +3939,10 @@ export function ownerOf(
   groupScoped: boolean,
 ): string | undefined {
   if (!groupScoped) return peer;
+  if (state.cohorts) {
+    const node = openNodeOf(state.cohorts, peer);
+    return node?.id;
+  }
   const group = state.groups.find((candidate) => candidate.members.includes(peer));
   if (!group) return undefined;
   return group.members.length === 1 ? peer : group.id;
@@ -3681,9 +4047,9 @@ function vote(
   command: Extract<Command, { type: 'vote' }>,
   context: CommandContext,
 ): CommandResult {
-  const step = currentStep(state);
+  const step = writeStep(state, from, command.artifactId);
   if (!step) return reject('no-session', 'the session has not started');
-  const closed = gateClosedRefusal(state, step.id);
+  const closed = gateClosedRefusal(state, step.id, from);
   if (closed) return closed;
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'votes') {
@@ -3707,7 +4073,10 @@ function vote(
   }
   const owner = ownerOf(state, voter.peer, declared.scope === 'group') ?? voter.peer;
   const current = state.artifacts.find(
-    (artifact) => artifact.artifactId === declared.id && artifact.owner === owner,
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.owner === owner,
   );
   const dots = current ? votesOf(current) : [];
   const existing = dots.findIndex(
@@ -3790,7 +4159,7 @@ function vote(
     owner,
     scope: declared.scope,
     text: JSON.stringify(next),
-    ...heldFlag(state, step.id, declared),
+    ...heldFlag(state, step.id, declared, owner),
     updatedAt: context.now,
   };
   // Taking the last dot back leaves an empty jar: that is a posted artifact, not a vote.
@@ -3824,9 +4193,9 @@ function rate(
   command: Extract<Command, { type: 'rate' }>,
   context: CommandContext,
 ): CommandResult {
-  const step = currentStep(state);
+  const step = writeStep(state, from, command.artifactId);
   if (!step) return reject('no-session', 'the session has not started');
-  const closed = gateClosedRefusal(state, step.id);
+  const closed = gateClosedRefusal(state, step.id, from);
   if (closed) return closed;
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   const routing = step.routing;
@@ -3855,7 +4224,7 @@ function rate(
     scope: declared.scope,
     text: JSON.stringify({ noteId: command.noteId, score: command.score }),
     updatedAt: context.now,
-    ...heldFlag(state, step.id, declared),
+    ...heldFlag(state, step.id, declared, rater.peer),
   };
   return { ok: true, events: [{ type: 'rated', artifact }] };
 }
@@ -4016,10 +4385,11 @@ function heldFlag(
   state: SessionState,
   stepId: string,
   declared: ArtifactPlan,
+  owner: string,
 ): { readonly held: true } | Record<string, never> {
   if (declared.held !== true) return {};
   if (declared.reveal === 'never') return { held: true };
-  return releasedAt(state, stepId, declared.id) ? {} : { held: true };
+  return releasedAt(state, stepId, declared.id, owner) ? {} : { held: true };
 }
 
 /** The rounds the running structure's chosen steps run: the highest `roles.round` among them. */
@@ -4145,7 +4515,7 @@ function flagEntry(
   from: string,
   command: Extract<Command, { type: 'flagEntry' }>,
 ): CommandResult {
-  const step = currentStep(state);
+  const step = writeStep(state, from, command.artifactId);
   if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared) {
@@ -4277,7 +4647,9 @@ function startTimer(state: SessionState, context: CommandContext): CommandResult
   if (!state.current) return reject('no-session', 'the session has not started');
   const step = currentStep(state);
   if (!step) return reject('unknown-structure', 'the current step is gone');
-  if (step.tempo?.kind === 'async') return reject('no-timer', 'this step has no step timer');
+  if (step.tempo?.kind === 'async' || step.tempo?.kind === 'cohort') {
+    return reject('no-timer', 'this step has no step timer');
+  }
   const timer = state.timer;
   if (timer) {
     // A paused timer restarts where it stopped; a stopped one starts the round over.
@@ -4424,6 +4796,19 @@ function markDone(
   from: string,
   command: Extract<Command, { type: 'markDone' }>,
 ): CommandResult {
+  if (state.cohorts) {
+    const span = state.cohorts;
+    const node = openNodeOf(span, from);
+    if (!node) return reject('invalid', 'no gate is open');
+    const step = nodeStep(state, span, node);
+    if (command.stepId !== undefined && command.stepId !== step?.id) {
+      return reject('stale-step', `the current step is ${step?.id ?? ''}, not ${command.stepId}`);
+    }
+    return {
+      ok: true,
+      events: [{ type: 'doneMarked', peer: from, stepId: step?.id ?? '', done: command.done }],
+    };
+  }
   const gate = state.gate;
   if (!gate || gate.closed !== null) return reject('invalid', 'no gate is open');
   if (command.stepId !== undefined && command.stepId !== gate.stepId) {
@@ -4435,11 +4820,36 @@ function markDone(
   };
 }
 
-/** Close the current async step's gate by hand; the step stays until advanced. */
+/**
+ * Close the current async step's gate by hand; the step stays until advanced. Inside a
+ * cohort span, close the named open node (the node opens dependents and may end the span).
+ */
 function closeGate(
   state: SessionState,
   command: Extract<Command, { type: 'closeGate' }>,
+  context: CommandContext,
 ): CommandResult {
+  if (state.cohorts) {
+    if (command.nodeId === undefined) {
+      return reject('invalid', 'inside a cohort span closeGate needs a nodeId');
+    }
+    const span = state.cohorts;
+    const node = span.nodes.find((candidate) => candidate.id === command.nodeId);
+    if (!node) return reject('invalid', `no cohort node ${command.nodeId}`);
+    if (node.gate.opened === null || node.gate.closed !== null) {
+      return reject('invalid', 'that cohort node is not open');
+    }
+    if (command.stepId !== undefined) {
+      const step = nodeStep(state, span, node);
+      if (command.stepId !== step?.id) {
+        return reject('stale-step', `the node is on ${step?.id ?? ''}, not ${command.stepId}`);
+      }
+    }
+    return {
+      ok: true,
+      events: closeCohortNodeEvents(state, node.id, 'hand', context),
+    };
+  }
   const gate = state.gate;
   if (!gate || gate.closed !== null) return reject('invalid', 'no gate is open');
   if (command.stepId !== undefined && command.stepId !== gate.stepId) {

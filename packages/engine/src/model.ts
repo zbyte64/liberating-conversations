@@ -55,6 +55,9 @@ export interface SessionMember {
   readonly lastDigestAt?: number;
 }
 
+/** The pseudo-step a string-level side board's notes live on (ADR 0035 §5). */
+export const BOARD_STEP_ID = '@board';
+
 /** Where the session is in its structure: an index into the structure's steps. */
 export interface StepPosition {
   readonly structureId: string;
@@ -204,15 +207,51 @@ export interface Gate {
   readonly silence: 'abstain' | 'not-yet';
 }
 
-/** How a step runs: `sync` (a running step timer) or `async` (a gate that closes the step). */
+/** How a step runs: `sync` (a step timer), `async` (a gate), or `cohort` (a gate per node). */
 export type Tempo =
   | { readonly kind: 'sync' }
-  | { readonly kind: 'async'; readonly gate: Gate; readonly personalTimerMs?: number };
+  | { readonly kind: 'async'; readonly gate: Gate; readonly personalTimerMs?: number }
+  | { readonly kind: 'cohort'; readonly gate: Gate };
 
 /** Why a step's gate closed. */
 export type GateCloseReason = 'deadline' | 'quorum' | 'all-done' | 'hand';
 
-/** The open or closed gate of the current async step. */
+/**
+ * One node of a cohort span: a group at one step, waiting for its inputs. Its `id` is the
+ * group-scoped owner for values written in the node while it is open.
+ */
+export interface CohortNode {
+  readonly id: string;
+  readonly stepIndex: number;
+  readonly members: readonly string[];
+  readonly inputs: readonly string[];
+  readonly gate: {
+    /** Host-clock timestamp the node opened, or null while it waits for its inputs. */
+    readonly opened: number | null;
+    /** Null while open; the close time and reason once closed. */
+    readonly closed: null | { readonly at: number; readonly reason: GateCloseReason };
+    readonly done: readonly string[];
+    readonly abstained: readonly string[];
+  };
+}
+
+/**
+ * A cohort span: a maximal run of consecutive steps in one structure running with cohort
+ * tempo. Its DAG of nodes is fixed when the span opens.
+ */
+export interface CohortSpan {
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly firstStep: number;
+  readonly lastStep: number;
+  readonly nodes: readonly CohortNode[];
+  readonly openedAt: number;
+}
+
+/**
+ * The open or closed gate of the current async step. A cohort node's gate carries the same
+ * closed/done/abstained facts in {@link CohortNode}.
+ */
 export interface GateState {
   /** The step the gate belongs to. */
   readonly stepId: string;
@@ -568,6 +607,11 @@ export interface SessionState {
   /** The gate of the current async step; null on a sync step, before start and on a summary. */
   readonly gate: GateState | null;
   /**
+   * The active cohort span, or null. While set, `current` points at the span's first step and
+   * `gate` is null; `positionOf(state, peer)` gives the step a member is on.
+   */
+  readonly cohorts: CohortSpan | null;
+  /**
    * The summary shown between the current structure and the next one, once the facilitator
    * has finished the structure. Null while a structure is running and after the last one.
    */
@@ -604,7 +648,12 @@ export interface SessionState {
    * A release that revealed a value makes later writes to that artifact in the same step post
    * unheld, so a ballot's tallies cannot silently shrink after they become public.
    */
-  readonly releases: readonly { readonly stepId: string; readonly artifactId: string }[];
+  readonly releases: readonly {
+    readonly stepId: string;
+    readonly artifactId: string;
+    /** The owners whose values this release opened; absent means every owner. */
+    readonly owners?: readonly string[];
+  }[];
   /**
    * True once the string's closing summary is up: the session has run out of structures. The
    * roster and the artifacts stay, so the room can still read what it produced.
@@ -805,8 +854,8 @@ export type Command =
       readonly stepId?: string;
       readonly relayFor?: string;
     }
-  /** Close the current async step's gate by hand without advancing (`facilitate`). */
-  | { readonly type: 'closeGate'; readonly stepId?: string }
+  /** Close the current async step's gate, or one cohort node, by hand (`facilitate`). */
+  | { readonly type: 'closeGate'; readonly stepId?: string; readonly nodeId?: string }
   /**
    * Record a nudge or a daily digest sent to a human member (`facilitate`). One nudge per
    * member per open async step run; one digest per member per 24 hours.
@@ -1159,6 +1208,8 @@ export type Event =
       readonly stationWalk?: StationWalk | null;
       /** The widening steps the start went past, if the room was too small for them. */
       readonly skipped: readonly SkippedStep[];
+      /** The cohort span this start opens, when entry 0 starts with cohort tempo. */
+      readonly cohorts?: CohortSpan | null;
     }
   /**
    * The session entered one step: the next step of the structure, the next round of the same
@@ -1186,6 +1237,8 @@ export type Event =
        * a fresh list (see `SessionState.skipped`).
        */
       readonly skipped: readonly SkippedStep[];
+      /** The cohort span this step opens; absent when no span starts. */
+      readonly cohorts?: CohortSpan | null;
     }
   | { readonly type: 'rosterChanged'; readonly rotation: RotationState | null }
   /** The current step's async gate opened (emitted alongside `stepStarted`, rounds included). */
@@ -1207,6 +1260,15 @@ export type Event =
   | {
       readonly type: 'gateClosed';
       readonly stepId: string;
+      readonly reason: GateCloseReason;
+      readonly abstained: readonly string[];
+    }
+  /** A cohort node opened: its inputs are closed and its gate clock starts at `at`. */
+  | { readonly type: 'nodeOpened'; readonly nodeId: string; readonly at: number }
+  /** A cohort node closed by its gate rule or a facilitator's hand. */
+  | {
+      readonly type: 'nodeClosed';
+      readonly nodeId: string;
       readonly reason: GateCloseReason;
       readonly abstained: readonly string[];
     }
@@ -1290,7 +1352,13 @@ export type Event =
    * A held artifact of a step was released: every value matching (step, artifact) becomes
    * visible to the room. One event for the whole artifact, so a wall fills in one apply.
    */
-  | { readonly type: 'released'; readonly stepId: string; readonly artifactId: string }
+  | {
+      readonly type: 'released';
+      readonly stepId: string;
+      readonly artifactId: string;
+      /** Limit the release to these owners; absent releases every owner of the artifact. */
+      readonly owners?: readonly string[];
+    }
   /**
    * One entry of a list (by text) or one note card (by noteId) was flagged; an empty `tags` list
    * clears the entry's flags.
@@ -1348,6 +1416,7 @@ export type RejectionReason =
   | 'unknown-proposal'
   | 'stations-unseated'
   | 'gate-closed'
+  | 'not-yet-open'
   | 'already-nudged'
   | 'digest-too-soon';
 

@@ -189,7 +189,9 @@ function sealedRevealOf(
   reveal: 'release' | 'step-end' | 'gate' | 'never',
 ): 'release' | 'step-end' | 'gate' {
   if (reveal === 'release') return 'release';
-  if (reveal === 'gate' && step.tempo?.kind === 'async') return 'gate';
+  if (reveal === 'gate' && (step.tempo?.kind === 'async' || step.tempo?.kind === 'cohort')) {
+    return 'gate';
+  }
   return 'step-end';
 }
 

@@ -46,7 +46,9 @@
   let now = $state(Date.now());
   let timebox = $state<PersonalTimebox | null>(null);
 
-  const stepKey = $derived(`${view.structureIndex}:${view.stepId}:${view.round}`);
+  const stepKey = $derived(
+    `${view.structureIndex}:${view.stepId}:${view.round}:${view.cohort?.myNode ?? ''}`,
+  );
   const timeboxKey = $derived(personalTimeboxKey(roomId, stepKey));
   const clock = $derived(Math.max(now, measuredAt));
 
