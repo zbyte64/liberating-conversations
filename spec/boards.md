@@ -32,7 +32,7 @@ with `surface.board: <id>`. The schema for those declarations is
 
 | In the markup | On | Meaning |
 | --- | --- | --- |
-| `data-zone="id"` | any element | A zone. A point is in the zone when the element or a descendant is under the point (`document.elementsFromPoint`). Zone ids are the ids declared on the notes artifact whose cards go in them: `{ id, label, prompt? }` (1–12 per artifact). |
+| `data-zone="id"` | any element | A zone. A point is in the zone when the element or a descendant is under the point (`document.elementsFromPoint`). Zone ids are the ids declared on the notes artifact whose cards go in them: `{ id, label, prompt? }` (1–12 per artifact). A `data-zone` the step does not declare is drawing only: no card is ever in it. |
 | `data-zone-role="spot"` | a zone element | An area laid over the regions (a trap or a centre): a card is in it only when its centre is inside its bounding box. Absent: a region, and a card on a shared edge can belong to both adjacent zones. |
 | `data-axis="id"` | `line`, `polyline`, `path` | An axis: `0` at the start of the path and `1` at its end. A point's value is the nearest point on the path (`getTotalLength` / `getPointAtLength`). The axis ids must match the `axes` declared on the board and used by `position` / `placement` artifacts. |
 | `data-text="ref"` | `text`, `tspan` | Text the room fills in from the definition or the run. Whatever the element already holds is shown until the text arrives, and stays when the reference resolves to nothing. |

@@ -118,10 +118,14 @@ the board's `viewBox`, whatever its aspect ratio.
   earlier votes artifact. The vote form replaces `axesFrom` (Critical Uncertainties).
 - **Each word is written once.** Markup that shows a declared label references it with
   `data-text` instead of repeating it, so the definition is the single source of every label a
-  board shows. One board can then serve several structures with different words: Impact/Effort
-  Map, Critical Uncertainties and Value Chain Map share one two-axis plane and differ only in
-  their definitions. A board may still draw words of its own as plain text; those are
-  decoration.
+  board shows. One board can then serve several structures whose definitions use the same zone
+  and axis ids and different words. Ids are not words: they are stored on cards (`zone`) and in
+  placement values, and agents and the export read them, so built-in structures keep ids that
+  say what they mean (`quick-wins`, `effort`) and each draws its own board rather than renaming
+  them to fit a shared one. There is no layer that maps one board's ids onto another's. A board
+  may still draw words of its own as plain text; those are decoration.
+- Only declared zones count: a `data-zone` in the markup that the step does not declare is
+  drawing, and the board component never reports a card as being in it.
 - These labels are what keyboard and screen-reader users, agents and the export get. Keyboard
   users place cards and set values through menus and sliders built from them.
 - The app does not parse the markup, so nothing checks it against the definition at load. The
@@ -171,8 +175,9 @@ the board's `viewBox`, whatever its aspect ratio.
   ordinary SVG and is never regenerated: the room, the engine and the board component never call
   them, so there is still one board implementation. Built-in boards may start from a generator's
   output and be redrawn freely afterwards.
-- Shape parameters (how many columns, how many arms) therefore pick a board when it is written;
-  only words change per structure or per run.
+- Shape parameters (how many columns, how many arms) and ids therefore pick a board when it is
+  written; only words change per structure or per run. Two definitions share a board by
+  generating it with the same ids, or by one reusing the other's markup.
 
 ### 10. Older files and sessions
 

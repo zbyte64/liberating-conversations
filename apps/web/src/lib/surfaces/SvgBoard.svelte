@@ -78,14 +78,22 @@
     doc = frame?.contentDocument ?? null;
   }
 
-  /** Zone ids under a page point (for a pointer drag on the board). */
-  export function zonesAt(clientX: number, clientY: number): string[] {
-    return frame === null ? [] : zonesAtPage(frame, clientX, clientY);
+  /**
+   * Only the zones the definition declares count (ADR 0040 §6): a `data-zone` the markup has
+   * but the step does not declare is drawing, and the engine would refuse a move into it.
+   */
+  function declared(ids: string[]): string[] {
+    return ids.filter((id) => zones.some((zone) => zone.id === id));
   }
 
-  /** Zone ids under a board fraction (the card centre's place, 0–1). */
+  /** Declared zone ids under a page point (for a pointer drag on the board). */
+  export function zonesAt(clientX: number, clientY: number): string[] {
+    return frame === null ? [] : declared(zonesAtPage(frame, clientX, clientY));
+  }
+
+  /** Declared zone ids under a board fraction (the card centre's place, 0–1). */
   export function zonesAtPlace(point: BoardPoint): string[] {
-    return frame === null ? [] : zonesAtFraction(frame, point);
+    return frame === null ? [] : declared(zonesAtFraction(frame, point));
   }
 
   /** A zone's bounding box as a board fraction (0–1), or null before the frame loads. */
