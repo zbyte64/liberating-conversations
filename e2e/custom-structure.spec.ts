@@ -2,8 +2,10 @@ import { expect, test } from '@playwright/test';
 
 import { openHostRoom } from './helpers';
 
+// `decor` is a spot the definition never declares: drawing only (ADR 0040 §6). It sits on top
+// of most of the right zone, so a hit-test there sees it first.
 const BOARD_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect data-zone="left" x="0" y="0" width="50" height="100" fill="#eef"/><rect data-zone="right" x="50" y="0" width="50" height="100" fill="#efe"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect data-zone="left" x="0" y="0" width="50" height="100" fill="#eef"/><rect data-zone="right" x="50" y="0" width="50" height="100" fill="#efe"/><circle data-zone="decor" data-zone-role="spot" cx="75" cy="50" r="24" fill="#fdd"/></svg>';
 
 const CUSTOM_DEFINITION = {
   id: 'x-e2e-demo',
@@ -128,5 +130,49 @@ test.describe('custom structures (ADR 0040)', () => {
     await expect(board.getByTestId('zone-menu')).toHaveValue('left');
     const left = frame.locator('[data-zone="left"]');
     await expect(left).toHaveAttribute('data-occupied', 'true');
+  });
+
+  test('a card dropped on a zone the markup draws but the step does not declare lands in the declared zone under it', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await openHostRoom(page);
+    await page.getByTestId('builder-import-file').setInputFiles({
+      name: 'custom.ls-string.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(CUSTOM_STRING_FILE)),
+    });
+    await expect(page.getByTestId('builder-import-input')).toHaveValue(/x-e2e-demo/);
+    await page.getByTestId('builder-import').click();
+    await page.getByTestId('start-session').click();
+    await expect(page.getByTestId('step-title')).toHaveText('Place a card');
+
+    const frame = page.frameLocator('iframe[data-testid="svg-board-frame"]');
+    const decor = frame.locator('[data-zone="decor"]');
+    await expect(decor).toHaveCount(1);
+
+    await page.getByTestId('note-input').fill('dropped on the decoration');
+    await page.getByTestId('note-input').press('Enter');
+    await page.getByTestId('board-tray').getByTestId('zone-menu').selectOption('left');
+    const board = page.getByTestId('template-cards');
+    const card = board.getByTestId('note-card');
+    await expect(board.getByTestId('zone-menu')).toHaveValue('left');
+
+    // Drag the card's centre onto the middle of the undeclared spot.
+    const cardBox = await card.boundingBox();
+    const frameBox = await page.locator('iframe[data-testid="svg-board-frame"]').boundingBox();
+    if (!cardBox || !frameBox) throw new Error('the board and card must be laid out');
+    await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(frameBox.x + frameBox.width * 0.75, frameBox.y + frameBox.height * 0.5, {
+      steps: 8,
+    });
+    await page.mouse.up();
+
+    // The move is accepted into the declared region under the spot; the spot never counts.
+    await expect(board.getByTestId('zone-menu')).toHaveValue('right');
+    await expect(frame.locator('[data-zone="right"]')).toHaveAttribute('data-occupied', 'true');
+    await expect(frame.locator('[data-zone="left"]')).not.toHaveAttribute('data-occupied', 'true');
+    await expect(decor).not.toHaveAttribute('data-occupied', 'true');
   });
 });
