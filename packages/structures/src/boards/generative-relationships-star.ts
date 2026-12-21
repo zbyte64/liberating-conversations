@@ -27,7 +27,7 @@ export const GENERATIVE_RELATIONSHIPS_STAR_BOARD_SVG = `<svg xmlns="http://www.w
   <line class="axis" data-axis="action" x1="300" y1="300" x2="300" y2="495" />
   <line class="axis" data-axis="reason" x1="300" y1="300" x2="105" y2="300" />
   <path class="mark" d="M 292 122 l 8 -14 l 8 14 M 478 292 l 14 8 l -14 8 M 308 478 l -8 14 l -8 -14 M 122 308 l -14 -8 l 14 -8" />
-  <text class="scale-word" data-text="axis.separateness.low" x="310" y="242" text-anchor="start">Not at all</text>
+  <text class="scale-word" data-text="axis.separateness.low" x="310" y="248" text-anchor="start">Not at all</text>
   <text class="scale-word" data-text="axis.separateness.high" x="310" y="152" text-anchor="start">Fully</text>
   <text class="scale-word" data-text="axis.tuning.low" x="362" y="294" text-anchor="middle">Not at all</text>
   <text class="scale-word" data-text="axis.tuning.high" x="452" y="294" text-anchor="middle">Fully</text>

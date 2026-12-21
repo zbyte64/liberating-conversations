@@ -37,14 +37,14 @@ export const CRITICAL_UNCERTAINTIES_BOARD_SVG = `<svg xmlns="http://www.w3.org/2
   <path class="axes" data-axis="y" d="M 400 26 C 397 170 403 330 400 476" />
   <path class="axis-sketch" d="M 24 255 C 250 252 550 258 776 255 M 405 26 C 402 170 408 330 405 476" />
   <path class="doodle" d="M 64 292 l 8 10 l 14 -18 M 86 302 l 10 -8" />
-  <path class="doodle" d="M 716 296 q 12 -16 24 0 q -12 16 -24 0 Z" />
+  <path class="doodle" d="M 748 414 q 12 -16 24 0 q -12 16 -24 0 Z" />
   <path class="doodle" d="M 62 208 q 12 -16 24 0 q 8 12 -6 18" />
   <path class="doodle" d="M 718 198 l 8 10 l 14 -18" />
   <text class="zone-label" data-text="zone.top-left" x="28" y="44" text-anchor="start">Quadrant A</text>
   <text class="zone-label" data-text="zone.top-right" x="772" y="44" text-anchor="end">Quadrant B</text>
   <text class="zone-label" data-text="zone.bottom-left" x="28" y="474" text-anchor="start">Quadrant C</text>
   <text class="zone-label" data-text="zone.bottom-right" x="772" y="474" text-anchor="end">Quadrant D</text>
-  <text class="spot-label" data-text="zone.robust" x="400" y="152" text-anchor="middle">Robust</text>
-  <text class="axis-title" data-text="slot.x-title" x="776" y="282" text-anchor="end">First axis</text>
-  <text class="axis-title" data-text="slot.y-title" x="414" y="42" text-anchor="start">Second axis</text>
+  <text class="spot-label" data-text="zone.robust" x="384" y="146" text-anchor="end">Robust</text>
+  <text class="axis-title" data-text="slot.x-title" x="508" y="286" text-anchor="start">First axis</text>
+  <text class="axis-title" data-text="slot.y-title" x="420" y="82" text-anchor="start">Second axis</text>
 </svg>`;

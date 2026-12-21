@@ -27,7 +27,7 @@ export const FOLDING_SPECTROGRAM_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000
   <text class="end-word" data-text="axis.stance.low" x="40" y="66" text-anchor="start">Strongly disagree</text>
   <text class="axis-title" data-text="axis.stance.label" x="400" y="66" text-anchor="middle">Where I stand</text>
   <text class="end-word" data-text="axis.stance.high" x="760" y="66" text-anchor="end">Strongly agree</text>
-  <text class="fold-label" x="400" y="120" text-anchor="middle">the fold</text>
+  <text class="fold-label" x="400" y="102" text-anchor="middle">the fold</text>
   <circle cx="40" cy="186" r="7" fill="var(--ink)" fill-opacity="0.72" />
   <circle cx="760" cy="186" r="7" fill="var(--ink)" fill-opacity="0.72" />
   <circle cx="400" cy="186" r="5" fill="var(--accent)" />

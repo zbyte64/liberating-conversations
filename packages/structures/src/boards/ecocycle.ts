@@ -37,11 +37,11 @@ export const ECOCYCLE_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewB
   <path class="doodle" d="M 64 54 l 12 12 M 76 54 l -12 12 M 70 46 v 28 M 56 60 h 28" />
   <path class="doodle" d="M 720 54 h 30 M 720 66 h 30 M 720 78 h 22" />
   <path class="doodle" d="M 60 448 v -26 M 60 432 q -14 -6 -18 -20 q 14 2 18 20 M 60 438 q 14 -8 20 -22 q -16 2 -20 22" />
-  <path class="doodle" d="M 720 438 q 12 -14 24 0 q 8 12 -6 18 q -12 4 -14 -8" />
+  <path class="doodle" d="M 720 414 q 12 -14 24 0 q 8 12 -6 18 q -12 4 -14 -8" />
   <text class="label" data-text="zone.renewal" x="200" y="48" text-anchor="middle">Renewal</text>
   <text class="label" data-text="zone.maturity" x="600" y="48" text-anchor="middle">Maturity</text>
   <text class="label" data-text="zone.creative-destruction" x="600" y="472" text-anchor="middle">Creative destruction</text>
   <text class="label" data-text="zone.birth" x="200" y="472" text-anchor="middle">Birth</text>
-  <text class="trap-label" data-text="zone.rigidity-trap" x="772" y="140" text-anchor="end">Rigidity trap</text>
-  <text class="trap-label" data-text="zone.scarcity-trap" x="28" y="140" text-anchor="start">Scarcity trap</text>
+  <text class="trap-label" data-text="zone.rigidity-trap" x="650" y="98" text-anchor="start">Rigidity trap</text>
+  <text class="trap-label" data-text="zone.scarcity-trap" x="150" y="98" text-anchor="end">Scarcity trap</text>
 </svg>`;

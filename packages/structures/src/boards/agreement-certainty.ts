@@ -20,7 +20,7 @@ export const AGREEMENT_CERTAINTY_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000
     .doodle { fill: none; stroke: var(--ink); stroke-opacity: 0.38; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .zone-label { fill: var(--ink); fill-opacity: 0.78; font-size: 22px; font-weight: 700; letter-spacing: 0.13em; text-transform: uppercase; paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-opacity: 0.85; stroke-linejoin: round; }
     .axis-label { fill: var(--ink); fill-opacity: 0.6; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-opacity: 0.85; stroke-linejoin: round; }
-    .axis-end { fill: var(--ink); fill-opacity: 0.7; font-size: 15px; font-weight: 500; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-opacity: 0.85; stroke-linejoin: round; }
+    .axis-end { fill: var(--ink); fill-opacity: 0.7; font-size: 14px; font-weight: 500; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-opacity: 0.85; stroke-linejoin: round; }
   </style>
   <rect class="paper" x="4" y="4" width="792" height="492" rx="26" />
   <g data-zone="chaotic">
@@ -41,18 +41,18 @@ export const AGREEMENT_CERTAINTY_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000
   <path class="axis-line" data-axis="x" d="M 10 496 L 790 496" />
   <path class="axis-line" data-axis="y" d="M 6 490 L 6 10" />
   <path class="doodle" d="M 790 496 l -14 -6 l 0 12 Z M 6 10 l -6 14 l 12 0 Z" />
-  <path class="doodle" d="M 78 432 l 8 8 M 86 432 l -8 8 M 82 424 v 24 M 70 436 h 24" />
-  <path class="doodle" d="M 748 42 q 10 -14 20 0 q -10 14 -20 0 Z M 754 42 l 8 0" />
+  <path class="doodle" d="M 204 460 l 8 8 M 212 460 l -8 8 M 208 452 v 24 M 196 464 h 24" />
+  <path class="doodle" d="M 748 130 q 10 -14 20 0 q -10 14 -20 0 Z M 754 130 l 8 0" />
   <path class="doodle" d="M 660 170 q 12 -16 24 0 q 8 12 -6 18 q -12 4 -14 -8" />
-  <path class="doodle" d="M 286 260 l 6 12 l 12 -8 l -10 12 l 12 6" />
-  <text class="zone-label" data-text="zone.simple" x="132" y="430" text-anchor="middle">Simple</text>
-  <text class="zone-label" data-text="zone.complicated" x="336" y="304" text-anchor="middle">Complicated</text>
+  <path class="doodle" d="M 336 410 l 6 12 l 12 -8 l -10 12 l 12 6" />
+  <text class="zone-label" data-text="zone.simple" x="132" y="418" text-anchor="middle">Simple</text>
+  <text class="zone-label" data-text="zone.complicated" x="330" y="304" text-anchor="middle">Complicated</text>
   <text class="zone-label" data-text="zone.complex" x="530" y="178" text-anchor="middle">Complex</text>
   <text class="zone-label" data-text="zone.chaotic" x="704" y="58" text-anchor="middle">Chaotic</text>
   <text class="axis-end" data-text="axis.y.high" x="18" y="32" text-anchor="start">↑ Far from agreement</text>
-  <text class="axis-label" data-text="axis.y.label" x="28" y="250" text-anchor="middle" transform="rotate(-90 28 250)">Agreement</text>
-  <text class="axis-end" data-text="axis.y.low" x="18" y="468" text-anchor="start">Close to agreement</text>
-  <text class="axis-end" data-text="axis.x.low" x="18" y="490" text-anchor="start">Close to certainty</text>
-  <text class="axis-label" data-text="axis.x.label" x="400" y="490" text-anchor="middle">Certainty</text>
-  <text class="axis-end" data-text="axis.x.high" x="782" y="490" text-anchor="end">Far from certainty →</text>
+  <text class="axis-label" data-text="axis.y.label" x="30" y="286" text-anchor="middle" transform="rotate(-90 30 286)">Agreement</text>
+  <text class="axis-end" data-text="axis.y.low" x="18" y="454" text-anchor="start">Close to agreement</text>
+  <text class="axis-end" data-text="axis.x.low" x="18" y="480" text-anchor="start">Close to certainty</text>
+  <text class="axis-label" data-text="axis.x.label" x="380" y="480" text-anchor="middle">Certainty</text>
+  <text class="axis-end" data-text="axis.x.high" x="654" y="480" text-anchor="start">Far from certainty →</text>
 </svg>`;

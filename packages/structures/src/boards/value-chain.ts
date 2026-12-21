@@ -29,8 +29,8 @@ export const VALUE_CHAIN_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" vi
     <text class="stage-word" data-text="axis.evolution.high" x="868.75" y="586" text-anchor="middle">Commodity</text>
     <text class="axis-name" data-text="axis.evolution.label" x="520" y="509" text-anchor="middle">Evolution</text>
     <text class="axis-name" data-text="axis.visibility.label" x="24" y="226.5" text-anchor="middle" transform="rotate(-90 24 226.5)">Visibility to the user</text>
-    <text class="axis-word" data-text="axis.visibility.high" x="55" y="42" text-anchor="start">Visible to the user</text>
-    <text class="axis-word" data-text="axis.visibility.low" x="55" y="432" text-anchor="start">Invisible to the user</text>
+    <text class="axis-word" data-text="axis.visibility.high" x="72" y="42" text-anchor="start">Visible to the user</text>
+    <text class="axis-word" data-text="axis.visibility.low" x="72" y="432" text-anchor="start">Invisible to the user</text>
     <path class="doodle" d="M 72 548 l 18 -18 l 18 18 l -18 18 z M 90 530 v 36 M 72 548 h 36" />
     <path class="doodle-fill" d="M 872 520 q 14 -20 34 -8 q 18 10 8 30 q -12 20 -32 10 q -18 -10 -10 -32 z" />
     <path class="doodle" d="M 300 90 q 18 -18 36 0 M 306 80 l 10 10 M 330 80 l -10 10" />
