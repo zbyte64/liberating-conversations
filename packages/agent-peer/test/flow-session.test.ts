@@ -734,3 +734,101 @@ describe('flow session: per-step tempo and the reveal gate', () => {
     expect(participant.view().gate).toBeNull();
   });
 });
+
+describe('flow session: note ink, replies and preferred ink', () => {
+  it('applies the preferred ink to notes only, lets an explicit ink win, and validates the value', () => {
+    const { host, participant } = room();
+    host.start('1-2-4-all');
+    expect(participant.preferredInk).toBeNull();
+    expect(() => participant.setPreferredInk(6)).toThrow(RangeError);
+    expect(() => participant.setPreferredInk(-1)).toThrow(RangeError);
+    expect(() => participant.setPreferredInk(1.5)).toThrow(RangeError);
+    participant.setPreferredInk(3);
+    expect(participant.preferredInk).toBe(3);
+    participant.saveNote('notes', 'preferred');
+    participant.saveNote('notes', 'explicit', undefined, undefined, { ink: 0 });
+    participant.setPreferredInk(null);
+    participant.saveNote('notes', 'own');
+    const cards = participant.view().myNotesBoard;
+    expect(cards.find((card) => card.text === 'preferred')?.ink).toBe(3);
+    expect(cards.find((card) => card.text === 'explicit')?.ink).toBe(0);
+    expect(cards.find((card) => card.text === 'own')?.ink).toBeUndefined();
+  });
+
+  it('never stamps preferred ink on a list or commitment', () => {
+    const listRoom = room();
+    listRoom.participant.setPreferredInk(2);
+    listRoom.host.start('impromptu-networking');
+    for (let guard = 0; guard < 10 && listRoom.host.view().stepId !== 'harvest'; guard += 1) {
+      listRoom.host.advance();
+    }
+    expect(listRoom.host.view().stepId).toBe('harvest');
+    listRoom.participant.saveNote('harvest', 'heard');
+    expect(
+      listRoom.host.state.artifacts.find((artifact) => artifact.artifactId === 'harvest')?.ink,
+    ).toBeUndefined();
+
+    const commitmentRoom = room();
+    commitmentRoom.participant.setPreferredInk(4);
+    commitmentRoom.host.start('next-step');
+    commitmentRoom.participant.saveNote('my-next-step', 'I will ask for help');
+    expect(
+      commitmentRoom.host.state.artifacts.find((artifact) => artifact.artifactId === 'my-next-step')
+        ?.ink,
+    ).toBeUndefined();
+  });
+
+  it('saves a reply with ink and recolours it through colorNote, clearing with null', () => {
+    const { host, participant } = room();
+    host.start('1-2-4-all');
+    participant.saveNote('notes', 'Root', undefined, undefined, { ink: 1 });
+    const root = participant.view().myNotesBoard.find((card) => card.text === 'Root');
+    if (root === undefined) throw new Error('the root card is on the board');
+    participant.saveNote('notes', 'Reply', undefined, undefined, {
+      ink: 4,
+      replyTo: root.noteId,
+    });
+    const reply = participant.view().myNotesBoard.find((card) => card.text === 'Reply');
+    expect(reply).toMatchObject({ ink: 4, replyTo: root.noteId, owner: 'p1' });
+    if (reply === undefined) throw new Error('the reply card is on the board');
+    participant.colorNote('notes', reply.noteId, 2);
+    expect(
+      participant.view().myNotesBoard.find((card) => card.noteId === reply.noteId),
+    ).toMatchObject({ ink: 2, replyTo: root.noteId });
+    participant.colorNote('notes', reply.noteId, null);
+    expect(
+      participant.view().myNotesBoard.find((card) => card.noteId === reply.noteId)?.ink,
+    ).toBeUndefined();
+  });
+
+  it('shows one summary card per note with owner, ink and its stack parent', () => {
+    const { host, participant } = room();
+    host.start('1-2-4-all');
+    participant.saveNote('notes', 'Root', undefined, undefined, { ink: 1 });
+    const root = participant.view().myNotesBoard.find((card) => card.text === 'Root');
+    if (root === undefined) throw new Error('the root card is on the board');
+    participant.saveNote('notes', 'Reply', undefined, undefined, {
+      ink: 5,
+      replyTo: root.noteId,
+    });
+    const reply = participant.view().myNotesBoard.find((card) => card.text === 'Reply');
+    if (reply === undefined) throw new Error('the reply card is on the board');
+    host.finishStructure();
+    const summary = host.view().summary;
+    if (summary === null) throw new Error('the summary is showing');
+    const views = [...summary.artifacts, ...summary.notes].filter(
+      (card) => card.items.includes('Root') || card.items.includes('Reply'),
+    );
+    expect(views).toHaveLength(2);
+    const rootView = views.find((card) => card.items.includes('Root'));
+    const replyView = views.find((card) => card.items.includes('Reply'));
+    expect(rootView).toMatchObject({ owner: 'p1', ink: 1, noteId: root.noteId });
+    expect(rootView?.replyTo).toBeUndefined();
+    expect(replyView).toMatchObject({
+      owner: 'p1',
+      ink: 5,
+      noteId: reply.noteId,
+      replyTo: root.noteId,
+    });
+  });
+});

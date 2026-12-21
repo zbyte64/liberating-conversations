@@ -81,6 +81,8 @@ export function sharedCards(rungs: FlowView['priorRungs'], artifactId: string): 
         bornStepId: born,
         held: false,
         ...(entry.status !== undefined ? { status: entry.status } : {}),
+        ...(entry.ink !== undefined ? { ink: entry.ink } : {}),
+        ...(entry.replyTo !== undefined ? { replyTo: entry.replyTo } : {}),
       });
     }
   }

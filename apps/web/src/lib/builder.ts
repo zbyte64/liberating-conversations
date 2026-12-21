@@ -723,6 +723,74 @@ export function afterFromParts(amount: number, unit: DeadlineUnit): number {
   return Number.isFinite(ms) ? Math.round(ms) : 0;
 }
 
+/** The plain-language condition(s) that close a gate, joined with "or". */
+function gateConditions(gate: Gate): string[] {
+  const conditions: string[] = [];
+  if (gate.deadline !== undefined || gate.afterMs !== undefined) {
+    conditions.push('the deadline passes');
+  }
+  if (gate.quorum === 'all') conditions.push('everyone has contributed');
+  else if (typeof gate.quorum === 'number') {
+    conditions.push(
+      `${gate.quorum} ${gate.quorum === 1 ? 'person has' : 'people have'} contributed`,
+    );
+  } else if (gate.quorum !== undefined) {
+    const allBut = gate.quorum.allBut;
+    conditions.push(
+      allBut === 0 ? 'everyone has contributed' : `everyone but ${allBut} has contributed`,
+    );
+  }
+  if (gate.whenAllDone === true) conditions.push('everyone has marked done');
+  if (gate.hand === true) conditions.push('a facilitator moves on');
+  return conditions;
+}
+
+function joinOr(parts: readonly string[]): string {
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return parts[0] ?? '';
+  return `${parts.slice(0, -1).join(', ')} or ${parts.at(-1)}`;
+}
+
+/**
+ * What a step's tempo means in plain words, for the line under the tempo control. Derived
+ * only from what the tempo already holds.
+ */
+export function tempoConsequence(tempo: Tempo): string {
+  if (tempo.kind === 'sync') return 'Next step opens when the step timer runs out.';
+  const conditions = gateConditions(tempo.gate);
+  const subject = tempo.kind === 'cohort' ? 'Each group moves on' : 'Next step opens';
+  if (conditions.length === 0) return `${subject} when a facilitator moves on.`;
+  return `${subject} when ${joinOr(conditions)}.`;
+}
+
+/** What the selected deadline mode means for the gate, in one line. */
+export function deadlineModeConsequence(mode: 'none' | 'after' | 'datetime', gate?: Gate): string {
+  if (mode === 'none') return 'No deadline closes this gate.';
+  if (mode === 'datetime') return 'This gate closes at the date and time you set.';
+  const { amount, unit } = afterParts(gate?.afterMs ?? 86_400_000);
+  const name = unit === 'days' ? (amount === 1 ? 'day' : 'days') : amount === 1 ? 'hour' : 'hours';
+  return `This gate closes ${amount} ${name} after the step starts.`;
+}
+
+/** What the selected quorum means for the gate, in one line. */
+export function quorumConsequence(quorum: Gate['quorum']): string {
+  if (quorum === undefined) return 'The gate does not wait for contributors.';
+  if (quorum === 'all') return 'The gate closes once everyone has contributed.';
+  if (typeof quorum === 'number') {
+    return `The gate closes once ${quorum} ${quorum === 1 ? 'person has' : 'people have'} contributed.`;
+  }
+  const allBut = quorum.allBut;
+  if (allBut === 0) return 'The gate closes once everyone has contributed.';
+  return `The gate closes once everyone but ${allBut} ${allBut === 1 ? 'person has' : 'people have'} contributed.`;
+}
+
+/** What silence at the deadline means, in one line. */
+export function silenceConsequence(silence: Gate['silence']): string {
+  return silence === 'not-yet'
+    ? 'The gate keeps waiting for its quorum after the deadline.'
+    : 'People who add nothing by the deadline are recorded as abstaining.';
+}
+
 /** Change the string's own title, summary or invitation. */
 export function setStringField(
   draft: BuilderDraft,

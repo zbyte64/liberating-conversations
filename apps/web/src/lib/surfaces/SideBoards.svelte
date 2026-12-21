@@ -4,11 +4,14 @@
   // reviews them inline with open items first, then the ones already marked addressed.
   import type { BoardView } from '@libcon/agent-peer';
 
+  import { inkOfCard, tiltOf, type InkMember } from './board';
   import { orderBoardNotes, openBoardCount } from './boards';
 
   interface Props {
     readonly boards: readonly BoardView[];
     readonly ownPeerId: string;
+    /** The room's replicated roster, for the author inks. */
+    readonly roster?: readonly InkMember[];
     /** Next Step review order: unaddressed items first, addressed after. */
     readonly openFirst?: boolean;
     readonly testId?: string;
@@ -21,6 +24,7 @@
   let {
     boards,
     ownPeerId,
+    roster,
     openFirst = false,
     testId = 'side-boards',
     onPostBoardNote,
@@ -104,11 +108,13 @@
           {#each ordered as note (note.noteId)}
             {@const addressed = note.status === 'addressed'}
             <li
-              class="board-note"
+              class="board-note note-face"
               class:addressed
               data-testid="board-note"
               data-note={note.noteId}
               data-status={note.status ?? 'open'}
+              style:background={inkOfCard(note, roster)}
+              style:--tilt="{tiltOf(note.noteId)}deg"
             >
               {#if editingNote === note.noteId}
                 <form
@@ -142,12 +148,14 @@
                   </div>
                 </form>
               {:else}
-                <p class="board-note-text">{note.text}</p>
+                <p class="board-note-text note-text">{note.text}</p>
               {/if}
-              <p class="board-note-meta">
-                {note.ownerName}{#if note.status}
-                  <span data-testid="board-note-status"> · {note.status}</span>{/if}
-              </p>
+              <footer class="note-foot">
+                <span class="note-author">{note.ownerName}</span>
+                {#if note.status}
+                  <span class="note-tag" data-testid="board-note-status">{note.status}</span>
+                {/if}
+              </footer>
               <div class="board-note-actions">
                 <button
                   type="button"
@@ -256,31 +264,12 @@
     padding: 0;
     list-style: none;
   }
-  .board-note {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-    padding: 0.7rem 0.85rem;
-    border-radius: 0.9rem;
-    background: var(--color-base-100);
-  }
   .board-note.addressed {
     opacity: 0.72;
   }
   .board-note.addressed .board-note-text {
     text-decoration: line-through;
     text-decoration-thickness: 1px;
-  }
-  .board-note-text {
-    margin: 0;
-    font-weight: 600;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-  }
-  .board-note-meta {
-    margin: 0;
-    font-size: 0.78rem;
-    opacity: 0.75;
   }
   .board-note-actions {
     display: flex;

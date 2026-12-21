@@ -8,7 +8,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { MediaQuery } from 'svelte/reactivity';
   import { fly, scale } from 'svelte/transition';
-  import { tiltOf, type BoardCard } from './board';
+  import { inkOfCard, tiltOf, type BoardCard } from './board';
   import HandMark from './HandMark.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
   import { popIn, reducedMotion, tearOut } from './motion';
@@ -24,7 +24,7 @@
     sieveMode,
     splitStruck,
   } from './sieve';
-  import { briefly, inkOf } from './template';
+  import { briefly } from './template';
   import { getUndoContext } from '../ui/undo.svelte';
 
   let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote, onMarkNote }: SurfaceProps =
@@ -263,11 +263,11 @@
     <ul class="spec-list" data-testid="spec-list">
       {#each live as card (card.noteId)}
         <li
-          class="spec-card"
+          class="spec-card note-face"
           data-testid="spec-card"
           data-status={card.status ?? 'untested'}
           data-note={card.noteId}
-          style:background={inkOf(card.owner, view.roster)}
+          style:background={inkOfCard(card, view.roster)}
           style:--tilt="{tiltOf(card.noteId)}deg"
           in:scale={popIn()}
           out:tearOff
@@ -291,7 +291,7 @@
           {:else if ownEditable(card)}
             <button
               type="button"
-              class="spec-text spec-text-own"
+              class="spec-text spec-text-own note-text"
               data-testid="spec-text"
               aria-label="Edit: {card.text}"
               onclick={() => startEdit(card)}
@@ -299,7 +299,7 @@
               {card.text}
             </button>
           {:else}
-            <p class="spec-text">{card.text}</p>
+            <p class="spec-text note-text">{card.text}</p>
           {/if}
           {#if ownEditable(card) && editing !== card.noteId}
             <button
@@ -349,6 +349,10 @@
               />
             </label>
           {/if}
+          <footer class="note-foot">
+            <span class="note-author">{card.ownerName}</span>
+            <RelayedBy name={card.relayedBy} />
+          </footer>
         </li>
       {/each}
     </ul>
@@ -360,15 +364,16 @@
       <ul class="struck-list">
         {#each struck as card (card.noteId)}
           <li
-            class="struck-card"
+            class="struck-card note-face"
             data-testid="struck-card"
             data-note={card.noteId}
-            style:--tilt="{tiltOf(card.noteId) / 2}deg"
+            style:background={inkOfCard(card, view.roster)}
+            style:--tilt="{tiltOf(card.noteId)}deg"
             in:scale={popIn()}
             out:tearOff
           >
             <span class="struck-line">
-              <span class="spec-text struck-text">{card.text}</span>
+              <span class="spec-text struck-text note-text">{card.text}</span>
               <HandMark kind="strike" noteId={card.noteId} />
             </span>
             {#if card.reason !== undefined}
@@ -377,6 +382,9 @@
             <p class="struck-by" data-testid="struck-by">
               struck by {names.get(card.statusBy ?? '') ?? 'someone'}
             </p>
+            <footer class="note-foot">
+              <span class="note-author">{card.ownerName}</span>
+            </footer>
             {#if canSieve}
               <button
                 type="button"
@@ -399,10 +407,15 @@
       {#if firstSteps.length > 0}
         <ul class="commit-list">
           {#each firstSteps as step, index (index)}
-            <li class="commit-step" data-testid="first-step-entry">
-              <span class="commit-text">{step.text}</span>
-              <span class="commit-by">
-                {step.ownerName}
+            <li
+              class="commit-step note-face"
+              data-testid="first-step-entry"
+              style:background={inkOfCard(step, view.roster)}
+              style:--tilt="{tiltOf(step.noteId ?? `${step.owner}:${index}`)}deg"
+            >
+              <span class="commit-text note-text">{step.text}</span>
+              <span class="note-foot">
+                <span class="note-author">{step.ownerName}</span>
                 <RelayedBy name={step.relayedBy} />
               </span>
             </li>

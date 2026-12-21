@@ -33,18 +33,26 @@
     type DragStartEvent,
   } from '@dnd-kit/dom';
   import { DragDropProvider } from '@dnd-kit/svelte';
-  import { Plus, X } from '@lucide/svelte';
+  import { Plus, Reply, X } from '@lucide/svelte';
   import { tick, untrack, type Snippet } from 'svelte';
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
+  import InkMenu from '#lib/notes/InkMenu.svelte';
+  import InkPicker from '#lib/notes/InkPicker.svelte';
+  import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
+  import { stackReplies } from '#lib/notes/reply-stack';
   import { getUndoContext, type UndoEntry } from '#lib/ui/undo.svelte';
+  import AudienceTag, { type Audience } from './AudienceTag.svelte';
 
   import {
     clamp01,
+    colorIndexOf,
     dropPlace,
     flowPosition,
-    inkOfOwner,
+    inkIndexOfCard,
+    inkOfCard,
     narrowOrder,
     reorderPlace,
     type BoardCard,
@@ -52,6 +60,7 @@
   } from './board';
   import DropZone from './DropZone.svelte';
   import { glideMoved, layoutRects } from './motion';
+  import { getNoteActions } from './note-actions';
   import StickyCard from './StickyCard.svelte';
 
   interface Props {
@@ -82,6 +91,9 @@
     /** Dots this person may still place (the step's allocation minus their cast dots). */
     readonly dotsLeft?: number;
     readonly composerPlaceholder?: string;
+    /** Who sees what this board's composer posts, when the surface knows the step's audience. */
+    readonly audience?: Audience;
+    readonly audienceLabel?: string;
     /** Extra corner controls per card (the 15% stamp and share flip). */
     readonly cardExtras?: Snippet<[BoardCard]>;
     /** What hangs on a card under its text (Ecocycle's first steps). */
@@ -117,6 +129,8 @@
     onDot,
     dotsLeft,
     composerPlaceholder = 'Write a note… Enter to post',
+    audience,
+    audienceLabel,
     cardExtras,
     cardAttachments,
     backdrop,
@@ -128,15 +142,25 @@
   }: Props = $props();
 
   const undoStack = getUndoContext();
+  const noteActions = getNoteActions();
+  const canReply = $derived(noteActions !== undefined && onAdd !== undefined && !readOnly);
 
   let boardEl = $state<HTMLDivElement | null>(null);
   let draft = $state('');
   let composerEl = $state<HTMLTextAreaElement | null>(null);
+  let undoTimer: ReturnType<typeof setTimeout> | undefined;
   let undoButtonEl = $state<HTMLButtonElement | null>(null);
 
   /** The card being edited, and its draft text. */
   let editingId = $state<string | null>(null);
   let editDraft = $state('');
+  let editEl = $state<HTMLTextAreaElement | null>(null);
+  /** A press on the edit tools keeps the edit open even where buttons do not take focus. */
+  let editToolPointer = false;
+  /** The card whose inline reply composer is open, and its draft. */
+  let replyingId = $state<string | null>(null);
+  let replyDraft = $state('');
+  let replyEl = $state<HTMLTextAreaElement | null>(null);
   /** On a narrow diagram, the placed chip opened by tap to read its text and controls. */
   let openChip = $state<string | null>(null);
 
@@ -152,27 +176,39 @@
 
   /** Torn cards, held locally for the undo window before the delete commits. */
   let torn = $state<BoardCard[]>([]);
-  let undoTimer: ReturnType<typeof setTimeout> | undefined;
   /** The room's undo entry for the open tear, so the stack drops it when the window closes. */
   let tearEntry: UndoEntry | undefined;
 
   const shown = $derived(cards.filter((card) => !torn.some((t) => t.noteId === card.noteId)));
-  /** Each card's index in `shown`: its flow slot when it has no place yet. */
-  const indexOf = $derived(new Map(shown.map((card, index) => [card.noteId, index])));
-  const ordered = $derived(flowing && !ranked ? narrowOrder(shown, placeOf) : shown);
-  /** On a diagram, a card with no place yet waits in the tray; everything else is on the board. */
+  /** Root cards with the replies that stack under them; ranked boards order roots only. */
+  const stacks = $derived(stackReplies(shown));
+  const roots = $derived(stacks.map((stack) => stack.root));
+  const stackOf = $derived(new Map(stacks.map((stack) => [stack.root.noteId, stack])));
+  const repliesById = $derived(
+    new Set(stacks.flatMap((stack) => stack.replies.map((card) => card.noteId))),
+  );
+  /** Each root's index in `roots`: its flow slot when it has no place yet. */
+  const indexOf = $derived(new Map(roots.map((card, index) => [card.noteId, index])));
+  const ordered = $derived(flowing && !ranked ? narrowOrder(roots, placeOf) : roots);
+  /** On a diagram, a root card with no place yet waits in the tray; everything else is on the board. */
   const onBoard = $derived(diagram ? ordered.filter(isPlaced) : ordered);
   const tray = $derived(diagram ? ordered.filter((card) => !isPlaced(card)) : []);
 
   function isPlaced(card: BoardCard): boolean {
-    return !ranked && (card.pos !== undefined || localPos.has(card.noteId));
+    return (
+      !ranked &&
+      !repliesById.has(card.noteId) &&
+      (card.pos !== undefined || localPos.has(card.noteId))
+    );
   }
 
   /** On a narrow diagram a placed chip expands on tap; its own controls keep their gestures. */
   function boardClick(event: MouseEvent): void {
     if (!diagram || !narrow.current) return;
     const target = event.target instanceof Element ? event.target : null;
-    const card = target?.closest<HTMLElement>('.sticky-note.placed');
+    const card =
+      target?.closest<HTMLElement>('.note-stack.placed .sticky-note') ??
+      target?.closest<HTMLElement>('.sticky-note.placed');
     if (card === null || card === undefined) return;
     const noteId = card.dataset.note;
     if (noteId === undefined) return;
@@ -280,7 +316,7 @@
     const hadFocus =
       boardEl?.querySelector(`[data-note="${card.noteId}"]`)?.contains(document.activeElement) ??
       false;
-    const myNotes = ordered.filter((candidate) => candidate.owner === ownPeerId);
+    const myNotes = shown.filter((candidate) => candidate.owner === ownPeerId);
     const slot = myNotes.findIndex((candidate) => candidate.noteId === card.noteId);
     const next = myNotes[slot + 1] ?? myNotes[slot - 1];
     if (undoTimer !== undefined) clearTimeout(undoTimer);
@@ -339,6 +375,8 @@
       localPos.clear();
       dragging = null;
       openChip = null;
+      replyingId = null;
+      replyDraft = '';
       if (undoTimer !== undefined) clearTimeout(undoTimer);
       undoTimer = undefined;
       commitTorn();
@@ -358,6 +396,20 @@
       input?.setSelectionRange(input.value.length, input.value.length);
     } else if (editingId === null) {
       focusedEdit = null;
+    }
+  });
+
+  // A reply composer takes focus when it opens, once per card.
+  let focusedReply: string | null = null;
+  $effect(() => {
+    if (replyingId !== null && focusedReply !== replyingId) {
+      focusedReply = replyingId;
+      void tick().then(() => {
+        replyEl?.focus();
+        replyEl?.setSelectionRange(replyEl.value.length, replyEl.value.length);
+      });
+    } else if (replyingId === null) {
+      focusedReply = null;
     }
   });
 
@@ -396,13 +448,6 @@
     else expanded.add(noteId);
   }
 
-  /** Keyboard focus goes to a card's body once the control that had it has left the DOM. */
-  function focusBody(noteId: string): void {
-    void tick().then(() =>
-      boardEl?.querySelector<HTMLElement>(`[data-note="${noteId}"] .note-body`)?.focus(),
-    );
-  }
-
   /** A commit just closed an edit: the click events of that same gesture must not reopen it. */
   let suppressEditUntil = 0;
   /**
@@ -420,6 +465,53 @@
     if (performance.now() < suppressEditUntil) return;
     editingId = card.noteId;
     editDraft = card.text;
+  }
+
+  /** Recolour one of this person's own cards; their roster ink clears the override (`null`). */
+  function recolorCard(card: BoardCard, ink: number): void {
+    if (noteActions === undefined) return;
+    const ownInk = colorIndexOf(card.owner, roster);
+    noteActions.recolor(card, ink === ownInk ? null : ink);
+  }
+
+  /** Open or close the inline reply composer under one card. */
+  function toggleReply(card: BoardCard): void {
+    if (replyingId === card.noteId) {
+      replyingId = null;
+      replyDraft = '';
+      focusReplyButton(card.noteId);
+      return;
+    }
+    replyingId = card.noteId;
+    replyDraft = '';
+  }
+
+  function focusReplyButton(noteId: string): void {
+    void tick().then(() =>
+      boardEl?.querySelector<HTMLElement>(`[data-note="${noteId}"] .note-reply`)?.focus(),
+    );
+  }
+
+  function postReply(card: BoardCard): void {
+    const text = replyDraft.trim();
+    if (text === '' || noteActions === undefined || !canReply) return;
+    noteActions.reply(card, text);
+    replyingId = null;
+    replyDraft = '';
+    focusBody(card.noteId);
+  }
+
+  function replyKey(event: KeyboardEvent, card: BoardCard): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      postReply(card);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      replyingId = null;
+      replyDraft = '';
+      focusReplyButton(card.noteId);
+    }
   }
 
   function commitEdit(noteId: string): void {
@@ -553,7 +645,7 @@
       tearOff(card);
       return;
     }
-    if (!mine || !onMove || ranked) return;
+    if (!mine || !onMove || ranked || repliesById.has(card.noteId)) return;
     // Shift takes bigger steps: across a diagram's zone in a few presses.
     const step = event.shiftKey ? 0.1 : 0.02;
     const pos = placeOf(card, index);
@@ -582,6 +674,31 @@
       editingId = null;
       focusBody(card.noteId);
     }
+  }
+
+  function editToolDown(): void {
+    editToolPointer = true;
+    setTimeout(() => {
+      editToolPointer = false;
+    }, 0);
+  }
+
+  /** Leaving the edit field commits, unless focus moved to the card's own edit tools. */
+  function editBlur(event: FocusEvent, card: BoardCard): void {
+    if (editToolPointer) return;
+    const next = event.relatedTarget;
+    const tools =
+      event.currentTarget instanceof Element
+        ? event.currentTarget.closest('.note-edit-tools')
+        : null;
+    if (next instanceof Node && tools?.contains(next)) return;
+    commitEdit(card.noteId);
+  }
+
+  function focusBody(noteId: string): void {
+    void tick().then(() =>
+      boardEl?.querySelector<HTMLElement>(`[data-note="${noteId}"] .note-body`)?.focus(),
+    );
   }
 
   function composerKey(event: KeyboardEvent): void {
@@ -629,8 +746,8 @@
       <div class="board-tray" data-testid="board-tray">
         <p class="tray-hint">{shown.length === 0 ? emptyText : trayHint}</p>
         <div class="tray-cards">
-          {#each tray as card (card.noteId)}
-            {@render sticky(card)}
+          {#each tray as root (root.noteId)}
+            {@render stack(root)}
           {/each}
         </div>
       </div>
@@ -645,8 +762,8 @@
         onclick={boardClick}
       >
         {@render backdrop?.()}
-        {#each onBoard as card (card.noteId)}
-          {@render sticky(card)}
+        {#each onBoard as root (root.noteId)}
+          {@render stack(root)}
         {/each}
         {#if shown.length === 0 && !diagram}
           <p class="board-empty" data-testid="board-empty">{emptyText}</p>
@@ -695,16 +812,27 @@
     {/if}
 
     {#if onAdd && !readOnly}
-      <form class="board-composer" onsubmit={post}>
-        <textarea
-          class="textarea max-h-32 min-h-12 [field-sizing:content] text-base"
-          data-testid="note-input"
-          bind:this={composerEl}
-          bind:value={draft}
-          onkeydown={composerKey}
-          placeholder={composerPlaceholder}
-          maxlength="2000"
-          rows="1"></textarea>
+      <form class="board-composer note-composer" onsubmit={post}>
+        <div class="composer-main">
+          <InkMenu ink={$preferredInk} onPick={chooseInk} />
+          <div class="composer-field">
+            <textarea
+              class="textarea max-h-32 min-h-12 [field-sizing:content] text-base"
+              data-testid="note-input"
+              bind:this={composerEl}
+              bind:value={draft}
+              onkeydown={composerKey}
+              placeholder={composerPlaceholder}
+              maxlength="2000"
+              rows="1"></textarea>
+            <EmojiPicker
+              target={() => composerEl}
+              onInput={(value) => {
+                draft = value;
+              }}
+            />
+          </div>
+        </div>
         <button
           type="submit"
           class="btn btn-primary btn-circle"
@@ -713,40 +841,96 @@
         >
           <Plus size={20} aria-hidden="true" />
         </button>
+        {#if audience}
+          <div class="composer-meta">
+            <AudienceTag {audience} label={audienceLabel} plain />
+          </div>
+        {/if}
       </form>
     {/if}
   </div>
 </DragDropProvider>
 
-{#snippet sticky(card: BoardCard)}
-  {@const index = indexOf.get(card.noteId) ?? 0}
+<!-- A card nobody answered is placed on its own, exactly as before replies existed; a card with
+  replies is placed as a stack, and the cards inside it flow. -->
+{#snippet stack(root: BoardCard)}
+  {@const replies = stackOf.get(root.noteId)?.replies ?? []}
+  {@const positioned = !flowing && isPlaced(root)}
+  {#if replies.length === 0}
+    {@render sticky(root, false, positioned)}
+  {:else}
+    {@const place = placeOf(root, indexOf.get(root.noteId) ?? 0)}
+    <div
+      class="note-stack"
+      class:placed={positioned}
+      style:left={positioned
+        ? `min(${place.x * 100}%, calc(100% - var(--placed-card-width, 0px)))`
+        : undefined}
+      style:top={positioned
+        ? `min(${place.y * 100}%, calc(100% - var(--placed-card-min-height, 0px)))`
+        : undefined}
+      data-stack-root={root.noteId}
+    >
+      {@render sticky(root, false, false)}
+      {#each replies as reply (reply.noteId)}
+        {@render sticky(reply, true, false)}
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet sticky(card: BoardCard, isReply: boolean, placed: boolean)}
+  {@const index = isReply ? 0 : (indexOf.get(card.noteId) ?? 0)}
   {@const mine = card.owner === ownPeerId && !readOnly}
   <StickyCard
     {card}
-    ink={inkOfOwner(card.owner, roster)}
-    place={placeOf(card, index)}
-    placed={!flowing && isPlaced(card)}
-    movable={mine && onMove !== undefined && !ranked}
-    reorderable={mine && onMove !== undefined && flowing && !ranked}
-    fixed={ranked}
+    ink={inkOfCard(card, roster)}
+    place={isReply ? { x: 0, y: 0 } : placeOf(card, index)}
+    {placed}
+    movable={mine && !isReply && onMove !== undefined && !ranked}
+    reorderable={mine && !isReply && onMove !== undefined && flowing && !ranked}
+    fixed={ranked || isReply}
     staying={() => shown.some((candidate) => candidate.noteId === card.noteId)}
     arrived={arrived.has(card.noteId)}
     chipOpen={diagram && narrow.current && openChip === card.noteId}
     onintent={() => arrived.delete(card.noteId)}
   >
     {#if editingId === card.noteId}
-      <textarea
-        class="note-edit-field"
-        data-testid="note-edit"
-        aria-label="Edit note"
-        value={editDraft}
-        oninput={(event) => {
-          editDraft = event.currentTarget.value;
-        }}
-        onkeydown={(event) => editKey(event, card)}
-        onblur={() => commitEdit(card.noteId)}
-        maxlength="2000"
-        rows="3"></textarea>
+      <div class="note-edit-tools">
+        <textarea
+          class="note-edit-field"
+          data-testid="note-edit"
+          aria-label="Edit note"
+          value={editDraft}
+          bind:this={editEl}
+          oninput={(event) => {
+            editDraft = event.currentTarget.value;
+          }}
+          onkeydown={(event) => editKey(event, card)}
+          onblur={(event) => editBlur(event, card)}
+          maxlength="2000"
+          rows="3"></textarea>
+        <div
+          class="note-edit-controls"
+          role="group"
+          aria-label="Note edit tools"
+          onpointerdown={editToolDown}
+        >
+          <EmojiPicker
+            target={() => editEl}
+            onInput={(value) => {
+              editDraft = value;
+            }}
+          />
+          {#if mine && noteActions !== undefined}
+            <InkPicker
+              ink={inkIndexOfCard(card, roster)}
+              onPick={(ink) => recolorCard(card, ink)}
+              label="Card colour"
+            />
+          {/if}
+        </div>
+      </div>
     {:else if mine}
       <button
         type="button"
@@ -801,7 +985,23 @@
         </span>
       {/if}
       {#if card.held}
-        <span class="note-tag" data-testid="note-held">held</span>
+        <AudienceTag audience="you" label="Only you" testId="note-held" />
+      {/if}
+      {#if canReply}
+        <button
+          type="button"
+          class="note-reply"
+          data-testid="note-reply"
+          aria-label={`Reply to ${card.ownerName}'s card`}
+          aria-expanded={replyingId === card.noteId}
+          onclick={(event) => {
+            event.stopPropagation();
+            toggleReply(card);
+          }}
+        >
+          <Reply size={14} strokeWidth={1.5} aria-hidden="true" />
+          <span>Reply</span>
+        </button>
       {/if}
       {#if onDot}
         {@const count = dotCount?.(card) ?? 0}
@@ -841,5 +1041,119 @@
         </button>
       {/if}
     </footer>
+    {#if replyingId === card.noteId}
+      <form
+        class="note-reply-form"
+        onsubmit={(event) => {
+          event.preventDefault();
+          postReply(card);
+        }}
+      >
+        <textarea
+          class="textarea textarea-sm note-reply-input"
+          data-testid="reply-input"
+          data-reply-to={card.noteId}
+          aria-label={`Reply to ${card.ownerName}`}
+          placeholder={`Reply to ${card.ownerName}… Enter to post`}
+          rows="1"
+          maxlength="2000"
+          bind:this={replyEl}
+          bind:value={replyDraft}
+          onkeydown={(event) => replyKey(event, card)}></textarea>
+        <EmojiPicker
+          target={() => replyEl}
+          onInput={(value) => {
+            replyDraft = value;
+          }}
+        />
+        <button
+          type="submit"
+          class="btn btn-primary btn-circle btn-sm"
+          data-testid="reply-save"
+          aria-label="Post reply"
+        >
+          <Reply size={15} aria-hidden="true" />
+        </button>
+      </form>
+    {/if}
   </StickyCard>
 {/snippet}
+
+<style>
+  /* Trailing, so the card's middle stays a grab surface (a press on a control never lifts it). */
+  .note-reply {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    margin-inline-start: auto;
+    padding: 0.15rem 0.35rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    opacity: 0.8;
+    cursor: pointer;
+  }
+
+  .note-reply:hover,
+  .note-reply:focus-visible {
+    opacity: 1;
+    background: color-mix(in oklab, currentColor 12%, transparent);
+  }
+
+  .note-edit-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .note-edit-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .note-reply-form {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.35rem;
+  }
+
+  .note-reply-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 2.25rem;
+  }
+
+  .note-composer {
+    flex-wrap: wrap;
+  }
+
+  .composer-main {
+    display: flex;
+    flex: 1 1 14rem;
+    align-items: stretch;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+
+  .composer-field {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: flex-end;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .composer-field :global(.textarea) {
+    min-width: 0;
+  }
+
+  /* The second row: who will see the card. */
+  .composer-meta {
+    flex: 1 0 100%;
+  }
+</style>

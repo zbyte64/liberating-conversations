@@ -128,7 +128,9 @@ test.describe('25/10 Crowdsourcing in the browser', () => {
       await ideate(room, seats);
       for (const seat of seats) {
         await expect(seat.page.getByTestId('mill-idea')).toHaveCount(1);
-        await expect(seat.page.getByTestId('mill-idea')).toHaveText(seat.idea);
+        await expect(seat.page.getByTestId('mill-idea').locator('.note-text')).toHaveText(
+          seat.idea,
+        );
         for (const other of seats) {
           if (other === seat) continue;
           await expect(seat.page.getByTestId('mill-card-text')).toHaveCount(0);

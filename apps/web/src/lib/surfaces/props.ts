@@ -130,6 +130,8 @@ export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
     ...(value.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
     ...(value.reason !== undefined ? { reason: value.reason } : {}),
     ...(value.relayedBy ? { relayedBy: value.relayedBy } : {}),
+    ...(value.ink !== undefined ? { ink: value.ink } : {}),
+    ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
   };
 }
 

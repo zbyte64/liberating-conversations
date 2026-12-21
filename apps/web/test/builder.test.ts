@@ -41,6 +41,7 @@ import {
   build,
   clearLocally,
   cohortUnavailableReason,
+  deadlineModeConsequence,
   defaultCohortTempo,
   draftFromPlan,
   draftFromTemplate,
@@ -58,6 +59,7 @@ import {
   noCarryTargetsReason,
   palette,
   patchStepGate,
+  quorumConsequence,
   remove,
   renameBoard,
   saveLocally,
@@ -68,10 +70,12 @@ import {
   setInvitation,
   setStepTempoMode,
   setStringField,
+  silenceConsequence,
   startFresh,
   suggestCarryOvers,
   suggestionFor,
   templateDrafts,
+  tempoConsequence,
   tempoOfStep,
   type BuilderStorage,
 } from '#lib/builder';
@@ -1052,5 +1056,46 @@ describe('builder: draft from an accepted plan', () => {
       steps: [{ structureId: ONE_TWO_FOUR_ALL, carryOver: [] }],
     });
     expect(draft.entries[0]?.durationMs).toBe(1000);
+  });
+});
+
+describe('builder: tempo and gate consequences in plain words', () => {
+  it('says when a sync step moves on and names the gate conditions an async one waits for', () => {
+    expect(tempoConsequence({ kind: 'sync' })).toBe(
+      'Next step opens when the step timer runs out.',
+    );
+    expect(
+      tempoConsequence({
+        kind: 'async',
+        gate: { quorum: 'all', whenAllDone: true, silence: 'abstain' },
+      }),
+    ).toBe('Next step opens when everyone has contributed or everyone has marked done.');
+    expect(
+      tempoConsequence({
+        kind: 'cohort',
+        gate: { quorum: 3, hand: true, silence: 'abstain' },
+      }),
+    ).toBe('Each group moves on when 3 people have contributed or a facilitator moves on.');
+  });
+
+  it('derives each gate select consequence from its current value', () => {
+    expect(deadlineModeConsequence('none')).toBe('No deadline closes this gate.');
+    expect(deadlineModeConsequence('after', { afterMs: 86_400_000, silence: 'abstain' })).toBe(
+      'This gate closes 1 day after the step starts.',
+    );
+    expect(deadlineModeConsequence('datetime')).toBe(
+      'This gate closes at the date and time you set.',
+    );
+    expect(quorumConsequence(undefined)).toBe('The gate does not wait for contributors.');
+    expect(quorumConsequence('all')).toBe('The gate closes once everyone has contributed.');
+    expect(quorumConsequence({ allBut: 2 })).toBe(
+      'The gate closes once everyone but 2 people have contributed.',
+    );
+    expect(silenceConsequence('abstain')).toBe(
+      'People who add nothing by the deadline are recorded as abstaining.',
+    );
+    expect(silenceConsequence('not-yet')).toBe(
+      'The gate keeps waiting for its quorum after the deadline.',
+    );
   });
 });

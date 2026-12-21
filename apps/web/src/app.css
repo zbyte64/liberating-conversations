@@ -116,7 +116,9 @@
 }
 
 @theme {
-  --font-sans: 'Archivo', ui-sans-serif, system-ui, sans-serif;
+  --font-sans:
+    'Archivo', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Noto Color Emoji';
   /* Participant note inks: bright, distinct from the amber "now", dark text on all of them. */
   --color-ink-1: #7ce0c3;
   --color-ink-2: #ff9e7a;

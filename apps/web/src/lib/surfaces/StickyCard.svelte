@@ -17,12 +17,12 @@
   import type { Snippet } from 'svelte';
   import { fly, scale } from 'svelte/transition';
 
-  import { inkOfOwner, tiltOf, type BoardCard } from './board';
+  import { inkOfCard, tiltOf, type BoardCard } from './board';
   import { paper, popIn, tearOut } from './motion';
 
   interface Props {
     readonly card: BoardCard;
-    /** The author's stable ink, resolved from the room's replicated roster by the board. */
+    /** The card's ink, resolved from chosen ink or the author's roster ink by the board. */
     readonly ink?: string;
     readonly place: { readonly x: number; readonly y: number };
     /** Absolutely placed by `place` (it has a shared or optimistic place) vs flowing in the grid. */
@@ -105,7 +105,7 @@
   style:top={placed
     ? `min(${place.y * 100}%, calc(100% - var(--placed-card-min-height, 0px)))`
     : undefined}
-  style:background={ink ?? inkOfOwner(card.owner)}
+  style:background={ink ?? inkOfCard(card)}
   style:--tilt="{tiltOf(card.noteId)}deg"
   in:scale={popIn()}
   out:fly={staying?.() ? { duration: 0 } : tearOut()}

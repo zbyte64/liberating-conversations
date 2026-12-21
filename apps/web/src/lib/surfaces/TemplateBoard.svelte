@@ -22,8 +22,9 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import { audienceCue } from './audience';
   import { asPlacedCard, type SurfaceProps } from './props';
-  import { clamp01, type BoardCard } from './board';
+  import { clamp01, inkOfCard, tiltOf, type BoardCard } from './board';
   import { getUndoContext } from '../ui/undo.svelte';
   import CircleMark from './CircleMark.svelte';
   import { rungMark } from './ladder';
@@ -37,7 +38,7 @@
   } from './scenario';
   import SvgBoard from './SvgBoard.svelte';
   import { boardAspect, type SvgBoardApi } from './svg-board';
-  import { attachmentOf, briefly, CARD_CENTRE, inkOf, type Place } from './template';
+  import { attachmentOf, briefly, CARD_CENTRE, type Place } from './template';
 
   let {
     view,
@@ -448,13 +449,14 @@
                     <ul class="journal-quarter-cards">
                       {#each cards as card (card.noteId)}
                         <li
-                          class="journal-card"
+                          class="journal-card note-face"
                           class:circled={card.status !== undefined}
                           data-testid="journal-card"
                           data-circled={card.status !== undefined}
-                          style:background={inkOf(card.owner, view.roster)}
+                          style:background={inkOfCard(card, view.roster)}
+                          style:--tilt="{tiltOf(card.noteId)}deg"
                         >
-                          <p>{card.text}</p>
+                          <p class="note-text">{card.text}</p>
                         </li>
                       {/each}
                     </ul>
@@ -465,13 +467,21 @@
               {/each}
             </div>
             {#each mine.filter((card) => zoneOfCard(card) === undefined) as card (card.noteId)}
-              <p class="journal-loose" data-testid="journal-card">{card.text}</p>
+              <article
+                class="journal-loose note-face"
+                data-testid="journal-card"
+                style:background={inkOfCard(card, view.roster)}
+                style:--tilt="{tiltOf(card.noteId)}deg"
+              >
+                <p class="note-text">{card.text}</p>
+              </article>
             {/each}
           </section>
         {/each}
       </div>
     {:else if addTo}
       {@const cardsId = addTo.id}
+      {@const audience = audienceCue(view, cardsId)}
       {#if cardArtifacts.length > 1}
         <div class="template-add-to" role="group" aria-label="Write new cards to">
           <span class="label-caps">Write to</span>
@@ -511,6 +521,8 @@
           roster={view.roster}
           stepId={view.stepId}
           rungLabel={journal ? undefined : (stepId) => rungMark(view.structureSteps, stepId)}
+          audience={audience.audience}
+          audienceLabel={audience.label}
           testId="template-cards"
           emptyText="Write your first card, then drag it to where it sits on the diagram."
           trayHint="Drag each card to where it sits on the diagram."
@@ -578,10 +590,16 @@
             {#if attach && (steps.length > 0 || canAttach(card))}
               <ul class="first-steps" aria-label={attach.label} {@attach autoList}>
                 {#each steps as step (step.noteId)}
-                  <li class="first-step" data-testid="first-step" data-note={step.noteId}>
-                    <span class="first-step-text">{step.text}</span>
-                    <span class="first-step-by">
-                      {step.ownerName}
+                  <li
+                    class="first-step note-face"
+                    data-testid="first-step"
+                    data-note={step.noteId}
+                    style:background={inkOfCard(step, view.roster)}
+                    style:--tilt="{tiltOf(step.noteId)}deg"
+                  >
+                    <span class="first-step-text note-text">{step.text}</span>
+                    <span class="note-foot first-step-by">
+                      <span class="note-author">{step.ownerName}</span>
                       <RelayedBy name={step.relayedBy} />
                     </span>
                     {#if step.owner === ownPeerId}

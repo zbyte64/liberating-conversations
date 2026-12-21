@@ -86,6 +86,8 @@
   grid-auto-rows: max-content;
   gap: clamp(0.75rem, 1.6cqi, 1.25rem);
   align-content: start;
+  /* A card keeps its own height beside a taller reply stack, rather than stretching to it. */
+  align-items: start;
   min-height: 0;
   padding: clamp(0.5rem, 1.4cqi, 1rem);
   border-radius: 1.25rem;
@@ -183,25 +185,20 @@
     flex: 0 0 auto;
     width: 8rem;
     min-height: 0;
-    padding: 0.3rem 0.35rem 0.25rem;
-    border-radius: 0.55rem;
     /* A quick horizontal swipe scrolls the row; a 250 ms hold still starts the drag. */
     touch-action: pan-x;
   }
 
+  /* The compact tray keeps the face's type and padding: only the line count and controls
+     give way (the same rule as a narrow diagram's placed chip). */
   .board-tray .sticky-note .note-text {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
-    padding-right: 1.4rem;
-    font-size: 0.75rem;
-    line-height: 1.15;
   }
 
   .board-tray .sticky-note .note-more,
-  .board-tray .sticky-note .note-author,
-  .board-tray .sticky-note .note-tag,
   .board-tray .sticky-note .note-dot {
     display: none;
   }
@@ -286,16 +283,18 @@
   resize: none;
 }
 
-/* ---- Sticky notes: one card in every board, wall and lane. ---- */
+/* ---- Sticky notes: one card face in every board, wall, lane and result list. ---- */
 
-.sticky-note {
+/* The card face (DESIGN.md Sticky note): one source of truth for every participant note,
+   whatever its layout (board, wall, lane, ladder, diagram, tray, summary or side board).
+   The ink comes from `inkOfCard` inline, the tilt from `tiltOf` via `--tilt`. */
+.sticky-note,
+.note-face {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  width: auto;
-  max-width: none;
-  min-height: clamp(6.5rem, 11cqi, 9rem);
+  box-sizing: border-box;
   padding: 0.85rem 0.95rem 0.6rem;
   border-radius: 0.9rem;
   box-shadow: var(--shadow-paper);
@@ -303,16 +302,36 @@
   /* The tilt lives in `rotate`: Motion owns `transform` (glides), dnd-kit owns `translate`
    * (the lifted card), so none of the three overwrites another. */
   rotate: var(--tilt, 0deg);
+  overflow-wrap: anywhere;
+}
+
+/* A neutral paper card (a group or room value with no author ink). */
+.note-face.neutral {
+  color: var(--color-base-content);
+}
+
+/* A held or kept-private card: a clear dashed hairline; the card's ink never changes
+   (DESIGN.md: a card's colour is its author's, never its state). */
+.sticky-note.held,
+.note-face.held {
+  border: 1.5px dashed color-mix(in oklab, var(--color-ink-text) 70%, transparent);
+}
+
+/* A board card is a flow item or an absolutely placed card; its face is the shared one above. */
+.sticky-note {
+  width: auto;
+  max-width: none;
+  min-height: clamp(6.5rem, 11cqi, 9rem);
   transition: box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
   cursor: grab;
   touch-action: none;
-  overflow-wrap: anywhere;
 }
 
 /* A card with no shared place is a normal grid item: cards never overlap in the flow, whatever
  * their text length (touch has no hover to rescue a covered control). A placed card is
  * absolutely placed by its fractions of the board. */
-.sticky-note.placed {
+.sticky-note.placed,
+.note-stack.placed {
   position: absolute;
   width: clamp(11rem, 20cqi, 18rem);
   max-width: 44%;
@@ -325,7 +344,8 @@
 }
 
 @media (max-width: 40rem) {
-  .note-board:not(.diagram) .sticky-note.placed {
+  .note-board:not(.diagram) .sticky-note.placed,
+  .note-board:not(.diagram) .note-stack.placed {
     position: relative;
     left: auto;
     top: auto;
@@ -339,8 +359,24 @@
   z-index: 5;
 }
 
-.sticky-note.held {
-  border: 1.5px dashed color-mix(in oklab, var(--color-ink-text) 40%, transparent);
+/* ---- Reply stacks (ADR 0041): a note and the notes answering it, tucked under it. ---- */
+
+/* `.note-stack` wraps a parent card and its replies: one flex column, replies indented ~1.25rem
+   and tucked under the card above by ~0.5rem, each keeping the full card face. A placed stack
+   sits where a placed note would, with the same width rules; the cards inside are not
+   individually placed. */
+.note-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.note-stack > * + * {
+  margin-left: 1.25rem;
+  margin-top: -0.5rem;
+  width: calc(100% - 1.25rem);
+  max-width: none;
 }
 
 /* The author's text is the card's one control for editing: a plain button, so Enter and Space
@@ -373,6 +409,15 @@
   font-weight: 550;
   line-height: 1.3;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sticky-note,
+  .note-face,
+  .note-stack > * {
+    transition: none;
+  }
 }
 
 /* A long note shows its first lines; "Read all of it" opens the rest (NoteBoard). */
@@ -499,61 +544,64 @@
 }
 
 /* A fixed template's card: a share of the diagram's width, with a readable minimum on a
- * phone. `StickyCard` clamps its position so the minimum-sized card still stays inside. */
-.note-board.diagram .sticky-note.placed {
+ * phone. `StickyCard` clamps its position so the minimum-sized card still stays inside. The
+ * face's padding and type size never shrink; a tight chip clamps its lines instead. */
+.note-board.diagram .sticky-note.placed,
+.note-board.diagram .note-stack.placed {
   box-sizing: border-box;
   width: var(--placed-card-width);
   max-width: none;
-  padding: 0.35rem 0.45rem 0.25rem;
-  font-size: clamp(0.8rem, 1.6cqi, 0.9rem);
-}
-.note-board.diagram .sticky-note.placed .note-text {
-  font-size: clamp(0.8125rem, 1.6cqi, 0.9rem);
 }
 
 /* On a phone the board is narrower than 40rem: a placed card large enough to read would cover
    the diagram, so it is a compact chip (two lines, no minimum height) that expands on tap or
    keyboard focus, keeping the zones visible. */
 @container (max-width: 40rem) {
+  .note-board.diagram .note-stack.placed,
   .note-board.diagram .sticky-note.placed {
-    --placed-card-width: max(15%, 4.75rem);
+    --placed-card-width: max(15%, 6.5rem);
     --placed-card-min-height: 0px;
-    min-height: 0;
-    padding: 0.25rem 0.3rem 0.2rem;
-    border-radius: 0.55rem;
   }
+  .note-board.diagram .note-stack.placed .sticky-note,
+  .note-board.diagram .sticky-note.placed {
+    min-height: 0;
+  }
+  .note-board.diagram .note-stack.placed .sticky-note .note-text,
   .note-board.diagram .sticky-note.placed .note-text {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
-    padding-right: 0.9rem;
-    font-size: 0.7rem;
-    line-height: 1.15;
   }
-  .note-board.diagram .sticky-note.placed .note-more,
-  .note-board.diagram .sticky-note.placed .note-foot {
+  .note-board.diagram .note-stack.placed .sticky-note .note-more,
+  .note-board.diagram .sticky-note.placed .note-more {
     display: none;
   }
+  .note-board.diagram .note-stack.placed:focus-within,
+  .note-board.diagram .note-stack.placed:has(.chip-open),
   .note-board.diagram .sticky-note.placed:focus-within,
   .note-board.diagram .sticky-note.placed.chip-open {
     --placed-card-width: max(45%, 11rem);
     --placed-card-min-height: 4rem;
-    min-height: 4rem;
     z-index: 4;
   }
+  .note-board.diagram .note-stack.placed:focus-within .sticky-note,
+  .note-board.diagram .note-stack.placed:has(.chip-open) .sticky-note,
+  .note-board.diagram .sticky-note.placed:focus-within,
+  .note-board.diagram .sticky-note.placed.chip-open {
+    min-height: 4rem;
+  }
+  .note-board.diagram .note-stack.placed:focus-within .sticky-note .note-text,
+  .note-board.diagram .note-stack.placed:has(.chip-open) .sticky-note .note-text,
   .note-board.diagram .sticky-note.placed:focus-within .note-text,
   .note-board.diagram .sticky-note.placed.chip-open .note-text {
     -webkit-line-clamp: 6;
-    font-size: 0.8rem;
   }
+  .note-board.diagram .note-stack.placed:focus-within .sticky-note .note-more,
+  .note-board.diagram .note-stack.placed:has(.chip-open) .sticky-note .note-more,
   .note-board.diagram .sticky-note.placed:focus-within .note-more,
   .note-board.diagram .sticky-note.placed.chip-open .note-more {
     display: inline-block;
-  }
-  .note-board.diagram .sticky-note.placed:focus-within .note-foot,
-  .note-board.diagram .sticky-note.placed.chip-open .note-foot {
-    display: flex;
   }
 }
 
@@ -862,14 +910,6 @@
 
 .purpose-banner {
   margin: 0;
-  padding: 0.75rem 1rem;
-  border-radius: 1rem;
-  background: var(--color-ink-3);
-  color: var(--color-ink-text);
-  box-shadow: var(--shadow-paper);
-  font-size: clamp(1rem, 2.2cqi, 1.3rem);
-  font-weight: 600;
-  line-height: 1.3;
 }
 
 .purpose-label {

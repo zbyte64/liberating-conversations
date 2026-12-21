@@ -6,8 +6,9 @@
   // private observations, then the satellites' shared board.
   import { fly } from 'svelte/transition';
   import { Check, X } from '@lucide/svelte';
+  import { audienceCue } from './audience';
   import Chair from './Chair.svelte';
-  import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
+  import { inkOfCard, tiltOf, type BoardCard } from './board';
   import NoteBoard from './NoteBoard.svelte';
   import { carriedLabel, fishbowlQuestionOf } from './fishbowl';
   import { paper, reducedMotion } from './motion';
@@ -301,6 +302,7 @@
   readOnly: boolean,
   emptyText: string,
 )}
+  {@const audience = readOnly ? undefined : audienceCue(view, artifactId)}
   <!-- The pad wraps the board and its composer, so the composer belongs to the pad. -->
   <section class="spot-pad" data-testid={testId}>
     <NoteBoard
@@ -310,6 +312,8 @@
       stepId={view.stepId}
       testId="{testId}-board"
       {readOnly}
+      audience={audience?.audience}
+      audienceLabel={audience?.label}
       {emptyText}
       onAdd={readOnly ? undefined : (text) => onSaveNote(artifactId, text)}
       onEdit={readOnly ? undefined : (card, text) => onEditNote(artifactId, card.noteId, text)}
@@ -325,7 +329,17 @@
       <summary>{carriedQuestionsLabel}</summary>
       <ul class="seat-brought-list">
         {#each carriedQuestions as card (card.noteId)}
-          <li class="seat-brought-card" data-testid="seat-brought-card">{card.text}</li>
+          <li
+            class="seat-brought-card note-face"
+            data-testid="seat-brought-card"
+            style:background={inkOfCard(card, view.roster)}
+            style:--tilt="{tiltOf(card.noteId)}deg"
+          >
+            <p class="note-text">{card.text}</p>
+            <footer class="note-foot">
+              <span class="note-author">{card.ownerName}</span>
+            </footer>
+          </li>
         {/each}
       </ul>
     </details>
@@ -365,13 +379,16 @@
     {/each}
     {#if clientChallenge !== undefined}
       <div
-        class="spot-challenge"
+        class="spot-challenge note-face"
         data-testid="spotlight-challenge"
-        style:background={NOTE_COLORS[colorIndexOf(clientChallenge.owner, view.roster)]}
-        style:--tilt="{tiltOf(clientChallenge.owner)}deg"
+        style:background={inkOfCard(clientChallenge, view.roster)}
+        style:--tilt="{tiltOf(clientChallenge.noteId)}deg"
         {@attach paper(false)}
       >
-        {clientChallenge.text}
+        <p class="note-text">{clientChallenge.text}</p>
+        <footer class="note-foot">
+          <span class="note-author">{clientChallenge.ownerName}</span>
+        </footer>
       </div>
     {/if}
   </div>
@@ -381,8 +398,16 @@
   {#if seatState}
     <section class="seat-mode" data-testid="seat-mode" aria-label="Open circle">
       {#if currentQuestion !== undefined}
-        <div class="seat-question" data-testid="seat-question">
-          <p>{currentQuestion.text}</p>
+        <div
+          class="seat-question note-face"
+          data-testid="seat-question"
+          style:background={inkOfCard(currentQuestion, view.roster)}
+          style:--tilt="{tiltOf(currentQuestion.noteId)}deg"
+        >
+          <p class="note-text">{currentQuestion.text}</p>
+          <footer class="note-foot">
+            <span class="note-author">{currentQuestion.ownerName}</span>
+          </footer>
         </div>
       {:else if view.canFacilitate}
         {@render questionForm()}
@@ -514,9 +539,17 @@
         <div class="spot-carried" data-testid="spotlight-carried">
           <p class="label-caps opacity-75">Brought from an earlier structure</p>
           {#each carriedChallenges as card (card.noteId)}
-            <p class="spot-carried-card" data-testid="spotlight-carried-challenge">
-              {card.text}
-            </p>
+            <article
+              class="spot-carried-card note-face"
+              data-testid="spotlight-carried-challenge"
+              style:background={inkOfCard(card, view.roster)}
+              style:--tilt="{tiltOf(card.noteId)}deg"
+            >
+              <p class="note-text">{card.text}</p>
+              <footer class="note-foot">
+                <span class="note-author">{card.ownerName}</span>
+              </footer>
+            </article>
           {/each}
         </div>
       {/if}
@@ -569,17 +602,20 @@
           <li>
             <button
               type="button"
-              class="spot-note"
+              class="spot-note note-face"
               data-testid="spotlight-card"
               data-owner={card.owner}
               aria-pressed={picked === card.owner}
               disabled={!facilitating}
-              style:background={NOTE_COLORS[colorIndexOf(card.owner, view.roster)]}
-              style:--tilt="{tiltOf(card.owner)}deg"
+              style:background={inkOfCard(card, view.roster)}
+              style:--tilt="{tiltOf(card.noteId)}deg"
               {@attach paper(picked === card.owner)}
               onclick={() => (picked = picked === card.owner ? null : card.owner)}
             >
-              {card.text}
+              <span class="note-text">{card.text}</span>
+              <span class="note-foot">
+                <span class="note-author">{card.ownerName}</span>
+              </span>
             </button>
           </li>
         {/each}
@@ -719,8 +755,16 @@
   {:else if stage.kind === 'other'}
     <section class="seat-frame" data-testid="spotlight-question-frame">
       {#if currentQuestion !== undefined}
-        <div class="seat-question" data-testid="spotlight-question">
-          <p>{currentQuestion.text}</p>
+        <div
+          class="seat-question note-face"
+          data-testid="spotlight-question"
+          style:background={inkOfCard(currentQuestion, view.roster)}
+          style:--tilt="{tiltOf(currentQuestion.noteId)}deg"
+        >
+          <p class="note-text">{currentQuestion.text}</p>
+          <footer class="note-foot">
+            <span class="note-author">{currentQuestion.ownerName}</span>
+          </footer>
         </div>
       {/if}
       {#if view.canFacilitate}
@@ -807,10 +851,7 @@
     margin: 0;
   }
   .spot-carried-card {
-    padding: 0.45rem 0.65rem;
-    border-radius: 0.5rem;
-    background: var(--color-base-200);
-    opacity: 0.85;
+    opacity: 0.95;
   }
   .spot-ready {
     display: inline-flex;
@@ -865,18 +906,12 @@
     padding: 0;
     list-style: none;
   }
-  /* A volunteer's challenge as a paper note: the ink colour, the ink-text, a slight tilt. */
+  /* A volunteer's challenge as a shared paper note. */
   .spot-note {
     max-width: 16rem;
-    padding: 0.75rem 0.9rem;
     border: 0;
-    border-radius: 0.8rem;
-    color: var(--color-ink-text);
-    font-size: 0.98rem;
+    font: inherit;
     text-align: left;
-    overflow-wrap: anywhere;
-    rotate: var(--tilt, 0deg);
-    box-shadow: var(--shadow-paper);
     cursor: pointer;
   }
   .spot-note[aria-pressed='true'] {
@@ -920,14 +955,7 @@
     left: 50%;
     top: 46%;
     translate: -50% -50%;
-    rotate: var(--tilt, 0deg);
     width: min(16rem, 60%);
-    padding: 0.75rem 0.9rem;
-    border-radius: 0.8rem;
-    color: var(--color-ink-text);
-    font-size: clamp(0.95rem, 2.4cqw, 1.2rem);
-    overflow-wrap: anywhere;
-    box-shadow: var(--shadow-paper);
   }
   .spot-pad {
     display: flex;
@@ -955,14 +983,6 @@
   .seat-question {
     align-self: center;
     max-width: 34rem;
-    padding: 0.7rem 1rem;
-    border-radius: 0.9rem;
-    background: var(--color-base-200);
-    box-shadow: var(--shadow-paper);
-    font-family: var(--font-display);
-    font-size: clamp(1.1rem, 2.2cqw, 1.5rem);
-    text-align: center;
-    overflow-wrap: anywhere;
   }
   .seat-question p {
     margin: 0;
@@ -988,10 +1008,7 @@
     list-style: none;
   }
   .seat-brought-card {
-    padding: 0.45rem 0.65rem;
-    border-radius: 0.5rem;
-    background: var(--color-base-200);
-    opacity: 0.85;
+    opacity: 0.95;
   }
   .seat-prompt {
     margin: 0;

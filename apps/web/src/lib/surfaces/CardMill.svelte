@@ -9,6 +9,7 @@
   import { fly, scale } from 'svelte/transition';
 
   import type { SurfaceProps } from '#lib/surfaces/props';
+  import { inkOfCard, tiltOf } from '#lib/surfaces/board';
   import { paper, popIn, reducedMotion, tearOut } from '#lib/surfaces/motion';
   import { getUndoContext } from '#lib/ui/undo.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
@@ -105,6 +106,39 @@
     onSaveNote(IDEAS, text);
     draft = '';
   }
+
+  /** The author of a routed card, when an earlier rung still holds it. */
+  function cardOwner(
+    noteId: string,
+  ): { owner: string; ownerName: string; ink?: number } | undefined {
+    for (const rung of view.priorRungs) {
+      const entry = rung.entries.find((candidate) => candidate.noteId === noteId);
+      if (entry !== undefined) {
+        return {
+          owner: entry.owner,
+          ownerName: entry.ownerName,
+          ...(entry.ink !== undefined ? { ink: entry.ink } : {}),
+        };
+      }
+    }
+    return undefined;
+  }
+
+  /** The ink of a routed card: its author's from the roster, else a stable fallback. */
+  function inkForNote(noteId: string, ownerName?: string): string {
+    const known = cardOwner(noteId);
+    if (known !== undefined) {
+      return inkOfCard(
+        { owner: known.owner, ...(known.ink !== undefined ? { ink: known.ink } : {}) },
+        view.roster,
+      );
+    }
+    if (ownerName !== undefined) {
+      const peer = view.roster.find((member) => member.name === ownerName)?.peer ?? ownerName;
+      return inkOfCard({ owner: peer }, view.roster);
+    }
+    return inkOfCard({ owner: noteId }, view.roster);
+  }
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -126,13 +160,20 @@
     {#if view.myCard}
       {#key view.myCard.noteId}
         <article
-          class="mill-note"
+          class="mill-note note-face"
           data-testid="mill-card"
+          style:background={inkForNote(view.myCard.noteId)}
+          style:--tilt="{tiltOf(view.myCard.noteId)}deg"
           in:scale={popIn()}
           out:fly={tearOut()}
           {@attach paper(false)}
         >
-          <p data-testid="mill-card-text">{view.myCard.text}</p>
+          <p class="note-text" data-testid="mill-card-text">{view.myCard.text}</p>
+          {#if cardOwner(view.myCard.noteId) !== undefined}
+            <footer class="note-foot">
+              <span class="note-author">{cardOwner(view.myCard.noteId)?.ownerName}</span>
+            </footer>
+          {/if}
         </article>
       {/key}
       <div class="mill-scale" role="group" aria-label="Score this idea from 1 to 5">
@@ -180,17 +221,24 @@
     {#if shown.length > 0}
       <ol class="mill-results" data-testid="mill-results">
         {#each shown as card (card.noteId)}
-          <li class="mill-note mill-result" data-testid="mill-result" data-rank={card.rank}>
-            <p class="mill-result-text">
-              {card.text}
-              {#if card.mine}<span class="mill-yours" data-testid="mill-yours">yours</span>{/if}
-            </p>
-            <p class="mill-tally">
-              <span class="mill-total tabular" data-testid="mill-total">{card.total}</span>
-              <span class="mill-count">
-                {card.count === 1 ? '1 score' : `${card.count} scores`}
+          <li
+            class="mill-note mill-result note-face"
+            data-testid="mill-result"
+            data-rank={card.rank}
+            style:background={inkForNote(card.noteId, card.ownerName)}
+            style:--tilt="{tiltOf(card.noteId)}deg"
+          >
+            <p class="mill-result-text note-text">{card.text}</p>
+            <footer class="note-foot">
+              <span class="note-author">{card.ownerName}</span>
+              {#if card.mine}<span class="note-tag" data-testid="mill-yours">yours</span>{/if}
+              <span class="mill-tally">
+                <strong class="mill-total tabular" data-testid="mill-total">{card.total}</strong>
+                <span class="mill-count">
+                  {card.count === 1 ? '1 score' : `${card.count} scores`}
+                </span>
               </span>
-            </p>
+            </footer>
           </li>
         {/each}
       </ol>
@@ -217,8 +265,17 @@
     </form>
     <div class="mill-ideas">
       {#each view.myNotesBoard as card (card.noteId)}
-        <article class="mill-note" data-testid="mill-idea" {@attach paper(false)}>
-          <p>{card.text}</p>
+        <article
+          class="mill-note note-face"
+          data-testid="mill-idea"
+          style:background={inkOfCard(card, view.roster)}
+          style:--tilt="{tiltOf(card.noteId)}deg"
+          {@attach paper(false)}
+        >
+          <p class="note-text">{card.text}</p>
+          <footer class="note-foot">
+            <span class="note-author">{card.ownerName}</span>
+          </footer>
         </article>
       {/each}
     </div>
@@ -237,26 +294,12 @@
     min-height: 0;
     color: var(--color-base-content);
   }
-  /* A participant's paper: an ink colour set by the page, the text in ink-text. */
+  /* A participant's paper: the shared note face, full width of the mill. */
   .mill-note {
-    display: flex;
     flex: 0 1 auto;
-    flex-direction: column;
-    justify-content: center;
     width: 100%;
     min-height: 0;
-    box-sizing: border-box;
-    padding: clamp(1rem, 3cqw, 2rem);
-    border-radius: 1rem;
-    background: var(--color-ink-1);
-    color: var(--color-ink-text);
-    font-size: clamp(1.2rem, 3.4cqw, 2.25rem);
-    line-height: 1.25;
-    overflow-wrap: anywhere;
-    box-shadow: var(--shadow-paper);
-  }
-  .mill-note p {
-    margin: 0;
+    justify-content: center;
   }
   .mill-line {
     margin: 0;
@@ -318,25 +361,15 @@
     list-style: none;
   }
   .mill-result {
-    flex-direction: row;
-    align-items: center;
-    gap: 1rem;
-    font-size: clamp(1rem, 2.4cqw, 1.5rem);
-  }
-  .mill-result-text {
-    flex: 1;
     min-width: 0;
   }
-  .mill-yours {
-    display: block;
-    font-size: 0.75rem;
-    font-weight: 600;
-    opacity: 0.7;
+  .mill-result-text {
+    min-width: 0;
   }
   .mill-tally {
     display: grid;
     justify-items: center;
-    margin: 0;
+    margin-left: auto;
   }
   .mill-total {
     font-family: var(--font-display);

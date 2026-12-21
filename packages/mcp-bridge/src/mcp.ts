@@ -415,7 +415,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Write into the current step’s artifact (contribute). With onBehalfOf (a member peer id) this relays that member’s own note (`relay`), stored owned by them with relayedBy. ' +
         RELAY_RULE +
-        ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent.',
+        ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041).',
       inputSchema: {
         artifactId: z.string(),
         text: z.string().optional(),
@@ -424,10 +424,23 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         attachedTo: z.string().optional(),
         slot: z.string().optional(),
         due: z.string().optional(),
+        ink: z.number().int().min(0).max(5).optional(),
+        replyTo: z.string().optional(),
         onBehalfOf: z.string().optional(),
       },
     },
-    async ({ artifactId, text, list, forOwner, attachedTo, slot, due, onBehalfOf }) => {
+    async ({
+      artifactId,
+      text,
+      list,
+      forOwner,
+      attachedTo,
+      slot,
+      due,
+      ink,
+      replyTo,
+      onBehalfOf,
+    }) => {
       const result = await run({
         type: 'postNote',
         artifactId,
@@ -437,6 +450,8 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         ...(attachedTo !== undefined ? { attachedTo } : {}),
         ...(slot !== undefined ? { slot } : {}),
         ...(due !== undefined ? { due } : {}),
+        ...(ink !== undefined ? { ink } : {}),
+        ...(replyTo !== undefined ? { replyTo } : {}),
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
       return result.ok ? ok({ posted: artifactId }) : result.result;
@@ -816,10 +831,16 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     'summarize_step',
     {
       title: 'Summarize the step',
-      description: 'Post a summary as this peer’s note in the step’s notes artifact (contribute).',
-      inputSchema: { text: z.string(), artifactId: z.string().optional() },
+      description:
+        'Post a summary as this peer’s note in the step’s notes artifact (contribute). Optional `ink` (0–5) and `replyTo` (a live card on the same notes artifact) are passed through (ADR 0041).',
+      inputSchema: {
+        text: z.string(),
+        artifactId: z.string().optional(),
+        ink: z.number().int().min(0).max(5).optional(),
+        replyTo: z.string().optional(),
+      },
     },
-    async ({ text, artifactId }) => {
+    async ({ text, artifactId, ink, replyTo }) => {
       const view = peer.view;
       const target =
         artifactId ?? view.artifacts.find((artifact) => artifact.kind === 'notes')?.artifactId;
@@ -836,7 +857,13 @@ export function createMcpServer(peer: BridgePeer): McpServer {
           ],
         };
       }
-      const result = await run({ type: 'postNote', artifactId: target, text });
+      const result = await run({
+        type: 'postNote',
+        artifactId: target,
+        text,
+        ...(ink !== undefined ? { ink } : {}),
+        ...(replyTo !== undefined ? { replyTo } : {}),
+      });
       return result.ok ? ok({ summarized: target }) : result.result;
     },
   );

@@ -2,6 +2,10 @@
   import { Plus } from '@lucide/svelte';
   import type { ArtifactView, FlowView } from '@libcon/agent-peer';
   import type { StepVisibility } from '@libcon/structures';
+  import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
+  import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
+  import InkMenu from '#lib/notes/InkMenu.svelte';
+  import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
   import {
     commitmentSaveOf,
     commitmentUnchanged,
@@ -93,6 +97,9 @@
   /** The card open in the "Your cards" inline editor, and its draft tail. */
   let editingCard = $state<string | null>(null);
   let editDraft = $state('');
+  /** The visible write fields by draft key, so the emoji picker inserts at the caret. */
+  let fieldEls = $state<Record<string, HTMLTextAreaElement | HTMLInputElement | null>>({});
+  let editFieldEls = $state<Record<string, HTMLTextAreaElement | null>>({});
 
   $effect(() => {
     if (composer.stepKey === stepKey) return;
@@ -103,11 +110,20 @@
     editDraft = '';
   });
 
-  const AUDIENCE: Record<StepVisibility, string> = {
-    all: 'Shared with the whole room.',
-    group: 'Shared with your group.',
-    'agents-excluded': 'Shared with the room. Agents do not see it.',
-  };
+  /** Who sees what this composer writes, as a glyph line (feedback 2026-12-20, item 9). */
+  function audienceFor(
+    held: boolean,
+    visibility: StepVisibility,
+  ): { audience: 'you' | 'group' | 'room'; label: string } {
+    if (held) return { audience: 'you', label: 'Only you, until a facilitator releases it' };
+    if (visibility === 'group') {
+      return { audience: 'group', label: 'Shared with your group.' };
+    }
+    if (visibility === 'agents-excluded') {
+      return { audience: 'room', label: 'Shared with the room. Agents do not see it.' };
+    }
+    return { audience: 'room', label: 'Shared with the whole room.' };
+  }
 
   /** The selected slot of a slotted notes artifact, or undefined for any other artifact. */
   function slotIdOf(artifact: ArtifactView): string | undefined {
@@ -370,6 +386,7 @@
   {@const mine = artifact.kind === 'notes' ? editableOf(artifact, slotId) : undefined}
   {@const isNote = artifact.kind === 'notes'}
   {@const buildCard = buildCardOf(artifact)}
+  {@const audienceLine = audienceFor(mine?.held === true, visibility)}
   <section class="step-composer flex min-w-0 flex-col gap-2" data-testid="step-composer">
     <h3 class="label-caps opacity-80">{artifact.label}</h3>
 
@@ -419,6 +436,7 @@
             placeholder="Add to the list… Enter to add"
             data-testid="artifact-input"
             data-artifact={artifact.artifactId}
+            bind:this={fieldEls[key]}
             bind:value={composer.drafts[key]}
             maxlength="280"
           />
@@ -445,6 +463,7 @@
                     ? 'Add a card… Enter to add'
                     : 'Write it… Enter to save'}
               disabled={buildCard === null}
+              bind:this={fieldEls[key]}
               bind:value={composer.drafts[key]}
               onkeydown={(event) => submitOnEnter(event)}
               maxlength="2000"
@@ -452,6 +471,24 @@
           </span>
         {/if}
       </label>
+      {#if isNote}
+        <span class="composer-pickers flex items-center gap-1">
+          <InkMenu ink={$preferredInk} onPick={chooseInk} />
+          <EmojiPicker
+            target={() => fieldEls[key] ?? null}
+            onInput={(value) => {
+              composer.drafts[key] = value;
+            }}
+          />
+        </span>
+      {:else if artifact.kind === 'list'}
+        <EmojiPicker
+          target={() => fieldEls[key] ?? null}
+          onInput={(value) => {
+            composer.drafts[key] = value;
+          }}
+        />
+      {/if}
       {#if artifact.kind === 'commitment' && artifact.due === true}
         <label class="composer-due flex min-w-0 flex-col gap-1">
           <span class="label-caps opacity-70">By when (optional)</span>
@@ -508,9 +545,16 @@
                       data-note={card.noteId}
                       rows="1"
                       maxlength="2000"
+                      bind:this={editFieldEls[card.noteId ?? card.text]}
                       bind:value={editDraft}
                       onkeydown={(event) => editCardKey(event)}></textarea>
                   </label>
+                  <EmojiPicker
+                    target={() => editFieldEls[card.noteId ?? card.text] ?? null}
+                    onInput={(value) => {
+                      editDraft = value;
+                    }}
+                  />
                   <button
                     type="submit"
                     class="btn btn-primary btn-xs"
@@ -558,14 +602,14 @@
       </div>
     {/if}
 
-    <p class="text-sm opacity-70" data-testid="step-audience">
+    <div class="flex flex-wrap items-center gap-2 text-sm opacity-70" data-testid="step-audience">
       {#if (mine && fullText(artifact, composer.drafts[key] ?? '') === mine.text) || (savedKey === key && (composer.drafts[key] ?? '') === '')}
         <span data-testid="answer-saved">Saved.</span>
       {:else if mine}
         <span>Enter saves the change.</span>
       {/if}
-      {mine?.held ? 'Only you see this until a facilitator releases it.' : AUDIENCE[visibility]}
-    </p>
+      <AudienceTag audience={audienceLine.audience} label={audienceLine.label} plain />
+    </div>
   </section>
 {/each}
 
@@ -586,5 +630,8 @@
     max-height: min(14rem, 30dvh);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+  .composer-pickers {
+    flex: none;
   }
 </style>

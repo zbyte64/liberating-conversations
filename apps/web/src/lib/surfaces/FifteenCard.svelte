@@ -11,13 +11,14 @@
   // them.
 
   import { tick } from 'svelte';
-  import { Check, Users } from '@lucide/svelte';
+  import { Check, EyeOff, UsersRound } from '@lucide/svelte';
 
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
+  import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
-  import { colorIndexOf, NOTE_COLORS, type BoardCard } from '#lib/surfaces/board';
+  import { inkOfCard, tiltOf, type BoardCard } from '#lib/surfaces/board';
   import {
     CONTROL_FLAG,
     flagsOf,
@@ -233,15 +234,17 @@
       <ul class="fifteen-kept-list">
         {#each kept as card (card.noteId)}
           <li
-            class="sticky-note wall-note"
+            class="sticky-note wall-note held"
             data-testid="fifteen-kept-card"
             data-note={card.noteId}
-            style:background={NOTE_COLORS[colorIndexOf(ownPeerId, view.roster)]}
+            style:background={inkOfCard(card, view.roster)}
+            style:--tilt="{tiltOf(card.noteId)}deg"
           >
             <p class="note-text">{card.text}</p>
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
               <RelayedBy name={card.relayedBy} />
+              <AudienceTag audience="you" testId="fifteen-kept-private" />
               {#if consulting}
                 <button
                   type="button"
@@ -253,7 +256,7 @@
                     onMarkNote(NOTES, card.noteId, SHARED_STATUS);
                   }}
                 >
-                  <Users size={14} aria-hidden="true" />
+                  <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" />
                   Bring to my group
                 </button>
               {/if}
@@ -377,10 +380,12 @@
         <article
           class="sticky-note fifteen-next-card"
           data-testid="fifteen-next-step"
-          style:background={NOTE_COLORS[colorIndexOf(ownPeerId, view.roster)]}
+          style:background={inkOfCard(myNext ?? { owner: ownPeerId }, view.roster)}
+          style:--tilt="{tiltOf(myNext?.noteId ?? 'next-step')}deg"
         >
           <p class="note-text">{nextText}</p>
           <footer class="note-foot">
+            <span class="note-author">You</span>
             <button
               bind:this={editButton}
               type="button"
@@ -418,7 +423,8 @@
             class="sticky-note wall-note"
             data-testid="fifteen-next-other"
             data-owner={value.owner}
-            style:background={NOTE_COLORS[colorIndexOf(value.owner, view.roster)]}
+            style:background={inkOfCard(value, view.roster)}
+            style:--tilt="{tiltOf(value.noteId ?? value.owner)}deg"
           >
             <p class="note-text">{value.text}</p>
             <footer class="note-foot">
@@ -451,6 +457,11 @@
         {#snippet cardExtras(card)}
           {@const tags = flagsFor(card)}
           {#if card.owner === ownPeerId}
+            {#if card.status === SHARED_STATUS}
+              <AudienceTag audience="group" label="Shared with group" testId="fifteen-shared" />
+            {:else}
+              <AudienceTag audience="you" testId="fifteen-only-you" />
+            {/if}
             <button
               type="button"
               class="btn btn-xs"
@@ -481,7 +492,11 @@
                 );
               }}
             >
-              <Users size={14} aria-hidden="true" />
+              {#if card.status === SHARED_STATUS}
+                <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
+              {:else}
+                <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" />
+              {/if}
               {card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group'}
             </button>
           {:else if tags.includes(CONTROL_FLAG)}

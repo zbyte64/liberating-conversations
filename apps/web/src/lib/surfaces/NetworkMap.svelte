@@ -14,7 +14,7 @@
   import { SvelteMap } from 'svelte/reactivity';
 
   import type { BoardCard } from './board';
-  import { NOTE_COLORS } from './board';
+  import { inkOfCard } from './board';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { asPlacedCard, type SurfaceProps } from './props';
   import ValueChainMap from './ValueChainMap.svelte';
@@ -125,11 +125,11 @@
 
   const roleCards = $derived(cards(ROLES));
   const chosenRole = $derived(personRole ?? roleCards[0]?.noteId ?? '');
-  const roleIndex = $derived(new Map(roleCards.map((role, index) => [role.noteId, index])));
-  const colourOfRole = (roleId: string | undefined): string => {
-    const index = roleId === undefined ? undefined : roleIndex.get(roleId);
-    return index === undefined ? NEUTRAL : (NOTE_COLORS[index % NOTE_COLORS.length] ?? NEUTRAL);
-  };
+  const roleInk = $derived(
+    new Map(roleCards.map((role) => [role.noteId, inkOfCard(role, view.roster)])),
+  );
+  const colourOfRole = (roleId: string | undefined): string =>
+    roleId === undefined ? NEUTRAL : (roleInk.get(roleId) ?? NEUTRAL);
 
   const canEdit = (card: BoardCard): boolean => writable && card.owner === ownPeerId;
 
@@ -581,11 +581,11 @@
       <section class="nm-side-by-side" data-testid="network-side-by-side">
         {#if roleCards.length > 0}
           <ul class="nm-legend" data-testid="role-legend">
-            {#each roleCards as role, index (role.noteId)}
+            {#each roleCards as role (role.noteId)}
               <li
                 class="nm-legend-item"
                 data-testid="role-legend-item"
-                style:--swatch={NOTE_COLORS[index % NOTE_COLORS.length]}
+                style:--swatch={inkOfCard(role, view.roster)}
               >
                 {role.text}
               </li>
@@ -736,11 +736,11 @@
 
         {#if roleCards.length > 0}
           <ul class="nm-legend" data-testid="role-legend">
-            {#each roleCards as role, index (role.noteId)}
+            {#each roleCards as role (role.noteId)}
               <li
                 class="nm-legend-item"
                 data-testid="role-legend-item"
-                style:--swatch={NOTE_COLORS[index % NOTE_COLORS.length]}
+                style:--swatch={inkOfCard(role, view.roster)}
               >
                 {role.text}
               </li>

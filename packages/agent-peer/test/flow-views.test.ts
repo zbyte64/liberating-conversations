@@ -253,7 +253,10 @@ describe('carried cards keep their words in summaries', () => {
     expect(items.some((item) => item.includes('Carried idea') && item.includes('placement'))).toBe(
       true,
     );
-    expect(items.some((item) => item.includes('Carried idea') && item.includes('dot'))).toBe(true);
+    const voteCard = summary?.artifacts.find(
+      (artifact) => artifact.items.includes('Carried idea') && artifact.badge?.includes('dot'),
+    );
+    expect(voteCard?.badge).toBe('1 dot');
   });
 });
 
@@ -1340,27 +1343,47 @@ describe('democratic primitives in the agent-peer view', () => {
     const summary = host.view().summary;
     if (summary === null) throw new Error('the structure summary is up');
     const items = summary.artifacts.flatMap((artifact) => artifact.items);
-    const budgetItems = items.filter(
-      (item) => item.includes('idea') && (item.includes('points') || item.includes('point')),
+    const budgetCards = summary.artifacts.filter(
+      (artifact) => artifact.badge?.includes('point') && artifact.badge !== undefined,
     );
-    expect(budgetItems[0]).toContain('First idea');
-    expect(budgetItems[0]).toContain('10 points');
-    expect(budgetItems[1]).toContain('Second idea');
-    expect(budgetItems[1]).toContain('5 points');
-    expect(items).toContain('“First idea” — Objected');
-    expect(items).toContain('“Second idea” — Agreed');
-    expect(items).toContain('“Third idea” — No one responded');
+    expect(budgetCards.map((artifact) => [artifact.items[0], artifact.badge])).toEqual(
+      expect.arrayContaining([
+        ['First idea', '10 points'],
+        ['Second idea', '5 points'],
+      ]),
+    );
+    expect(
+      summary.artifacts.some(
+        (artifact) => artifact.items[0] === 'First idea' && artifact.badge === 'Objected',
+      ),
+    ).toBe(true);
+    expect(
+      summary.artifacts.some(
+        (artifact) => artifact.items[0] === 'Second idea' && artifact.badge === 'Agreed',
+      ),
+    ).toBe(true);
+    expect(
+      summary.artifacts.some(
+        (artifact) => artifact.items[0] === 'Third idea' && artifact.badge === 'No one responded',
+      ),
+    ).toBe(true);
     expect(items).toContain('“First idea” — impact: range 10%–90% across 3 people');
     expect(items).toContain('“First idea” — effort: range 20%–80% across 3 people');
     expect(items).toContain('We will Ada do the meeting');
     const chains = summary.notes.filter((artifact) => artifact.label === 'Why');
+    expect(chains).toHaveLength(4);
     expect(chains.map((artifact) => artifact.items)).toEqual(
-      expect.arrayContaining([
-        ['Root purpose', 'Deeper why'],
-        ['Second root', 'Second why'],
-      ]),
+      expect.arrayContaining([['Root purpose'], ['Deeper why'], ['Second root'], ['Second why']]),
     );
-    expect(chains).toHaveLength(2);
+    const chainView = (text: string): (typeof chains)[number] | undefined =>
+      chains.find((artifact) => artifact.items.includes(text));
+    const rootView = chainView('Root purpose');
+    const deeperView = chainView('Deeper why');
+    const secondRootView = chainView('Second root');
+    const secondWhyView = chainView('Second why');
+    expect(rootView?.owner).toBe('p1');
+    expect(deeperView?.replyTo).toBe(rootView?.noteId);
+    expect(secondWhyView?.replyTo).toBe(secondRootView?.noteId);
   });
 
   it('generalises routing to a build step with a shuffle deal', () => {

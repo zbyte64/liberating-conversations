@@ -549,6 +549,15 @@ function declaredBlock(
   values: readonly Artifact[],
 ): string | undefined {
   const statement = assembledStatement(state, structure, entryIndex, stepIndex, declared, instance);
+  // A reply (ADR 0041) follows the card it answers, one level in; an orphan stays a root.
+  const shown = new Set(values.map((value) => value.noteId));
+  const isReply = (value: Artifact): boolean =>
+    value.replyTo !== undefined && shown.has(value.replyTo);
+  const ordered = values.flatMap((value) =>
+    isReply(value)
+      ? []
+      : [value, ...values.filter((reply) => isReply(reply) && reply.replyTo === value.noteId)],
+  );
   const bullets =
     declared.kind === 'votes'
       ? linesOf(state, declared, values, instance, step.artifacts, outputs).map(
@@ -556,8 +565,9 @@ function declaredBlock(
         )
       : declared.kind === 'notes' && declared.attachTo === declared.id
         ? chainBullets(state, structure, stepIndex, declared, instance, values)
-        : values.flatMap((value) => {
+        : ordered.flatMap((value) => {
             const who = ownerLabel(state, value.owner);
+            const indent = isReply(value) ? '  ' : '';
             const relayed =
               value.relayedBy === undefined
                 ? ''
@@ -572,7 +582,7 @@ function declaredBlock(
                 ? []
                 : [`- ${who}${relayed}:`, ...lines.map((item, i) => `  ${i + 1}. ${item}`)];
             }
-            return lines.map((line) => `- ${who}${relayed}: ${line}`);
+            return lines.map((line) => `${indent}- ${who}${relayed}: ${line}`);
           });
   if (bullets.length === 0) return statement;
   const cards = `#### ${declared.label ?? declared.id}\n\n${bullets.join('\n')}`;

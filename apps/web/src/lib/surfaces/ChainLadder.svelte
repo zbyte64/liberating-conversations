@@ -5,7 +5,7 @@
   // past that cap instead of letting the engine turn the gesture back.
   import { Plus } from '@lucide/svelte';
 
-  import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
+  import { inkOfCard, tiltOf, type BoardCard } from './board';
   import {
     buildChainTree,
     canAddWhy,
@@ -109,21 +109,21 @@
     ...(maxDepth !== undefined ? { maxDepth } : {}),
   })}
   <article
-    class="chain-card"
+    class="chain-card note-face"
     class:chain-last={readOnly && last}
     data-testid="chain-card"
     data-note={card.noteId}
     data-owner={card.owner}
     data-depth={node.depth}
     data-last={readOnly && last ? 'true' : undefined}
-    style:background={NOTE_COLORS[colorIndexOf(card.owner, view.roster)]}
+    style:background={inkOfCard(card, view.roster)}
     style:--tilt="{tiltOf(card.noteId)}deg"
   >
-    <p class="chain-text" data-testid="chain-card-text">{card.text}</p>
-    <footer class="chain-foot">
-      <span class="chain-author">{card.ownerName}</span>
+    <p class="chain-text note-text" data-testid="chain-card-text">{card.text}</p>
+    <footer class="note-foot">
+      <span class="note-author">{card.ownerName}</span>
       <RelayedBy name={card.relayedBy} />
-      <span class="chain-depth-tag" data-testid="chain-node-depth">{node.depth}</span>
+      <span class="note-tag" data-testid="chain-node-depth">{node.depth}</span>
     </footer>
     {#if canAdd}
       <div class="chain-actions">
@@ -319,38 +319,11 @@
     padding-bottom: 0.4rem;
   }
   .chain-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
     width: clamp(11rem, 18vw, 15rem);
     max-width: 100%;
-    padding: 0.8rem 0.9rem 0.55rem;
-    border-radius: 0.9rem;
-    color: var(--color-ink-text);
-    rotate: var(--tilt, 0deg);
-    box-shadow: var(--shadow-paper);
-    overflow-wrap: anywhere;
   }
   .chain-text {
-    margin: 0;
-    font-size: 1rem;
-    line-height: 1.35;
-    font-weight: 600;
-  }
-  .chain-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    font-size: 0.75rem;
-    opacity: 0.8;
-  }
-  .chain-depth-tag {
-    font-variant-numeric: tabular-nums;
-    border: 1px solid currentColor;
-    border-radius: 999px;
-    padding: 0 0.4rem;
-    opacity: 0.8;
+    min-width: 0;
   }
   .chain-actions {
     display: flex;

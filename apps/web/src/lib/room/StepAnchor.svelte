@@ -2,6 +2,7 @@
   import type { FlowView } from '@libcon/agent-peer';
   import { isCustomStructureId } from '@libcon/structures';
 
+  import StructureGlyph from '#lib/StructureGlyph.svelte';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { skipNotice } from '#lib/room/skip-notice';
 
@@ -95,6 +96,11 @@
       {/if}
     </div>
 
+    <p class="structure-name label-caps" aria-hidden="true">
+      <StructureGlyph structureId={view.structureId} size={14} />
+      <span>{view.structureTitle}</span>
+    </p>
+
     <div class="prompt-block">
       {#if view.question}
         <p class="step-question" data-testid="step-question">{view.question}</p>
@@ -150,6 +156,20 @@
   }
   .round {
     margin: 0;
+  }
+  .structure-name {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-width: 0;
+    margin: 0;
+    opacity: 0.75;
+  }
+  .structure-name span {
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .prompt-block {
     display: flex;
@@ -263,6 +283,7 @@
       white-space: nowrap;
       text-overflow: ellipsis;
     }
+    .structure-name,
     .round,
     .read-more,
     .skipped {

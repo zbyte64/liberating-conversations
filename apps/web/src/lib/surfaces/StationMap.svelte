@@ -13,7 +13,7 @@
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asPlacedCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
-  import { colorIndexOf, NOTE_COLORS, tiltOf } from '#lib/surfaces/board';
+  import { inkOfCard, inkOfOwner, tiltOf } from '#lib/surfaces/board';
   import { popIn, tearOut } from '#lib/surfaces/motion';
   import {
     dedupeByNote,
@@ -78,7 +78,7 @@
     return feedbackCards.filter((card) => card.attachedTo === stationId);
   }
 
-  const colourOf = (owner: string): string => NOTE_COLORS[colorIndexOf(owner, view.roster)] ?? '';
+  const colourOf = (owner: string): string => inkOfOwner(owner, view.roster);
 
   // Compose and edit state. Each is one open editor at a time, keyed by note id.
   let stationDraft = $state('');
@@ -162,15 +162,19 @@
   <ul class="station-slips" data-testid="station-slips">
     {#each list as slip (slip.noteId)}
       <li
-        class="station-slip"
+        class="station-slip note-face"
         data-testid="feedback-slip"
         data-note={slip.noteId}
-        style:background={colourOf(slip.owner)}
+        style:background={inkOfCard(slip, view.roster)}
         style:--tilt="{tiltOf(slip.noteId)}deg"
         in:scale={popIn()}
         out:fly={tearOut()}
       >
-        <p class="station-slip-text">{slip.text}</p>
+        <p class="station-slip-text note-text">{slip.text}</p>
+        <footer class="note-foot">
+          <span class="note-author">{slip.ownerName}</span>
+          <RelayedBy name={slip.relayedBy} />
+        </footer>
         {#if slip.owner === ownPeerId}
           <button
             type="button"
@@ -197,15 +201,17 @@
   {#if phase.kind === 'round'}
     {#if myStation !== null}
       <article
-        class="station-card station-card-big"
+        class="station-card station-card-big note-face"
         data-testid="station-card"
         data-note={myStation.noteId}
-        style:background={colourOf(myStation.owner)}
+        style:background={inkOfCard(myStation, view.roster)}
         style:--tilt="{tiltOf(myStation.noteId)}deg"
       >
-        <p class="label-caps station-presenter">{myStation.ownerName}</p>
-        <RelayedBy name={myStation.relayedBy} />
-        <p class="station-topic">{myStation.text}</p>
+        <p class="station-topic note-text">{myStation.text}</p>
+        <footer class="note-foot">
+          <span class="note-author">{myStation.ownerName}</span>
+          <RelayedBy name={myStation.relayedBy} />
+        </footer>
       </article>
       {@render slips(myStation.noteId)}
     {:else}
@@ -301,16 +307,18 @@
       {#each stationCards as card (card.noteId)}
         {@const list = feedbackOn(card.noteId)}
         <li
-          class="station-plenary-card"
+          class="station-plenary-card note-face"
           data-testid="plenary-station"
           data-note={card.noteId}
-          style:background={colourOf(card.owner)}
+          style:background={inkOfCard(card, view.roster)}
           style:--tilt="{tiltOf(card.noteId)}deg"
           in:scale={popIn()}
         >
-          <p class="label-caps station-presenter">{card.ownerName}</p>
-          <RelayedBy name={card.relayedBy} />
-          <p class="station-topic">{card.text}</p>
+          <p class="station-topic note-text">{card.text}</p>
+          <footer class="note-foot">
+            <span class="note-author">{card.ownerName}</span>
+            <RelayedBy name={card.relayedBy} />
+          </footer>
           {#if list.length > 0}
             <details class="station-fold" data-testid="station-fold">
               <summary class="station-fold-summary" data-testid="plenary-feedback-count">
@@ -347,14 +355,18 @@
       <ul class="station-wall-list">
         {#each inspiredCards as card (card.noteId)}
           <li
-            class="station-slip"
+            class="station-slip note-face"
             data-testid="inspired-entry"
             data-note={card.noteId}
-            style:background={colourOf(card.owner)}
+            style:background={inkOfCard(card, view.roster)}
             style:--tilt="{tiltOf(card.noteId)}deg"
             in:scale={popIn()}
           >
-            <p class="station-slip-text">{card.text}</p>
+            <p class="station-slip-text note-text">{card.text}</p>
+            <footer class="note-foot">
+              <span class="note-author">{card.ownerName}</span>
+              <RelayedBy name={card.relayedBy} />
+            </footer>
           </li>
         {/each}
       </ul>
@@ -399,16 +411,14 @@
     <ul class="station-stack" data-testid="station-stack">
       {#each stationCards as card (card.noteId)}
         <li
-          class="station-plenary-card"
+          class="station-plenary-card note-face"
           data-testid="station-setup-card"
           data-note={card.noteId}
-          style:background={colourOf(card.owner)}
+          style:background={inkOfCard(card, view.roster)}
           style:--tilt="{tiltOf(card.noteId)}deg"
           in:scale={popIn()}
           out:fly={tearOut()}
         >
-          <p class="label-caps station-presenter">{card.ownerName}</p>
-          <RelayedBy name={card.relayedBy} />
           {#if editingId === card.noteId}
             <textarea
               class="station-edit"
@@ -425,14 +435,14 @@
           {:else if card.owner === ownPeerId}
             <button
               type="button"
-              class="station-topic station-topic-own"
+              class="station-topic station-topic-own note-text"
               data-testid="station-text-own"
               onclick={() => beginEdit(card)}
             >
               {card.text}
             </button>
           {:else}
-            <p class="station-topic">{card.text}</p>
+            <p class="station-topic note-text">{card.text}</p>
           {/if}
           {#if card.owner !== ownPeerId && view.canFacilitate}
             <button
@@ -456,6 +466,10 @@
               <X size={14} strokeWidth={1.5} />
             </button>
           {/if}
+          <footer class="note-foot">
+            <span class="note-author">{card.ownerName}</span>
+            <RelayedBy name={card.relayedBy} />
+          </footer>
         </li>
       {/each}
     </ul>
@@ -478,45 +492,20 @@
     text-align: center;
     color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
-  /* The presenter's own station: the big paper of this round, filling the free height. */
+  /* A station card keeps the shared note face; only its placement/size is station layout. */
   .station-card {
-    display: flex;
-    flex-direction: column;
     justify-content: center;
-    gap: 0.5rem;
-    box-sizing: border-box;
-    padding: clamp(1rem, 3cqw, 2rem);
-    border-radius: 1rem;
-    color: var(--color-ink-text);
-    rotate: var(--tilt, 0deg);
-    box-shadow: var(--shadow-paper);
   }
   .station-card-big {
     flex: 1 1 auto;
     min-height: 8rem;
-  }
-  .station-card-big .station-topic {
-    font-size: clamp(1.4rem, 4.2cqw, 2.8rem);
-    font-family: var(--font-display);
-    line-height: 1.05;
-  }
-  .station-presenter {
-    margin: 0;
-    opacity: 0.7;
-  }
-  .station-topic {
-    margin: 0;
-    overflow-wrap: anywhere;
-    font-size: clamp(1rem, 2.4cqw, 1.4rem);
-    font-weight: 600;
-    color: inherit;
-    text-align: left;
   }
   .station-topic-own {
     padding: 0;
     border: 0;
     background: transparent;
     font: inherit;
+    text-align: left;
     cursor: pointer;
   }
   .station-rail {
@@ -591,21 +580,12 @@
     list-style: none;
   }
   .station-slip {
-    position: relative;
-    display: flex;
-    align-items: flex-start;
-    gap: 0.25rem;
     max-width: 16rem;
-    padding: 0.5rem 0.6rem;
-    border-radius: 0.6rem;
-    color: var(--color-ink-text);
-    rotate: var(--tilt, 0deg);
-    box-shadow: var(--shadow-paper);
   }
-  .station-slip-text {
-    margin: 0;
-    overflow-wrap: anywhere;
-    font-size: 0.9rem;
+  .station-slip .station-slip-tear {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.3rem;
   }
   .station-make-listener {
     justify-self: start;
@@ -619,15 +599,7 @@
     list-style: none;
   }
   .station-plenary-card {
-    display: grid;
-    align-content: start;
-    gap: 0.4rem;
     min-width: 0;
-    padding: 0.9rem 1rem;
-    border-radius: 0.9rem;
-    color: var(--color-ink-text);
-    rotate: var(--tilt, 0deg);
-    box-shadow: var(--shadow-paper);
   }
   .station-fold {
     margin-top: 0.25rem;

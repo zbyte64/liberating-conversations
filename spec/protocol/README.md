@@ -179,6 +179,19 @@ name its `activeZone`. A peer that knows none of this sees the notes as ordinary
 
 **Custom structures and stored zones (0.4, ADR 0040).** `LsString.structures` carries up to six inline definitions (`x-` ids only). Plans carry `facilitatorNote` and their resolved `boards`, and hosts validate plans in `start`, `proposeString` and `changeNext` with `structurePlanSchema`. `moveNote` takes `{ artifactId, noteId, x?, y?, zone? }` and cards carry `zone`; the engine refuses undeclared zones. `FlowView.surface` carries the step's resolved `board` and optional `pages`; string files are version 0.2. The board markup contract is [`../boards.md`](../boards.md).
 
+**Note ink and reply stacks (0.4, ADR 0041).** A notes `Artifact` gains optional `ink` (an
+integer 0–5 indexing the six-colour participant palette; absent means the author's roster ink)
+and `replyTo` (the `noteId` of the card it answers on the same notes artifact). `postNote`
+takes optional `ink` and `replyTo`; `replyTo` must name a live card of the same artifact in the
+same step the sender can see (not deleted or another person's held card; refusal `unknown-note`)
+and a reply to a reply stores the root's `noteId`, so stacks are one level deep. `colorNote
+{ artifactId, noteId, ink: number | null }` (`contribute`, same authority as `editNote`) sets
+or clears the sender's own card's ink and emits `noteColored { artifact }`; `editNote`,
+`moveNote`, carry-over and rejoin keep `ink`, while carry-over drops `replyTo` when its parent
+does not reach the same target artifact. The summary view carries `owner`, `ink`, `noteId`,
+`replyTo` and `badge` per card. Colour never encodes state. The engine keeps the rules; a peer
+that knows none of this sees the notes as ordinary cards.
+
 **Structure transitions.** When a structure ends, `finishStructure` emits `summarized { summary }`
 and the room sits on the summary screen; `nextStructure` starts the entry after it. After the
 last entry the summary is the closing one (`last: true`) and nothing follows it. While a

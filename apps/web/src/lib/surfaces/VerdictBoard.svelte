@@ -7,10 +7,9 @@
   import type { ChoiceView, SealedView } from '@libcon/agent-peer';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
-  import { tiltOf } from './board';
+  import { inkOfCard, tiltOf } from './board';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
-  import { inkOf } from './template';
   import StepComposer from '../room/StepComposer.svelte';
   import {
     consentOptionLabel,
@@ -53,8 +52,10 @@
         : [
             {
               noteId: note.noteId,
+              owner: note.owner,
               ownerName: note.ownerName,
               text: note.text,
+              ...(note.ink !== undefined ? { ink: note.ink } : {}),
               ...(note.relayedBy ? { relayedBy: note.relayedBy } : {}),
             },
           ],
@@ -150,12 +151,16 @@
             {@const reworkNotes = rework === undefined ? [] : reworkNotesOf(rework, card.noteId)}
             <li class="verdict-card" data-testid="verdict-card" data-note={card.noteId}>
               <div
-                class="proposal-sheet"
-                style:background={inkOf(card.owner, view.roster)}
+                class="proposal-sheet note-face"
+                style:background={inkOfCard(card, view.roster)}
                 style:--tilt="{tiltOf(card.noteId)}deg"
               >
-                <p class="proposal-text" data-testid="verdict-card-text">{card.text}</p>
-                <p class="proposal-by">{card.ownerName}</p>
+                <p class="proposal-text note-text" data-testid="verdict-card-text">
+                  {card.text}
+                </p>
+                <footer class="note-foot">
+                  <span class="note-author">{card.ownerName}</span>
+                </footer>
               </div>
 
               <div class="flex flex-wrap gap-2" role="group" aria-label="Verdict for {card.text}">
@@ -214,15 +219,19 @@
                       <ul class="flex flex-col gap-1" data-testid="rework-notes">
                         {#each reworkNotes as note (note.noteId)}
                           <li
-                            class="rounded-field bg-base-100 px-3 py-2 text-sm"
+                            class="rework-note note-face"
                             data-testid="rework-note"
                             data-note={note.noteId}
+                            style:background={inkOfCard(note, view.roster)}
+                            style:--tilt="{tiltOf(note.noteId)}deg"
                           >
-                            <p class="font-semibold">{note.text}</p>
-                            <p class="text-xs opacity-75">
-                              {note.ownerName}{#if note.relayedBy}
-                                <RelayedBy name={note.relayedBy} />{/if}
-                            </p>
+                            <p class="note-text">{note.text}</p>
+                            <footer class="note-foot">
+                              <span class="note-author">
+                                {note.ownerName}{#if note.relayedBy}
+                                  <RelayedBy name={note.relayedBy} />{/if}
+                              </span>
+                            </footer>
                           </li>
                         {/each}
                       </ul>
@@ -285,28 +294,9 @@
     flex-direction: column;
     gap: 0.75rem;
     min-width: 0;
-    padding: 1rem;
-    border-radius: var(--radius-box);
-    background: var(--color-base-200);
   }
-  .proposal-sheet {
-    padding: 0.75rem 0.9rem;
-    border-radius: 0.25rem;
-    color: var(--color-ink-text);
-    box-shadow: var(--shadow-paper);
-    transform: rotate(var(--tilt, 0deg));
-  }
-  .proposal-text {
-    margin: 0;
-    font-size: 1.05rem;
-    font-weight: 600;
-    line-height: 1.3;
-    overflow-wrap: anywhere;
-  }
-  .proposal-by {
-    margin: 0.35rem 0 0;
-    font-size: 0.8rem;
-    opacity: 0.75;
+  .rework-note {
+    min-width: 0;
   }
   .verdict-outcome {
     margin: 0;

@@ -94,6 +94,12 @@ export function carryArtifacts(
       ...(source.noteId !== undefined ? { noteId: source.noteId } : {}),
       // The card it hangs on keeps its place in the chain across the rung.
       ...(source.attachedTo !== undefined ? { attachedTo: source.attachedTo } : {}),
+      // The author's chosen ink travels with the card (ADR 0041); absent means their own.
+      ...(declared.kind === 'notes' && source.ink !== undefined ? { ink: source.ink } : {}),
+      // A reply keeps its parent only when the parent is carried to the same target artifact.
+      ...(declared.kind === 'notes' && source.replyTo !== undefined
+        ? { replyTo: source.replyTo }
+        : {}),
       // A slot card keeps its column across the rung (ADR 0035 §8).
       ...(source.slot !== undefined ? { slot: source.slot } : {}),
       // A commitment's by-when date travels with the promise (ADR 0035 §11).
@@ -170,7 +176,19 @@ export function carryArtifacts(
       }
     }
   }
-  return carried;
+  // A reply stacks only under a parent that reached the same target artifact; a parent that was
+  // filtered out, deleted or carried elsewhere leaves the reply as a root.
+  const carriedNotes = new Set(
+    carried.flatMap((value) =>
+      value.noteId !== undefined ? [`${value.artifactId}\u0000${value.noteId}`] : [],
+    ),
+  );
+  return carried.map((value) => {
+    if (value.replyTo === undefined) return value;
+    if (carriedNotes.has(`${value.artifactId}\u0000${value.replyTo}`)) return value;
+    const { replyTo: _replyTo, ...rest } = value;
+    return rest;
+  });
 }
 
 /** The newest copy of each value: one per card (`noteId`) or one per owner for other kinds. */

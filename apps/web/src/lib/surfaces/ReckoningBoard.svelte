@@ -7,12 +7,13 @@
   // motion.
   import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { tiltOf, type BoardCard } from './board';
+  import { inkOfCard, tiltOf, type BoardCard } from './board';
   import { glideMoved, layoutRects } from './motion';
+  import RelayedBy from '#lib/RelayedBy.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
   import { asCard, asPlacedCard, type SurfaceProps } from './props';
   import { shownTo } from './sieve';
-  import { briefly, inkOf } from './template';
+  import { briefly } from './template';
   import {
     columnOf,
     columnsDrawn,
@@ -294,8 +295,8 @@
                 data-layout-id={card.noteId}
               >
                 <div
-                  class="spec-card reckoning-note"
-                  style:background={inkOf(card.owner, view.roster)}
+                  class="spec-card reckoning-note note-face"
+                  style:background={inkOfCard(card, view.roster)}
                   style:--tilt="{tiltOf(card.noteId)}deg"
                 >
                   {#if ownWay(card) && editingWay !== card.noteId}
@@ -332,7 +333,7 @@
                   {:else if ownWay(card)}
                     <button
                       type="button"
-                      class="spec-text spec-text-own"
+                      class="spec-text spec-text-own note-text"
                       data-testid="way-text"
                       aria-label="Edit: {card.text}"
                       onclick={() => {
@@ -343,7 +344,7 @@
                       {card.text}
                     </button>
                   {:else}
-                    <p class="spec-text">{card.text}</p>
+                    <p class="spec-text note-text">{card.text}</p>
                   {/if}
 
                   {#if weDoShown(card) || stopShown(card) || addShown(card)}
@@ -396,16 +397,20 @@
                       {/if}
                     </div>
                   {/if}
+                  <footer class="note-foot">
+                    <span class="note-author">{card.ownerName}</span>
+                    <RelayedBy name={card.relayedBy} />
+                  </footer>
                 </div>
 
                 {#if card.status === STOP}
                   <ul class="reckoning-slips">
                     {#each stepsOf.get(card.noteId) ?? [] as step (step.noteId)}
                       <li
-                        class="reckoning-slip"
+                        class="reckoning-slip note-face"
                         data-testid="first-step-slip"
                         data-note={step.noteId}
-                        style:background={inkOf(step.owner, view.roster)}
+                        style:background={inkOfCard(step, view.roster)}
                         style:--tilt="{tiltOf(step.noteId)}deg"
                       >
                         {#if editingStep === step.noteId}
@@ -428,7 +433,7 @@
                         {:else if ownStep(step)}
                           <button
                             type="button"
-                            class="spec-text spec-text-own"
+                            class="spec-text spec-text-own note-text"
                             data-testid="first-step-edit"
                             aria-label="Edit first step: {step.text}"
                             onclick={() => {
@@ -439,7 +444,7 @@
                             {step.text}
                           </button>
                         {:else}
-                          <p class="spec-text">{step.text}</p>
+                          <p class="spec-text note-text">{step.text}</p>
                         {/if}
                         {#if ownStep(step) && editingStep !== step.noteId}
                           <button
@@ -454,6 +459,9 @@
                             </svg>
                           </button>
                         {/if}
+                        <footer class="note-foot">
+                          <span class="note-author">{step.ownerName}</span>
+                        </footer>
                       </li>
                     {/each}
                   </ul>

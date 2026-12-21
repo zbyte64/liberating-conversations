@@ -42,6 +42,8 @@ import {
   helpersOf,
   isVisibleTo,
   ownerLabel,
+  currentStep,
+  currentStructure,
   type RoutedCard,
   type StepRole,
   type Artifact,
@@ -531,6 +533,10 @@ export interface NoteCardView {
   readonly statusBy?: string;
   /** The reason given with the status, 1 to 140 characters. */
   readonly reason?: string;
+  /** The ink the author chose for this card (0–5); absent means their own roster ink. */
+  readonly ink?: number;
+  /** The card (noteId) this card answers on the same notes artifact; absent on a root. */
+  readonly replyTo?: string;
   /**
    * The relayer's display name when this value was written on its author's behalf
    * (`relayFor`); absent when its owner wrote it. The owner stays the author.
@@ -587,6 +593,10 @@ export interface ArtifactView {
   readonly statusBy?: string;
   /** The reason given with the status, 1 to 140 characters. */
   readonly reason?: string;
+  /** The ink the author chose for this card (0–5); absent means their own roster ink. */
+  readonly ink?: number;
+  /** The card (noteId) this card answers on the same notes artifact; absent on a root. */
+  readonly replyTo?: string;
   /**
    * The relayer's display name when this value was written on its author's behalf
    * (`relayFor`); absent when its owner wrote it. The owner stays the author.
@@ -716,6 +726,16 @@ export interface SummaryArtifactView {
   readonly label: string;
   readonly ownerName: string;
   readonly items: readonly string[];
+  /** The card's author (peer id); absent for a group- or room-owned card. */
+  readonly owner?: string;
+  /** The ink the author chose for the card (0–5); absent means their own roster ink. */
+  readonly ink?: number;
+  /** The note card's identity, when this summary card is a note card (or a card-based vote). */
+  readonly noteId?: string;
+  /** The noteId of the summary card this one stacks under; absent on a root. */
+  readonly replyTo?: string;
+  /** A short meta line (e.g. "4 dots", "Agreed"); absent when the item line carries it. */
+  readonly badge?: string;
   /** True for the viewer's own unshared cards: shown to them, marked "Only you see this". */
   readonly onlyYou?: boolean;
 }
@@ -983,6 +1003,10 @@ export interface FlowView {
       readonly status?: string;
       /** The zone the card sat in as of the rung (ADR 0040 §7), when it carries one. */
       readonly zone?: string;
+      /** The ink the author chose for the card (0–5); absent means their own roster ink. */
+      readonly ink?: number;
+      /** The card (noteId) this card answers on the same notes artifact; absent on a root. */
+      readonly replyTo?: string;
       /** Where the card was brought up from, when a person copied it up a rung. */
       readonly broughtFrom?: {
         /** The author's display name on the card it was copied from. */
@@ -1172,6 +1196,8 @@ export class FlowSession {
   #unsubscribe: (() => void) | null = null;
   /** Where a host's commands go when the resilience layer owns the command path. */
   #commandHost: ((command: Command) => void) | null = null;
+  /** The ink new notes take (0–5), or null to leave them in the author's own ink. */
+  #preferredInk: number | null = null;
   /**
    * The events this participant applied, for the activity view. The host reads its own log;
    * a participant has no log of its own, so it keeps the applied stream bounded here (the
@@ -1567,18 +1593,54 @@ export class FlowSession {
     this.command({ type: 'skipTimer' });
   }
 
+  /** The ink new notes take (0–5), or null when new notes keep their author's own ink. */
+  get preferredInk(): number | null {
+    return this.#preferredInk;
+  }
+
+  /** Choose the ink new notes take (0–5), or clear the choice with null. */
+  setPreferredInk(ink: number | null): void {
+    if (ink !== null && (!Number.isInteger(ink) || ink < 0 || ink > 5)) {
+      throw new RangeError('preferred ink is a whole number from 0 to 5');
+    }
+    this.#preferredInk = ink;
+  }
+
+  /** The kind of a current-step artifact, so `preferredInk` applies only to notes artifacts. */
+  #artifactKind(artifactId: string): string | undefined {
+    const state = this.#state();
+    const here = currentStep(state)?.artifacts.find((artifact) => artifact.id === artifactId);
+    if (here !== undefined) return here.kind;
+    return currentStructure(state)
+      ?.steps.flatMap((step) => step.artifacts)
+      .find((artifact) => artifact.id === artifactId)?.kind;
+  }
+
   /**
    * Add one note card to the current step's board; `attachedTo` hangs it on an `attachTo` card.
-   * The optional trailing options carry a slotted card's `slot` (ADR 0035 §8) and a
-   * commitment's `due` date (ADR 0035 §11), leaving existing call sites unchanged.
+   * The optional trailing options carry a slotted card's `slot` (ADR 0035 §8), a commitment's
+   * `due` date (ADR 0035 §11), a reply target `replyTo` and an explicit `ink` (ADR 0041),
+   * leaving existing call sites unchanged. Without an explicit `ink`, a notes artifact takes
+   * this person's `preferredInk` when one is set.
    */
   saveNote(
     artifactId: string,
     text: string,
     attachedTo?: string,
     broughtFrom?: NoteOrigin,
-    options: { readonly slot?: string; readonly due?: string; readonly relayFor?: string } = {},
+    options: {
+      readonly slot?: string;
+      readonly due?: string;
+      readonly relayFor?: string;
+      readonly ink?: number;
+      readonly replyTo?: string;
+    } = {},
   ): void {
+    const ink =
+      options.ink ??
+      (this.#preferredInk !== null && this.#artifactKind(artifactId) === 'notes'
+        ? this.#preferredInk
+        : undefined);
     this.command({
       type: 'postNote',
       artifactId,
@@ -1588,6 +1650,8 @@ export class FlowSession {
       ...(options.slot !== undefined ? { slot: options.slot } : {}),
       ...(options.due !== undefined && options.due !== '' ? { due: options.due } : {}),
       ...(options.relayFor !== undefined ? { relayFor: options.relayFor } : {}),
+      ...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {}),
+      ...(ink !== undefined ? { ink } : {}),
     });
   }
 
@@ -1600,6 +1664,11 @@ export class FlowSession {
       text,
       ...(attachedTo !== undefined ? { attachedTo } : {}),
     });
+  }
+
+  /** Set one of this person's own cards to an ink (0–5), or back to their own ink with null. */
+  colorNote(artifactId: string, noteId: string, ink: number | null): void {
+    this.command({ type: 'colorNote', artifactId, noteId, ink });
   }
 
   /** Move one of this person's own cards on its board: a position (0–1), a zone, or both. */
@@ -2038,6 +2107,8 @@ export class FlowSession {
         ...(value.status !== undefined ? { status: value.status } : {}),
         ...(value.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
         ...(value.reason !== undefined ? { reason: value.reason } : {}),
+        ...(value.ink !== undefined ? { ink: value.ink } : {}),
+        ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
         ...(value.relayedBy !== undefined ? { relayedBy: nameOfOwner(value.relayedBy) } : {}),
       };
     };
@@ -2412,7 +2483,7 @@ export class FlowSession {
               )
               .filter((line) => line !== '');
           };
-          const textOfCard = (noteId: string): string => {
+          const visibleCardOf = (noteId: string): Artifact | undefined => {
             let best: Artifact | undefined;
             const consider = (value: Artifact): void => {
               if (value.deleted === true || value.noteId !== noteId || !allowText(value)) return;
@@ -2421,54 +2492,63 @@ export class FlowSession {
             for (const value of scopeValues) consider(value);
             for (const value of lookup) consider(value);
             for (const value of state.artifacts) consider(value);
-            return best?.text ?? 'a card';
+            return best;
           };
+          const fieldsOf = (
+            value: Artifact,
+          ): Pick<SummaryArtifactView, 'owner' | 'ink' | 'noteId' | 'replyTo'> => ({
+            ...(value.scope === 'participant' ? { owner: value.owner } : {}),
+            ...(value.ink !== undefined ? { ink: value.ink } : {}),
+            ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
+            ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
+          });
           const addCards = (
             target: SummaryArtifactView[],
             declaredValues: readonly Artifact[],
           ): void => {
-            // A self-attaching notes artifact is a set of why-chains: group by chain root, keep
-            // each chain in depth order, attribute it to the root's owner, and name anyone else
-            // who wrote in it.
+            // A self-attaching notes artifact is a set of why-chains; each card is its own view
+            // stacked under its parent (ADR 0041).
             if (info.last.kind === 'notes' && info.last.attachTo === info.id) {
               for (const chain of chainGroups(declaredValues)) {
-                const root = chain.root;
-                const items: string[] = [];
                 for (const node of chain.nodes) {
-                  const tag =
-                    node.value.owner === root.owner ? '' : ` (${nameOfOwner(node.value.owner)})`;
-                  for (const line of linesFor([node.value])) {
-                    if (line !== '') items.push(`${line}${tag}`);
-                  }
+                  const value = node.value;
+                  const items = linesFor([value]);
+                  if (items.length === 0) continue;
+                  const parent = value.attachedTo;
+                  target.push({
+                    label: labelFor(declarationLabelOf(info), value.owner),
+                    ownerName: nameOfOwner(value.owner),
+                    items,
+                    ...fieldsOf(value),
+                    ...(parent !== undefined ? { replyTo: parent } : {}),
+                    ...(onlyYou ? { onlyYou: true } : {}),
+                  });
                 }
-                if (items.length === 0) continue;
-                target.push({
-                  label: labelFor(declarationLabelOf(info), root.owner),
-                  ownerName: nameOfOwner(root.owner),
-                  items,
-                  ...(onlyYou ? { onlyYou: true } : {}),
-                });
               }
               return;
             }
-            const grouped = new Map<string, Artifact[]>();
-            const labels = new Map<string, string>();
             for (const value of declaredValues) {
-              const source = labelFor(declarationLabelOf(info), value.owner);
-              const key = `${value.owner}\u0000${source}`;
-              const list = grouped.get(key) ?? [];
-              list.push(value);
-              grouped.set(key, list);
-              labels.set(key, source);
-            }
-            for (const [key, group] of grouped) {
-              const owner = group[0]?.owner ?? '';
-              const items = linesFor(group);
+              const label = labelFor(declarationLabelOf(info), value.owner);
+              const ownerName = nameOfOwner(value.owner);
+              if (info.last.kind === 'list') {
+                for (const line of linesFor([value])) {
+                  target.push({
+                    label,
+                    ownerName,
+                    items: [line],
+                    ...fieldsOf(value),
+                    ...(onlyYou ? { onlyYou: true } : {}),
+                  });
+                }
+                continue;
+              }
+              const items = linesFor([value]);
               if (items.length === 0) continue;
               target.push({
-                label: labels.get(key) ?? declarationLabelOf(info),
-                ownerName: owner === '' ? '' : nameOfOwner(owner),
+                label,
+                ownerName,
                 items,
+                ...fieldsOf(value),
                 ...(onlyYou ? { onlyYou: true } : {}),
               });
             }
@@ -2503,7 +2583,9 @@ export class FlowSession {
               curated.push({
                 label: labelFor(declarationLabelOf(info), card.owner),
                 ownerName: nameOfOwner(card.owner),
-                items: [`“${textOfCard(noteId)}” — ${verdict.label}`],
+                items: [visibleCardOf(noteId)?.text ?? 'a card'],
+                badge: verdict.label,
+                ...fieldsOf(card),
                 ...(onlyYou ? { onlyYou: true } : {}),
               });
             }
@@ -2540,6 +2622,7 @@ export class FlowSession {
                 label: labelFor(declarationLabelOf(info), value.owner),
                 ownerName: nameOfOwner(value.owner),
                 items: [item],
+                ...fieldsOf(value),
                 ...(onlyYou ? { onlyYou: true } : {}),
               });
             }
@@ -2547,20 +2630,66 @@ export class FlowSession {
           }
           if (kind === 'votes') {
             const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
-            const step = stepById(info.lastStepId);
-            const items = linesOf(
-              state,
-              declared,
-              artifactValues,
-              scopeValues,
-              step?.artifacts ?? [],
-              lookup,
-            ).filter((line) => line !== '');
-            if (items.length > 0) {
+            const pointsPerDot = declared.step ?? 1;
+            const candidates = new Map<
+              string,
+              {
+                readonly forOwner: string;
+                readonly entry: string;
+                readonly note: string | undefined;
+                count: number;
+              }
+            >();
+            for (const record of artifactValues) {
+              for (const dot of votesOf(record)) {
+                if (dot.side !== 'yes') continue;
+                const key = `${dot.for}\u0000${dot.entry}\u0000${dot.note ?? ''}`;
+                const existing = candidates.get(key);
+                if (existing !== undefined) existing.count += pointsPerDot;
+                else {
+                  candidates.set(key, {
+                    forOwner: dot.for,
+                    entry: dot.entry,
+                    note: dot.note,
+                    count: pointsPerDot,
+                  });
+                }
+              }
+            }
+            for (const candidate of [...candidates.values()].sort(
+              (first, second) => second.count - first.count,
+            )) {
+              let item: string;
+              let ownerName: string;
+              let labelOwner: string;
+              let fields: Pick<SummaryArtifactView, 'owner' | 'ink' | 'noteId' | 'replyTo'>;
+              if (candidate.note !== undefined) {
+                const card = visibleCardOf(candidate.note);
+                const owner = card?.owner ?? candidate.forOwner;
+                item = card?.text ?? 'a card';
+                ownerName = nameOfOwner(owner);
+                labelOwner = owner;
+                fields = card !== undefined ? fieldsOf(card) : {};
+              } else {
+                const target =
+                  stepById(info.lastStepId)?.artifacts.find(
+                    (artifact) => artifact.id === candidate.entry,
+                  ) ?? declarations.get(candidate.entry)?.last;
+                ownerName = nameOfOwner(candidate.forOwner);
+                labelOwner = candidate.forOwner;
+                item = `${ownerName}’s ${target?.label ?? candidate.entry}`;
+                fields = target?.scope === 'group' ? {} : { owner: candidate.forOwner };
+              }
+              const badge =
+                pointsPerDot === 1
+                  ? `${candidate.count} ${candidate.count === 1 ? 'dot' : 'dots'}`
+                  : `${candidate.count} ${candidate.count === 1 ? 'point' : 'points'}`;
               curated.push({
-                label: labelFor(declarationLabelOf(info), ''),
-                ownerName: '',
-                items,
+                label: labelFor(declarationLabelOf(info), labelOwner),
+                ownerName,
+                items: [item],
+                badge,
+                ...fields,
                 ...(onlyYou ? { onlyYou: true } : {}),
               });
             }
@@ -2607,7 +2736,7 @@ export class FlowSession {
                     : low === high
                       ? `${name}: everyone at ${pct(low)} (${points.length})`
                       : `${name}: range ${pct(low)}–${pct(high)} across ${points.length} people`;
-                items.push(`“${textOfCard(noteId)}” — ${spread}`);
+                items.push(`“${visibleCardOf(noteId)?.text ?? 'a card'}” — ${spread}`);
               }
             }
             if (items.length > 0) {
@@ -2825,6 +2954,8 @@ export class FlowSession {
           ...(value?.status !== undefined ? { status: value.status } : {}),
           ...(value?.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
           ...(value?.reason !== undefined ? { reason: value.reason } : {}),
+          ...(value?.ink !== undefined ? { ink: value.ink } : {}),
+          ...(value?.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
           ...(value?.relayedBy !== undefined ? { relayedBy: nameOfOwner(value.relayedBy) } : {}),
           ...(artifact.statuses !== undefined ? { statuses: [...artifact.statuses] } : {}),
           ...(artifact.marker !== undefined ? { marker: artifact.marker } : {}),
@@ -3119,6 +3250,8 @@ export class FlowSession {
                 ...(dots !== undefined ? { dots } : {}),
                 ...(value.status !== undefined ? { status: value.status } : {}),
                 ...(value.zone !== undefined ? { zone: value.zone } : {}),
+                ...(value.ink !== undefined ? { ink: value.ink } : {}),
+                ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
                 ...(value.broughtFrom !== undefined
                   ? {
                       broughtFrom: {

@@ -4,7 +4,8 @@
   // client's chair turns its back (Motion, or an instant flash under reduced motion). The ideas
   // pad is the consultants' alone until the turn-back; each person's takeaways are private. The
   // phase logic lives in `troika.ts`; the pads are `NoteBoard`s.
-  import { colorIndexOf, NOTE_COLORS, tiltOf, type BoardCard } from './board';
+  import { audienceCue } from './audience';
+  import { inkOfCard, tiltOf, type BoardCard } from './board';
   import Chair from './Chair.svelte';
   import NoteBoard from './NoteBoard.svelte';
   import { paper } from './motion';
@@ -81,13 +82,16 @@
     {/each}
     {#if !mini && challenge !== undefined && challenge.text !== ''}
       <div
-        class="troika-challenge"
+        class="troika-challenge note-face"
         data-testid="troika-challenge"
-        style:background={NOTE_COLORS[colorIndexOf(challenge.owner, view.roster)]}
-        style:--tilt="{tiltOf(challenge.owner)}deg"
+        style:background={inkOfCard(challenge, view.roster)}
+        style:--tilt="{tiltOf(challenge.noteId ?? challenge.owner)}deg"
         {@attach paper(false)}
       >
-        {challenge.text}
+        <p class="note-text">{challenge.text}</p>
+        <footer class="note-foot">
+          <span class="note-author">{challenge.ownerName}</span>
+        </footer>
       </div>
     {/if}
   </div>
@@ -100,6 +104,7 @@
   readOnly: boolean,
   emptyText: string,
 )}
+  {@const audience = readOnly ? undefined : audienceCue(view, artifactId)}
   <!-- The pad wraps the board and its composer, so the composer belongs to the pad. -->
   <section class="troika-pad" data-testid={testId}>
     <NoteBoard
@@ -109,6 +114,8 @@
       stepId={view.stepId}
       testId="{testId}-board"
       {readOnly}
+      audience={audience?.audience}
+      audienceLabel={audience?.label}
       {emptyText}
       onAdd={readOnly ? undefined : (text) => onSaveNote(artifactId, text)}
       onEdit={readOnly ? undefined : (card, text) => onEditNote(artifactId, card.noteId, text)}
@@ -250,14 +257,7 @@
     left: 50%;
     top: 50%;
     translate: -50% -50%;
-    rotate: var(--tilt, 0deg);
     width: 9rem;
-    padding: 0.6rem 0.7rem;
-    border-radius: 0.6rem;
-    color: var(--color-ink-text);
-    font-size: 0.95rem;
-    overflow-wrap: anywhere;
-    box-shadow: var(--shadow-paper);
   }
   .troika-groups {
     display: flex;

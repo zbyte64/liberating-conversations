@@ -3,6 +3,7 @@
   // the worst result (Creative Destruction) or the challenge (25/10). Shown only when the step
   // declares it. The facilitator can set it, and can edit or clear a value that arrived
   // carried from an earlier structure; everyone else waits or reads it.
+  import { inkOfCard, tiltOf } from './board';
   import type { SurfaceProps } from './props';
 
   type Props = Pick<SurfaceProps, 'view'> & {
@@ -107,10 +108,19 @@
       </form>
     {:else}
       <div class="purpose-pinned">
-        <p class="purpose-banner" data-testid="{prefix}-banner">
-          <span class="purpose-label">{label}</span>
-          {pinned.text}
-        </p>
+        <article
+          class="purpose-banner note-face"
+          style:background={inkOfCard(pinned, view.roster)}
+          style:--tilt="{tiltOf(pinned.noteId ?? artifactId)}deg"
+        >
+          <p class="purpose-text note-text" data-testid="{prefix}-banner">
+            <span class="purpose-label">{label}</span>
+            {pinned.text}
+          </p>
+          <footer class="note-foot">
+            <span class="note-author">{pinned.ownerName}</span>
+          </footer>
+        </article>
         {#if view.canFacilitate}
           <div class="purpose-actions">
             {#if onEdit !== undefined && pinned.noteId !== undefined}

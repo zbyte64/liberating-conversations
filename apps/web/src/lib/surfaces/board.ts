@@ -24,6 +24,10 @@ export interface BoardCard {
   readonly reason?: string;
   /** The relayer's display name, when a proxy wrote this card for its author. */
   readonly relayedBy?: string;
+  /** The ink the author chose for this card (0–5, an index of `NOTE_COLORS`); absent = their own. */
+  readonly ink?: number;
+  /** The card (noteId) this one answers: it stacks under that card while the card is shown. */
+  readonly replyTo?: string;
 }
 
 /** The participant ink palette (app.css `--color-ink-1…6`), the same in both themes. */
@@ -86,6 +90,27 @@ export function colorIndexOf(owner: string, roster?: readonly InkMember[]): numb
 /** The ink for a person (or owner id), from the room's replicated roster when one is given. */
 export const inkOfOwner = (owner: string, roster?: readonly InkMember[]): string =>
   NOTE_COLORS[colorIndexOf(owner, roster)] ?? NOTE_COLORS[0];
+
+/** The ink index of one card: the one its author chose, else the author's own. */
+export const inkIndexOfCard = (
+  card: { readonly owner: string; readonly ink?: number | undefined },
+  roster?: readonly InkMember[],
+): number =>
+  card.ink !== undefined &&
+  Number.isInteger(card.ink) &&
+  card.ink >= 0 &&
+  card.ink < NOTE_COLORS.length
+    ? card.ink
+    : colorIndexOf(card.owner, roster);
+
+/** The ink of one card: the one its author chose, else the author's own. */
+export const inkOfCard = (
+  card: { readonly owner: string; readonly ink?: number | undefined },
+  roster?: readonly InkMember[],
+): string => NOTE_COLORS[inkIndexOfCard(card, roster)] ?? NOTE_COLORS[0];
+
+/** The six inks' names, in `NOTE_COLORS` order, for labels and screen readers. */
+export const INK_NAMES = ['Mint', 'Coral', 'Periwinkle', 'Lilac', 'Pink', 'Lime'] as const;
 
 /** The rotation jitter of one card, degrees: deterministic per note, ±2° (catalog §2.1). */
 export function tiltOf(noteId: string): number {

@@ -9,6 +9,7 @@
 
   import type { SurfaceProps } from '#lib/surfaces/props';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
+  import { audienceCue } from '#lib/surfaces/audience';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { autoList, shuffle } from '#lib/surfaces/motion';
   import { arrivals } from '#lib/surfaces/motion-kind';
@@ -129,11 +130,14 @@
   {/if}
 
   {#if notesId}
+    {@const audience = audienceCue(view, notesId)}
     <NoteBoard
       {cards}
       {ownPeerId}
       roster={view.roster}
       stepId={view.stepId}
+      audience={audience.audience}
+      audienceLabel={audience.label}
       testId="partner-board"
       composerPlaceholder="What partners told me… Enter to post"
       emptyText="Anything worth remembering from the conversation."

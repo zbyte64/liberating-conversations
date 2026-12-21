@@ -11,6 +11,7 @@
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
+  import { audienceCue } from '#lib/surfaces/audience';
   import { rungMark, rungStates } from '#lib/surfaces/ladder';
   import { sealedOf, sealedSentence } from '#lib/surfaces/sealed';
 
@@ -111,12 +112,15 @@
   </h3>
 
   {#if notesId}
+    {@const audience = audienceCue(view, notesId)}
     <NoteBoard
       cards={boardCards}
       {ownPeerId}
       roster={view.roster}
       stepId={view.stepId}
       {rungLabel}
+      audience={audience.audience}
+      audienceLabel={audience.label}
       testId="ladder-board"
       emptyText="Write your first note: it travels with you up the ladder."
       onAdd={(text) => onSaveNote(notesId, text)}

@@ -7,12 +7,15 @@
   // My board stays visible and editable beside the wall: the harvest never takes my notes
   // away from me. The release itself is the facilitator's (the console owns the button).
 
+  import { EyeOff, Users } from '@lucide/svelte';
+
   import type { SurfaceProps } from '#lib/surfaces/props';
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import { heldCue } from '#lib/surfaces/audience';
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
-  import { colorIndexOf, NOTE_COLORS, tiltOf } from '#lib/surfaces/board';
+  import { inkOfCard, tiltOf } from '#lib/surfaces/board';
   import { cascade } from '#lib/surfaces/motion';
   import { arrivals } from '#lib/surfaces/motion-kind';
 
@@ -118,6 +121,11 @@
       holdForWall(card);
     }}
   >
+    {#if wallHeld && wall.length === 0}
+      <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
+    {:else}
+      <Users size={16} strokeWidth={1.5} aria-hidden="true" />
+    {/if}
     {holdForWallLabel}
   </button>
 {/snippet}
@@ -130,6 +138,7 @@
   <h3 id="chatterfall-heading" class="sr-only">Chatterfall</h3>
 
   {#if wallId}
+    {@const audience = heldCue(wallHeld, view)}
     <p class="text-sm text-base-content/70" data-testid="chatterfall-hint">
       {#if wallHeld}
         {#if mine.some((card) => card.held)}
@@ -156,6 +165,8 @@
         roster={view.roster}
         stepId={view.stepId}
         {rungLabel}
+        audience={audience.audience}
+        audienceLabel={audience.label}
         testId="chatterfall-mine"
         composerPlaceholder={wallHeld
           ? 'Hold an idea… Enter to seal it'
@@ -178,7 +189,7 @@
         data-testid="chatterfall-entry"
         data-note={card.noteId}
         style:--tilt="{tiltOf(card.noteId)}deg"
-        style:background={NOTE_COLORS[colorIndexOf(card.owner, view.roster)]}
+        style:background={inkOfCard(card, view.roster)}
       >
         <p class="note-text" data-testid="chatterfall-text">{card.text}</p>
         <footer class="note-foot">
@@ -222,12 +233,31 @@
   {#each view.clusters as grouping (grouping.artifactId)}
     <section class="text-sm" data-testid="clusters" aria-label="Clusters of {grouping.artifactId}">
       {#each grouping.clusters as cluster (cluster.label)}
-        <p>
-          <strong data-testid="cluster-label">{cluster.label}</strong>
+        <div class="flex flex-col gap-1">
+          <strong class="label-caps opacity-80" data-testid="cluster-label">{cluster.label}</strong>
           {#if cluster.members.length > 0}
-            : {cluster.members.map((member) => `${member.ownerName} — ${member.text}`).join(' · ')}
+            <div class="flex flex-wrap items-start gap-2">
+              {#each cluster.members as member, memberIndex (memberIndex)}
+                {@const peer =
+                  view.roster.find((candidate) => candidate.name === member.ownerName)?.peer ??
+                  member.ownerName}
+                <article
+                  class="note-face"
+                  data-testid="cluster-member"
+                  style:background={inkOfCard({ owner: peer }, view.roster)}
+                  style:--tilt="{tiltOf(
+                    `${grouping.artifactId}:${cluster.label}:${member.ownerName}:${member.text}`,
+                  )}deg"
+                >
+                  <p class="note-text">{member.text}</p>
+                  <footer class="note-foot">
+                    <span class="note-author">{member.ownerName}</span>
+                  </footer>
+                </article>
+              {/each}
+            </div>
           {/if}
-        </p>
+        </div>
       {/each}
     </section>
   {/each}

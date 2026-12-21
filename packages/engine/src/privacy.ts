@@ -223,6 +223,7 @@ export function redactEventForViewer(
   switch (event.type) {
     case 'artifactPosted':
     case 'noteEdited':
+    case 'noteColored':
     case 'noteMoved':
     case 'noteDeleted':
     case 'noteMarked':

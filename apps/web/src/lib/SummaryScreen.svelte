@@ -2,6 +2,9 @@
   import { onMount, tick } from 'svelte';
   import type { SummaryArtifactView, SummaryView } from '@libcon/agent-peer';
   import { ChevronRight } from '@lucide/svelte';
+  import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
+  import { stackReplies } from '#lib/notes/reply-stack';
+  import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
   import { formatDuration, nextSuggestions, palette, type PaletteEntry } from '#lib/builder';
 
   // The screen shown between two structures of an LS string (ROADMAP Phase 3, bullet 5).
@@ -21,12 +24,14 @@
 
   interface Props {
     readonly summary: SummaryView;
+    /** The room's replicated roster, for the author inks. */
+    readonly roster?: readonly InkMember[];
     readonly canFacilitate: boolean;
     readonly onNext: () => void;
     readonly onChangeNext: (structureId: string) => void;
   }
 
-  let { summary, canFacilitate, onNext, onChangeNext }: Props = $props();
+  let { summary, roster, canFacilitate, onNext, onChangeNext }: Props = $props();
 
   let pickerOpen = $state(false);
   let pickerTrigger = $state<HTMLButtonElement | null>(null);
@@ -119,32 +124,56 @@
     </p>
   </header>
 
+  {#snippet summaryCard(artifact: SummaryArtifactView, prefix: string)}
+    {@const ink =
+      artifact.ink !== undefined || artifact.owner !== undefined
+        ? inkOfCard({ owner: artifact.owner ?? '', ink: artifact.ink }, roster)
+        : undefined}
+    <article
+      class="note-face summary-card"
+      class:neutral={ink === undefined}
+      data-testid={prefix}
+      style:background={ink ?? 'var(--color-base-200)'}
+      style:--tilt={artifact.noteId !== undefined ? `${tiltOf(artifact.noteId)}deg` : '0deg'}
+    >
+      <ul class="flex flex-col gap-1" data-testid="{prefix}-items">
+        {#each artifact.items as item, itemIndex (itemIndex)}
+          <li class="note-text" data-testid="{prefix}-text">{item}</li>
+        {/each}
+      </ul>
+      <footer class="note-foot">
+        <strong class="note-author" data-testid="{prefix}-owner">{artifact.ownerName}</strong>
+        <span class="opacity-75">{artifact.label}</span>
+        {#if artifact.badge !== undefined}
+          <span class="note-tag" data-testid="summary-badge">{artifact.badge}</span>
+        {/if}
+        {#if artifact.onlyYou}
+          <AudienceTag audience="you" testId="summary-private" />
+        {/if}
+      </footer>
+    </article>
+  {/snippet}
+
   {#snippet artifactCards(artifacts: readonly SummaryArtifactView[], prefix: string)}
+    <!-- A card answering another (a reply, a chain's next rung) stacks under its root. Cards
+      without a note id (list entries, tallies) get a positional key and never stack. -->
+    {@const stacks = stackReplies(
+      artifacts.map((artifact, index) => ({
+        artifact,
+        noteId: artifact.noteId ?? `#${index}`,
+        ...(artifact.replyTo !== undefined ? { replyTo: artifact.replyTo } : {}),
+      })),
+    )}
     <ul
-      class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3"
+      class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] items-start gap-3"
       data-testid="{prefix}s"
     >
-      {#each artifacts as artifact, index (index)}
-        <li
-          class="flex flex-col gap-2 rounded-[0.9rem] bg-base-200 p-4 shadow-[var(--shadow-paper)]"
-          data-testid={prefix}
-        >
-          <ul class="flex flex-col gap-1" data-testid="{prefix}-items">
-            {#each artifact.items as item, itemIndex (itemIndex)}
-              <li class="text-base leading-snug font-semibold" data-testid="{prefix}-text">
-                {item}
-              </li>
-            {/each}
-          </ul>
-          <span class="mt-auto flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
-            <strong class="font-semibold" data-testid="{prefix}-owner">
-              {artifact.ownerName}
-            </strong>
-            <span class="opacity-75">{artifact.label}</span>
-            {#if artifact.onlyYou}
-              <span class="note-tag" data-testid="summary-private">Only you see this</span>
-            {/if}
-          </span>
+      {#each stacks as stack (stack.root.noteId)}
+        <li class="note-stack">
+          {@render summaryCard(stack.root.artifact, prefix)}
+          {#each stack.replies as reply (reply.noteId)}
+            {@render summaryCard(reply.artifact, prefix)}
+          {/each}
         </li>
       {/each}
     </ul>

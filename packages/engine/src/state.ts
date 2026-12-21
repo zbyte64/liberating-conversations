@@ -833,6 +833,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       return next;
     }
     case 'noteEdited':
+    case 'noteColored':
     case 'noteMoved': {
       // A card keeps its identity: replace it by (step, artifact, owner, noteId), never by
       // owner alone — one person's board holds many cards.

@@ -115,6 +115,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   release: 'facilitate',
   flagEntry: 'contribute',
   editNote: 'contribute',
+  colorNote: 'contribute',
   moveNote: 'contribute',
   deleteNote: 'contribute',
   makeListener: 'facilitate',
@@ -327,6 +328,8 @@ export function validateCommand(
         return undoMark(state, author, command, context);
       case 'editNote':
         return editNote(state, author, command, context);
+      case 'colorNote':
+        return colorNote(state, author, command, context);
       case 'moveNote':
         return moveNote(state, author, command, context);
       case 'deleteNote':
@@ -1470,6 +1473,7 @@ function gateClosingEvents(
 const GATE_REACTIVE: Readonly<Partial<Record<Command['type'], true>>> = {
   postNote: true,
   editNote: true,
+  colorNote: true,
   moveNote: true,
   deleteNote: true,
   markNote: true,
@@ -2862,6 +2866,17 @@ function postNote(
       `${declared.id} is written with ${declared.kind === 'links' ? 'link' : 'draw'}`,
     );
   }
+  if (command.ink !== undefined) {
+    if (declared.kind !== 'notes') {
+      return reject('invalid', `only a note card takes an ink, not ${declared.id}`);
+    }
+    if (!Number.isInteger(command.ink) || command.ink < 0 || command.ink > 5) {
+      return reject('invalid', 'an ink is a whole number from 0 to 5');
+    }
+  }
+  if (command.replyTo !== undefined && declared.kind !== 'notes') {
+    return reject('invalid', `only a note card can answer another, not ${declared.id}`);
+  }
   const sender = memberOf(state, from) as SessionMember;
   // `agents-excluded` is the room's own boundary: an agent admitted to the room does not see
   // (and does not write into) a step that keeps its content away from agents.
@@ -2975,6 +2990,17 @@ function postNote(
       return reject('invalid', 'a note built in this round must hang on the card routed to you');
     }
   }
+  let replyRoot: string | undefined;
+  if (command.replyTo !== undefined) {
+    const parent = liveNotes(state, step.id, declared.id).find(
+      (value) => value.noteId === command.replyTo,
+    );
+    if (!parent || (parent.held === true && parent.owner !== from)) {
+      return reject('unknown-note', `no live card ${command.replyTo} on ${declared.id}`);
+    }
+    // Stacks are one level deep: a reply to a reply stacks under the root card.
+    replyRoot = parent.replyTo ?? parent.noteId;
+  }
   const artifact: Artifact = {
     stepId: step.id,
     artifactId: declared.id,
@@ -2982,6 +3008,8 @@ function postNote(
     scope: declared.scope,
     text: value,
     ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
+    ...(replyRoot !== undefined ? { replyTo: replyRoot } : {}),
+    ...(command.ink !== undefined ? { ink: command.ink } : {}),
     ...(command.due !== undefined ? { due: command.due } : {}),
     ...(command.slot !== undefined ? { slot: command.slot } : {}),
     ...(command.broughtFrom !== undefined ? { broughtFrom: { ...command.broughtFrom } } : {}),
@@ -3308,6 +3336,43 @@ function editNote(
           ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
           updatedAt: context.now,
         },
+      },
+    ],
+  };
+}
+
+/**
+ * Recolour one of the sender's own cards (`notes`, ADR 0041). `ink` is a palette index 0–5, or
+ * `null` to return the card to its author's own ink. Identity, text, place and provenance stay;
+ * the event carries the whole card, so undo is another `colorNote` with the previous ink.
+ */
+function colorNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'colorNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes']);
+  if (!found.ok) return found;
+  if (
+    command.ink !== null &&
+    (!Number.isInteger(command.ink) || command.ink < 0 || command.ink > 5)
+  ) {
+    return reject('invalid', 'an ink is a whole number from 0 to 5');
+  }
+  if (command.ink === null) {
+    const { ink: _ink, ...rest } = found.artifact;
+    return {
+      ok: true,
+      events: [{ type: 'noteColored', artifact: { ...rest, updatedAt: context.now } }],
+    };
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'noteColored',
+        artifact: { ...found.artifact, ink: command.ink, updatedAt: context.now },
       },
     ],
   };

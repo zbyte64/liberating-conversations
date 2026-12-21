@@ -7,9 +7,8 @@
   import type { SealedView, SlotTally } from '@libcon/agent-peer';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
-  import { tiltOf } from './board';
+  import { inkOfCard, tiltOf } from './board';
   import type { SurfaceProps } from './props';
-  import { inkOf } from './template';
   import { revealOpenPhrase } from './sealed';
   import {
     assembleStatement,
@@ -52,33 +51,37 @@
   const takeBackLocked = $derived(revealed && votesDecl?.reveal !== undefined);
   const allocation = $derived(slotAllocation(votesDecl ?? {}));
 
-  const cards = $derived.by((): (StatementCardInput & { readonly relayedBy?: string })[] => {
-    if (notesId === undefined) return [];
-    const found: (StatementCardInput & { readonly relayedBy?: string })[] = [];
-    for (const artifact of view.artifacts) {
-      if (
-        artifact.kind !== 'notes' ||
-        artifact.artifactId !== notesId ||
-        artifact.noteId === undefined ||
-        artifact.text === '' ||
-        artifact.slot === undefined ||
-        !slotIds.has(artifact.slot)
-      ) {
-        continue;
+  const cards = $derived.by(
+    (): (StatementCardInput & { readonly relayedBy?: string; readonly ink?: number })[] => {
+      if (notesId === undefined) return [];
+      const found: (StatementCardInput & { readonly relayedBy?: string; readonly ink?: number })[] =
+        [];
+      for (const artifact of view.artifacts) {
+        if (
+          artifact.kind !== 'notes' ||
+          artifact.artifactId !== notesId ||
+          artifact.noteId === undefined ||
+          artifact.text === '' ||
+          artifact.slot === undefined ||
+          !slotIds.has(artifact.slot)
+        ) {
+          continue;
+        }
+        found.push({
+          artifactId: artifact.artifactId,
+          noteId: artifact.noteId,
+          owner: artifact.owner,
+          ownerName: artifact.ownerName,
+          text: artifact.text,
+          slot: artifact.slot,
+          dots: 0,
+          ...(artifact.relayedBy ? { relayedBy: artifact.relayedBy } : {}),
+          ...(artifact.ink !== undefined ? { ink: artifact.ink } : {}),
+        });
       }
-      found.push({
-        artifactId: artifact.artifactId,
-        noteId: artifact.noteId,
-        owner: artifact.owner,
-        ownerName: artifact.ownerName,
-        text: artifact.text,
-        slot: artifact.slot,
-        dots: 0,
-        ...(artifact.relayedBy ? { relayedBy: artifact.relayedBy } : {}),
-      });
-    }
-    return found;
-  });
+      return found;
+    },
+  );
 
   /**
    * The dots a card won in an earlier step of the structure, when the step that holds the
@@ -96,15 +99,16 @@
   }
 
   /** The cards with the dot count this person may see now. */
-  const statementCards = $derived.by((): (StatementCardInput & { readonly relayedBy?: string })[] =>
-    cards.map((card) => ({
-      ...card,
-      dots: revealed
-        ? votesDecl === undefined
-          ? priorDotsOf(card.artifactId, card.noteId)
-          : cardDotCount(card, view.dots)
-        : myCardDots(card, view.myDots),
-    })),
+  const statementCards = $derived.by(
+    (): (StatementCardInput & { readonly relayedBy?: string; readonly ink?: number })[] =>
+      cards.map((card) => ({
+        ...card,
+        dots: revealed
+          ? votesDecl === undefined
+            ? priorDotsOf(card.artifactId, card.noteId)
+            : cardDotCount(card, view.dots)
+          : myCardDots(card, view.myDots),
+      })),
   );
   const assembled = $derived(assembleStatement(notesDecl?.sentence, slots, statementCards));
   /** Relayed-by per card, kept separately: the assembled picks carry only the package's card shape. */
@@ -324,12 +328,12 @@
                   data-slot={slot.id}
                 >
                   <article
-                    class="statement-note"
-                    style:background={inkOf(card.owner, view.roster)}
+                    class="statement-note note-face"
+                    style:background={inkOfCard(card, view.roster)}
                     style:--tilt="{tiltOf(card.noteId)}deg"
                   >
-                    <p class="statement-text">{card.text}</p>
-                    <footer class="statement-foot">
+                    <p class="statement-text note-text">{card.text}</p>
+                    <footer class="statement-foot note-foot">
                       <span class="note-author">
                         {card.ownerName}{#if card.owner === ownPeerId}
                           (you){/if}
@@ -472,39 +476,8 @@
   .statement-card {
     min-width: 0;
   }
-  .statement-note {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    padding: 0.7rem 0.8rem;
-    border-radius: 0.25rem;
-    color: var(--color-ink-text);
-    box-shadow: var(--shadow-paper);
-    transform: rotate(var(--tilt, 0deg));
-  }
-  .statement-text {
-    margin: 0;
-    font-size: 0.95rem;
-    font-weight: 600;
-    line-height: 1.3;
-    overflow-wrap: anywhere;
-  }
   .statement-foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
     justify-content: space-between;
-    gap: 0.35rem;
-    font-size: 0.75rem;
-  }
-  .note-author {
-    opacity: 0.75;
-  }
-  .note-tag {
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
   }
   .slot-composer {
     display: flex;

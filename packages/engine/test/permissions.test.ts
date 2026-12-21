@@ -183,6 +183,7 @@ const SAMPLE: Record<Command['type'], Command> = {
   setPosition: { type: 'setPosition', artifactId: 'stance', axis: 'stance', value: 0.5 },
   // The note-card gestures act on the sender's own card; the seed gives `waiting` one below.
   editNote: { type: 'editNote', artifactId: 'notes', noteId: 'n1', text: 'edited' },
+  colorNote: { type: 'colorNote', artifactId: 'notes', noteId: 'n1', ink: 2 },
   moveNote: { type: 'moveNote', artifactId: 'notes', noteId: 'n1', x: 0.5, y: 0.5 },
   deleteNote: { type: 'deleteNote', artifactId: 'notes', noteId: 'n1' },
   // Shift & Share: a facilitator takes a station card down (`make-listener.test.ts` runs it).
@@ -470,6 +471,8 @@ describe('permission matrix: every command needs its capability', () => {
           sample = { type, proposalId: host.state.proposals[0]?.id ?? 'prop-1' };
         } else if (type === 'editNote') {
           sample = { type: 'editNote', artifactId: 'notes', noteId: ownNoteId, text: 'edited' };
+        } else if (type === 'colorNote') {
+          sample = { type: 'colorNote', artifactId: 'notes', noteId: ownNoteId, ink: 2 };
         } else if (type === 'moveNote') {
           sample = { type: 'moveNote', artifactId: 'notes', noteId: ownNoteId, x: 0.5, y: 0.5 };
         } else if (type === 'link') {

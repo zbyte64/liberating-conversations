@@ -3,6 +3,7 @@
   // of evolution against visibility, and the depends-on links between them. The `network-map`
   // surface names this view when its step shows a placement board (social network webbing keeps
   // the ring map).
+  import { inkOfCard, tiltOf } from './board';
   import { axisPairOf, dotPoint } from './placement';
   import SvgBoard from './SvgBoard.svelte';
   import { boardAspect, type SvgBoardApi } from './svg-board';
@@ -69,6 +70,7 @@
               owner: artifact.owner,
               ownerName: artifact.ownerName,
               text: artifact.text,
+              ...(artifact.ink !== undefined ? { ink: artifact.ink } : {}),
             },
           ];
         }),
@@ -248,6 +250,7 @@
               data-owner={card.owner}
               style:left="{point.x * 100}%"
               style:top="{point.y * 100}%"
+              style:background={inkOfCard(card, view.roster)}
               style:--vc-tx={point.x < 0.15 ? '0%' : point.x > 0.85 ? '-100%' : '-50%'}
               style:--vc-ty={point.y < 0.15 ? '0%' : point.y > 0.85 ? '-100%' : '-50%'}
               title={card.text}
@@ -267,14 +270,23 @@
         <ul class="vc-components" data-testid="value-chain-components">
           {#each cards as card (card.noteId)}
             {@const point = positions[card.noteId]}
-            <li class="vc-row" data-testid="value-chain-component" data-note={card.noteId}>
-              <span class="vc-name">
+            <li
+              class="vc-row note-face"
+              data-testid="value-chain-component"
+              data-note={card.noteId}
+              style:background={inkOfCard(card, view.roster)}
+              style:--tilt="{tiltOf(card.noteId)}deg"
+            >
+              <p class="vc-name note-text">
                 {card.text}
                 {#if card.owner === ownPeerId}<span class="opacity-60">(you)</span>{/if}
-              </span>
-              <span class="vc-where" data-testid="value-chain-position">
-                {point === undefined ? 'Not placed yet' : 'Placed'}
-              </span>
+              </p>
+              <footer class="note-foot">
+                <span class="note-author">{card.ownerName}</span>
+                <span class="vc-where" data-testid="value-chain-position">
+                  {point === undefined ? 'Not placed yet' : 'Placed'}
+                </span>
+              </footer>
               {#if relations.length > 0}
                 <select
                   class="select select-sm vc-link-target"
@@ -408,8 +420,7 @@
     padding: 0.2rem 0.45rem 0.2rem 0.25rem;
     border: 1.5px solid var(--color-base-content);
     border-radius: 999px;
-    background: var(--color-base-100);
-    color: var(--color-base-content);
+    color: var(--color-ink-text);
     transform: translate(var(--vc-tx, -50%), var(--vc-ty, -50%));
     box-shadow: var(--shadow-paper);
     overflow-wrap: anywhere;
@@ -476,7 +487,9 @@
     padding: 0;
     list-style: none;
   }
-  .vc-row,
+  .vc-row {
+    min-width: 0;
+  }
   .vc-link-row {
     display: flex;
     flex-wrap: wrap;
@@ -487,10 +500,7 @@
     background: var(--color-base-200);
   }
   .vc-name {
-    flex: 1 1 10rem;
     min-width: 0;
-    font-weight: 600;
-    overflow-wrap: anywhere;
   }
   .vc-where {
     font-size: 0.75rem;

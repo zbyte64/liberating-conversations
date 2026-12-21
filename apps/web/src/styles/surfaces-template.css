@@ -29,7 +29,9 @@
 }
 
 /* A diagram fits the screen whole: a phone sees all of it, not a cut-off part. Zoomed, it keeps
- * a 40rem floor and the diagram-scroll wrapper scrolls it sideways (templates never reflow). */
+ * a 40rem floor and the diagram-scroll wrapper scrolls it sideways (templates never reflow).
+ * The zoom widens the board so its cards grow with it; it never scales the card face down, so
+ * card text stays at the shared `.note-text` size. */
 .template-frame .note-board.diagram {
   width: min(100cqw, calc(100cqh * var(--board-aspect)));
   margin-inline: auto;
@@ -231,16 +233,6 @@
 }
 .journal-card {
   min-width: 0;
-  padding: 0.5rem 0.65rem;
-  border-radius: 0.375rem;
-  color: var(--color-ink-text);
-  box-shadow: 0 2px 6px color-mix(in oklab, var(--color-base-content) 18%, transparent);
-  overflow-wrap: anywhere;
-}
-.journal-card p {
-  margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.35;
 }
 /* Circled ideas wear a ring around the whole card, not an ellipse over the words. */
 .journal-card.circled {
@@ -253,9 +245,7 @@
   color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
 }
 .journal-loose {
-  margin: 0;
-  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
-  overflow-wrap: anywhere;
+  margin: 0.5rem 0 0;
 }
 @media (max-width: 40rem) {
   .journal-pages {
@@ -296,25 +286,8 @@
   padding: 0;
   list-style: none;
 }
-.first-step {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: start;
-  gap: 0.25rem 0.5rem;
-  padding: 0.35rem 0.5rem;
-  border: 1px solid color-mix(in oklab, var(--color-ink-text) 70%, transparent);
-  border-radius: 0.375rem;
-  background: color-mix(in oklab, var(--color-ink-text) 6%, transparent);
-  color: var(--color-ink-text);
-  font-size: 0.85rem;
-}
-.first-step-text {
-  overflow-wrap: anywhere;
-}
-.first-step-by {
-  grid-column: 1;
-  font-size: 0.7rem;
-  color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
+.first-step .btn {
+  align-self: flex-end;
 }
 
 /* The add-to group: one join of buttons, the chosen one filled (daisyUI btn-active). */

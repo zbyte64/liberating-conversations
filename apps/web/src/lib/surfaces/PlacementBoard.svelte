@@ -16,6 +16,7 @@
   import { revealOpenPhrase, sealedOf, sealedSentence } from './sealed';
   import StepComposer from '../room/StepComposer.svelte';
   import { getUndoContext } from '../ui/undo.svelte';
+  import { inkOfCard, tiltOf } from './board';
   import { briefly, inkOf, type Place } from './template';
   import SvgBoard from './SvgBoard.svelte';
   import { boardAspect, type SvgBoardApi } from './svg-board';
@@ -655,7 +656,7 @@
                       1}
                     <li>
                       <div
-                        class="placement-tray-chip"
+                        class="placement-tray-chip note-face"
                         class:dragging={drag?.artifactId === placement.artifactId &&
                           drag.noteId === card.noteId}
                         role="slider"
@@ -667,6 +668,8 @@
                         aria-valuetext="Not placed yet"
                         data-testid="placement-unplaced"
                         data-note={card.noteId}
+                        style:background={inkOfCard(card, view.roster)}
+                        style:--tilt="{tiltOf(card.noteId)}deg"
                         onpointerdown={(event) => startDrag(event, placement, card, true)}
                         onpointermove={(event) => moveDrag(event, placement, card, axes)}
                         onpointerup={(event) => endDrag(event, placement, card)}
@@ -674,8 +677,13 @@
                         onkeydown={(event) => keyOn(event, placement, card, axes)}
                         onblur={(event) => blurMove(event, placement, card)}
                       >
-                        <span class="placement-marker">{marker}</span>
-                        <span class="placement-unplaced-text">{card.text}</span>
+                        <span class="placement-tray-row">
+                          <span class="placement-marker">{marker}</span>
+                          <span class="placement-unplaced-text note-text">{card.text}</span>
+                        </span>
+                        <span class="note-foot">
+                          <span class="note-author">{card.ownerName}</span>
+                        </span>
                       </div>
                     </li>
                   {/each}
@@ -913,18 +921,23 @@
               <ol class="placement-pick-list">
                 {#each picks.filter((pick) => pick.votes > 0) as pick (pick.card.noteId)}
                   <li
-                    class="placement-pick"
+                    class="placement-pick note-face"
                     data-testid="placement-pick"
                     data-note={pick.card.noteId}
                     data-rank={pick.rank}
                     data-votes={pick.votes}
+                    style:background={inkOfCard(pick.card, view.roster)}
+                    style:--tilt="{tiltOf(pick.card.noteId)}deg"
                   >
-                    <span class="placement-marker">{pick.rank}</span>
-                    <span class="placement-pick-text">{pick.card.text}</span>
-                    <span class="placement-pick-votes">
-                      {pick.votes}
-                      {pick.votes === 1 ? 'dot' : 'dots'}
-                    </span>
+                    <p class="placement-pick-text note-text">{pick.card.text}</p>
+                    <footer class="note-foot">
+                      <span class="placement-marker">{pick.rank}</span>
+                      <span class="note-author">{pick.card.ownerName}</span>
+                      <span class="placement-pick-votes">
+                        {pick.votes}
+                        {pick.votes === 1 ? 'dot' : 'dots'}
+                      </span>
+                    </footer>
                   </li>
                 {/each}
               </ol>
@@ -1032,17 +1045,16 @@
     list-style: none;
   }
   .placement-tray-chip {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
     max-width: 20rem;
-    padding: 0.3rem 0.6rem;
-    border: 1px solid color-mix(in oklab, var(--color-base-content) 25%, transparent);
-    border-radius: 999px;
-    background: var(--color-base-200);
     cursor: grab;
     touch-action: none;
     user-select: none;
+  }
+  .placement-tray-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+    min-width: 0;
   }
   .placement-tray-chip.dragging {
     cursor: grabbing;
@@ -1053,10 +1065,12 @@
     outline-offset: 2px;
   }
   .placement-unplaced-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    min-width: 0;
     overflow: hidden;
-    font-size: 0.85rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .placement-field {
     display: flex;
@@ -1213,17 +1227,10 @@
     list-style: none;
   }
   .placement-pick {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding: 0.45rem 0.65rem;
-    border-radius: 0.75rem;
-    background: var(--color-base-200);
-  }
-  .placement-pick-text {
-    flex: 1 1 8rem;
     min-width: 0;
-    overflow-wrap: anywhere;
+  }
+  .placement-pick .placement-pick-votes {
+    margin-left: auto;
   }
   .placement-pick-votes {
     flex: none;

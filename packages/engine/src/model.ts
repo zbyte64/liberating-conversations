@@ -517,6 +517,20 @@ export interface Artifact {
    * move and carry. Absent on every other value.
    */
   readonly attachedTo?: string;
+  /**
+   * The ink the author chose for this note card (0–5, an index of the participant palette),
+   * kept by every edit, move, carry and rejoin. Absent means the card takes its author's own
+   * roster ink. Colour is a preference, never state: every renderer reads what a card means
+   * from its fields, not its colour (ADR 0041).
+   */
+  readonly ink?: number;
+  /**
+   * The card (noteId) this note answers on the same notes artifact (ADR 0041). Stacks are one
+   * level deep: a reply to a reply carries the root card's noteId. The reply stacks under its
+   * parent; an orphan (its parent deleted or not carried) renders as a root. Absent on a card
+   * that stands alone.
+   */
+  readonly replyTo?: string;
   /** A commitment's by-when date (`YYYY-MM-DD`), when its artifact asks for one (ADR 0035 §11). */
   readonly due?: string;
   /**
@@ -993,6 +1007,10 @@ export type Command =
       readonly text?: string;
       /** The card of the `attachTo` artifact this note hangs on; required when the artifact declares one. */
       readonly attachedTo?: string;
+      /** The card (noteId) this note answers on the same notes artifact; one level deep. */
+      readonly replyTo?: string;
+      /** The ink the card takes (0–5, notes only); absent means the author's own roster ink. */
+      readonly ink?: number;
       /** A commitment's by-when date (`YYYY-MM-DD`); only when the commitment artifact asks for one. */
       readonly due?: string;
       /** The slot this card fills; required when the notes artifact declares `slots` (ADR 0035 §8). */
@@ -1016,6 +1034,17 @@ export type Command =
       readonly text: string;
       /** Re-hang the card on another live card of the step's `attachTo` artifact. */
       readonly attachedTo?: string;
+    }
+  /**
+   * Recolour one of the sender's own note cards (`notes`): `ink` is a palette index 0–5, or
+   * `null` to return the card to its author's own roster ink. Identity, text, place and
+   * provenance stay; undo is the same command with the previous ink (ADR 0041).
+   */
+  | {
+      readonly type: 'colorNote';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly ink: number | null;
     }
   /**
    * Join or leave a joinable commitment as a helper (ADR 0035 §11). `owner` names the person
@@ -1355,6 +1384,8 @@ export type Event =
   | { readonly type: 'artifactPosted'; readonly artifact: Artifact; readonly relayedBy?: string }
   /** One note card was edited in place; its identity, place and provenance are unchanged. */
   | { readonly type: 'noteEdited'; readonly artifact: Artifact }
+  /** One note card's ink was set or cleared; the record is the whole card, so undo can restore it. */
+  | { readonly type: 'noteColored'; readonly artifact: Artifact }
   /** One note card moved on its board. */
   | { type: 'noteMoved'; readonly artifact: Artifact }
   /** One note card was torn off. The removed card travels with the event: undo re-posts it. */

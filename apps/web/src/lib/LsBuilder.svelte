@@ -1,11 +1,28 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { isCustomStructureId, SHIPPED_BOARDS } from '@libcon/structures';
-  import { ArrowRight, ChevronDown, ChevronUp, Download, Plus, X } from '@lucide/svelte';
+  import {
+    ArrowRight,
+    CheckCheck,
+    ChevronDown,
+    ChevronUp,
+    Clock,
+    DoorOpen,
+    Download,
+    Gauge,
+    Hand,
+    Lock,
+    Plus,
+    Timer,
+    Users,
+    X,
+  } from '@lucide/svelte';
 
+  import StructureGlyph from '#lib/StructureGlyph.svelte';
   import {
     afterFromParts,
     afterParts,
+    deadlineModeConsequence,
     defaultDeadlineInput,
     DURATION_MAX,
     DURATION_MIN,
@@ -33,6 +50,7 @@
     noCarryTargetsReason,
     palette,
     patchStepGate,
+    quorumConsequence,
     remove,
     renameBoard,
     saveLocally,
@@ -44,10 +62,12 @@
     setStepTempoMode,
     cohortUnavailableReason,
     setStringField,
+    silenceConsequence,
     startFresh as freshDraft,
     stringTimeMs,
     structureOf,
     templateDrafts,
+    tempoConsequence,
     tempoOfStep,
     type BuilderDraft,
     type BuilderIssue,
@@ -318,6 +338,11 @@
           data-template={template.id}
           onclick={() => update(applyTemplate(draft, draftFromTemplate(template.id) ?? draft))}
         >
+          <span class="flex flex-wrap items-center gap-1.5" aria-hidden="true">
+            {#each template.draft.entries as entry (entry.key)}
+              <StructureGlyph structureId={entry.structureId} size={16} />
+            {/each}
+          </span>
           <span class="text-base leading-snug font-semibold">{template.title}</span>
           <span class="text-sm leading-snug opacity-75">{template.summary}</span>
         </button>
@@ -367,9 +392,13 @@
         >
           <div class="flex items-start gap-3">
             <span class="font-display text-4xl opacity-40" aria-hidden="true">{index + 1}</span>
-            <h4 class="font-display min-w-0 flex-1 pt-1 text-2xl" data-testid="builder-entry-title">
+            <h4
+              class="font-display flex min-w-0 flex-1 items-center gap-2 pt-1 text-2xl"
+              data-testid="builder-entry-title"
+            >
               <span class="sr-only">{index + 1}.</span>
-              {structure?.title ?? entry.structureId}
+              <StructureGlyph structureId={entry.structureId} size={22} />
+              <span class="min-w-0">{structure?.title ?? entry.structureId}</span>
               {#if isCustomStructureId(entry.structureId)}
                 <span
                   class="badge badge-outline badge-sm align-middle"
@@ -412,7 +441,10 @@
 
           <label class="flex flex-col gap-1.5">
             <span class="flex items-baseline justify-between gap-2 text-sm">
-              <span class="font-semibold">Duration</span>
+              <span class="flex items-center gap-1.5 font-semibold">
+                <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
+                Duration
+              </span>
               <span class="tabular opacity-80" data-testid="builder-duration-label">
                 {durationLabel(entry.structureId, entry.durationMs, draft)}
               </span>
@@ -436,7 +468,12 @@
 
           {#if structure && structure.steps.length > 0}
             <fieldset class="flex flex-col gap-3">
-              <legend class="mb-1 text-sm font-semibold">How each step runs</legend>
+              <legend class="mb-1 text-sm font-semibold">
+                <span class="inline-flex items-center gap-1.5">
+                  <Gauge size={14} strokeWidth={1.5} aria-hidden="true" />
+                  How each step runs
+                </span>
+              </legend>
               <p class="text-sm opacity-75">
                 Sync runs a step timer. Async closes the step when its gate closes instead. Cohort
                 gives each pair or group its own gate, so one group can move on before another.
@@ -467,32 +504,44 @@
                   data-step={step.id}
                   data-tempo={tempo.kind}
                 >
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-sm font-semibold">{step.title}</span>
-                    <label class="flex items-center gap-1.5 text-sm">
-                      <span class="sr-only">Tempo for {step.title}</span>
-                      <select
-                        class="select select-sm w-auto"
-                        data-testid="builder-step-tempo"
-                        data-step={step.id}
-                        value={tempo.kind}
-                        onchange={(event) =>
-                          update(
-                            setStepTempoMode(
-                              draft,
-                              index,
-                              step.id,
-                              event.currentTarget.value as 'sync' | 'async' | 'cohort',
-                            ),
-                          )}
-                      >
-                        <option value="sync">Sync</option>
-                        <option value="async">Async</option>
-                        {#if cohortIssue === undefined}
-                          <option value="cohort">Cohort</option>
-                        {/if}
-                      </select>
-                    </label>
+                  <div class="flex flex-col gap-1">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="text-sm font-semibold">{step.title}</span>
+                      <label class="flex items-center gap-1.5 text-sm">
+                        <span class="flex items-center gap-1 font-semibold">
+                          <Timer size={14} strokeWidth={1.5} aria-hidden="true" />
+                          Tempo<span class="sr-only"> for {step.title}</span>
+                        </span>
+                        <select
+                          class="select select-sm w-auto"
+                          data-testid="builder-step-tempo"
+                          data-step={step.id}
+                          value={tempo.kind}
+                          onchange={(event) =>
+                            update(
+                              setStepTempoMode(
+                                draft,
+                                index,
+                                step.id,
+                                event.currentTarget.value as 'sync' | 'async' | 'cohort',
+                              ),
+                            )}
+                        >
+                          <option value="sync">Sync</option>
+                          <option value="async">Async</option>
+                          {#if cohortIssue === undefined}
+                            <option value="cohort">Cohort</option>
+                          {/if}
+                        </select>
+                      </label>
+                    </div>
+                    <p
+                      class="text-xs opacity-75"
+                      data-testid="builder-tempo-consequence"
+                      data-step={step.id}
+                    >
+                      {tempoConsequence(tempo)}
+                    </p>
                   </div>
 
                   {#if cohortIssue !== undefined}
@@ -507,29 +556,44 @@
 
                   {#if gate}
                     <div class="grid gap-3 sm:grid-cols-2">
-                      <label class="flex flex-col gap-1 text-sm">
-                        <span class="font-semibold">Deadline</span>
-                        <select
-                          class="select select-sm w-full bg-base-200"
-                          data-testid="builder-gate-deadline-mode"
+                      <div class="flex flex-col gap-1 text-sm">
+                        <label class="flex flex-col gap-1">
+                          <span class="flex items-center gap-1.5 font-semibold">
+                            <Lock size={14} strokeWidth={1.5} aria-hidden="true" />
+                            Deadline
+                          </span>
+                          <select
+                            class="select select-sm w-full bg-base-200"
+                            data-testid="builder-gate-deadline-mode"
+                            data-step={step.id}
+                            value={deadlineMode}
+                            onchange={(event) =>
+                              setDeadlineMode(
+                                index,
+                                step.id,
+                                event.currentTarget.value as 'none' | 'after' | 'datetime',
+                              )}
+                          >
+                            <option value="none">No deadline</option>
+                            <option value="after">After a delay</option>
+                            <option value="datetime">On a date and time</option>
+                          </select>
+                        </label>
+                        <p
+                          class="text-xs opacity-75"
+                          data-testid="builder-deadline-consequence"
                           data-step={step.id}
-                          value={deadlineMode}
-                          onchange={(event) =>
-                            setDeadlineMode(
-                              index,
-                              step.id,
-                              event.currentTarget.value as 'none' | 'after' | 'datetime',
-                            )}
                         >
-                          <option value="none">No deadline</option>
-                          <option value="after">After a delay</option>
-                          <option value="datetime">On a date and time</option>
-                        </select>
-                      </label>
+                          {deadlineModeConsequence(deadlineMode, gate)}
+                        </p>
+                      </div>
 
                       {#if deadlineMode === 'after'}
                         <div class="flex flex-col gap-1 text-sm">
-                          <span class="font-semibold">Closes after</span>
+                          <span class="flex items-center gap-1.5 font-semibold">
+                            <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
+                            Closes after
+                          </span>
                           <span class="flex gap-1.5">
                             <input
                               type="number"
@@ -574,7 +638,10 @@
                         </div>
                       {:else if deadlineMode === 'datetime'}
                         <label class="flex flex-col gap-1 text-sm">
-                          <span class="font-semibold">Closes at</span>
+                          <span class="flex items-center gap-1.5 font-semibold">
+                            <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
+                            Closes at
+                          </span>
                           <input
                             type="datetime-local"
                             class="input input-sm w-full bg-base-200"
@@ -593,73 +660,85 @@
                         </label>
                       {/if}
 
-                      <label class="flex flex-col gap-1 text-sm">
-                        <span class="font-semibold">Quorum</span>
-                        <select
-                          class="select select-sm w-full bg-base-200"
-                          data-testid="builder-gate-quorum-mode"
+                      <div class="flex flex-col gap-1 text-sm">
+                        <label class="flex flex-col gap-1">
+                          <span class="flex items-center gap-1.5 font-semibold">
+                            <Users size={14} strokeWidth={1.5} aria-hidden="true" />
+                            Quorum
+                          </span>
+                          <select
+                            class="select select-sm w-full bg-base-200"
+                            data-testid="builder-gate-quorum-mode"
+                            data-step={step.id}
+                            value={quorumMode}
+                            onchange={(event) =>
+                              setQuorumMode(
+                                index,
+                                step.id,
+                                event.currentTarget.value as 'none' | 'all' | 'number' | 'allbut',
+                              )}
+                          >
+                            <option value="none">No quorum</option>
+                            <option value="all">Everyone has contributed</option>
+                            <option value="number">A number of people</option>
+                            <option value="allbut">Everyone but…</option>
+                          </select>
+                          {#if quorumMode === 'number'}
+                            <input
+                              type="number"
+                              class="input input-sm w-24 bg-base-200 tabular"
+                              min="1"
+                              max="500"
+                              step="1"
+                              aria-label="Contributors needed for quorum"
+                              data-testid="builder-gate-quorum-count"
+                              data-step={step.id}
+                              value={typeof gate.quorum === 'number' ? gate.quorum : 2}
+                              oninput={(event) => {
+                                const value = event.currentTarget.valueAsNumber;
+                                update(
+                                  patchStepGate(draft, index, step.id, {
+                                    quorum: Number.isFinite(value) ? Math.round(value) : 0,
+                                  }),
+                                  `tempo:${index}:${step.id}:quorum-count`,
+                                );
+                              }}
+                            />
+                          {:else if quorumMode === 'allbut'}
+                            <input
+                              type="number"
+                              class="input input-sm w-24 bg-base-200 tabular"
+                              min="0"
+                              max="500"
+                              step="1"
+                              aria-label="People allowed to leave the quorum out"
+                              data-testid="builder-gate-quorum-allbut"
+                              data-step={step.id}
+                              value={typeof gate.quorum === 'object' && gate.quorum !== null
+                                ? gate.quorum.allBut
+                                : 1}
+                              oninput={(event) => {
+                                const value = event.currentTarget.valueAsNumber;
+                                update(
+                                  patchStepGate(draft, index, step.id, {
+                                    quorum: {
+                                      allBut: Number.isFinite(value) ? Math.round(value) : 0,
+                                    },
+                                  }),
+                                  `tempo:${index}:${step.id}:quorum-allbut`,
+                                );
+                              }}
+                            />
+                          {/if}
+                        </label>
+                        <p
+                          class="text-xs opacity-75"
+                          data-testid="builder-quorum-consequence"
                           data-step={step.id}
-                          value={quorumMode}
-                          onchange={(event) =>
-                            setQuorumMode(
-                              index,
-                              step.id,
-                              event.currentTarget.value as 'none' | 'all' | 'number' | 'allbut',
-                            )}
                         >
-                          <option value="none">No quorum</option>
-                          <option value="all">Everyone has contributed</option>
-                          <option value="number">A number of people</option>
-                          <option value="allbut">Everyone but…</option>
-                        </select>
-                        {#if quorumMode === 'number'}
-                          <input
-                            type="number"
-                            class="input input-sm w-24 bg-base-200 tabular"
-                            min="1"
-                            max="500"
-                            step="1"
-                            aria-label="Contributors needed for quorum"
-                            data-testid="builder-gate-quorum-count"
-                            data-step={step.id}
-                            value={typeof gate.quorum === 'number' ? gate.quorum : 2}
-                            oninput={(event) => {
-                              const value = event.currentTarget.valueAsNumber;
-                              update(
-                                patchStepGate(draft, index, step.id, {
-                                  quorum: Number.isFinite(value) ? Math.round(value) : 0,
-                                }),
-                                `tempo:${index}:${step.id}:quorum-count`,
-                              );
-                            }}
-                          />
-                        {:else if quorumMode === 'allbut'}
-                          <input
-                            type="number"
-                            class="input input-sm w-24 bg-base-200 tabular"
-                            min="0"
-                            max="500"
-                            step="1"
-                            aria-label="People allowed to leave the quorum out"
-                            data-testid="builder-gate-quorum-allbut"
-                            data-step={step.id}
-                            value={typeof gate.quorum === 'object' && gate.quorum !== null
-                              ? gate.quorum.allBut
-                              : 1}
-                            oninput={(event) => {
-                              const value = event.currentTarget.valueAsNumber;
-                              update(
-                                patchStepGate(draft, index, step.id, {
-                                  quorum: {
-                                    allBut: Number.isFinite(value) ? Math.round(value) : 0,
-                                  },
-                                }),
-                                `tempo:${index}:${step.id}:quorum-allbut`,
-                              );
-                            }}
-                          />
-                        {/if}
-                      </label>
+                          {quorumConsequence(gate.quorum)}
+                        </p>
+                      </div>
 
                       <div class="flex flex-col gap-2 text-sm">
                         <label class="flex items-center gap-2">
@@ -677,7 +756,10 @@
                                 `tempo:${index}:${step.id}:all-done`,
                               )}
                           />
-                          <span>When everyone has marked done</span>
+                          <span class="flex items-center gap-1.5">
+                            <CheckCheck size={14} strokeWidth={1.5} aria-hidden="true" />
+                            When everyone has marked done
+                          </span>
                         </label>
                         <label class="flex items-center gap-2">
                           <input
@@ -694,33 +776,51 @@
                                 `tempo:${index}:${step.id}:hand`,
                               )}
                           />
-                          <span>Wait for a facilitator to move on</span>
+                          <span class="flex items-center gap-1.5">
+                            <Hand size={14} strokeWidth={1.5} aria-hidden="true" />
+                            Wait for a facilitator to move on
+                          </span>
                         </label>
                       </div>
 
-                      <label class="flex flex-col gap-1 text-sm">
-                        <span class="font-semibold">If nothing is added by the deadline</span>
-                        <select
-                          class="select select-sm w-full bg-base-200"
-                          data-testid="builder-gate-silence"
+                      <div class="flex flex-col gap-1 text-sm">
+                        <label class="flex flex-col gap-1">
+                          <span class="flex items-center gap-1.5 font-semibold">
+                            <DoorOpen size={14} strokeWidth={1.5} aria-hidden="true" />
+                            If nothing is added by the deadline
+                          </span>
+                          <select
+                            class="select select-sm w-full bg-base-200"
+                            data-testid="builder-gate-silence"
+                            data-step={step.id}
+                            value={gate.silence}
+                            onchange={(event) =>
+                              update(
+                                patchStepGate(draft, index, step.id, {
+                                  silence: event.currentTarget.value as 'abstain' | 'not-yet',
+                                }),
+                                `tempo:${index}:${step.id}:silence`,
+                              )}
+                          >
+                            <option value="abstain">Record them as abstaining</option>
+                            <option value="not-yet">Not yet — keep waiting for the quorum</option>
+                          </select>
+                        </label>
+                        <p
+                          class="text-xs opacity-75"
+                          data-testid="builder-silence-consequence"
                           data-step={step.id}
-                          value={gate.silence}
-                          onchange={(event) =>
-                            update(
-                              patchStepGate(draft, index, step.id, {
-                                silence: event.currentTarget.value as 'abstain' | 'not-yet',
-                              }),
-                              `tempo:${index}:${step.id}:silence`,
-                            )}
                         >
-                          <option value="abstain">Record them as abstaining</option>
-                          <option value="not-yet">Not yet — keep waiting for the quorum</option>
-                        </select>
-                      </label>
+                          {silenceConsequence(gate.silence)}
+                        </p>
+                      </div>
 
                       {#if tempo.kind === 'async'}
                         <label class="flex flex-col gap-1 text-sm">
-                          <span class="font-semibold">Personal timebox (minutes)</span>
+                          <span class="flex items-center gap-1.5 font-semibold">
+                            <Timer size={14} strokeWidth={1.5} aria-hidden="true" />
+                            Personal timebox (minutes)
+                          </span>
                           <input
                             type="number"
                             class="input input-sm w-24 bg-base-200 tabular"
@@ -814,7 +914,7 @@
                       <option value={artifact.id}>{artifact.label}</option>
                     {/each}
                   </select>
-                  <ArrowRight size={16} strokeWidth={1.75} aria-label="into" />
+                  <ArrowRight size={16} strokeWidth={1.5} aria-label="into" />
                   <select
                     class="select select-sm w-auto min-w-0"
                     aria-label="Into"
@@ -892,13 +992,14 @@
                 {#each nextChoices as choice (choice.id)}
                   <button
                     type="button"
-                    class="link text-left text-sm disabled:opacity-50 disabled:no-underline"
+                    class="link inline-flex items-center gap-1.5 text-left text-sm disabled:opacity-50 disabled:no-underline"
                     data-testid="builder-next-pick"
                     data-structure={choice.id}
                     aria-label="Add {choice.title} next"
                     disabled={!canAdd(draft)}
                     onclick={() => update(addAfter(draft, index, choice.id))}
                   >
+                    <StructureGlyph structureId={choice.id} size={14} />
                     {choice.title}
                   </button>
                 {/each}
@@ -999,10 +1100,20 @@
           {#each choices as choice (choice.id)}
             <li class="flex flex-wrap items-start gap-3 py-3">
               <div class="flex min-w-0 flex-1 flex-col gap-1">
-                <span class="font-semibold">{choice.title}</span>
+                <span class="flex items-center gap-2 font-semibold">
+                  <StructureGlyph structureId={choice.id} size={18} />
+                  {choice.title}
+                </span>
                 <span class="line-clamp-2 text-sm opacity-80">{choice.summary}</span>
-                <span class="text-sm opacity-75">
-                  Groups: {choice.groups}. About {formatDuration(choice.timeMs)} as written.
+                <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm opacity-75">
+                  <span class="inline-flex items-center gap-1">
+                    <Users size={14} strokeWidth={1.5} aria-hidden="true" />
+                    Groups: {choice.groups}.
+                  </span>
+                  <span class="inline-flex items-center gap-1">
+                    <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
+                    About {formatDuration(choice.timeMs)} as written.
+                  </span>
                 </span>
                 {#if choice.originalUrl}
                   <a

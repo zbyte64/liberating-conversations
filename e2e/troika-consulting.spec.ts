@@ -94,7 +94,7 @@ test.describe('Troika Consulting in the browser (Phase 8)', () => {
       const seats = seated(room, NAMES);
       const client = await clientIndex(room, NAMES);
       const consultant = seats[(client + 1) % seats.length]!.page;
-      await expect(consultant.getByTestId('troika-challenge')).toHaveText(
+      await expect(consultant.getByTestId('troika-challenge').locator('.note-text')).toHaveText(
         challengeOf(seats[client]!.name),
       );
     } finally {

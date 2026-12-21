@@ -158,6 +158,7 @@
 {#if view.summary}
   <SummaryScreen
     summary={view.summary}
+    roster={view.roster}
     canFacilitate={view.canFacilitate}
     onNext={onNextStructure}
     {onChangeNext}
@@ -268,6 +269,7 @@
           slotTallies={view.slotTallies}
           clusters={view.clusters}
           myDots={view.myDots}
+          roster={view.roster}
           {ownPeerId}
           {nameOf}
           {onVote}
@@ -288,6 +290,7 @@
         <SideBoards
           boards={view.boards}
           {ownPeerId}
+          roster={view.roster}
           openFirst
           {onPostBoardNote}
           {onEditBoardNote}

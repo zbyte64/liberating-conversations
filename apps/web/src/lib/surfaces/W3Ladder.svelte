@@ -18,8 +18,9 @@
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
+  import { audienceCue } from '#lib/surfaces/audience';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
-  import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
+  import { inkOfCard, tiltOf } from '#lib/surfaces/board';
   import { paper } from '#lib/surfaces/motion';
   import { sealedOf, sealedSentence } from '#lib/surfaces/sealed';
   import {
@@ -228,11 +229,14 @@
       >
         <p class="rung-title" data-testid="w3-rung-label">{active.label}</p>
         {#if board !== undefined}
+          {@const audience = audienceCue(view, board.artifactId)}
           <NoteBoard
             cards={currentCards}
             {ownPeerId}
             roster={view.roster}
             stepId={view.stepId}
+            audience={audience.audience}
+            audienceLabel={audience.label}
             testId="w3-board"
             ranked={ranking}
             emptyText="Nothing on this rung yet."
@@ -292,7 +296,8 @@
                     data-layout-id={entry.noteId}
                     draggable={offer}
                     ondragstart={(event) => dragStart(event, entry.text, originOf(entry, rung))}
-                    style:background={NOTE_COLORS[colorIndexOf(entry.owner, view.roster)]}
+                    style:background={inkOfCard(entry, view.roster)}
+                    style:--tilt="{tiltOf(entry.noteId ?? entry.owner)}deg"
                     {@attach paper(false)}
                   >
                     {#if offer}

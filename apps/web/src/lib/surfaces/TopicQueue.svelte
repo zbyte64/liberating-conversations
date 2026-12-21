@@ -6,7 +6,7 @@
   import { SvelteMap } from 'svelte/reactivity';
 
   import type { BoardCard } from './board';
-  import { colorIndexOf, NOTE_COLORS, tiltOf } from './board';
+  import { inkOfCard, tiltOf } from './board';
   import { asCard, type SurfaceProps } from './props';
   import { sealedOf, sealedSentence } from './sealed';
   import SvgBoard from './SvgBoard.svelte';
@@ -65,6 +65,8 @@
             bornStepId: rung.stepId,
             held: false,
             ...(entry.zone !== undefined ? { zone: entry.zone } : {}),
+            ...(entry.ink !== undefined ? { ink: entry.ink } : {}),
+            ...(entry.replyTo !== undefined ? { replyTo: entry.replyTo } : {}),
           },
         ];
       });
@@ -259,7 +261,7 @@
           {@const isCurrent = entry.card.noteId === queue.currentNoteId}
           <li>
             <article
-              class="topic-card"
+              class="topic-card note-face"
               class:current={isCurrent}
               data-testid="topic-card"
               data-note={entry.card.noteId}
@@ -267,15 +269,17 @@
               data-status={entry.status}
               data-rank={revealed ? entry.rank : undefined}
               data-current={isCurrent ? 'true' : undefined}
-              style:background={NOTE_COLORS[colorIndexOf(entry.card.owner, view.roster)]}
+              style:background={inkOfCard(entry.card, view.roster)}
               style:--tilt="{tiltOf(entry.card.noteId)}deg"
             >
               {#if isCurrent}
-                <span class="topic-now" data-testid="topic-now">Now</span>
+                <span class="note-tag topic-now" data-testid="topic-now">Now</span>
               {/if}
-              <p class="topic-card-text" data-testid="topic-card-text">{entry.card.text}</p>
-              <footer class="topic-card-foot">
-                <span class="topic-author">{entry.card.ownerName}</span>
+              <p class="topic-card-text note-text" data-testid="topic-card-text">
+                {entry.card.text}
+              </p>
+              <footer class="topic-card-foot note-foot">
+                <span class="note-author topic-author">{entry.card.ownerName}</span>
                 {#if showVotes}
                   <span class="topic-votes" data-testid="topic-votes">
                     {entry.votes}
@@ -524,18 +528,7 @@
     background: color-mix(in oklab, var(--color-base-100) 75%, transparent);
     border-color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
   }
-  .topic-lane .topic-card {
-    padding: 0.5rem 0.55rem 0.4rem;
-    border-radius: 0.75rem;
-  }
-  .topic-lane .topic-card-text {
-    font-size: 0.92rem;
-  }
-  .topic-lane .topic-card-foot {
-    flex-wrap: wrap;
-    gap: 0.25rem;
-    font-size: 0.68rem;
-  }
+  /* A lane card keeps the shared face size; the lane scrolls if it needs more room. */
   .topic-lane .topic-author,
   .topic-lane .topic-votes {
     white-space: nowrap;
@@ -571,47 +564,12 @@
     padding: 0;
     list-style: none;
   }
-  .topic-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    padding: 0.7rem 0.8rem 0.5rem;
-    border-radius: 0.85rem;
-    color: var(--color-ink-text);
-    rotate: var(--tilt, 0deg);
-    box-shadow: var(--shadow-paper);
-    overflow-wrap: anywhere;
-  }
   .topic-card.current {
     outline: 3px solid var(--color-base-content);
     outline-offset: 2px;
   }
-  .topic-now {
-    align-self: flex-start;
-    padding: 0 0.45rem;
-    border-radius: 999px;
-    background: var(--color-ink-text);
-    color: var(--color-ink-1);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-  }
-  .topic-card-text {
-    margin: 0;
-    font-size: 1rem;
-    line-height: 1.35;
-    font-weight: 600;
-  }
   .topic-card-foot {
-    display: flex;
-    align-items: center;
     justify-content: space-between;
-    gap: 0.4rem;
-    font-size: 0.75rem;
-  }
-  .topic-author {
-    opacity: 0.85;
   }
   .topic-votes {
     font-variant-numeric: tabular-nums;

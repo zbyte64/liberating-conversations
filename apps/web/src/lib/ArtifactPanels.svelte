@@ -9,6 +9,8 @@
   } from '@libcon/agent-peer';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
+  import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
   import {
     budgetState,
     canAddOn,
@@ -51,6 +53,8 @@
       }[];
     }[];
     readonly ownPeerId: string;
+    /** The room's replicated roster, for the author inks (names match cluster members). */
+    readonly roster?: readonly (InkMember & { readonly name?: string })[];
     /** The dots this person has cast this step: the only tallies a sealed ballot shows them. */
     readonly myDots?: readonly {
       readonly forOwner: string;
@@ -90,6 +94,7 @@
     slotTallies,
     clusters,
     ownPeerId,
+    roster,
     myDots = [],
     nameOf = (owner) => owner,
     onVote,
@@ -211,12 +216,24 @@
 
       {#if artifact.kind === 'notes' || artifact.kind === 'commitment'}
         {#if artifact.text}
-          <p
-            class="rounded-[0.9rem] bg-base-200 px-5 py-4 text-xl leading-snug font-semibold text-pretty shadow-[var(--shadow-paper)]"
-            data-testid="artifact-value"
+          <article
+            class="note-face"
+            class:held={artifact.held}
+            data-testid="artifact-value-card"
+            style:background={inkOfCard(artifact, roster)}
+            style:--tilt={artifact.noteId !== undefined ? `${tiltOf(artifact.noteId)}deg` : '0deg'}
           >
-            {artifact.text}
-          </p>
+            <p class="note-text" data-testid="artifact-value">{artifact.text}</p>
+            <footer class="note-foot">
+              <span class="note-author">
+                {artifact.owner === ownPeerId ? 'You' : artifact.ownerName}
+              </span>
+              <RelayedBy name={artifact.relayedBy} />
+              {#if artifact.held}
+                <AudienceTag audience="you" />
+              {/if}
+            </footer>
+          </article>
         {:else}
           <p class="sr-only" data-testid="artifact-empty">Nothing yet.</p>
         {/if}
@@ -263,10 +280,17 @@
           <ol class="flex flex-col gap-2" data-testid="artifact-entries">
             {#each artifact.entries as entry, position (position)}
               <li
-                class="rounded-[0.9rem] bg-base-200 px-4 py-3 text-lg leading-snug font-semibold shadow-[var(--shadow-paper)]"
+                class="note-face"
                 data-testid="artifact-entry"
+                style:background={inkOfCard(artifact, roster)}
+                style:--tilt="{tiltOf(`${artifact.artifactId}:${artifact.owner}:${position}`)}deg"
               >
-                {entry}
+                <p class="note-text">{entry}</p>
+                <footer class="note-foot">
+                  <span class="note-author">
+                    {artifact.owner === ownPeerId ? 'You' : artifact.ownerName}
+                  </span>
+                </footer>
               </li>
             {/each}
           </ol>
@@ -352,13 +376,16 @@
     {:else}
       {#each choice.cards as card (card.noteId)}
         <div
-          class="flex min-w-0 flex-col gap-2 rounded-box bg-base-200 p-4"
+          class="note-face min-w-0"
           data-testid="choice-card"
           data-note={card.noteId}
+          style:background={inkOfCard(card, roster)}
+          style:--tilt="{tiltOf(card.noteId)}deg"
         >
-          <p class="text-lg leading-snug font-semibold" data-testid="choice-card-text">
-            {card.text}
-          </p>
+          <p class="note-text" data-testid="choice-card-text">{card.text}</p>
+          <footer class="note-foot">
+            <span class="note-author">{card.owner === ownPeerId ? 'You' : card.ownerName}</span>
+          </footer>
           <div class="flex flex-wrap gap-2" role="group" aria-label={`Choose for ${card.text}`}>
             {#each choice.options as option (option.id)}
               <button
@@ -427,13 +454,16 @@
     {:else}
       {#each placement.cards as card (card.noteId)}
         <div
-          class="flex min-w-0 flex-col gap-3 rounded-box bg-base-200 p-4"
+          class="note-face min-w-0"
           data-testid="placement-card"
           data-note={card.noteId}
+          style:background={inkOfCard(card, roster)}
+          style:--tilt="{tiltOf(card.noteId)}deg"
         >
-          <p class="text-lg leading-snug font-semibold" data-testid="placement-card-text">
-            {card.text}
-          </p>
+          <p class="note-text" data-testid="placement-card-text">{card.text}</p>
+          <footer class="note-foot">
+            <span class="note-author">{card.owner === ownPeerId ? 'You' : card.ownerName}</span>
+          </footer>
           {#each placement.axes as axis (axis)}
             {@const spread = card.spread[axis]}
             <label class="flex min-w-0 flex-col gap-1">
@@ -488,7 +518,7 @@
 
 {#each clusters as grouping (grouping.artifactId)}
   <section
-    class="flex flex-col gap-3 rounded-box bg-base-200 p-4"
+    class="flex flex-col gap-3"
     aria-labelledby={`clusters-${grouping.artifactId}-heading`}
     data-testid="clusters"
   >
@@ -496,22 +526,41 @@
       Clusters of {grouping.artifactId}
     </h3>
     {#each grouping.clusters as cluster (cluster.label)}
-      <p>
-        <strong data-testid="cluster-label">{cluster.label}</strong>
+      <div class="flex flex-col gap-2">
+        <strong class="label-caps opacity-80" data-testid="cluster-label">{cluster.label}</strong>
         {#if cluster.members.length > 0}
-          : {cluster.members.map((member) => `${member.ownerName} — ${member.text}`).join(' · ')}
+          <ul class="flex flex-col gap-2">
+            {#each cluster.members as member, memberIndex (memberIndex)}
+              <li
+                class="note-face"
+                data-testid="cluster-member"
+                style:background={inkOfCard(
+                  {
+                    owner:
+                      roster?.find((candidate) => candidate.name === member.ownerName)?.peer ??
+                      member.ownerName,
+                  },
+                  roster,
+                )}
+                style:--tilt="{tiltOf(
+                  `${grouping.artifactId}:${cluster.label}:${member.ownerName}:${member.text}`,
+                )}deg"
+              >
+                <p class="note-text" data-testid="cluster-member-text">{member.text}</p>
+                <footer class="note-foot">
+                  <span class="note-author">{member.ownerName}</span>
+                </footer>
+              </li>
+            {/each}
+          </ul>
         {/if}
-      </p>
+      </div>
     {/each}
   </section>
 {/each}
 
 {#if votesArtifact}
-  <section
-    class="flex flex-col gap-3 rounded-box bg-base-200 p-4"
-    aria-labelledby="dots-heading"
-    data-testid="dots-panel"
-  >
+  <section class="flex flex-col gap-3" aria-labelledby="dots-heading" data-testid="dots-panel">
     <h3 id="dots-heading" class="text-base font-semibold">Dots so far</h3>
     {#if votesBudget.budget}
       <p class="flex flex-wrap gap-x-3 text-sm" data-testid="budget-summary">
@@ -528,21 +577,39 @@
     {#if votables().length === 0}
       <p class="opacity-70" data-testid="dots-empty">Nothing to vote for yet.</p>
     {:else}
-      <ul class="flex flex-col gap-1" data-testid="dots">
+      <ul class="flex flex-col gap-2" data-testid="dots">
         {#each votables() as candidate (candidate.owner + ':' + candidate.artifactId + ':' + (candidate.noteId ?? ''))}
-          <li class="flex items-baseline justify-between gap-3" data-testid="dot-entry">
-            <span>
-              {candidate.ownerName}: {candidate.text || candidate.entries.join(', ')}
-              {#if candidate.relayedBy}
-                <span class="text-xs opacity-60">· relayed by {candidate.relayedBy}</span>
-              {/if}
-            </span>
-            {#if sealedVotesId === undefined || myDotsOn(candidate) > 0}
-              <strong data-testid="dot-count">
-                {votesBudget.budget ? formatPoints(pointsOnEntry(candidate)) : dotsOn(candidate)}
-              </strong>
-            {/if}
-          </li>
+          {@const entries =
+            candidate.kind === 'list'
+              ? candidate.entries.filter((entry) => entry.trim() !== '')
+              : candidate.text.trim() === ''
+                ? []
+                : [candidate.text]}
+          {#each entries as entry, entryIndex (entryIndex)}
+            <li
+              class="note-face"
+              data-testid="dot-entry"
+              style:background={inkOfCard(candidate, roster)}
+              style:--tilt="{tiltOf(
+                `${candidate.owner}:${candidate.artifactId}:${entryIndex}:${entry}`,
+              )}deg"
+            >
+              <p class="note-text" data-testid="dot-entry-text">{entry}</p>
+              <footer class="note-foot">
+                <span class="note-author">{candidate.ownerName}</span>
+                {#if candidate.relayedBy}
+                  <span class="opacity-60">· relayed by {candidate.relayedBy}</span>
+                {/if}
+                {#if entryIndex === 0 && (sealedVotesId === undefined || myDotsOn(candidate) > 0)}
+                  <strong class="note-tag" data-testid="dot-count">
+                    {votesBudget.budget
+                      ? formatPoints(pointsOnEntry(candidate))
+                      : dotsOn(candidate)}
+                  </strong>
+                {/if}
+              </footer>
+            </li>
+          {/each}
         {/each}
       </ul>
     {/if}

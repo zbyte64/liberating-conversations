@@ -41,6 +41,8 @@
   import { isNextStepStep, openBoardCount } from '#lib/surfaces/boards';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { reducedMotion, transition } from '#lib/surfaces/motion';
+  import { setNoteActions } from '#lib/surfaces/note-actions';
+  import { attachInkFlow, configureInkRoster, initInkChoice } from '#lib/notes/ink-choice.svelte';
   import SideBoards from '#lib/surfaces/SideBoards.svelte';
   import { surfaceFor } from '#lib/surfaces/index';
   import { kindOf } from '#lib/surfaces/motion-kind';
@@ -276,6 +278,16 @@
 
   let session: RoomSession | null = null;
   let flow = $state.raw<ResilientFlow | null>(null);
+  // Card replies and recolouring come from the room's flow session (ADR 0041): every board in
+  // the step reads them from context.
+  setNoteActions({
+    reply: (card, text) => {
+      flow?.saveNote(card.artifactId, text, undefined, undefined, { replyTo: card.noteId });
+    },
+    recolor: (card, ink) => {
+      flow?.colorNote(card.artifactId, card.noteId, ink);
+    },
+  });
   let flowView = $state<FlowView | null>(null);
   /** The scope Motion measures when a view change moves cards (motion.ts `transition`). */
   let surfaceRoot = $state<HTMLDivElement | null>(null);
@@ -704,8 +716,11 @@
       seat: attached.seat,
       onDisplaced: displacedByAnotherTab,
     });
-    flowView = created.view();
+    const initialView = created.view();
+    flowView = initialView;
     viewAt = Date.now();
+    configureInkRoster(created.ownPeerId, initialView.roster);
+    attachInkFlow(created);
     created.onChange((next) => {
       const wasStopped = flowView?.stopped ?? false;
       // Synchronous: deriveRoles() and cacheSession() below read the new view.
@@ -718,6 +733,7 @@
       );
       viewAt = Date.now();
       sessionState = created.state;
+      configureInkRoster(created.ownPeerId, next.roster);
       // A personal link's invited name is the room's to say: once the roster names this
       // socket's member, show that name (and keep it for a later reload).
       if (personalArrival) {
@@ -789,6 +805,7 @@
   onMount(() => {
     exposeDiagnostics();
     trace('page', 'mount');
+    initInkChoice(data.roomId, window.localStorage);
     builderReady = true;
     // Every URL this page shows or connects to comes from the address the user typed, not from
     // the server's configured PUBLIC_ORIGIN (which may name a different host, e.g. in Docker).
@@ -966,6 +983,7 @@
         stopAgentApp();
         flow?.close();
         flow = null;
+        attachInkFlow(null);
         sessionState = null;
         if (knockRetry !== null) clearInterval(knockRetry);
         knockRetry = null;
@@ -1015,6 +1033,7 @@
       stopAgentApp();
       flow?.close();
       flow = null;
+      attachInkFlow(null);
       sessionState = null;
       if (watchdog !== null) clearInterval(watchdog);
       watchdog = null;

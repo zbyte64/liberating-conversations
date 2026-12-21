@@ -14,6 +14,7 @@
   import type { BoardAxis } from '@libcon/structures';
 
   import { asPlacedCard, type SurfaceProps } from './props';
+  import { audienceCue } from './audience';
   import { clamp01, type BoardCard } from './board';
   import { directionOf, lanesOf, meanOf, roundPosition } from './axis';
   import { rungMark } from './ladder';
@@ -537,6 +538,7 @@
       {#if noteBoards.length > 0}
         <div class="axis-notes-column">
           {#each noteBoards as board (board.id)}
+            {@const audience = audienceCue(view, board.id)}
             <section class="axis-notes" aria-label={board.label}>
               <h4 class="axis-notes-title">{board.label}</h4>
               <NoteBoard
@@ -544,6 +546,8 @@
                 {ownPeerId}
                 roster={view.roster}
                 stepId={view.stepId}
+                audience={audience.audience}
+                audienceLabel={audience.label}
                 rungLabel={(stepId) => rungMark(view.structureSteps, stepId)}
                 testId="axis-notes-{board.id}"
                 emptyText="Write your first {board.label.toLowerCase()}."

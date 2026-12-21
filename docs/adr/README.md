@@ -39,6 +39,7 @@ and marking the old one superseded; decisions are not edited away.
 | 31  | Steward: completion projection and the reach ledger                                  | [0038](0038-steward-progress-and-reach-ledger.md)                                                                             |
 | 32  | Cohort clocks: a cursor per group inside a span of steps                             | [0039](0039-cohort-clocks.md)                                                                                                 |
 | 33  | Custom structures in the string; every board an SVG drawn as written                 | [0040](0040-custom-structures-and-svg-boards.md)                                                                              |
+| 34  | Note ink chosen by its author, and one-level reply stacks                            | [0041](0041-note-ink-and-replies.md)                                                                                          |
 
 ## Format
 

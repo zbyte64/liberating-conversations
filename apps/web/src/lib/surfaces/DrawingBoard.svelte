@@ -47,6 +47,7 @@
     STAMP_SIDE,
     type Size,
   } from './drawing';
+  import { audienceCue } from './audience';
   import DrawingArt from './DrawingArt.svelte';
   import DropZone from './DropZone.svelte';
   import NoteBoard from './NoteBoard.svelte';
@@ -402,11 +403,14 @@
         {/each}
       </ul>
       {#if notesId !== undefined}
+        {@const audience = audienceCue(view, notesId)}
         <NoteBoard
           cards={themeCards}
           {ownPeerId}
           roster={view.roster}
           stepId={view.stepId}
+          audience={audience.audience}
+          audienceLabel={audience.label}
           testId="themes-board"
           emptyText="Write the first theme you noticed."
           composerPlaceholder="Name a theme…"

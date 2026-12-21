@@ -126,7 +126,7 @@ export function linesOf(
   const live = values.filter((artifact) => artifact.deleted !== true);
   switch (declared.kind) {
     case 'notes':
-      return live.map((artifact) => artifact.text);
+      return noteLines(live);
     case 'commitment':
       return live.map((artifact) => commitmentLine(state, artifact));
     case 'list':
@@ -174,6 +174,36 @@ export function linesOf(
     default:
       return [];
   }
+}
+
+/**
+ * Note texts in card order: a reply is indented under its parent when both are listed (ADR
+ * 0041). A reply whose parent is absent (deleted or not carried) is a root. One level deep.
+ */
+function noteLines(cards: readonly Artifact[]): string[] {
+  const ids = new Set(cards.flatMap((card) => (card.noteId !== undefined ? [card.noteId] : [])));
+  const children = new Map<string, Artifact[]>();
+  const roots: Artifact[] = [];
+  for (const card of cards) {
+    if (card.replyTo !== undefined && card.replyTo !== card.noteId && ids.has(card.replyTo)) {
+      const list = children.get(card.replyTo) ?? [];
+      list.push(card);
+      children.set(card.replyTo, list);
+    } else {
+      roots.push(card);
+    }
+  }
+  const lines: string[] = [];
+  const seen = new Set<Artifact>();
+  const emit = (card: Artifact, depth: number): void => {
+    if (seen.has(card)) return;
+    seen.add(card);
+    lines.push(`${'  '.repeat(depth)}${card.text}`);
+    if (card.noteId === undefined) return;
+    for (const child of children.get(card.noteId) ?? []) emit(child, depth + 1);
+  };
+  for (const card of roots) emit(card, 0);
+  return lines;
 }
 
 /**

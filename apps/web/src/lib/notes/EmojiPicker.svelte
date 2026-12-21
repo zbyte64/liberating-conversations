@@ -1,0 +1,183 @@
+<script lang="ts">
+  // A smile button beside a write field that opens the curated workshop emoji grid (feedback
+  // 2026-12-20, item 6). Choosing one inserts it at the field's caret and returns focus there;
+  // Escape closes, arrow keys move in the grid, and an outside press closes the popover.
+  import { Smile } from '@lucide/svelte';
+  import { tick } from 'svelte';
+
+  import { EMOJI_COLUMNS, WORKSHOP_EMOJI, emojiFocusTarget, insertEmojiAtCaret } from './emoji';
+
+  interface Props {
+    /** The textarea or text input the emoji is inserted into. */
+    readonly target: () => HTMLTextAreaElement | HTMLInputElement | null;
+    /** Called with the field's new value (so the caller's bound state stays in step). */
+    readonly onInput?: (value: string) => void;
+    readonly disabled?: boolean;
+    readonly label?: string;
+    readonly testId?: string;
+  }
+
+  let {
+    target,
+    onInput,
+    disabled = false,
+    label = 'Add emoji',
+    testId = 'emoji-picker',
+  }: Props = $props();
+
+  let open = $state(false);
+  let rootEl = $state<HTMLDivElement | null>(null);
+  let triggerEl = $state<HTMLButtonElement | null>(null);
+  const choiceEls: (HTMLButtonElement | null)[] = [];
+
+  function close(): void {
+    if (!open) return;
+    open = false;
+    triggerEl?.focus();
+  }
+
+  function toggle(): void {
+    if (disabled) return;
+    open = !open;
+    if (open) void tick().then(() => choiceEls[0]?.focus());
+  }
+
+  function choose(index: number): void {
+    const emoji = WORKSHOP_EMOJI[index];
+    if (emoji !== undefined) {
+      const field = target();
+      if (field !== null) {
+        const start = field.selectionStart ?? field.value.length;
+        const end = field.selectionEnd ?? start;
+        const inserted = insertEmojiAtCaret(field.value, emoji, start, end);
+        field.value = inserted.value;
+        onInput?.(inserted.value);
+        field.focus();
+        field.setSelectionRange(inserted.caret, inserted.caret);
+      }
+    }
+    open = false;
+  }
+
+  function choiceKey(event: KeyboardEvent, index: number): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    const targetIndex = emojiFocusTarget(index, event.key, WORKSHOP_EMOJI.length, EMOJI_COLUMNS);
+    if (targetIndex === null) return;
+    event.preventDefault();
+    choiceEls[targetIndex]?.focus();
+  }
+
+  function triggerKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+  }
+
+  $effect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent): void => {
+      const node = event.target instanceof Node ? event.target : null;
+      if (node !== null && rootEl?.contains(node)) return;
+      open = false;
+    };
+    document.addEventListener('pointerdown', onPointer, true);
+    return () => document.removeEventListener('pointerdown', onPointer, true);
+  });
+</script>
+
+<div class="emoji-picker" bind:this={rootEl}>
+  <button
+    type="button"
+    class="btn btn-ghost btn-circle btn-sm emoji-trigger"
+    aria-label={label}
+    aria-haspopup="dialog"
+    aria-expanded={open}
+    {disabled}
+    data-testid={testId}
+    bind:this={triggerEl}
+    onclick={toggle}
+    onkeydown={triggerKey}
+  >
+    <Smile size={18} strokeWidth={1.5} aria-hidden="true" />
+  </button>
+  {#if open}
+    <div class="emoji-pop" role="dialog" aria-label="Emoji" data-testid="{testId}-popover">
+      <div class="emoji-grid" role="group" aria-label="Workshop emoji">
+        {#each WORKSHOP_EMOJI as emoji, index (emoji)}
+          <button
+            type="button"
+            class="emoji-choice"
+            aria-label={emoji}
+            data-testid="emoji-choice"
+            bind:this={choiceEls[index]}
+            onclick={() => choose(index)}
+            onkeydown={(event) => choiceKey(event, index)}
+          >
+            {emoji}
+          </button>
+        {/each}
+      </div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .emoji-picker {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+  }
+
+  button.emoji-trigger {
+    color: inherit;
+  }
+
+  .emoji-pop {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 0.4rem);
+    z-index: 30;
+    padding: 0.45rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-200);
+    color: var(--color-base-content);
+  }
+
+  .emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1.9rem);
+    gap: 0.15rem;
+  }
+
+  .emoji-choice {
+    display: grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-field);
+    background: transparent;
+    font-size: 1.15rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .emoji-choice:hover,
+  .emoji-choice:focus-visible {
+    background: color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  }
+
+  .emoji-choice:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 0;
+  }
+</style>

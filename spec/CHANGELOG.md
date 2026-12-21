@@ -27,6 +27,35 @@ zone. `axis-board`, `placement-board`, `topic-queue` and `template-board` requir
   surface still names a removed `layout` or `template`) takes the current library plan for each
   library structure id. Snapshots of the largest allowed string still fit the 512 KiB envelope.
 
+## 2026-12-20 — note ink and reply stacks
+
+Additive, no version bump (ADR 0041).
+
+- **Note ink.** A notes `Artifact` gains `ink?: number` (an integer 0–5 indexing the six-colour
+  participant palette; absent means the author's roster ink). `postNote` takes an optional
+  `ink`; `editNote`, `moveNote`, carry-over and rejoin keep it. Command `colorNote { artifactId,
+  noteId, ink: number | null }` (`contribute`, same authority as `editNote`) sets one of the
+  sender's own cards or clears it back to the default with `null`; event `noteColored
+  { artifact }` carries the whole card, so undo is another `colorNote` with the previous ink.
+  Ink is refused on non-notes artifacts and outside 0–5 (`invalid`). Colour is a preference,
+  never state: no rule infers meaning from it.
+- **Replies.** A notes `Artifact` gains `replyTo?: string`, the noteId of the card it answers
+  on the same notes artifact. `postNote` takes an optional `replyTo`, which must name a live
+  card of the same artifact in the same step that the sender can see (not deleted and not
+  another person's held card; refused `unknown-note` otherwise). Stacks are one level deep: a
+  reply to a reply stores the root's noteId. Carry-over keeps `replyTo` only when the parent is
+  carried into the same target artifact; deleting a parent leaves replies untouched as roots,
+  and undoing the delete restores the stack.
+- **Agent peer and summary.** `FlowSession` gains `NoteCardView.ink`/`replyTo`,
+  `ArtifactView.ink`/`replyTo`, `saveNote` options `ink`/`replyTo`, `colorNote(artifactId,
+  noteId, ink)`, `setPreferredInk(ink | null)` and `preferredInk` (stamped on new notes unless
+  an explicit `ink` is given; never on lists, votes or commitments). `SummaryArtifactView`
+  gains `owner`, `ink`, `noteId`, `replyTo` and `badge`, and builds one view per note card,
+  list entry, vote candidate and consent verdict (assembled statements stay one view). The
+  Markdown text helper indents a reply under its parent when both cards are listed.
+- **MCP tools.** `post_note` and `summarize_step` accept optional `ink` (0–5) and `replyTo`
+  (a live card on the same notes artifact).
+
 ## 2026-12-20 — change the next structure on the summary
 
 Additive, no version bump.

@@ -134,7 +134,7 @@ are the only saturated colours on the stage.
 - **Status** (info, success, warning, error): used only for states the participant must act on: the tear-off target while over it, validation alerts, the insecure-context notice. Night values are lighter so they read on slate.
 
 ### Note inks (participant)
-- **Mint, coral, periwinkle, lilac, pink, lime** (#7ce0c3, #ff9e7a, #9db8ff, #d1b0ff, #ff9ec7, #c8e66b): one ink per author, chosen by a stable hash of the owner's id, so "Ada's ink" is the same on every rung and every screen. The same six inks in both themes. Note text is always #14161f.
+- **Mint, coral, periwinkle, lilac, pink, lime** (#7ce0c3, #ff9e7a, #9db8ff, #d1b0ff, #ff9ec7, #c8e66b): each author starts with their own ink, taken from join order (the first six people get one ink each; anyone after them gets an ink from a hash of their seat). "Ada's ink" is the same on every rung and every screen. An author may pick any of the six for their next cards, or recolour one of their own cards (ADR 0041). The card keeps that ink everywhere it appears. The same six inks in both themes. Note text is always #14161f.
 
 The tonal ramps in the sidecar are synthesised from each canonical value; they are not taken from a
 shipped scale. The note inks are fixed hues, not tonal families, and have no ramp.
@@ -142,7 +142,7 @@ shipped scale. The note inks are fixed hues, not tonal families, and have no ram
 ### Named Rules
 **The Amber Rule.** Amber means now: the running time, an unseen count, a card that just arrived. Nothing else is amber.
 
-**The Ink Rule.** Note cards carry dark text on every ink, in both themes. A note's colour is its author's, never its state.
+**The Ink Rule.** Note cards carry dark text on every ink, in both themes. A note's colour is its author's choice, never its state.
 
 ## Typography
 **Display / Body / Label fonts:** Archivo (variable width) with the system sans fallback. There is no second family and no monospace in the stage; the proposals diff is the one exception and it is not a stage surface.
@@ -243,12 +243,27 @@ action per screen (Create a room, Start). **Outline button** (the console's Cont
 1px ink border on the field radius and inverts on press. Buttons are not uppercase: the tracked
 caps belong to labels.
 
-**Sticky note** is the universal artifact. A card has its author's ink, dark text, a paper shadow,
-a 0.85rem / 0.95rem padding and the note radius. Cards size to their text up to a cap. The
-provenance mark (the rung it was born on) sits in the card's foot. A card that another person has
-just added gets an amber ring until it is touched or about four seconds pass. A held card (a
-Chatterfall submission) is shown with a dashed hairline. Tear-off is a quiet control in the card's
-corner, always reachable on touch.
+**Sticky note** is the universal artifact: every structure, the summary and the result panels show a
+contribution as this card. Only the layout around it changes (grid, column, ladder, diagram). A
+card has its ink, dark text, a paper shadow, a 0.85rem / 0.95rem padding, the note radius and one
+type size. Cards size to their text up to a cap. Where a layout needs a smaller footprint, the card
+shows fewer lines and opens on tap; its type never shrinks. One note is one card: results never
+merge several notes into one card. The provenance mark (the rung it was born on) sits in the card's
+foot. A card that another person has just added gets an amber ring until it is touched or about
+four seconds pass. A held or kept card has a dashed hairline and an "Only you" tag (an eye-off
+glyph with its label) in its foot. Tear-off is a quiet control in the card's corner, always
+reachable on touch.
+
+**Reply stack.** A card written in answer to another card sits under it in a stack. The replies are
+indented and tuck slightly under the card above, at full card size, and the stack moves as one.
+Stacks are one level deep.
+
+**Composer** offers the six inks as swatches (the checked one carries a check glyph, not only its
+colour) and an emoji button that inserts at the caret. Beside it, a glyph and label say who will see
+the card: only you, your group, or the room.
+
+**Structure glyphs.** Each structure has a line glyph. It sits beside the structure's name in the
+builder, the templates and the step anchor, and never appears without the name.
 
 **Sheets** open from the rail's edge over the board without blocking it: beside the rail on wide
 screens, rising from the dock on narrow ones. They are non-modal, so the participant can keep
@@ -265,7 +280,8 @@ no marketing claim.
 - **Do** use Archivo's condensed heavy width for structure names, the step title, the time and the product name, and normal width for everything else.
 - **Do** pair every rail glyph with its tracked-caps label; a glyph is a line drawn in the ink colour at 1.5px stroke.
 - **Do** keep amber for now: the running time, an unseen count, a just-arrived card.
-- **Do** keep every participant note in one of the six author inks with dark text, in both themes.
+- **Do** keep every participant note in one of the six inks with dark text, in both themes, and let its author choose which.
+- **Do** show who sees a card or a composer with a glyph and its label, never with colour.
 - **Do** tilt cards by their deterministic ±2° jitter and nothing more.
 - **Do** make every state change an instant change under reduced motion, with a brief outline on what moved.
 - **Do** keep the "Read the original" link and the Liberating Structures attribution reachable from the info drawer and the footer, as PRODUCT.md requires.

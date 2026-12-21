@@ -1174,24 +1174,34 @@ export class ResilientFlow {
     this.command({ type: 'skipTimer' });
   }
 
-  /** Add one note card to the current step's board; `attachedTo` hangs it on an `attachTo` card. */
+  /** The ink new notes take (0–5), or null when new notes keep their author's own ink. */
+  get preferredInk(): number | null {
+    return this.inner.preferredInk;
+  }
+
+  /** Choose the ink new notes take (0–5), or clear the choice with null. */
+  setPreferredInk(ink: number | null): void {
+    this.inner.setPreferredInk(ink);
+  }
+
+  /**
+   * Add one note card to the current step's board; `attachedTo` hangs it on an `attachTo` card.
+   * The options and the session's preferred ink are handled by the inner flow session.
+   */
   saveNote(
     artifactId: string,
     text: string,
     attachedTo?: string,
     broughtFrom?: NoteOrigin,
-    options: { readonly slot?: string; readonly due?: string; readonly relayFor?: string } = {},
+    options: {
+      readonly slot?: string;
+      readonly due?: string;
+      readonly relayFor?: string;
+      readonly ink?: number;
+      readonly replyTo?: string;
+    } = {},
   ): void {
-    this.command({
-      type: 'postNote',
-      artifactId,
-      text,
-      ...(attachedTo !== undefined ? { attachedTo } : {}),
-      ...(broughtFrom !== undefined ? { broughtFrom } : {}),
-      ...(options.slot !== undefined ? { slot: options.slot } : {}),
-      ...(options.due !== undefined && options.due !== '' ? { due: options.due } : {}),
-      ...(options.relayFor !== undefined ? { relayFor: options.relayFor } : {}),
-    });
+    this.inner.saveNote(artifactId, text, attachedTo, broughtFrom, options);
   }
 
   /** Edit one of this person's own cards in place; its identity and place stay. */
@@ -1203,6 +1213,11 @@ export class ResilientFlow {
       text,
       ...(attachedTo !== undefined ? { attachedTo } : {}),
     });
+  }
+
+  /** Set one of this person's own cards to an ink (0–5), or back to their own ink with null. */
+  colorNote(artifactId: string, noteId: string, ink: number | null): void {
+    this.command({ type: 'colorNote', artifactId, noteId, ink });
   }
 
   /** Move one of this person's own cards on its board: a position (0–1), a zone, or both. */
