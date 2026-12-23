@@ -11,6 +11,8 @@
   import type { ScoreValue } from '@libcon/engine';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import ScorePanel from '#lib/surfaces/ScorePanel.svelte';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
@@ -42,6 +44,8 @@
 
   interface Props {
     readonly artifacts: readonly ArtifactView[];
+    /** The running structure, so each artifact's prompt card carries its category. */
+    readonly structureId: string;
     readonly dots: readonly DotCount[];
     readonly placements: readonly PlacementView[];
     readonly choices: readonly ChoiceView[];
@@ -108,6 +112,7 @@
 
   let {
     artifacts,
+    structureId,
     dots,
     placements,
     choices,
@@ -228,37 +233,47 @@
   function percent(value: number | undefined): string {
     return value === undefined ? 'not placed' : `${Math.round(value * 100)}%`;
   }
+
+  /** How many notes an artifact panel holds, for its prompt card's count. */
+  function countOf(artifact: ArtifactView): number {
+    if (artifact.kind === 'list') return artifact.entries.length;
+    if (artifact.kind === 'notes' || artifact.kind === 'commitment') {
+      return artifact.text.trim() === '' ? 0 : 1;
+    }
+    return 0;
+  }
 </script>
 
 {#each artifacts as artifact, index (artifact.artifactId + ':' + artifact.owner + ':' + index)}
   {#if artifact.kind !== 'votes' && artifact.kind !== 'choice' && artifact.kind !== 'placement' && !(artifact.scope === 'participant' && artifact.kind === 'notes' && !artifact.text)}
+    {@const groupId = `${artifact.artifactId}:${artifact.owner}:${index}`}
     <section
       class="artifact flex min-w-0 flex-col gap-4"
-      aria-labelledby={`artifact-${index}-heading`}
+      aria-labelledby={`zone-prompt-${groupId}`}
       data-testid="artifact"
       data-artifact={artifact.artifactId}
       data-kind={artifact.kind}
     >
-      <h3
-        id={`artifact-${index}-heading`}
-        class="label-caps opacity-80"
-        data-testid="artifact-label"
+      <ZonePrompt
+        {structureId}
+        {groupId}
+        label={artifact.label}
+        count={countOf(artifact)}
+        testId="artifact-label"
       >
         {#if artifact.scope === 'participant'}
           <span data-testid="artifact-owner">
             {artifact.owner === ownPeerId ? 'You' : artifact.ownerName}
-          </span><span class="sr-only">: {artifact.label}</span>
-        {:else}
-          {artifact.label}
-          {#if artifact.scope === 'group' && artifact.ownerName}
-            <span class="opacity-70" data-testid="artifact-owner">— {artifact.ownerName}</span>
-          {/if}
+          </span>
+        {:else if artifact.scope === 'group' && artifact.ownerName}
+          <span data-testid="artifact-owner">— {artifact.ownerName}</span>
         {/if}
-      </h3>
-      <RelayedBy name={artifact.relayedBy} block />
+        <RelayedBy name={artifact.relayedBy} block />
+      </ZonePrompt>
 
       {#if artifact.kind === 'notes' || artifact.kind === 'commitment'}
         {#if artifact.text}
+          {@const valueSymbols = symbolsOf(artifact.text)}
           <article
             class="note-face"
             class:held={artifact.held}
@@ -266,7 +281,18 @@
             style:background={inkOfCard(artifact, roster)}
             style:--tilt={artifact.noteId !== undefined ? `${tiltOf(artifact.noteId)}deg` : '0deg'}
           >
-            <p class="note-text" data-testid="artifact-value">{artifact.text}</p>
+            {#if valueSymbols !== null}
+              <p class="note-text symbol-text" data-testid="artifact-value">
+                <span class="symbol-glyphs" aria-hidden="true">
+                  {#each valueSymbols as symbol, symbolIndex (symbolIndex)}
+                    <span>{symbol}</span>
+                  {/each}
+                </span>
+                <span class="sr-only">{artifact.text}</span>
+              </p>
+            {:else}
+              <p class="note-text" data-testid="artifact-value">{artifact.text}</p>
+            {/if}
             <footer class="note-foot">
               <span class="note-author">
                 {artifact.owner === ownPeerId ? 'You' : artifact.ownerName}
@@ -354,13 +380,25 @@
         {#if artifact.entries.length > 0}
           <ol class="flex flex-col gap-2" data-testid="artifact-entries">
             {#each artifact.entries as entry, position (position)}
+              {@const entrySymbols = symbolsOf(entry)}
               <li
                 class="note-face"
                 data-testid="artifact-entry"
                 style:background={inkOfCard(artifact, roster)}
                 style:--tilt="{tiltOf(`${artifact.artifactId}:${artifact.owner}:${position}`)}deg"
               >
-                <p class="note-text">{entry}</p>
+                {#if entrySymbols !== null}
+                  <p class="note-text symbol-text">
+                    <span class="symbol-glyphs" aria-hidden="true">
+                      {#each entrySymbols as symbol, symbolIndex (symbolIndex)}
+                        <span>{symbol}</span>
+                      {/each}
+                    </span>
+                    <span class="sr-only">{entry}</span>
+                  </p>
+                {:else}
+                  <p class="note-text">{entry}</p>
+                {/if}
                 <footer class="note-foot">
                   <span class="note-author">
                     {artifact.owner === ownPeerId ? 'You' : artifact.ownerName}
@@ -433,13 +471,16 @@
 {#each choices as choice (choice.artifactId)}
   <section
     class="artifact flex min-w-0 flex-col gap-4"
-    aria-labelledby={`choice-${choice.artifactId}-heading`}
+    aria-labelledby={`zone-prompt-${choice.artifactId}:choice`}
     data-testid="choice-panel"
     data-artifact={choice.artifactId}
   >
-    <h3 id={`choice-${choice.artifactId}-heading`} class="label-caps opacity-80">
-      {labelOf(choice.artifactId)}
-    </h3>
+    <ZonePrompt
+      {structureId}
+      groupId={`${choice.artifactId}:choice`}
+      label={labelOf(choice.artifactId)}
+      count={choice.cards.length}
+    />
     {#if choiceWriterLabel(choice) !== undefined}
       <p class="text-sm opacity-75" role="status" data-testid="choice-writer-only">
         {choiceWriterLabel(choice)}
@@ -455,6 +496,7 @@
       <p class="opacity-70" data-testid="choice-empty">Nothing to choose yet.</p>
     {:else}
       {#each choice.cards as card (card.noteId)}
+        {@const cardSymbols = symbolsOf(card.text)}
         <div
           class="note-face min-w-0"
           data-testid="choice-card"
@@ -462,7 +504,18 @@
           style:background={inkOfCard(card, roster)}
           style:--tilt="{tiltOf(card.noteId)}deg"
         >
-          <p class="note-text" data-testid="choice-card-text">{card.text}</p>
+          {#if cardSymbols !== null}
+            <p class="note-text symbol-text" data-testid="choice-card-text">
+              <span class="symbol-glyphs" aria-hidden="true">
+                {#each cardSymbols as symbol, symbolIndex (symbolIndex)}
+                  <span>{symbol}</span>
+                {/each}
+              </span>
+              <span class="sr-only">{card.text}</span>
+            </p>
+          {:else}
+            <p class="note-text" data-testid="choice-card-text">{card.text}</p>
+          {/if}
           <footer class="note-foot">
             <span class="note-author">{card.owner === ownPeerId ? 'You' : card.ownerName}</span>
           </footer>
@@ -518,6 +571,7 @@
   <div class="min-w-0">
     <ScorePanel
       {score}
+      {structureId}
       sealed={sealed.find((entry) => entry.artifactId === score.artifactId)}
       {ownPeerId}
       {onScore}
@@ -528,13 +582,16 @@
 {#each placements as placement (placement.artifactId)}
   <section
     class="artifact flex min-w-0 flex-col gap-4"
-    aria-labelledby={`placement-${placement.artifactId}-heading`}
+    aria-labelledby={`zone-prompt-${placement.artifactId}:placement`}
     data-testid="placement-panel"
     data-artifact={placement.artifactId}
   >
-    <h3 id={`placement-${placement.artifactId}-heading`} class="label-caps opacity-80">
-      {labelOf(placement.artifactId)}
-    </h3>
+    <ZonePrompt
+      {structureId}
+      groupId={`${placement.artifactId}:placement`}
+      label={labelOf(placement.artifactId)}
+      count={placement.cards.length}
+    />
     {#if !placement.revealed}
       {@const heldPlacement = sealed.find((entry) => entry.artifactId === placement.artifactId)}
       <p class="text-sm opacity-75" role="status" data-testid="placement-sealed">
@@ -545,6 +602,7 @@
       <p class="opacity-70" data-testid="placement-empty">Nothing to place yet.</p>
     {:else}
       {#each placement.cards as card (card.noteId)}
+        {@const cardSymbols = symbolsOf(card.text)}
         <div
           class="note-face min-w-0"
           data-testid="placement-card"
@@ -552,7 +610,18 @@
           style:background={inkOfCard(card, roster)}
           style:--tilt="{tiltOf(card.noteId)}deg"
         >
-          <p class="note-text" data-testid="placement-card-text">{card.text}</p>
+          {#if cardSymbols !== null}
+            <p class="note-text symbol-text" data-testid="placement-card-text">
+              <span class="symbol-glyphs" aria-hidden="true">
+                {#each cardSymbols as symbol, symbolIndex (symbolIndex)}
+                  <span>{symbol}</span>
+                {/each}
+              </span>
+              <span class="sr-only">{card.text}</span>
+            </p>
+          {:else}
+            <p class="note-text" data-testid="placement-card-text">{card.text}</p>
+          {/if}
           <footer class="note-foot">
             <span class="note-author">{card.owner === ownPeerId ? 'You' : card.ownerName}</span>
           </footer>
@@ -623,6 +692,7 @@
         {#if cluster.members.length > 0}
           <ul class="flex flex-col gap-2">
             {#each cluster.members as member, memberIndex (memberIndex)}
+              {@const memberSymbols = symbolsOf(member.text)}
               <li
                 class="note-face"
                 data-testid="cluster-member"
@@ -638,7 +708,18 @@
                   `${grouping.artifactId}:${cluster.label}:${member.ownerName}:${member.text}`,
                 )}deg"
               >
-                <p class="note-text" data-testid="cluster-member-text">{member.text}</p>
+                {#if memberSymbols !== null}
+                  <p class="note-text symbol-text" data-testid="cluster-member-text">
+                    <span class="symbol-glyphs" aria-hidden="true">
+                      {#each memberSymbols as symbol, symbolIndex (symbolIndex)}
+                        <span>{symbol}</span>
+                      {/each}
+                    </span>
+                    <span class="sr-only">{member.text}</span>
+                  </p>
+                {:else}
+                  <p class="note-text" data-testid="cluster-member-text">{member.text}</p>
+                {/if}
                 <footer class="note-foot">
                   <span class="note-author">{member.ownerName}</span>
                 </footer>
@@ -678,6 +759,7 @@
                 ? []
                 : [candidate.text]}
           {#each entries as entry, entryIndex (entryIndex)}
+            {@const entrySymbols = symbolsOf(entry)}
             <li
               class="note-face"
               data-testid="dot-entry"
@@ -686,7 +768,18 @@
                 `${candidate.owner}:${candidate.artifactId}:${entryIndex}:${entry}`,
               )}deg"
             >
-              <p class="note-text" data-testid="dot-entry-text">{entry}</p>
+              {#if entrySymbols !== null}
+                <p class="note-text symbol-text" data-testid="dot-entry-text">
+                  <span class="symbol-glyphs" aria-hidden="true">
+                    {#each entrySymbols as symbol, symbolIndex (symbolIndex)}
+                      <span>{symbol}</span>
+                    {/each}
+                  </span>
+                  <span class="sr-only">{entry}</span>
+                </p>
+              {:else}
+                <p class="note-text" data-testid="dot-entry-text">{entry}</p>
+              {/if}
               <footer class="note-foot">
                 <span class="note-author">{candidate.ownerName}</span>
                 {#if candidate.relayedBy}

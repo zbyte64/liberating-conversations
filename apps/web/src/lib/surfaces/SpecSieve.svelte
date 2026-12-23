@@ -11,6 +11,9 @@
   import { inkOfCard, tiltOf, type BoardCard } from './board';
   import HandMark from './HandMark.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { popIn, reducedMotion, tearOut } from './motion';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { asCard, type SurfaceProps } from './props';
@@ -34,6 +37,7 @@
   // on the element, which the document counts as running.
   const tearOff = (node: Element) => (reducedMotion() ? { duration: 0 } : fly(node, tearOut()));
 
+  const column = $derived(viewPrefs.column);
   const everyone = $derived(view.visibility === 'all');
   const members = $derived(view.myGroup?.members ?? []);
   const declared = $derived(new Set(view.surface?.artifacts ?? []));
@@ -54,6 +58,9 @@
       const card = asCard(value);
       return card !== null && shownTo(card.owner, ownPeerId, members, everyone) ? [card] : [];
     }),
+  );
+  const specsLabel = $derived(
+    specValues.find((artifact) => artifact.label !== '')?.label ?? 'Max specs',
   );
   const split = $derived(splitStruck(cards, strike));
   const live = $derived(split.live);
@@ -218,7 +225,13 @@
   }
 </script>
 
-<section class="spec-sieve" class:still={reducedMotion()} data-testid="spec-sieve" bind:this={root}>
+<section
+  class="spec-sieve"
+  class:still={reducedMotion()}
+  class:column-view={column}
+  data-testid="spec-sieve"
+  bind:this={root}
+>
   <PurposeBanner
     {view}
     artifactId={PURPOSE_ID}
@@ -259,146 +272,191 @@
     </form>
   {/if}
 
-  {#if live.length > 0}
-    <ul class="spec-list" data-testid="spec-list">
-      {#each live as card (card.noteId)}
-        <li
-          class="spec-card note-face"
-          data-testid="spec-card"
-          data-status={card.status ?? 'untested'}
-          data-note={card.noteId}
-          style:background={inkOfCard(card, view.roster)}
-          style:--tilt="{tiltOf(card.noteId)}deg"
-          in:scale={popIn()}
-          out:tearOff
-        >
-          {#if card.status === keep}
-            <span class="spec-mark"><HandMark kind="tick" noteId={card.noteId} /></span>
-          {/if}
-          {#if editing === card.noteId}
-            <form class="spec-edit" onsubmit={(event) => saveEdit(event, card)}>
-              <textarea
-                class="textarea w-full"
-                data-testid="edit-spec-input"
-                rows="2"
-                maxlength="2000"
-                bind:value={editText}
-                {@attach focusNow}></textarea>
-              <button type="submit" class="btn btn-primary btn-sm" data-testid="edit-spec-save">
-                Save
-              </button>
-            </form>
-          {:else if ownEditable(card)}
-            <button
-              type="button"
-              class="spec-text spec-text-own note-text"
-              data-testid="spec-text"
-              aria-label="Edit: {card.text}"
-              onclick={() => startEdit(card)}
+  {#if declared.has(SPECS_ID) || live.length > 0}
+    <div class="prompt-stack">
+      <ZonePrompt
+        structureId={view.structureId}
+        groupId={SPECS_ID}
+        label={specsLabel}
+        count={live.length}
+      />
+      {#if live.length > 0}
+        <ul class="spec-list" data-testid="spec-list">
+          {#each live as card (card.noteId)}
+            {@const symbols = symbolsOf(card.text)}
+            <li
+              class="spec-card note-face"
+              data-testid="spec-card"
+              data-status={card.status ?? 'untested'}
+              data-note={card.noteId}
+              style:background={inkOfCard(card, view.roster)}
+              style:--tilt="{tiltOf(card.noteId)}deg"
+              in:scale={popIn()}
+              out:tearOff
             >
-              {card.text}
-            </button>
-          {:else}
-            <p class="spec-text note-text">{card.text}</p>
-          {/if}
-          {#if ownEditable(card) && editing !== card.noteId}
-            <button
-              type="button"
-              class="spec-tear btn btn-xs btn-circle btn-outline"
-              data-testid="tear-spec"
-              aria-label="Set aside: {card.text}"
-              onclick={() => onDeleteNote(SPECS_ID, card.noteId)}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-            </button>
-          {/if}
-          {#if canSieve}
-            <div class="spec-corner">
-              <button
-                type="button"
-                class="btn btn-sm btn-square btn-ghost"
-                class:btn-active={card.status === keep}
-                data-testid="keep-toggle"
-                aria-label="Keep: {card.text}"
-                aria-pressed={card.status === keep}
-                onclick={() => keepToggle(card)}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" /></svg>
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm btn-square btn-outline"
-                data-testid="strike-toggle"
-                aria-label="Strike: {card.text}"
-                onclick={() => openStrike(card)}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5" /></svg>
-              </button>
-            </div>
-          {/if}
-          {#if striking === card.noteId}
-            <label class="strike-reason">
-              <span>Why? (optional)</span>
-              <input
-                class="input input-sm w-full"
-                data-testid="reason-input"
-                maxlength="140"
-                bind:value={reasonText}
-                {@attach focusNow}
-                onkeydown={(event) => reasonKey(event, card)}
-              />
-            </label>
-          {/if}
-          <footer class="note-foot">
-            <span class="note-author">{card.ownerName}</span>
-            <RelayedBy name={card.relayedBy} />
-          </footer>
-        </li>
-      {/each}
-    </ul>
+              {#if card.status === keep}
+                <span class="spec-mark"><HandMark kind="tick" noteId={card.noteId} /></span>
+              {/if}
+              {#if editing === card.noteId}
+                <form class="spec-edit" onsubmit={(event) => saveEdit(event, card)}>
+                  <textarea
+                    class="textarea w-full"
+                    data-testid="edit-spec-input"
+                    rows="2"
+                    maxlength="2000"
+                    bind:value={editText}
+                    {@attach focusNow}></textarea>
+                  <button type="submit" class="btn btn-primary btn-sm" data-testid="edit-spec-save">
+                    Save
+                  </button>
+                </form>
+              {:else if ownEditable(card)}
+                <button
+                  type="button"
+                  class="spec-text spec-text-own note-text"
+                  data-testid="spec-text"
+                  aria-label="Edit: {card.text}"
+                  onclick={() => startEdit(card)}
+                >
+                  {#if symbols}
+                    <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                    <span class="sr-only">{card.text}</span>
+                  {:else}
+                    {card.text}
+                  {/if}
+                </button>
+              {:else}
+                <p class="spec-text note-text">
+                  {#if symbols}
+                    <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                    <span class="sr-only">{card.text}</span>
+                  {:else}
+                    {card.text}
+                  {/if}
+                </p>
+              {/if}
+              {#if ownEditable(card) && editing !== card.noteId}
+                <button
+                  type="button"
+                  class="spec-tear btn btn-xs btn-circle btn-outline"
+                  data-testid="tear-spec"
+                  aria-label="Set aside: {card.text}"
+                  onclick={() => onDeleteNote(SPECS_ID, card.noteId)}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                </button>
+              {/if}
+              {#if canSieve}
+                <div class="spec-corner">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-square btn-ghost"
+                    class:btn-active={card.status === keep}
+                    data-testid="keep-toggle"
+                    aria-label="Keep: {card.text}"
+                    aria-pressed={card.status === keep}
+                    onclick={() => keepToggle(card)}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M5 12.5l4.5 4.5L19 7" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-square btn-outline"
+                    data-testid="strike-toggle"
+                    aria-label="Strike: {card.text}"
+                    onclick={() => openStrike(card)}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5" /></svg>
+                  </button>
+                </div>
+              {/if}
+              {#if striking === card.noteId}
+                <label class="strike-reason">
+                  <span>Why? (optional)</span>
+                  <input
+                    class="input input-sm w-full"
+                    data-testid="reason-input"
+                    maxlength="140"
+                    bind:value={reasonText}
+                    {@attach focusNow}
+                    onkeydown={(event) => reasonKey(event, card)}
+                  />
+                </label>
+              {/if}
+              <footer class="note-foot">
+                <span class="note-author">{card.ownerName}</span>
+                <RelayedBy name={card.relayedBy} />
+              </footer>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
   {/if}
 
   {#if struck.length > 0}
     <details class="struck-pile" data-testid="struck-pile" open={wide.current}>
       <summary bind:this={pileSummary}>Struck ({struck.length})</summary>
-      <ul class="struck-list">
-        {#each struck as card (card.noteId)}
-          <li
-            class="struck-card note-face"
-            data-testid="struck-card"
-            data-note={card.noteId}
-            style:background={inkOfCard(card, view.roster)}
-            style:--tilt="{tiltOf(card.noteId)}deg"
-            in:scale={popIn()}
-            out:tearOff
-          >
-            <span class="struck-line">
-              <span class="spec-text struck-text note-text">{card.text}</span>
-              <HandMark kind="strike" noteId={card.noteId} />
-            </span>
-            {#if card.reason !== undefined}
-              <p class="struck-reason" data-testid="struck-reason">{card.reason}</p>
-            {/if}
-            <p class="struck-by" data-testid="struck-by">
-              struck by {names.get(card.statusBy ?? '') ?? 'someone'}
-            </p>
-            <footer class="note-foot">
-              <span class="note-author">{card.ownerName}</span>
-            </footer>
-            {#if canSieve}
-              <button
-                type="button"
-                class="btn btn-sm btn-outline"
-                data-testid="restore-button"
-                aria-label="Restore: {card.text}"
-                onclick={() => restore(card)}
-              >
-                Restore
-              </button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+      <div class="prompt-stack">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId="struck"
+          label="Struck"
+          prompt="Specs struck from the list, with who struck them and why."
+          count={struck.length}
+          answers={false}
+        />
+        <ul class="struck-list">
+          {#each struck as card (card.noteId)}
+            {@const cardSymbols = symbolsOf(card.text)}
+            <li
+              class="struck-card note-face"
+              data-testid="struck-card"
+              data-note={card.noteId}
+              style:background={inkOfCard(card, view.roster)}
+              style:--tilt="{tiltOf(card.noteId)}deg"
+              in:scale={popIn()}
+              out:tearOff
+            >
+              <span class="struck-line">
+                <span class="spec-text struck-text note-text">
+                  {#if cardSymbols}
+                    <span class="note-symbol" aria-hidden="true">{cardSymbols.join(' ')}</span>
+                    <span class="sr-only">{card.text}</span>
+                  {:else}
+                    {card.text}
+                  {/if}
+                </span>
+                <HandMark kind="strike" noteId={card.noteId} />
+              </span>
+              {#if card.reason !== undefined}
+                <p class="struck-reason" data-testid="struck-reason">{card.reason}</p>
+              {/if}
+              <p class="struck-by" data-testid="struck-by">
+                struck by {names.get(card.statusBy ?? '') ?? 'someone'}
+              </p>
+              <footer class="note-foot">
+                <span class="note-author">{card.ownerName}</span>
+              </footer>
+              {#if canSieve}
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline"
+                  data-testid="restore-button"
+                  aria-label="Restore: {card.text}"
+                  onclick={() => restore(card)}
+                >
+                  Restore
+                </button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
     </details>
   {/if}
 

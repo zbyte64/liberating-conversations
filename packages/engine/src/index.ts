@@ -253,6 +253,8 @@ export type {
   ProcessChangeKind,
   ProcessChangeOption,
   ProcessChangeRecordStatus,
+  PromptAnswer,
+  PromptAnswerCard,
   RejectionReason,
   RoleRound,
   RotationState,
@@ -363,6 +365,7 @@ export {
   hasAnonymousScore,
   isVisibleTo,
   redactEventForViewer,
+  redactPromptAnswers,
   redactStateForViewer,
   visibleOutputs,
 } from './privacy.js';

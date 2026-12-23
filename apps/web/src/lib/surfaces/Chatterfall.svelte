@@ -11,6 +11,9 @@
 
   import type { SurfaceProps } from '#lib/surfaces/props';
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { heldCue } from '#lib/surfaces/audience';
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
@@ -75,6 +78,7 @@
     );
   });
 
+  const column = $derived(viewPrefs.column);
   const holdForWallLabel = $derived(
     wallHeld && wall.length === 0 ? 'Hold for the wall' : 'Add to the wall',
   );
@@ -133,87 +137,124 @@
 <section
   class="surface chatterfall"
   data-testid="chatterfall"
+  data-column={column ? '' : undefined}
   aria-labelledby="chatterfall-heading"
 >
   <h3 id="chatterfall-heading" class="sr-only">Chatterfall</h3>
 
   {#if wallId}
     {@const audience = heldCue(wallHeld, view)}
-    <p class="text-sm text-base-content/70" data-testid="chatterfall-hint">
-      {#if wallHeld}
-        {#if mine.some((card) => card.held)}
-          <span data-testid="chatterfall-held">
-            Your ideas are sealed until the facilitator releases the wall.
-          </span>
-        {:else if wall.some((card) => card.owner === ownPeerId)}
-          <span data-testid="chatterfall-released">Your ideas are on the wall.</span>
-        {:else}
-          Write your ideas: they stay yours until the release.
-        {/if}
-      {:else if wall.some((card) => card.owner === ownPeerId)}
-        <span data-testid="chatterfall-released">Your idea is on the wall.</span>
-      {:else}
-        <span data-testid="chatterfall-direct">
-          Write your idea: it goes straight to the wall.
-        </span>
-      {/if}
-    </p>
-    <div class="split-board">
-      <NoteBoard
-        cards={mine}
-        {ownPeerId}
-        roster={view.roster}
-        stepId={view.stepId}
-        {rungLabel}
-        audience={audience.audience}
-        audienceLabel={audience.label}
-        testId="chatterfall-mine"
-        composerPlaceholder={wallHeld
-          ? 'Hold an idea… Enter to seal it'
-          : 'Add an insight… Enter to post'}
-        emptyText={wallHeld
-          ? 'Your held ideas appear here.'
-          : 'Your ideas go straight to the wall.'}
-        onAdd={(text) => onSaveNote(wallId, text)}
-        onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-        onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-        onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-      />
+    <div class="chatterfall-groups">
+      <div class="prompt-stack chatterfall-mine">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId={`${wallId}:mine`}
+          label={wallHeld ? 'My held ideas' : 'My ideas'}
+          count={mine.length}
+          answers={false}
+        >
+          <p class="text-sm text-base-content/70" data-testid="chatterfall-hint">
+            {#if wallHeld}
+              {#if mine.some((card) => card.held)}
+                <span data-testid="chatterfall-held">
+                  Your ideas are sealed until the facilitator releases the wall.
+                </span>
+              {:else if wall.some((card) => card.owner === ownPeerId)}
+                <span data-testid="chatterfall-released">Your ideas are on the wall.</span>
+              {:else}
+                Write your ideas: they stay yours until the release.
+              {/if}
+            {:else if wall.some((card) => card.owner === ownPeerId)}
+              <span data-testid="chatterfall-released">Your idea is on the wall.</span>
+            {:else}
+              <span data-testid="chatterfall-direct">
+                Write your idea: it goes straight to the wall.
+              </span>
+            {/if}
+          </p>
+        </ZonePrompt>
+        <div class="split-board">
+          <NoteBoard
+            cards={mine}
+            {ownPeerId}
+            roster={view.roster}
+            stepId={view.stepId}
+            {rungLabel}
+            audience={audience.audience}
+            audienceLabel={audience.label}
+            testId="chatterfall-mine"
+            composerPlaceholder={wallHeld
+              ? 'Hold an idea… Enter to seal it'
+              : 'Add an insight… Enter to post'}
+            emptyText={wallHeld
+              ? 'Your held ideas appear here.'
+              : 'Your ideas go straight to the wall.'}
+            onAdd={(text) => onSaveNote(wallId, text)}
+            onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+            onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+            onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+          />
+        </div>
+      </div>
+
+      <div class="prompt-stack chatterfall-wall">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId={`${wallId}:wall`}
+          label="The wall"
+          count={wall.length}
+          answers={false}
+        />
+        <div class="wall" data-testid="chatterfall-wall" bind:this={wallEl}>
+          {#each wall as card (card.noteId)}
+            {@const symbols = symbolsOf(card.text)}
+            <article
+              class="sticky-note wall-note"
+              data-testid="chatterfall-entry"
+              data-note={card.noteId}
+              style:--tilt="{tiltOf(card.noteId)}deg"
+              style:background={inkOfCard(card, view.roster)}
+            >
+              {#if symbols !== null}
+                <p class="note-text symbol-text" data-testid="chatterfall-text">
+                  <span class="symbol-glyphs" aria-hidden="true">
+                    {#each symbols as symbol, symbolIndex (symbolIndex)}
+                      <span>{symbol}</span>
+                    {/each}
+                  </span>
+                  <span class="sr-only">{card.text}</span>
+                </p>
+              {:else}
+                <p class="note-text" data-testid="chatterfall-text">{card.text}</p>
+              {/if}
+              <footer class="note-foot">
+                <span class="note-author">{card.ownerName}</span>
+                <RelayedBy name={card.relayedBy} />
+              </footer>
+            </article>
+          {/each}
+          {#if wall.length === 0}
+            <p class="wall-empty" data-testid="chatterfall-empty">
+              {wallHeld
+                ? "The wall is empty: everybody's idea lands here when the facilitator releases it."
+                : 'The wall is empty: ideas appear here as they are posted.'}
+            </p>
+          {/if}
+        </div>
+      </div>
     </div>
   {/if}
 
-  <div class="wall" data-testid="chatterfall-wall" bind:this={wallEl}>
-    {#each wall as card (card.noteId)}
-      <article
-        class="sticky-note wall-note"
-        data-testid="chatterfall-entry"
-        data-note={card.noteId}
-        style:--tilt="{tiltOf(card.noteId)}deg"
-        style:background={inkOfCard(card, view.roster)}
-      >
-        <p class="note-text" data-testid="chatterfall-text">{card.text}</p>
-        <footer class="note-foot">
-          <span class="note-author">{card.ownerName}</span>
-          <RelayedBy name={card.relayedBy} />
-        </footer>
-      </article>
-    {/each}
-    {#if wall.length === 0}
-      <p class="wall-empty" data-testid="chatterfall-empty">
-        {wallHeld
-          ? "The wall is empty: everybody's idea lands here when the facilitator releases it."
-          : 'The wall is empty: ideas appear here as they are posted.'}
-      </p>
-    {/if}
-  </div>
-
   {#if earlier.length > 0}
-    <section class="flex flex-col gap-2" data-testid="chatterfall-earlier">
-      <h4 class="label-caps opacity-75">My notes from earlier steps</h4>
-      <p class="text-sm text-base-content/70">
-        These notes stay yours. {wallHeld ? 'Hold one for the wall' : 'Add one to the wall'} to put it
-        with the ideas here.
-      </p>
+    <section class="prompt-stack" data-testid="chatterfall-earlier">
+      <ZonePrompt
+        structureId={view.structureId}
+        groupId={`${wallId ?? 'earlier'}:earlier`}
+        label="My notes from earlier steps"
+        prompt={`These notes stay yours. ${wallHeld ? 'Hold one for the wall' : 'Add one to the wall'} to put it with the ideas here.`}
+        count={earlier.length}
+        answers={false}
+      />
       <div class="split-board">
         <NoteBoard
           cards={earlier}
@@ -241,6 +282,7 @@
                 {@const peer =
                   view.roster.find((candidate) => candidate.name === member.ownerName)?.peer ??
                   member.ownerName}
+                {@const symbols = symbolsOf(member.text)}
                 <article
                   class="note-face"
                   data-testid="cluster-member"
@@ -249,7 +291,18 @@
                     `${grouping.artifactId}:${cluster.label}:${member.ownerName}:${member.text}`,
                   )}deg"
                 >
-                  <p class="note-text">{member.text}</p>
+                  {#if symbols !== null}
+                    <p class="note-text symbol-text">
+                      <span class="symbol-glyphs" aria-hidden="true">
+                        {#each symbols as symbol, symbolIndex (symbolIndex)}
+                          <span>{symbol}</span>
+                        {/each}
+                      </span>
+                      <span class="sr-only">{member.text}</span>
+                    </p>
+                  {:else}
+                    <p class="note-text">{member.text}</p>
+                  {/if}
                   <footer class="note-foot">
                     <span class="note-author">{member.ownerName}</span>
                   </footer>
@@ -262,3 +315,43 @@
     </section>
   {/each}
 </section>
+
+<style>
+  .chatterfall-groups {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-height: 0;
+  }
+  /* The groups share the board's height, but each keeps room for its card and composer: when
+     the board is shorter than that, the stage scrolls instead of the composer riding over the
+     wall. */
+  .chatterfall-mine {
+    flex: 2 1 auto;
+  }
+  .chatterfall-mine .split-board {
+    flex: 1 1 auto;
+    min-height: 11rem;
+  }
+  .chatterfall-wall {
+    flex: 1 1 0;
+    min-height: 8rem;
+  }
+  .chatterfall-wall .wall {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  /* In the column view the whole surface reads top to bottom and the stage scrolls it. */
+  .chatterfall[data-column] .chatterfall-groups,
+  .chatterfall[data-column] .chatterfall-mine,
+  .chatterfall[data-column] .chatterfall-wall,
+  .chatterfall[data-column] .chatterfall-mine .split-board,
+  .chatterfall[data-column] .chatterfall-wall .wall {
+    flex: none;
+    min-height: 0;
+  }
+  .chatterfall[data-column] .chatterfall-wall .wall {
+    overflow: visible;
+  }
+</style>

@@ -11,6 +11,7 @@ import {
   centreOf,
   consoleClick,
   newRoom,
+  setSimpleView,
   writeNote,
   type Joiner,
   type Room,
@@ -1074,6 +1075,9 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
     try {
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — My Ecocycle');
+      // The diagram on a phone is the board view; the column view (the phone's default) lists
+      // its zones instead.
+      await setSimpleView(ada.page, 'off');
       await ada.page.getByTestId('note-input').fill('Budget review');
       await ada.page.getByTestId('note-input').press('Enter');
       const tray = ada.page.getByTestId('board-tray');
@@ -1443,6 +1447,8 @@ test.describe('Folding Spectrogram', () => {
       await expect(room.page.getByTestId('step-title')).toHaveText('Statement 1 — Take your place');
       await hostStatement(room.page, 'Remote work is the right default.');
       const ada = guestPage(room, 0);
+      // The spectrum on a phone is the board view; the column view lists its places instead.
+      await setSimpleView(ada, 'off');
       await expect(ada.getByTestId('axis-frame')).toBeVisible();
       await expect(axisBoard(ada).locator('[data-axis="stance"]')).toHaveCount(1);
       expect(await scrollWidth(ada)).toBeLessThanOrEqual(360);

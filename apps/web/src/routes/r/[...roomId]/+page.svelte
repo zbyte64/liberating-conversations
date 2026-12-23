@@ -76,16 +76,20 @@
   import { build, draftFromPlan, loadLocally, saveLocally, type BuilderDraft } from '#lib/builder';
   import ActivityLog from '#lib/ActivityLog.svelte';
   import { cadenceEveryPhrase } from '#lib/cadence';
+  import { EMPTY_TALLY, setPromptAnswers } from '#lib/prompt-answers';
   import Stage from '#lib/ui/Stage.svelte';
   import Rail, { type RailItem } from '#lib/ui/Rail.svelte';
   import Sheet from '#lib/ui/Sheet.svelte';
   import ThemeSwitch from '#lib/ui/ThemeSwitch.svelte';
   import { UndoStack, setUndoContext } from '#lib/ui/undo.svelte';
+  import ViewSheet from '#lib/ui/ViewSheet.svelte';
   import AgentDesk, { type AgentPeer, type AgentThreadEntry } from '#lib/room/AgentDesk.svelte';
   import Chat from '#lib/room/Chat.svelte';
   import Console from '#lib/room/Console.svelte';
   import ConsolePanel from '#lib/room/ConsolePanel.svelte';
+  import FacilitatorCard from '#lib/room/FacilitatorCard.svelte';
   import ProgressLine from '#lib/room/ProgressLine.svelte';
+  import PromptCard from '#lib/room/PromptCard.svelte';
   import { waitingLine } from '#lib/room/cohort-state';
   import Door from '#lib/room/Door.svelte';
   import PersonalLinks from '#lib/room/PersonalLinks.svelte';
@@ -94,7 +98,6 @@
   import { GuestSession, type GuestRefusal } from '#lib/guest-session';
   import Proposals from '#lib/room/Proposals.svelte';
   import Roster from '#lib/room/Roster.svelte';
-  import StepAnchor from '#lib/room/StepAnchor.svelte';
   import StepComposer from '#lib/room/StepComposer.svelte';
   import type { TimerActions } from '#lib/room/timer-control';
   import {
@@ -107,6 +110,7 @@
     Copy,
     DoorOpen,
     MessageSquare,
+    SlidersHorizontal,
     Undo2,
   } from '@lucide/svelte';
   import {
@@ -353,6 +357,8 @@
   let agentOpen = $state(false);
   let instructionsOpen = $state(false);
   let boardsOpen = $state(false);
+  /** The View sheet: simple view, calm mode and theme (kept on this device). */
+  let viewOpen = $state(false);
   /** The compact identity sheet: name, role, how the room runs and the theme. */
   let youOpen = $state(false);
   /** The facilitator's console is collapsed by default to the timer and "Next step". */
@@ -368,7 +374,16 @@
   /** Opens one sheet and closes the others: Chat and Controls are never open together. */
   function openSheet(
     name:
-      'instructions' | 'chat' | 'history' | 'lobby' | 'console' | 'agent' | 'boards' | 'you' | null,
+      | 'instructions'
+      | 'chat'
+      | 'history'
+      | 'lobby'
+      | 'console'
+      | 'agent'
+      | 'boards'
+      | 'view'
+      | 'you'
+      | null,
   ): void {
     instructionsOpen = name === 'instructions';
     chatOpen = name === 'chat';
@@ -377,6 +392,7 @@
     consoleOpen = name === 'console';
     agentOpen = name === 'agent';
     boardsOpen = name === 'boards';
+    viewOpen = name === 'view';
     youOpen = name === 'you';
   }
   /** The LS builder reads localStorage, which a prerender-free page can only touch on mount. */
@@ -458,6 +474,20 @@
     },
   });
   let flowView = $state<FlowView | null>(null);
+  // One-tap answers on prompt cards read the running step's tallies from the view and send
+  // `answerPrompt` through the flow (ADR 0056). Context is set once at init; the closures read
+  // the reactive state when called.
+  setPromptAnswers({
+    tally: (target) => {
+      const view = flowView;
+      if (view === null) return EMPTY_TALLY;
+      const entry = view.promptAnswers.find((candidate) => candidate.target === target);
+      return entry === undefined ? EMPTY_TALLY : { counts: entry.counts, mine: entry.mine };
+    },
+    answer: (target, answer) => {
+      flow?.answerPrompt(target, answer);
+    },
+  });
   /** The scope Motion measures when a view change moves cards (motion.ts `transition`). */
   let surfaceRoot = $state<HTMLDivElement | null>(null);
   /** When that view's countdown was measured, and the local clock the page renders it with. */
@@ -602,6 +632,8 @@
       return isCustomStructureId(entry.structureId) ? `${title} · Custom` : title;
     }) ?? [],
   );
+  /** Every string entry's structure id, in string order: each progress segment's category. */
+  const structureIds = $derived(sessionState?.string.steps.map((entry) => entry.structureId) ?? []);
 
   /** The facilitator's timer controls; only the facilitator's time pill is given them. */
   const timerActions: TimerActions = {
@@ -1492,7 +1524,7 @@
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
   });
-  const showAnchor = $derived(running || (preStart && wide));
+  const showAnchor = $derived(preStart && wide);
   const showConsole = $derived(running && flowView?.canFacilitate === true);
   /** The line a member sees while their cohort node is closed and the next has not opened. */
   const cohortWait = $derived(waitingLine(flowView?.cohort ?? null));
@@ -1527,6 +1559,46 @@
     return stop === -1 ? trimmed : trimmed.slice(0, stop + 1);
   }
   const currentPlanStep = $derived(structure?.steps.find((step) => step.id === flowView?.stepId));
+  /**
+   * What comes after the running step, for the prompt card's "Next:" line: the next step of
+   * this structure (or the step a widening advance lands on), else the next structure's first
+   * step. Absent on the last step of the last structure.
+   */
+  const nextUp = $derived.by(() => {
+    if (!flowView) return undefined;
+    const active = flowView;
+    const steps = active.structureSteps;
+    const at = steps.findIndex((step) => step.id === active.stepId);
+    const skippedTo = active.nextSkips.at(-1)?.landedOn;
+    const nextId = skippedTo ?? (at >= 0 ? steps[at + 1]?.id : undefined);
+    if (nextId !== undefined) {
+      const nextPlan = structure?.steps.find((step) => step.id === nextId);
+      const title = nextPlan?.title ?? steps.find((step) => step.id === nextId)?.title ?? nextId;
+      return {
+        kind: 'step' as const,
+        title,
+        structureId: active.structureId,
+        planStep: nextPlan,
+      };
+    }
+    if (at >= 0 ? at + 1 >= steps.length : active.stepIndex + 1 >= active.stepCount) {
+      const nextEntry = sessionState?.string.steps[active.structureIndex + 1];
+      const nextStructure = nextEntry
+        ? sessionState?.string.structures.find(
+            (candidate) => candidate.id === nextEntry.structureId,
+          )
+        : undefined;
+      if (nextStructure) {
+        return {
+          kind: 'structure' as const,
+          title: nextStructure.title,
+          structureId: nextStructure.id,
+          planStep: nextStructure.steps[0],
+        };
+      }
+    }
+    return undefined;
+  });
   const facilitatorNote = $derived(currentPlanStep?.facilitatorNote);
   const facilitatorSay = $derived(currentPlanStep?.say);
   /**
@@ -1899,6 +1971,15 @@
       testid: 'rail-history',
       onclick: () => openSheet('history'),
     },
+    {
+      id: 'view',
+      label: 'View',
+      icon: SlidersHorizontal,
+      active: viewOpen,
+      controls: 'sheet-view',
+      testid: 'rail-view',
+      onclick: () => openSheet(viewOpen ? null : 'view'),
+    },
     ...(canAdmit && sessionStage
       ? [
           {
@@ -2004,6 +2085,7 @@
       {timeUp}
       timeTestId={showConsole ? 'time-left' : 'my-time-left'}
       {structureTitles}
+      {structureIds}
       actions={showConsole ? timerActions : undefined}
       identity={identityChip}
       roomId={data.roomId}
@@ -2148,28 +2230,41 @@
 {/snippet}
 
 {#snippet anchorNode()}
+  {#if preStart}
+    {@render preStartPanel()}
+  {/if}
+{/snippet}
+
+{#snippet promptNode()}
   {#if running && flowView}
     {#if cohortWaiting}
       <p
-        class="mx-4 mb-2 rounded-field bg-base-200 px-3 py-2 text-sm font-semibold md:mx-0"
+        class="mb-2 rounded-field bg-base-200 px-3 py-2 text-sm font-semibold"
         role="status"
         data-testid="cohort-waiting"
       >
         {cohortWait}
       </p>
     {/if}
-    {#key `${flowView.structureIndex}:${flowView.stepId}:${flowView.round}:${flowView.cohort?.myNode ?? ''}`}
-      <div in:fly={{ y: 24, duration: reducedMotion() ? 0 : 360, easing: quintOut }}>
-        <StepAnchor
-          view={flowView}
-          ownPeerId={flow?.ownPeerId ?? ''}
-          onMore={() => openSheet('instructions')}
-          guide={facilitatorGuide}
-        />
-      </div>
-    {/key}
-  {:else if preStart}
-    {@render preStartPanel()}
+    <div class="prompt-strip-inner">
+      {#key `${flowView.structureIndex}:${flowView.stepId}:${flowView.round}:${flowView.cohort?.myNode ?? ''}`}
+        <div
+          class="prompt-card-slot"
+          in:fly={{ y: 24, duration: reducedMotion() ? 0 : 360, easing: quintOut }}
+        >
+          <PromptCard
+            view={flowView}
+            ownPeerId={flow?.ownPeerId ?? ''}
+            onMore={() => openSheet('instructions')}
+            planStep={currentPlanStep}
+            next={nextUp}
+          />
+        </div>
+      {/key}
+      {#if facilitatorGuide && flowView.canFacilitate}
+        <FacilitatorCard guide={facilitatorGuide} />
+      {/if}
+    </div>
   {/if}
 {/snippet}
 
@@ -2332,6 +2427,7 @@
       />
       <SideBoards
         boards={flowView.boards}
+        structureId={flowView.structureId}
         ownPeerId={flow?.ownPeerId ?? ''}
         openFirst={isNextStepStep(flowView)}
         canFacilitate={flowView.canFacilitate}
@@ -2574,6 +2670,10 @@
     </div>
   </Sheet>
 
+  <Sheet bind:open={viewOpen} id="sheet-view" title="View" testid="sheet-view">
+    <ViewSheet bind:open={viewOpen} />
+  </Sheet>
+
   <Sheet
     bind:open={instructionsOpen}
     id="sheet-instructions"
@@ -2737,6 +2837,7 @@
   <Stage
     label="Room"
     top={removed || displaced ? undefined : topNode}
+    prompt={!removed && !displaced && running && flowView ? promptNode : undefined}
     anchor={!removed && !displaced && showAnchor ? anchorNode : undefined}
     rail={removed || displaced ? undefined : railNode}
     overlay={removed || displaced ? undefined : overlayNode}
@@ -2901,7 +3002,7 @@
           </div>
         {:else if flowView}
           <div
-            class="surface-root flex h-full min-h-0 flex-col"
+            class="surface-root surface-fill flex min-h-0 flex-col"
             class:overflow-y-auto={exportInBoard}
             bind:this={surfaceRoot}
           >
@@ -3034,6 +3135,62 @@
 {/if}
 
 <style>
+  /* The prompt strip stacks the prompt card and the facilitator card on a phone and in the
+     column view; on a wide screen with room they sit side by side, wrapping otherwise. */
+  .prompt-strip-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  /* The card's own width decides its layout (a banner when wide), not the viewport's. */
+  .prompt-card-slot {
+    container: prompt / inline-size;
+    min-width: 0;
+  }
+  @media (min-width: 48rem) {
+    :global(.stage:not([data-column])) .prompt-strip-inner {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 1rem;
+    }
+    :global(.stage:not([data-column])) .prompt-card-slot {
+      flex: 1 1 34rem;
+      max-width: 72rem;
+    }
+    :global(.stage:not([data-column])) .prompt-strip-inner > :global(.facilitator-card) {
+      flex: 0 1 22rem;
+      max-width: 26rem;
+    }
+  }
+  /* Pinned at the board's left (Stage, 80rem up): the facilitator's card stacks under the
+     prompt card in the same column. */
+  @media (min-width: 80rem) {
+    :global(.stage:not([data-column])) .prompt-strip-inner {
+      flex-direction: column;
+      flex-wrap: nowrap;
+    }
+    :global(.stage:not([data-column])) .prompt-card-slot,
+    :global(.stage:not([data-column])) .prompt-strip-inner > :global(.facilitator-card) {
+      flex: none;
+      max-width: none;
+      width: 100%;
+    }
+  }
+
+  /* The surface fills what the board has left under the prompt card, so a surface's composer
+     sits in view at the board's lower edge; on a short screen it keeps a usable floor and the
+     board scrolls instead of the surface collapsing. */
+  .surface-fill {
+    height: max(calc(100cqh - var(--stage-prompt-h, 0px)), min(22rem, 100cqh));
+  }
+  /* In the column view the surface reads as a list under the prompt card, so the floor is low:
+     the surface's composer (its sticky dock) stays in view under a tall prompt card. */
+  :global(.stage[data-column]) .surface-fill {
+    height: max(calc(100cqh - var(--stage-prompt-h, 0px)), min(12rem, 100cqh));
+  }
+
   /* A waiting member sees their closed node's step read-only: no add/edit composers. */
   .cohort-read-only :global(.board-composer),
   .cohort-read-only :global(.tear-strip) {

@@ -284,3 +284,28 @@ button.spec-text-own {
 .reckoning-step-form .btn {
   grid-column: 2;
 }
+
+/* Column view: the columns stack in reading order, one full-width card per row, and every
+   control keeps a 44px target. */
+.spec-sieve.column-view {
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
+}
+.spec-sieve.column-view .reckoning-columns {
+  grid-template-columns: minmax(0, 1fr);
+}
+.spec-sieve.column-view .spec-list,
+.spec-sieve.column-view .struck-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.spec-sieve.column-view :is(.btn, select, input, textarea) {
+  min-height: 2.75rem;
+}
+.spec-sieve.column-view .spec-corner .btn,
+.spec-sieve.column-view .spec-tear {
+  min-width: 2.75rem;
+}
+.spec-sieve.column-view .struck-pile {
+  margin-top: 0.25rem;
+}

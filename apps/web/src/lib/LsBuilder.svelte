@@ -18,8 +18,10 @@
     X,
   } from '@lucide/svelte';
 
+  import CategoryGlyph from '#lib/CategoryGlyph.svelte';
   import StructureGlyph from '#lib/StructureGlyph.svelte';
   import StructureCard from '#lib/StructureCard.svelte';
+  import { CATEGORIES, category, categoryOf, type CategoryId } from '#lib/categories';
   import { CADENCE_EVERY_OPTIONS } from '#lib/cadence';
   import {
     afterFromParts,
@@ -234,7 +236,16 @@
   let stuckRung = $state<StuckRung | null>(null);
   /** The team condition filtering the picker, if any. */
   let teamCondition = $state<TeamCondition | null>(null);
-  const choices = $derived(ladder === 'stuck' ? palette(stuckRung) : palette(null, teamCondition));
+  /** The category filtering the picker, if any (in CATEGORIES order beside the filter chips). */
+  let categoryFilter = $state<CategoryId | null>(null);
+  const ladderChoices = $derived(
+    ladder === 'stuck' ? palette(stuckRung) : palette(null, teamCondition),
+  );
+  const choices = $derived(
+    categoryFilter === null
+      ? ladderChoices
+      : ladderChoices.filter((entry) => entry.category === categoryFilter),
+  );
   /** The string's side boards and the shipped presets it does not carry yet. */
   const boards = $derived(draft.boards ?? []);
   const missingBoards = $derived(
@@ -402,34 +413,42 @@
         {@const carryTargets = artifactsOf(entry.structureId, 'first', draft)}
         {@const mapping = newMapping(draft, index)}
         {@const noTargets = noCarryTargetsReason(entry.structureId, draft)}
+        {@const entryCategory = categoryOf(entry.structureId)}
         <li
-          class="flex flex-col gap-4 rounded-box bg-base-200 p-4 shadow-[var(--shadow-paper)]"
+          class="builder-entry flex flex-col gap-4 rounded-box bg-base-200 p-4 shadow-[var(--shadow-paper)]"
           data-testid="builder-entry"
           data-structure={entry.structureId}
+          data-category={entryCategory.id}
         >
           <div class="flex items-start gap-3">
             <span class="font-display text-4xl opacity-40" aria-hidden="true">{index + 1}</span>
-            <h4
-              class="font-display flex min-w-0 flex-1 items-center gap-2 pt-1 text-2xl"
-              data-testid="builder-entry-title"
-            >
-              <span class="sr-only">{index + 1}.</span>
-              <StructureGlyph structureId={entry.structureId} size={22} />
-              <span class="min-w-0">{structure?.title ?? entry.structureId}</span>
-              {#if structure && rungLabels(structure.serves) !== ''}
-                <span class="label-caps shrink-0 opacity-70" data-testid="builder-entry-rungs">
-                  {rungLabels(structure.serves)}
-                </span>
-              {/if}
-              {#if isCustomStructureId(entry.structureId)}
-                <span
-                  class="badge badge-outline badge-sm align-middle"
-                  data-testid="builder-entry-custom"
-                >
-                  Custom
-                </span>
-              {/if}
-            </h4>
+            <div class="flex min-w-0 flex-1 flex-col gap-1 pt-1">
+              <h4
+                class="font-display flex min-w-0 flex-wrap items-center gap-2 text-2xl"
+                data-testid="builder-entry-title"
+              >
+                <span class="sr-only">{index + 1}.</span>
+                <StructureGlyph structureId={entry.structureId} size={22} />
+                <span class="min-w-0">{structure?.title ?? entry.structureId}</span>
+                {#if structure && rungLabels(structure.serves) !== ''}
+                  <span class="label-caps shrink-0 opacity-70" data-testid="builder-entry-rungs">
+                    {rungLabels(structure.serves)}
+                  </span>
+                {/if}
+                {#if isCustomStructureId(entry.structureId)}
+                  <span
+                    class="badge badge-outline badge-sm align-middle"
+                    data-testid="builder-entry-custom"
+                  >
+                    Custom
+                  </span>
+                {/if}
+              </h4>
+              <span class="category-label" data-testid="builder-entry-category">
+                <CategoryGlyph id={entryCategory.id} size={14} />
+                {entryCategory.name}
+              </span>
+            </div>
             <div class="join">
               <button
                 type="button"
@@ -1150,10 +1169,12 @@
               type="button"
               class="btn btn-ghost btn-xs"
               data-testid="builder-show-all"
-              disabled={(ladder === 'stuck' ? stuckRung : teamCondition) === null}
+              disabled={(ladder === 'stuck' ? stuckRung : teamCondition) === null &&
+                categoryFilter === null}
               onclick={() => {
                 if (ladder === 'stuck') stuckRung = null;
                 else teamCondition = null;
+                categoryFilter = null;
               }}
             >
               Show all structures
@@ -1212,7 +1233,13 @@
           {/if}
           <p class="text-sm opacity-75" role="status" data-testid="builder-rung-count">
             {#if (ladder === 'stuck' ? stuckRung : teamCondition) === null}
-              Showing all {choices.length} structures.
+              {#if categoryFilter === null}
+                Showing all {choices.length} structures.
+              {:else}
+                Showing {choices.length}
+                {choices.length === 1 ? 'structure' : 'structures'} in {category(categoryFilter)
+                  .name}.
+              {/if}
             {:else}
               Showing {choices.length}
               {choices.length === 1 ? 'structure' : 'structures'} for this {ladder === 'stuck'
@@ -1221,13 +1248,50 @@
             {/if}
           </p>
         </div>
+        <div
+          class="flex flex-col gap-1.5"
+          role="group"
+          aria-label="Filter by category"
+          data-testid="builder-categories"
+        >
+          <span class="text-sm font-semibold">Category</span>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              class="builder-cat-chip rounded-field border px-2.5 py-1.5 text-sm transition-colors focus-visible:border-base-content"
+              class:is-picked={categoryFilter === null}
+              data-testid="builder-category-all"
+              aria-pressed={categoryFilter === null}
+              onclick={() => (categoryFilter = null)}
+            >
+              All categories
+            </button>
+            {#each CATEGORIES as item (item.id)}
+              <button
+                type="button"
+                class="builder-cat-chip rounded-field border px-2.5 py-1.5 text-sm transition-colors focus-visible:border-base-content"
+                class:is-picked={categoryFilter === item.id}
+                data-testid="builder-category"
+                data-category={item.id}
+                data-category-id={item.id}
+                aria-pressed={categoryFilter === item.id}
+                onclick={() => (categoryFilter = categoryFilter === item.id ? null : item.id)}
+              >
+                <CategoryGlyph id={item.id} size={14} />
+                {item.name}
+              </button>
+            {/each}
+          </div>
+        </div>
         <ul class="flex flex-col divide-y divide-base-300">
           {#each choices as choice (choice.id)}
             {@const previewStructure = structureOf(choice.id)}
+            {@const choiceCategory = categoryOf(choice.id)}
             <li
               class="flex flex-col gap-3 py-3"
               data-testid="builder-choice"
               data-structure={choice.id}
+              data-category={choiceCategory.id}
             >
               <div class="flex flex-wrap items-start gap-3">
                 <div class="flex min-w-0 flex-1 flex-col gap-1">
@@ -1235,6 +1299,10 @@
                     <span class="inline-flex items-center gap-2">
                       <StructureGlyph structureId={choice.id} size={18} />
                       {choice.title}
+                    </span>
+                    <span class="category-label" data-testid="builder-choice-category">
+                      <CategoryGlyph id={choiceCategory.id} size={14} />
+                      {choiceCategory.name}
                     </span>
                     {#if rungLabels(choice.serves) !== ''}
                       <span class="label-caps opacity-70" data-testid="builder-choice-rungs">
@@ -1599,3 +1667,41 @@
     </form>
   </section>
 </section>
+
+<style>
+  /* The builder's string cards carry their structure's category as a full 2px border in --cat. */
+  .builder-entry {
+    border: 2px solid var(--cat);
+  }
+
+  /* Category filter chips: the category's name in its hue, with a full border ring when picked. */
+  .builder-cat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    border-color: transparent;
+    background: transparent;
+    font-weight: 600;
+  }
+
+  .builder-cat-chip[data-category] {
+    color: var(--cat);
+  }
+
+  .builder-cat-chip:hover {
+    border-color: color-mix(in oklab, currentColor 40%, transparent);
+  }
+
+  .builder-cat-chip.is-picked {
+    border-color: var(--cat);
+    background: var(--cat-tint);
+    color: var(--color-base-content);
+  }
+
+  .builder-cat-chip[data-testid='builder-category-all'].is-picked {
+    border-color: var(--color-base-content);
+    background: var(--color-base-200);
+    color: var(--color-base-content);
+  }
+</style>

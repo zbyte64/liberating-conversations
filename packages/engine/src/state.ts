@@ -33,7 +33,7 @@ import type {
 import { BOARD_STEP_ID } from './model.js';
 import { carryIntoNode } from './cohort.js';
 import { DEFAULT_MEMBER_CAPABILITIES, holds, HOST_CAPABILITIES } from './capabilities.js';
-import { anonymizeScoreValues } from './privacy.js';
+import { anonymizeScoreValues, redactPromptAnswers } from './privacy.js';
 import { speakersOf } from './turn.js';
 
 export { BOARD_STEP_ID };
@@ -212,6 +212,15 @@ export function cloneState(state: SessionState): SessionState {
       : {}),
     ...(state.expansionAnswers !== undefined
       ? { expansionAnswers: state.expansionAnswers.map((answer) => ({ ...answer })) }
+      : {}),
+    ...(state.promptAnswers !== undefined
+      ? {
+          promptAnswers: state.promptAnswers.map((card) => ({
+            ...card,
+            counts: { ...card.counts },
+            answers: { ...card.answers },
+          })),
+        }
       : {}),
     ...(state.processChanges !== undefined
       ? {
@@ -486,8 +495,44 @@ function remapGridText(text: string, grid: GridPlan, from: string, to: string): 
   return changed ? JSON.stringify(next) : null;
 }
 
+/** Rename one person's prompt-card answers when their socket id changes (ADR 0056). */
+function renamePromptAnswers(state: Draft, from: string, to: string): void {
+  if (state.promptAnswers === undefined || from === to) return;
+  state.promptAnswers = state.promptAnswers.map((card) => {
+    const moved = card.answers[from];
+    if (moved === undefined) return card;
+    const answers = { ...card.answers };
+    delete answers[from];
+    if (answers[to] !== undefined) {
+      // Two sockets held an answer for the same person: keep one answer and lose the
+      // duplicate's count so the tally stays one per person.
+      const counts = { ...card.counts, [moved]: Math.max(0, card.counts[moved] - 1) };
+      return { ...card, answers, counts };
+    }
+    answers[to] = moved;
+    return { ...card, answers };
+  });
+}
+
+/** Remove a departed person's prompt-card answers and lower the counts they held (ADR 0056). */
+function dropPromptAnswers(state: Draft, peer: string): void {
+  if (state.promptAnswers === undefined) return;
+  const cards = state.promptAnswers.flatMap((card) => {
+    const answer = card.answers[peer];
+    if (answer === undefined) return [card];
+    const answers = { ...card.answers };
+    delete answers[peer];
+    const counts = { ...card.counts, [answer]: Math.max(0, card.counts[answer] - 1) };
+    const total = counts.agree + counts.unsure + counts.disagree + counts.heart;
+    return total === 0 ? [] : [{ ...card, answers, counts }];
+  });
+  if (cards.length === 0) delete state.promptAnswers;
+  else state.promptAnswers = cards;
+}
+
 /** Carry open seats, round seats, grid person references and commitment joins to a new socket id. */
 function moveIdentityReferences(state: Draft, from: string, to: string): void {
+  renamePromptAnswers(state, from, to);
   if (state.roleRound) {
     state.roleRound = cloneRoleRound({
       ...state.roleRound,
@@ -835,6 +880,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
     case 'memberLeft': {
       next.roster = next.roster.filter((member) => member.peer !== event.peer);
       next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);
+      dropPromptAnswers(next, event.peer);
       // A person's own notes leave with them; their group keeps its id so a re-admitted peer
       // can be placed back among familiar faces. String-level board notes stay on the board.
       next.artifacts = next.artifacts.filter(
@@ -852,6 +898,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
     case 'kicked': {
       next.roster = next.roster.filter((member) => member.peer !== event.peer);
       next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);
+      dropPromptAnswers(next, event.peer);
       next.artifacts = next.artifacts.filter(
         (artifact) =>
           artifact.stepId === BOARD_STEP_ID ||
@@ -941,6 +988,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.plannedString = cloneString(event.string);
       next.entryStartedAt = at;
       next.expansionAnswers = [];
+      delete next.promptAnswers;
       delete next.processChanges;
       next.stringIndex = event.stringIndex;
       delete next.dueReviews;
@@ -1040,6 +1088,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       }
       next.summary = null;
       next.gate = null;
+      delete next.promptAnswers;
       next.cohorts = event.cohorts ? cloneCohortSpan(event.cohorts) : null;
       // A rotation's seats and rounds travel with the event, so every replica computes the
       // same next round without keeping any history of other steps.
@@ -1579,6 +1628,49 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       ].slice(-8);
       return next;
     }
+    case 'promptAnswered': {
+      const same = (card: {
+        readonly entry: number;
+        readonly stepId: string;
+        readonly round: number;
+        readonly nodeId?: string;
+        readonly target: string;
+      }): boolean =>
+        card.entry === event.entry &&
+        card.stepId === event.stepId &&
+        card.round === event.round &&
+        card.nodeId === event.nodeId &&
+        card.target === event.target;
+      const existing = (next.promptAnswers ?? []).find(same);
+      const answers = { ...(existing?.answers ?? {}) };
+      if (event.peer !== '') {
+        if (event.answer === null) delete answers[event.peer];
+        else answers[event.peer] = event.answer;
+      }
+      const counts = { ...event.counts };
+      const total = counts.agree + counts.unsure + counts.disagree + counts.heart;
+      const card = {
+        entry: event.entry,
+        stepId: event.stepId,
+        round: event.round,
+        ...(event.nodeId !== undefined ? { nodeId: event.nodeId } : {}),
+        target: event.target,
+        counts,
+        answers,
+      };
+      const others = (next.promptAnswers ?? []).filter((candidate) => !same(candidate));
+      if (total === 0) {
+        if (others.length === 0) delete next.promptAnswers;
+        else next.promptAnswers = others;
+      } else if (existing !== undefined) {
+        next.promptAnswers = (next.promptAnswers ?? []).map((candidate) =>
+          same(candidate) ? card : candidate,
+        );
+      } else {
+        next.promptAnswers = [...others, card];
+      }
+      return next;
+    }
     case 'expansionAnswered': {
       const others = (next.expansionAnswers ?? []).filter(
         (answer) => !(answer.proposalId === event.proposalId && answer.peer === event.peer),
@@ -2024,5 +2116,8 @@ export function redactForAgent(state: SessionState, agentPeer: string): SessionS
   next.entryTags = next.entryTags.filter((entry) =>
     kept.has(`${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}`),
   );
+  if (next.promptAnswers !== undefined) {
+    next.promptAnswers = redactPromptAnswers(next.promptAnswers, agentPeer);
+  }
   return next;
 }

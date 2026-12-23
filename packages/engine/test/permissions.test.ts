@@ -337,6 +337,7 @@ const SAMPLE: Record<Command['type'], Command> = {
   skipTimer: { type: 'skipTimer' },
   // Phase 3 artifacts: a dot for somebody else's note, and a note of one's own.
   vote: { type: 'vote', artifactId: 'dots', forOwner: 'mate', forId: 'notes', side: 'yes' },
+  answerPrompt: { type: 'answerPrompt', target: 'step', answer: 'agree' },
   choose: { type: 'choose', artifactId: 'pick', noteId: 'n1', option: 'agree' },
   confirmProposal: { type: 'confirmProposal', artifactId: 'notes', noteId: 'n1' },
   recordDecisions: { type: 'recordDecisions', proposals: 'notes' },

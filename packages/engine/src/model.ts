@@ -883,6 +883,30 @@ export interface ExpansionAnswer {
   readonly at: number;
 }
 
+/** The four one-tap answers on a prompt card (ADR 0056). */
+export type PromptAnswer = 'agree' | 'unsure' | 'disagree' | 'heart';
+
+/**
+ * One prompt card's answers in one step instance (ADR 0056): one answer per peer per target,
+ * replaceable and withdrawable. `counts` is what the room sees; `answers` names who gave
+ * which answer and never leaves the full host state (redacted copies keep the viewer's own
+ * answer and the counts).
+ */
+export interface PromptAnswerCard {
+  /** The string entry (structure instance) the step runs in. */
+  readonly entry: number;
+  readonly stepId: string;
+  readonly round: number;
+  /** Set inside a cohort span: the node whose step instance this is. */
+  readonly nodeId?: string;
+  /** The prompt card: `'step'` or `'zone:<zoneId>'`. */
+  readonly target: string;
+  /** How many people gave each answer. */
+  readonly counts: Readonly<Record<PromptAnswer, number>>;
+  /** One answer per peer who has answered. */
+  readonly answers: Readonly<Record<string, PromptAnswer>>;
+}
+
 /** The kinds of process change a room may propose by consent (ADR 0054). */
 export type ProcessChangeKind = 'extend' | 'skip' | 'repeat' | 'next-structure' | 'other';
 
@@ -1141,6 +1165,11 @@ export interface SessionState {
   readonly entryStartedAt?: number;
   /** Answers to open expansion proposals, one per peer per proposal (ADR 0053). */
   readonly expansionAnswers?: readonly ExpansionAnswer[];
+  /**
+   * One-tap answers on the running step instance's prompt cards (ADR 0056). Absent until
+   * somebody answers in the current step; cleared when the step changes.
+   */
+  readonly promptAnswers?: readonly PromptAnswerCard[];
   /** Process changes proposed in this session and how each ended (ADR 0054). */
   readonly processChanges?: readonly ProcessChange[];
   /** Host-clock timestamp of the last applied event. */
@@ -1627,6 +1656,15 @@ export type Command =
       readonly option: 'agree' | 'not-yet' | 'object' | null;
     }
   /**
+   * Give, change or withdraw one's own one-tap answer on a prompt card (ADR 0056). It applies
+   * to the running step instance; `target` is `'step'` or `'zone:<zoneId>'`.
+   */
+  | {
+      readonly type: 'answerPrompt';
+      readonly target: string;
+      readonly answer: PromptAnswer | null;
+    }
+  /**
    * Ask the room to change the process by consent (ADR 0054): extend the current step by
    * `minutes`, skip or repeat it, change the next structure on a summary (`entry`, optional
    * `structure` and `following`, exactly as `changeNext`), or `other` free text that applies
@@ -2098,6 +2136,23 @@ export type Event =
       readonly proposalId: string;
       readonly peer: string;
       readonly option: 'agree' | 'not-yet' | 'object' | null;
+      readonly at: number;
+    }
+  /**
+   * One person gave, changed or withdrew a one-tap answer on a prompt card (ADR 0056).
+   * `counts` is the tally after the change so a redacted log still carries the room's counts;
+   * `peer` is blank and `answer` null in a redacted copy of somebody else's answer.
+   */
+  | {
+      readonly type: 'promptAnswered';
+      readonly entry: number;
+      readonly stepId: string;
+      readonly round: number;
+      readonly nodeId?: string;
+      readonly target: string;
+      readonly peer: string;
+      readonly answer: PromptAnswer | null;
+      readonly counts: Readonly<Record<PromptAnswer, number>>;
       readonly at: number;
     }
   /** One note card moved on its board. */

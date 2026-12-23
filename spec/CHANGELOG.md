@@ -3,6 +3,31 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-23 — one-tap prompt answers
+
+Additive, no version bump (ADR 0056). No structure schema change: answers ride the existing
+flow bodies and state.
+
+- **Prompt answers.** `answerPrompt { target, answer }` (`contribute`) gives, changes or
+  withdraws the sender's own one-tap answer on the running step instance's prompt card:
+  `target` is `'step'` or `'zone:<id>'` (non-empty, at most 80 characters); `answer` is
+  `'agree' | 'unsure' | 'disagree' | 'heart'` or `null` to withdraw. One answer per peer per
+  target; a new answer replaces the old one and a repeated answer or empty withdrawal emits
+  nothing. It follows `vote`/`postNote` authorisation (`contribute`, `agents-excluded`, gate
+  and cohort refusals, `no-session`/`invalid` outside a running step). The answer is scoped
+  to the step instance: string entry, step id, round and the sender's open cohort node. Event
+  `promptAnswered { entry, stepId, round, nodeId?, target, peer, answer, counts, at }`; optional
+  state list `promptAnswers: { entry, stepId, round, nodeId?, target, counts, answers }[]`,
+  cleared when the step changes. The room sees `counts` only: redacted views, snapshots,
+  exports and events keep the tallies and at most the viewer's own answer (others are
+  `peer: ''`, `answer: null`), a rekey carries a person's answers to the new id, and a
+  departure/kick drops them and lowers the count. `FlowView.promptAnswers` is
+  `{ target, counts, mine }[]` for the current step; `FlowSession.answerPrompt` and
+  `ResilientFlow.answerPrompt` wrap the command.
+- **MCP and resources.** Bridge tool `answer_prompt { target, answer }` (`contribute`) sends
+  the agent's own answer; `libcon://step` carries `promptAnswers` (counts and the agent's own
+  answer).
+
 ## 2026-12-22 — process changes by consent and the range-of-tolerance figure
 
 Additive, no version bump (ADR 0054; catalog §10 smaller notes). No structure schema change:

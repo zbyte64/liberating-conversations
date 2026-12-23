@@ -5,6 +5,7 @@
   import SummaryScreen from '#lib/SummaryScreen.svelte';
   import ProcessChangePanel from '#lib/room/ProcessChangePanel.svelte';
   import { refusalSentence } from '#lib/room/refusal';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { isNextStepStep } from '#lib/surfaces/boards';
   import { openSeatsState } from '#lib/surfaces/spotlight';
   import GridBoard from '#lib/surfaces/GridBoard.svelte';
@@ -15,13 +16,14 @@
   import SpeakingOrderStrip from '#lib/room/SpeakingOrderStrip.svelte';
   import { surfaceFor } from '#lib/surfaces/index';
 
-  // The board of a running session: what the step collects. The step's name, round, prompt and
-  // time live in the anchor (`lib/room/StepAnchor.svelte`); the facilitator's controls live in
-  // the console overlay (`lib/room/Console.svelte`). Everything here renders from one `FlowView`.
+  // The board of a running session: what the step collects. The step's name, round and prompt
+  // live on the prompt card (`lib/room/PromptCard.svelte`) and the time in the top line; the
+  // facilitator's controls live in the console (`lib/room/Console.svelte`). Everything here
+  // renders from one `FlowView`.
   //
   // A step that declares a `surface` renders the component it names (`surfaces/`) in place of
   // the generic cards; a step that declares none renders the cards its artifacts collect. The
-  // writing a generic step asks for sits in the anchor (`room/StepComposer.svelte`).
+  // writing a generic step asks for sits in the stage's dock (`room/StepComposer.svelte`).
 
   interface Props {
     readonly view: FlowView;
@@ -274,6 +276,8 @@
     timeBoxOverrun,
   }: Props = $props();
 
+  const column = $derived(viewPrefs.column);
+
   /** The purpose-built surface this step declares, when this build can draw it. */
   const surface = $derived(surfaceFor(view.surface?.component));
 
@@ -467,7 +471,7 @@
       {@const Surface = surface}
       <!-- The companion panels above take vertical space; on a narrow stage the surface keeps a
            usable minimum height and the board region scrolls instead of collapsing to nothing. -->
-      <div class="flex-1 min-h-[16rem] md:min-h-0">
+      <div class="flex-1 min-h-[16rem] md:min-h-0" data-column={column ? '' : undefined}>
         <Surface
           {view}
           {timeLeft}
@@ -515,12 +519,16 @@
       {/if}
       {#if view.grids.length === 0 || view.scores.length > 0 || genericArtifacts.length > 0}
         <!-- A step with no surface of its own: what it collected, laid out across the board in as
-             many columns as the width holds. -->
+             many columns as the width holds; in the column view it is one column. -->
         <div
-          class="grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] content-start gap-x-10 gap-y-10 overflow-y-auto p-1 md:p-3"
+          class={column
+            ? 'artifacts-column grid min-h-0 flex-1 grid-cols-1 content-start gap-y-10 overflow-y-auto p-1 md:p-3'
+            : 'grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] content-start gap-x-10 gap-y-10 overflow-y-auto p-1 md:p-3'}
+          data-column={column ? '' : undefined}
         >
           <ArtifactPanels
             artifacts={genericArtifacts}
+            structureId={view.structureId}
             dots={view.dots}
             placements={view.placements}
             choices={view.choices}
@@ -554,6 +562,7 @@
         <SideBoards
           boards={view.boards}
           {ownPeerId}
+          structureId={view.structureId}
           roster={view.roster}
           openFirst
           canFacilitate={view.canFacilitate}

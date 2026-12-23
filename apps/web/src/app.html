@@ -13,6 +13,15 @@
         if (pinned === 'libcon-day' || pinned === 'libcon-night') {
           document.documentElement.setAttribute('data-theme', pinned);
         }
+        // How this device shows a room (lib/ui/view-prefs.svelte.ts): the column view pinned
+        // on or off, and calm mode.
+        var simple = localStorage.getItem('libcon.simple');
+        if (simple === 'on' || simple === 'off') {
+          document.documentElement.setAttribute('data-simple', simple);
+        }
+        if (localStorage.getItem('libcon.calm') === 'on') {
+          document.documentElement.setAttribute('data-calm', '');
+        }
       } catch (_) {}
     </script>
     %sveltekit.head%

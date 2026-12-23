@@ -42,10 +42,13 @@ const PAPER_SHADOW = 'var(--shadow-paper)';
 const LIFTED_SHADOW = 'var(--shadow-lifted)';
 
 let reduceQuery: MediaQueryList | undefined;
-/** The one place prefers-reduced-motion is read (VISUAL_LIBRARIES.md §1 rule 6). */
+/**
+ * The one place prefers-reduced-motion is read (VISUAL_LIBRARIES.md §1 rule 6). Calm mode
+ * (`data-calm` on <html>, lib/ui/view-prefs.svelte.ts) asks for the same instant changes.
+ */
 export function reducedMotion(): boolean {
   reduceQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)');
-  return reduceQuery.matches;
+  return reduceQuery.matches || document.documentElement.hasAttribute('data-calm');
 }
 
 /**

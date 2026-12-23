@@ -44,6 +44,7 @@ import {
   type PeerLivenessView,
   type ProcessChangeKind,
   type ProcessChangeOption,
+  type PromptAnswer,
   type ResilienceLink,
   type PromotionInfo,
   type ScoreValue,
@@ -1497,6 +1498,14 @@ export class ResilientFlow {
   /** Remove somebody from the session (`host:kick`): the engine bans the peer for the room. */
   kick(peer: string): void {
     this.command({ type: 'kick', peer });
+  }
+
+  /**
+   * Give, change or withdraw this person's one-tap answer on the running step's prompt card
+   * (ADR 0056): `target` is `'step'` or `'zone:<zoneId>'`; `null` withdraws.
+   */
+  answerPrompt(target: string, answer: PromptAnswer | null): void {
+    this.command({ type: 'answerPrompt', target, answer });
   }
 
   /** One dot for somebody's entry or note card (`vote`), or the same command to take it back. */

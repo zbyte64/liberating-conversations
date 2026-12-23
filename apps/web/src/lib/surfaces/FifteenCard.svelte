@@ -18,6 +18,9 @@
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf, type BoardCard } from '#lib/surfaces/board';
   import {
     CONTROL_FLAG,
@@ -170,6 +173,10 @@
     void tick().then(() => editButton?.focus());
   });
 
+  const column = $derived(viewPrefs.column);
+  const boardLabel = $derived(
+    view.artifacts.find((value) => value.artifactId === NOTES)?.label ?? 'My 15%',
+  );
   const guide = $derived(
     consulting || together
       ? 'The cards you and your group brought. Cards you kept back stay with you in “Kept with you”; ask what would make each card easier and offer help under it.'
@@ -233,6 +240,7 @@
       </p>
       <ul class="fifteen-kept-list">
         {#each kept as card (card.noteId)}
+          {@const symbols = symbolsOf(card.text)}
           <li
             class="sticky-note wall-note held"
             data-testid="fifteen-kept-card"
@@ -240,7 +248,16 @@
             style:background={inkOfCard(card, view.roster)}
             style:--tilt="{tiltOf(card.noteId)}deg"
           >
-            <p class="note-text">{card.text}</p>
+            {#if symbols !== null}
+              <p class="note-text symbol-text">
+                <span class="symbol-glyphs" aria-hidden="true">
+                  {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
+                </span>
+                <span class="sr-only">{card.text}</span>
+              </p>
+            {:else}
+              <p class="note-text">{card.text}</p>
+            {/if}
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
               <RelayedBy name={card.relayedBy} />
@@ -281,8 +298,20 @@
     {#if helps.length > 0}
       <ul class="fifteen-help-list">
         {#each helps as note (note.noteId)}
+          {@const symbolHelp = symbolsOf(note.text)}
           <li class="fifteen-help-note" data-testid="fifteen-help-note" data-note={note.noteId}>
-            <p class="fifteen-help-text">{note.text}</p>
+            {#if symbolHelp !== null}
+              <p class="fifteen-help-text symbol-text">
+                <span class="symbol-glyphs" aria-hidden="true">
+                  {#each symbolHelp as symbol, symbolIndex (symbolIndex)}<span>
+                      {symbol}
+                    </span>{/each}
+                </span>
+                <span class="sr-only">{note.text}</span>
+              </p>
+            {:else}
+              <p class="fifteen-help-text">{note.text}</p>
+            {/if}
             <span class="fifteen-help-by">
               {note.ownerName}
               <RelayedBy name={note.relayedBy} />
@@ -347,7 +376,12 @@
   </div>
 {/snippet}
 
-<section class="surface fifteen-card" data-testid="fifteen-card" aria-labelledby="fifteen-heading">
+<section
+  class="surface fifteen-card"
+  data-testid="fifteen-card"
+  data-column={column ? '' : undefined}
+  aria-labelledby="fifteen-heading"
+>
   <h3 id="fifteen-heading" class="sr-only">My 15%</h3>
 
   {#if sharing}
@@ -377,13 +411,23 @@
             }}></textarea>
         </form>
       {:else}
+        {@const nextSymbols = symbolsOf(nextText)}
         <article
           class="sticky-note fifteen-next-card"
           data-testid="fifteen-next-step"
           style:background={inkOfCard(myNext ?? { owner: ownPeerId }, view.roster)}
           style:--tilt="{tiltOf(myNext?.noteId ?? 'next-step')}deg"
         >
-          <p class="note-text">{nextText}</p>
+          {#if nextSymbols !== null}
+            <p class="note-text symbol-text">
+              <span class="symbol-glyphs" aria-hidden="true">
+                {#each nextSymbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
+              </span>
+              <span class="sr-only">{nextText}</span>
+            </p>
+          {:else}
+            <p class="note-text">{nextText}</p>
+          {/if}
           <footer class="note-foot">
             <span class="note-author">You</span>
             <button
@@ -400,17 +444,25 @@
       {/if}
     </div>
 
-    <h4 class="fifteen-label">Brought to the room</h4>
-    <div class="fifteen-board-row">
-      <NoteBoard
-        cards={brought}
-        {ownPeerId}
-        roster={view.roster}
-        stepId={view.stepId}
-        readOnly
-        testId="fifteen-harvest"
-        emptyText="Nobody has brought a card to the room yet."
+    <div class="prompt-stack">
+      <ZonePrompt
+        structureId={view.structureId}
+        groupId="fifteen:harvest"
+        label="Brought to the room"
+        count={brought.length}
+        answers={false}
       />
+      <div class="fifteen-board-row">
+        <NoteBoard
+          cards={brought}
+          {ownPeerId}
+          roster={view.roster}
+          stepId={view.stepId}
+          readOnly
+          testId="fifteen-harvest"
+          emptyText="Nobody has brought a card to the room yet."
+        />
+      </div>
     </div>
 
     {@render keptStrip()}
@@ -419,6 +471,7 @@
     {#if roomNext.length > 0}
       <ul class="fifteen-next-list" data-testid="fifteen-next-steps">
         {#each roomNext as value (value.owner)}
+          {@const nextSymbols = symbolsOf(value.text)}
           <li
             class="sticky-note wall-note"
             data-testid="fifteen-next-other"
@@ -426,7 +479,18 @@
             style:background={inkOfCard(value, view.roster)}
             style:--tilt="{tiltOf(value.noteId ?? value.owner)}deg"
           >
-            <p class="note-text">{value.text}</p>
+            {#if nextSymbols !== null}
+              <p class="note-text symbol-text">
+                <span class="symbol-glyphs" aria-hidden="true">
+                  {#each nextSymbols as symbol, symbolIndex (symbolIndex)}<span>
+                      {symbol}
+                    </span>{/each}
+                </span>
+                <span class="sr-only">{value.text}</span>
+              </p>
+            {:else}
+              <p class="note-text">{value.text}</p>
+            {/if}
             <footer class="note-foot">
               <span class="note-author">{value.ownerName}</span>
               <RelayedBy name={value.relayedBy} />
@@ -438,75 +502,83 @@
       <p class="wall-empty" data-testid="fifteen-next-empty">Nobody has written a next step yet.</p>
     {/if}
   {:else}
-    <p class="fifteen-guide" data-testid="fifteen-guide">{guide}</p>
-    <div class="fifteen-board-row">
-      <NoteBoard
-        cards={boardCards}
-        {ownPeerId}
-        roster={view.roster}
-        stepId={view.stepId}
-        testId="fifteen-board"
-        composerPlaceholder="Add a card… Enter to post"
-        emptyText="Write the part you can act on yourself."
-        onAdd={(text) => onSaveNote(NOTES, text)}
-        onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-        onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-        onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-        cardAttachments={helpArtifact === undefined ? undefined : helpThread}
-      >
-        {#snippet cardExtras(card)}
-          {@const tags = flagsFor(card)}
-          {#if card.owner === ownPeerId}
-            {#if card.status === SHARED_STATUS}
-              <AudienceTag audience="group" label="Shared with group" testId="fifteen-shared" />
-            {:else}
-              <AudienceTag audience="you" testId="fifteen-only-you" />
-            {/if}
-            <button
-              type="button"
-              class="btn btn-xs"
-              class:btn-primary={tags.includes(CONTROL_FLAG)}
-              data-testid="flag-control"
-              aria-pressed={tags.includes(CONTROL_FLAG)}
-              onclick={(event) => {
-                // A mark is not a tap on the card: it must not open the card's editor.
-                event.stopPropagation();
-                toggle(card, CONTROL_FLAG);
-              }}
-            >
-              <Check size={14} aria-hidden="true" />
-              No permission needed
-            </button>
-            <button
-              type="button"
-              class="btn btn-xs"
-              class:btn-primary={card.status === SHARED_STATUS}
-              data-testid="flag-share"
-              aria-pressed={card.status === SHARED_STATUS}
-              onclick={(event) => {
-                event.stopPropagation();
-                onMarkNote(
-                  card.artifactId,
-                  card.noteId,
-                  card.status === SHARED_STATUS ? null : SHARED_STATUS,
-                );
-              }}
-            >
+    <div class="prompt-stack">
+      <ZonePrompt
+        structureId={view.structureId}
+        groupId={NOTES}
+        label={boardLabel}
+        prompt={guide}
+        count={boardCards.length}
+      />
+      <div class="fifteen-board-row">
+        <NoteBoard
+          cards={boardCards}
+          {ownPeerId}
+          roster={view.roster}
+          stepId={view.stepId}
+          testId="fifteen-board"
+          composerPlaceholder="Add a card… Enter to post"
+          emptyText="Write the part you can act on yourself."
+          onAdd={(text) => onSaveNote(NOTES, text)}
+          onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+          onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+          onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+          cardAttachments={helpArtifact === undefined ? undefined : helpThread}
+        >
+          {#snippet cardExtras(card)}
+            {@const tags = flagsFor(card)}
+            {#if card.owner === ownPeerId}
               {#if card.status === SHARED_STATUS}
-                <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
+                <AudienceTag audience="group" label="Shared with group" testId="fifteen-shared" />
               {:else}
-                <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" />
+                <AudienceTag audience="you" testId="fifteen-only-you" />
               {/if}
-              {card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group'}
-            </button>
-          {:else if tags.includes(CONTROL_FLAG)}
-            <span class="fifteen-mark" data-testid="flag-control-mark">
-              <Check size={12} aria-hidden="true" />
-              No permission needed
-            </span>
-          {/if}
-        {/snippet}
-      </NoteBoard>
+              <button
+                type="button"
+                class="btn btn-xs"
+                class:btn-primary={tags.includes(CONTROL_FLAG)}
+                data-testid="flag-control"
+                aria-pressed={tags.includes(CONTROL_FLAG)}
+                onclick={(event) => {
+                  // A mark is not a tap on the card: it must not open the card's editor.
+                  event.stopPropagation();
+                  toggle(card, CONTROL_FLAG);
+                }}
+              >
+                <Check size={14} aria-hidden="true" />
+                No permission needed
+              </button>
+              <button
+                type="button"
+                class="btn btn-xs"
+                class:btn-primary={card.status === SHARED_STATUS}
+                data-testid="flag-share"
+                aria-pressed={card.status === SHARED_STATUS}
+                onclick={(event) => {
+                  event.stopPropagation();
+                  onMarkNote(
+                    card.artifactId,
+                    card.noteId,
+                    card.status === SHARED_STATUS ? null : SHARED_STATUS,
+                  );
+                }}
+              >
+                {#if card.status === SHARED_STATUS}
+                  <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
+                {:else}
+                  <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" />
+                {/if}
+                {card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group'}
+              </button>
+            {:else if tags.includes(CONTROL_FLAG)}
+              <span class="fifteen-mark" data-testid="flag-control-mark">
+                <Check size={12} aria-hidden="true" />
+                No permission needed
+              </span>
+            {/if}
+          {/snippet}
+        </NoteBoard>
+      </div>
     </div>
     {#if consulting || together}
       {@render keptStrip()}
@@ -522,6 +594,19 @@
 
   /* The board takes at least one card's height, so a group step with help and kept cards beside
    * it never squeezes the board into a sliver. */
+  .fifteen-card[data-column] .fifteen-board-row {
+    grid-template-rows: auto;
+    min-height: 0;
+  }
+  .fifteen-card[data-column] .fifteen-kept-list,
+  .fifteen-card[data-column] .fifteen-next-list {
+    flex-direction: column;
+  }
+  .fifteen-card[data-column] .fifteen-kept-list > *,
+  .fifteen-card[data-column] .fifteen-next-list > * {
+    width: 100%;
+    max-width: none;
+  }
   .fifteen-board-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -533,12 +618,6 @@
   .fifteen-board-row > :global(.board-frame) {
     min-height: clamp(6.5rem, 11cqi, 9rem);
     height: 100%;
-  }
-
-  .fifteen-guide {
-    max-width: 40rem;
-    font-size: 0.9rem;
-    opacity: 0.75;
   }
 
   .fifteen-label {

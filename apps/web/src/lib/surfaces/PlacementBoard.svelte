@@ -16,6 +16,9 @@
   import { revealOpenPhrase, sealedOf, sealedSentence } from './sealed';
   import StepComposer from '../room/StepComposer.svelte';
   import { getUndoContext } from '../ui/undo.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf } from './board';
   import { briefly, inkOf, type Place } from './template';
   import SvgBoard from './SvgBoard.svelte';
@@ -26,6 +29,7 @@
     dotPoint,
     nudgeValues,
     PlacementQueue,
+    roundAxis,
     samePlacementValues,
     stackOffsets,
     summarizeSpread,
@@ -40,6 +44,7 @@
   let { view, ownPeerId, onPlaceCard, onSaveNote, onEditNote, onDeleteNote, onVote }: SurfaceProps =
     $props();
 
+  const column = $derived(viewPrefs.column);
   const board = $derived(view.surface?.board);
   const aspect = $derived(board === undefined ? undefined : boardAspect(board.svg));
   /** The board's imperative API, and a tick that changes when its frame document loads. */
@@ -553,10 +558,267 @@
       });
     }
   }
+
+  /** Send one placement change through the queue, so it echoes, undoes and rolls back as a drag. */
+  function commitValues(
+    placement: PlacementView,
+    card: PlacementCardView,
+    values: Readonly<Record<string, number>>,
+  ): void {
+    const noteId = card.noteId;
+    queue.preview({ artifactId: placement.artifactId, noteId, values });
+    queue.flush(placement.artifactId, noteId);
+  }
+
+  /** The board value a zone's centre stands for (Impact & Effort's four quadrants). */
+  function valuesAtZone(axes: AxisPair, zoneId: string): Record<string, number> | undefined {
+    void boardEpoch;
+    if (svgBoard === null) return undefined;
+    const centre = svgBoard.zoneCentre(zoneId);
+    if (centre === null) return undefined;
+    return valuesAt(centre, axes, (axis, point) =>
+      svgBoard === null ? null : svgBoard.axisValueAt(axis, point.x, point.y),
+    );
+  }
+
+  /** Move a card into a zone from the column view's menu, or take it off the plane. */
+  function moveToZone(
+    placement: PlacementView,
+    card: PlacementCardView,
+    axes: AxisPair,
+    zoneId: string,
+  ): void {
+    if (zoneId === '') {
+      if (card.mine !== null) clearPlacement(placement, card);
+      return;
+    }
+    const values = valuesAtZone(axes, zoneId);
+    if (values === undefined) return;
+    commitValues(placement, card, values);
+  }
+
+  /** Set one axis value from a column-view slider, keeping the card's other axis values. */
+  function moveAxis(
+    placement: PlacementView,
+    card: PlacementCardView,
+    axisId: string,
+    value: number,
+  ): void {
+    const base: Record<string, number> =
+      valuesOf(placement, card) === undefined
+        ? Object.fromEntries(placement.axes.map((axis) => [axis, 0.5]))
+        : { ...(valuesOf(placement, card) ?? {}) };
+    base[axisId] = roundAxis(value);
+    commitValues(placement, card, base);
+  }
+
+  /** The zone a placed card's dot falls in, by hit-testing its point on the board. */
+  function zoneOfCard(
+    placement: PlacementView,
+    card: PlacementCardView,
+    axes: AxisPair,
+  ): string | undefined {
+    if (declaredZones.length === 0) return undefined;
+    void boardEpoch;
+    const values = valuesOf(placement, card);
+    if (values === undefined || svgBoard === null) return undefined;
+    const point = dotPoint(values, axes, (axis, value) =>
+      svgBoard === null ? null : svgBoard.axisPointAt(axis, value),
+    );
+    if (point === undefined) return undefined;
+    const hits = svgBoard.zonesAtPlace(point);
+    return declaredZones.find((zone) => hits.includes(zone.id))?.id;
+  }
+
+  /** The column view's groups for one placement: one per declared zone, then the unplaced. */
+  function columnGroupsFor(placement: PlacementView): {
+    readonly groups: readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly prompt?: string;
+      readonly cards: readonly PlacementCardView[];
+    }[];
+    readonly unplaced: readonly PlacementCardView[];
+  } {
+    const axes = axisPairOf(placement.axes);
+    const placed = placement.cards.filter((card) => valuesOf(placement, card) !== undefined);
+    const unplacedCards = placement.cards.filter((card) => valuesOf(placement, card) === undefined);
+    const groups = declaredZones.map((zone) => ({
+      id: zone.id,
+      label: zone.label,
+      ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+      cards: placed.filter((card) => zoneOfCard(placement, card, axes) === zone.id),
+    }));
+    const grouped = new Set(groups.flatMap((group) => group.cards.map((card) => card.noteId)));
+    const rest = placed.filter((card) => !grouped.has(card.noteId));
+    if (rest.length > 0) {
+      groups.push({ id: 'placed', label: 'On the map', cards: rest });
+    }
+    return { groups, unplaced: unplacedCards };
+  }
 </script>
+
+{#snippet cardRow(
+  placement: PlacementView,
+  card: PlacementCardView,
+  index: number,
+  inColumn: boolean,
+)}
+  {@const axes = axisPairOf(placement.axes)}
+  {@const scope = scopeOf(placement.artifactId)}
+  {@const myValues = valuesOf(placement, card)}
+  {@const summaries = placement.axes.map((axis) => ({
+    axis,
+    summary: summarizeSpread(card.spread[axis]),
+  }))}
+  {@const symbols = symbolsOf(card.text)}
+  {@const zoneId = myValues === undefined ? undefined : zoneOfCard(placement, card, axes)}
+  <li class="placement-card" data-testid="placement-card" data-note={card.noteId}>
+    <p class="placement-card-title">
+      <span class="placement-marker">{index + 1}</span>
+      <span>
+        {#if symbols}
+          <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+          <span class="sr-only">{card.text}</span>
+        {:else}
+          {card.text}
+        {/if}
+      </span>
+    </p>
+    {#if myValues !== undefined}
+      <p class="text-xs opacity-75" data-testid="placement-mine">
+        {scope === 'group' ? 'Your group: ' : 'You: '}{pointText(myValues, axes)}
+      </p>
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs self-start"
+        data-testid="placement-clear"
+        onclick={() => clearPlacement(placement, card)}
+      >
+        Take it off the plane
+      </button>
+    {:else}
+      <p class="text-xs opacity-75" data-testid="placement-mine">
+        {scope === 'group'
+          ? 'Your group has not placed this yet.'
+          : 'You have not placed this yet.'}
+      </p>
+    {/if}
+    {#if inColumn}
+      {#if myValues === undefined}
+        <span class="sr-only" data-testid="placement-unplaced" data-note={card.noteId}>
+          Not placed yet
+        </span>
+      {/if}
+      {#if declaredZones.length > 0}
+        <label class="placement-move">
+          <span class="label-caps">Move to…</span>
+          <select
+            class="select select-sm"
+            data-testid="placement-move"
+            aria-label={`Move ${card.text} to a place`}
+            value={zoneId ?? ''}
+            onchange={(event) => moveToZone(placement, card, axes, event.currentTarget.value)}
+          >
+            <option value="">Not placed yet</option>
+            {#each declaredZones as zone (zone.id)}
+              <option value={zone.id}>{zone.label.replace(/\n/g, ' ')}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if placement.axes.length > 0}
+        <div class="placement-sliders" role="group" aria-label={`Position of ${card.text}`}>
+          {#each placement.axes as axis (axis)}
+            {@const value = myValues?.[axis] ?? 0.5}
+            <label class="placement-slider">
+              <span>{axisName(board, axis)}</span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={Math.round(value * 100)}
+                aria-label={`${axisName(board, axis)} for ${card.text}`}
+                aria-valuetext={myValues === undefined
+                  ? 'Not placed yet'
+                  : `${Math.round(value * 100)}%`}
+                onchange={(event) =>
+                  moveAxis(placement, card, axis, Number(event.currentTarget.value) / 100)}
+              />
+              <span class="tabular">
+                {myValues === undefined ? '—' : `${Math.round(value * 100)}%`}
+              </span>
+            </label>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+    {#if placement.revealed}
+      {#each summaries as { axis, summary } (axis)}
+        <p class="placement-spread text-xs" data-testid="placement-spread" data-axis={axis}>
+          {spreadText(summary, axis, card)}
+        </p>
+      {/each}
+    {/if}
+    {#if votesId !== undefined}
+      {@const vote = voteFor(placement, card)}
+      <div class="placement-vote-row" data-testid="placement-vote" data-note={card.noteId}>
+        {#if voteBudget.budget}
+          <button
+            type="button"
+            class="placement-vote-dot"
+            data-testid="placement-vote-dot"
+            aria-label={`Put ${voteBudget.chipLabel} on ${card.text}`}
+            disabled={!vote.canAdd}
+            onclick={() => castVote(placement, card)}
+          >
+            <span class="placement-vote-mark" aria-hidden="true"></span>
+            {voteBudget.chipLabel}
+          </button>
+          {#if vote.mine}
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              data-testid="placement-vote-remove"
+              aria-label={`Take a dot back from ${card.text}`}
+              disabled={votesLocked}
+              onclick={() => castVote(placement, card, true)}
+            >
+              Take back
+            </button>
+          {/if}
+        {:else}
+          <button
+            type="button"
+            class="placement-vote-dot"
+            class:on={vote.mine}
+            data-testid="placement-vote-dot"
+            aria-pressed={vote.mine}
+            aria-label={vote.mine
+              ? `Take your dot back from ${card.text}`
+              : `Give a dot to ${card.text}`}
+            disabled={(!vote.mine && !vote.canAdd) || (votesLocked && vote.mine)}
+            onclick={() => castVote(placement, card)}
+          >
+            <span class="placement-vote-mark" aria-hidden="true"></span>
+            {vote.mine ? 'Your dot' : 'Give a dot'}
+          </button>
+        {/if}
+        {#if votesRevealed}
+          <span class="placement-vote-count" data-testid="placement-vote-count">
+            {vote.dots}
+            {vote.dots === 1 ? 'dot' : 'dots'}
+          </span>
+        {/if}
+      </div>
+    {/if}
+  </li>
+{/snippet}
 
 <section
   class="placement-surface"
+  class:column-view={column}
   data-testid="placement-board"
   aria-labelledby="placement-heading"
 >
@@ -589,12 +851,18 @@
       <p class="text-base-content/70" data-testid="placement-empty">Nothing to place yet.</p>
     {/if}
   {:else}
+    {#if column && board !== undefined}
+      <div class="column-probe" aria-hidden="true" inert>
+        <SvgBoard {board} zones={declaredZones} onapi={receiveBoard} onready={boardReady} />
+      </div>
+    {/if}
     {#each view.placements as placement (placement.artifactId)}
       {@const axes = axisPairOf(placement.axes)}
       {@const sealed = sealedFor(placement.artifactId)}
       {@const scope = scopeOf(placement.artifactId)}
       {@const ownOwner = scope === 'group' ? (view.myGroup?.id ?? ownPeerId) : ownPeerId}
       {@const unplaced = placement.cards.filter((card) => isUnplaced(placement, card))}
+      {@const columnGroups = columnGroupsFor(placement)}
       <section
         class="placement-panel"
         data-testid="placement-panel"
@@ -618,8 +886,9 @@
           </p>
         </header>
         <p class="placement-help text-sm opacity-75">
-          Drag a card's dot to where it sits on the plane. Focus a dot and use the arrow keys to
-          move it (Shift moves further).
+          {column
+            ? 'Choose a place for each card, or move its sliders. The diagram stays on the board view.'
+            : "Drag a card's dot to where it sits on the plane. Focus a dot and use the arrow keys to move it (Shift moves further)."}
         </p>
 
         {#if votesId !== undefined}
@@ -645,270 +914,350 @@
           </div>
         {/if}
 
-        <div class="placement-layout">
-          <div class="placement-main">
-            {#if unplaced.length > 0}
-              <div class="placement-tray" data-testid="placement-tray">
-                <p class="text-xs opacity-75">
-                  Not placed yet — drag a dot onto the plane, or focus it and use the arrow keys.
-                </p>
-                <ul class="placement-tray-list">
-                  {#each unplaced as card (card.noteId)}
-                    {@const marker =
+        {#if column}
+          <div class="placement-column" data-testid="placement-column">
+            {#each columnGroups.groups as group (group.id)}
+              <div class="prompt-stack" data-testid="placement-place" data-place={group.id}>
+                <ZonePrompt
+                  structureId={view.structureId}
+                  groupId={`${placement.artifactId}:${group.id}`}
+                  label={group.label.replace(/\n/g, ' ')}
+                  prompt={group.prompt}
+                  count={group.cards.length}
+                  answers={false}
+                />
+                {#if group.cards.length === 0}
+                  <p class="text-sm opacity-70">No cards here yet.</p>
+                {:else}
+                  <ol class="placement-legend placement-column-cards">
+                    {#each group.cards as card (card.noteId)}
+                      {@render cardRow(
+                        placement,
+                        card,
+                        placement.cards.findIndex((candidate) => candidate.noteId === card.noteId) +
+                          1,
+                        true,
+                      )}
+                    {/each}
+                  </ol>
+                {/if}
+              </div>
+            {/each}
+            <div class="prompt-stack" data-testid="placement-place" data-place="unplaced">
+              <ZonePrompt
+                structureId={view.structureId}
+                groupId={`${placement.artifactId}:unplaced`}
+                label="Not placed yet"
+                prompt="Cards still waiting for a place on the map."
+                count={columnGroups.unplaced.length}
+                answers={false}
+              />
+              {#if columnGroups.unplaced.length === 0}
+                <p class="text-sm opacity-70">Every card has a place.</p>
+              {:else}
+                <ol class="placement-legend placement-column-cards">
+                  {#each columnGroups.unplaced as card (card.noteId)}
+                    {@render cardRow(
+                      placement,
+                      card,
                       placement.cards.findIndex((candidate) => candidate.noteId === card.noteId) +
-                      1}
-                    <li>
-                      <div
-                        class="placement-tray-chip note-face"
-                        class:dragging={drag?.artifactId === placement.artifactId &&
-                          drag.noteId === card.noteId}
-                        role="slider"
-                        tabindex="0"
-                        aria-label={`${card.text}: not placed yet`}
-                        aria-valuemin="0"
-                        aria-valuemax="100"
-                        aria-valuenow="50"
-                        aria-valuetext="Not placed yet"
-                        data-testid="placement-unplaced"
-                        data-note={card.noteId}
-                        style:background={inkOfCard(card, view.roster)}
-                        style:--tilt="{tiltOf(card.noteId)}deg"
-                        onpointerdown={(event) => startDrag(event, placement, card, true)}
-                        onpointermove={(event) => moveDrag(event, placement, card, axes)}
-                        onpointerup={(event) => endDrag(event, placement, card)}
-                        onpointercancel={(event) => cancelDrag(event, placement, card)}
-                        onkeydown={(event) => keyOn(event, placement, card, axes)}
-                        onblur={(event) => blurMove(event, placement, card)}
-                      >
-                        <span class="placement-tray-row">
-                          <span class="placement-marker">{marker}</span>
-                          <span class="placement-unplaced-text note-text">{card.text}</span>
-                        </span>
-                        <span class="note-foot">
-                          <span class="note-author">{card.ownerName}</span>
-                        </span>
-                      </div>
-                    </li>
+                        1,
+                      true,
+                    )}
                   {/each}
-                </ul>
-              </div>
-            {/if}
+                </ol>
+              {/if}
+            </div>
+          </div>
+        {:else}
+          <div class="placement-layout">
+            <div class="placement-main">
+              {#if unplaced.length > 0}
+                <div class="placement-tray" data-testid="placement-tray">
+                  <p class="text-xs opacity-75">
+                    Not placed yet — drag a dot onto the plane, or focus it and use the arrow keys.
+                  </p>
+                  <ul class="placement-tray-list">
+                    {#each unplaced as card (card.noteId)}
+                      {@const marker =
+                        placement.cards.findIndex((candidate) => candidate.noteId === card.noteId) +
+                        1}
+                      <li>
+                        <div
+                          class="placement-tray-chip note-face"
+                          class:dragging={drag?.artifactId === placement.artifactId &&
+                            drag.noteId === card.noteId}
+                          role="slider"
+                          tabindex="0"
+                          aria-label={`${card.text}: not placed yet`}
+                          aria-valuemin="0"
+                          aria-valuemax="100"
+                          aria-valuenow="50"
+                          aria-valuetext="Not placed yet"
+                          data-testid="placement-unplaced"
+                          data-note={card.noteId}
+                          style:background={inkOfCard(card, view.roster)}
+                          style:--tilt="{tiltOf(card.noteId)}deg"
+                          onpointerdown={(event) => startDrag(event, placement, card, true)}
+                          onpointermove={(event) => moveDrag(event, placement, card, axes)}
+                          onpointerup={(event) => endDrag(event, placement, card)}
+                          onpointercancel={(event) => cancelDrag(event, placement, card)}
+                          onkeydown={(event) => keyOn(event, placement, card, axes)}
+                          onblur={(event) => blurMove(event, placement, card)}
+                        >
+                          <span class="placement-tray-row">
+                            <span class="placement-marker">{marker}</span>
+                            <span class="placement-unplaced-text note-text">
+                              {#if symbolsOf(card.text)}
+                                <span class="note-symbol" aria-hidden="true">
+                                  {symbolsOf(card.text)?.join(' ')}
+                                </span>
+                                <span class="sr-only">{card.text}</span>
+                              {:else}
+                                {card.text}
+                              {/if}
+                            </span>
+                          </span>
+                          <span class="note-foot">
+                            <span class="note-author">{card.ownerName}</span>
+                          </span>
+                        </div>
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
 
-            <div class="placement-field" class:zoomed>
-              <div class="zoom-row">
-                <button
-                  type="button"
-                  class="btn btn-sm btn-ghost"
-                  aria-pressed={zoomed}
-                  data-testid="diagram-zoom"
-                  onclick={() => (zoomed = !zoomed)}
-                >
-                  {zoomed ? 'Fit to screen' : 'Zoom in'}
-                </button>
-                {#if zoomed}<span class="zoom-cue">Scroll sideways for more.</span>{/if}
-              </div>
-              <div class="placement-scroll">
-                <div
-                  class="placement-frame"
-                  data-plane-frame={placement.artifactId}
-                  style:--board-aspect={aspect ?? 8 / 5}
-                >
-                  <SvgBoard {board} zones={declaredZones} onapi={receiveBoard} onready={boardReady}>
-                    {#if placement.revealed}
+              <div class="placement-field" class:zoomed>
+                <div class="zoom-row">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-ghost"
+                    aria-pressed={zoomed}
+                    data-testid="diagram-zoom"
+                    onclick={() => (zoomed = !zoomed)}
+                  >
+                    {zoomed ? 'Fit to screen' : 'Zoom in'}
+                  </button>
+                  {#if zoomed}<span class="zoom-cue">Scroll sideways for more.</span>{/if}
+                </div>
+                <div class="placement-scroll">
+                  <div
+                    class="placement-frame"
+                    data-plane-frame={placement.artifactId}
+                    style:--board-aspect={aspect ?? 8 / 5}
+                  >
+                    <SvgBoard
+                      {board}
+                      zones={declaredZones}
+                      onapi={receiveBoard}
+                      onready={boardReady}
+                    >
+                      {#if placement.revealed}
+                        {#each placement.cards as card, cardIndex (card.noteId)}
+                          {#each card.placements.filter((entry) => entry.owner !== ownOwner) as entry (entry.owner)}
+                            {@const point = dotPlace(entry.values, axes)}
+                            {@const offset = dotOffsets.get(
+                              dotKey(placement.artifactId, card.noteId, entry.owner),
+                            )}
+                            {#if point !== null}
+                              <div
+                                class="placement-dot other"
+                                role="img"
+                                aria-label={`${entry.ownerName}: ${card.text}, ${pointText(
+                                  entry.values,
+                                  axes,
+                                )}`}
+                                title={`${entry.ownerName} · ${card.text}`}
+                                data-testid="placement-dot"
+                                data-artifact={placement.artifactId}
+                                data-note={card.noteId}
+                                data-owner={entry.owner}
+                                style:left="{point.x * 100}%"
+                                style:top="{point.y * 100}%"
+                                style:--dot-ink={inkOf(entry.owner, view.roster)}
+                                style:--dot-dx="{offset?.dx ?? 0}px"
+                                style:--dot-dy="{offset?.dy ?? 0}px"
+                              >
+                                <span class="placement-dot-mark">{cardIndex + 1}</span>
+                              </div>
+                            {/if}
+                          {/each}
+                        {/each}
+                      {/if}
+
                       {#each placement.cards as card, cardIndex (card.noteId)}
-                        {#each card.placements.filter((entry) => entry.owner !== ownOwner) as entry (entry.owner)}
-                          {@const point = dotPlace(entry.values, axes)}
+                        {@const values = valuesOf(placement, card)}
+                        {#if values !== undefined}
+                          {@const point = dotPlace(values, axes)}
                           {@const offset = dotOffsets.get(
-                            dotKey(placement.artifactId, card.noteId, entry.owner),
+                            dotKey(placement.artifactId, card.noteId, ownOwner),
                           )}
                           {#if point !== null}
                             <div
-                              class="placement-dot other"
-                              role="img"
-                              aria-label={`${entry.ownerName}: ${card.text}, ${pointText(
-                                entry.values,
-                                axes,
-                              )}`}
-                              title={`${entry.ownerName} · ${card.text}`}
-                              data-testid="placement-dot"
+                              class="placement-dot mine"
+                              class:dragging={drag?.artifactId === placement.artifactId &&
+                                drag.noteId === card.noteId}
+                              role="slider"
+                              tabindex="0"
+                              aria-label={`${card.text}, ${pointText(values, axes)}`}
+                              aria-valuemin="0"
+                              aria-valuemax="100"
+                              aria-valuenow={Math.round((values[axes.x] ?? 0.5) * 100)}
+                              aria-valuetext={pointText(values, axes)}
+                              data-testid="placement-dot-mine"
                               data-artifact={placement.artifactId}
                               data-note={card.noteId}
-                              data-owner={entry.owner}
                               style:left="{point.x * 100}%"
                               style:top="{point.y * 100}%"
-                              style:--dot-ink={inkOf(entry.owner, view.roster)}
+                              style:--dot-ink={inkOf(ownOwner, view.roster)}
                               style:--dot-dx="{offset?.dx ?? 0}px"
                               style:--dot-dy="{offset?.dy ?? 0}px"
+                              onfocus={() => {
+                                focusedDot = {
+                                  artifactId: placement.artifactId,
+                                  noteId: card.noteId,
+                                };
+                                focusPending = false;
+                              }}
+                              onpointerdown={(event) => startDrag(event, placement, card, false)}
+                              onpointermove={(event) => moveDrag(event, placement, card, axes)}
+                              onpointerup={(event) => endDrag(event, placement, card)}
+                              onpointercancel={(event) => cancelDrag(event, placement, card)}
+                              onkeydown={(event) => keyOn(event, placement, card, axes)}
+                              onblur={(event) => blurMove(event, placement, card)}
                             >
                               <span class="placement-dot-mark">{cardIndex + 1}</span>
                             </div>
                           {/if}
-                        {/each}
-                      {/each}
-                    {/if}
-
-                    {#each placement.cards as card, cardIndex (card.noteId)}
-                      {@const values = valuesOf(placement, card)}
-                      {#if values !== undefined}
-                        {@const point = dotPlace(values, axes)}
-                        {@const offset = dotOffsets.get(
-                          dotKey(placement.artifactId, card.noteId, ownOwner),
-                        )}
-                        {#if point !== null}
-                          <div
-                            class="placement-dot mine"
-                            class:dragging={drag?.artifactId === placement.artifactId &&
-                              drag.noteId === card.noteId}
-                            role="slider"
-                            tabindex="0"
-                            aria-label={`${card.text}, ${pointText(values, axes)}`}
-                            aria-valuemin="0"
-                            aria-valuemax="100"
-                            aria-valuenow={Math.round((values[axes.x] ?? 0.5) * 100)}
-                            aria-valuetext={pointText(values, axes)}
-                            data-testid="placement-dot-mine"
-                            data-artifact={placement.artifactId}
-                            data-note={card.noteId}
-                            style:left="{point.x * 100}%"
-                            style:top="{point.y * 100}%"
-                            style:--dot-ink={inkOf(ownOwner, view.roster)}
-                            style:--dot-dx="{offset?.dx ?? 0}px"
-                            style:--dot-dy="{offset?.dy ?? 0}px"
-                            onfocus={() => {
-                              focusedDot = {
-                                artifactId: placement.artifactId,
-                                noteId: card.noteId,
-                              };
-                              focusPending = false;
-                            }}
-                            onpointerdown={(event) => startDrag(event, placement, card, false)}
-                            onpointermove={(event) => moveDrag(event, placement, card, axes)}
-                            onpointerup={(event) => endDrag(event, placement, card)}
-                            onpointercancel={(event) => cancelDrag(event, placement, card)}
-                            onkeydown={(event) => keyOn(event, placement, card, axes)}
-                            onblur={(event) => blurMove(event, placement, card)}
-                          >
-                            <span class="placement-dot-mark">{cardIndex + 1}</span>
-                          </div>
                         {/if}
-                      {/if}
-                    {/each}
-                  </SvgBoard>
+                      {/each}
+                    </SvgBoard>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <aside class="placement-cards" aria-label="Cards on the plane">
-            {#if placement.cards.length === 0}
-              <p class="text-sm opacity-70" data-testid="placement-empty-cards">
-                No cards to place yet.
-              </p>
-            {:else}
-              <ol class="placement-legend">
-                {#each placement.cards as card, index (card.noteId)}
-                  {@const myValues = valuesOf(placement, card)}
-                  {@const summaries = placement.axes.map((axis) => ({
-                    axis,
-                    summary: summarizeSpread(card.spread[axis]),
-                  }))}
-                  <li class="placement-card" data-testid="placement-card" data-note={card.noteId}>
-                    <p class="placement-card-title">
-                      <span class="placement-marker">{index + 1}</span>
-                      <span>{card.text}</span>
-                    </p>
-                    {#if myValues !== undefined}
-                      <p class="text-xs opacity-75" data-testid="placement-mine">
-                        {scope === 'group' ? 'Your group: ' : 'You: '}{pointText(myValues, axes)}
+            <aside class="placement-cards" aria-label="Cards on the plane">
+              {#if placement.cards.length === 0}
+                <p class="text-sm opacity-70" data-testid="placement-empty-cards">
+                  No cards to place yet.
+                </p>
+              {:else}
+                <ol class="placement-legend">
+                  {#each placement.cards as card, index (card.noteId)}
+                    {@const myValues = valuesOf(placement, card)}
+                    {@const summaries = placement.axes.map((axis) => ({
+                      axis,
+                      summary: summarizeSpread(card.spread[axis]),
+                    }))}
+                    <li class="placement-card" data-testid="placement-card" data-note={card.noteId}>
+                      <p class="placement-card-title">
+                        <span class="placement-marker">{index + 1}</span>
+                        <span>
+                          {#if symbolsOf(card.text)}
+                            <span class="note-symbol" aria-hidden="true">
+                              {symbolsOf(card.text)?.join(' ')}
+                            </span>
+                            <span class="sr-only">{card.text}</span>
+                          {:else}
+                            {card.text}
+                          {/if}
+                        </span>
                       </p>
-                      <button
-                        type="button"
-                        class="btn btn-ghost btn-xs self-start"
-                        data-testid="placement-clear"
-                        onclick={() => clearPlacement(placement, card)}
-                      >
-                        Take it off the plane
-                      </button>
-                    {:else}
-                      <p class="text-xs opacity-75" data-testid="placement-mine">
-                        {scope === 'group'
-                          ? 'Your group has not placed this yet.'
-                          : 'You have not placed this yet.'}
-                      </p>
-                    {/if}
-                    {#if placement.revealed}
-                      {#each summaries as { axis, summary } (axis)}
-                        <p
-                          class="placement-spread text-xs"
-                          data-testid="placement-spread"
-                          data-axis={axis}
-                        >
-                          {spreadText(summary, axis, card)}
+                      {#if myValues !== undefined}
+                        <p class="text-xs opacity-75" data-testid="placement-mine">
+                          {scope === 'group' ? 'Your group: ' : 'You: '}{pointText(myValues, axes)}
                         </p>
-                      {/each}
-                    {/if}
-                    {#if votesId !== undefined}
-                      {@const vote = voteFor(placement, card)}
-                      <div
-                        class="placement-vote-row"
-                        data-testid="placement-vote"
-                        data-note={card.noteId}
-                      >
-                        {#if voteBudget.budget}
-                          <button
-                            type="button"
-                            class="placement-vote-dot"
-                            data-testid="placement-vote-dot"
-                            aria-label={`Put ${voteBudget.chipLabel} on ${card.text}`}
-                            disabled={!vote.canAdd}
-                            onclick={() => castVote(placement, card)}
+                        <button
+                          type="button"
+                          class="btn btn-ghost btn-xs self-start"
+                          data-testid="placement-clear"
+                          onclick={() => clearPlacement(placement, card)}
+                        >
+                          Take it off the plane
+                        </button>
+                      {:else}
+                        <p class="text-xs opacity-75" data-testid="placement-mine">
+                          {scope === 'group'
+                            ? 'Your group has not placed this yet.'
+                            : 'You have not placed this yet.'}
+                        </p>
+                      {/if}
+                      {#if placement.revealed}
+                        {#each summaries as { axis, summary } (axis)}
+                          <p
+                            class="placement-spread text-xs"
+                            data-testid="placement-spread"
+                            data-axis={axis}
                           >
-                            <span class="placement-vote-mark" aria-hidden="true"></span>
-                            {voteBudget.chipLabel}
-                          </button>
-                          {#if vote.mine}
+                            {spreadText(summary, axis, card)}
+                          </p>
+                        {/each}
+                      {/if}
+                      {#if votesId !== undefined}
+                        {@const vote = voteFor(placement, card)}
+                        <div
+                          class="placement-vote-row"
+                          data-testid="placement-vote"
+                          data-note={card.noteId}
+                        >
+                          {#if voteBudget.budget}
                             <button
                               type="button"
-                              class="btn btn-ghost btn-xs"
-                              data-testid="placement-vote-remove"
-                              aria-label={`Take a dot back from ${card.text}`}
-                              disabled={votesLocked}
-                              onclick={() => castVote(placement, card, true)}
+                              class="placement-vote-dot"
+                              data-testid="placement-vote-dot"
+                              aria-label={`Put ${voteBudget.chipLabel} on ${card.text}`}
+                              disabled={!vote.canAdd}
+                              onclick={() => castVote(placement, card)}
                             >
-                              Take back
+                              <span class="placement-vote-mark" aria-hidden="true"></span>
+                              {voteBudget.chipLabel}
+                            </button>
+                            {#if vote.mine}
+                              <button
+                                type="button"
+                                class="btn btn-ghost btn-xs"
+                                data-testid="placement-vote-remove"
+                                aria-label={`Take a dot back from ${card.text}`}
+                                disabled={votesLocked}
+                                onclick={() => castVote(placement, card, true)}
+                              >
+                                Take back
+                              </button>
+                            {/if}
+                          {:else}
+                            <button
+                              type="button"
+                              class="placement-vote-dot"
+                              class:on={vote.mine}
+                              data-testid="placement-vote-dot"
+                              aria-pressed={vote.mine}
+                              aria-label={vote.mine
+                                ? `Take your dot back from ${card.text}`
+                                : `Give a dot to ${card.text}`}
+                              disabled={(!vote.mine && !vote.canAdd) || (votesLocked && vote.mine)}
+                              onclick={() => castVote(placement, card)}
+                            >
+                              <span class="placement-vote-mark" aria-hidden="true"></span>
+                              {vote.mine ? 'Your dot' : 'Give a dot'}
                             </button>
                           {/if}
-                        {:else}
-                          <button
-                            type="button"
-                            class="placement-vote-dot"
-                            class:on={vote.mine}
-                            data-testid="placement-vote-dot"
-                            aria-pressed={vote.mine}
-                            aria-label={vote.mine
-                              ? `Take your dot back from ${card.text}`
-                              : `Give a dot to ${card.text}`}
-                            disabled={(!vote.mine && !vote.canAdd) || (votesLocked && vote.mine)}
-                            onclick={() => castVote(placement, card)}
-                          >
-                            <span class="placement-vote-mark" aria-hidden="true"></span>
-                            {vote.mine ? 'Your dot' : 'Give a dot'}
-                          </button>
-                        {/if}
-                        {#if votesRevealed}
-                          <span class="placement-vote-count" data-testid="placement-vote-count">
-                            {vote.dots}
-                            {vote.dots === 1 ? 'dot' : 'dots'}
-                          </span>
-                        {/if}
-                      </div>
-                    {/if}
-                  </li>
-                {/each}
-              </ol>
-            {/if}
-          </aside>
-        </div>
+                          {#if votesRevealed}
+                            <span class="placement-vote-count" data-testid="placement-vote-count">
+                              {vote.dots}
+                              {vote.dots === 1 ? 'dot' : 'dots'}
+                            </span>
+                          {/if}
+                        </div>
+                      {/if}
+                    </li>
+                  {/each}
+                </ol>
+              {/if}
+            </aside>
+          </div>
+        {/if}
 
         {#if votesId !== undefined && votesRevealed}
           {@const picks = rankedPicksFor(placement)}
@@ -932,7 +1281,16 @@
                     style:background={inkOfCard(pick.card, view.roster)}
                     style:--tilt="{tiltOf(pick.card.noteId)}deg"
                   >
-                    <p class="placement-pick-text note-text">{pick.card.text}</p>
+                    <p class="placement-pick-text note-text">
+                      {#if symbolsOf(pick.card.text)}
+                        <span class="note-symbol" aria-hidden="true">
+                          {symbolsOf(pick.card.text)?.join(' ')}
+                        </span>
+                        <span class="sr-only">{pick.card.text}</span>
+                      {:else}
+                        {pick.card.text}
+                      {/if}
+                    </p>
                     <footer class="note-foot">
                       <span class="placement-marker">{pick.rank}</span>
                       <span class="note-author">{pick.card.ownerName}</span>
@@ -1329,6 +1687,63 @@
   }
   .placement-dot.other .placement-dot-mark {
     font-size: 0.55rem;
+  }
+  .column-probe {
+    position: fixed;
+    top: 0;
+    left: -1000px;
+    width: 10px;
+    height: 10px;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .column-probe :global(.svg-board) {
+    width: 10px;
+    height: 10px;
+    aspect-ratio: auto;
+  }
+  .placement-column {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+  }
+  .placement-column-cards {
+    gap: 0.75rem;
+  }
+  .placement-move {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .placement-move select {
+    width: 100%;
+    max-width: 20rem;
+    min-height: 2.75rem;
+  }
+  .placement-sliders {
+    display: grid;
+    gap: 0.35rem;
+  }
+  .placement-slider {
+    display: grid;
+    grid-template-columns: 5rem minmax(0, 1fr) 3rem;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+  }
+  .placement-slider input {
+    width: 100%;
+    min-height: 2.75rem;
+  }
+  .placement-surface.column-view .placement-card {
+    padding: 0.75rem;
+  }
+  .placement-surface.column-view .btn,
+  .placement-surface.column-view .placement-vote-dot {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
   }
   @media (prefers-reduced-motion: reduce) {
     .placement-dot {

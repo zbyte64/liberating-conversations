@@ -47,6 +47,8 @@
     STAMP_SIDE,
     type Size,
   } from './drawing';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { audienceCue } from './audience';
   import DrawingArt from './DrawingArt.svelte';
   import DropZone from './DropZone.svelte';
@@ -152,6 +154,10 @@
   const partnerDraft = $derived(partner === undefined ? undefined : priorDrafts.get(partner));
   const notesId = $derived(view.surface?.artifacts?.[0]);
   const themeCards = $derived(view.artifacts.flatMap((artifact) => asCard(artifact) ?? []));
+  const themesLabel = $derived(
+    view.artifacts.find((artifact) => artifact.artifactId === notesId)?.label ?? 'Themes',
+  );
+  const column = $derived(viewPrefs.column);
 
   function stampMark(point: Point, symbol: DrawingSymbol): Stamp {
     return { kind: 'stamp', colour, symbol, x: point.x, y: point.y, size: STAMP_SIDE[size] };
@@ -260,7 +266,12 @@
   ]}
   onDragEnd={dropped}
 >
-  <section class="drawing-surface" class:gallery={mode === 'gallery'} data-testid="drawing-board">
+  <section
+    class="drawing-surface"
+    class:gallery={mode === 'gallery'}
+    data-testid="drawing-board"
+    data-column={mode === 'gallery' && column ? '' : undefined}
+  >
     {#if mode === 'practice'}
       <p class="text-base-content/70" data-testid="practice-label">Practice — not kept</p>
     {/if}
@@ -407,21 +418,29 @@
       </ul>
       {#if notesId !== undefined}
         {@const audience = audienceCue(view, notesId)}
-        <NoteBoard
-          cards={themeCards}
-          {ownPeerId}
-          roster={view.roster}
-          stepId={view.stepId}
-          audience={audience.audience}
-          audienceLabel={audience.label}
-          testId="themes-board"
-          emptyText="Write the first theme you noticed."
-          composerPlaceholder="Name a theme…"
-          onAdd={(text) => onSaveNote(notesId, text)}
-          onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-          onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-          onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-        />
+        <div class="prompt-stack">
+          <ZonePrompt
+            structureId={view.structureId}
+            groupId={notesId}
+            label={themesLabel}
+            count={themeCards.length}
+          />
+          <NoteBoard
+            cards={themeCards}
+            {ownPeerId}
+            roster={view.roster}
+            stepId={view.stepId}
+            audience={audience.audience}
+            audienceLabel={audience.label}
+            testId="themes-board"
+            emptyText="Write the first theme you noticed."
+            composerPlaceholder="Name a theme…"
+            onAdd={(text) => onSaveNote(notesId, text)}
+            onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+            onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+            onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+          />
+        </div>
       {/if}
     {/if}
   </section>

@@ -6,6 +6,9 @@
   // private observations, then the satellites' shared board.
   import { fly } from 'svelte/transition';
   import { Check, X } from '@lucide/svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { audienceCue } from './audience';
   import Chair from './Chair.svelte';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
@@ -40,6 +43,9 @@
 
   const undo = getUndoContext();
 
+  const column = $derived(viewPrefs.column);
+  const labelFor = (artifactId: string): string =>
+    view.artifacts.find((value) => value.artifactId === artifactId)?.label ?? artifactId;
   const stage = $derived(stageOf(view.stepId));
   const rounds = $derived(roundCount(view.structureSteps.map((step) => step.id)));
   const nameOf = (peer: string): string =>
@@ -305,21 +311,30 @@
   {@const audience = readOnly ? undefined : audienceCue(view, artifactId)}
   <!-- The pad wraps the board and its composer, so the composer belongs to the pad. -->
   <section class="spot-pad" data-testid={testId}>
-    <NoteBoard
-      {cards}
-      {ownPeerId}
-      roster={view.roster}
-      stepId={view.stepId}
-      testId="{testId}-board"
-      {readOnly}
-      audience={audience?.audience}
-      audienceLabel={audience?.label}
-      {emptyText}
-      onAdd={readOnly ? undefined : (text) => onSaveNote(artifactId, text)}
-      onEdit={readOnly ? undefined : (card, text) => onEditNote(artifactId, card.noteId, text)}
-      onMove={readOnly ? undefined : (card, x, y) => onMoveNote(artifactId, card.noteId, x, y)}
-      onDelete={readOnly ? undefined : (card) => onDeleteNote(artifactId, card.noteId)}
-    />
+    <div class="prompt-stack">
+      <ZonePrompt
+        structureId={view.structureId}
+        groupId={artifactId}
+        label={labelFor(artifactId)}
+        count={cards.length}
+        answers={!readOnly}
+      />
+      <NoteBoard
+        {cards}
+        {ownPeerId}
+        roster={view.roster}
+        stepId={view.stepId}
+        testId="{testId}-board"
+        {readOnly}
+        audience={audience?.audience}
+        audienceLabel={audience?.label}
+        {emptyText}
+        onAdd={readOnly ? undefined : (text) => onSaveNote(artifactId, text)}
+        onEdit={readOnly ? undefined : (card, text) => onEditNote(artifactId, card.noteId, text)}
+        onMove={readOnly ? undefined : (card, x, y) => onMoveNote(artifactId, card.noteId, x, y)}
+        onDelete={readOnly ? undefined : (card) => onDeleteNote(artifactId, card.noteId)}
+      />
+    </div>
   </section>
 {/snippet}
 
@@ -329,13 +344,25 @@
       <summary>{carriedQuestionsLabel}</summary>
       <ul class="seat-brought-list">
         {#each carriedQuestions as card (card.noteId)}
+          {@const cardSymbols = symbolsOf(card.text)}
           <li
             class="seat-brought-card note-face"
             data-testid="seat-brought-card"
             style:background={inkOfCard(card, view.roster)}
             style:--tilt="{tiltOf(card.noteId)}deg"
           >
-            <p class="note-text">{card.text}</p>
+            {#if cardSymbols !== null}
+              <p class="note-text symbol-text">
+                <span class="symbol-glyphs" aria-hidden="true">
+                  {#each cardSymbols as symbol, symbolIndex (symbolIndex)}
+                    <span>{symbol}</span>
+                  {/each}
+                </span>
+                <span class="sr-only">{card.text}</span>
+              </p>
+            {:else}
+              <p class="note-text">{card.text}</p>
+            {/if}
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
             </footer>
@@ -378,6 +405,7 @@
       {/if}
     {/each}
     {#if clientChallenge !== undefined}
+      {@const challengeSymbols = symbolsOf(clientChallenge.text)}
       <div
         class="spot-challenge note-face"
         data-testid="spotlight-challenge"
@@ -385,7 +413,18 @@
         style:--tilt="{tiltOf(clientChallenge.noteId)}deg"
         {@attach paper(false)}
       >
-        <p class="note-text">{clientChallenge.text}</p>
+        {#if challengeSymbols !== null}
+          <p class="note-text symbol-text">
+            <span class="symbol-glyphs" aria-hidden="true">
+              {#each challengeSymbols as symbol, symbolIndex (symbolIndex)}
+                <span>{symbol}</span>
+              {/each}
+            </span>
+            <span class="sr-only">{clientChallenge.text}</span>
+          </p>
+        {:else}
+          <p class="note-text">{clientChallenge.text}</p>
+        {/if}
         <footer class="note-foot">
           <span class="note-author">{clientChallenge.ownerName}</span>
         </footer>
@@ -394,17 +433,34 @@
   </div>
 {/snippet}
 
-<div class="spot" data-testid="spotlight-stage" data-stage={seatState ? 'open-seats' : stage.kind}>
+<div
+  class="spot"
+  data-testid="spotlight-stage"
+  data-stage={seatState ? 'open-seats' : stage.kind}
+  data-column={column ? '' : undefined}
+>
   {#if seatState}
     <section class="seat-mode" data-testid="seat-mode" aria-label="Open circle">
       {#if currentQuestion !== undefined}
+        {@const questionSymbols = symbolsOf(currentQuestion.text)}
         <div
           class="seat-question note-face"
           data-testid="seat-question"
           style:background={inkOfCard(currentQuestion, view.roster)}
           style:--tilt="{tiltOf(currentQuestion.noteId)}deg"
         >
-          <p class="note-text">{currentQuestion.text}</p>
+          {#if questionSymbols !== null}
+            <p class="note-text symbol-text">
+              <span class="symbol-glyphs" aria-hidden="true">
+                {#each questionSymbols as symbol, symbolIndex (symbolIndex)}
+                  <span>{symbol}</span>
+                {/each}
+              </span>
+              <span class="sr-only">{currentQuestion.text}</span>
+            </p>
+          {:else}
+            <p class="note-text">{currentQuestion.text}</p>
+          {/if}
           <footer class="note-foot">
             <span class="note-author">{currentQuestion.ownerName}</span>
           </footer>
@@ -539,13 +595,25 @@
         <div class="spot-carried" data-testid="spotlight-carried">
           <p class="label-caps opacity-75">Brought from an earlier structure</p>
           {#each carriedChallenges as card (card.noteId)}
+            {@const cardSymbols = symbolsOf(card.text)}
             <article
               class="spot-carried-card note-face"
               data-testid="spotlight-carried-challenge"
               style:background={inkOfCard(card, view.roster)}
               style:--tilt="{tiltOf(card.noteId)}deg"
             >
-              <p class="note-text">{card.text}</p>
+              {#if cardSymbols !== null}
+                <p class="note-text symbol-text">
+                  <span class="symbol-glyphs" aria-hidden="true">
+                    {#each cardSymbols as symbol, symbolIndex (symbolIndex)}
+                      <span>{symbol}</span>
+                    {/each}
+                  </span>
+                  <span class="sr-only">{card.text}</span>
+                </p>
+              {:else}
+                <p class="note-text">{card.text}</p>
+              {/if}
               <footer class="note-foot">
                 <span class="note-author">{card.ownerName}</span>
               </footer>
@@ -599,6 +667,7 @@
     {:else}
       <ul class="spot-cards" data-testid="spotlight-cards">
         {#each volunteers as card (card.noteId)}
+          {@const cardSymbols = symbolsOf(card.text)}
           <li>
             <button
               type="button"
@@ -612,7 +681,18 @@
               {@attach paper(picked === card.owner)}
               onclick={() => (picked = picked === card.owner ? null : card.owner)}
             >
-              <span class="note-text">{card.text}</span>
+              {#if cardSymbols !== null}
+                <span class="note-text symbol-text">
+                  <span class="symbol-glyphs" aria-hidden="true">
+                    {#each cardSymbols as symbol, symbolIndex (symbolIndex)}
+                      <span>{symbol}</span>
+                    {/each}
+                  </span>
+                  <span class="sr-only">{card.text}</span>
+                </span>
+              {:else}
+                <span class="note-text">{card.text}</span>
+              {/if}
               <span class="note-foot">
                 <span class="note-author">{card.ownerName}</span>
               </span>
@@ -755,13 +835,25 @@
   {:else if stage.kind === 'other'}
     <section class="seat-frame" data-testid="spotlight-question-frame">
       {#if currentQuestion !== undefined}
+        {@const questionSymbols = symbolsOf(currentQuestion.text)}
         <div
           class="seat-question note-face"
           data-testid="spotlight-question"
           style:background={inkOfCard(currentQuestion, view.roster)}
           style:--tilt="{tiltOf(currentQuestion.noteId)}deg"
         >
-          <p class="note-text">{currentQuestion.text}</p>
+          {#if questionSymbols !== null}
+            <p class="note-text symbol-text">
+              <span class="symbol-glyphs" aria-hidden="true">
+                {#each questionSymbols as symbol, symbolIndex (symbolIndex)}
+                  <span>{symbol}</span>
+                {/each}
+              </span>
+              <span class="sr-only">{currentQuestion.text}</span>
+            </p>
+          {:else}
+            <p class="note-text">{currentQuestion.text}</p>
+          {/if}
           <footer class="note-foot">
             <span class="note-author">{currentQuestion.ownerName}</span>
           </footer>
@@ -964,6 +1056,13 @@
     min-height: 12rem;
     min-width: 0;
   }
+  .spot[data-column] {
+    height: auto;
+  }
+  .spot[data-column] .spot-pad {
+    flex: none;
+    min-height: 0;
+  }
   .spot-observers {
     display: flex;
     flex-wrap: wrap;
@@ -1096,7 +1195,7 @@
       flex: none;
       min-height: 0;
     }
-    .spot[data-stage='open-seats'] .spot-pad > :global(.board-frame) {
+    .spot[data-stage='open-seats'] .spot-pad :global(.board-frame) {
       flex: none;
       height: auto;
     }

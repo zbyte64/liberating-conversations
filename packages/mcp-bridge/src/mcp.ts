@@ -283,6 +283,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
           null,
         grids: view.grids,
         roleHolders: view.roleHolders,
+        promptAnswers: view.promptAnswers,
         ...(view.selection !== undefined ? { selection: view.selection } : {}),
         processChanges: view.processChanges,
         scores: view.scores,
@@ -881,6 +882,23 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         relayFor: onBehalfOf,
       });
       return result.ok ? ok({ voted: forId, forOwner }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'answer_prompt',
+    {
+      title: 'Answer a prompt card',
+      description:
+        'Give, change or withdraw this agent’s own one-tap answer on the running step’s prompt card (contribute, ADR 0056). `target` is `step` or `zone:<id>`; `answer` is `agree`, `unsure`, `disagree`, `heart`, or `null` to withdraw. One answer per agent per card; the room sees counts, never names. Refused on an agents-excluded step.',
+      inputSchema: {
+        target: z.string(),
+        answer: z.enum(['agree', 'unsure', 'disagree', 'heart']).nullable(),
+      },
+    },
+    async ({ target, answer }) => {
+      const result = await run({ type: 'answerPrompt', target, answer });
+      return result.ok ? ok({ answered: target, answer }) : result.result;
     },
   );
 

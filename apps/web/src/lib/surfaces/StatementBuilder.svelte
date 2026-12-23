@@ -7,6 +7,9 @@
   import type { SealedView, SlotTally } from '@libcon/agent-peer';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf } from './board';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
@@ -27,6 +30,7 @@
 
   let { view, ownPeerId, onSaveNote, onEditNote, onVote }: SurfaceProps = $props();
 
+  const column = $derived(viewPrefs.column);
   const notesDecl = $derived(
     view.artifacts.find(
       (artifact) => artifact.kind === 'notes' && (artifact.slots?.length ?? 0) > 0,
@@ -224,6 +228,7 @@
 
 <section
   class="spec-sieve statement-builder"
+  class:column-view={column}
   data-testid="statement-builder"
   aria-labelledby="statement-heading"
 >
@@ -283,10 +288,15 @@
           class="statement-column"
           data-testid="slot-column"
           data-slot={slot.id}
-          aria-labelledby="slot-{slot.id}-heading"
+          aria-labelledby={`zone-prompt-${slot.id}`}
         >
-          <header class="statement-column-head">
-            <h4 id="slot-{slot.id}-heading" class="column-title">{slot.label}</h4>
+          <div class="prompt-stack">
+            <ZonePrompt
+              structureId={view.structureId}
+              groupId={slot.id}
+              label={slot.label}
+              count={pick?.cards.length ?? 0}
+            />
             {#if tally !== undefined}
               <p class="text-xs opacity-75" data-testid="slot-tally" data-slot={slot.id}>
                 {#if revealed}
@@ -311,63 +321,73 @@
                 {/if}
               </p>
             {/if}
-          </header>
 
-          {#if pick === undefined || pick.cards.length === 0}
-            <p class="text-sm opacity-70" data-testid="slot-empty">No cards in this column yet.</p>
-          {:else}
-            <ol class="statement-cards" data-testid="slot-cards">
-              {#each pick.cards as card (card.noteId)}
-                {@const myOnCard = myCardDots(card, view.myDots)}
-                {@const myDot = myOnCard > 0}
-                {@const total = revealed ? cardDotCount(card, view.dots) : myOnCard}
-                <li
-                  class="statement-card"
-                  data-testid="slot-card"
-                  data-note={card.noteId}
-                  data-slot={slot.id}
-                >
-                  <article
-                    class="statement-note note-face"
-                    style:background={inkOfCard(card, view.roster)}
-                    style:--tilt="{tiltOf(card.noteId)}deg"
+            {#if pick === undefined || pick.cards.length === 0}
+              <p class="text-sm opacity-70" data-testid="slot-empty">
+                No cards in this column yet.
+              </p>
+            {:else}
+              <ol class="statement-cards" data-testid="slot-cards">
+                {#each pick.cards as card (card.noteId)}
+                  {@const symbols = symbolsOf(card.text)}
+                  {@const myOnCard = myCardDots(card, view.myDots)}
+                  {@const myDot = myOnCard > 0}
+                  {@const total = revealed ? cardDotCount(card, view.dots) : myOnCard}
+                  <li
+                    class="statement-card"
+                    data-testid="slot-card"
+                    data-note={card.noteId}
+                    data-slot={slot.id}
                   >
-                    <p class="statement-text note-text">{card.text}</p>
-                    <footer class="statement-foot note-foot">
-                      <span class="note-author">
-                        {card.ownerName}{#if card.owner === ownPeerId}
-                          (you){/if}
-                      </span>
-                      <RelayedBy name={relayedByNote.get(card.noteId)} />
-                      {#if pick.winner?.noteId === card.noteId}
-                        <span class="note-tag" data-testid="slot-leading">
-                          {pick.tied.length > 0 ? 'Tied for lead' : 'Leading'}
+                    <article
+                      class="statement-note note-face"
+                      style:background={inkOfCard(card, view.roster)}
+                      style:--tilt="{tiltOf(card.noteId)}deg"
+                    >
+                      <p class="statement-text note-text">
+                        {#if symbols}
+                          <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                          <span class="sr-only">{card.text}</span>
+                        {:else}
+                          {card.text}
+                        {/if}
+                      </p>
+                      <footer class="statement-foot note-foot">
+                        <span class="note-author">
+                          {card.ownerName}{#if card.owner === ownPeerId}
+                            (you){/if}
                         </span>
-                      {/if}
-                      {#if votesDecl !== undefined}
-                        <button
-                          type="button"
-                          class="btn btn-xs"
-                          class:btn-primary={myDot}
-                          aria-pressed={myDot}
-                          aria-label={myDot
-                            ? `Take your dot off “${card.text}”`
-                            : `Dot “${card.text}”`}
-                          disabled={(!myDot && !canDot(card)) || (myDot && takeBackLocked)}
-                          data-testid="slot-dot"
-                          data-note={card.noteId}
-                          onclick={() => cast(card)}
-                        >
-                          <span aria-hidden="true">●</span>
-                          {total}
-                        </button>
-                      {/if}
-                    </footer>
-                  </article>
-                </li>
-              {/each}
-            </ol>
-          {/if}
+                        <RelayedBy name={relayedByNote.get(card.noteId)} />
+                        {#if pick.winner?.noteId === card.noteId}
+                          <span class="note-tag" data-testid="slot-leading">
+                            {pick.tied.length > 0 ? 'Tied for lead' : 'Leading'}
+                          </span>
+                        {/if}
+                        {#if votesDecl !== undefined}
+                          <button
+                            type="button"
+                            class="btn btn-xs"
+                            class:btn-primary={myDot}
+                            aria-pressed={myDot}
+                            aria-label={myDot
+                              ? `Take your dot off “${card.text}”`
+                              : `Dot “${card.text}”`}
+                            disabled={(!myDot && !canDot(card)) || (myDot && takeBackLocked)}
+                            data-testid="slot-dot"
+                            data-note={card.noteId}
+                            onclick={() => cast(card)}
+                          >
+                            <span aria-hidden="true">●</span>
+                            {total}
+                          </button>
+                        {/if}
+                      </footer>
+                    </article>
+                  </li>
+                {/each}
+              </ol>
+            {/if}
+          </div>
 
           {#if !readOnly}
             <form
@@ -442,6 +462,13 @@
     overflow-x: auto;
     padding-bottom: 0.25rem;
   }
+  .statement-builder.column-view .statement-columns {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-x: visible;
+  }
+  .statement-builder.column-view .statement-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
   @media (width < 40rem) {
     .statement-columns {
       grid-template-columns: minmax(0, 1fr);
@@ -453,18 +480,6 @@
     flex-direction: column;
     gap: 0.625rem;
     min-width: 0;
-  }
-  .statement-column-head {
-    display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
-    padding-bottom: 0.25rem;
-    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 25%, transparent);
-  }
-  .column-title {
-    margin: 0;
-    font-size: 0.95rem;
-    font-weight: 600;
   }
   .statement-cards {
     display: grid;

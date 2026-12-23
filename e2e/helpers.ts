@@ -49,7 +49,7 @@ export async function endTimer(page: Page): Promise<void> {
   if (await popover.isVisible()) await page.keyboard.press('Escape');
 }
 
-export type SheetName = 'chat' | 'lobby' | 'history' | 'instructions' | 'agent' | 'you';
+export type SheetName = 'chat' | 'lobby' | 'history' | 'instructions' | 'agent' | 'you' | 'view';
 
 /** Opens a room sheet from the rail (or, on a phone, the Controls or name sheet). */
 export async function openSheet(page: Page, name: SheetName): Promise<Locator> {
@@ -93,6 +93,18 @@ export async function expandConsole(page: Page): Promise<void> {
 /** Closes the open sheet with Escape, which returns focus to the rail. */
 export async function closeSheet(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
+}
+
+/**
+ * Picks Simple view in the View sheet, as a person does. Under 48rem the room defaults to the
+ * column view, where a diagram becomes its zones; a test of the diagram itself on a phone turns
+ * the column view off first.
+ */
+export async function setSimpleView(page: Page, choice: 'on' | 'off'): Promise<void> {
+  const sheet = await openSheet(page, 'view');
+  await sheet.getByTestId(`view-simple-${choice}`).check();
+  await expect(page.locator('html')).toHaveAttribute('data-simple', choice);
+  await closeSheet(page);
 }
 
 /** A host's room, created from the home page, with the LS builder on its board before Start. */

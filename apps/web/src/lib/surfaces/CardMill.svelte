@@ -11,12 +11,15 @@
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { inkOfCard, tiltOf } from '#lib/surfaces/board';
   import { paper, popIn, reducedMotion, tearOut } from '#lib/surfaces/motion';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { getUndoContext } from '#lib/ui/undo.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
 
   let { view, onSaveNote, onEditNote, onDeleteNote, onRate, onRelease }: SurfaceProps = $props();
 
   const undo = getUndoContext();
+  const column = $derived(viewPrefs.column);
 
   /** Keys 1–5 rate the routed card, unless the facilitator is typing an idea. */
   function onKey(event: KeyboardEvent): void {
@@ -143,7 +146,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<section class="mill" data-testid="card-mill">
+<section class="mill" class:column-view={column} data-testid="card-mill">
   <PurposeBanner
     {view}
     artifactId="challenge"
@@ -168,7 +171,16 @@
           out:fly={tearOut()}
           {@attach paper(false)}
         >
-          <p class="note-text" data-testid="mill-card-text">{view.myCard.text}</p>
+          <p class="note-text" data-testid="mill-card-text">
+            {#if symbolsOf(view.myCard.text)}
+              <span class="note-symbol" aria-hidden="true">
+                {symbolsOf(view.myCard.text)?.join(' ')}
+              </span>
+              <span class="sr-only">{view.myCard.text}</span>
+            {:else}
+              {view.myCard.text}
+            {/if}
+          </p>
           {#if cardOwner(view.myCard.noteId) !== undefined}
             <footer class="note-foot">
               <span class="note-author">{cardOwner(view.myCard.noteId)?.ownerName}</span>
@@ -228,7 +240,16 @@
             style:background={inkForNote(card.noteId, card.ownerName)}
             style:--tilt="{tiltOf(card.noteId)}deg"
           >
-            <p class="mill-result-text note-text">{card.text}</p>
+            <p class="mill-result-text note-text">
+              {#if symbolsOf(card.text)}
+                <span class="note-symbol" aria-hidden="true">
+                  {symbolsOf(card.text)?.join(' ')}
+                </span>
+                <span class="sr-only">{card.text}</span>
+              {:else}
+                {card.text}
+              {/if}
+            </p>
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
               {#if card.mine}<span class="note-tag" data-testid="mill-yours">yours</span>{/if}
@@ -272,7 +293,14 @@
           style:--tilt="{tiltOf(card.noteId)}deg"
           {@attach paper(false)}
         >
-          <p class="note-text">{card.text}</p>
+          <p class="note-text">
+            {#if symbolsOf(card.text)}
+              <span class="note-symbol" aria-hidden="true">{symbolsOf(card.text)?.join(' ')}</span>
+              <span class="sr-only">{card.text}</span>
+            {:else}
+              {card.text}
+            {/if}
+          </p>
           <footer class="note-foot">
             <span class="note-author">{card.ownerName}</span>
           </footer>
@@ -379,5 +407,14 @@
   .mill-count {
     font-size: 0.75rem;
     opacity: 0.7;
+  }
+  .mill.column-view .mill-note,
+  .mill.column-view .mill-result {
+    width: 100%;
+    max-width: 100%;
+  }
+  .mill.column-view .mill-score {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
   }
 </style>

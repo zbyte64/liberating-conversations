@@ -226,6 +226,22 @@ the change stays open. Open changes expire when the step or summary changes. Eve
 `processProposed`, `processAnswered`, `processBlocked`, `processWithdrawn` and
 `processApplied` are additive; a peer that ignores them still runs the plan.
 
+**Prompt answers (0.4, ADR 0056).** Additive command `answerPrompt { target, answer }`
+(`contribute`) and event `promptAnswered { entry, stepId, round, nodeId?, target, peer,
+answer, counts, at }`, with an optional state list `promptAnswers` of `{ entry, stepId, round,
+nodeId?, target, counts, answers }` cards. `target` is `'step'` or `'zone:<id>'` (non-empty,
+at most 80 characters); `answer` is `'agree' | 'unsure' | 'disagree' | 'heart'` or `null` to
+withdraw. An answer belongs to the running step instance — the string entry, step id, round
+and the sender's open cohort node — with one answer per peer per target: a new answer replaces
+the old one, `null` withdraws, and a repeated answer or an empty withdrawal emits nothing. The
+command follows `vote`/`postNote` authorisation (`contribute`, `agents-excluded`, gate and
+cohort refusals, `no-session`/`invalid` outside a running step). The room sees `counts` only;
+`answers` in the full state names who gave which, while redacted snapshots, exports and events
+keep the counts and at most the viewer's own answer (every other `promptAnswered` is redacted
+to `peer: ''` and `answer: null` so the log still replays the counts). A rekey carries a
+person's answers to the new peer id; a departure or kick drops them and lowers the counts.
+`FlowView.promptAnswers` is `{ target, counts, mine }[]` for the current step.
+
 **Roles (0.3).** A step may declare `roles` (`round`, `pick: 'rotate'`): the client of each group
 is derived from the group's member order, never stored. A step artifact with `hiddenFrom:
 'client'` is not shown to the group's client in that step, and a client's write to it is refused

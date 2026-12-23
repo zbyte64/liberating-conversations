@@ -40,6 +40,47 @@ export const WORKSHOP_EMOJI = [
 /** How many emoji sit on one row of the popover grid. */
 export const EMOJI_COLUMNS = 6;
 
+/** One symbol in the composer's symbol grid: a large emoji and its spoken name. */
+export interface SymbolChoice {
+  readonly symbol: string;
+  readonly name: string;
+}
+
+/** How many symbols sit on one row of the symbol grid. */
+export const SYMBOL_COLUMNS = 5;
+
+/**
+ * The curated adult symbols offered beside the composer, in rows: feelings, then answers, then
+ * needs, then a few everyday replies. Each carries its name so a symbol can be read aloud and
+ * is never a bare picture. Emoji here are user content (the note's text), not interface icons.
+ */
+export const SYMBOL_SET: readonly SymbolChoice[] = Object.freeze([
+  { symbol: '😌', name: 'calm' },
+  { symbol: '😊', name: 'happy' },
+  { symbol: '😢', name: 'sad' },
+  { symbol: '😟', name: 'worried' },
+  { symbol: '😠', name: 'angry' },
+  { symbol: '😴', name: 'tired' },
+  { symbol: '😕', name: 'confused' },
+  { symbol: '✅', name: 'yes' },
+  { symbol: '❌', name: 'no' },
+  { symbol: '🤔', name: 'maybe' },
+  { symbol: '👍', name: 'agree' },
+  { symbol: '👎', name: 'disagree' },
+  { symbol: '❓', name: 'question' },
+  { symbol: '💡', name: 'idea' },
+  { symbol: '❗', name: 'important' },
+  { symbol: '⏸️', name: 'pause' },
+  { symbol: '⏳', name: 'more time' },
+  { symbol: '🔊', name: 'too loud' },
+  { symbol: '☕', name: 'break' },
+  { symbol: '🙋', name: 'help' },
+  { symbol: '🏁', name: 'done' },
+  { symbol: '👌', name: 'okay' },
+  { symbol: '✋', name: 'stop' },
+  { symbol: '🙏', name: 'thank you' },
+]);
+
 /** The value after inserting `emoji` at the selection, and where the caret lands. */
 export interface CaretInsertion {
   readonly value: string;

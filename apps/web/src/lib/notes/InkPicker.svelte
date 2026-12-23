@@ -95,4 +95,9 @@
       transform: none;
     }
   }
+
+  /* Calm mode asks for the same still swatches (lib/ui/view-prefs.svelte.ts). */
+  :global(:root[data-calm]) .ink-swatch:hover {
+    transform: none;
+  }
 </style>

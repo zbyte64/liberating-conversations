@@ -10,6 +10,9 @@
   import { asCard, type SurfaceProps } from './props';
   import { sealedOf, sealedSentence } from './sealed';
   import SvgBoard from './SvgBoard.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { type BoardRect, type SvgBoardApi } from './svg-board';
   import {
     effectiveTopicMeta,
@@ -34,6 +37,7 @@
     onSetTopicTimeBox,
   }: SurfaceProps = $props();
 
+  const column = $derived(viewPrefs.column);
   const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
 
   /** The notes artifact holding the topics this step draws. */
@@ -250,10 +254,13 @@
   <section
     class="topic-column"
     class:topic-lane={bounds !== undefined}
+    class:prompt-stack={bounds === undefined}
     data-testid="topic-column"
     data-column={column.id}
     data-role={column.role}
-    aria-labelledby={`topic-column-${column.id}`}
+    aria-labelledby={bounds !== undefined
+      ? `topic-column-${column.id}`
+      : `zone-prompt-${column.id}`}
     style:left={bounds !== undefined ? `${bounds.x * 100}%` : undefined}
     style:top={bounds !== undefined ? `${bounds.y * 100}%` : undefined}
     style:width={bounds !== undefined ? `${bounds.width * 100}%` : undefined}
@@ -267,10 +274,14 @@
         <span class="topic-column-count" data-testid="topic-column-count">{entries.length}</span>
       </p>
     {:else}
-      <h3 id={`topic-column-${column.id}`} class="topic-column-title">
-        {column.label}
-        <span class="topic-column-count" data-testid="topic-column-count">{entries.length}</span>
-      </h3>
+      <ZonePrompt
+        structureId={view.structureId}
+        groupId={column.id}
+        label={column.label}
+        prompt={declaredZones.find((zone) => zone.id === column.id)?.prompt}
+        count={entries.length}
+      />
+      <span class="sr-only" data-testid="topic-column-count">{entries.length}</span>
     {/if}
     {#if entries.length === 0}
       <p class="topic-column-empty" data-testid="topic-column-empty">Nothing here.</p>
@@ -278,6 +289,7 @@
       <ul class="topic-list">
         {#each entries as entry (entry.card.noteId)}
           {@const isCurrent = entry.card.noteId === queue.currentNoteId}
+          {@const symbols = symbolsOf(entry.card.text)}
           <li>
             <article
               class="topic-card note-face"
@@ -295,7 +307,12 @@
                 <span class="note-tag topic-now" data-testid="topic-now">Now</span>
               {/if}
               <p class="topic-card-text note-text" data-testid="topic-card-text">
-                {entry.card.text}
+                {#if symbols}
+                  <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                  <span class="sr-only">{entry.card.text}</span>
+                {:else}
+                  {entry.card.text}
+                {/if}
               </p>
               {#if effectiveTopicMeta(entry.card, view.topicDefaults)}
                 <p class="topic-meta" data-testid="topic-meta">
@@ -392,7 +409,12 @@
   </section>
 {/snippet}
 
-<section class="topic-queue" data-testid="topic-queue" aria-label="Topic queue">
+<section
+  class="topic-queue"
+  class:column-view={column}
+  data-testid="topic-queue"
+  aria-label="Topic queue"
+>
   <header class="topic-head">
     <h2 class="topic-title">Topics</h2>
     {#if sealedVotes}
@@ -443,7 +465,7 @@
     <p class="topic-empty" data-testid="topic-queue-empty">No topics yet.</p>
   {/if}
 
-  {#if board}
+  {#if board && !column}
     <div class="topic-board-wrap">
       <SvgBoard
         {board}
@@ -570,6 +592,18 @@
     grid-template-columns: repeat(var(--topic-cols, 3), minmax(0, 1fr));
     gap: 0.75rem;
     align-items: start;
+  }
+  .topic-queue.column-view .topic-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .topic-queue.column-view .topic-column {
+    padding: 0.75rem 0;
+    background: transparent;
+  }
+  .topic-queue.column-view .topic-dot,
+  .topic-queue.column-view .topic-poll-option {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
   }
   .topic-column {
     display: flex;

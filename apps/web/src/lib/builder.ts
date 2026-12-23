@@ -52,6 +52,7 @@ import {
   type Tempo,
 } from '@libcon/structures';
 
+import { categoryOf, type CategoryId } from '#lib/categories';
 import { structureDefinitionFromPlan, type PlanStructureLike } from '#lib/plan-definition';
 
 export type { StuckRung, TeamCondition };
@@ -217,6 +218,8 @@ export interface PaletteEntry {
   readonly serves: readonly StuckRung[];
   /** The team conditions this structure tends (ADR 0045). */
   readonly tends: readonly TeamCondition[];
+  /** The structure's category (DESIGN.md "Category colour"), for the builder's filter and label. */
+  readonly category: CategoryId;
 }
 
 /** One rung of the builder's question ladder: the rung id and the plain question asked. */
@@ -493,6 +496,7 @@ export function palette(
     originalUrl: structure.attribution.url,
     serves: structure.serves ?? [],
     tends: structure.tends ?? [],
+    category: categoryOf(structure.id).id,
   }));
   if (condition !== undefined && condition !== null) {
     return entries

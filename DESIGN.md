@@ -22,6 +22,14 @@ colors:
   note-pink: "#ff9ec7"
   note-lime: "#c8e66b"
   note-text: "#14161f"
+  cat-connect: "#a8385a"
+  cat-ideas: "#a84f1c"
+  cat-understand: "#4a7326"
+  cat-help: "#0f6f69"
+  cat-decide: "#2a56a3"
+  cat-act: "#5b44ad"
+  cat-reflect: "#86398a"
+  cat-other: "#555b6e"
 typography:
   display:
     fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
@@ -81,6 +89,11 @@ components:
     textColor: "{colors.note-text}"
     rounded: "{rounded.note}"
     padding: "0.85rem 0.95rem 0.6rem"
+  prompt-card:
+    backgroundColor: "{colors.sheet}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.note}"
+    padding: "0.85rem 1rem 0.9rem"
   time-pill:
     backgroundColor: "{colors.now-amber}"
     textColor: "{colors.now-amber-ink}"
@@ -92,11 +105,20 @@ components:
 
 ## Overview
 **Creative North Star: "The Full-Bleed Step"**
-Each step of a Liberating Structure owns the whole viewport. The board is the item, and everything
-else is either a rail of line glyphs at the edge or a line of words anchored low. There are no
-toolbars, no framed regions and no infinite canvas: a participant sees the prompt, their own
-board filling the field, and the composer at hand. The facilitator sees the same stage plus a
-collapsed console under the prompt: play or pause, Next step, and Controls.
+Each step of a Liberating Structure owns the whole viewport. The board is the item, and the
+step's words are on it: a prompt card, in the structure's category colour, heads the board, and
+the notes that answer it stack under it. Everything else is a rail of line glyphs at the edge.
+There are no toolbars, no framed regions and no infinite canvas: a participant sees the prompt
+card, their notes under it, and the composer at hand. The facilitator sees the same stage plus an
+"Only you" card of what to say, and a console pill at the lower left: play or pause, Next step,
+and Controls.
+
+The stage is built for people who read slowly, read little, or do not speak. Every step says
+what to do three ways at once: a pictogram strip (who, what, how long), a short prompt, and the
+full instructions one tap away. Anyone can answer a prompt card with one tap, or post a symbol
+card instead of words. A device can ask for the column view (one column of prompt cards and
+their notes) and for calm mode (no tilt, no motion, no pulse). Nothing on the stage talks down:
+the copy stays plain and adult, the palette deep and quiet.
 
 The field is the surface. By day it is a cool daylight grey; at night a deep slate. Both themes
 share one grammar, so a participant who switches devices or systems finds the same layout with
@@ -112,19 +134,21 @@ The product is plain and privacy-literal (PRODUCT.md). The visual language is qu
 nothing on screen is decorative, and nothing claims more than the page can show.
 
 **Key Characteristics:**
-- One step, one viewport: the stage is a grid of top line, board, anchor and rail, not a page.
+- One step, one viewport: the stage is a grid of top line, board and rail, not a page.
+- Prompt cards on the board, framed in their structure's category colour; notes stack under them.
 - Paper notes that float on the field: bright, rounded, slightly tilted, soft-shadowed.
 - A condensed heavy display voice for structure names, the time and the product name.
 - Line glyphs in a rail, each with a tracked-caps label beneath it.
 - Light and dark from one set of roles; the participant note inks never change.
+- Meaning is never colour alone: every colour that says something sits beside a glyph and a word.
 
 ## Colors
-A cool neutral field, one ink for text and action, one amber for "now", and six fixed note inks
-for participants.
+A cool neutral field, one ink for text and action, one amber for "now", seven deep category
+hues for structures and their prompts, and six fixed note inks for participants.
 
 ### Primary / Secondary / Tertiary / Neutral
-The palette has no brand hue. The field and the ink carry the design; the amber and the note inks
-are the only saturated colours on the stage.
+The palette has no brand hue. The field and the ink carry the design; the amber, the category
+hues and the note inks are the only saturated colours on the stage, and each has one job.
 
 - **Field** (#eef0f5 day, #14161f night): the base-100 surface every step fills edge to edge. There are no frames between regions; regions are separated by the field itself.
 - **Sheet** (#ffffff day, #1c1f2b night): a lifted surface one step above the field, used for inputs and the builder's string cards. Hairlines around it are #d6dae5 day and #2b2f45 night.
@@ -132,6 +156,29 @@ are the only saturated colours on the stage.
 - **Slate** (#2b2f45): the secondary surface; in night it is the hairline colour.
 - **Now amber** (#ffc21a day, #ffcf3f night): reserved for "now". It fills the running time, the unseen-count badge on a rail glyph, the ring on a card that another person just added, and the pulse of a waiting knock. By day it is only ever a fill or a ring, never text on the field.
 - **Status** (info, success, warning, error): used only for states the participant must act on: the tear-off target while over it, validation alerts, the insecure-context notice. Night values are lighter so they read on slate.
+
+### Category hues (structures and prompts)
+Every structure belongs to one of seven categories, named for what it does for the group (the
+Pip Decks model: a category is a hue, a line glyph and a name, always together). The hues run in
+spectrum order after the neurodiversity infinity sign, deep and slightly muted rather than a
+primary-colour scheme; yellow is left out because amber means "now". Each meets 4.5:1 as text on
+the sheet and the field in its theme, so a category's name is written in its own colour.
+
+| Category | Glyph | Day | Night | What it does |
+|---|---|---|---|---|
+| Connect | messages-square | #a8385a | #f291ac | Meet each other and hear every voice |
+| Ideas | sparkles | #a84f1c | #f3a06e | Come up with many ideas, then build on the best |
+| Understand | search | #4a7326 | #a9d27a | Make sense of what is going on |
+| Help | life-buoy | #0f6f69 | #63d0c4 | Help one person with their challenge |
+| Decide | check-check | #2a56a3 | #94b4ff | Choose together what to focus on |
+| Act | flag | #5b44ad | #b8a6ff | Turn what we know into next steps |
+| Reflect | sunset | #86398a | #e59ce6 | Look back and learn from it |
+| Other | shapes | #555b6e | #aab0c2 | A custom structure |
+
+The structure-to-category map lives in `apps/web/src/lib/categories.ts`; the tokens in
+`apps/web/src/styles/categories.css`. A category colour appears on a prompt card's border and
+label, the progress line's segment, the builder's string cards and beside a structure's name. It
+never fills a participant's note.
 
 ### Note inks (participant)
 - **Mint, coral, periwinkle, lilac, pink, lime** (#7ce0c3, #ff9e7a, #9db8ff, #d1b0ff, #ff9ec7, #c8e66b): each author starts with their own ink, taken from join order (the first six people get one ink each; anyone after them gets an ink from a hash of their seat). "Ada's ink" is the same on every rung and every screen. An author may pick any of the six for their next cards, or recolour one of their own cards (ADR 0041). The card keeps that ink everywhere it appears. The same six inks in both themes. Note text is always #14161f.
@@ -143,6 +190,8 @@ shipped scale. The note inks are fixed hues, not tonal families, and have no ram
 **The Amber Rule.** Amber means now: the running time, an unseen count, a card that just arrived. Nothing else is amber.
 
 **The Ink Rule.** Note cards carry dark text on every ink, in both themes. A note's colour is its author's choice, never its state.
+
+**The Category Rule.** A category hue belongs to a structure and its prompts. A reply never takes its prompt's colour, and a category hue never appears without its glyph and name.
 
 ## Typography
 **Display / Body / Label fonts:** Archivo (variable width) with the system sans fallback. There is no second family and no monospace in the stage; the proposals diff is the one exception and it is not a stage surface.
@@ -157,14 +206,25 @@ Archivo is used in two widths. The condensed heavy width (wdth 62, weight 800, u
 - **Label** (600 weight, 0.75rem, tracking 0.14em, uppercase): section labels in sheets and the rail's glyph captions (about 0.625rem there).
 
 ## Layout
-Narrow first. The stage is a grid of four rows: a top line of progress, the board, the anchor and
-the rail. On a phone (under 48rem) the anchor sits beneath the board and takes at most 45% of the
-height; the rail is a bottom dock of 4rem and its glyph buttons stretch across the width.
+Narrow first. While a step runs the stage is a top line of progress, the board and the rail. The
+step's prompt card is on the board: on a phone it is the first thing under the top line and takes
+at most 45% of the height; the rail is a bottom dock of 4rem and its glyph buttons stretch across
+the width.
 
-From 48rem up the grid is three columns: an anchor column of clamp(17rem, 28vw, 27rem) at the left
-carrying the words, the board in the middle, and a rail of 6rem at the right edge with its
-glyphs stacked vertically. A stage with no anchor gives its column back to the board; a stage with
-no rail gives back the rail.
+From 48rem up the board takes everything left of a 6rem rail. Between 48rem and 80rem the prompt
+card heads the board as a banner (its lead at the left, its words and answers at the right), the
+facilitator's "Only you" card beside it when there is room, and the surface takes the height left
+under it, with a floor so a diagram never shrinks to a thumbnail. From 80rem up the prompt card is
+pinned at the board's left, top-aligned, with the facilitator's card under it, and the surface
+takes the rest of the board at its full height. Either way the card sits on the board, on the
+field, never in a framed panel. Before the session the host's lobby and Start keep an anchor
+column at the left. A stage with no rail gives back the rail.
+
+**Column view.** Under 48rem by default, or at any width when a device asks for it (View sheet,
+"Simple view"), every step becomes one column: the step's prompt card, then each group's prompt
+card followed by its notes, mine first, full width and untilted. Diagrams collapse to their zones
+as groups, and a "Move to…" menu stands in for dragging. Every step's own affordance (dots, the
+share flip, held notes, seats) stays in the column. The stage carries `data-column` while it is on.
 
 Gutters are 1rem on a phone and 1.5rem from 48rem up. The board is a size container, so cards
 size with the board (`cqi` units) rather than the viewport. A card grid grows cards with the
@@ -228,15 +288,37 @@ shown beside the time, so everyone in the room can see it. It sits at the right 
 **Progress line** is the top line: one segment per structure, the current structure subdivided
 into its steps, each filling with elapsed time. It replaces any "step N of M" prose on screen.
 
-**Anchor (the words)** holds who I am with (ink chips, shown only when the group is larger than
-one), the step title in display type, the round label in tracked caps, and the prompt. On a phone
-the prompt is clamped to three lines with a "Read all of it" link that opens Instructions, and the
-anchor is a strip over the board's lower edge, with rounded top corners, a hairline and a soft
-shadow, so a board scrolled under it reads as behind it.
+**Prompt card (the words)** is the step's own card on the board: the sheet colour, a 3px border
+in the structure's category hue, the note radius and the paper shadow. Its head row carries the
+category label (glyph and name in the hue, tracked caps) and the structure's glyph and name. Then
+the step title in display type, the round in tracked caps, the pictogram strip, the prompt, the
+step's target as progress pips with words ("1 of 2 dots placed"), who I am with (ink chips with
+names, shown only when the group is larger than one), the one-tap answers, and a "Next:" line with
+the next step's pictograms. On a phone the prompt is clamped to three lines with "Read all of it",
+which opens Instructions. The card folds to its head, title and pictograms; the fold is kept per
+device.
 
-**Console** (facilitators only) is a pill under the prompt: play or pause, Next step, and
-Controls. Controls opens the full console as a wide sheet over the board. The time itself shows
-once, in the time pill.
+**Zone prompt card** heads each group of notes on a surface with zones, rungs, columns, places or
+slots: the same frame at a 2px border, the category label, the group's name and prompt, how many
+notes answer it, and the one-tap answers. The group's notes stack under it.
+
+**Pictogram strip** says what a step asks without reading: two to four line glyphs, each with a
+one- or two-word caption under it, ordered who → what → how long ("On your own", "Write",
+"5 min"). They are derived from what the step declares (its grouping, its artifacts, its
+visibility and its time), so every structure, custom ones included, has them.
+
+**One-tap answers** sit on every prompt card: Agree, Not sure, Disagree and Love it, each an
+outlined pill with a glyph, the word and the room's count. One answer per person per card; tap
+again to take it back. The room sees counts, never names (ADR 0056). The chosen pill fills with a
+wash of the category hue and a ring in it.
+
+**Facilitator card** ("Only you") holds the line to say, the step's advice and what comes next:
+the sheet colour, a dashed hairline and the eye-off "Only you" tag, beside or under the prompt
+card. Participants never see it.
+
+**Console** (facilitators only) is a pill at the board's lower left (above the composer on a
+phone): play or pause, Next step, and Controls. Controls opens the full console as a wide sheet
+over the board. The time itself shows once, in the time pill.
 
 **Primary button** is a solid ink fill with paper text on the field radius; it is the one solid
 action per screen (Create a room, Start). **Outline button** (the console's Controls and the sheets) has a
@@ -259,11 +341,23 @@ indented and tuck slightly under the card above, at full card size, and the stac
 Stacks are one level deep.
 
 **Composer** offers the six inks as swatches (the checked one carries a check glyph, not only its
-colour) and an emoji button that inserts at the caret. Beside it, a glyph and label say who will see
-the card: only you, your group, or the room.
+colour), an emoji button that inserts at the caret, and a Symbols button whose grid posts a symbol
+card in one tap. Beside it, a glyph and label say who will see the card: only you, your group, or
+the room.
+
+**Symbol card** is a note of one to three emoji and nothing else. It is the same card in its
+author's ink, with the symbols drawn large in its middle, so a person who answers without words
+is read at a glance. The Symbols grid is an adult set (feelings, answers, needs), never a sticker
+sheet.
+
+**View sheet** (the View glyph in the rail) holds how this device shows a room: Simple view
+(Auto, On, Off), Calm mode, and the theme. Each choice stays on the device.
+
+**Calm mode** (`data-calm` on the root) turns off the tilt, every motion and every pulse: each
+change is instant, as under reduced motion, and amber stays as a still ring.
 
 **Structure glyphs.** Each structure has a line glyph. It sits beside the structure's name in the
-builder, the templates and the step anchor, and never appears without the name.
+builder, the templates and the prompt card, and never appears without the name.
 
 **Sheets** open from the rail's edge over the board without blocking it: beside the rail on wide
 screens, rising from the dock on narrow ones. They are non-modal, so the participant can keep
@@ -275,7 +369,7 @@ no marketing claim.
 
 ## Do's and Don'ts
 ### Do:
-- **Do** let each step fill the viewport: the board is the field, and the anchor and rail sit on its edges.
+- **Do** let each step fill the viewport: the board is the field, the prompt card sits on it, and the rail sits on its edge.
 - **Do** keep one timer, one prompt and one home for a participant's notes on every screen.
 - **Do** use Archivo's condensed heavy width for structure names, the step title, the time and the product name, and normal width for everything else.
 - **Do** pair every rail glyph with its tracked-caps label; a glyph is a line drawn in the ink colour at 1.5px stroke.
@@ -285,6 +379,10 @@ no marketing claim.
 - **Do** tilt cards by their deterministic ±2° jitter and nothing more.
 - **Do** make every state change an instant change under reduced motion, with a brief outline on what moved.
 - **Do** keep the "Read the original" link and the Liberating Structures attribution reachable from the info drawer and the footer, as PRODUCT.md requires.
+- **Do** put the step's words on a prompt card on the board, and stack the notes that answer a prompt under it.
+- **Do** pair every colour that means something with a glyph and a word: a category with its glyph and name, an ink with its author's name, a count with its noun.
+- **Do** say each step three ways: pictograms, a short prompt, and the full instructions one tap away.
+- **Do** keep every step's own affordance available in the column view.
 
 ### Don't:
 - **Don't** draw a box around a region: separate regions by the field, not by a frame, border or card.
@@ -295,3 +393,6 @@ no marketing claim.
 - **Don't** show roster, capability strings, step counters as prose, the activity log, export controls or facilitator buttons during a participant's step.
 - **Don't** animate anything longer than about one second, except the release cascade; nothing moves without a state change behind it.
 - **Don't** let a note's colour encode its state; colour is its author's.
+- **Don't** colour a note with its prompt's category, or show a category hue without its glyph and name.
+- **Don't** use a primary-colour scheme, cartoon art or exclamation marks to look "friendly": the people this serves are adults.
+- **Don't** use emoji as interface icons; emoji are what people write (symbol cards, the Symbols grid).

@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { FlowView } from '@libcon/agent-peer';
+  import CategoryGlyph from '#lib/CategoryGlyph.svelte';
   import { cadenceEveryPhrase } from '#lib/cadence';
+  import { categoryOf } from '#lib/categories';
   import GatePanel from '#lib/room/GatePanel.svelte';
   import TimerControl from '#lib/room/TimerControl.svelte';
   import type { TimerActions } from '#lib/room/timer-control';
@@ -28,6 +30,8 @@
     readonly timeTestId: string;
     /** Every structure's title, in string order. */
     readonly structureTitles: readonly string[];
+    /** Every structure's id, in string order: the category colour of each segment. */
+    readonly structureIds?: readonly string[];
     /** Present for the facilitator only. */
     readonly actions?: TimerActions;
     /** The compact identity control, beside the time. */
@@ -47,6 +51,7 @@
     timeUp,
     timeTestId,
     structureTitles,
+    structureIds = [],
     actions,
     identity,
     roomId,
@@ -78,6 +83,10 @@
   );
   const structures = $derived(Array.from({ length: view.structureCount }, (_, index) => index));
   const steps = $derived(Array.from({ length: view.stepCount }, (_, index) => index));
+  const categories = $derived(structures.map((index) => categoryOf(structureIds[index] ?? '')));
+  const titleCategory = $derived(
+    categoryOf(summaryUp ? (view.summary?.structureId ?? view.structureId) : view.structureId),
+  );
 
   function stepFill(step: number): string {
     if (summaryUp || step < view.stepIndex) return '100%';
@@ -99,10 +108,12 @@
 <div class="flex flex-col gap-2">
   <div class="flex items-center gap-4">
     <p
-      class="font-display hidden max-w-[16rem] shrink-0 line-clamp-2 leading-tight text-xl sm:block md:max-w-[22rem] md:text-2xl"
+      class="font-display hidden max-w-[16rem] shrink-0 items-center gap-2 leading-tight text-xl sm:flex md:max-w-[22rem] md:text-2xl"
       aria-hidden="true"
+      data-category={titleCategory.id}
     >
-      {structureTitleText}
+      <CategoryGlyph id={titleCategory.id} size={18} />
+      <span class="line-clamp-2">{structureTitleText}</span>
     </p>
 
     <ol
@@ -116,28 +127,21 @@
           ? active || structure < view.structureIndex
           : structure < view.structureIndex}
         {@const title = structureTitles[structure] ?? ''}
+        {@const category = categories[structure] ?? categoryOf('')}
         <li
           class="flex min-w-0 flex-col gap-1"
           style:flex-grow={active && !summaryUp ? Math.max(2, view.stepCount) : 1}
           aria-current={current ? 'step' : undefined}
           {title}
         >
-          <span class="flex gap-0.5">
+          <span class="segments">
             {#if active && !summaryUp}
               {#each steps as step (step)}
                 {@const stepTitle = view.structureSteps[step]?.title ?? ''}
                 {@const skipped = isSkipped(step)}
-                <span
-                  class="relative h-1.5 min-w-1 flex-1 overflow-hidden rounded-full {skipped
-                    ? 'border border-dashed border-base-content/50'
-                    : 'bg-base-content/15'}"
-                  title={stepTitle}
-                >
+                <span class="seg-track" class:skipped data-category={category.id} title={stepTitle}>
                   {#if !skipped}
-                    <span
-                      class="absolute inset-y-0 left-0 rounded-full bg-base-content transition-[width] duration-700 ease-linear"
-                      style:width={stepFill(step)}
-                    ></span>
+                    <span class="seg-fill" style:width={stepFill(step)}></span>
                   {/if}
                   <span class="sr-only">
                     {stepTitle}{skipped
@@ -151,11 +155,9 @@
                 </span>
               {/each}
             {:else}
-              <span
-                class="h-1.5 min-w-1 flex-1 rounded-full {done
-                  ? 'bg-base-content'
-                  : 'bg-base-content/15'}"
-              ></span>
+              <span class="seg-track" data-category={category.id}>
+                <span class="seg-fill" style:width={done ? '100%' : '0%'}></span>
+              </span>
             {/if}
           </span>
 
@@ -217,3 +219,37 @@
     </p>
   {/if}
 </div>
+
+<style>
+  .segments {
+    display: flex;
+    gap: 0.125rem;
+  }
+  .seg-track {
+    position: relative;
+    display: block;
+    flex: 1 1 0%;
+    min-width: 0.25rem;
+    height: 0.375rem;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: color-mix(in oklab, var(--cat) 18%, transparent);
+  }
+  .seg-track.skipped {
+    background: transparent;
+    border: 1px dashed color-mix(in oklab, var(--cat) 60%, transparent);
+  }
+  .seg-fill {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    display: block;
+    border-radius: 9999px;
+    background: var(--cat);
+    transition: width 700ms linear;
+  }
+  /* Other structures stay quieter: a reduced-opacity tint of their category. */
+  li:not([aria-current='step']) .seg-fill {
+    background: color-mix(in oklab, var(--cat) 55%, transparent);
+  }
+</style>

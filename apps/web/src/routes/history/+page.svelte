@@ -20,6 +20,8 @@
     type SessionFile,
   } from '#lib/session-export';
   import type { SessionState } from '@libcon/engine';
+  import CategoryGlyph from '#lib/CategoryGlyph.svelte';
+  import { categoryOf } from '#lib/categories';
   import PageShell from '#lib/ui/PageShell.svelte';
 
   // The local session history (ROADMAP Phase 5). This page reads only this browser: sessions
@@ -173,14 +175,22 @@
       <p class="text-sm opacity-75">This session has no structures.</p>
     {:else}
       {#each results.structures as structure (structure.number)}
+        {@const structureCategory = categoryOf(structure.structureId)}
         <section
           class="flex flex-col gap-3"
           aria-labelledby={`history-structure-${structure.number}`}
+          data-category={structureCategory.id}
         >
           <header class="flex flex-col gap-1">
-            <h3 id={`history-structure-${structure.number}`} class="font-display text-2xl">
-              {structure.number}. {structure.title}
-            </h3>
+            <div class="flex flex-wrap items-center gap-3">
+              <h3 id={`history-structure-${structure.number}`} class="font-display text-2xl">
+                {structure.number}. {structure.title}
+              </h3>
+              <span class="category-label" data-testid="history-structure-category">
+                <CategoryGlyph id={structureCategory.id} size={14} />
+                {structureCategory.name}
+              </span>
+            </div>
             {#if structure.invitation.trim() !== ''}
               <p class="text-sm opacity-75">{structure.invitation}</p>
             {/if}
