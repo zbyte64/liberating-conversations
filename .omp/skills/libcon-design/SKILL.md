@@ -76,11 +76,14 @@ leaves them to the group, and the agent keeps the side boards.
 ## 4. Shipped structures at a glance
 
 Ids are the `structureId`s. Minutes are shipped defaults; confirm exact steps, minutes and
-artifact ids against `libcon://catalog`. "Carry in" is the artifact the first step collects
-(a carry-over's `toArtifact`); "Leaves" are artifacts worth carrying out. A structure's
-`produces` lists its outputs most important first; what it consumes is derived from its first
-step's carried, participant-writable artifacts, and `accepts` names the earlier structures'
-outputs the builder may pre-wire a carry from (nothing is pre-wired otherwise).
+artifact ids against `libcon://catalog` or the generated per-structure playbooks
+([`../libcon-facilitate/reference/playbooks.md`](../libcon-facilitate/reference/playbooks.md):
+promise, steps, prompts, `say` lines, facilitator notes, visibility and release ids).
+"Carry in" is the artifact the first step collects (a carry-over's `toArtifact`); "Leaves" are
+artifacts worth carrying out. A structure's `produces` lists its outputs most important first;
+what it consumes is derived from its first step's carried, participant-writable artifacts, and
+`accepts` names the earlier structures' outputs the builder may pre-wire a carry from (nothing
+is pre-wired otherwise).
 
 | structureId | Min | Best for | Carry in | Leaves |
 |---|---|---|---|

@@ -69,7 +69,10 @@ read step → act for this step's phase → wait (instruction or timer) → chec
    `placements`, `choices`, `openSeats`. `placements` and `choices` appear only once revealed; `sealed` gives
    only how many people cast something.
 2. **Act** according to the step's phase (§4) and the structure playbook
-   ([`reference/playbooks.md`](reference/playbooks.md)).
+   ([`reference/playbooks.md`](reference/playbooks.md)): each entry carries the structure's
+   promise, summary and origin; every step's grouping, visibility, prompt, `say` line (read it
+   aloud where useful), facilitator note and held artifacts; the release ids; and the
+   agent-only moves kept in [`reference/agent-moves.md`](reference/agent-moves.md).
 3. **Wait** with `wait_for_instruction { timeoutSeconds }`. As a driver, set the timeout to the
    step's remaining time (cap 300; repeat if longer). It doubles as a sleep that wakes the moment
    the facilitator writes to you. Answer any instruction before resuming the loop.

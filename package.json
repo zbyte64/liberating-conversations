@@ -30,6 +30,8 @@
     "test:spec-agent": "node spec/conformance/agent/run.mjs",
     "generate:schemas": "node scripts/generate-schemas.mjs",
     "check:schemas": "node scripts/generate-schemas.mjs --check",
+    "generate:playbooks": "node scripts/generate-playbooks.mjs",
+    "check:playbooks": "node scripts/generate-playbooks.mjs --check",
     "e2e:signaling": "node scripts/wrangler.mjs dev --config workers/signaling/wrangler.toml --port 8788 --ip 127.0.0.1",
     "test:swarm": "node scripts/run-node-ts.mjs swarm/run.ts",
     "test:chaos": "node scripts/run-node-ts.mjs swarm/chaos.ts",
