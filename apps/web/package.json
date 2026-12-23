@@ -9,9 +9,10 @@
     "dev": "vite dev --port 5173 --strictPort",
     "build": "node ../../scripts/build-web.mjs",
     "preview": "node ../../scripts/serve-web.mjs --port 4173 --strictPort --host 127.0.0.1",
-    "typecheck": "node ../../scripts/sync-types.mjs && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
-    "deploy": "wrangler deploy --config wrangler.toml"
+    "deploy": "wrangler deploy --config wrangler.toml",
+    "prepare": "svelte-kit sync || echo \"\""
   },
   "dependencies": {
     "@dnd-kit/dom": "0.5.4",
