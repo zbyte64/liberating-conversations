@@ -287,6 +287,22 @@
           "minLength": 1,
           "maxLength": 400
         },
+        "promise": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "One sentence on what the structure makes possible."
+        },
+        "tips": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "description": "Up to three short tips: traps and variations."
+        },
         "attribution": {
           "$ref": "#/$defs/Attribution"
         },
@@ -552,6 +568,11 @@
         "facilitatorNote": {
           "type": "string",
           "maxLength": 600
+        },
+        "say": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Words the facilitator reads aloud for this step, verbatim."
         },
         "grouping": {
           "$ref": "#/$defs/GroupingRule"

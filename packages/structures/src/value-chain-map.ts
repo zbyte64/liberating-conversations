@@ -65,6 +65,13 @@ export const valueChainMap: StructureInput = {
   title: 'Value Chain Map',
   summary:
     'List the components needed to deliver what the user needs, place them together on a map of evolution against visibility, then draw which component depends on which and compare the maps.',
+  promise:
+    'Map the parts that deliver what users need, how evolved each part is, and what depends on what.',
+  tips: [
+    'Start from what the user needs and work back through the components that deliver it.',
+    'Place components as a group; disagreements about evolution and visibility are useful to air.',
+    'Draw only dependencies that matter for the question, from what the user sees down to what they do not.',
+  ],
   attribution: {
     authors: 'Simon Wardley (adapted)',
     url: VALUE_CHAIN_MAP_URL,
@@ -103,6 +110,7 @@ export const valueChainMap: StructureInput = {
         'Write the components needed to deliver what the user needs: the services, activities, parts and people. One component per card.',
       facilitatorNote:
         'Start from the user’s need and work back through what each component requires.',
+      say: 'Write the components needed to deliver what the user needs: services, activities, parts and people. One component per card.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 5 * MINUTE,
       rounds: 1,
@@ -116,7 +124,8 @@ export const valueChainMap: StructureInput = {
       prompt:
         'As a group, place every component on the map: further right the more evolved it is (from genesis through custom-built and product to commodity), further up the more visible it is to the user. Any member of the group may move any card.',
       facilitatorNote:
-        'Ask the group to agree where each component sits, not to average private dots.',
+        'Name the axes and the four evolution stops once: genesis, custom-built, product and commodity. Ask the group to agree where each component sits, not to average private dots, and credit Simon Wardley when explaining the map.',
+      say: 'As a group, place every component: further right is more evolved, from genesis to commodity; further up is more visible to the user.',
       grouping: { kind: 'groupsOf', min: 3, max: 6 },
       durationMs: 10 * MINUTE,
       rounds: 1,
@@ -134,7 +143,9 @@ export const valueChainMap: StructureInput = {
       title: 'Draw dependencies',
       prompt:
         'Draw a depends-on link when one component needs another to work. Every link joins two components on the map and names the relation `depends-on`.',
-      facilitatorNote: 'Follow the chain from what the user sees down to what is invisible.',
+      facilitatorNote:
+        'A dependency points from what depends toward what it depends on; ask why before adding or challenging one. Follow the chain from what the user sees down to what is invisible.',
+      say: 'Draw a depends-on link whenever one component needs another to work. Follow the chain from what the user sees down to what is invisible.',
       grouping: { kind: 'groupsOf', min: 3, max: 6 },
       durationMs: 10 * MINUTE,
       rounds: 1,
@@ -148,7 +159,9 @@ export const valueChainMap: StructureInput = {
       title: 'Compare the maps',
       prompt:
         'Every group’s map is side by side. Where do the maps agree on what is commodity and what is custom? Which dependency would the room tackle first?',
-      facilitatorNote: 'Close by naming the first dependency the room will examine.',
+      facilitatorNote:
+        'Ask what sits high and left (visible to the user, not yet evolved) and what depends on it. Close by naming the first dependency the room will examine.',
+      say: 'Every group’s map is side by side. Where do we agree on what is commodity and what is custom? Which dependency should we examine first?',
       grouping: { kind: 'all' },
       durationMs: 5 * MINUTE,
       rounds: 1,

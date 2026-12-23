@@ -38,6 +38,13 @@ export const impromptuNetworking: StructureInput = {
   title: 'Impromptu Networking',
   summary:
     'Meet several people quickly, in short rounds that keep changing partners. Everyone answers the same question, and every round is a fresh pair, so the room gets to know each other and hears many small answers before settling on one.',
+  promise:
+    'Everyone meets several new people in quick rounds, so the room warms up and hears many answers.',
+  tips: [
+    'Give people a minute to draft their answer so nobody has to invent one on the spot.',
+    'Stand up and move for each new partner; it changes the energy and keeps the rounds short.',
+    'Ask what people heard from others at the harvest; it helps everyone feel part of the room.',
+  ],
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: IMPROMPTU_NETWORKING_URL,
@@ -59,6 +66,7 @@ export const impromptuNetworking: StructureInput = {
         'Before you speak to anybody: write down your own answer to the question, and one thing you would like to hear from somebody else.',
       facilitatorNote:
         'Keep this very short. It exists so that nobody has to invent an answer on the spot.',
+      say: 'Before you talk to anyone, take a minute to write your answer to the question and one thing you hope to hear from someone else.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 60_000,
       rounds: 1,
@@ -81,6 +89,7 @@ export const impromptuNetworking: StructureInput = {
         'Take turns, one minute each. Say your answer, then ask your partner theirs and actually listen. When the round ends you meet somebody new — no repeated partners.',
       facilitatorNote:
         'Three rounds by default. Call the change of round loudly; people lose track when they are talking.',
+      say: 'Find a partner you have not spoken to yet. Take one minute each: say your answer, then ask theirs and listen. When the round ends, find someone new.',
       grouping: { kind: 'rotatePairs', rotating: true, avoidRounds: 3 },
       durationMs: 120_000,
       rounds: IMPROMPTU_NETWORKING_ROUNDS,
@@ -104,6 +113,7 @@ export const impromptuNetworking: StructureInput = {
         'Whoever wants to: offer one thing you heard from somebody else that captured something for you. Add it to the shared note so the room can see it.',
       facilitatorNote:
         'Ask for what people heard from *others*, not from themselves; it is the quickest way to make the whole room feel included.',
+      say: 'Whoever wants to: tell us one thing you heard from someone else that stayed with you.',
       grouping: { kind: 'all' },
       durationMs: 120_000,
       rounds: 1,

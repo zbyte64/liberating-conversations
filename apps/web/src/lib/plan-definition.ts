@@ -15,6 +15,7 @@ export interface PlanStepLike {
   readonly title?: string;
   readonly prompt?: string;
   readonly facilitatorNote?: string;
+  readonly say?: string;
   readonly grouping?: {
     readonly kind?: string;
     readonly min?: number;
@@ -105,6 +106,8 @@ export interface PlanStructureLike {
   readonly id?: string;
   readonly title?: string;
   readonly summary?: string;
+  readonly promise?: string;
+  readonly tips?: readonly string[];
   readonly invitation?: string;
   readonly attribution?: {
     readonly authors?: string;
@@ -326,6 +329,7 @@ export function structureDefinitionFromPlan(
         title: step.title,
         prompt: step.prompt,
         ...(step.facilitatorNote !== undefined ? { facilitatorNote: step.facilitatorNote } : {}),
+        ...(step.say !== undefined ? { say: step.say } : {}),
         grouping,
         durationMs: step.durationMs,
         ...(step.rounds !== undefined ? { rounds: step.rounds } : {}),
@@ -415,6 +419,8 @@ export function structureDefinitionFromPlan(
     id: structure.id,
     title: structure.title,
     summary: structure.summary,
+    ...(structure.promise !== undefined ? { promise: structure.promise } : {}),
+    ...(structure.tips !== undefined ? { tips: [...structure.tips] } : {}),
     invitation: structure.invitation,
     attribution: {
       authors: structure.attribution?.authors ?? structure.title,

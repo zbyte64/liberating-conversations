@@ -63,6 +63,7 @@ function roundSteps(round: number): StepInput[] {
         'Each group sits at one station. The presenter talks for five to seven minutes; the audience listens and asks nothing yet.',
       facilitatorNote:
         'Keep the time. Presenters, you are speaking to the group at your station, not to the room.',
+      say: 'Each group sits at one station. Presenter, talk for five to seven minutes; audience, listen and hold your questions.',
       grouping,
       durationMs: 360_000,
       artifacts: [STATION_CARD, FEEDBACK_CARD],
@@ -75,7 +76,8 @@ function roundSteps(round: number): StepInput[] {
       prompt:
         'Ask questions, then leave one or two feedback notes on the station card. Then the groups rotate to the next station.',
       facilitatorNote:
-        'Feedback is specific and kind: what landed, what to try next. Rotate on time, even mid-sentence.',
+        'Feedback is specific and kind: what landed, what to try next. Announce each rotation and rotate on time, even mid-sentence.',
+      say: 'Ask questions, then leave one or two feedback notes on the station card. When the signal comes, rotate to the next station.',
       grouping,
       durationMs: 240_000,
       artifacts: [STATION_CARD, FEEDBACK_CARD],
@@ -98,6 +100,13 @@ export const shiftAndShare: StructureInput = {
   title: 'Shift & Share',
   summary:
     'Presenters each take a station. The audience divides into groups, one per station, and moves on each round: a short talk, then feedback on the station card. The room closes with what inspired it.',
+  promise:
+    'Presenters share at stations while small groups rotate, leave feedback, and take inspiration home.',
+  tips: [
+    'Choose a small number of presenters with something concrete to show, and make sure there are listeners for every station.',
+    'Keep the talk to five or seven minutes and leave most of the round for questions and feedback.',
+    'Give feedback as what landed and what to try next; it is more useful than praise or a verdict.',
+  ],
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: SHIFT_AND_SHARE_URL,
@@ -119,6 +128,7 @@ export const shiftAndShare: StructureInput = {
         'Presenters: write your station card, the topic and one line on what you will show. Only presenters write a card; everyone else waits for the stations to open.',
       facilitatorNote:
         'Ask for volunteers: presenters are the people who want a station, not everyone. Three to seven presenters is a good number, and the rest of the room must be listeners: with everyone presenting, no group has anyone to visit a station. Ask presenters to keep to five to seven minutes each. The walk runs one round per station.',
+      say: 'Presenters, write your station card: the topic and one line on what you will show. Everyone else, wait for the stations to open.',
       grouping: { kind: 'all' },
       durationMs: 180_000,
       artifacts: [SETUP_STATION_CARD],
@@ -133,6 +143,7 @@ export const shiftAndShare: StructureInput = {
         'Look at every station and its feedback. Then share, in a sentence, an idea from any station that inspired you.',
       facilitatorNote:
         'A few voices are enough. Ask the presenters what the feedback changed for them.',
+      say: 'Look at every station and its feedback. Share one idea from any station that inspired you.',
       grouping: { kind: 'all' },
       durationMs: 120_000,
       artifacts: [

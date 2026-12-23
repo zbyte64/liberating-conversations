@@ -73,6 +73,13 @@ export const socialNetworkWebbing: StructureInput = {
   title: 'Social Network Webbing',
   summary:
     'Name the roles that matter, place the people you know on rings around the group’s core, draw who knows whom, close the triangles by introducing people who share a contact, and compare the maps side by side.',
+  promise:
+    'Map who is connected to the work, who is missing, and the introductions that would close the gap.',
+  tips: [
+    'Name roles before names; it keeps the map about what the work needs rather than who is in the room.',
+    'Put people you do not yet know on the outer ring; the gaps show where the network needs to grow.',
+    'End each introduction with one person and a date, so a new connection does not stay a wish.',
+  ],
   attribution: {
     authors: 'Liberating Structures community',
     url: SOCIAL_NETWORK_WEBBING_URL,
@@ -90,6 +97,7 @@ export const socialNetworkWebbing: StructureInput = {
       prompt:
         'Name the roles that matter for what this group is doing, one per card: the funder, the user, the team lead, the neighbour. These are the legend your map is coloured by.',
       facilitatorNote: 'Roles describe what a person does for the work, not who they are.',
+      say: 'Name the roles that matter for this work, one per card: the funder, the user, the team lead, the neighbour. These become the legend for your map.',
       grouping: { kind: 'groupsOf', min: 4, max: 8 },
       durationMs: 8 * 60_000,
       artifacts: [ROLES],
@@ -143,6 +151,7 @@ export const socialNetworkWebbing: StructureInput = {
       prompt:
         'Draw a link between two people on the map who know each other, and name the relation: knows, influences or advises. One link per pair and relation.',
       facilitatorNote: 'Links describe what is true now, not what would be nice.',
+      say: 'Draw a link between two people on your map who know each other, and name the relation: knows, influences or advises. Describe what is true now.',
       grouping: { kind: 'groupsOf', min: 4, max: 8 },
       durationMs: 7 * 60_000,
       artifacts: [ROLES, PEOPLE, LINKS],
@@ -156,6 +165,7 @@ export const socialNetworkWebbing: StructureInput = {
       prompt:
         'Look for two people on your map who share a contact but do not know each other. Introduce them: write the commitment on the link that would join them, and say what you will do to make the introduction.',
       facilitatorNote: 'A commitment is one line and one person who will act on it this week.',
+      say: 'Find two people who share a contact but do not know each other. Write the introduction you will make, on the link that would join them.',
       grouping: { kind: 'groupsOf', min: 4, max: 8 },
       durationMs: 12 * 60_000,
       artifacts: [ROLES, PEOPLE, LINKS, COMMITMENTS],
@@ -174,6 +184,7 @@ export const socialNetworkWebbing: StructureInput = {
         'Every group’s map, roles, links and commitments are now side by side. Where do the maps show the same gap? Agree on the introduction the room will make first.',
       facilitatorNote:
         'Close by naming who makes the first introduction, and by when the room will check it was made.',
+      say: 'Every group’s map is side by side. Where do we see the same gap? Agree on the first introduction the room will make.',
       grouping: { kind: 'groupsOf', min: 4, max: 8 },
       durationMs: 5 * 60_000,
       artifacts: [ROLES, PEOPLE, LINKS, COMMITMENTS, INTRODUCTIONS],

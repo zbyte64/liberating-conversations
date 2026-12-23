@@ -56,6 +56,13 @@ export const drawingTogether: StructureInput = {
   title: 'Drawing Together',
   summary:
     'Practise with five simple shapes and their meanings, make two drawings alone with no words on the page, read each other’s drawings aloud in pairs, then gallery-walk the drawings and name the themes.',
+  promise:
+    'Draw what the group cannot yet say, then hear what others see in it and name the themes.',
+  tips: [
+    'Reassure people that it is not about drawing well; stick figures and simple shapes are enough.',
+    'Keep all words off the page during the drawings; talking and writing pull people back to familiar answers.',
+    'Hold the artist quiet while their drawing is read aloud, and let them respond only after the reading is finished.',
+  ],
   attribution: {
     authors: 'Liberating Structures community',
     url: DRAWING_TOGETHER_URL,
@@ -73,6 +80,7 @@ export const drawingTogether: StructureInput = {
         'Draw each shape once, together, and say what it means. Circle: wholeness. Rectangle: stability. Triangle: goals or direction. Spiral: change. Star person: relationships and people. There are no words on the page.',
       facilitatorNote:
         'This is practice with the page and the marks. Nothing drawn here is kept as a result.',
+      say: 'Let’s practise with five shapes: circle for wholeness, rectangle for stability, triangle for direction, spiral for change, star person for relationships. Draw each one with us.',
       grouping: { kind: 'all' },
       durationMs: 480_000,
       artifacts: [],
@@ -87,6 +95,7 @@ export const drawingTogether: StructureInput = {
         'Draw what this group means to you, using any of the shapes. There are no words on the page: let the drawing say it.',
       facilitatorNote:
         'Keep everyone drawing alone for the whole time. Nobody sees the others yet.',
+      say: 'Draw what this group means to you, using any of the shapes. There are no words on the page; let the drawing say it.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 600_000,
       artifacts: [DRAFT_1],
@@ -114,6 +123,7 @@ export const drawingTogether: StructureInput = {
         'In pairs, the viewer reads the drawing aloud while the artist stays silent. Then the artist says what they meant. Then swap, and do it again with a new partner.',
       facilitatorNote:
         'The artist must not speak until the reading is done. Keep the rounds short so every pair gets through a drawing.',
+      say: 'In pairs, the viewer reads the drawing aloud while the artist stays silent. Then the artist says what they meant, then swap.',
       grouping: { kind: 'rotatePairs', rotating: true, avoidRounds: 3 },
       durationMs: 300_000,
       rounds: 3,
@@ -131,6 +141,7 @@ export const drawingTogether: StructureInput = {
       prompt:
         'Walk the gallery of everyone’s drawings. Write the themes you saw, one per card: what keeps coming back, what surprised you, what the group is carrying.',
       facilitatorNote: 'Name themes about the group, not about a person in it.',
+      say: 'Walk the gallery and write the themes you see, one per card: what keeps coming back, what surprised you, what the group is carrying.',
       grouping: { kind: 'all' },
       durationMs: 420_000,
       artifacts: [THEMES],

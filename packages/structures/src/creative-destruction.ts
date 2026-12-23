@@ -40,6 +40,13 @@ export const creativeDestruction: StructureInput = {
   title: 'Creative Destruction',
   summary:
     'Name the worst result we could reach, list every way we could make it happen, then mark what we already do and stop it. Each stopped way gets a first step, and the room shares them.',
+  promise:
+    'Name the worst outcome, find what we already do that leads there, and stop it with a first step.',
+  tips: [
+    'Make the worst result vivid enough that the room recognizes it, then keep it in view for every later step.',
+    'Be generous and honest when marking what we already do; the point is to see the pattern, not to blame anyone.',
+    'Focus on stopping: a first step that adds a new activity is a different conversation.',
+  ],
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: CREATIVE_DESTRUCTION_URL,
@@ -62,6 +69,7 @@ export const creativeDestruction: StructureInput = {
         'The facilitator states the worst possible result of our work, as plainly as the room can agree. It stays pinned on screen for every step after this one.',
       facilitatorNote:
         'Push for the worst, not the likely. Refine it until the whole room would recognise it.',
+      say: 'What would be the worst possible result of our work? Let’s state it plainly and keep it in view for the rest of the session.',
       grouping: { kind: 'all' },
       durationMs: 300_000,
       artifacts: [
@@ -84,6 +92,7 @@ export const creativeDestruction: StructureInput = {
         'Alone, list everything you can do to achieve the worst result. One way per card; more is fine. Be deliberate: this is a list of what to avoid, not a plan to follow.',
       facilitatorNote:
         'Quantity first. Nobody is checking yet, so a half-serious way still goes on the list.',
+      say: 'Alone, list everything you could do to achieve that worst result. One way per card; more is fine.',
       grouping: { kind: 'solo' },
       durationMs: 180_000,
       artifacts: [
@@ -113,6 +122,7 @@ export const creativeDestruction: StructureInput = {
         'Your group has its lists together now. Read the other lists, and add any way the worst result could come about that you missed. Keep your own wording.',
       facilitatorNote:
         'Nobody is judged here. A way that appears twice is fine; the reckoning will handle it.',
+      say: 'Read the other lists in your group and add any way to reach the worst result that you missed. Keep your own wording.',
       grouping: GROUPS,
       durationMs: 600_000,
       artifacts: [
@@ -142,6 +152,7 @@ export const creativeDestruction: StructureInput = {
         "Read the group's ways. Mark every one that resembles something we are doing now, in any way, even a little. Anyone in the group may mark any card.",
       facilitatorNote:
         'Be honest rather than harsh. A marked way is not a verdict on anyone; it is a map of where we are now.',
+      say: 'Read the group’s ways. Mark every one that resembles something we are doing now, even a little.',
       grouping: GROUPS,
       durationMs: 600_000,
       artifacts: [
@@ -171,6 +182,7 @@ export const creativeDestruction: StructureInput = {
         'Of what we already do, decide what we need to stop. Mark each one to stop, then name a first step to stop it. Stop doing; do not start something new.',
       facilitatorNote:
         'Stop, not start. A first step is a small act that makes stopping real this week.',
+      say: 'Of what we already do, decide what to stop. Mark each one to stop, then name a first step to stop it. Stop doing; do not start something new.',
       grouping: GROUPS,
       durationMs: 600_000,
       artifacts: [
@@ -208,6 +220,7 @@ export const creativeDestruction: StructureInput = {
         'Every group has its stop list. Read them together, and notice what the room must stop first and which first steps someone has already committed to.',
       facilitatorNote:
         'Spotlight the first steps that feel real. Ask who will take the next one, then listen.',
+      say: 'Every group has its stop list. Read them together, and notice what the room must stop first and who has committed to a first step.',
       grouping: { kind: 'all' },
       durationMs: 720_000,
       artifacts: [

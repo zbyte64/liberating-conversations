@@ -46,6 +46,13 @@ export const ecocyclePlanning: StructureInput = {
   title: 'Ecocycle Planning',
   summary:
     'Map the whole portfolio of activities onto the four phases of an Ecocycle: birth, maturity, creative destruction and renewal. Then compare maps, look at the shared picture, find what is stuck in a trap, and agree a first step for each.',
+  promise:
+    'See the whole portfolio of activities in its life cycles, and agree what to do about what is stuck.',
+  tips: [
+    'Explain the four phases with a familiar example from the group’s own work before anyone places a card.',
+    'Notice which phase is empty; a gap often says more than the crowded part of the map.',
+    'Give the group a date to come back to the map, or the first steps will drift.',
+  ],
   attribution: {
     authors: 'Liberating Structures community',
     url: ECOCYCLE_PLANNING_URL,
@@ -76,6 +83,7 @@ export const ecocyclePlanning: StructureInput = {
         'Write your activities, one per card, and place each one where it sits in its life: birth, maturity, creative destruction or renewal. A card on the line between two phases is fine; it means you are not sure yet.',
       facilitatorNote:
         'Introduce the four phases with one or two familiar examples before the timer starts, so everyone places cards the same way.',
+      say: 'Here are the four phases: birth, maturity, creative destruction and renewal. Place each of your activities where it sits in its life.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 600_000,
       rounds: 1,
@@ -130,6 +138,7 @@ export const ecocyclePlanning: StructureInput = {
         "Everyone's cards now sit on one Ecocycle. Look for clusters, for gaps where nothing sits, and for the same activity placed far apart by different people.",
       facilitatorNote:
         'Let the room look in silence for a minute before anyone names a cluster; the gaps are often the most useful part of the picture.',
+      say: 'Everyone’s cards are on one map now. Look in silence for a minute: where are the clusters, the gaps, and the cards placed far apart?',
       grouping: { kind: 'all' },
       durationMs: 1_800_000,
       rounds: 1,
@@ -157,6 +166,7 @@ export const ecocyclePlanning: StructureInput = {
         'The two trap zones are lit. The rigidity trap holds activities that are mature and held on to too long. The scarcity trap holds renewed ideas that never got the resources to be born. Move a card into a trap if the group agrees it belongs there.',
       facilitatorNote:
         "Name the traps in the group's own words, and keep a card in its place when the group does not agree; a disputed card is still a finding.",
+      say: 'The two traps are lit. Does an activity belong in the rigidity trap or the scarcity trap? Only move it if the room agrees.',
       grouping: { kind: 'all' },
       durationMs: 900_000,
       rounds: 1,
@@ -185,6 +195,7 @@ export const ecocyclePlanning: StructureInput = {
         'In groups of three to five, add a first step to an activity in a trap: a thing to stop, to start or to protect. Each step attaches to its card, in the colour of the person who wrote it.',
       facilitatorNote:
         'Close by agreeing when the group will look at the Ecocycle again, so the map does not stay a one-off picture.',
+      say: 'For each activity in a trap, write a first step: something to stop, to start, or to protect. Attach it to the activity it answers.',
       grouping: { kind: 'groupsOf', min: 3, max: 5 },
       durationMs: 600_000,
       rounds: 1,

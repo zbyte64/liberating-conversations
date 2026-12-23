@@ -21,6 +21,20 @@
           "minLength": 1,
           "maxLength": 400
         },
+        "promise": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "tips": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
         "invitation": {
           "type": "string",
           "minLength": 1,
@@ -100,6 +114,10 @@
               "facilitatorNote": {
                 "type": "string",
                 "maxLength": 600
+              },
+              "say": {
+                "type": "string",
+                "maxLength": 300
               },
               "grouping": {
                 "type": "object",

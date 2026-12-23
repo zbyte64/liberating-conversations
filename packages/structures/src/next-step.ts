@@ -27,6 +27,12 @@ export const nextStep: StructureInput = {
   title: 'Next Step',
   summary:
     'A closing step for a string: everyone says in one line what they will do next and what would help, so the group leaves with commitments rather than intentions.',
+  promise: 'Everyone leaves with one clear next step and what they need from the group.',
+  tips: [
+    'Keep the commitment to one sentence a person can start this week.',
+    'Let people hear each other’s next steps without approval or debate.',
+    'If a structure comes next, look for one way it can build on these commitments.',
+  ],
   attribution: {
     authors: 'Liberating Conversations',
     url: 'https://www.liberatingstructures.com/',
@@ -50,6 +56,7 @@ export const nextStep: StructureInput = {
         'In one line: what will you do next, and what would help? Keep the commitment you already made if it still fits, or say what changed and why.',
       facilitatorNote:
         'Read the commitments back; nobody approves them, the group hears them so it can help.',
+      say: 'In one line: what will you do next, and what would help? Read back your commitment if you made one earlier, and keep or revise it.',
       grouping: { kind: 'all' },
       durationMs: 180_000,
       rounds: 1,

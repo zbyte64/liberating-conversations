@@ -42,6 +42,13 @@ export const nineWhys: StructureInput = {
   title: 'Nine Whys',
   summary:
     'Write the purpose you care about, then ask why it matters again and again, attaching each answer to the one before it. The chain reaches its purpose at the end; share it with a partner.',
+  promise:
+    'Follow why a purpose matters down a chain of answers until its deeper meaning comes into view.',
+  tips: [
+    'Start from a purpose you genuinely care about; the exercise is empty if the first card is a slogan.',
+    'Ask “why does that matter?” of the last answer, not of the original statement, so the chain keeps moving.',
+    'Share the last card first in pairs; it usually says more than the first.',
+  ],
   attribution: {
     authors: 'Liberating Structures community',
     url: NINE_WHYS_URL,
@@ -59,6 +66,7 @@ export const nineWhys: StructureInput = {
       prompt:
         'Write the purpose you care about on one card: what is this work really for? This card is the root of your chain.',
       facilitatorNote: 'One card, one sentence. The why questions start from this root.',
+      say: 'Write the purpose you care about on one card: what is this work really for? Nobody has to reach nine levels; stop when the answer starts to repeat.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 2 * MINUTE,
       rounds: 1,
@@ -73,7 +81,8 @@ export const nineWhys: StructureInput = {
       prompt:
         'Ask “why does that matter?” of the last card in your chain and write the answer as a new card attached to the one before it. Do this eight times; the root counts as the first of the nine cards.',
       facilitatorNote:
-        'The chain holds at most nine cards including the root. Keep each answer to a phrase or a sentence.',
+        'Ask “Why does that matter to you?” once, then stay quiet through the rounds. The chain holds at most nine cards including the root; keep each answer to a phrase or a sentence.',
+      say: 'Ask “why does that matter?” of the last card in your chain and write the answer as a new card attached to it. Do this eight times.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: MINUTE,
       rounds: WHY_ROUNDS,
@@ -87,7 +96,9 @@ export const nineWhys: StructureInput = {
       title: 'Share the end of the chain',
       prompt:
         'Take turns reading the last card of your chain to your partner, then say what shifted for you as you answered each why. Listen without advising.',
-      facilitatorNote: 'Pairs only listen; this is not a consultation.',
+      facilitatorNote:
+        'Pairs only listen; this is not a consultation. Ask which card carried the most weight.',
+      say: 'Take turns reading the last card of your chain to your partner, then say what shifted for you. Listen without advising.',
       grouping: { kind: 'pairs', across: 'adjacent' },
       durationMs: 4 * MINUTE,
       rounds: 1,

@@ -52,7 +52,9 @@ function buildRound(round: number): StepInput {
     title: `Round ${round} — build on a card`,
     prompt:
       'The cards have moved. Read the card handed to you this round and write a card that builds on it; attach your card to the one you were handed.',
-    facilitatorNote: 'Cards rotate one seat each round, so nobody builds on their own idea.',
+    facilitatorNote:
+      'Cards rotate one seat each round, so nobody builds on their own idea. Keep each round silent: no discussion while the cards move.',
+    say: 'The cards have moved. Read the card handed to you this round and write a card that builds on it; attach your card to the one you were handed.',
     grouping: { kind: 'all' },
     durationMs: 4 * MINUTE,
     rounds: 1,
@@ -73,6 +75,13 @@ export const brainwritingRound: StructureInput = {
   title: 'Brainwriting Round',
   summary:
     'Write ideas, pass the cards around, and build on the card handed to you each round. At the end the room spends a fixed budget on the ideas and builds worth taking forward.',
+  promise:
+    'Everyone writes ideas at once, passes them around to be built on, then spends a budget to choose.',
+  tips: [
+    'Write one idea per card, short enough for someone else to read and build on at a glance.',
+    'Pass cards rather than talk; quiet writing lets everyone contribute at once.',
+    'Reward ideas that grew across rounds, not only the first card.',
+  ],
   attribution: {
     authors: 'Liberating Conversations',
     url: BRAINWRITING_ROUND_URL,
@@ -90,6 +99,7 @@ export const brainwritingRound: StructureInput = {
       prompt:
         'Write one idea per card for the question at hand. Keep each idea short enough that someone else can read it and build on it.',
       facilitatorNote: 'Work alone; every person’s cards join the rotation.',
+      say: 'Write one idea per card for our question. Keep each one short enough that someone else can read it and build on it.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 3 * MINUTE,
       rounds: 1,
@@ -104,6 +114,7 @@ export const brainwritingRound: StructureInput = {
       prompt:
         'You have $100 in $10 chips. Spend them across the ideas and builds you want to take forward; the budget stays hidden until the step ends.',
       facilitatorNote: 'At most $50 on any one card, so the room has to make a choice.',
+      say: 'You have $100 in $10 chips. Spend them on the ideas and builds you want to take forward; your spending stays hidden until the step ends.',
       grouping: { kind: 'all' },
       durationMs: 3 * MINUTE,
       rounds: 1,

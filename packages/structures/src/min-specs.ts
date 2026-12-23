@@ -45,6 +45,12 @@ export const minSpecs: StructureInput = {
   title: 'Min Specs',
   summary:
     'List everything we must and must not do to achieve a purpose, then test each item against it. Strike what is not essential, consolidate one minimum list for the room, and name the first steps.',
+  promise: 'Strip a long list of rules down to the few specs the purpose truly cannot do without.',
+  tips: [
+    'State the purpose so it can be answered yes or no; a vague purpose cannot sieve anything.',
+    'Generate too many specs before cutting; the sieve works better with material to discard.',
+    'Test each spec with “if we dropped only this one, could we still achieve the purpose?” and keep what the purpose cannot do without.',
+  ],
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: MIN_SPECS_URL,
@@ -66,6 +72,7 @@ export const minSpecs: StructureInput = {
         'The facilitator states the purpose in one sentence. Everything on the list will be tested against it, so keep it plain enough to answer yes or no.',
       facilitatorNote:
         'Write the purpose in the box. It stays pinned on screen for every step after this one.',
+      say: 'Let’s state our purpose in one sentence. Everything we list next will be tested against it.',
       grouping: { kind: 'all' },
       durationMs: 180_000,
       artifacts: [
@@ -88,6 +95,7 @@ export const minSpecs: StructureInput = {
         'Alone, list everything you think must be done, and everything that must not be done, to achieve the purpose. One item per card; more is fine.',
       facilitatorNote:
         'Quantity first. Nothing is cut yet, so a doubtful item still goes on the list.',
+      say: 'Alone, list everything you think must be done, and everything that must not be done, to achieve the purpose. One item per card.',
       grouping: { kind: 'solo' },
       durationMs: 180_000,
       artifacts: [
@@ -146,6 +154,7 @@ export const minSpecs: StructureInput = {
         'Read each spec against the purpose. Keep the ones the purpose cannot do without; strike the rest, with a short reason if one comes to mind. Anyone in the group may keep or strike any spec.',
       facilitatorNote:
         'Strike freely and restore freely; the struck pile keeps every decision visible, so nothing is lost.',
+      say: 'Read each spec against the purpose. Keep the ones the purpose cannot do without; strike the rest, with a short reason if one comes to mind.',
       grouping: SIEVE_GROUPS,
       durationMs: 900_000,
       artifacts: [
@@ -175,6 +184,7 @@ export const minSpecs: StructureInput = {
         'Take each spec still standing and ask: if we followed all the others except this one, could we still achieve the purpose? If yes, strike it.',
       facilitatorNote:
         'This pass is optional. Skip it when time is short; the sieve already did the main cut.',
+      say: 'Take each spec still standing and ask: if we followed all the others except this one, could we still achieve the purpose? If yes, strike it.',
       grouping: SIEVE_GROUPS,
       durationMs: 600_000,
       artifacts: [
@@ -205,6 +215,7 @@ export const minSpecs: StructureInput = {
         'Every spec no group struck is here. Strike duplicates and anything the room does not hold essential. Give a reason where it helps, such as "same as" another spec.',
       facilitatorNote:
         'Read the remaining specs aloud, then let the room strike together. What is left is the minimum list.',
+      say: 'Read the remaining specs aloud. Strike duplicates and anything the room does not hold essential. What is left is our minimum list.',
       grouping: { kind: 'all' },
       durationMs: 900_000,
       artifacts: [
@@ -234,6 +245,7 @@ export const minSpecs: StructureInput = {
       prompt:
         'Look at the minimum list. Name the first step you will take toward the purpose this week, in one line.',
       facilitatorNote: 'A first step is small and dated. Ask for the week, not the quarter.',
+      say: 'Look at the minimum list. Name the first step you will take toward the purpose this week, in one line.',
       grouping: { kind: 'all' },
       durationMs: 120_000,
       artifacts: [

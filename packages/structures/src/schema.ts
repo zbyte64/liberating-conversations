@@ -960,6 +960,15 @@ export const structureStepSchema = z
     prompt: z.string().min(1).max(600),
     /** Extra guidance for the facilitator, never shown to participants by default. */
     facilitatorNote: z.string().max(600).optional(),
+    /**
+     * The words the facilitator reads aloud for this step, verbatim. Distinct from
+     * `facilitatorNote`, which is advice.
+     */
+    say: z
+      .string()
+      .max(300)
+      .meta({ description: 'Words the facilitator reads aloud for this step, verbatim.' })
+      .optional(),
     grouping: groupingRuleSchema,
     /** Per-round duration before the facilitator starts the first round. */
     durationMs: durationMsSchema,
@@ -1198,6 +1207,22 @@ export const structureDefinitionSchema = z
     title: z.string().min(1).max(80),
     /** Our own summary of the structure, never copied text. */
     summary: z.string().min(1).max(400),
+    /**
+     * One sentence saying what the structure makes possible, for the choose face. Absent, a
+     * client falls back to the first sentence of `summary`.
+     */
+    promise: z
+      .string()
+      .min(1)
+      .max(160)
+      .meta({ description: 'One sentence on what the structure makes possible.' })
+      .optional(),
+    /** Two or three short traps and variations, adapted from the source page's tips. */
+    tips: z
+      .array(z.string().min(1).max(240))
+      .max(3)
+      .meta({ description: 'Up to three short tips: traps and variations.' })
+      .optional(),
     attribution: attributionSchema,
     /** The invitation shown before the first step. */
     invitation: z.string().min(1).max(600),

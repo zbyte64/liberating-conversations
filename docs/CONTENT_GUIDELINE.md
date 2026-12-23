@@ -31,7 +31,7 @@ decision record (it supersedes `adr/0012-licensing.md`).
 3. **Check the license of non-LS sources.** The Liberating Structures book and some
    derivative works carry different terms. Do not copy from them without checking their
    license first.
-4. **Always link.** Each structure definition has a `canonicalUrl` pointing at its page on
+4. **Always link.** Each structure definition has an `attribution.url` pointing at its page on
    liberatingstructures.com. Every structure view shows a "Read the original" link.
 5. **Name only to identify.** Using a structure's name (e.g. "1-2-4-All") to refer to the
    pattern is fine and expected. Do not present the name as our own.
@@ -39,12 +39,19 @@ decision record (it supersedes `adr/0012-licensing.md`).
    from the public instance.
 7. **Durations and timings are ours.** Published timings are suggestions; record what we
    ship as a product default, and do not claim it is the LS-sanctioned timing.
+8. **Facilitator copy.** A structure's `promise` is one sentence (≤160 characters) saying what
+   the structure makes possible; `tips` holds at most three short traps or variations
+   (≤240 characters each), adapted from the source page's tips and riffs; a step's `say`
+   (≤300 characters) is the words the facilitator reads aloud verbatim, while
+   `facilitatorNote` remains advice.
 
 ## Review checklist for a structure PR
 
 - [ ] Copied or adapted LS text is attributed with a link to the source page, and the
       adaptation remains CC BY-SA 4.0.
-- [ ] `canonicalUrl` points at the structure's page on liberatingstructures.com.
+- [ ] `attribution.url` points at the structure's page on liberatingstructures.com.
+- [ ] `promise` is one sentence, `tips` has at most three short items, and each `say` is
+      words to read aloud, not advice.
 - [ ] Attribution in `NOTICE` and the app footer are intact in the UI that shows the
       structure.
 - [ ] The reviewer notes the source they compared against (URL + date) in the PR.

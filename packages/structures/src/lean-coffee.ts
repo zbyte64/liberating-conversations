@@ -75,6 +75,7 @@ function discussRound(round: number): StepInput {
     prompt: `Talk about the topic ranked number ${round} by the revealed vote. Keep to this round’s timebox; at the end, vote whether to keep going or move on.`,
     facilitatorNote:
       'The room’s poll is public. Extend the timer if most people vote keep going; advance the step when most are ready to move on.',
+    say: `Talk about the topic ranked number ${round} by the vote. Keep to this round’s timebox; at the end, vote whether to keep going or move on.`,
     grouping: { kind: 'all' },
     durationMs: DISCUSS_MS,
     rounds: 1,
@@ -100,6 +101,12 @@ export const leanCoffee: StructureInput = {
   title: 'Lean Coffee',
   summary:
     'Write the topics you want to talk about, introduce them, and dot-vote to set the order. Discuss the topics in vote order, one per timed round, and vote keep going or move on at the end of each round.',
+  promise: 'Set the agenda by dot vote, then discuss the top topics in short, self-timed rounds.',
+  tips: [
+    'Let everyone add a topic before the room starts talking, so quieter people are not crowded out.',
+    'Introduce topics in one sentence each; save the discussion for the rounds.',
+    'Honor the round’s timebox and ask the room whether to keep going or move on; it keeps the agenda honest.',
+  ],
   attribution: {
     authors: 'Jim Benson and Jeremy Lightsmith',
     url: LEAN_COFFEE_URL,
@@ -123,7 +130,9 @@ export const leanCoffee: StructureInput = {
       title: 'Write topics',
       prompt:
         'Write one topic per card: something you want the room to talk about today. Keep each card short and specific enough to discuss in a few minutes.',
-      facilitatorNote: 'Work alone first, so every person brings a topic before the room talks.',
+      facilitatorNote:
+        'Work alone first, so every person brings a topic before the room talks. Keep the writing silent and brief.',
+      say: 'Write one topic per card: something you want the room to talk about today. Keep it short and specific.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 2 * MINUTE,
       rounds: 1,
@@ -138,6 +147,7 @@ export const leanCoffee: StructureInput = {
       prompt:
         'Read each topic aloud and say one sentence about why it matters. Merge duplicate topics if the room agrees they are the same conversation.',
       facilitatorNote: 'Keep each introduction to a sentence; the dot vote will set the order.',
+      say: 'Read each topic aloud and say one sentence about why it matters. If two say the same thing, the room can merge them.',
       grouping: { kind: 'all' },
       durationMs: 3 * MINUTE,
       rounds: 1,
@@ -153,6 +163,7 @@ export const leanCoffee: StructureInput = {
         'Each person has three dots. Spend them on the topics you most want to talk about; the count stays hidden until the step ends.',
       facilitatorNote:
         'Dots are held until the step ends, then the topic queue is ordered by them.',
+      say: 'Each person has three dots. Spend them on the topics you most want to talk about; the count stays hidden until the step ends.',
       grouping: { kind: 'all' },
       durationMs: 2 * MINUTE,
       rounds: 1,

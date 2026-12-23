@@ -67,6 +67,7 @@ function roundStep(round: number): StepInput {
       round === 1
         ? 'Each card reaches a different person, and nobody rates their own card.'
         : 'Each card moves one place along the ring. With fewer than six people, cards start to repeat once everyone has seen the others; that is expected.',
+    say: 'Read the card passed to you this round, then rate its idea from 1 to 5. Do not look at earlier scores.',
     grouping: { kind: 'all' },
     durationMs: 60_000,
     artifacts: [CHALLENGE, IDEAS, SCORES],
@@ -88,6 +89,13 @@ export const twentyFiveTen: StructureInput = {
   title: '25/10 Crowdsourcing',
   summary:
     'Write one bold idea and its first step on a card, then pass the cards around and rate the one in your hand for five rounds. Add up the scores and read out the top ten.',
+  promise:
+    'Turn one bold idea per person into a ranked top ten through five fast rounds of card passing and scoring.',
+  tips: [
+    'Write one bold idea and its very first step on the card; an idea without a next step is hard to build on.',
+    'Keep the rating rounds brisk and private; nobody should know who wrote the card they are scoring.',
+    'Do not ignore the low-scoring wild cards; name where one could take root before closing.',
+  ],
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: TWENTY_FIVE_TEN_URL,
@@ -104,6 +112,7 @@ export const twentyFiveTen: StructureInput = {
       prompt:
         'Describe the shared challenge in one sentence: what are we trying to change, and for whom?',
       facilitatorNote: 'This stays pinned at the top of every step, so keep it short and concrete.',
+      say: 'Let’s name the shared challenge in one sentence: what are we trying to change, and for whom?',
       grouping: { kind: 'all' },
       durationMs: 3 * 60_000,
       artifacts: [CHALLENGE],
@@ -117,6 +126,7 @@ export const twentyFiveTen: StructureInput = {
       prompt:
         'Write your boldest idea for the challenge on one card, and the first step to take it. Keep it to one card, and keep it editable until the step ends.',
       facilitatorNote: 'Work alone. Each person writes one card.',
+      say: 'Write your boldest idea for the challenge, and the first step to take it. Keep it to one card.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 5 * 60_000,
       artifacts: [CHALLENGE, IDEAS],
@@ -132,6 +142,7 @@ export const twentyFiveTen: StructureInput = {
         'Everyone’s scores are added up. The countdown runs from 25 down, and the top ten cards are read out.',
       facilitatorNote:
         'Press “Count down” once the last round has ended. Skip to the result if the room is short on time.',
+      say: 'Everyone’s scores are added up. We will count down from 25 and read out the top ten cards.',
       grouping: { kind: 'all' },
       durationMs: 5 * 60_000,
       artifacts: [CHALLENGE, IDEAS],
@@ -145,6 +156,7 @@ export const twentyFiveTen: StructureInput = {
       prompt:
         'Is there a wild card you are holding that did not score high but is intriguing? Where might these ideas take root and gather momentum?',
       facilitatorNote: 'Note the wild cards and the places they could start.',
+      say: 'Is there a wild card you are holding that did not score high but intrigues you? Where might it take root?',
       grouping: { kind: 'all' },
       durationMs: 2 * 60_000,
       artifacts: [WILDCARDS],

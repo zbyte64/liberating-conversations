@@ -48,6 +48,13 @@ export const whatSoWhatNowWhat: StructureInput = {
   title: 'What, So What, Now What?',
   summary:
     'Debrief in three passes: the facts (what), what they mean (so what), and what follows from that (now what). Each pass is worked alone, then in small groups, then with the whole room, and each pass leaves a board the next one builds on.',
+  promise:
+    'A debrief in three passes turns what happened into what it means and what we will do about it.',
+  tips: [
+    'Start from a shared experience the group has just had, and name it before asking what was observed.',
+    'Keep the first pass to observations only; if a judgement slips in, ask what was seen that supports it.',
+    'Let the group’s own words on each board feed the next pass instead of rewriting them.',
+  ],
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: WHAT_SO_WHAT_NOW_WHAT_URL,
@@ -70,6 +77,7 @@ export const whatSoWhatNowWhat: StructureInput = {
         'Only observations: things you saw, heard or did. No interpretations yet, no suggestions. Keep them short and concrete.',
       facilitatorNote:
         'The discipline of this step is the point. Push back gently when an observation arrives as a judgement.',
+      say: 'What did you see, hear or do? Write only observations — no interpretations or suggestions yet.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 90_000,
       rounds: 1,
@@ -124,6 +132,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       prompt:
         'Each group reads its cards. Add anything the room hears that is missing, then dot the facts that matter most, so the shared board is complete and in order before we interpret it.',
       facilitatorNote: 'This is the inventory step: resist the urge to start explaining things.',
+      say: 'Each group reads its observations. Add anything missing, then dot the facts that matter most.',
       grouping: { kind: 'all' },
       durationMs: 120_000,
       rounds: 1,
@@ -155,6 +164,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       prompt:
         'What do these observations mean for us? Pick two or three and say what difference they make — to the work, to the people, to what we do next.',
       facilitatorNote: 'Meaning, not fix. "So what" answers may well disagree with each other.',
+      say: 'What do these observations mean for us? Pick a few and say what difference they make.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 90_000,
       rounds: 1,
@@ -211,6 +221,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       prompt:
         'Each group offers its meanings. The room narrows them down with dots: what are the one or two meanings we all need to take into the next pass?',
       facilitatorNote: 'A few minutes of dot voting here shortens the "now what" considerably.',
+      say: 'Each group offers its meanings. Dot the one or two meanings the room must carry into the next pass.',
       grouping: { kind: 'all' },
       durationMs: 120_000,
       rounds: 1,
@@ -243,6 +254,7 @@ export const whatSoWhatNowWhat: StructureInput = {
       prompt:
         'Given what we saw and what it means, what will you personally do? One card per next step, each small enough to start this week.',
       facilitatorNote: 'Ask for personal commitments, not a group plan.',
+      say: 'Given what we saw and what it means, what will you personally do? Write one next step per card, small enough to start this week.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 90_000,
       rounds: 1,
@@ -296,6 +308,7 @@ export const whatSoWhatNowWhat: StructureInput = {
         'The room hears the next steps. Claim the ones you will take on or help with, so everyone can see who is doing what and where help is still needed.',
       facilitatorNote:
         'Read the cards aloud. A card nobody has claimed is a question for the room, not a failure. Nobody is asked to approve them.',
+      say: 'Hear the next steps, then claim the ones you will take on or help with. Nobody is here to approve them.',
       grouping: { kind: 'all' },
       durationMs: 120_000,
       rounds: 1,

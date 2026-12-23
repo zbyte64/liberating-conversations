@@ -175,6 +175,8 @@ export function planForString(string: LsString): LsStringPlan {
       id: plan.id,
       title: plan.title,
       summary: plan.summary,
+      ...(plan.promise !== undefined ? { promise: plan.promise } : {}),
+      ...(plan.tips !== undefined ? { tips: [...plan.tips] } : {}),
       invitation: entry?.invitation ?? plan.invitation,
       attribution: plan.attribution,
       ...(plan.boards ? { boards: plan.boards.map((board) => copyBoardPlan(board)) } : {}),

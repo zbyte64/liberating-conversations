@@ -44,6 +44,7 @@ function roundSteps(round: number): StructureInput['steps'] {
         'The client describes their challenge in their own words and says what help they want. Consultants listen; no questions yet.',
       facilitatorNote:
         'Keep the client on their challenge for the full two minutes. Consultants hold their questions until the next step.',
+      say: 'Client, describe your challenge and what help you want. Consultants listen for now — no questions yet.',
       grouping: trio,
       durationMs: 2 * MINUTE,
       roles: { round: n, pick: 'rotate' },
@@ -58,6 +59,7 @@ function roundSteps(round: number): StructureInput['steps'] {
         'Consultants ask questions only, to understand the challenge better. Ask to understand. No advice yet.',
       facilitatorNote:
         'Questions that begin with "what" or "how" open the most. Stop at two minutes.',
+      say: 'Consultants, ask questions only, to understand the challenge better. No advice yet.',
       grouping: trio,
       durationMs: 2 * MINUTE,
       roles: { round: n, pick: 'rotate' },
@@ -72,6 +74,7 @@ function roundSteps(round: number): StructureInput['steps'] {
         'The client turns their back and listens. The consultants talk about the challenge among themselves and write their ideas on the shared pad. The client may write private takeaways.',
       facilitatorNote:
         'The consultants talk to each other, not to the client. The client listens without answering.',
+      say: 'Client, turn your back and listen. Consultants, talk about the challenge among yourselves and write your ideas on the pad.',
       grouping: trio,
       durationMs: 5 * MINUTE,
       roles: { round: n, pick: 'rotate' },
@@ -105,6 +108,7 @@ function roundSteps(round: number): StructureInput['steps'] {
         'The client turns back around and shares what they found most valuable. The consultants’ ideas are now on the client’s screen; the client keeps their own takeaways privately.',
       facilitatorNote:
         'Takeaways are the client’s to keep. Nobody else reads them, and nobody should be asked to.',
+      say: 'Client, turn back around. Share what you found most useful; your takeaway notes stay private.',
       grouping: trio,
       durationMs: 2 * MINUTE,
       roles: { round: n, pick: 'rotate' },
@@ -147,6 +151,13 @@ export const troikaConsulting: StructureInput = {
   title: 'Troika Consulting',
   summary:
     'Form trios and take turns as the client: present your challenge, answer questions, turn your back while the others talk about it, then turn back and take what you need away.',
+  promise:
+    'Take turns as the client while a few peers ask, think aloud, and help you see your challenge anew.',
+  tips: [
+    'Keep the client’s opening to two minutes and let the consultants ask only questions before offering ideas.',
+    'When the client turns their back, the consultants talk to each other as if working out the problem together.',
+    'The client decides what to keep; consultants can be generous with ideas, not attached to them.',
+  ],
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: TROIKA_CONSULTING_URL,
@@ -169,6 +180,7 @@ export const troikaConsulting: StructureInput = {
       prompt:
         'What is your challenge? What next steps do you have in mind, and what kind of help do you need? Write it in a sentence or two; you will present it when you are the client.',
       facilitatorNote: 'One sentence is enough. The group will help you find the rest.',
+      say: 'What challenge are you bringing? Write it in a sentence or two, and note what kind of help you need.',
       grouping: { kind: 'solo' },
       durationMs: 5 * MINUTE,
       artifacts: [
@@ -190,6 +202,7 @@ export const troikaConsulting: StructureInput = {
         'Share one insight from your rounds with the room: a thing you heard, or a shift in how you see your challenge. Put it on the wall.',
       facilitatorNote:
         'A few insights are enough. Clients keep their takeaways; insights are for the room.',
+      say: 'Share one insight from your rounds with the room: something you heard, or a shift in how you see your challenge.',
       grouping: { kind: 'all' },
       durationMs: 2 * MINUTE,
       artifacts: [

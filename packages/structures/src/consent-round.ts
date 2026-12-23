@@ -67,6 +67,13 @@ export const consentRound: StructureInput = {
   title: 'Consent Round',
   summary:
     'Compose proposals in one sentence each, then ask every person to agree, say not yet or object to each one. Proposals with no objection are agreed; the room reworks the objected ones with attached notes.',
+  promise:
+    'Test proposals sentence by sentence, agree what nobody objects to, and rework what gets an objection.',
+  tips: [
+    'Write proposals as complete sentences with one action each, so a person can agree or object to something specific.',
+    'Treat objections as information about the proposal, not about the person raising them.',
+    'Do not outvote an objection; rework the proposal until everyone can live with it.',
+  ],
   attribution: {
     authors: 'Liberating Conversations',
     url: CONSENT_ROUND_URL,
@@ -85,6 +92,7 @@ export const consentRound: StructureInput = {
         'Write each proposal as a full sentence starting with “We propose that”. One proposal per card; say what we would do, plainly enough for someone to agree with or object to.',
       facilitatorNote:
         'The starter is shown before the cursor so every proposal reads as a decision.',
+      say: 'Write each proposal as a full sentence starting with “We propose that”. One proposal per card, plain enough to agree with or object to.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 4 * MINUTE,
       rounds: 1,
@@ -100,6 +108,7 @@ export const consentRound: StructureInput = {
         'For each proposal, choose agree, not yet or object. Choose not yet if you need to be heard before consenting; choose object if the proposal would take the group where it cannot go. The tally opens when the step ends.',
       facilitatorNote:
         'An objection is about the proposal, not the person. The tally stays hidden until the step ends.',
+      say: 'Agreement means no objection, not everyone’s favourite. For each proposal choose agree, not yet or object: not yet asks to be heard; object means it blocks until reworked.',
       grouping: { kind: 'all' },
       durationMs: 4 * MINUTE,
       rounds: 1,
@@ -114,7 +123,8 @@ export const consentRound: StructureInput = {
       prompt:
         'Look at each proposal’s tally. Agreed proposals stand; for every proposal with an objection, hear the objection and attach a rework note to the proposal saying what would change.',
       facilitatorNote:
-        'Objected proposals are reworked until nobody objects; do not outvote an objection.',
+        'Objected proposals are reworked until nobody objects; do not outvote an objection. Invite the objector’s concern and the author’s revision, not a vote.',
+      say: 'Agreed proposals stand. For each proposal with an objection, hear the objection and add a note saying what would change.',
       grouping: { kind: 'all' },
       durationMs: 5 * MINUTE,
       rounds: 1,

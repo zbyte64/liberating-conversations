@@ -53,6 +53,13 @@ export const statementBuilder: StructureInput = {
   title: 'Statement Builder',
   summary:
     'Write cards for the who, what and why of a shared sentence, then vote in each slot separately. The assembled statement takes the most-voted card in every slot.',
+  promise:
+    'Build one shared sentence by writing pieces for who, what and why, then voting in each slot.',
+  tips: [
+    'Keep each card short; the sentence works best when each piece can be read on its own.',
+    'Write and vote in the same slots so the final sentence stays grammatical.',
+    'If the assembled sentence sounds flat, read it aloud and offer the room a chance to rework one slot.',
+  ],
   attribution: {
     authors: 'Liberating Conversations',
     url: STATEMENT_BUILDER_URL,
@@ -68,7 +75,9 @@ export const statementBuilder: StructureInput = {
       title: 'Write the pieces',
       prompt:
         'Write one card for each part of the shared statement: who, what and why. Choose the slot for each card before you write.',
-      facilitatorNote: 'Each column collects the cards for that slot; keep cards short.',
+      facilitatorNote:
+        'Each column collects the cards for that slot; keep cards short. Phrase What cards as the action that follows “will” (for example “meet every Friday”).',
+      say: 'Write one card for each part of our shared statement: who, what and why. Choose the slot for each card before you write.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 5 * MINUTE,
       rounds: 1,
@@ -83,6 +92,7 @@ export const statementBuilder: StructureInput = {
       prompt:
         'Read the columns together, then vote in each slot separately: which who, what and why should compose our statement? Votes stay hidden until the step ends.',
       facilitatorNote: 'Each slot gets its own allocation of votes; the tally opens at step end.',
+      say: 'Read the columns together, then vote in each slot separately: which who, what and why should compose our statement? Votes stay hidden until the end.',
       grouping: { kind: 'all' },
       durationMs: 5 * MINUTE,
       rounds: 1,
@@ -97,7 +107,8 @@ export const statementBuilder: StructureInput = {
       prompt:
         'The assembled statement is ready: every slot shows its most-voted card. Read it aloud and check that it says what the room means.',
       facilitatorNote:
-        'If a slot is empty or unsatisfying, say so; the room can choose to rework it.',
+        'If a slot is empty or unsatisfying, say so; the room can choose to rework it. If a slot ties, read both and let the group talk; never pick one yourself.',
+      say: 'Here is our statement: every slot shows its most-voted card. Let’s read it aloud and check that it says what the room means.',
       grouping: { kind: 'all' },
       durationMs: 2 * MINUTE,
       rounds: 1,

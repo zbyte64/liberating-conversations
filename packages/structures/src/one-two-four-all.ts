@@ -32,6 +32,12 @@ export const oneTwoFourAll: StructureInput = {
   title: '1-2-4-All',
   summary:
     'Work one question four ways: alone, in pairs, in foursomes, then with everyone. Each larger group starts from what the smaller ones wrote, so the whole room contributes before anyone decides.',
+  promise: 'One question, four levels at once: every voice contributes before the room decides.',
+  tips: [
+    'Keep the question visible and concrete. If people look puzzled, restate it rather than explaining the exercise.',
+    'Protect the quiet minute alone; cutting it short loses the quieter voices the structure is meant to include.',
+    'At the harvest, take one idea per foursome and look for the pattern across groups before moving on.',
+  ],
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: ONE_TWO_FOUR_ALL_URL,
@@ -55,6 +61,7 @@ export const oneTwoFourAll: StructureInput = {
         'Write down your own first answers to the question. Anything goes: a habit to drop, a change to try, a thing you would say if asked. Nobody sees these notes unless you bring them.',
       facilitatorNote:
         'Protect the silence. Say the question once, then stay quiet; the solo step is what gives quieter people their opening.',
+      say: 'Here is our question: … Take two minutes alone and write your own first answers. Nobody will see these unless you bring them.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 240_000,
       rounds: 1,
@@ -78,6 +85,7 @@ export const oneTwoFourAll: StructureInput = {
         'Take turns. Each person reads one or two ideas from their own notes and says what made them pick those. Listen for the idea your partner says differently from you.',
       facilitatorNote:
         'Keep the pairs short and time-boxed; a trio where the count is odd works fine.',
+      say: 'Turn to a partner. Take turns sharing one or two ideas from your notes, and listen for what surprises you.',
       grouping: { kind: 'pairs', across: 'adjacent' },
       // A room too small to split into pairs and foursomes goes straight to the harvest.
       skipWhenWhole: true,
@@ -103,6 +111,7 @@ export const oneTwoFourAll: StructureInput = {
         'Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four put your dots on the one or two you would bring to the whole room — the cards with the most dots are your pick.',
       facilitatorNote:
         'Pairs stay together inside the foursome. Ask for one idea per foursome rather than a list; the dots make the pick visible without anyone arguing for their own card.',
+      say: 'Join another pair to make a four. Each pair shares its most promising idea, then choose the one or two you would bring to the room.',
       grouping: { kind: 'merge', size: 4, max: 5 },
       skipWhenWhole: true,
       durationMs: 300_000,
@@ -137,6 +146,7 @@ export const oneTwoFourAll: StructureInput = {
         'Each foursome offers its one idea, in a sentence, to the room. Bring what your own notes started with, so the suggestion can be traced back to a person.',
       facilitatorNote:
         'Take one idea per group, write it where everyone can see it, and look for the pattern across groups before asking "what now?".',
+      say: 'Each foursome offers one idea to the room. Listen for what repeats across groups, then ask what we do next.',
       grouping: { kind: 'all' },
       durationMs: 300_000,
       rounds: 1,

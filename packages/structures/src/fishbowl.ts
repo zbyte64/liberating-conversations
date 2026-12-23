@@ -61,6 +61,13 @@ export const fishbowl: StructureInput = {
   title: 'Fishbowl',
   summary:
     'Frame a question about lived experience, then open a small circle of free seats. People take a seat to speak and leave it for others; everyone outside observes and the room harvests what it heard.',
+  promise:
+    'A few seats stay open for people with direct experience, while the room listens and harvests.',
+  tips: [
+    'Frame the question around lived experience rather than opinions, and say who the circle is for.',
+    'Leave the seats open; people stay while they have something to add and leave so others can sit.',
+    'Ask the outer circle for what they heard, not for their own opinions, before closing.',
+  ],
   attribution: {
     authors: 'Liberating Structures community',
     url: FISHBOWL_URL,
@@ -77,6 +84,7 @@ export const fishbowl: StructureInput = {
       prompt:
         'The facilitator names the question the circle will explore: what do we want to understand about the experience of the people who will sit inside it?',
       facilitatorNote: 'Keep the question open and about experience, not opinion.',
+      say: 'Here is the question for our circle: what do we want to understand about the experience of the people who sit inside it?',
       grouping: { kind: 'all' },
       durationMs: 3 * MINUTE,
       rounds: 1,
@@ -91,7 +99,8 @@ export const fishbowl: StructureInput = {
       prompt:
         'Five seats are open. Take a free seat if you have experience to share; leave it whenever you want to listen, so someone else can sit. Everyone outside the circle observes and writes notes.',
       facilitatorNote:
-        'Nobody is chosen for a seat, and agents never sit. If someone has stepped away, a facilitator may free their seat.',
+        'Nobody is chosen for a seat, and agents never sit. If someone has stepped away, a facilitator may free their seat; when someone wants in and the circle is full, ask a seated person to free a chair.',
+      say: 'Five seats are open. Take a seat if you have experience to share; leave whenever you want to listen so someone else can sit. Everyone outside, observe and take notes.',
       grouping: { kind: 'all' },
       durationMs: 10 * MINUTE,
       rounds: 1,
@@ -107,7 +116,8 @@ export const fishbowl: StructureInput = {
       prompt:
         'Everyone who observed shares one insight from the circle: what did you hear that the room should carry? Add it to the wall.',
       facilitatorNote:
-        'A few insights are enough; the circle’s participants take their own notes away.',
+        'A few insights are enough; the circle’s participants take their own notes away. Read back themes without naming people.',
+      say: 'If you observed from outside, share one thing you heard that the room should carry. Add it to the wall.',
       grouping: { kind: 'all' },
       durationMs: 5 * MINUTE,
       rounds: 1,

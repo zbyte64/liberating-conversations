@@ -130,6 +130,7 @@ const stepPlanSchema = z.object({
   title: z.string().min(1).max(80),
   prompt: z.string().min(1).max(600),
   facilitatorNote: z.string().max(600).optional(),
+  say: z.string().max(300).optional(),
   grouping: groupingPlanSchema,
   durationMs: z.number().int().min(1_000),
   rounds: z.number().int().min(1).max(20).default(1),
@@ -168,6 +169,8 @@ export const structurePlanSchema = z
     id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'structure ids are lower-case kebab-case'),
     title: z.string().min(1).max(80),
     summary: z.string().min(1).max(400),
+    promise: z.string().min(1).max(160).optional(),
+    tips: z.array(z.string().min(1).max(240)).max(3).optional(),
     invitation: z.string().min(1).max(600),
     attribution: planAttributionSchema,
     summaryScreen: z

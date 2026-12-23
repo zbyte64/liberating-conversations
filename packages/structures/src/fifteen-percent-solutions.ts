@@ -41,6 +41,13 @@ export const fifteenPercentSolutions: StructureInput = {
   title: '15% Solutions',
   summary:
     'Find the part of a problem you can act on yourself, then get help making that first move better. Small, permitted actions add up; the structure turns a big concern into one commitment per person.',
+  promise:
+    'Turn a big concern into one small move you can make yourself, then get help making it better.',
+  tips: [
+    'Push past wishes for others to act: ask what the person can do from where they stand, without permission or budget.',
+    'Keep the consultation to questions that help the author sharpen their own move; advice usually slows them down.',
+    'End with one dated commitment per person so the conversation leaves the room as action.',
+  ],
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: FIFTEEN_PERCENT_SOLUTIONS_URL,
@@ -63,6 +70,7 @@ export const fifteenPercentSolutions: StructureInput = {
         'Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week. Only the cards you bring reach your group in the next step; the rest stay private to you.',
       facilitatorNote:
         'The 15% is what is in your own reach. If somebody lists things others must do, ask which of those they can influence from where they stand.',
+      say: 'What do you control here, and what is the smallest move you could make this week? Bring the cards you are willing to share to your group.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 180_000,
       rounds: 1,
@@ -88,6 +96,7 @@ export const fifteenPercentSolutions: StructureInput = {
         'One at a time: read the moves you brought to the group, then ask "what would make this easier?" Take what is useful and leave the rest; sharpen your own cards as you go.',
       facilitatorNote:
         'Consultation, not critique: the person who acts keeps the decision. Keep the round moving.',
+      say: 'One at a time: read the moves you brought, then ask, "What would make this easier?" Take what is useful and leave the rest.',
       grouping: { kind: 'groupsOf', min: 3, max: 4 },
       durationMs: 240_000,
       rounds: 1,
@@ -121,6 +130,7 @@ export const fifteenPercentSolutions: StructureInput = {
         'Write your next step on your card, in one line. Then look around the room for two things: who is working on something similar, and what help they might need.',
       facilitatorNote:
         'The social contract is on display here: everyone says what they will attempt, and help gets offered.',
+      say: 'Write your next step in one line. Then look around the room for who is working on something similar and what help they need.',
       grouping: { kind: 'all' },
       durationMs: 120_000,
       rounds: 1,

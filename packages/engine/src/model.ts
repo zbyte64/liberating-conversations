@@ -285,6 +285,8 @@ export interface StepPlan {
   readonly prompt: string;
   /** Extra guidance for the facilitator, carried from the plan (ADR 0040 §1). */
   readonly facilitatorNote?: string;
+  /** Words the facilitator reads aloud for this step, carried from the plan. */
+  readonly say?: string;
   readonly grouping: GroupingPlan;
   /** Length of one round. */
   readonly durationMs: number;
@@ -384,6 +386,10 @@ export interface StructurePlan {
   readonly id: string;
   readonly title: string;
   readonly summary: string;
+  /** One sentence on what the structure makes possible; carried from the plan for clients. */
+  readonly promise?: string;
+  /** Short tips: traps and variations; carried from the plan for clients. */
+  readonly tips?: readonly string[];
   readonly invitation: string;
   readonly attribution: {
     readonly authors: string;

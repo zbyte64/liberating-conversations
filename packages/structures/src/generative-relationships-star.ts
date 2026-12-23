@@ -68,6 +68,13 @@ export const generativeRelationshipsStar: StructureInput = {
   title: 'Generative Relationships STAR',
   summary:
     'Rate how a group works together on four axes, Separateness, Tuning, Action and Reason to work together, then lay the ratings over each other, name what the combination produces, and choose actions for the weakest points.',
+  promise:
+    'Rate how a group works together on four axes, then agree the small actions that would strengthen it.',
+  tips: [
+    'Make clear the ratings are about the group’s relationship, not any person’s performance.',
+    'Talk about the axis with the widest spread first; the gap in perceptions is the most useful data.',
+    'Choose one action for the weakest axis that can start this week, and agree who will check back.',
+  ],
   attribution: {
     authors: 'Liberating Structures community',
     url: GENERATIVE_RELATIONSHIPS_STAR_URL,
@@ -94,6 +101,7 @@ export const generativeRelationshipsStar: StructureInput = {
         'Rate how this group works together on each axis, from the centre (not at all) to the rim (fully). Separateness: how different our perspectives and skills are. Tuning: how well we listen and make sense together. Action: how much we actually do together. Reason: how much we need each other.',
       facilitatorNote:
         'Name the group being rated before the timer starts. Ratings stay private to their author until the group compares them.',
+      say: 'Rate how this group works together on each of the four axes, from the centre to the rim. Your ratings stay yours until the group compares them.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 240_000,
       artifacts: [STAR],
@@ -107,6 +115,7 @@ export const generativeRelationshipsStar: StructureInput = {
       prompt:
         "Everyone's dots now sit on one compass, without names. Look for the axis where they spread furthest apart and talk about why. Move your own dots if the talk changes your mind.",
       facilitatorNote: 'Point groups at the widest spread first, not at every axis in turn.',
+      say: 'Look for the axis where the dots spread furthest apart, and talk about why that might be. Move your own dots if the conversation changes your mind.',
       grouping: { kind: 'groupsOf', min: 4, max: 7 },
       durationMs: 300_000,
       artifacts: [STAR],
@@ -134,6 +143,7 @@ export const generativeRelationshipsStar: StructureInput = {
       prompt:
         'Pick the axis your compass is weakest on. Write actions that would strengthen it, one per card, small enough that someone here could start one this week.',
       facilitatorNote: '"Someone should" is not an action yet. Ask who, and by when.',
+      say: 'Choose the axis this group is weakest on. Write actions that would strengthen it, small enough that someone here could start one this week.',
       grouping: { kind: 'groupsOf', min: 4, max: 7 },
       durationMs: 300_000,
       artifacts: [STAR, PATTERNS, ACTIONS],
@@ -152,6 +162,7 @@ export const generativeRelationshipsStar: StructureInput = {
         "Every group's dots, patterns and actions are now on one board. Where do the groups see the same weak point? Agree on the action to start first.",
       facilitatorNote:
         'Close by naming who starts the chosen action, and when the group will rate its STAR again.',
+      say: 'Every group’s compass is side by side. Where do we see the same weak point? Agree the action to start first, and who starts it.',
       grouping: { kind: 'all' },
       durationMs: 300_000,
       artifacts: [STAR, PATTERNS, ACTIONS],

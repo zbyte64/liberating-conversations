@@ -77,6 +77,7 @@ function roundSteps(round: number): StructureInput['steps'] {
         n === 1
           ? 'The first client picks three consultants. Keep this quick: a minute is enough.'
           : 'If there is no further client, skip the rest of this round with the timer.',
+      say: 'Client, come to the front and invite three consultants. Everyone else, watch the stage fill.',
       grouping: ALL,
       durationMs: MINUTE,
       roles,
@@ -90,6 +91,7 @@ function roundSteps(round: number): StructureInput['steps'] {
         'The client describes their challenge in their own words. The central consultants ask clarifying questions. Everyone else observes.',
       facilitatorNote:
         'Two minutes for the client to describe, two for the consultants to ask. Questions to understand, not advice.',
+      say: 'Client, describe your challenge. Consultants, ask clarifying questions; everyone else observes.',
       grouping: ALL,
       durationMs: 4 * MINUTE,
       roles,
@@ -103,6 +105,7 @@ function roundSteps(round: number): StructureInput['steps'] {
         'The client turns their back and listens. The consultants build advice on each other’s ideas and write it on the shared pad. Observers note what they see, privately. The client may write private takeaways.',
       facilitatorNote:
         'The consultants talk to each other, not to the client. The client listens without answering.',
+      say: 'Client, turn your back and listen. Consultants, build on each other’s ideas and write them on the pad. Observers, take private notes.',
       grouping: ALL,
       durationMs: 7 * MINUTE,
       roles,
@@ -118,6 +121,7 @@ function roundSteps(round: number): StructureInput['steps'] {
       prompt:
         'Everyone who is not the client or a consultant shares their observations in groups of two or three.',
       facilitatorNote: 'Observers only. The client and consultants stay out of these groups.',
+      say: 'Everyone not on stage, share your observations in groups of two or three.',
       grouping: SATELLITES,
       durationMs: 4 * MINUTE,
       roles,
@@ -137,6 +141,7 @@ function roundSteps(round: number): StructureInput['steps'] {
         'Share one insight from this round with the room: an idea everyone should hear. Put it on the wall.',
       facilitatorNote:
         'A few insights are enough. The client is still turned around; the advice stays private until the takeaways.',
+      say: 'Share one insight from this round with the room, something everyone should hear.',
       grouping: ALL,
       durationMs: 4 * MINUTE,
       roles,
@@ -163,6 +168,7 @@ function roundSteps(round: number): StructureInput['steps'] {
         'The client turns back around and shares their key takeaways. The consultants’ advice is now on the client’s screen. The client thanks the consultants.',
       facilitatorNote:
         'Takeaways are the client’s to keep. Nobody else reads them, and nobody should be asked to.',
+      say: 'Client, turn back around and share your key takeaways. The consultants’ advice is now on your screen.',
       grouping: ALL,
       durationMs: MINUTE,
       roles,
@@ -201,6 +207,13 @@ export const wiseCrowds: StructureInput = {
   title: 'Wise Crowds',
   summary:
     'Volunteer a challenge and let the room choose a client. Three consultants help the client see the challenge, then the observers share what they noticed.',
+  promise:
+    'Three consultants think aloud about a volunteer’s challenge while the room learns by observing.',
+  tips: [
+    'Choose clients who volunteer and can describe a real challenge in a few sentences.',
+    'Have the consultants build on one another’s ideas rather than report advice separately.',
+    'Keep the observers’ small groups separate from the client and consultants so each can speak freely.',
+  ],
   attribution: {
     authors: 'Henri Lipmanowicz and Keith McCandless',
     url: WISE_CROWDS_URL,
@@ -222,6 +235,7 @@ export const wiseCrowds: StructureInput = {
       prompt:
         'What challenge do you bring? Write it in a sentence or two. If you are ready to be a client, mark yourself as ready.',
       facilitatorNote: 'One sentence is enough. The consultants will help you find the rest.',
+      say: 'What challenge do you bring? Write it in a sentence or two, and mark yourself ready if you are willing to be a client.',
       grouping: { kind: 'solo' },
       durationMs: MINUTE,
       artifacts: [
@@ -242,6 +256,7 @@ export const wiseCrowds: StructureInput = {
       prompt:
         'Volunteers’ challenges are up. Choose up to three clients, in the order they should go.',
       facilitatorNote: 'Pick the first client now. The others can be chosen as the rounds go.',
+      say: 'Here are the volunteers’ challenges. Let’s choose up to three clients, in the order they will go.',
       grouping: ALL,
       durationMs: 3 * MINUTE,
       roles: { round: 0, pick: 'chosen' },
@@ -266,6 +281,7 @@ export const wiseCrowds: StructureInput = {
         'Share one insight about what Wise Crowds made possible for the clients and the consultants.',
       facilitatorNote:
         'A few insights are enough. Clients keep their takeaways; insights are for the room.',
+      say: 'Share one insight about what Wise Crowds made possible for the clients or the consultants.',
       grouping: ALL,
       durationMs: 4 * MINUTE,
       artifacts: [

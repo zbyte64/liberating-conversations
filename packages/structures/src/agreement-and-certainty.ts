@@ -42,6 +42,13 @@ export const agreementAndCertainty: StructureInput = {
   title: 'Agreement & Certainty',
   summary:
     'Place the challenges a group faces on a matrix of agreement and certainty. Then say how each one is being approached, and compare where the room stands.',
+  promise:
+    'See which challenges the group agrees on and understands, and whether the approach fits each one.',
+  tips: [
+    'Define both axes with the room before placing anything: agreement is whether we see the challenge alike, certainty is whether we know how to meet it.',
+    'Keep cards people disagree about in view; the argument over where they sit is useful information.',
+    'Compare how a challenge is being handled with where it sits; simple problems treated as crises, or the reverse, are worth a conversation.',
+  ],
   attribution: {
     authors: 'Liberating Structures community',
     url: AGREEMENT_AND_CERTAINTY_URL,
@@ -82,6 +89,7 @@ export const agreementAndCertainty: StructureInput = {
         'Write the challenges you face, one per card. Then place each one on the matrix: further right the less certain we are how to meet it, further up the less we agree about it. A card on a line is fine; it means you are not sure yet.',
       facilitatorNote:
         'Name the two axes first: agreement is whether people see the challenge the same way; certainty is whether anyone knows how to meet it.',
+      say: 'Write the challenges you face, one per card. Then place each one: further up means less agreement, further right means less certainty about how to meet it.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 300_000,
       rounds: 1,
@@ -108,6 +116,7 @@ export const agreementAndCertainty: StructureInput = {
       prompt:
         'Look at the challenges together. Move a card where the group, not only you, would place it. Where do you disagree about where a card sits? Keep that disagreement; it is the point.',
       facilitatorNote: 'Ask the group to say why a card sits where it does before anyone moves it.',
+      say: 'Look at the challenges together. Move a card where the group would place it, and say why before anyone moves it.',
       grouping: { kind: 'groupsOf', min: 4, max: 6 },
       durationMs: 600_000,
       rounds: 1,
@@ -169,6 +178,7 @@ export const agreementAndCertainty: StructureInput = {
         "Everyone's challenges and approaches now sit on one matrix. Where does the room crowd: simple, complicated, complex or chaotic? Which approaches were made for a different kind of challenge than the one they meet?",
       facilitatorNote:
         'Let the room look in silence for a minute. Close by naming one challenge to move from chaotic toward complicated, and who will start on it.',
+      say: 'Look at the room’s matrix in silence for a minute. Where does the room crowd? Which approach was made for a different kind of challenge?',
       grouping: { kind: 'all' },
       durationMs: 600_000,
       rounds: 1,

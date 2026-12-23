@@ -45,6 +45,13 @@ export const criticalUncertainties: StructureInput = {
   title: 'Critical Uncertainties',
   summary:
     'Find the two uncertainties that matter most about the future, make a matrix of their four possible outcomes, describe each future, and sort strategies into those that work in every one and those that hedge a single one.',
+  promise:
+    'Map four possible futures and find the strategies that make sense in more than one of them.',
+  tips: [
+    'List many uncertainties before choosing axes; the two that matter most are rarely the first two named.',
+    'Describe each quadrant’s future as a vivid, specific world, not just a label, so strategies can be tested against it.',
+    'Ask which strategies would still make sense in several futures; those are the ones to start first.',
+  ],
   attribution: {
     authors: 'Liberating Structures community',
     url: CRITICAL_UNCERTAINTIES_URL,
@@ -74,6 +81,7 @@ export const criticalUncertainties: StructureInput = {
         'Write the uncertainties about the future that worry or excite you, one per card. Each one should be something that could go one way or another, not something already settled.',
       facilitatorNote:
         'Ask for uncertainties, not predictions. "Demand may rise or fall" is an uncertainty; "demand will rise" is a bet.',
+      say: 'What could change about our future? Write the uncertainties that worry or excite you, one per card — things that could go one way or another.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 300_000,
       rounds: 1,
@@ -120,6 +128,7 @@ export const criticalUncertainties: StructureInput = {
         'Dot the uncertainties that matter most, two dots each. Whatever gets the most dots becomes an axis of the matrix; the two highest-dotted ones are the axes.',
       facilitatorNote:
         'If two cards tie for second place, ask the room to talk for two minutes and decide which one is the more decisive uncertainty.',
+      say: 'Dot the uncertainties that matter most, two dots each. The two with the most dots become the axes of the matrix.',
       grouping: { kind: 'all' },
       durationMs: 600_000,
       rounds: 1,
@@ -150,6 +159,7 @@ export const criticalUncertainties: StructureInput = {
         'Each group takes one quadrant of the matrix. Give the future of that quadrant a name, then describe it in two sentences: what the world is like, and what it is like to work in it.',
       facilitatorNote:
         'Quadrants are assigned in group order. A group keeps its cards inside its own quadrant.',
+      say: 'Each group takes one quadrant. Give its future a name, then describe in two sentences what the world is like and what it is like to work in it.',
       grouping: { kind: 'groupsOf', min: 4, max: 5 },
       durationMs: 900_000,
       rounds: 1,
@@ -245,6 +255,7 @@ export const criticalUncertainties: StructureInput = {
       prompt:
         'For the robust strategies first, then the hedges, write a first step that starts it. Attach each step to the strategy it starts.',
       facilitatorNote: 'Close by agreeing which first step the room will check first, and when.',
+      say: 'For the robust strategies first, then the hedges, write a first step that starts one. Attach each step to its strategy.',
       grouping: { kind: 'all' },
       durationMs: 600_000,
       rounds: 1,

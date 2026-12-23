@@ -69,6 +69,13 @@ export const impactEffortMap: StructureInput = {
   title: 'Impact & Effort Map',
   summary:
     'Write the options on the table, place each one independently on a map of effort against impact, then see every person’s spread before the room discusses and chooses what to act on first.',
+  promise:
+    'Place options by effort and impact, see the room’s spread, and choose what to act on first.',
+  tips: [
+    'Ask people to place every option themselves before seeing the group’s picture; the spread is the useful part.',
+    'Keep the axes plain: effort means what it asks of us, impact means the difference it makes.',
+    'Spend the dots after the spread is visible, and choose no more than the room can start.',
+  ],
   attribution: {
     authors: 'Liberating Conversations',
     url: IMPACT_EFFORT_MAP_URL,
@@ -97,6 +104,7 @@ export const impactEffortMap: StructureInput = {
       prompt:
         'Write each option the room could pursue on its own card. Keep it short enough to place on a map and clear enough to compare with the others.',
       facilitatorNote: 'Work alone first; every person’s options go on the map.',
+      say: 'Write each option the room could pursue on its own card. Keep it short enough to place on a map.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 3 * MINUTE,
       rounds: 1,
@@ -111,7 +119,8 @@ export const impactEffortMap: StructureInput = {
       prompt:
         'Place every option yourself: effort on the horizontal axis (easy to hard) and impact on the vertical axis (low to high). There is no group answer here; each person’s placement matters.',
       facilitatorNote:
-        'Every person places every card independently. The placements stay held until the step ends.',
+        'Every person places every card independently; the placements stay held until the step ends. Explain the axes once: effort grows to the right, impact grows upward.',
+      say: 'Place every option yourself: effort across, impact up. There is no group answer here; each person’s placement matters.',
       grouping: { kind: 'all' },
       durationMs: 5 * MINUTE,
       rounds: 1,
@@ -130,7 +139,8 @@ export const impactEffortMap: StructureInput = {
       prompt:
         'The placements are open. Look at each card’s spread: every person’s dot and the range on each axis. Where do we agree, and which cards are the outliers?',
       facilitatorNote:
-        'Read the spread, not the average. Ask about the cards people placed furthest apart.',
+        'Read the spread, not the average. Ask which cards look like quick wins, which split the room, and which are high effort for low impact, and ask about the cards people placed furthest apart.',
+      say: 'The placements are open. Look at each card’s spread: where do we agree, and which cards are outliers?',
       grouping: { kind: 'all' },
       durationMs: 4 * MINUTE,
       rounds: 1,
@@ -148,7 +158,9 @@ export const impactEffortMap: StructureInput = {
       title: 'Discuss and choose',
       prompt:
         'Talk through what the map says, then dot the options the group should act on first. Spend your dots on the ones the room can really start.',
-      facilitatorNote: 'Close by naming the first option the room will take forward.',
+      facilitatorNote:
+        'Close by naming the first option the room will take forward. Keep the dot pick short.',
+      say: 'Talk through what the map says, then dot the options we should act on first. Choose what the room can really start.',
       grouping: { kind: 'all' },
       durationMs: 3 * MINUTE,
       rounds: 1,

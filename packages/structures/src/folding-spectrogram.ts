@@ -68,7 +68,8 @@ function statementSteps(index: number, placePrompt: string): StepInput[] {
       title: `Statement ${index} — Take your place`,
       prompt: placePrompt,
       facilitatorNote:
-        'Write the statement, read it out once, and do not explain it. When everyone has a place, invite two or three people to say why they stand where they do.',
+        'When everyone has a place, invite two or three people from different ends of the line to say why they stand where they do.',
+      say: 'Listen to the statement, then take your place on the line between strongly disagree and strongly agree.',
       grouping: { kind: 'all' },
       durationMs: PLACE_MS,
       artifacts: [statement('none'), stance],
@@ -83,6 +84,7 @@ function statementSteps(index: number, placePrompt: string): StepInput[] {
         'The line has folded: you now face someone from the other side of it. Each of you says why you stand where you do, and listens without arguing back.',
       facilitatorNote:
         'With a large room, fold again into fours. Keep each person to about a minute before the pair swaps.',
+      say: 'The line has folded. Facing your partner, each of you says why you stand where you do, and listens without arguing back.',
       grouping: { kind: 'fold', from: 'stance', size: 2 },
       durationMs: FOLD_MS,
       artifacts: [statement('own'), stance],
@@ -99,6 +101,13 @@ export const foldingSpectrogram: StructureInput = {
   title: 'Folding Spectrogram',
   summary:
     'Place yourself on a line between the two ends of a statement and see the whole room’s spread at once. Then fold the line so each person talks with someone who stands far from them. Three statements, each placed and folded.',
+  promise:
+    'See the room’s spread on a question at a glance, then talk it through with someone at the far end.',
+  tips: [
+    'Write statements people can genuinely answer from either end; avoid questions with an obviously correct answer.',
+    'Ask people to step to the side that is closest, not to stand in the middle, and read the statement once without explaining it.',
+    'When the line folds, move so you face someone from the far end, not the friend you came with.',
+  ],
   attribution: {
     authors: 'Liberating Structures community',
     url: FOLDING_SPECTROGRAM_URL,

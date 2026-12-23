@@ -63,6 +63,8 @@ export interface StructureStepSummary {
   readonly prompt: string;
   /** Extra guidance for the facilitator; absent when the definition declares none. */
   readonly facilitatorNote?: string;
+  /** Words the facilitator reads aloud for the step; absent when the definition declares none. */
+  readonly say?: string;
   /** The grouping rule: its kind and the numbers the engine's algorithm reads. */
   readonly grouping: {
     readonly kind: string;
@@ -188,6 +190,10 @@ export interface StructurePlan {
   readonly id: string;
   readonly title: string;
   readonly summary: string;
+  /** One sentence on what the structure makes possible; absent on older plans. */
+  readonly promise?: string;
+  /** Short tips: traps and variations; absent on older plans. */
+  readonly tips?: readonly string[];
   readonly invitation: string;
   readonly attribution: {
     readonly authors: string;
@@ -212,6 +218,8 @@ export interface ResolvableStructure {
   readonly id: string;
   readonly title: string;
   readonly summary: string;
+  readonly promise?: string;
+  readonly tips?: readonly string[];
   readonly invitation: string;
   readonly attribution: {
     readonly authors: string;
@@ -230,6 +238,7 @@ export interface ResolvableStructure {
     readonly title: string;
     readonly prompt: string;
     readonly facilitatorNote?: string;
+    readonly say?: string;
     readonly grouping: {
       readonly kind: string;
       readonly min?: number;
@@ -394,6 +403,8 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
     id: structure.id,
     title: structure.title,
     summary: structure.summary,
+    ...(structure.promise !== undefined ? { promise: structure.promise } : {}),
+    ...(structure.tips !== undefined ? { tips: [...structure.tips] } : {}),
     invitation: structure.invitation,
     attribution: {
       authors: structure.attribution.authors,
@@ -414,6 +425,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       title: step.title,
       prompt: step.prompt,
       ...(step.facilitatorNote !== undefined ? { facilitatorNote: step.facilitatorNote } : {}),
+      ...(step.say !== undefined ? { say: step.say } : {}),
       grouping: groupingOf(step.grouping),
       durationMs: step.durationMs,
       rounds: step.rounds ?? 1,
@@ -801,6 +813,7 @@ function readPlans(
         ...(typeof value['facilitatorNote'] === 'string' && value['facilitatorNote'] !== ''
           ? { facilitatorNote: value['facilitatorNote'] }
           : {}),
+        ...(typeof value['say'] === 'string' && value['say'] !== '' ? { say: value['say'] } : {}),
         grouping: {
           kind: String(grouping['kind'] ?? ''),
           min: number('min'),
@@ -983,6 +996,16 @@ function readPlans(
       id,
       title: String(record['title'] ?? id),
       summary: String(record['summary'] ?? ''),
+      ...(typeof record['promise'] === 'string' && record['promise'] !== ''
+        ? { promise: record['promise'] }
+        : {}),
+      ...(Array.isArray(record['tips'])
+        ? {
+            tips: (record['tips'] as unknown[]).filter(
+              (tip): tip is string => typeof tip === 'string',
+            ),
+          }
+        : {}),
       invitation: String(record['invitation'] ?? ''),
       attribution: {
         authors: String(attribution['authors'] ?? ''),
