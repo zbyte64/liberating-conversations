@@ -62,6 +62,7 @@ export const spiralJournal: StructureInput = {
   },
   invitation: 'Take one question you keep returning to, and spiral in on it.',
   serves: ['divided'],
+  tends: ['health'],
   produces: ['insights'],
   totalDurationMs: 120_000 + 4 * 120_000 + 120_000 + 180_000 + 180_000,
   summaryScreen: {

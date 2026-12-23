@@ -35,6 +35,9 @@ const GLYPHS = {
   'brainwriting-round': 'brain',
   'statement-builder': 'quote',
   'value-chain-map': 'workflow',
+  'peer-appreciation': 'hand-heart',
+  'scored-options': 'sliders-horizontal',
+  'team-pulse': 'heart-pulse',
 } as const;
 
 /** The neutral glyph for a custom or unknown structure. */

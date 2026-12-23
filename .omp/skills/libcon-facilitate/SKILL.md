@@ -199,6 +199,7 @@ Closing (after the last structure):
 | `rate-limited` | Too many commands | Back off; batch clustering into one call |
 | Instruction you can't satisfy democratically (e.g. "pick the best idea", "take a seat", "vote for X") | Asks you to decide content or occupy a seat | Offer the democratic alternative: a held dot vote, placement, consent round, or reading out the top-voted items; never sit or vote |
 | `unknown-note` on a board edit or delete | The note is not yours | Edit/delete only your own board notes; ask the author or the group |
+| `zone-full` | The target zone is at its capacity | Read which cards are there; the group decides what moves out before a new card enters |
 | Facilitator leaves mid-session | No human driver | If you hold `facilitate`, keep the current structure running to its end and pause before starting another; say so in chat |
 | A participant asks you for an opinion | Content request | Reflect it back to the group or answer only with facts from the room |
 

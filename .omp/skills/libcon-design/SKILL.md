@@ -73,6 +73,26 @@ artifacts; `libcon://schema` has the definition schema.
 Agents never vote, place cards, choose, consent or take a seat; a string that needs those moves
 leaves them to the group, and the agent keeps the side boards.
 
+### 3a. How is the team doing?
+
+A second ladder for team operating conditions (ADR 0045), asked in order the same way: the
+first condition the team cannot answer "yes" to is where the work starts. Every structure that
+tends a condition declares it in `tends` (up to three); `libcon://catalog` lists it, and the
+builder's **How is the team doing?** picker filters by it.
+
+| # | Condition | Question to ask | Structures that tend it |
+|---|---|---|---|
+| 0 | Roles | Do we know who does what and who decides? | Social Network Webbing, Next Step, Min Specs |
+| 1 | Direction | Do we share a direction and know what matters most? | Agreement & Certainty, Critical Uncertainties, Ecocycle Planning, Impact & Effort Map, Nine Whys, Statement Builder |
+| 2 | Support | Can we ask for help and get it? | Troika Consulting, Wise Crowds |
+| 3 | Health | Can we be honest, disagree and recover without blame? | Creative Destruction, Fishbowl, Folding Spectrogram, Generative Relationships STAR, Spiral Journal, What So What Now What |
+| 4 | Collaborate | Does our work fit together across people and teams? | Consent Round, Generative Relationships STAR, Impact & Effort Map, Lean Coffee, 1-2-4-All, Social Network Webbing, Value Chain Map |
+| 5 | Communicate | Do we share what each other needs in time to act? | Fishbowl, Folding Spectrogram, Lean Coffee, Min Specs, Shift & Share |
+| 6 | Recognition | Is good work seen and appreciated? | Shift & Share |
+
+Use the stuck ladder for a piece of work the group is trying to move; use this ladder for a
+team or a long-running room whose way of working together is the question.
+
 ## 4. Shipped structures at a glance
 
 Ids are the `structureId`s. Minutes are shipped defaults; confirm exact steps, minutes and
@@ -180,17 +200,28 @@ The definitions are data; these declarations are the choices available when adap
 (or proposing a new structure):
 
 - **Boards (`boards` and `surface.board`).** Every board is an SVG drawn as written in a
-  sandboxed frame (ADR 0040). A definition declares `boards: [{ id, title, svg, axes?, slots? }]`
+  sandboxed frame (ADR 0040, ADR 0044). A definition declares `boards: [{ id, title, svg, axes?, slots? }]`
   and a step names one with `surface.board`. Zones are declared on the notes artifact whose
-  cards go in them: `zones: [{ id, label, prompt? }]` (1–12); `highlight` and `activeZone` name
-  zone ids. Axes are declared on the board (`{ id, label, low, high }`) and used by
-  `position`/`placement` artifacts; slots draw fixed text or the rank-th most-dotted card of an
+  cards go in them: `zones: [{ id, label, prompt?, capacity? }]` (1–12); `capacity` is an
+  optional WIP limit (1–50), counted per board as the mover sees it (same group on a
+  group-visible step; held cards only for their author) — the engine refuses a new `moveNote`
+  into a full zone (`zone-full`) and never evicts cards already there; `highlight` and
+  `activeZone` name zone ids. Axes are declared on the board (`{ id, label, low, high }`) and
+  used by `position`/`placement` artifacts; slots draw fixed text or the rank-th most-dotted card of an
   earlier `votes` artifact. Markup uses `data-zone`, `data-zone-role="spot"`, `data-axis` and
   `data-text` references (grammar in §8b); the room sets `data-active`/`data-lit`/`data-occupied`
-  and the `--libcon-*` theme properties. Use `generate_board` to start a grid, plane, spectrum
-  or radial board and edit the SVG it returns. `template-board`, `axis-board`, `placement-board`,
-  `topic-queue`, `network-map` and `chain-ladder` (`surface.direction`) draw cards on boards;
-  `surface.artifacts` limits what a surface reads.
+  and the `--libcon-*` theme properties. Use `generate_board` to start a board and edit the SVG
+  it returns: shapes are `grid { columns, rows? }` (columns or `row-column` cells),
+  `plane { x, y, quadrants?, centre? }`, `spectrum { axis, stops? }`, `radial { arms }`,
+  `rings { rings }` (2–4 zones centre outwards), `balance { goal, for, against }` (a goal spot
+  between up to four zones per side), `story-arc { time, fortune, beats?, arc? }` (time ×
+  fortune curve; `beats` are slot ids declared in the board's `slots`; `arc` is `dip`, `climb`,
+  `peak` or `wave`) and `lanes { lanes, time }` (2–5 horizontal lanes with a shared time axis).
+  The balance board draws no weight totals (cards have no per-card score); `gridBoard` covers
+  columns and cells, while `lanesBoard` is the horizontal lanes-plus-time form.
+  `template-board`, `axis-board`, `placement-board`, `topic-queue`, `network-map` and
+  `chain-ladder` (`surface.direction`) draw cards on boards; `surface.artifacts` limits what a
+  surface reads.
 - **Custom structures (`x-` ids).** A string may carry its own definitions in
   `structures: [StructureDefinition]` (at most six), each with an id starting `x-`;
   `attribution.authors` is free text and `url` is optional. The host validates every plan; a
@@ -201,7 +232,7 @@ The definitions are data; these declarations are the choices available when adap
   Held by default and revealed together; the view shows spread (min/max, outliers), never just a
   mean. Use it for judgments of position (impact × effort, evolution × visibility, agreement ×
   certainty) instead of a single score.
-- **Categorical and budget decisions.** `choice` (2–5 options per card; `consent: true` fixes
+- **Categorical and budget decisions.** `choice` (2–8 options per card; `consent: true` fixes
   `agree` / `not-yet` / `object`, where no objection = agreed). `votes` can spend a budget
   (`allocation` up to 100 in `step`-point chips, `perSlot` for sentence columns) and is held
   until the step end by default. Use consent when the bar is "can everyone live with this?",
@@ -223,7 +254,7 @@ The definitions are data; these declarations are the choices available when adap
 - **Chains of compatibility.** A structure declares `serves` (up to three stuck rungs),
   `produces` (outputs in priority order) and `accepts` (earlier outputs it can take in); the
   builder suggests next structures and pre-wires carry-overs only for accepted outputs whose
-  kinds match.
+  kinds match. `tends` (up to three team conditions) feeds the builder's second ladder, §3a.
 
 ## 8b. A custom structure with an SVG board (worked example)
 
@@ -237,7 +268,13 @@ Custom structure ids start with `x-`; the definition travels in the string's `st
    ```
 
    It returns `{ "shape": "grid", "svg": "<svg …>" }`. Edit the SVG freely: a board is at most
-   48 KiB, and all boards of one string at most 192 KiB. The markup contract:
+   48 KiB, and all boards of one string at most 192 KiB. Other shapes are `plane`, `spectrum`,
+   `radial`, `rings` (`{ shape: "rings", rings: ["why", "how", "what"] }`), `balance`
+   (`{ shape: "balance", goal: "goal", for: ["drivers"], against: ["blockers"] }`),
+   `story-arc` (`{ shape: "story-arc", time: "time", fortune: "fortune", beats: ["beat-one"],
+   arc: "dip" }`) and `lanes` (`{ shape: "lanes", lanes: ["show", "tell"], time: "time" }`).
+   For a story arc, declare each beat in the board's `slots` as `{ id, text }` or
+   `{ id, from: { artifact, rank } }` so `data-text="slot.<id>"` resolves. The markup contract:
 
    - `data-zone="id"` on any element marks a zone; `data-zone-role="spot"` on a zone makes it an
      overlay spot (a card is in it only when its centre is inside its bounding box).
@@ -283,7 +320,7 @@ Custom structure ids start with `x-`; the definition travels in the string's `st
              "kind": {
                "kind": "notes",
                "zones": [
-                 { "id": "now", "label": "Now", "prompt": "Do it this week." },
+                 { "id": "now", "label": "Now", "prompt": "Do it this week.", "capacity": 3 },
                  { "id": "next", "label": "Next", "prompt": "Do it after now." },
                  { "id": "later", "label": "Later", "prompt": "Revisit when it matters." }
                ]

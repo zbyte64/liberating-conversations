@@ -20,6 +20,9 @@ import {
   NINE_WHYS_ID,
   STATEMENT_BUILDER_ID,
   VALUE_CHAIN_MAP_ID,
+  PEER_APPRECIATION_ID,
+  SCORED_OPTIONS_ID,
+  TEAM_PULSE_ID,
   CREATIVE_DESTRUCTION_ID,
   SHIFT_AND_SHARE_ID,
   SOCIAL_NETWORK_WEBBING_ID,
@@ -39,6 +42,7 @@ import {
   ONE_TWO_FOUR_ALL_URL,
   SPIRAL_JOURNAL_ID,
   STRUCTURES,
+  TEAM_CONDITIONS,
   WHAT_SO_WHAT_NOW_WHAT_ID,
   WHAT_SO_WHAT_NOW_WHAT_URL,
   artifactKindSchema,
@@ -85,6 +89,9 @@ describe('the shipped library', () => {
       BRAINWRITING_ROUND_ID,
       STATEMENT_BUILDER_ID,
       VALUE_CHAIN_MAP_ID,
+      PEER_APPRECIATION_ID,
+      SCORED_OPTIONS_ID,
+      TEAM_PULSE_ID,
     ]);
     for (const structure of STRUCTURES) {
       expect(structureDefinitionSchema.safeParse(structure).success, structure.id).toBe(true);
@@ -110,6 +117,24 @@ describe('the shipped library', () => {
       for (const id of produces ?? []) {
         expect(declared.has(id), `${structure.id} produces ${id}`).toBe(true);
       }
+    }
+  });
+
+  it('tags some structures with team conditions and covers every condition', () => {
+    const tagged = STRUCTURES.filter((structure) => structure.tends !== undefined);
+    expect(tagged.length).toBeGreaterThan(0);
+    expect(tagged.length).toBeLessThan(STRUCTURES.length);
+    for (const structure of tagged) {
+      const tends = structure.tends ?? [];
+      expect(tends.length, structure.id).toBeGreaterThanOrEqual(1);
+      expect(tends.length, structure.id).toBeLessThanOrEqual(3);
+      expect(new Set(tends).size, structure.id).toBe(tends.length);
+    }
+    for (const condition of TEAM_CONDITIONS) {
+      expect(
+        STRUCTURES.some((structure) => structure.tends?.includes(condition)),
+        condition,
+      ).toBe(true);
     }
   });
 

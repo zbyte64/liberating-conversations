@@ -27,6 +27,16 @@ zone. `axis-board`, `placement-board`, `topic-queue` and `template-board` requir
   surface still names a removed `layout` or `template`) takes the current library plan for each
   library structure id. Snapshots of the largest allowed string still fit the 512 KiB envelope.
 
+## 2026-12-22 — board layouts, eight choice options and zone capacity
+
+Additive, no version bump (ADR 0044).
+
+- **Board generators.** `generate_board` adds `rings`, `balance`, `story-arc` and `lanes`
+  shapes (authoring helpers only; boards remain stored SVG).
+- **Choice options.** `choice.options` accepts 2–8 unique options instead of 2–5.
+- **Zone capacity.** Notes zones gain optional `capacity` (1–50). `moveNote` refuses a card
+  moving into a full zone with reason `zone-full`; existing cards are never evicted.
+
 ## 2026-12-20 — note ink and reply stacks
 
 Additive, no version bump (ADR 0041).

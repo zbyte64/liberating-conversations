@@ -165,6 +165,7 @@ export const troikaConsulting: StructureInput = {
   },
   invitation: 'Bring one challenge you are stuck on, and let the group help you see it.',
   serves: ['test'],
+  tends: ['support'],
   produces: ['insights'],
   accepts: ['challenge', 'my-next-step'],
   totalDurationMs:

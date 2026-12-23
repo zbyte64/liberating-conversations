@@ -75,6 +75,7 @@ export const fishbowl: StructureInput = {
   },
   invitation: 'Whose experience do we need to hear, and what do we want to learn from it?',
   serves: ['understand', 'divided'],
+  tends: ['communicate', 'health'],
   produces: ['insights'],
   totalDurationMs: 3 * MINUTE + 10 * MINUTE + 5 * MINUTE,
   steps: [

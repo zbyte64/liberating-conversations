@@ -1,0 +1,457 @@
+<script lang="ts">
+  // The grid board (ADR 0043): rows × columns, where a cell holds a tick, a short text or a
+  // score on the grid's declared scale. Rows are the room's people, declared labels or a notes
+  // artifact's live cards; the write rule says whose rows each person may fill. Every entry is
+  // shown in its author's ink, so colour names the author, never the state. On a narrow screen
+  // the table falls back to row-by-row cards; Arrow keys move between cells on the table.
+  import { Check, EyeOff } from '@lucide/svelte';
+  import type { GridView } from '@libcon/agent-peer';
+
+  import { inkOf } from './template';
+  import type { SurfaceProps } from './props';
+  import { revealOpenPhrase } from './sealed';
+
+  let { view, ownPeerId, onSetCell }: Pick<SurfaceProps, 'view' | 'ownPeerId' | 'onSetCell'> =
+    $props();
+
+  const grids = $derived(view.grids);
+  const readOnly = $derived(view.surface?.readOnly === true);
+
+  function scoresOf(grid: GridView): readonly number[] {
+    const scale = grid.scale;
+    if (scale === undefined) return [];
+    return Array.from({ length: scale.max - scale.min + 1 }, (_, index) => scale.min + index);
+  }
+
+  function who(owner: string, ownerName: string): string {
+    return owner === ownPeerId ? 'You' : ownerName;
+  }
+
+  function moveCell(event: KeyboardEvent): void {
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !(event.currentTarget instanceof HTMLElement)) return;
+    const keys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    if (!keys.includes(event.key)) return;
+    const cell = target.closest<HTMLElement>('[data-grid-cell]');
+    if (cell === null) return;
+    const tag = target.tagName.toLowerCase();
+    if (!event.altKey) {
+      // A select or textarea keeps its own arrow keys; a text field keeps Left/Right/Home/End
+      // for its caret, while Up/Down still move to the cell above or below.
+      if (tag === 'select' || tag === 'textarea') return;
+      if (
+        tag === 'input' &&
+        (event.key === 'ArrowLeft' ||
+          event.key === 'ArrowRight' ||
+          event.key === 'Home' ||
+          event.key === 'End')
+      ) {
+        return;
+      }
+    }
+    const row = Number(cell.dataset['row']);
+    const column = Number(cell.dataset['col']);
+    const rowCount = cell.closest('tbody')?.rows.length ?? 0;
+    const columnCount = cell.closest('tr')?.querySelectorAll('[data-grid-cell]').length ?? 0;
+    let nextRow = row;
+    let nextColumn = column;
+    if (event.key === 'ArrowUp') nextRow = Math.max(0, row - 1);
+    else if (event.key === 'ArrowDown') nextRow = Math.min(rowCount - 1, row + 1);
+    else if (event.key === 'ArrowLeft') nextColumn = Math.max(0, column - 1);
+    else if (event.key === 'ArrowRight') nextColumn = Math.min(columnCount - 1, column + 1);
+    else if (event.key === 'Home') nextColumn = 0;
+    else if (event.key === 'End') nextColumn = columnCount - 1;
+    event.preventDefault();
+    const next = event.currentTarget.querySelector<HTMLElement>(
+      `[data-grid-cell][data-row="${nextRow}"][data-col="${nextColumn}"]`,
+    );
+    if (next === null) return;
+    const focusable = next.querySelector<HTMLElement>('input, select, button');
+    (focusable ?? next).focus();
+  }
+</script>
+
+<section class="grid-board" data-testid="grid-board" aria-label="Grid">
+  {#if grids.length === 0}
+    <p class="opacity-70" data-testid="grid-empty">No grid in this step.</p>
+  {/if}
+
+  {#each grids as grid (grid.artifactId)}
+    <section
+      class="grid-panel"
+      aria-labelledby={`grid-${grid.artifactId}-heading`}
+      data-artifact={grid.artifactId}
+    >
+      <header class="grid-head">
+        <h2 id={`grid-${grid.artifactId}-heading`} class="label-caps opacity-80">{grid.label}</h2>
+        {#if grid.held && !grid.revealed}
+          <p class="grid-only-you" data-testid="grid-only-you">
+            <EyeOff size={14} strokeWidth={1.5} aria-hidden="true" />
+            Only you
+          </p>
+          <p class="text-sm opacity-75" role="status" data-testid="grid-sealed">
+            {#if grid.reveal === 'never'}
+              Only you can see these cells.
+            {:else if grid.cast === undefined}
+              Cells open {revealOpenPhrase(grid.reveal, 'them')}.
+            {:else}
+              {grid.cast}
+              {grid.cast === 1 ? 'person has' : 'people have'} filled cells · opens {revealOpenPhrase(
+                grid.reveal,
+                'it',
+              )}
+            {/if}
+          </p>
+        {/if}
+      </header>
+
+      {#snippet cellBody(row: GridView['rows'][number], column: GridView['columns'][number])}
+        {@const entries = grid.cells[row.id]?.[column.id] ?? []}
+        {@const mine = grid.mine[row.id]?.[column.id]}
+        {@const writable = row.writable && !readOnly}
+        <div class="grid-cell-body" data-cell-type={column.cell}>
+          {#if column.cell === 'tick'}
+            {#if writable}
+              <button
+                type="button"
+                class="btn btn-sm grid-tick"
+                class:btn-primary={mine === true}
+                aria-pressed={mine === true}
+                aria-label={`${row.label}: ${column.label}`}
+                data-testid="grid-tick"
+                data-row={row.id}
+                data-column={column.id}
+                onclick={() =>
+                  onSetCell(grid.artifactId, row.id, column.id, mine === true ? null : true)}
+              >
+                <Check size={14} strokeWidth={1.5} aria-hidden="true" />
+                {mine === true ? 'Ticked' : 'Tick'}
+              </button>
+            {/if}
+            {#if entries.some((entry) => entry.value === true)}
+              <ul class="grid-authors" aria-label={`Ticked for ${row.label}`}>
+                {#each entries as entry (entry.owner)}
+                  {#if entry.value === true}
+                    <li
+                      class="grid-author"
+                      style:background={inkOf(entry.owner, view.roster)}
+                      title={entry.relayedBy
+                        ? `${entry.ownerName} · relayed by ${entry.relayedBy}`
+                        : entry.ownerName}
+                      data-testid="grid-author"
+                      data-owner={entry.owner}
+                    >
+                      {who(entry.owner, entry.ownerName)}
+                    </li>
+                  {/if}
+                {/each}
+              </ul>
+            {/if}
+          {:else if column.cell === 'text'}
+            {#if entries.length > 0}
+              <ul class="grid-texts" aria-label={`Text for ${row.label}`}>
+                {#each entries as entry (entry.owner)}
+                  <li
+                    class="grid-text-entry"
+                    style:background={inkOf(entry.owner, view.roster)}
+                    title={entry.relayedBy
+                      ? `${entry.ownerName} · relayed by ${entry.relayedBy}`
+                      : entry.ownerName}
+                    data-testid="grid-text-entry"
+                    data-owner={entry.owner}
+                  >
+                    <span class="grid-entry-author">{who(entry.owner, entry.ownerName)}</span>
+                    <span class="grid-entry-text">{String(entry.value)}</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if writable}
+              <input
+                type="text"
+                class="input input-sm grid-input"
+                maxlength="140"
+                value={typeof mine === 'string' ? mine : ''}
+                placeholder={column.prompt ?? 'Write a short line'}
+                aria-label={`${row.label}: ${column.label}`}
+                data-testid="grid-text-input"
+                data-row={row.id}
+                data-column={column.id}
+                onchange={(event) => {
+                  const next = event.currentTarget.value.trim();
+                  onSetCell(grid.artifactId, row.id, column.id, next === '' ? null : next);
+                }}
+                onkeydown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }}
+              />
+            {/if}
+          {:else}
+            {#if entries.length > 0}
+              <ul class="grid-authors" aria-label={`Scores for ${row.label}`}>
+                {#each entries as entry (entry.owner)}
+                  <li
+                    class="grid-author"
+                    style:background={inkOf(entry.owner, view.roster)}
+                    title={entry.relayedBy
+                      ? `${entry.ownerName} · relayed by ${entry.relayedBy}`
+                      : entry.ownerName}
+                    data-testid="grid-author"
+                    data-owner={entry.owner}
+                  >
+                    {who(entry.owner, entry.ownerName)}: <strong>{String(entry.value)}</strong>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if writable && grid.scale !== undefined}
+              <select
+                class="select select-sm grid-select"
+                aria-label={`${row.label}: ${column.label}`}
+                data-testid="grid-score"
+                data-row={row.id}
+                data-column={column.id}
+                value={typeof mine === 'number' ? String(mine) : ''}
+                onchange={(event) => {
+                  const raw = event.currentTarget.value;
+                  onSetCell(grid.artifactId, row.id, column.id, raw === '' ? null : Number(raw));
+                }}
+              >
+                <option value="">—</option>
+                {#each scoresOf(grid) as score (score)}
+                  <option value={String(score)}>{score}</option>
+                {/each}
+              </select>
+            {/if}
+          {/if}
+        </div>
+      {/snippet}
+
+      <div class="grid-table-wrap">
+        <table
+          class="grid-table"
+          role="grid"
+          aria-label={grid.label}
+          aria-describedby={`grid-${grid.artifactId}-keys`}
+          data-testid="grid-table"
+          onkeydown={moveCell}
+        >
+          <thead>
+            <tr>
+              <th scope="col" class="grid-corner"><span class="sr-only">Row</span></th>
+              {#each grid.columns as column (column.id)}
+                <th scope="col" data-testid="grid-column-head">
+                  <span class="label-caps">{column.label}</span>
+                  {#if column.prompt !== undefined}
+                    <span class="grid-prompt">{column.prompt}</span>
+                  {/if}
+                </th>
+              {/each}
+            </tr>
+          </thead>
+          <tbody>
+            {#each grid.rows as row, rowIndex (row.id)}
+              <tr data-testid="grid-row" data-row={row.id}>
+                <th scope="row" class="grid-row-label">
+                  <span class="note-author">
+                    {row.kind === 'people' && row.owner === ownPeerId ? 'You' : row.label}
+                  </span>
+                </th>
+                {#each grid.columns as column, columnIndex (column.id)}
+                  <td
+                    class="grid-cell"
+                    data-grid-cell
+                    data-row={rowIndex}
+                    data-col={columnIndex}
+                    data-testid="grid-cell"
+                    data-row-id={row.id}
+                    data-column-id={column.id}
+                    tabindex="-1"
+                  >
+                    {@render cellBody(row, column)}
+                  </td>
+                {/each}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <p id={`grid-${grid.artifactId}-keys`} class="sr-only">
+          Use the arrow keys to move between cells; Alt with an arrow key moves out of a field.
+        </p>
+      </div>
+
+      <div class="grid-cards" data-testid="grid-cards">
+        {#each grid.rows as row (row.id)}
+          <section class="grid-card-row" aria-label={row.label} data-testid="grid-card-row">
+            <h3 class="grid-card-row-label">
+              {row.kind === 'people' && row.owner === ownPeerId ? 'You' : row.label}
+            </h3>
+            {#each grid.columns as column (column.id)}
+              <div class="grid-card-field">
+                <span class="label-caps">{column.label}</span>
+                {#if column.prompt !== undefined}
+                  <span class="grid-prompt">{column.prompt}</span>
+                {/if}
+                {@render cellBody(row, column)}
+              </div>
+            {/each}
+          </section>
+        {/each}
+      </div>
+    </section>
+  {/each}
+</section>
+
+<style>
+  .grid-board {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    min-height: 0;
+    overflow: auto;
+    padding: 0.25rem;
+  }
+  .grid-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .grid-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 1rem;
+  }
+  .grid-only-you {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  .grid-table-wrap {
+    overflow-x: auto;
+  }
+  .grid-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+  }
+  .grid-table th,
+  .grid-table td {
+    padding: 0.5rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 16%, transparent);
+    text-align: left;
+    vertical-align: top;
+  }
+  .grid-table thead th {
+    border-bottom: 2px solid color-mix(in oklab, var(--color-base-content) 35%, transparent);
+  }
+  .grid-corner {
+    width: 8rem;
+  }
+  .grid-row-label {
+    min-width: 7rem;
+    font-weight: 600;
+  }
+  .grid-prompt {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 0.78rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    opacity: 0.75;
+  }
+  .grid-cell {
+    min-width: 9rem;
+  }
+  .grid-cell:focus-visible {
+    outline: 2px solid var(--color-base-content);
+    outline-offset: -2px;
+  }
+  .grid-cell-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .grid-authors,
+  .grid-texts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .grid-author,
+  .grid-text-entry {
+    border-radius: var(--radius-pill, 9999px);
+    color: var(--color-ink-text);
+    font-size: 0.8rem;
+    line-height: 1.2;
+    padding: 0.2rem 0.55rem;
+  }
+  .grid-text-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    border-radius: var(--radius-field, 0.625rem);
+    padding: 0.35rem 0.55rem;
+    max-width: 16rem;
+  }
+  .grid-entry-author {
+    font-size: 0.65rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.8;
+  }
+  .grid-entry-text {
+    overflow-wrap: anywhere;
+  }
+  .grid-input,
+  .grid-select {
+    width: 100%;
+    max-width: 14rem;
+  }
+  .grid-cards {
+    display: none;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .grid-card-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 16%, transparent);
+  }
+  .grid-card-row-label {
+    margin: 0;
+    font-weight: 700;
+  }
+  .grid-card-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+  @media (max-width: 47.99rem) {
+    .grid-table-wrap {
+      display: none;
+    }
+    .grid-cards {
+      display: flex;
+    }
+  }
+</style>

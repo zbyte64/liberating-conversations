@@ -30,6 +30,7 @@ import type {
 import { BOARD_STEP_ID } from './model.js';
 import { carryIntoNode } from './cohort.js';
 import { DEFAULT_MEMBER_CAPABILITIES, holds, HOST_CAPABILITIES } from './capabilities.js';
+import { anonymizeScoreValues } from './privacy.js';
 
 export { BOARD_STEP_ID };
 
@@ -868,7 +869,9 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
     case 'voted':
     case 'rated':
     case 'chose':
-    case 'placed': {
+    case 'placed':
+    case 'cellSet':
+    case 'scored': {
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
       next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
       return next;
@@ -1264,10 +1267,13 @@ export function redactForAgent(state: SessionState, agentPeer: string): SessionS
     (declaredVisibility(state, artifact.stepId, artifact.artifactId) === 'all' ||
       artifact.owner === agentPeer) &&
     (artifact.held !== true || artifact.owner === agentPeer);
-  next.artifacts = next.artifacts.filter(keep);
-  next.outputs = next.outputs.filter(keep);
+  next.artifacts = anonymizeScoreValues(state, next.artifacts.filter(keep));
+  next.outputs = anonymizeScoreValues(state, next.outputs.filter(keep));
   if (next.summary) {
-    next.summary = { ...next.summary, artifacts: next.summary.artifacts.filter(keep) };
+    next.summary = {
+      ...next.summary,
+      artifacts: anonymizeScoreValues(state, next.summary.artifacts.filter(keep)),
+    };
   }
   const kept = new Set(
     next.outputs.map(

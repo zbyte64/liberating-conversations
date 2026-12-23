@@ -1,10 +1,11 @@
 <script lang="ts">
   import type { FlowView } from '@libcon/agent-peer';
-  import type { NoteOrigin } from '@libcon/engine';
+  import type { NoteOrigin, ScoreValue } from '@libcon/engine';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import SummaryScreen from '#lib/SummaryScreen.svelte';
   import { refusalSentence } from '#lib/room/refusal';
   import { isNextStepStep } from '#lib/surfaces/boards';
+  import GridBoard from '#lib/surfaces/GridBoard.svelte';
   import SideBoards from '#lib/surfaces/SideBoards.svelte';
   import { surfaceFor } from '#lib/surfaces/index';
 
@@ -43,6 +44,13 @@
     readonly onRelease: (artifactId: string, stepId?: string) => void;
     /** Score one routed card in a rating round (`rate`). */
     readonly onRate: (artifactId: string, noteId: string, score: number) => void;
+    /** Set or clear one cell of a grid artifact (`setCell`, ADR 0043). */
+    readonly onSetCell: (
+      artifactId: string,
+      row: string,
+      column: string,
+      value: boolean | number | string | null,
+    ) => void;
     /** Flag one entry of this person's own list. */
     readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
     /** Edit one of this person's own note cards in place. */
@@ -87,6 +95,16 @@
       noteId: string,
       values: Readonly<Record<string, number>> | null,
     ) => void;
+    /** Score one card on one criterion, or answer one survey question (ADR 0042). */
+    readonly onScore: (
+      artifactId: string,
+      target: {
+        readonly noteId?: string;
+        readonly criterion?: string;
+        readonly question?: string;
+        readonly value: ScoreValue;
+      },
+    ) => void;
     /** Join or leave a joinable commitment as a helper. */
     readonly onJoinCommitment: (options: {
       readonly artifactId: string;
@@ -120,6 +138,8 @@
     onVote,
     onRelease,
     onRate,
+    onSetCell,
+    onScore,
     onFlagEntry,
     onEditNote,
     onMoveNote,
@@ -201,6 +221,8 @@
           {onVote}
           {onFlagEntry}
           {onRate}
+          {onSetCell}
+          {onScore}
           {onRelease}
           {onChoose}
           {onPlaceCard}
@@ -255,29 +277,38 @@
           {/if}
         </section>
       {/if}
-      <!-- A step with no surface of its own: what it collected, laid out across the board in as
-           many columns as the width holds. -->
-      <div
-        class="grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] content-start gap-x-10 gap-y-10 overflow-y-auto p-1 md:p-3"
-      >
-        <ArtifactPanels
-          artifacts={view.artifacts}
-          dots={view.dots}
-          placements={view.placements}
-          choices={view.choices}
-          sealed={view.sealed}
-          slotTallies={view.slotTallies}
-          clusters={view.clusters}
-          myDots={view.myDots}
-          roster={view.roster}
-          {ownPeerId}
-          {nameOf}
-          {onVote}
-          {onChoose}
-          {onPlaceCard}
-          {onJoinCommitment}
-        />
-      </div>
+      {#if view.grids.length > 0}
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <GridBoard {view} {ownPeerId} {onSetCell} />
+        </div>
+      {/if}
+      {#if view.grids.length === 0 || view.scores.length > 0 || view.artifacts.some((artifact) => artifact.kind !== 'grid')}
+        <!-- A step with no surface of its own: what it collected, laid out across the board in as
+             many columns as the width holds. -->
+        <div
+          class="grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] content-start gap-x-10 gap-y-10 overflow-y-auto p-1 md:p-3"
+        >
+          <ArtifactPanels
+            artifacts={view.artifacts.filter((artifact) => artifact.kind !== 'grid')}
+            dots={view.dots}
+            placements={view.placements}
+            choices={view.choices}
+            scores={view.scores}
+            sealed={view.sealed}
+            slotTallies={view.slotTallies}
+            clusters={view.clusters}
+            myDots={view.myDots}
+            roster={view.roster}
+            {ownPeerId}
+            {nameOf}
+            {onVote}
+            {onChoose}
+            {onPlaceCard}
+            {onScore}
+            {onJoinCommitment}
+          />
+        </div>
+      {/if}
     {/if}
 
     {#if boardReview}

@@ -20,12 +20,28 @@ import {
   boardSchema,
   boardsBytes,
   cohortEligibilityIssue,
+  gridColumnSchema,
+  gridRowsSchema,
+  gridScaleSchema,
+  gridWriteSchema,
   isCustomStructureId,
+  isScoreScale,
   resolvedHold,
   resolvedReveal,
+  TEAM_CONDITIONS,
   tempoSchema,
 } from './schema.js';
-import type { Board, Tempo, Zone } from './schema.js';
+import type {
+  Board,
+  GridColumn,
+  GridRows,
+  GridScale,
+  GridWrite,
+  ScoreScale,
+  TeamCondition,
+  Tempo,
+  Zone,
+} from './schema.js';
 import { deepFreeze, expandedLsStringSchema, lsStringSchema } from './string.js';
 import type { LsString, StringStep } from './string.js';
 import { findStructure } from './library.js';
@@ -135,8 +151,23 @@ export interface StructureStepSummary {
     readonly maxPerEntry?: number;
     /** A votes artifact that applies allocation per slot (ADR 0035 §8). */
     readonly perSlot?: boolean;
-    /** A choice or placement artifact's notes artifact (ADR 0035 §2, §12). */
+    /** A choice, placement or score artifact's notes artifact (ADR 0035 §2, §12; ADR 0042). */
     readonly of?: string;
+    /** A score artifact's scale (ADR 0042); absent for other kinds. */
+    readonly scale?: ScoreScale;
+    /** A score artifact's criteria (ADR 0042); absent for other kinds. */
+    readonly criteria?: readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly low?: string;
+      readonly high?: string;
+    }[];
+    /** A survey's fixed questions (ADR 0042); absent for other kinds. */
+    readonly questions?: readonly { readonly id: string; readonly label: string }[];
+    /** A score artifact's derived sort key (ADR 0042). */
+    readonly total?: 'sum' | 'difference';
+    /** A survey declaring anonymous aggregate-only reveal (ADR 0042). */
+    readonly anonymous?: true;
     /** A choice artifact's options (ADR 0035 §12). */
     readonly options?: readonly { readonly id: string; readonly label: string }[];
     /** A consent choice: the options are agree, not-yet and object (ADR 0035 §7). */
@@ -179,6 +210,8 @@ export interface StructureStepSummary {
     readonly dropStatus?: readonly string[];
     /** A notes artifact takes many cards per person (`multiple: true`). */
     readonly multiple?: boolean;
+    /** A grid artifact's rows, columns, scale and write rule (ADR 0043). */
+    readonly grid?: GridPlanSummary;
   }>;
 }
 
@@ -194,6 +227,8 @@ export interface StructurePlan {
   readonly promise?: string;
   /** Short tips: traps and variations; absent on older plans. */
   readonly tips?: readonly string[];
+  /** Team conditions this structure tends (ADR 0045); absent on older plans. */
+  readonly tends?: readonly TeamCondition[];
   readonly invitation: string;
   readonly attribution: {
     readonly authors: string;
@@ -220,6 +255,7 @@ export interface ResolvableStructure {
   readonly summary: string;
   readonly promise?: string;
   readonly tips?: readonly string[];
+  readonly tends?: readonly TeamCondition[];
   readonly invitation: string;
   readonly attribution: {
     readonly authors: string;
@@ -307,6 +343,20 @@ export interface ResolvableStructure {
         readonly relations?: readonly string[];
         readonly statuses?: readonly string[];
         readonly marker?: 'author' | 'group';
+        readonly rows?: GridRows;
+        readonly columns?: readonly GridColumn[];
+        /** Grid score scale, score scale words, or a rating's literal 5. */
+        readonly scale?: GridScale | ScoreScale | 5;
+        readonly write?: GridWrite;
+        readonly criteria?: readonly {
+          readonly id: string;
+          readonly label: string;
+          readonly low?: string;
+          readonly high?: string;
+        }[];
+        readonly questions?: readonly { readonly id: string; readonly label: string }[];
+        readonly total?: 'sum' | 'difference';
+        readonly anonymous?: true;
       };
       readonly scope: 'participant' | 'group';
       readonly carry: 'none' | 'own' | 'group';
@@ -405,6 +455,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
     summary: structure.summary,
     ...(structure.promise !== undefined ? { promise: structure.promise } : {}),
     ...(structure.tips !== undefined ? { tips: [...structure.tips] } : {}),
+    ...(structure.tends !== undefined ? { tends: [...structure.tends] } : {}),
     invitation: structure.invitation,
     attribution: {
       authors: structure.attribution.authors,
@@ -513,6 +564,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
                 id: zone.id,
                 label: zone.label,
                 ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+                ...(zone.capacity !== undefined ? { capacity: zone.capacity } : {}),
               })),
             }
           : {}),
@@ -528,9 +580,36 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
               ...(artifact.kind.perSlot === true ? { perSlot: true } : {}),
             }
           : {}),
-        ...((artifact.kind.kind === 'choice' || artifact.kind.kind === 'placement') &&
+        ...((artifact.kind.kind === 'choice' ||
+          artifact.kind.kind === 'placement' ||
+          artifact.kind.kind === 'score') &&
         artifact.kind.of !== undefined
           ? { of: artifact.kind.of }
+          : {}),
+        ...(artifact.kind.kind === 'score'
+          ? {
+              ...(typeof artifact.kind.scale === 'string' ? { scale: artifact.kind.scale } : {}),
+              ...(artifact.kind.criteria !== undefined
+                ? {
+                    criteria: artifact.kind.criteria.map((criterion) => ({
+                      id: criterion.id,
+                      label: criterion.label,
+                      ...(criterion.low !== undefined ? { low: criterion.low } : {}),
+                      ...(criterion.high !== undefined ? { high: criterion.high } : {}),
+                    })),
+                  }
+                : {}),
+              ...(artifact.kind.questions !== undefined
+                ? {
+                    questions: artifact.kind.questions.map((question) => ({
+                      id: question.id,
+                      label: question.label,
+                    })),
+                  }
+                : {}),
+              ...(artifact.kind.total !== undefined ? { total: artifact.kind.total } : {}),
+              ...(artifact.kind.anonymous === true ? { anonymous: true as const } : {}),
+            }
           : {}),
         ...(artifact.kind.kind === 'choice' && artifact.kind.options !== undefined
           ? {
@@ -571,8 +650,83 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         ...(artifact.kind.relations !== undefined
           ? { relations: [...artifact.kind.relations] }
           : {}),
+        ...(artifact.kind.kind === 'grid' &&
+        artifact.kind.rows !== undefined &&
+        artifact.kind.columns !== undefined &&
+        artifact.kind.write !== undefined
+          ? {
+              grid: copyGrid({
+                rows: artifact.kind.rows,
+                columns: artifact.kind.columns,
+                ...(artifact.kind.scale !== undefined ? { scale: artifact.kind.scale } : {}),
+                write: artifact.kind.write,
+              }),
+            }
+          : {}),
       })),
     })),
+  };
+}
+
+/** The grid plan a string file records (ADR 0043): rows, columns, scale and write rule. */
+export interface GridPlanSummary {
+  readonly rows: GridRows;
+  readonly columns: readonly GridColumn[];
+  readonly scale?: GridScale;
+  readonly write: GridWrite;
+}
+
+/** Copy a grid declaration so the plan shares nothing mutable with the definition. */
+function copyGrid(kind: {
+  readonly rows: GridRows;
+  readonly columns: readonly GridColumn[];
+  readonly scale?: GridScale | ScoreScale | 5;
+  readonly write: GridWrite;
+}): GridPlanSummary {
+  const rows: GridRows =
+    kind.rows.kind === 'labels'
+      ? { kind: 'labels', labels: kind.rows.labels.map((label) => ({ ...label })) }
+      : kind.rows.kind === 'notes'
+        ? { kind: 'notes', of: kind.rows.of }
+        : { kind: 'people' };
+  return {
+    rows,
+    columns: kind.columns.map((column) => ({
+      id: column.id,
+      label: column.label,
+      cell: column.cell,
+      ...(column.prompt !== undefined ? { prompt: column.prompt } : {}),
+    })),
+    ...(typeof kind.scale === 'object' && kind.scale !== null ? { scale: { ...kind.scale } } : {}),
+    write: kind.write,
+  };
+}
+
+/** Read a stored grid plan; undefined when malformed (the plan schema rejects the step). */
+function readGrid(raw: unknown): GridPlanSummary | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const record = raw as Record<string, unknown>;
+  const rows = gridRowsSchema.safeParse(record['rows']);
+  const rawColumns = record['columns'];
+  if (!rows.success || !Array.isArray(rawColumns) || rawColumns.length === 0) return undefined;
+  const columns = rawColumns.flatMap((entry) => {
+    const parsed = gridColumnSchema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
+  if (columns.length !== rawColumns.length) return undefined;
+  let scale: GridScale | undefined;
+  if (record['scale'] !== undefined) {
+    const parsed = gridScaleSchema.safeParse(record['scale']);
+    if (!parsed.success) return undefined;
+    scale = parsed.data;
+  }
+  const write = gridWriteSchema.safeParse(record['write']);
+  if (!write.success) return undefined;
+  return {
+    rows: rows.data,
+    columns,
+    ...(scale !== undefined ? { scale } : {}),
+    write: write.data,
   };
 }
 
@@ -865,6 +1019,46 @@ function readPlans(
               : {}),
             ...(item['perSlot'] === true ? { perSlot: true as const } : {}),
             ...(typeof item['of'] === 'string' ? { of: item['of'] } : {}),
+            ...(isScoreScale(item['scale']) ? { scale: item['scale'] } : {}),
+            ...(Array.isArray(item['criteria'])
+              ? {
+                  criteria: (item['criteria'] as unknown[]).flatMap((entry) => {
+                    if (typeof entry !== 'object' || entry === null) return [];
+                    const criterion = entry as Record<string, unknown>;
+                    return typeof criterion['id'] === 'string' &&
+                      typeof criterion['label'] === 'string'
+                      ? [
+                          {
+                            id: criterion['id'],
+                            label: criterion['label'],
+                            ...(typeof criterion['low'] === 'string'
+                              ? { low: criterion['low'] }
+                              : {}),
+                            ...(typeof criterion['high'] === 'string'
+                              ? { high: criterion['high'] }
+                              : {}),
+                          },
+                        ]
+                      : [];
+                  }),
+                }
+              : {}),
+            ...(Array.isArray(item['questions'])
+              ? {
+                  questions: (item['questions'] as unknown[]).flatMap((entry) => {
+                    if (typeof entry !== 'object' || entry === null) return [];
+                    const question = entry as Record<string, unknown>;
+                    return typeof question['id'] === 'string' &&
+                      typeof question['label'] === 'string'
+                      ? [{ id: question['id'], label: question['label'] }]
+                      : [];
+                  }),
+                }
+              : {}),
+            ...(item['total'] === 'sum' || item['total'] === 'difference'
+              ? { total: item['total'] as 'sum' | 'difference' }
+              : {}),
+            ...(item['anonymous'] === true ? { anonymous: true as const } : {}),
             ...(Array.isArray(item['options'])
               ? {
                   options: (item['options'] as unknown[]).flatMap((entry) => {
@@ -936,6 +1130,12 @@ function readPlans(
                             ...(typeof zone['prompt'] === 'string'
                               ? { prompt: zone['prompt'] }
                               : {}),
+                            ...(typeof zone['capacity'] === 'number' &&
+                            Number.isInteger(zone['capacity']) &&
+                            zone['capacity'] >= 1 &&
+                            zone['capacity'] <= 50
+                              ? { capacity: zone['capacity'] }
+                              : {}),
                           },
                         ]
                       : [];
@@ -965,6 +1165,10 @@ function readPlans(
                   ),
                 }
               : {}),
+            ...(() => {
+              const grid = readGrid(item['grid']);
+              return grid === undefined ? {} : { grid };
+            })(),
           };
         }),
       };
@@ -1003,6 +1207,15 @@ function readPlans(
         ? {
             tips: (record['tips'] as unknown[]).filter(
               (tip): tip is string => typeof tip === 'string',
+            ),
+          }
+        : {}),
+      ...(Array.isArray(record['tends'])
+        ? {
+            tends: (record['tends'] as unknown[]).filter(
+              (condition): condition is TeamCondition =>
+                typeof condition === 'string' &&
+                (TEAM_CONDITIONS as readonly string[]).includes(condition),
             ),
           }
         : {}),
@@ -1202,6 +1415,17 @@ export function checkCarryOvers(
         issues.push({
           index,
           message: `${previous.structureId} collects no ${carry.fromArtifact}`,
+        });
+      } else if (
+        previous &&
+        carry.scope === 'own' &&
+        before?.get(carry.fromArtifact)?.scope === 'group'
+      ) {
+        // The engine carries `own` only from participant-scoped values (carry.ts), so this
+        // carry-over would move nothing.
+        issues.push({
+          index,
+          message: `${previous.structureId}’s ${carry.fromArtifact} belongs to groups; carry it with scope group`,
         });
       }
       if (!after?.has(carry.toArtifact)) {

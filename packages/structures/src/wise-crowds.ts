@@ -221,6 +221,7 @@ export const wiseCrowds: StructureInput = {
   },
   invitation: 'Bring a challenge, and be ready to ask the room for help.',
   serves: ['test'],
+  tends: ['support'],
   produces: ['insights', 'takeaways'],
   accepts: ['challenge'],
   totalDurationMs: MINUTE + 3 * MINUTE + ROUNDS * ROUND_MS + 4 * MINUTE,

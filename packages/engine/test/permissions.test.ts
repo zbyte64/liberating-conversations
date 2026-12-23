@@ -28,6 +28,7 @@ import {
   CANVAS_FIXTURE,
   CHOSEN_FIXTURE,
   FIXTURE,
+  GRID_FIXTURE,
   HELD_FIXTURE,
   STATUS_FIXTURE,
   ONE_TWO_FOUR_ALL,
@@ -55,6 +56,47 @@ const commitmentFixture: StructurePlan = oneStep({
           id: 'commitments',
           kind: { kind: 'commitment', due: true, joinable: true },
           label: 'My next step',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
+/** A one-step scoring fixture for a `score` command. */
+const scoreFixture: StructurePlan = oneStep({
+  id: 'score-fixture',
+  steps: [
+    {
+      id: 'score-step',
+      title: 'Score',
+      prompt: 'Score every option.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'notes',
+          kind: { kind: 'notes' },
+          label: 'Options',
+          scope: 'participant',
+          carry: 'own',
+          multiple: true,
+        },
+        {
+          id: 'grades',
+          kind: {
+            kind: 'score',
+            of: 'notes',
+            criteria: [
+              { id: 'impact', label: 'Impact' },
+              { id: 'effort', label: 'Effort' },
+            ],
+            scale: '1-5',
+            total: 'difference',
+          },
+          label: 'Scores',
           scope: 'participant',
           carry: 'own',
         },
@@ -153,6 +195,13 @@ const SAMPLE: Record<Command['type'], Command> = {
     noteId: 'n1',
     values: { x: 0.5 },
   },
+  setCell: {
+    type: 'setCell',
+    artifactId: 'sheet',
+    row: 'waiting',
+    column: 'note',
+    value: 'a cell',
+  },
   postNote: { type: 'postNote', artifactId: 'notes', text: 'a note' },
   joinCommitment: { type: 'joinCommitment', artifactId: 'commitments', owner: 'mate', join: true },
   takeSeat: { type: 'takeSeat' },
@@ -199,6 +248,13 @@ const SAMPLE: Record<Command['type'], Command> = {
   // entry of a list the sender wrote itself (`waiting` posts it in the seed).
   release: { type: 'release', artifactId: 'line' },
   rate: { type: 'rate', artifactId: 'scores', noteId: 'note-1', score: 3 },
+  score: {
+    type: 'score',
+    artifactId: 'grades',
+    noteId: 'n1',
+    criterion: 'impact',
+    value: 3,
+  },
   flagEntry: { type: 'flagEntry', artifactId: 'ideas', entry: 'one idea', tags: ['control'] },
   // The seed runs the fixture twice; on the summary between them the second entry may change.
   changeNext: {
@@ -418,7 +474,9 @@ describe('permission matrix: every command needs its capability', () => {
                 ? openSeatsFixture
                 : type === 'markDone' || type === 'closeGate'
                   ? gateFixture
-                  : undefined,
+                  : type === 'score'
+                    ? scoreFixture
+                    : undefined,
           // The Phase 7 commands act on a held artifact and a list: run that structure.
           plan:
             type === 'spotlight'
@@ -433,7 +491,9 @@ describe('permission matrix: every command needs its capability', () => {
                       ? STATUS_FIXTURE
                       : type === 'choose' || type === 'placeCard'
                         ? BALLOT_FIXTURE
-                        : undefined,
+                        : type === 'setCell'
+                          ? GRID_FIXTURE
+                          : undefined,
         });
         if (type === 'nextStructure' || type === 'changeNext') {
           // The command only makes sense with an open summary screen: finish the first entry.
@@ -510,6 +570,18 @@ describe('permission matrix: every command needs its capability', () => {
             boardId: 'parking-lot',
             noteId: boardNoteId,
             status: 'addressed',
+          };
+        } else if (type === 'score') {
+          const targetNoteId =
+            host.state.artifacts.find(
+              (value) => value.artifactId === 'notes' && value.noteId !== undefined,
+            )?.noteId ?? 'n1';
+          sample = {
+            type: 'score',
+            artifactId: 'grades',
+            noteId: targetNoteId,
+            criterion: 'impact',
+            value: 3,
           };
         } else if (type === 'choose' || type === 'placeCard') {
           // Both name a live card of the board: use the one the seed just posted.

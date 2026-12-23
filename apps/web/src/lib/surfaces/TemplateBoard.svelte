@@ -18,6 +18,7 @@
   // the one quadrant that is lit and that new cards land in. A declared status is a toggle on
   // each card.
 
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
@@ -66,6 +67,7 @@
   const shownOwner = (owner: string): boolean =>
     view.visibility === 'all' ||
     owner === ownPeerId ||
+    owner === view.myGroup?.id ||
     (view.myGroup?.members.includes(owner) ?? false);
 
   const cardsOf = (artifactIds: readonly string[]): BoardCard[] =>
@@ -92,7 +94,10 @@
   const declaredZones = $derived.by(() => {
     if (!board) return [];
     const declared = view.surface?.artifacts;
-    const zones = new SvelteMap<string, { id: string; label: string; prompt?: string }>();
+    const zones = new SvelteMap<
+      string,
+      { id: string; label: string; prompt?: string; capacity?: number }
+    >();
     for (const artifact of view.artifacts) {
       if (artifact.kind !== 'notes' || artifact.attachTo !== undefined) continue;
       if (declared !== undefined && !declared.includes(artifact.artifactId)) continue;
@@ -102,12 +107,14 @@
             id: zone.id,
             label: zone.label,
             ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+            ...(zone.capacity !== undefined ? { capacity: zone.capacity } : {}),
           });
         }
       }
     }
     return [...zones.values()];
   });
+  const cappedZones = $derived(declaredZones.filter((zone) => zone.capacity !== undefined));
 
   /** The artifact a new card goes to: the one chosen, else the step's last-declared card artifact. */
   let chosenArtifact = $state<string | undefined>(undefined);
@@ -138,6 +145,30 @@
   const items = $derived(cardsOf(cardArtifacts.map((artifact) => artifact.id)));
   /** The first steps. Each renders on the card it hangs on; one whose card was torn off goes with it. */
   const firstSteps = $derived(cardsOf(attach ? [attach.notesId] : []));
+
+  /**
+   * How many board cards sit in a zone: the same visible cards the engine counts for capacity
+   * (ADR 0044): the mover's own and group's cards on a group-visible step, and held cards only
+   * for their author. `items` are already the visible view values plus this board's displayed
+   * owners.
+   */
+  function occupancyOf(zoneId: string): number {
+    return items.filter((card) => card.zone === zoneId).length;
+  }
+
+  /** Why a card may not join a zone right now: the zone is at its capacity. */
+  function refusalFor(card: BoardCard, zoneId: string): string | null {
+    if (card.zone === zoneId) return null;
+    const zone = declaredZones.find((candidate) => candidate.id === zoneId);
+    if (zone?.capacity === undefined) return null;
+    const count = occupancyOf(zoneId);
+    if (count < zone.capacity) return null;
+    return `“${zone.label.replace(/\n/g, ' ')}” is full (${count} / ${zone.capacity}). Move a card out before adding another.`;
+  }
+
+  /** The last refused move hint, shown beside the board until a move succeeds. */
+  let zoneNotice = $state<string | null>(null);
+  let lastZoneAttempt = $state<{ readonly noteId: string; readonly zone: string } | null>(null);
 
   /** The SVG board's imperative API, and a tick that changes when its frame document loads. */
   let svgBoard = $state<SvgBoardApi | null>(null);
@@ -368,22 +399,55 @@
     return zoneAtPlace({ x: card.pos.x + CARD_CENTRE.x, y: card.pos.y + CARD_CENTRE.y });
   }
 
+  /** Whether a drag or nudge may start; a full zone refuses here and says why. */
+  function canMoveCard(card: BoardCard, x: number, y: number): boolean {
+    const zone = board ? zoneAtPlace({ x: x + CARD_CENTRE.x, y: y + CARD_CENTRE.y }) : undefined;
+    if (zone === undefined) {
+      zoneNotice = null;
+      return true;
+    }
+    const refusal = refusalFor(card, zone);
+    if (refusal === null) {
+      zoneNotice = null;
+      return true;
+    }
+    lastZoneAttempt = { noteId: card.noteId, zone };
+    zoneNotice = refusal;
+    return false;
+  }
+
   /** Move a card on the board, storing where it sits and which zone it means. */
   function moveCard(card: BoardCard, x: number, y: number): void {
     const from = card.pos;
     const previousZone = previousZoneOf(card);
+    const zone = board ? zoneAtPlace({ x: x + CARD_CENTRE.x, y: y + CARD_CENTRE.y }) : undefined;
+    if (zone !== undefined) {
+      const refusal = refusalFor(card, zone);
+      if (refusal !== null) {
+        lastZoneAttempt = { noteId: card.noteId, zone };
+        zoneNotice = refusal;
+        return;
+      }
+    }
+    zoneNotice = null;
     if (from) {
       undo?.push({
         label: `Undo: move "${briefly(card.text)}"`,
         undo: () => onMoveNote(card.artifactId, card.noteId, from.x, from.y, previousZone),
       });
     }
-    const zone = board ? zoneAtPlace({ x: x + CARD_CENTRE.x, y: y + CARD_CENTRE.y }) : undefined;
     onMoveNote(card.artifactId, card.noteId, x, y, zone);
   }
 
   /** Keyboard placement: move a card into a declared zone without changing its place. */
   function placeInZone(card: BoardCard, zone: string): void {
+    const refusal = refusalFor(card, zone);
+    if (refusal !== null) {
+      lastZoneAttempt = { noteId: card.noteId, zone };
+      zoneNotice = refusal;
+      return;
+    }
+    zoneNotice = null;
     const previousZone = previousZoneOf(card);
     if (previousZone !== undefined) {
       undo?.push({
@@ -393,6 +457,32 @@
     }
     onMoveNote(card.artifactId, card.noteId, undefined, undefined, zone);
   }
+
+  /** A refused move echoes back from the engine: roll its place back and show why. */
+  let moveRollback = $state<{ readonly id: number; readonly noteId?: string }>({ id: 0 });
+  let seenRefusalId = untrack(() => view.refusalId);
+  $effect(() => {
+    const id = view.refusalId;
+    if (id === seenRefusalId) return;
+    seenRefusalId = id;
+    const refused = view.refusedCommand;
+    if (refused?.type !== 'moveNote') return;
+    moveRollback = {
+      id: moveRollback.id + 1,
+      ...(refused.noteId !== undefined ? { noteId: refused.noteId } : {}),
+    };
+    if (view.refusal !== 'zone-full') {
+      zoneNotice = null;
+      return;
+    }
+    const zone = lastZoneAttempt?.zone;
+    const declared =
+      zone === undefined ? undefined : declaredZones.find((entry) => entry.id === zone);
+    zoneNotice =
+      declared?.capacity === undefined
+        ? 'That zone is full. Move a card out before adding another.'
+        : `“${declared.label.replace(/\n/g, ' ')}” is full (${occupancyOf(declared.id)} / ${declared.capacity}). Move a card out before adding another.`;
+  });
 </script>
 
 <section
@@ -422,11 +512,37 @@
         >
           <option value="">Zone…</option>
           {#each declaredZones as zone (zone.id)}
-            <option value={zone.id}>{zone.label.replace(/\n/g, ' ')}</option>
+            <option value={zone.id}>
+              {zone.capacity === undefined
+                ? zone.label.replace(/\n/g, ' ')
+                : `${zone.label.replace(/\n/g, ' ')} (${occupancyOf(zone.id)} / ${zone.capacity})`}
+            </option>
           {/each}
         </select>
       {/if}
     {/snippet}
+
+    {#if cappedZones.length > 0}
+      <ul class="zone-caps" data-testid="zone-caps" aria-label="Zone capacities">
+        {#each cappedZones as zone (zone.id)}
+          {@const count = occupancyOf(zone.id)}
+          {@const capacity = zone.capacity ?? 0}
+          <li
+            class="zone-cap"
+            class:full={count >= capacity}
+            data-testid="zone-cap"
+            data-zone={zone.id}
+            data-full={count >= capacity ? 'true' : undefined}
+          >
+            <span class="zone-cap-label">{zone.label.replace(/\n/g, ' ')}</span>
+            <span class="zone-cap-count">{count} / {capacity}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if zoneNotice !== null}
+      <p class="zone-notice" role="status" data-testid="zone-refusal">{zoneNotice}</p>
+    {/if}
 
     {#if journalPages}
       <div class="journal-pages" data-testid="journal-pages">
@@ -536,6 +652,8 @@
             onEditNote(card.artifactId, card.noteId, text);
           }}
           clampPlace={(_card, place) => placedAt(place.x, place.y)}
+          canMove={canMoveCard}
+          {moveRollback}
           onMove={moveCard}
           onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
           cardExtras={zoneMenu}

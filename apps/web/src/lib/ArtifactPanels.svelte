@@ -4,12 +4,15 @@
     ChoiceView,
     DotCount,
     PlacementView,
+    ScoreView,
     SealedView,
     SlotTally,
   } from '@libcon/agent-peer';
+  import type { ScoreValue } from '@libcon/engine';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
+  import ScorePanel from '#lib/surfaces/ScorePanel.svelte';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
   import {
     budgetState,
@@ -42,6 +45,7 @@
     readonly dots: readonly DotCount[];
     readonly placements: readonly PlacementView[];
     readonly choices: readonly ChoiceView[];
+    readonly scores?: readonly ScoreView[];
     readonly sealed: readonly SealedView[];
     readonly slotTallies: readonly SlotTally[];
     /** Clusters an organizer (an agent, typically) built over this step's values. */
@@ -77,6 +81,15 @@
       noteId: string,
       values: Readonly<Record<string, number>> | null,
     ) => void;
+    readonly onScore?: (
+      artifactId: string,
+      target: {
+        readonly noteId?: string;
+        readonly criterion?: string;
+        readonly question?: string;
+        readonly value: ScoreValue;
+      },
+    ) => void;
     readonly onJoinCommitment: (options: {
       readonly artifactId: string;
       readonly owner: string;
@@ -90,6 +103,7 @@
     dots,
     placements,
     choices,
+    scores = [],
     sealed,
     slotTallies,
     clusters,
@@ -100,6 +114,7 @@
     onVote,
     onChoose,
     onPlaceCard,
+    onScore = () => undefined,
     onJoinCommitment,
   }: Props = $props();
 
@@ -431,6 +446,17 @@
       {/each}
     {/if}
   </section>
+{/each}
+
+{#each scores as score (score.artifactId)}
+  <div class="min-w-0">
+    <ScorePanel
+      {score}
+      sealed={sealed.find((entry) => entry.artifactId === score.artifactId)}
+      {ownPeerId}
+      {onScore}
+    />
+  </div>
 {/each}
 
 {#each placements as placement (placement.artifactId)}

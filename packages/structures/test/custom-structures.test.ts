@@ -138,6 +138,33 @@ describe('custom structures in an LS string (ADR 0040 §1)', () => {
     expect(structurePlanSchema.safeParse(plans[0]).success).toBe(true);
   });
 
+  it('carries a zone capacity through summary, plan validation and a string file round-trip', () => {
+    const definition = customDefinition();
+    const notes = definition.steps[0]?.artifacts?.[0];
+    if (notes === undefined || notes.kind.kind !== 'notes') {
+      throw new Error('the custom structure has zoned notes');
+    }
+    notes.kind.zones = [
+      { id: 'left', label: 'Left', capacity: 2 },
+      { id: 'right', label: 'Right', capacity: 50 },
+    ];
+    const plan = summarizeStructure(structureDefinitionSchema.parse(definition));
+    expect(structurePlanSchema.safeParse(plan).success).toBe(true);
+    expect(plan.steps[0]?.artifacts[0]?.zones).toEqual([
+      { id: 'left', label: 'Left', capacity: 2 },
+      { id: 'right', label: 'Right', capacity: 50 },
+    ]);
+    const string = customString(definition);
+    const file = toStringFile(string);
+    const read = readStringFile(JSON.stringify(file));
+    expect(read.ok, read.ok ? '' : read.error).toBe(true);
+    if (!read.ok) return;
+    expect(read.file.structures[0]?.steps[0]?.artifacts[0]?.zones).toEqual([
+      { id: 'left', label: 'Left', capacity: 2 },
+      { id: 'right', label: 'Right', capacity: 50 },
+    ]);
+  });
+
   it('carries inline definitions and their plans through a string file round-trip', () => {
     const string = customString();
     const file = toStringFile(string);

@@ -1,5 +1,5 @@
 import type { FlowView } from '@libcon/agent-peer';
-import type { NoteOrigin } from '@libcon/engine';
+import type { NoteOrigin, ScoreValue } from '@libcon/engine';
 import type { BoardCard } from '#lib/surfaces/board';
 
 /**
@@ -81,6 +81,23 @@ export interface SurfaceProps {
   readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
   /** Score one routed card in a rating round, 1–5 (`rate`). */
   readonly onRate: (artifactId: string, noteId: string, score: number) => void;
+  /** Set or clear one cell of a `grid` artifact (`setCell`, ADR 0043). */
+  readonly onSetCell: (
+    artifactId: string,
+    row: string,
+    column: string,
+    value: boolean | number | string | null,
+  ) => void;
+  /** Score one card on one criterion, or answer one survey question (ADR 0042). */
+  readonly onScore: (
+    artifactId: string,
+    target: {
+      readonly noteId?: string;
+      readonly criterion?: string;
+      readonly question?: string;
+      readonly value: ScoreValue;
+    },
+  ) => void;
   /** Reveal a held artifact's values, by the step that holds it (the countdown's release). */
   readonly onRelease: (artifactId: string, stepId?: string) => void;
   /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */

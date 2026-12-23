@@ -27,6 +27,9 @@ import { socialNetworkWebbingDefinition } from './social-network-webbing.js';
 import { statementBuilderDefinition } from './statement-builder.js';
 import { twentyFiveTenDefinition } from './twenty-five-ten.js';
 import { valueChainMapDefinition } from './value-chain-map.js';
+import { peerAppreciationDefinition } from './peer-appreciation.js';
+import { scoredOptionsDefinition } from './scored-options.js';
+import { teamPulseDefinition } from './team-pulse.js';
 import { minSpecsDefinition } from './min-specs.js';
 import { creativeDestructionDefinition } from './creative-destruction.js';
 import { shiftAndShareDefinition } from './shift-and-share.js';
@@ -65,6 +68,9 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
   brainwritingRoundDefinition,
   statementBuilderDefinition,
   valueChainMapDefinition,
+  peerAppreciationDefinition,
+  scoredOptionsDefinition,
+  teamPulseDefinition,
 ]);
 
 /** Look a structure up by id. */

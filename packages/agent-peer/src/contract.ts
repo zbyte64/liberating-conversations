@@ -10,7 +10,16 @@
  * `unsupported` says why. On an `agents-excluded` step the contract still states the ask, but
  * every `over` card list is empty (pointer-only).
  */
-import { currentStep, type SessionState, type StepPlan } from '@libcon/engine';
+import {
+  currentStep,
+  type ScoreCriterion,
+  type ScoreQuestion,
+  type ScoreScale,
+  type ScoreTotal,
+  type SessionState,
+  type StepPlan,
+} from '@libcon/engine';
+import { GRID_TEXT_MAX } from '@libcon/structures';
 
 import type { FlowView, GateView } from './flow-session.js';
 
@@ -57,8 +66,49 @@ export interface ContractPlaceInput extends ContractInputBase {
   readonly over: readonly ContractCard[];
 }
 
+/** Scoring cards on criteria, or answering a fixed-question survey (ADR 0042). */
+export interface ContractScoreInput extends ContractInputBase {
+  readonly kind: 'score';
+  readonly form: 'cards' | 'questions';
+  readonly scale: ScoreScale;
+  readonly criteria: readonly ScoreCriterion[];
+  readonly questions: readonly ScoreQuestion[];
+  readonly total?: ScoreTotal;
+  /** A survey whose reveal is aggregate-only, never per person. */
+  readonly anonymous: boolean;
+  readonly over: readonly ContractCard[];
+}
+
+/** One resolved row of a grid: a member's row, a fixed label, or a notes card. */
+export interface ContractGridRow {
+  readonly id: string;
+  readonly label: string;
+  /** Notes rows: the card's author. */
+  readonly ownerName?: string;
+}
+
+export interface ContractGridInput extends ContractInputBase {
+  readonly kind: 'grid';
+  readonly write: 'own-row' | 'any' | 'others-rows';
+  readonly rows: readonly ContractGridRow[];
+  readonly columns: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly prompt?: string;
+    readonly cell: 'tick' | 'text' | 'score';
+  }[];
+  readonly scale?: { readonly min: number; readonly max: number };
+  /** Maximum length of a text cell (characters). */
+  readonly maxText: number;
+}
+
 export type ContractInput =
-  ContractTextInput | ContractChooseInput | ContractVoteInput | ContractPlaceInput;
+  | ContractTextInput
+  | ContractChooseInput
+  | ContractVoteInput
+  | ContractPlaceInput
+  | ContractGridInput
+  | ContractScoreInput;
 
 /** The current step's contract, as `libcon://contract` serves it. */
 export interface StepContract {
@@ -131,6 +181,12 @@ function askOf(input: ContractInput): string {
       return `a budget of ${input.budget} points for ${label}`;
     case 'place':
       return `one placement per card for ${label}`;
+    case 'grid':
+      return `one grid of cells for ${label}`;
+    case 'score':
+      return input.form === 'questions'
+        ? `one answer per question for ${label}`
+        : `one score per criterion per card for ${label}`;
   }
 }
 
@@ -254,6 +310,69 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           reveal,
         });
         break;
+      case 'score': {
+        if (declared.scale === undefined) {
+          unsupported.push(`${label} is score without a declared scale`);
+          break;
+        }
+        inputs.push({
+          kind: 'score',
+          artifactId: declared.id,
+          label,
+          form: declared.questions !== undefined ? 'questions' : 'cards',
+          scale: declared.scale,
+          criteria: (declared.criteria ?? []).map((criterion) => ({ ...criterion })),
+          questions: (declared.questions ?? []).map((question) => ({ ...question })),
+          ...(declared.total !== undefined ? { total: declared.total } : {}),
+          anonymous: declared.anonymous === true,
+          over: pointersOnly || declared.questions !== undefined ? [] : cardsOf(view, declared.of),
+          held,
+          reveal,
+        });
+        break;
+      }
+      case 'grid': {
+        const grid = declared.grid;
+        if (grid === undefined) {
+          unsupported.push(`${label} is grid without a grid declaration`);
+          break;
+        }
+        const rows: ContractGridRow[] =
+          grid.rows.kind === 'people'
+            ? [...state.roster]
+                .sort(
+                  (first, second) =>
+                    first.joinedAt - second.joinedAt || first.peer.localeCompare(second.peer),
+                )
+                .map((member) => ({ id: member.peer, label: member.name }))
+            : grid.rows.kind === 'labels'
+              ? grid.rows.labels.map((row) => ({ id: row.id, label: row.label }))
+              : pointersOnly
+                ? []
+                : cardsOf(view, grid.rows.of).map((card) => ({
+                    id: card.noteId,
+                    label: card.text,
+                    ownerName: card.ownerName,
+                  }));
+        inputs.push({
+          kind: 'grid',
+          artifactId: declared.id,
+          label,
+          write: grid.write,
+          rows,
+          columns: grid.columns.map((column) => ({
+            id: column.id,
+            label: column.label,
+            cell: column.cell,
+            ...(column.prompt !== undefined ? { prompt: column.prompt } : {}),
+          })),
+          ...(grid.scale !== undefined ? { scale: { ...grid.scale } } : {}),
+          maxText: GRID_TEXT_MAX,
+          held,
+          reveal,
+        });
+        break;
+      }
       default:
         unsupported.push(`${label} is ${declared.kind}, which the step contract cannot express`);
         break;

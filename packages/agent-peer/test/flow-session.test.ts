@@ -227,7 +227,7 @@ describe('flow session: participant view', () => {
               kind: {
                 kind: 'notes',
                 zones: [
-                  { id: 'now', label: 'Now' },
+                  { id: 'now', label: 'Now', capacity: 2 },
                   { id: 'next', label: 'Next' },
                 ],
               },
@@ -255,6 +255,12 @@ describe('flow session: participant view', () => {
     expect(
       participant.view().artifacts.find((artifact) => artifact.artifactId === 'notes')?.zone,
     ).toBe('now');
+    expect(
+      participant.view().artifacts.find((artifact) => artifact.artifactId === 'notes')?.zones,
+    ).toEqual([
+      { id: 'now', label: 'Now', capacity: 2 },
+      { id: 'next', label: 'Next' },
+    ]);
   });
 
   it('shows a circled card with its status, who set it and why', () => {

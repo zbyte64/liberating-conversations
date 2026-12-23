@@ -15,6 +15,7 @@
  * string vocabulary below (plans, entries, the summary between two structures, the four artifact
  * kinds) without naming any structure.
  */
+import type { ScoreCriterion, ScoreQuestion, ScoreScale, ScoreTotal, ScoreValue } from './score.js';
 
 /** One person's role in the session, per ROADMAP §3. */
 export interface SessionMember {
@@ -91,10 +92,42 @@ export interface SkippedStep {
   readonly stations?: number;
 }
 
+/** One column of a `grid` artifact, as the engine needs it (ADR 0043). */
+export interface GridColumnPlan {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt?: string;
+  /** What a cell holds: a tick (`true`), a short text, or a score on the grid's scale. */
+  readonly cell: 'tick' | 'text' | 'score';
+}
+
+/** A labelled row of a `grid` artifact. */
+export interface GridLabelPlan {
+  readonly id: string;
+  readonly label: string;
+}
+
+/** Where a `grid` artifact's rows come from (ADR 0043). */
+export type GridRowsPlan =
+  | { readonly kind: 'people' }
+  | { readonly kind: 'labels'; readonly labels: readonly GridLabelPlan[] }
+  | { readonly kind: 'notes'; readonly of: string };
+
+/** Who may write in which row of a `grid`: own row, any row, or everyone's but their own. */
+export type GridWritePlan = 'own-row' | 'any' | 'others-rows';
+
+/** A `grid` artifact's declaration: rows, columns, optional score scale and write rule (ADR 0043). */
+export interface GridPlan {
+  readonly rows: GridRowsPlan;
+  readonly columns: readonly GridColumnPlan[];
+  readonly scale?: { readonly min: number; readonly max: number };
+  readonly write: GridWritePlan;
+}
+
 /** What one artifact declares, as the engine needs it (never the whole definition). */
 export interface ArtifactPlan {
   readonly id: string;
-  /** `notes`, `list`, `votes`, `choice`, `placement`, `commitment`, `rating` or `none`. */
+  /** `notes`, `list`, `votes`, `choice`, `placement`, `commitment`, `rating`, `grid`, `score` or `none`. */
   readonly kind: string;
   /** `participant` or `group`: who a value belongs to. */
   readonly scope: 'participant' | 'group';
@@ -114,8 +147,18 @@ export interface ArtifactPlan {
   readonly held?: boolean;
   /** When held values open (ADR 0035 §3): `step-end` also opens them when the step is left; `gate` opens them when an async step's gate closes; `never` keeps them private to their author. */
   readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
-  /** `choice` / `placement`: the notes artifact of this step whose cards are chosen or placed. */
+  /** `choice` / `placement` / `score`: the notes artifact of this step whose cards are chosen, placed or scored. */
   readonly of?: string;
+  /** `score`: the scale every value takes: 1–3, 1–5, 0–10 or RAG (ADR 0042). */
+  readonly scale?: ScoreScale;
+  /** `score`: the criteria each card is scored on, in display order (one to three; ADR 0042). */
+  readonly criteria?: readonly ScoreCriterion[];
+  /** `score`: the fixed survey questions answered once each (one to twelve; ADR 0042). */
+  readonly questions?: readonly ScoreQuestion[];
+  /** `score`: derived sort key per card (`sum` or first-minus-second; ADR 0042). */
+  readonly total?: ScoreTotal;
+  /** `score`: a survey reveals aggregate totals only, never per-person values (ADR 0042). */
+  readonly anonymous?: true;
   /** `choice`: the options a card may take, in declaration order (ADR 0035 §12). */
   readonly options?: readonly { readonly id: string; readonly label: string }[];
   /** `choice`: the options are the fixed per-card consent set (ADR 0035 §7). */
@@ -156,6 +199,8 @@ export interface ArtifactPlan {
     readonly id: string;
     readonly label?: string;
     readonly prompt?: string;
+    /** Most cards the zone holds (1–50, ADR 0044); absent means no limit. */
+    readonly capacity?: number;
   }[];
   /** `notes`: many cards per person (`multiple: true`); absent means one answer. */
   readonly multiple?: boolean;
@@ -163,6 +208,8 @@ export interface ArtifactPlan {
   readonly carryStatus?: readonly string[];
   /** `notes` carried: cards whose status is listed do not travel into the step (`carryStatus`'s inverse). */
   readonly dropStatus?: readonly string[];
+  /** `grid`: the rows, columns, scale and write rule (ADR 0043). */
+  readonly grid?: GridPlan;
 }
 
 /** A grouping rule, as the engine needs it: the kind and the numbers that shape it. */
@@ -390,6 +437,8 @@ export interface StructurePlan {
   readonly promise?: string;
   /** Short tips: traps and variations; carried from the plan for clients. */
   readonly tips?: readonly string[];
+  /** Team conditions the structure tends (ADR 0045); carried from the plan for clients. */
+  readonly tends?: readonly string[];
   readonly invitation: string;
   readonly attribution: {
     readonly authors: string;
@@ -958,6 +1007,21 @@ export type Command =
       readonly score: number;
     }
   /**
+   * Score one card on one criterion, or answer one survey question (ADR 0042). A second
+   * `score` for the same card/criterion (or question) replaces the first. `noteId` and
+   * `criterion` belong to a card score; `question` to a survey answer.
+   */
+  | {
+      readonly type: 'score';
+      readonly artifactId: string;
+      readonly noteId?: string;
+      readonly criterion?: string;
+      readonly question?: string;
+      readonly value: ScoreValue;
+      /** Proxy authorship: the member whose score this is (`relay` capability required). */
+      readonly relayFor?: string;
+    }
+  /**
    * A dot: round `side` votes for the artifact `forId` (owned by `forOwner`). The same command
    * takes the dot back. In a budget vote (`step` above 1) each dot is one chip and chips stack
    * on a card up to `maxPerEntry`, so `remove: true` takes one chip back instead of toggling.
@@ -988,6 +1052,22 @@ export type Command =
       readonly noteId: string;
       readonly option: string | null;
       /** Proxy authorship: the member whose choice this is (`relay` capability required). */
+      readonly relayFor?: string;
+    }
+  /**
+   * Set or clear one cell of a `grid` artifact (ADR 0043). `row` is a peer id (people rows),
+   * a declared label id, or a live card's noteId (notes rows); `column` is a declared column.
+   * `value` is matched to the column's cell type (`true` for a tick, a short text, a score on
+   * the grid's scale); `null` clears the sender's entry in that cell. Each author's cells live
+   * in their own value, so several people can write in one cell.
+   */
+  | {
+      readonly type: 'setCell';
+      readonly artifactId: string;
+      readonly row: string;
+      readonly column: string;
+      readonly value: boolean | number | string | null;
+      /** Proxy authorship: the member whose cell this is (`relay` capability required). */
       readonly relayFor?: string;
     }
   /**
@@ -1410,6 +1490,8 @@ export type Event =
     }
   /** A rating was written, or the same rater replaced it within the step. */
   | { readonly type: 'rated'; readonly artifact: Artifact }
+  /** A score or survey answer was written, or the same owner replaced it (ADR 0042). */
+  | { readonly type: 'scored'; readonly artifact: Artifact; readonly relayedBy?: string }
   /** A helper joined (`joined: true`) or left (`joined: false`) a commitment (ADR 0035 §11). */
   | {
       readonly type: 'commitmentJoined';
@@ -1438,6 +1520,8 @@ export type Event =
   | { readonly type: 'chose'; readonly artifact: Artifact; readonly relayedBy?: string }
   /** One owner's placements for a `placement` artifact were written (`null`: a card removed). */
   | { readonly type: 'placed'; readonly artifact: Artifact; readonly relayedBy?: string }
+  /** One author's cells for a `grid` artifact were written (a cleared cell is removed). */
+  | { readonly type: 'cellSet'; readonly artifact: Artifact; readonly relayedBy?: string }
   /** A step's artifact values were gathered into labelled clusters (`organize`). */
   | {
       readonly type: 'artifactsClustered';
@@ -1523,7 +1607,9 @@ export type RejectionReason =
   | 'gate-closed'
   | 'not-yet-open'
   | 'already-nudged'
-  | 'digest-too-soon';
+  | 'digest-too-soon'
+  | 'zone-full'
+  | 'anonymous-closed';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

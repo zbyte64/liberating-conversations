@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import {
   MAX_BOARD_SVG_BYTES,
+  balanceBoard,
   boardSchema,
   gridBoard,
+  lanesBoard,
   planeBoard,
   radialBoard,
+  ringsBoard,
   spectrumBoard,
+  storyArcBoard,
   type BoardAxis,
 } from '../src/index.js';
 
@@ -174,6 +178,144 @@ describe('radialBoard', () => {
   });
 });
 
+describe('ringsBoard', () => {
+  it('draws concentric zones from the centre outwards with annulus hit areas', () => {
+    const svg = ringsBoard({ rings: ['why', 'how', 'what'] });
+    validates(svg);
+    expect(zoneIds(svg)).toEqual(['why', 'how', 'what']);
+    expect(axisIds(svg)).toEqual([]);
+    expect(textRefs(svg)).toEqual(['zone.why', 'zone.how', 'zone.what']);
+    expect(svg).toContain('data-text="zone.why"');
+    expect(svg).toContain('data-text="zone.how"');
+    expect(svg).toContain('data-text="zone.what"');
+    expect(svg).toContain('viewBox="0 0 720 720"');
+    expect(svg).toContain('fill-rule="evenodd"');
+    expect(svg).toContain('var(--libcon-ink');
+    expect(svg).toContain('[data-zone][data-active]');
+  });
+
+  it('accepts two to four rings and refuses malformed or duplicate ids', () => {
+    expect(zoneIds(ringsBoard({ rings: ['my-control', 'influence'] }))).toEqual([
+      'my-control',
+      'influence',
+    ]);
+    expect(zoneIds(ringsBoard({ rings: ['a', 'b', 'c', 'd'] }))).toHaveLength(4);
+    expect(() => ringsBoard({ rings: ['only'] })).toThrow(/2 to 4/);
+    expect(() => ringsBoard({ rings: ['a', 'b', 'c', 'd', 'e'] })).toThrow(/2 to 4/);
+    expect(() => ringsBoard({ rings: ['a', 'b', 'a'] })).toThrow(/unique/);
+    expect(() => ringsBoard({ rings: ['Bad Id', 'ok'] })).toThrow(/kebab-case/);
+  });
+});
+
+describe('balanceBoard', () => {
+  it('draws a goal spot between for and against side zones with no baked words or totals', () => {
+    const svg = balanceBoard({
+      goal: 'goal',
+      for: ['drivers', 'enablers'],
+      against: ['blockers'],
+    });
+    validates(svg);
+    expect(zoneIds(svg)).toEqual(['drivers', 'enablers', 'blockers', 'goal']);
+    expect(axisIds(svg)).toEqual([]);
+    expect(textRefs(svg)).toEqual(['zone.drivers', 'zone.enablers', 'zone.blockers', 'zone.goal']);
+    expect(svg).toContain('data-zone="goal" data-zone-role="spot"');
+    expect(svg).toContain('viewBox="0 0 1000 660"');
+    expect(svg).toContain('var(--libcon-accent');
+    expect(svg).toContain('[data-zone][data-lit]');
+  });
+
+  it('refuses malformed, empty, overlapping or excessive zone ids', () => {
+    expect(() => balanceBoard({ goal: 'Bad Id', for: ['a'], against: ['b'] })).toThrow(
+      /kebab-case/,
+    );
+    expect(() => balanceBoard({ goal: 'goal', for: [], against: ['b'] })).toThrow(/1 to 4/);
+    expect(() =>
+      balanceBoard({ goal: 'goal', for: ['a', 'b', 'c', 'd', 'e'], against: ['x'] }),
+    ).toThrow(/1 to 4/);
+    expect(() => balanceBoard({ goal: 'goal', for: ['a'], against: ['a'] })).toThrow(/unique/);
+    expect(() => balanceBoard({ goal: 'a', for: ['a'], against: ['b'] })).toThrow(/unique/);
+  });
+});
+
+describe('storyArcBoard', () => {
+  it('draws time × fortune axes, a curve and named beats as slot references', () => {
+    const svg = storyArcBoard({
+      time: 'time',
+      fortune: 'fortune',
+      beats: ['beat-one', 'beat-two', 'beat-three'],
+    });
+    validates(svg, axesOf(['time', 'fortune']));
+    expect(zoneIds(svg)).toEqual([]);
+    expect(axisIds(svg)).toEqual(['time', 'fortune']);
+    expect(textRefs(svg)).toEqual([
+      'slot.beat-one',
+      'slot.beat-two',
+      'slot.beat-three',
+      'axis.time.low',
+      'axis.time.high',
+      'axis.time.label',
+      'axis.fortune.low',
+      'axis.fortune.high',
+      'axis.fortune.label',
+    ]);
+    expect(svg).toContain('data-text="slot.beat-one"');
+    expect(svg).toContain('class="arc"');
+    expect(svg).toContain('var(--libcon-ink');
+    expect(svg).toContain('[data-zone][data-active]');
+  });
+
+  it('draws each arc shape differently and refuses bad axes, arcs or beat counts', () => {
+    const pathOf = (arc: 'dip' | 'climb' | 'peak' | 'wave'): string => {
+      const svg = storyArcBoard({ time: 't', fortune: 'f', arc });
+      return /class="arc" d="([^"]+)"/.exec(svg)?.[1] ?? '';
+    };
+    const paths = new Set(['dip', 'climb', 'peak', 'wave'].map((shape) => pathOf(shape as never)));
+    expect(paths.size).toBe(4);
+    expect(paths.has('')).toBe(false);
+    expect(() => storyArcBoard({ time: 'same', fortune: 'same' })).toThrow(/different ids/);
+    expect(() => storyArcBoard({ time: 't', fortune: 'f', arc: 'loop' as never })).toThrow(
+      /dip, climb, peak or wave/,
+    );
+    expect(() =>
+      storyArcBoard({
+        time: 't',
+        fortune: 'f',
+        beats: Array.from({ length: 9 }, (_, index) => `beat-${index}`),
+      }),
+    ).toThrow(/1 to 8/);
+    validates(storyArcBoard({ time: 't', fortune: 'f', beats: ['one'] }), axesOf(['t', 'f']));
+  });
+});
+
+describe('lanesBoard', () => {
+  it('draws lane zones with a shared time axis, unlike grid columns', () => {
+    const svg = lanesBoard({ lanes: ['show', 'tell'], time: 'time' });
+    validates(svg, axesOf(['time']));
+    expect(zoneIds(svg)).toEqual(['show', 'tell']);
+    expect(axisIds(svg)).toEqual(['time']);
+    expect(textRefs(svg)).toEqual([
+      'zone.show',
+      'zone.tell',
+      'axis.time.low',
+      'axis.time.high',
+      'axis.time.label',
+    ]);
+    expect(svg).toContain('viewBox="0 0 960 660"');
+    expect(svg).toContain('var(--libcon-font');
+    expect(axisIds(gridBoard({ columns: ['show', 'tell'] }))).toEqual([]);
+  });
+
+  it('accepts two to five lanes and refuses malformed ids or a shared lane/axis id', () => {
+    expect(zoneIds(lanesBoard({ lanes: ['a', 'b', 'c', 'd', 'e'], time: 't' }))).toHaveLength(5);
+    expect(() => lanesBoard({ lanes: ['only'], time: 't' })).toThrow(/2 to 5/);
+    expect(() => lanesBoard({ lanes: ['a', 'b', 'c', 'd', 'e', 'f'], time: 't' })).toThrow(
+      /2 to 5/,
+    );
+    expect(() => lanesBoard({ lanes: ['a', 'b'], time: 'a' })).toThrow(/differ/);
+    expect(() => lanesBoard({ lanes: ['a', 'a'], time: 't' })).toThrow(/unique/);
+  });
+});
+
 describe('determinism and size', () => {
   it('returns the same markup on every call and stays under the board limit', () => {
     const boards = [
@@ -181,6 +323,10 @@ describe('determinism and size', () => {
       planeBoard({ x: 'x', y: 'y', quadrants: ['a', 'b', 'c', 'd'], centre: 'e' }),
       spectrumBoard({ axis: 'stance', stops: 7 }),
       radialBoard({ arms: ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'] }),
+      ringsBoard({ rings: ['why', 'how', 'what', 'now'] }),
+      balanceBoard({ goal: 'goal', for: ['pro', 'pros'], against: ['con', 'cons'] }),
+      storyArcBoard({ time: 't', fortune: 'f', beats: ['a', 'b', 'c', 'd'] }),
+      lanesBoard({ lanes: ['one', 'two', 'three'], time: 'time' }),
     ];
     for (const svg of boards) {
       expect(svg.startsWith('<svg')).toBe(true);
@@ -190,5 +336,15 @@ describe('determinism and size', () => {
     expect(planeBoard({ x: 'x', y: 'y' })).toBe(planeBoard({ x: 'x', y: 'y' }));
     expect(spectrumBoard({ axis: 'a' })).toBe(spectrumBoard({ axis: 'a' }));
     expect(radialBoard({ arms: ['a', 'b', 'c'] })).toBe(radialBoard({ arms: ['a', 'b', 'c'] }));
+    expect(ringsBoard({ rings: ['a', 'b'] })).toBe(ringsBoard({ rings: ['a', 'b'] }));
+    expect(balanceBoard({ goal: 'g', for: ['f'], against: ['a'] })).toBe(
+      balanceBoard({ goal: 'g', for: ['f'], against: ['a'] }),
+    );
+    expect(storyArcBoard({ time: 't', fortune: 'f' })).toBe(
+      storyArcBoard({ time: 't', fortune: 'f' }),
+    );
+    expect(lanesBoard({ lanes: ['a', 'b'], time: 't' })).toBe(
+      lanesBoard({ lanes: ['a', 'b'], time: 't' }),
+    );
   });
 });

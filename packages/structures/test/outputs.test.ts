@@ -34,6 +34,35 @@ describe('what a structure produces', () => {
     expect(harvestOutputIds('no-such-structure')).toEqual([]);
   });
 
+  it('validates tends when present and lets an external definition omit it', () => {
+    expect(structureDefinitionSchema.safeParse(oneTwoFourAll).success).toBe(true);
+    expect(
+      structureDefinitionSchema.safeParse({ ...oneTwoFourAll, tends: undefined }).success,
+    ).toBe(true);
+    expect(structureDefinitionSchema.safeParse({ ...oneTwoFourAll, tends: [] }).success).toBe(
+      false,
+    );
+    expect(
+      structureDefinitionSchema.safeParse({
+        ...oneTwoFourAll,
+        tends: ['support', 'support'],
+      }).success,
+    ).toBe(false);
+    expect(
+      structureDefinitionSchema.safeParse({
+        ...oneTwoFourAll,
+        tends: ['roles', 'direction', 'support', 'health'],
+      }).success,
+    ).toBe(false);
+    expect(
+      structureDefinitionSchema.safeParse({ ...oneTwoFourAll, tends: ['nonsense'] }).success,
+    ).toBe(false);
+    expect(
+      structureDefinitionSchema.safeParse({ ...oneTwoFourAll, tends: ['collaborate', 'support'] })
+        .success,
+    ).toBe(true);
+  });
+
   it('validates serves, produces and accepts when present, and lets an external definition omit them', () => {
     expect(structureDefinitionSchema.safeParse(oneTwoFourAll).success).toBe(true);
     const withoutHints = structureDefinitionSchema.safeParse({
@@ -159,6 +188,7 @@ describe('what goes well next', () => {
       'brainwriting-round',
       'statement-builder',
       'value-chain-map',
+      'scored-options',
     ]);
     expect(suggestNext('what-so-what-now-what')).toEqual([
       '1-2-4-all',
@@ -176,6 +206,7 @@ describe('what goes well next', () => {
       'brainwriting-round',
       'statement-builder',
       'value-chain-map',
+      'scored-options',
     ]);
   });
 

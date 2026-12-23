@@ -12,6 +12,10 @@ export {
   artifactIdSchema,
   artifactKindSchema,
   artifactScopeSchema,
+  SCORE_SCALES,
+  isScoreScale,
+  scoreScaleSchema,
+  type ScoreScale,
   attributionSchema,
   boardIdSchema,
   boardSchema,
@@ -19,6 +23,11 @@ export {
   COHORT_GROUPING_KINDS,
   cohortEligibilityIssue,
   gateSchema,
+  gridColumnSchema,
+  gridRowsSchema,
+  gridScaleSchema,
+  gridWriteSchema,
+  GRID_TEXT_MAX,
   groupingRuleSchema,
   isBallotArtifact,
   LINK_RELATIONS,
@@ -34,9 +43,11 @@ export {
   stepViewSchema,
   stepVisibilitySchema,
   STUCK_RUNGS,
+  TEAM_CONDITIONS,
   structureDefinitionSchema,
   structureStepSchema,
   stuckRungSchema,
+  teamConditionSchema,
   surfaceSchema,
   tempoSchema,
   zoneSchema,
@@ -51,6 +62,10 @@ export {
   type BoardAxis,
   type BoardSlot,
   type Gate,
+  type GridColumn,
+  type GridRows,
+  type GridScale,
+  type GridWrite,
   type GroupingRule,
   type HoldableArtifact,
   type StepArtifact,
@@ -63,19 +78,29 @@ export {
   type StructureStep,
   type StuckRung,
   type SummaryScreen,
+  type TeamCondition,
   type Tempo,
   type Zone,
 } from './schema.js';
 export { resolveBoardText, type BoardTextContext } from './board-text.js';
 export {
+  balanceBoard,
   gridBoard,
+  lanesBoard,
   planeBoard,
   radialBoard,
+  ringsBoard,
   spectrumBoard,
+  storyArcBoard,
+  type BalanceBoardOptions,
   type GridBoardOptions,
+  type LanesBoardOptions,
   type PlaneBoardOptions,
   type RadialBoardOptions,
+  type RingsBoardOptions,
   type SpectrumBoardOptions,
+  type StoryArcBoardOptions,
+  type StoryArcShape,
 } from './board-generators.js';
 export { ONE_TWO_FOUR_ALL_ID, ONE_TWO_FOUR_ALL_URL, oneTwoFourAll } from './one-two-four-all.js';
 export {
@@ -197,14 +222,30 @@ export {
   valueChainMap,
   valueChainMapDefinition,
 } from './value-chain-map.js';
+export {
+  PEER_APPRECIATION_ID,
+  PEER_APPRECIATION_URL,
+  peerAppreciation,
+  peerAppreciationDefinition,
+} from './peer-appreciation.js';
+export {
+  SCORED_OPTIONS_ID,
+  SCORED_OPTIONS_URL,
+  scoredOptions,
+  scoredOptionsDefinition,
+} from './scored-options.js';
+export { TEAM_PULSE_ID, TEAM_PULSE_URL, teamPulse, teamPulseDefinition } from './team-pulse.js';
 export { STRUCTURES, findStructure } from './library.js';
 export { resolveStructure, resolverFor, type StructureSource } from './resolve.js';
 export { structurePlanSchema, type StructurePlanData } from './plan-schema.js';
 export { consumedArtifacts, defaultCarryOver, harvestOutputIds, suggestNext } from './outputs.js';
 export {
+  BLAMELESS_REVIEW_TEMPLATE_ID,
+  BRING_ALIGNMENT_TEMPLATE_ID,
   CHOOSE_IDEAS_TEMPLATE_ID,
   DECIDE_TEMPLATE_ID,
   GET_UNSTUCK_TEMPLATE_ID,
+  GROUP_STORY_TEMPLATE_ID,
   HEAR_THE_SPREAD_TEMPLATE_ID,
   KICKOFF_TEMPLATE_ID,
   PEER_HELP_TEMPLATE_ID,
@@ -215,6 +256,7 @@ export {
   SHOWCASE_TEMPLATE_ID,
   STRATEGY_CHECK_TEMPLATE_ID,
   TEAM_AGREEMENTS_TEMPLATE_ID,
+  TEAM_RETRO_TEMPLATE_ID,
   TEMPLATES,
   buildTemplate,
   findTemplate,

@@ -46,12 +46,13 @@ import {
   type StructureStep,
   type StuckRung,
   type StructureDefinition,
+  type TeamCondition,
   type Tempo,
 } from '@libcon/structures';
 
 import { structureDefinitionFromPlan, type PlanStructureLike } from '#lib/plan-definition';
 
-export type { StuckRung };
+export type { StuckRung, TeamCondition };
 
 /**
  * Where the builder keeps its work in the browser: one localStorage entry per room, the
@@ -208,6 +209,8 @@ export interface PaletteEntry {
   readonly originalUrl: string | undefined;
   /** The rungs of the "Where is the group stuck?" ladder this structure serves. */
   readonly serves: readonly StuckRung[];
+  /** The team conditions this structure tends (ADR 0045). */
+  readonly tends: readonly TeamCondition[];
 }
 
 /** One rung of the builder's question ladder: the rung id and the plain question asked. */
@@ -234,6 +237,28 @@ export function rungLabels(serves: readonly StuckRung[] | undefined): string {
   return (serves ?? []).map((rung) => STUCK_RUNG_LABELS[rung]).join(' · ');
 }
 
+/** One condition of the builder's team-conditions ladder: its id and the plain question asked. */
+export interface TeamQuestion {
+  readonly condition: TeamCondition;
+  readonly question: string;
+}
+
+/** The short name of each team condition, for the line beside a structure's glyph. */
+export const TEAM_CONDITION_LABELS: Readonly<Record<TeamCondition, string>> = Object.freeze({
+  roles: 'Roles',
+  direction: 'Direction',
+  support: 'Support',
+  health: 'Health',
+  collaborate: 'Collaborate',
+  communicate: 'Communicate',
+  recognition: 'Recognition',
+});
+
+/** The team-condition names of a structure, joined with a dot: "Support · Health". */
+export function conditionLabels(tends: readonly TeamCondition[] | undefined): string {
+  return (tends ?? []).map((condition) => TEAM_CONDITION_LABELS[condition]).join(' · ');
+}
+
 /**
  * "Where is the group stuck?" as the builder asks it: the nine rungs in ladder order, each as
  * one plain question. The first question the group cannot answer "yes" to is where to start;
@@ -249,6 +274,21 @@ export const STUCK_LADDER: readonly StuckQuestion[] = Object.freeze([
   { rung: 'choose', question: 'Have we chosen?' },
   { rung: 'commit', question: "Does everyone know what they'll do?" },
   { rung: 'divided', question: 'Are we divided?' },
+] as const);
+
+/**
+ * "How is the team doing?" as the builder asks it (ADR 0045): the seven operating conditions
+ * in ladder order, each as one plain question. The first question the team cannot answer
+ * "yes" to is where the work starts.
+ */
+export const TEAM_LADDER: readonly TeamQuestion[] = Object.freeze([
+  { condition: 'roles', question: 'Do we know who does what and who decides?' },
+  { condition: 'direction', question: 'Do we share a direction and know what matters most?' },
+  { condition: 'support', question: 'Can we ask for help and get it?' },
+  { condition: 'health', question: 'Can we be honest, disagree and recover without blame?' },
+  { condition: 'collaborate', question: 'Does our work fit together across people and teams?' },
+  { condition: 'communicate', question: 'Do we share what each other needs in time to act?' },
+  { condition: 'recognition', question: 'Is good work seen and appreciated?' },
 ] as const);
 
 /** A problem the builder shows beside the controls. */
@@ -422,11 +462,14 @@ export function groupSizeOf(structure: StructureDefinition): string {
 }
 
 /**
- * The structures the palette offers. With no rung, the shipped library in its own order. With a
- * rung, only the structures serving it, those that name it first before the rest, so the most
- * direct answers lead the picker.
+ * The structures the palette offers. With no filter, the shipped library in its own order. With
+ * a stuck rung or a team condition, only the structures serving or tending it, those that name
+ * it first before the rest, so the most direct answers lead the picker.
  */
-export function palette(rung?: StuckRung | null): readonly PaletteEntry[] {
+export function palette(
+  rung?: StuckRung | null,
+  condition?: TeamCondition | null,
+): readonly PaletteEntry[] {
   const entries = STRUCTURES.map((structure) => ({
     id: structure.id,
     title: structure.title,
@@ -436,7 +479,19 @@ export function palette(rung?: StuckRung | null): readonly PaletteEntry[] {
     timeMs: structureTimeMs(structure, FULL_DURATION),
     originalUrl: structure.attribution.url,
     serves: structure.serves ?? [],
+    tends: structure.tends ?? [],
   }));
+  if (condition !== undefined && condition !== null) {
+    return entries
+      .filter((entry) => entry.tends.includes(condition))
+      .map((entry, order) => ({
+        entry,
+        order,
+        rank: entry.tends.indexOf(condition),
+      }))
+      .sort((left, right) => left.rank - right.rank || left.order - right.order)
+      .map((ranked) => ranked.entry);
+  }
   if (rung === undefined || rung === null) return entries;
   return entries
     .filter((entry) => entry.serves.includes(rung))
@@ -1056,6 +1111,8 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
   links: 'links',
   drawing: 'drawing',
   rating: 'ratings',
+  grid: 'grids',
+  score: 'scores',
 };
 
 /**

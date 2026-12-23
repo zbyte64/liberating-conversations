@@ -94,6 +94,7 @@ export const impactEffortMap: StructureInput = {
     },
   ],
   serves: ['ideas', 'choose'],
+  tends: ['direction', 'collaborate'],
   produces: ['options', 'picks'],
   accepts: ['ideas', 'builds', 'options'],
   totalDurationMs: 3 * MINUTE + 5 * MINUTE + 4 * MINUTE + 3 * MINUTE,

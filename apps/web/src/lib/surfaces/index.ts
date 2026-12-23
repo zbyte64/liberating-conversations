@@ -17,11 +17,13 @@ import ChainLadder from './ChainLadder.svelte';
 import Chatterfall from './Chatterfall.svelte';
 import DrawingBoard from './DrawingBoard.svelte';
 import FifteenCard from './FifteenCard.svelte';
+import GridBoard from './GridBoard.svelte';
 import MergeLadder from './MergeLadder.svelte';
 import NetworkMap from './NetworkMap.svelte';
 import PartnerCard from './PartnerCard.svelte';
 import PlacementBoard from './PlacementBoard.svelte';
 import ReckoningBoard from './ReckoningBoard.svelte';
+import ScoreBoard from './ScoreBoard.svelte';
 import StatementBuilder from './StatementBuilder.svelte';
 import TroikaSeats from './TroikaSeats.svelte';
 import SpecSieve from './SpecSieve.svelte';
@@ -63,6 +65,8 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent | null>> 
   'topic-queue': TopicQueue,
   'verdict-board': VerdictBoard,
   'statement-builder': StatementBuilder,
+  'grid-board': GridBoard,
+  'score-board': ScoreBoard,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */

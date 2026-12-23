@@ -23,13 +23,14 @@ import {
   stepBoard,
   structureDefinitionSchema,
   surfaceSchema,
+  zoneSchema,
   type StructureInput,
 } from '../src/index.js';
 
 describe('1-2-4-All as data', () => {
   it('is the shipped definition, found by its id', () => {
-    // The library ships twenty-seven structures; 1-2-4-All is still among them.
-    expect(STRUCTURES).toHaveLength(27);
+    // The library ships thirty structures; 1-2-4-All is still among them.
+    expect(STRUCTURES).toHaveLength(30);
     const parsed = structureDefinitionSchema.parse(oneTwoFourAll);
     expect(findStructure(ONE_TWO_FOUR_ALL_ID)).toEqual(parsed);
     // The shipped definition is the raw data with every default filled in, nothing else.
@@ -749,6 +750,25 @@ describe('SVG boards and stored zones (ADR 0040 §5–§7)', () => {
     if (first?.artifacts === undefined) throw new Error('the write step has artifacts');
     first.surface = { component: 'template-board', board: 'field' };
     expect(valid(later)).toBe(false);
+  });
+
+  it('accepts a zone capacity from 1 to 50 and refuses values outside that range', () => {
+    expect(zoneSchema.safeParse({ id: 'now', label: 'Now', capacity: 1 }).success).toBe(true);
+    expect(zoneSchema.safeParse({ id: 'now', label: 'Now', capacity: 50 }).success).toBe(true);
+    for (const capacity of [0, 51, -1, 2.5, Number.NaN]) {
+      expect(
+        zoneSchema.safeParse({ id: 'now', label: 'Now', capacity }).success,
+        String(capacity),
+      ).toBe(false);
+    }
+    const input = boarded();
+    const map = input.steps[1];
+    const notes = map?.artifacts?.find((artifact) => artifact.kind.kind === 'notes');
+    if (notes === undefined || notes.kind.kind !== 'notes') {
+      throw new Error('the map step has zoned notes');
+    }
+    notes.kind.zones = [{ id: 'open', label: 'Open', capacity: 3 }];
+    expect(valid(input)).toBe(true);
   });
 
   it('resolves every data-text reference and returns undefined for unknown ones', () => {

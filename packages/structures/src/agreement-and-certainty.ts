@@ -57,6 +57,7 @@ export const agreementAndCertainty: StructureInput = {
   invitation:
     'Which of the challenges we face do we agree about, and which are we sure how to meet?',
   serves: ['understand'],
+  tends: ['direction'],
   produces: ['approaches', 'challenges'],
   accepts: ['challenges'],
   totalDurationMs: 300_000 + 600_000 + 900_000 + 600_000,

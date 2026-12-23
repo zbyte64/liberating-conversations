@@ -55,6 +55,7 @@ export const creativeDestruction: StructureInput = {
   invitation:
     'What is the worst result we could reach, and what are we doing that would bring it about?',
   serves: ['problem'],
+  tends: ['health'],
   produces: ['ways', 'first-steps'],
   totalDurationMs: 300_000 + 180_000 + 600_000 + 600_000 + 600_000 + 720_000,
   summaryScreen: {

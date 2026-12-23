@@ -67,6 +67,7 @@ export const statementBuilder: StructureInput = {
   },
   invitation: 'What is the one sentence that says who we are, what we will do and why?',
   serves: ['purpose', 'choose'],
+  tends: ['direction'],
   produces: ['pieces'],
   totalDurationMs: 5 * MINUTE + 5 * MINUTE + 2 * MINUTE,
   steps: [

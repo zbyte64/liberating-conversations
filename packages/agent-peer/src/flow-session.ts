@@ -37,6 +37,7 @@ import {
   votesOf,
   choicesOf,
   placementsOf,
+  cellsOf,
   linesOf,
   chainGroups,
   helpersOf,
@@ -56,6 +57,7 @@ import {
   type GateCloseReason,
   type LsStringPlan,
   type NoteOrigin,
+  type ScoreValue,
   type SequencedEvent,
   type SessionState,
   type SkippedStep,
@@ -82,17 +84,21 @@ import {
   boardViews,
   choiceViews,
   consentOutcomeFromTallies,
+  gridViews,
   heldCountsOf,
   openSeatsView,
   placementViews,
   resolvedRevealOf,
+  scoreViews,
   sealedViews,
   slotTallies,
   type BoardView,
   type ChoiceView,
+  type GridView,
   type OpenSeatsView,
   type PlacementView,
   type PrimitiveContext,
+  type ScoreView,
   type SealedView,
   type SlotTally,
 } from './flow-primitives.js';
@@ -107,11 +113,18 @@ export type {
   ChoiceOptionTally,
   ChoiceView,
   ConsentOutcome,
+  GridCellAuthorView,
+  GridColumnView,
+  GridRowView,
+  GridView,
   OpenSeatsView,
   PlacementCardView,
   PlacementEntry,
   PlacementSpread,
   PlacementView,
+  ScoreItemView,
+  ScoreSpreadView,
+  ScoreView,
   SealedView,
   SlotTally,
 } from './flow-primitives.js';
@@ -177,6 +190,7 @@ export function planForString(string: LsString): LsStringPlan {
       summary: plan.summary,
       ...(plan.promise !== undefined ? { promise: plan.promise } : {}),
       ...(plan.tips !== undefined ? { tips: [...plan.tips] } : {}),
+      ...(plan.tends !== undefined ? { tends: [...plan.tends] } : {}),
       invitation: entry?.invitation ?? plan.invitation,
       attribution: plan.attribution,
       ...(plan.boards ? { boards: plan.boards.map((board) => copyBoardPlan(board)) } : {}),
@@ -577,11 +591,12 @@ export interface ArtifactView {
   readonly pos?: { readonly x: number; readonly y: number };
   /** The zone the card sits in (ADR 0040 §7), an id its notes artifact declares. */
   readonly zone?: string;
-  /** The zones the notes artifact declares (ADR 0040 §6): id, label and optional prompt. */
+  /** The zones the notes artifact declares (ADR 0040 §6): id, label, prompt and optional capacity. */
   readonly zones?: readonly {
     readonly id: string;
     readonly label: string;
     readonly prompt?: string;
+    readonly capacity?: number;
   }[];
   /** A votes declaration's dot allocation (the plan's jar); absent for other kinds. */
   readonly jar?: number;
@@ -852,6 +867,10 @@ export interface FlowView {
   readonly placements: readonly PlacementView[];
   /** Visible card tallies of the current step's `choice` artifacts (ADR 0035 §7, §12). */
   readonly choices: readonly ChoiceView[];
+  /** Visible grids of the current step's `grid` artifacts (ADR 0043). */
+  readonly grids: readonly GridView[];
+  /** Score and survey artifacts of the current step, with aggregate spreads (ADR 0042). */
+  readonly scores: readonly ScoreView[];
   /** Held ballots of the current step, with cast counts only (ADR 0035 §3). */
   readonly sealed: readonly SealedView[];
   /** Per-slot dot and point tallies for per-slot votes (ADR 0035 §8). */
@@ -1112,6 +1131,8 @@ function artifactContributes(declared: ArtifactPlan, value: Artifact): boolean {
       return Object.keys(choicesOf(value)).length > 0;
     case 'placement':
       return Object.keys(placementsOf(value)).length > 0;
+    case 'grid':
+      return Object.keys(cellsOf(value)).length > 0;
     default:
       return value.text.trim() !== '';
   }
@@ -1482,6 +1503,29 @@ export class FlowSession {
     this.command({ type: 'rate', ...options });
   }
 
+  /**
+   * Score one card on one criterion, or answer one survey question (ADR 0042). A second
+   * call for the same card/criterion or question replaces the earlier value.
+   */
+  score(options: {
+    readonly artifactId: string;
+    readonly noteId?: string;
+    readonly criterion?: string;
+    readonly question?: string;
+    readonly value: ScoreValue;
+    readonly relayFor?: string;
+  }): void {
+    this.command({
+      type: 'score',
+      artifactId: options.artifactId,
+      ...(options.noteId !== undefined ? { noteId: options.noteId } : {}),
+      ...(options.criterion !== undefined ? { criterion: options.criterion } : {}),
+      ...(options.question !== undefined ? { question: options.question } : {}),
+      value: options.value,
+      ...(options.relayFor !== undefined ? { relayFor: options.relayFor } : {}),
+    });
+  }
+
   /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
   choose(artifactId: string, noteId: string, option: string | null, relayFor?: string): void {
     this.command({
@@ -1505,6 +1549,24 @@ export class FlowSession {
       artifactId,
       noteId,
       values: values === null ? null : { ...values },
+      ...(relayFor !== undefined ? { relayFor } : {}),
+    });
+  }
+
+  /** Set or clear one cell of a `grid` artifact (`setCell`), or relay a member's cell. */
+  setCell(
+    artifactId: string,
+    row: string,
+    column: string,
+    value: boolean | number | string | null,
+    relayFor?: string,
+  ): void {
+    this.command({
+      type: 'setCell',
+      artifactId,
+      row,
+      column,
+      value,
       ...(relayFor !== undefined ? { relayFor } : {}),
     });
   }
@@ -2222,11 +2284,17 @@ export class FlowSession {
           : [],
       ),
     );
+    const scoreIds = new Set(
+      (step?.artifacts ?? [])
+        .filter((artifact) => artifact.kind === 'score')
+        .map((artifact) => artifact.id),
+    );
     const harvest = state.artifacts
       .filter(
         (artifact) =>
           artifact.scope === 'participant' &&
           !ratingIds.has(artifact.artifactId) &&
+          !scoreIds.has(artifact.artifactId) &&
           artifact.stepId === step?.id &&
           visible(artifact),
       )
@@ -2314,7 +2382,7 @@ export class FlowSession {
           if (source !== undefined) return `${kind}\u0000${source}`;
           return `${kind}\u0000${value.artifactId}\u0000${value.owner}`;
         }
-        if (kind === 'rating' || kind === 'votes' || kind === 'drawing') {
+        if (kind === 'rating' || kind === 'votes' || kind === 'drawing' || kind === 'score') {
           return `${kind}\u0000${value.stepId}\u0000${value.artifactId}\u0000${value.owner}`;
         }
         return `${kind}\u0000${value.artifactId}\u0000${value.owner}`;
@@ -2556,6 +2624,36 @@ export class FlowSession {
             }
           };
           const kind = info.last.kind;
+          if (kind === 'score') {
+            const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
+            if (declared.kind !== 'score' || declared.scale === undefined) return;
+            // An anonymous survey reads as totals only: never a per-answer card.
+            if (declared.anonymous === true && onlyYou) return;
+            const newest = new Map<string, Artifact>();
+            for (const value of artifactValues) {
+              const previous = newest.get(value.owner);
+              if (previous === undefined || value.updatedAt >= previous.updatedAt) {
+                newest.set(value.owner, value);
+              }
+            }
+            const step = stepById(info.lastStepId);
+            const lines = linesOf(
+              state,
+              declared,
+              [...newest.values()],
+              scopeValues,
+              step?.artifacts ?? [],
+              lookup,
+            ).filter((line) => line !== '');
+            if (lines.length === 0) return;
+            curated.push({
+              label: declarationLabelOf(info),
+              ownerName: '',
+              items: lines,
+              ...(onlyYou ? { onlyYou: true } : {}),
+            });
+            return;
+          }
           if (kind === 'choice' && info.last.consent === true) {
             const optionDefs = info.last.options?.length
               ? info.last.options
@@ -2791,7 +2889,7 @@ export class FlowSession {
             return;
           }
           let isCurated: boolean;
-          if (kind === 'commitment' || kind === 'position' || kind === 'links') {
+          if (kind === 'commitment' || kind === 'position' || kind === 'links' || kind === 'grid') {
             isCurated = true;
           } else if (kind === 'list') {
             isCurated = info.lastIndex === finalIndex || info.last.carry === 'none';
@@ -2865,7 +2963,7 @@ export class FlowSession {
     const declared = step?.artifacts ?? [];
     const artifacts: ArtifactView[] = [];
     for (const artifact of declared) {
-      if (artifact.kind === 'none') continue;
+      if (artifact.kind === 'none' || artifact.kind === 'score') continue;
       const mine = state.artifacts
         .filter((value) => value.artifactId === artifact.id && value.stepId === step?.id)
         .filter(visible);
@@ -2920,6 +3018,7 @@ export class FlowSession {
                   id: zone.id,
                   label: zone.label ?? zone.id,
                   ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+                  ...(zone.capacity !== undefined ? { capacity: zone.capacity } : {}),
                 })),
               }
             : {}),
@@ -3017,6 +3116,8 @@ export class FlowSession {
           };
     const placements = primitiveContext === null ? [] : placementViews(primitiveContext);
     const choices = primitiveContext === null ? [] : choiceViews(primitiveContext);
+    const grids = primitiveContext === null ? [] : gridViews(primitiveContext);
+    const scores = primitiveContext === null ? [] : scoreViews(primitiveContext);
     const sealed = primitiveContext === null ? [] : sealedViews(primitiveContext);
     const slotTallyViews = primitiveContext === null ? [] : slotTallies(primitiveContext);
     const heldCounts = primitiveContext === null ? {} : heldCountsOf(primitiveContext);
@@ -3165,7 +3266,7 @@ export class FlowSession {
     const stepOrder = new Map(earlier.map((candidate, index) => [candidate.id, index]));
     for (const [priorIndex, prior] of earlier.entries()) {
       for (const artifact of prior.artifacts) {
-        if (artifact.kind === 'none') continue;
+        if (artifact.kind === 'none' || artifact.kind === 'score') continue;
         // A surface names the artifact ids it stacks; a step that declares none shows every
         // artifact the earlier steps wrote.
         if (step?.surface?.drawingsFrom !== undefined) {
@@ -3343,6 +3444,8 @@ export class FlowSession {
       myDots: overview ? [] : myDots,
       placements: overview ? [] : placements,
       choices: overview ? [] : choices,
+      grids: overview ? [] : grids,
+      scores: overview ? [] : scores,
       sealed: overview ? [] : sealed,
       slotTallies: overview ? [] : slotTallyViews,
       boards,

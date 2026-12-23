@@ -83,6 +83,13 @@
       card: BoardCard,
       place: { x: number; y: number },
     ) => { x: number; y: number };
+    /**
+     * Whether a move may start: a drop, nudge or tray exit passes through it before it is shown
+     * or sent (a full zone refuses locally and the surface says why).
+     */
+    readonly canMove?: (card: BoardCard, x: number, y: number) => boolean;
+    /** A refused move echoed by the engine drops its optimistic place so the card returns. */
+    readonly moveRollback?: { readonly id: number; readonly noteId?: string };
     readonly onDelete?: (card: BoardCard) => void;
     /** Dot voting: how many dots a card holds, and whether this person dotted it. */
     readonly dotCount?: (card: BoardCard) => number;
@@ -123,6 +130,8 @@
     onEdit,
     onMove,
     clampPlace,
+    canMove,
+    moveRollback,
     onDelete,
     dotCount,
     myDot,
@@ -231,6 +240,16 @@
     }
   });
 
+  // A refused move sends the card back to its last accepted place.
+  let rollbackSeen = untrack(() => moveRollback?.id ?? 0);
+  $effect(() => {
+    const id = moveRollback?.id ?? 0;
+    if (id === rollbackSeen) return;
+    rollbackSeen = id;
+    if (moveRollback?.noteId !== undefined) localPos.delete(moveRollback.noteId);
+    else localPos.clear();
+  });
+
   // A ranked board's order is its content: when it changes, each card glides from where it was
   // (the regroup grammar). The places are read before the DOM updates; the glide runs after.
   const rankOrder = $derived(ranked ? shown.map((card) => card.noteId).join('\u0000') : '');
@@ -292,6 +311,7 @@
   function moveTo(card: BoardCard, wanted: { x: number; y: number }): void {
     const place = clampPlace ? clampPlace(card, wanted) : wanted;
     if (card.pos?.x === place.x && card.pos?.y === place.y) return;
+    if (canMove !== undefined && !canMove(card, place.x, place.y)) return;
     const before = placeOf(card, indexOf.get(card.noteId) ?? 0);
     localPos.set(card.noteId, place);
     onMove?.(card, place.x, place.y);

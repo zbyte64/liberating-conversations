@@ -58,6 +58,7 @@ export const minSpecs: StructureInput = {
   },
   invitation: 'What must we do, and what must we never do, to achieve our purpose?',
   serves: ['purpose', 'choose'],
+  tends: ['roles', 'communicate'],
   produces: ['specs', 'my-first-step'],
   totalDurationMs: 180_000 + 180_000 + 360_000 + 900_000 + 600_000 + 900_000 + 120_000,
   summaryScreen: {

@@ -9,10 +9,14 @@ import { expect, test } from '@playwright/test';
 
 import { boardSrcdoc } from '../apps/web/src/lib/surfaces/board-frame';
 import {
+  balanceBoard,
   gridBoard,
+  lanesBoard,
   planeBoard,
   radialBoard,
+  ringsBoard,
   spectrumBoard,
+  storyArcBoard,
 } from '../packages/structures/src/board-generators';
 
 const ORIGIN = 'http://board-generators.test';
@@ -62,6 +66,39 @@ const CASES: readonly BoardCase[] = [
     zones: [],
     axes: ['n', 'e', 's', 'w'],
   },
+  {
+    name: 'rings',
+    svg: ringsBoard({ rings: ['why', 'how', 'what'] }),
+    zones: ['why', 'how', 'what'],
+    axes: [],
+  },
+  {
+    name: 'balance',
+    svg: balanceBoard({
+      goal: 'goal',
+      for: ['drivers', 'enablers'],
+      against: ['blockers'],
+    }),
+    zones: ['drivers', 'enablers', 'blockers', 'goal'],
+    axes: [],
+  },
+  {
+    name: 'story arc',
+    svg: storyArcBoard({
+      time: 'time',
+      fortune: 'fortune',
+      beats: ['beat-one', 'beat-two', 'beat-three'],
+      arc: 'dip',
+    }),
+    zones: [],
+    axes: ['time', 'fortune'],
+  },
+  {
+    name: 'lanes',
+    svg: lanesBoard({ lanes: ['show', 'tell'], time: 'time' }),
+    zones: ['show', 'tell'],
+    axes: ['time'],
+  },
 ];
 
 for (const board of CASES) {
@@ -97,8 +134,12 @@ for (const board of CASES) {
       for (const element of doc.querySelectorAll<SVGGraphicsElement>('[data-zone]')) {
         const id = element.getAttribute('data-zone');
         if (id === null || id in hits) continue;
-        const box = element.getBBox();
-        const matrix = element.getScreenCTM()!;
+        // Probe the zone's label when it has one: it sits inside the zone even for an
+        // annulus whose bounding-box centre is the hole (rings).
+        const probe =
+          element.querySelector<SVGGraphicsElement>(`[data-text="zone.${id}"]`) ?? element;
+        const box = probe.getBBox();
+        const matrix = probe.getScreenCTM()!;
         const point = new DOMPoint(box.x + box.width / 2, box.y + box.height / 2).matrixTransform(
           matrix,
         );

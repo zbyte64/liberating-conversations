@@ -114,6 +114,7 @@ export const leanCoffee: StructureInput = {
   },
   invitation: 'What do you want to talk about today, and what matters most to the room?',
   serves: ['divided', 'understand', 'ideas'],
+  tends: ['communicate', 'collaborate'],
   produces: ['topics'],
   accepts: ['ideas', 'topics', 'next-step'],
   totalDurationMs: (2 + 3 + 2 + LEAN_COFFEE_ROUNDS * 6) * MINUTE,

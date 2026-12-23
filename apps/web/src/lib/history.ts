@@ -202,7 +202,7 @@ function resultEntries(
   declared: ArtifactPlan,
   values: readonly Artifact[],
 ): ResultEntry[] {
-  if (declared.kind === 'votes') {
+  if (declared.kind === 'votes' || declared.kind === 'score') {
     const lines = linesOf(state, declared, values, instance, step.artifacts, outputs).filter(
       (line) => line.trim() !== '',
     );

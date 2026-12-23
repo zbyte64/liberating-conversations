@@ -99,6 +99,7 @@ export const valueChainMap: StructureInput = {
     },
   ],
   serves: ['understand', 'problem'],
+  tends: ['collaborate'],
   produces: ['components', 'dependencies', 'positions'],
   accepts: ['components'],
   totalDurationMs: 5 * MINUTE + 10 * MINUTE + 10 * MINUTE + 5 * MINUTE,

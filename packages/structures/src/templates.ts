@@ -29,6 +29,7 @@ import { NEXT_STEP_ID } from './next-step.js';
 import { NINE_WHYS_ID } from './nine-whys.js';
 import { ONE_TWO_FOUR_ALL_ID } from './one-two-four-all.js';
 import { SHIFT_AND_SHARE_ID } from './shift-and-share.js';
+import { TEAM_PULSE_ID } from './team-pulse.js';
 import { STATEMENT_BUILDER_ID } from './statement-builder.js';
 import { TROIKA_CONSULTING_ID } from './troika-consulting.js';
 import { VALUE_CHAIN_MAP_ID } from './value-chain-map.js';
@@ -84,6 +85,10 @@ export const STRATEGY_CHECK_TEMPLATE_ID = 'strategy-check';
 export const SHOWCASE_TEMPLATE_ID = 'showcase';
 export const DECIDE_TEMPLATE_ID = 'decide';
 export const PURPOSE_TEMPLATE_ID = 'purpose';
+export const TEAM_RETRO_TEMPLATE_ID = 'team-retro';
+export const BRING_ALIGNMENT_TEMPLATE_ID = 'bring-alignment';
+export const BLAMELESS_REVIEW_TEMPLATE_ID = 'blameless-review';
+export const GROUP_STORY_TEMPLATE_ID = 'group-story';
 
 /** The side boards every recipe ships with (ADR 0035 §5); a planner can edit or remove them. */
 export const SHIPPED_BOARDS: readonly SideBoard[] = Object.freeze([
@@ -428,6 +433,117 @@ const purpose: TemplateSpec = {
   ],
 };
 
+/**
+ * "Team health check and retro: Team Pulse Check → Lean Coffee → 15% Solutions": take an
+ * anonymous pulse of how the team is doing, talk through what it shows, and leave each person
+ * with a change within their reach.
+ */
+const teamRetro: TemplateSpec = {
+  id: TEAM_RETRO_TEMPLATE_ID,
+  title: 'Team health check and retro',
+  summary:
+    'Start from an anonymous pulse of how the team is doing, talk through the next steps it suggests in the order the team votes for, then each person chooses one change within their own reach.',
+  invitation: 'How is the team really doing, and what will we change?',
+  entries: [
+    {
+      structureId: TEAM_PULSE_ID,
+      invitation: 'How is the team really doing right now, and what one thing should we try next?',
+    },
+    {
+      structureId: LEAN_COFFEE_ID,
+      invitation:
+        'Which of the next steps we named should we talk through first, and what else does the team need to raise?',
+      carries: [{ from: 'actions', to: 'topics', scope: 'own' }],
+    },
+    {
+      structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
+      invitation:
+        'Given what we talked through, what is one thing you could change yourself, starting this week?',
+      carries: [{ from: 'topics', to: 'solo-notes', scope: 'own' }],
+    },
+  ],
+};
+
+/**
+ * "Bring alignment: Nine Whys → Min Specs → Consent Round": find the shared purpose, keep
+ * only the principles that purpose needs, then test decisions for consent.
+ */
+const bringAlignment: TemplateSpec = {
+  id: BRING_ALIGNMENT_TEMPLATE_ID,
+  title: 'Bring alignment',
+  summary:
+    'Find the shared purpose behind the work, strip our working rules down to the few principles we must keep, then test the decisions we need for consent.',
+  invitation: 'What are we here for, what principles must we keep, and what can we agree to do?',
+  entries: [
+    {
+      structureId: NINE_WHYS_ID,
+      invitation:
+        'Ask why this work matters, again and again, until the purpose behind it is clear.',
+    },
+    {
+      structureId: MIN_SPECS_ID,
+      invitation:
+        'From the purpose we named, what must we always do — and never do — to achieve it?',
+    },
+    {
+      structureId: CONSENT_ROUND_ID,
+      invitation:
+        'Turn the few rules we kept into proposals, and check that everyone can live with them.',
+    },
+  ],
+};
+
+/**
+ * "Blameless failure review: What So What Now What → 15% Solutions": review a failure without
+ * blame, name what kind of failure it was, and each choose a small change within reach.
+ */
+const blamelessReview: TemplateSpec = {
+  id: BLAMELESS_REVIEW_TEMPLATE_ID,
+  title: 'Blameless failure review',
+  summary:
+    'Review a failure together without assigning blame: name what happened and what kind of failure it was, agree what it means, then each person chooses one small change within their own reach.',
+  invitation:
+    'Something went wrong. What happened, what kind of failure was it, and what will we each change?',
+  entries: [
+    {
+      structureId: WHAT_SO_WHAT_NOW_WHAT_ID,
+      invitation:
+        'Take a failure we lived through. What happened — without blame — and which kind of failure was it: an experiment that did not work, an execution slip, an assumption we missed, or a challenge we ignored?',
+    },
+    {
+      structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
+      invitation:
+        'Given what we learned, what is one thing you can change in your own 15% — starting this week, without waiting for permission?',
+      carries: [{ from: 'next-step', to: 'solo-notes', scope: 'own' }],
+    },
+  ],
+};
+
+/**
+ * "Tell our story: Critical Uncertainties → Statement Builder": build the stories of the
+ * futures the group might face together, then assemble one shared sentence about what we will
+ * do in any of them.
+ */
+const groupStory: TemplateSpec = {
+  id: GROUP_STORY_TEMPLATE_ID,
+  title: 'Tell our story',
+  summary:
+    'Build, together, the stories of the futures the group might face and the moves each one asks of us, then assemble one sentence that says who we are, what we will do and why.',
+  invitation: 'What futures might we face together, and what is our story in any of them?',
+  entries: [
+    {
+      structureId: CRITICAL_UNCERTAINTIES_ID,
+      invitation:
+        'What could happen to us that we cannot control, and what would each future ask of us?',
+    },
+    {
+      structureId: STATEMENT_BUILDER_ID,
+      invitation:
+        'From the stories we built, write the who, what and why of one sentence that holds in every future.',
+    },
+  ],
+};
+
 /** The starter templates and situation recipes a new string can begin from. */
 export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([
   kickoff,
@@ -442,6 +558,10 @@ export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([
   showcase,
   decide,
   purpose,
+  teamRetro,
+  bringAlignment,
+  blamelessReview,
+  groupStory,
 ]);
 
 /** Look a template up by id. */

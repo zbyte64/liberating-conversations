@@ -82,6 +82,7 @@ export const generativeRelationshipsStar: StructureInput = {
   },
   invitation: 'What would make the way we work together produce more than any of us could alone?',
   serves: ['purpose'],
+  tends: ['collaborate', 'health'],
   produces: ['actions', 'patterns'],
   accepts: ['star'],
   totalDurationMs: 240_000 + 300_000 + 300_000 + 300_000 + 300_000,

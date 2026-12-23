@@ -559,7 +559,7 @@ function declaredBlock(
       : [value, ...values.filter((reply) => isReply(reply) && reply.replyTo === value.noteId)],
   );
   const bullets =
-    declared.kind === 'votes'
+    declared.kind === 'votes' || declared.kind === 'score'
       ? linesOf(state, declared, values, instance, step.artifacts, outputs).map(
           (line) => `- ${line}`,
         )

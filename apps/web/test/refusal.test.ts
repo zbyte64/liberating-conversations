@@ -29,6 +29,7 @@ const CODES = [
   'not-yet-open',
   'already-nudged',
   'digest-too-soon',
+  'anonymous-closed',
 ];
 
 describe('refusal sentences', () => {

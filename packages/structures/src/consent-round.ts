@@ -81,6 +81,7 @@ export const consentRound: StructureInput = {
   },
   invitation: 'What are we proposing, and can everyone live with it?',
   serves: ['choose', 'commit'],
+  tends: ['collaborate'],
   produces: ['proposals', 'rework'],
   accepts: ['proposals'],
   totalDurationMs: 4 * MINUTE + 4 * MINUTE + 5 * MINUTE,

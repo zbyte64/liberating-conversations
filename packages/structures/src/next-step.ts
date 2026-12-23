@@ -40,6 +40,7 @@ export const nextStep: StructureInput = {
   },
   invitation: NEXT_STEP_INVITATION,
   serves: ['commit'],
+  tends: ['roles'],
   produces: ['my-next-step'],
   accepts: ['my-next-step'],
   totalDurationMs: 180_000,

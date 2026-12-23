@@ -27,10 +27,12 @@ const SENTENCES: Record<RejectionReason, string> = {
   'unknown-proposal': 'That proposal is no longer open.',
   'stations-unseated': 'The stations cannot be seated yet. Check the station cards and try again.',
   'gate-closed': 'The gate for this step has closed, so it no longer takes changes.',
+  'zone-full': 'That zone is full. Move a card out before adding another.',
   'not-yet-open':
     'The next step has not opened for you yet. Wait for the group before it to finish.',
   'already-nudged': 'A reminder has already gone out for this step.',
   'digest-too-soon': 'That person already received a digest in the last 24 hours.',
+  'anonymous-closed': 'This anonymous survey is closed, so answers can no longer change.',
 };
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';

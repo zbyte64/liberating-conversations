@@ -30,7 +30,9 @@ function plural(noun: string, count: number): string {
 export function releaseLabel(view: FlowView, artifactId: string): string {
   const count = view.heldCounts?.[artifactId] ?? 0;
   if (count === 0) return 'No ideas held yet';
-  const raw = view.artifacts.find((artifact) => artifact.artifactId === artifactId)?.label;
+  const raw =
+    view.artifacts.find((artifact) => artifact.artifactId === artifactId)?.label ??
+    view.scores.find((score) => score.artifactId === artifactId)?.label;
   const noun = plural(raw === undefined ? artifactId : thirdPersonNoun(raw), count);
   return `Release ${count} ${noun}`;
 }
@@ -47,10 +49,11 @@ function hasContent(value: FlowView['artifacts'][number]): boolean {
 /** Everything the console needs to draw one held artifact's release state. */
 export function releaseState(view: FlowView, artifactId: string): ReleaseViewState {
   const count = view.heldCounts?.[artifactId] ?? 0;
-  const hasReleased = view.artifacts.some(
-    (artifact) =>
-      artifact.artifactId === artifactId && artifact.held !== true && hasContent(artifact),
-  );
+  const hasReleased =
+    view.artifacts.some(
+      (artifact) =>
+        artifact.artifactId === artifactId && artifact.held !== true && hasContent(artifact),
+    ) || view.scores.some((score) => score.artifactId === artifactId && score.revealed);
   return {
     artifactId,
     count,

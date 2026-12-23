@@ -115,6 +115,7 @@ export const foldingSpectrogram: StructureInput = {
   },
   invitation: 'Where do we stand, and what do the people furthest from us see?',
   serves: ['divided'],
+  tends: ['communicate', 'health'],
   produces: ['stance'],
   accepts: ['stance'],
   totalDurationMs: 3 * (PLACE_MS + FOLD_MS),

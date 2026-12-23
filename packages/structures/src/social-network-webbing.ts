@@ -87,6 +87,7 @@ export const socialNetworkWebbing: StructureInput = {
   },
   invitation: 'Who is already connected to what we are trying to do, and who could be?',
   serves: ['understand'],
+  tends: ['roles', 'collaborate'],
   produces: ['commitments', 'people'],
   accepts: ['roles'],
   totalDurationMs: (8 + 3 + 10 + 10 + 7 + 12 + 5) * 60_000,

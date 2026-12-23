@@ -2531,6 +2531,9 @@
               onVote={(options) => flow?.vote(options)}
               onRelease={(artifactId, stepId) => flow?.release(artifactId, stepId)}
               onRate={(artifactId, noteId, score) => flow?.rate({ artifactId, noteId, score })}
+              onSetCell={(artifactId, row, column, value) =>
+                flow?.setCell(artifactId, row, column, value)}
+              onScore={(artifactId, target) => flow?.score({ artifactId, ...target })}
               onChoose={(artifactId, noteId, option) => flow?.choose(artifactId, noteId, option)}
               onPlaceCard={(artifactId, noteId, values) =>
                 flow?.placeCard(artifactId, noteId, values)}

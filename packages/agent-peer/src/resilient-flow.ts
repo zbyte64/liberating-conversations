@@ -37,6 +37,7 @@ import {
   type PeerLivenessView,
   type ResilienceLink,
   type PromotionInfo,
+  type ScoreValue,
   type SequencedEvent,
   type SessionState,
   type StepRef,
@@ -1334,6 +1335,26 @@ export class ResilientFlow {
     this.command({ type: 'rate', ...options });
   }
 
+  /** Score one card on one criterion, or answer one survey question (ADR 0042). */
+  score(options: {
+    readonly artifactId: string;
+    readonly noteId?: string;
+    readonly criterion?: string;
+    readonly question?: string;
+    readonly value: ScoreValue;
+    readonly relayFor?: string;
+  }): void {
+    this.command({
+      type: 'score',
+      artifactId: options.artifactId,
+      ...(options.noteId !== undefined ? { noteId: options.noteId } : {}),
+      ...(options.criterion !== undefined ? { criterion: options.criterion } : {}),
+      ...(options.question !== undefined ? { question: options.question } : {}),
+      value: options.value,
+      ...(options.relayFor !== undefined ? { relayFor: options.relayFor } : {}),
+    });
+  }
+
   /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
   choose(artifactId: string, noteId: string, option: string | null, relayFor?: string): void {
     this.command({
@@ -1357,6 +1378,24 @@ export class ResilientFlow {
       artifactId,
       noteId,
       values: values === null ? null : { ...values },
+      ...(relayFor !== undefined ? { relayFor } : {}),
+    });
+  }
+
+  /** Set or clear one cell of a `grid` artifact (`setCell`), or relay a member's cell. */
+  setCell(
+    artifactId: string,
+    row: string,
+    column: string,
+    value: boolean | number | string | null,
+    relayFor?: string,
+  ): void {
+    this.command({
+      type: 'setCell',
+      artifactId,
+      row,
+      column,
+      value,
       ...(relayFor !== undefined ? { relayFor } : {}),
     });
   }

@@ -7,13 +7,21 @@
  * group-only card never leaks through a tally or a spread before it is visible.
  */
 import {
+  ANONYMOUS_SURVEY_MIN_RESPONSES,
   boardNotesOf,
+  cellsOf,
   choicesOf,
+  parseScoreText,
   placementsOf,
   seatsOf,
+  summarizeScores,
   votesOf,
   type Artifact,
   type ArtifactPlan,
+  type GridCellValue,
+  type ScoreScale,
+  type ScoreTotal,
+  type ScoreValue,
   type SessionState,
   type StepPlan,
 } from '@libcon/engine';
@@ -172,6 +180,7 @@ export function isBallotPlan(artifact: Pick<ArtifactPlan, 'kind' | 'scope'>): bo
   return (
     artifact.kind === 'votes' ||
     artifact.kind === 'choice' ||
+    artifact.kind === 'score' ||
     (artifact.kind === 'placement' && artifact.scope === 'participant')
   );
 }
@@ -364,6 +373,386 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
     });
 }
 
+/** One criterion (or survey question) spread on a score item: counts per level, no mean. */
+export interface ScoreSpreadView {
+  readonly id: string;
+  readonly label: string;
+  readonly count: number;
+  readonly min: number | null;
+  readonly max: number | null;
+  readonly distribution: readonly {
+    readonly value: ScoreValue;
+    readonly label: string;
+    readonly count: number;
+  }[];
+  /** True when an anonymous survey hides this question's totals for too few answers. */
+  readonly suppressed?: boolean;
+}
+
+/** One scored card or one survey question, with my level and the visible spread. */
+export interface ScoreItemView {
+  /** The card's noteId (scoring) or the question id (survey). */
+  readonly key: string;
+  /** The card text or the question label. */
+  readonly text: string;
+  /** Scoring form: the card's author. Absent on a survey item. */
+  readonly owner?: string;
+  readonly ownerName?: string;
+  /** My levels for this item (criterion → level, or question → level); empty before I answer. */
+  readonly mine: Readonly<Record<string, ScoreValue>>;
+  /** The spread per criterion (scoring) or the one spread for the question (survey). */
+  readonly spreads: readonly ScoreSpreadView[];
+  /** Derived sort key per card, present once totals are declared and the values are open. */
+  readonly total?: number;
+  readonly rank?: number;
+}
+
+/** One `score` artifact of the current step: card scores or a fixed-question survey. */
+export interface ScoreView {
+  readonly artifactId: string;
+  readonly label: string;
+  readonly form: 'cards' | 'questions';
+  readonly scale: ScoreScale;
+  readonly criteria: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly low?: string;
+    readonly high?: string;
+  }[];
+  readonly questions: readonly { readonly id: string; readonly label: string }[];
+  readonly of?: string;
+  readonly anonymous: boolean;
+  readonly revealed: boolean;
+  readonly total?: ScoreTotal;
+  readonly items: readonly ScoreItemView[];
+}
+
+/** The visible score views of the current step (aggregate spreads only, never rater names). */
+export function scoreViews(ctx: PrimitiveContext): ScoreView[] {
+  return ctx.step.artifacts.flatMap((artifact): ScoreView[] => {
+    if (artifact.kind !== 'score' || artifact.scale === undefined) return [];
+    const scale = artifact.scale;
+    const declared = { ...artifact, scale };
+    const values = stepValues(ctx, artifact.id);
+    const visibleValues = values.filter(ctx.visible);
+    const revealed = revealedOf(artifact, values);
+    const summary = summarizeScores(declared, visibleValues);
+    const ownValue = visibleValues.find((value) => isMine(ctx, value, artifact.scope === 'group'));
+    const parsedOwn = ownValue === undefined ? null : parseScoreText(ownValue.text);
+    const anonymous = artifact.anonymous === true;
+    const mineFor = (key: string): Record<string, ScoreValue> => {
+      if (revealed && anonymous) return {};
+      if (parsedOwn === null || parsedOwn.aggregate !== null) return {};
+      if (artifact.questions !== undefined) {
+        const value = parsedOwn.answers[key];
+        return value === undefined ? {} : { [key]: value };
+      }
+      const byCriterion = parsedOwn.scores[key];
+      return byCriterion === undefined ? {} : { ...byCriterion };
+    };
+    const emptySpread = (id: string, label: string): ScoreSpreadView => ({
+      id,
+      label,
+      count: 0,
+      min: null,
+      max: null,
+      distribution: [],
+    });
+    const criteria = (artifact.criteria ?? []).map((criterion) => ({
+      id: criterion.id,
+      label: criterion.label,
+      ...(criterion.low !== undefined ? { low: criterion.low } : {}),
+      ...(criterion.high !== undefined ? { high: criterion.high } : {}),
+    }));
+    const questions = (artifact.questions ?? []).map((question) => ({
+      id: question.id,
+      label: question.label,
+    }));
+    if (artifact.questions !== undefined) {
+      return [
+        {
+          artifactId: artifact.id,
+          label: artifact.label ?? artifact.id,
+          form: 'questions' as const,
+          scale,
+          criteria: [],
+          questions,
+          anonymous,
+          revealed,
+          items: questions.map((question) => ({
+            key: question.id,
+            text: question.label,
+            mine: mineFor(question.id),
+            spreads: revealed
+              ? [
+                  (() => {
+                    const spread =
+                      summary.answers[question.id] ?? emptySpread(question.id, question.label);
+                    if (anonymous && spread.count < ANONYMOUS_SURVEY_MIN_RESPONSES) {
+                      return {
+                        id: question.id,
+                        label: question.label,
+                        count: 0,
+                        min: null,
+                        max: null,
+                        distribution: [],
+                        suppressed: true,
+                      };
+                    }
+                    return { id: question.id, label: question.label, ...spread };
+                  })(),
+                ]
+              : [],
+          })),
+        },
+      ];
+    }
+    const cardItems = visibleCards(ctx, artifact.of ?? '').map((card) => {
+      const noteId = card.noteId as string;
+      const spreads: ScoreSpreadView[] = revealed
+        ? criteria.map((criterion) => ({
+            id: criterion.id,
+            label: criterion.label,
+            ...(summary.cards[noteId]?.[criterion.id] ??
+              emptySpread(criterion.id, criterion.label)),
+          }))
+        : [];
+      const total = revealed ? summary.totals[noteId] : undefined;
+      return {
+        key: noteId,
+        text: card.text,
+        owner: card.owner,
+        ownerName: ctx.nameOfOwner(card.owner),
+        mine: mineFor(noteId),
+        spreads,
+        ...(total !== undefined ? { total } : {}),
+      };
+    });
+    const ordered =
+      revealed && artifact.total !== undefined
+        ? [...cardItems].sort((first, second) => (second.total ?? 0) - (first.total ?? 0))
+        : cardItems;
+    const ranked = ordered.map((item, index) => ({
+      ...item,
+      ...(revealed && artifact.total !== undefined ? { rank: index + 1 } : {}),
+    }));
+    return [
+      {
+        artifactId: artifact.id,
+        label: artifact.label ?? artifact.id,
+        form: 'cards' as const,
+        scale,
+        criteria,
+        questions: [],
+        ...(artifact.of !== undefined ? { of: artifact.of } : {}),
+        anonymous: false,
+        revealed,
+        ...(artifact.total !== undefined ? { total: artifact.total } : {}),
+        items: ranked,
+      },
+    ];
+  });
+}
+
+/** One column of a grid, as surfaces and the step contract read it. */
+export interface GridColumnView {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt?: string;
+  readonly cell: 'tick' | 'text' | 'score';
+}
+
+/** One row of a grid: a peer's row, a declared label, or a card of the notes artifact it reads. */
+export interface GridRowView {
+  readonly id: string;
+  readonly label: string;
+  /** Where the row came from: a person's row, a declared label, or a notes card. */
+  readonly kind: 'people' | 'labels' | 'notes';
+  /** People rows: the peer whose row it is. Notes rows: the card's author. */
+  readonly owner?: string;
+  /** False when the write rule forbids this viewer to write in the row. */
+  readonly writable: boolean;
+}
+
+/** One author's entry in one cell. */
+export interface GridCellAuthorView {
+  readonly owner: string;
+  readonly ownerName: string;
+  readonly value: GridCellValue;
+  readonly relayedBy?: string;
+}
+
+/** One `grid` artifact of the current step (ADR 0043), with its rows resolved for this viewer. */
+export interface GridView {
+  readonly artifactId: string;
+  readonly label: string;
+  readonly write: 'own-row' | 'any' | 'others-rows';
+  readonly rows: readonly GridRowView[];
+  readonly columns: readonly GridColumnView[];
+  readonly scale?: { readonly min: number; readonly max: number };
+  /** True while the declaration holds values until a release or step end. */
+  readonly held: boolean;
+  /** True once the values are open to the room (or the artifact is not held). */
+  readonly revealed: boolean;
+  /** When a held grid's values open; absent on an unheld grid. */
+  readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
+  /** Distinct owners with a submitted cell while held and unrevealed (never who or what). */
+  readonly cast?: number;
+  /** Visible authors' cells: row id → column id → entries in first-write order. */
+  readonly cells: Readonly<Record<string, Readonly<Record<string, readonly GridCellAuthorView[]>>>>;
+  /** This viewer's own cells: row id → column id → value. */
+  readonly mine: Readonly<Record<string, Readonly<Record<string, GridCellValue>>>>;
+}
+
+/** The visible grid views of the current step. */
+export function gridViews(ctx: PrimitiveContext): GridView[] {
+  const ownMember = ctx.state.roster.find((member) => member.peer === ctx.ownPeerId);
+  const canFacilitate = ownMember?.capabilities.includes('facilitate') ?? false;
+  return ctx.step.artifacts.flatMap((artifact) => {
+    const grid = artifact.grid;
+    if (artifact.kind !== 'grid' || grid === undefined) return [];
+    const values = stepValues(ctx, artifact.id);
+    const revealed = revealedOf(artifact, values);
+    const visibleValues = values.filter(
+      (value) => ctx.visible(value) && (revealed || value.owner === ctx.ownPeerId),
+    );
+    const baseWritable =
+      !(artifact.writer === 'facilitator' && !canFacilitate) &&
+      !(ctx.agent && ctx.visibilityOf(ctx.step.id, artifact.id) === 'agents-excluded');
+    const rowWritable = (rowOwner: string | undefined): boolean => {
+      if (!baseWritable) return false;
+      if (grid.rows.kind !== 'people') return grid.write === 'any';
+      if (grid.write === 'own-row') return rowOwner === ctx.ownPeerId;
+      if (grid.write === 'others-rows') return rowOwner !== ctx.ownPeerId;
+      return true;
+    };
+    const rows: GridRowView[] = [];
+    if (grid.rows.kind === 'people') {
+      for (const member of [...ctx.state.roster].sort(
+        (first, second) =>
+          first.joinedAt - second.joinedAt || first.peer.localeCompare(second.peer),
+      )) {
+        rows.push({
+          id: member.peer,
+          label: member.name,
+          kind: 'people',
+          owner: member.peer,
+          writable: rowWritable(member.peer),
+        });
+      }
+    } else if (grid.rows.kind === 'labels') {
+      for (const label of grid.rows.labels) {
+        rows.push({
+          id: label.id,
+          label: label.label,
+          kind: 'labels',
+          writable: rowWritable(undefined),
+        });
+      }
+    } else {
+      const seen = new Set<string>();
+      for (const card of ctx.state.artifacts) {
+        if (
+          card.stepId !== ctx.step.id ||
+          card.artifactId !== grid.rows.of ||
+          card.noteId === undefined ||
+          card.deleted === true ||
+          seen.has(card.noteId) ||
+          !ctx.visible(card)
+        ) {
+          continue;
+        }
+        seen.add(card.noteId);
+        rows.push({
+          id: card.noteId,
+          label: card.text,
+          kind: 'notes',
+          owner: card.owner,
+          writable: rowWritable(card.owner),
+        });
+      }
+    }
+    const rowIds = new Set(rows.map((row) => row.id));
+    const columnIds = new Set(grid.columns.map((column) => column.id));
+    const cellMaps = new Map<string, Map<string, GridCellAuthorView[]>>();
+    const mine: Record<string, Record<string, GridCellValue>> = {};
+    const addCell = (
+      row: string,
+      column: string,
+      author: GridCellAuthorView,
+      own: boolean,
+    ): void => {
+      if (!rowIds.has(row) || !columnIds.has(column)) return;
+      const byColumn = cellMaps.get(row) ?? new Map<string, GridCellAuthorView[]>();
+      cellMaps.set(row, byColumn);
+      const entries = byColumn.get(column) ?? [];
+      entries.push(author);
+      byColumn.set(column, entries);
+      if (own) {
+        const ownRow = mine[row] ?? {};
+        ownRow[column] = author.value;
+        mine[row] = ownRow;
+      }
+    };
+    for (const value of visibleValues) {
+      const own = value.owner === ctx.ownPeerId;
+      for (const [row, columns] of Object.entries(cellsOf(value))) {
+        for (const [column, cell] of Object.entries(columns)) {
+          addCell(
+            row,
+            column,
+            {
+              owner: value.owner,
+              ownerName: ctx.nameOfOwner(value.owner),
+              value: cell,
+              ...(value.relayedBy !== undefined
+                ? { relayedBy: ctx.nameOfOwner(value.relayedBy) }
+                : {}),
+            },
+            own,
+          );
+        }
+      }
+    }
+    const cells: Record<string, Record<string, readonly GridCellAuthorView[]>> = {};
+    for (const [row, byColumn] of cellMaps) {
+      cells[row] = Object.fromEntries(byColumn);
+    }
+    const held = artifact.held === true;
+    const reveal = held ? resolvedRevealOf(artifact) : undefined;
+    const showCast =
+      held && !revealed && !(ctx.agent && ctx.visibilityOf(ctx.step.id, artifact.id) !== 'all');
+    const cast = showCast
+      ? new Set(
+          values
+            .filter((value) => Object.keys(cellsOf(value)).length > 0)
+            .map((value) => value.owner),
+        ).size
+      : undefined;
+    return [
+      {
+        artifactId: artifact.id,
+        label: artifact.label ?? artifact.id,
+        write: grid.write,
+        rows,
+        columns: grid.columns.map((column) => ({
+          id: column.id,
+          label: column.label,
+          cell: column.cell,
+          ...(column.prompt !== undefined ? { prompt: column.prompt } : {}),
+        })),
+        ...(grid.scale !== undefined ? { scale: { ...grid.scale } } : {}),
+        held,
+        revealed,
+        ...(reveal !== undefined ? { reveal } : {}),
+        ...(cast !== undefined ? { cast } : {}),
+        cells,
+        mine,
+      },
+    ];
+  });
+}
+
 /** True when a submitted value carries something the sealed count should count. */
 function hasSubmission(kind: string, value: Artifact): boolean {
   switch (kind) {
@@ -373,6 +762,17 @@ function hasSubmission(kind: string, value: Artifact): boolean {
       return Object.keys(choicesOf(value)).length > 0;
     case 'placement':
       return Object.keys(placementsOf(value)).length > 0;
+    case 'grid':
+      return Object.keys(cellsOf(value)).length > 0;
+    case 'score': {
+      const parsed = parseScoreText(value.text);
+      return (
+        parsed !== null &&
+        (Object.keys(parsed.scores).length > 0 ||
+          Object.keys(parsed.answers).length > 0 ||
+          parsed.aggregate !== null)
+      );
+    }
     default:
       return value.text.trim() !== '';
   }

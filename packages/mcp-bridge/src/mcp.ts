@@ -36,12 +36,16 @@ import {
 } from '@libcon/engine';
 import {
   STRUCTURES,
+  balanceBoard,
   gridBoard,
+  lanesBoard,
   parseLsString,
   planeBoard,
   radialBoard,
   resolveStructure,
+  ringsBoard,
   spectrumBoard,
+  storyArcBoard,
   summarizeStructure,
   toJsonSchemas,
 } from '@libcon/structures';
@@ -252,6 +256,8 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         sealed: view.sealed,
         placements: view.placements.filter((placement) => placement.revealed),
         choices: view.choices.filter((choice) => choice.revealed),
+        grids: view.grids,
+        scores: view.scores,
         slotTallies: view.slotTallies,
         ...(view.openSeats !== undefined ? { openSeats: view.openSeats } : {}),
       });
@@ -303,6 +309,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         entryTags: view.entryTags,
         harvest: view.harvest,
         dots: view.dots,
+        scores: view.scores,
       });
     },
   );
@@ -324,6 +331,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         id: string;
         label: string;
         prompt?: string;
+        capacity?: number;
       }> = [];
       const seen = new Set<string>();
       for (const artifact of view.artifacts) {
@@ -336,6 +344,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
             id: zone.id,
             label: zone.label,
             ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+            ...(zone.capacity !== undefined ? { capacity: zone.capacity } : {}),
           });
         }
       }
@@ -656,6 +665,36 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   );
 
   server.registerTool(
+    'score',
+    {
+      title: 'Score a card or answer a survey',
+      description:
+        'Score one card on one criterion of a `score` artifact, or answer one survey question on its scale (ADR 0042). One call per object/criterion (or per question); a second call replaces the earlier value. With onBehalfOf (a member peer id) this relays that member’s own score (`relay`). ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: z.string(),
+        noteId: z.string().optional(),
+        criterion: z.string().optional(),
+        question: z.string().optional(),
+        value: z.union([z.number(), z.string()]),
+        onBehalfOf: z.string().optional(),
+      },
+    },
+    async ({ artifactId, noteId, criterion, question, value, onBehalfOf }) => {
+      const result = await run({
+        type: 'score',
+        artifactId,
+        ...(noteId !== undefined ? { noteId } : {}),
+        ...(criterion !== undefined ? { criterion } : {}),
+        ...(question !== undefined ? { question } : {}),
+        value: value as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 'red' | 'amber' | 'green',
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ scored: noteId ?? question ?? artifactId, value }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'place_card',
     {
       title: 'Relay a placement',
@@ -678,6 +717,34 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         relayFor: onBehalfOf,
       });
       return result.ok ? ok({ placed: noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'set_cell',
+    {
+      title: 'Relay a grid cell',
+      description:
+        'Relay one member’s own cell in a grid artifact (ADR 0043), or clear it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. `row` is a peer id (people rows), a declared label id or a note card id; `column` is a declared column; `value` is a tick (boolean), a short text or a score, matched to the column’s cell type. Agents never fill cells for themselves, so there is no form without onBehalfOf. ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: z.string(),
+        row: z.string(),
+        column: z.string(),
+        value: z.union([z.boolean(), z.number(), z.string(), z.null()]),
+        onBehalfOf: z.string(),
+      },
+    },
+    async ({ artifactId, row, column, value, onBehalfOf }) => {
+      const result = await run({
+        type: 'setCell',
+        artifactId,
+        row,
+        column,
+        value,
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ cell: `${row}:${column}`, value }) : result.result;
     },
   );
 
@@ -965,9 +1032,18 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Generate a board SVG',
       description:
-        'Return SVG markup for a common board shape while writing a custom structure (ADR 0040 §9). Shapes: grid { columns, rows? } (one zone per column, or `row-column` cells when rows are given), plane { x, y, quadrants? [TL,TR,BL,BR], centre? }, spectrum { axis, stops? } and radial { arms (3–8) }. The markup follows the board contract (data-zone, data-zone-role="spot", data-axis, data-text with id fallbacks, --libcon-* theme properties and zone state selectors) and bakes in no words; edit it before storing it in a definition.',
+        'Return SVG markup for a common board shape while writing a custom structure (ADR 0040 §9, ADR 0044). Shapes: grid { columns, rows? } (one zone per column, or `row-column` cells when rows are given), plane { x, y, quadrants? [TL,TR,BL,BR], centre? }, spectrum { axis, stops? }, radial { arms (3–8) }, rings { rings (2–4 zone ids, centre outwards) }, balance { goal, for (1–4 zones), against (1–4 zones) }, story-arc { time, fortune, beats? (1–8 slot ids), arc? (dip|climb|peak|wave) } and lanes { lanes (2–5 zone ids), time }. The markup follows the board contract (data-zone, data-zone-role="spot", data-axis, data-text with id fallbacks, --libcon-* theme properties and zone state selectors) and bakes in no words; edit it before storing it in a definition.',
       inputSchema: {
-        shape: z.enum(['grid', 'plane', 'spectrum', 'radial']),
+        shape: z.enum([
+          'grid',
+          'plane',
+          'spectrum',
+          'radial',
+          'rings',
+          'balance',
+          'story-arc',
+          'lanes',
+        ]),
         columns: z.array(z.string()).optional(),
         rows: z.array(z.string()).optional(),
         x: z.string().optional(),
@@ -977,9 +1053,38 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         axis: z.string().optional(),
         stops: z.number().int().optional(),
         arms: z.array(z.string()).optional(),
+        rings: z.array(z.string()).optional(),
+        goal: z.string().optional(),
+        for: z.array(z.string()).optional(),
+        against: z.array(z.string()).optional(),
+        time: z.string().optional(),
+        fortune: z.string().optional(),
+        beats: z.array(z.string()).optional(),
+        arc: z.enum(['dip', 'climb', 'peak', 'wave']).optional(),
+        lanes: z.array(z.string()).optional(),
       },
     },
-    async ({ shape, columns, rows, x, y, quadrants, centre, axis, stops, arms }) => {
+    async ({
+      shape,
+      columns,
+      rows,
+      x,
+      y,
+      quadrants,
+      centre,
+      axis,
+      stops,
+      arms,
+      rings,
+      goal,
+      for: forZones,
+      against,
+      time,
+      fortune,
+      beats,
+      arc,
+      lanes,
+    }) => {
       try {
         let svg: string;
         if (shape === 'grid') {
@@ -1003,9 +1108,31 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         } else if (shape === 'spectrum') {
           if (axis === undefined) throw new Error('spectrum needs an axis id');
           svg = spectrumBoard({ axis, ...(stops !== undefined ? { stops } : {}) });
-        } else {
+        } else if (shape === 'radial') {
           if (arms === undefined) throw new Error('radial needs arms (3-8 axis ids)');
           svg = radialBoard({ arms });
+        } else if (shape === 'rings') {
+          if (rings === undefined) throw new Error('rings needs rings (2-4 zone ids)');
+          svg = ringsBoard({ rings });
+        } else if (shape === 'balance') {
+          if (goal === undefined) throw new Error('balance needs a goal zone id');
+          if (forZones === undefined) throw new Error('balance needs for (1-4 zone ids)');
+          if (against === undefined) throw new Error('balance needs against (1-4 zone ids)');
+          svg = balanceBoard({ goal, for: forZones, against });
+        } else if (shape === 'story-arc') {
+          if (time === undefined || fortune === undefined) {
+            throw new Error('story-arc needs time and fortune axis ids');
+          }
+          svg = storyArcBoard({
+            time,
+            fortune,
+            ...(beats !== undefined ? { beats } : {}),
+            ...(arc !== undefined ? { arc } : {}),
+          });
+        } else {
+          if (lanes === undefined) throw new Error('lanes needs lanes (2-5 zone ids)');
+          if (time === undefined) throw new Error('lanes needs a time axis id');
+          svg = lanesBoard({ lanes, time });
         }
         return ok({ shape, svg });
       } catch (error) {

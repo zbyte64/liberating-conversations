@@ -30,6 +30,8 @@
     isoToLocalInput,
     localInputToIso,
     STUCK_LADDER,
+    TEAM_LADDER,
+    conditionLabels,
     add,
     addAfter,
     applyTemplate,
@@ -77,6 +79,7 @@
     type BuilderStorage,
     type DeadlineUnit,
     type StuckRung,
+    type TeamCondition,
   } from '#lib/builder';
 
   // The LS string builder (ROADMAP Phase 3, bullet 3).
@@ -220,9 +223,13 @@
   }
 
   const templates = templateDrafts();
+  /** Which ladder filters the picker: work progress or team operating conditions. */
+  let ladder = $state<'stuck' | 'team'>('stuck');
   /** The rung of the "Where is the group stuck?" ladder filtering the picker, if any. */
   let stuckRung = $state<StuckRung | null>(null);
-  const choices = $derived(palette(stuckRung));
+  /** The team condition filtering the picker, if any. */
+  let teamCondition = $state<TeamCondition | null>(null);
+  const choices = $derived(ladder === 'stuck' ? palette(stuckRung) : palette(null, teamCondition));
   /** The string's side boards and the shipped presets it does not carry yet. */
   const boards = $derived(draft.boards ?? []);
   const missingBoards = $derived(
@@ -1106,48 +1113,106 @@
         data-testid="builder-picker"
       >
         <h4 id="picker-heading" class="font-display text-2xl">Choose a structure to add</h4>
-        <div class="flex flex-col gap-2" data-testid="builder-ladder">
+        <div class="flex flex-col gap-2" data-testid="builder-ladder" data-ladder={ladder}>
           <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h5 class="label-caps opacity-75">Where is the group stuck?</h5>
+            <div class="flex flex-wrap gap-1" role="group" aria-label="Choose a ladder">
+              <button
+                type="button"
+                class="rounded-field border px-2 py-1 text-sm transition-colors focus-visible:border-base-content {ladder ===
+                'stuck'
+                  ? 'border-base-content bg-base-200 font-semibold'
+                  : 'border-transparent hover:border-base-300'}"
+                data-testid="builder-ladder-stuck"
+                aria-pressed={ladder === 'stuck'}
+                onclick={() => (ladder = 'stuck')}
+              >
+                Where is the group stuck?
+              </button>
+              <button
+                type="button"
+                class="rounded-field border px-2 py-1 text-sm transition-colors focus-visible:border-base-content {ladder ===
+                'team'
+                  ? 'border-base-content bg-base-200 font-semibold'
+                  : 'border-transparent hover:border-base-300'}"
+                data-testid="builder-ladder-team"
+                aria-pressed={ladder === 'team'}
+                onclick={() => (ladder = 'team')}
+              >
+                How is the team doing?
+              </button>
+            </div>
             <button
               type="button"
               class="btn btn-ghost btn-xs"
               data-testid="builder-show-all"
-              disabled={stuckRung === null}
-              onclick={() => (stuckRung = null)}
+              disabled={(ladder === 'stuck' ? stuckRung : teamCondition) === null}
+              onclick={() => {
+                if (ladder === 'stuck') stuckRung = null;
+                else teamCondition = null;
+              }}
             >
               Show all structures
             </button>
           </div>
           <p class="text-sm opacity-75">
-            Pick the first question the group cannot answer “yes” to. The structures that serve it
-            appear below.
+            {#if ladder === 'stuck'}
+              Pick the first question the group cannot answer “yes” to. The structures that serve it
+              appear below.
+            {:else}
+              Pick the first condition the team cannot answer “yes” to. The structures that tend it
+              appear below.
+            {/if}
           </p>
-          <ol class="flex flex-col gap-1">
-            {#each STUCK_LADDER as item (item.rung)}
-              <li>
-                <button
-                  type="button"
-                  class="w-full rounded-field border px-3 py-1.5 text-left text-sm transition-colors focus-visible:border-base-content {stuckRung ===
-                  item.rung
-                    ? 'border-base-content bg-base-200 font-semibold'
-                    : 'border-transparent hover:border-base-300'}"
-                  data-testid="builder-rung"
-                  data-rung={item.rung}
-                  aria-pressed={stuckRung === item.rung}
-                  onclick={() => (stuckRung = stuckRung === item.rung ? null : item.rung)}
-                >
-                  {item.question}
-                </button>
-              </li>
-            {/each}
-          </ol>
+          {#if ladder === 'stuck'}
+            <ol class="flex flex-col gap-1">
+              {#each STUCK_LADDER as item (item.rung)}
+                <li>
+                  <button
+                    type="button"
+                    class="w-full rounded-field border px-3 py-1.5 text-left text-sm transition-colors focus-visible:border-base-content {stuckRung ===
+                    item.rung
+                      ? 'border-base-content bg-base-200 font-semibold'
+                      : 'border-transparent hover:border-base-300'}"
+                    data-testid="builder-rung"
+                    data-rung={item.rung}
+                    aria-pressed={stuckRung === item.rung}
+                    onclick={() => (stuckRung = stuckRung === item.rung ? null : item.rung)}
+                  >
+                    {item.question}
+                  </button>
+                </li>
+              {/each}
+            </ol>
+          {:else}
+            <ol class="flex flex-col gap-1">
+              {#each TEAM_LADDER as item (item.condition)}
+                <li>
+                  <button
+                    type="button"
+                    class="w-full rounded-field border px-3 py-1.5 text-left text-sm transition-colors focus-visible:border-base-content {teamCondition ===
+                    item.condition
+                      ? 'border-base-content bg-base-200 font-semibold'
+                      : 'border-transparent hover:border-base-300'}"
+                    data-testid="builder-condition"
+                    data-condition={item.condition}
+                    aria-pressed={teamCondition === item.condition}
+                    onclick={() =>
+                      (teamCondition = teamCondition === item.condition ? null : item.condition)}
+                  >
+                    {item.question}
+                  </button>
+                </li>
+              {/each}
+            </ol>
+          {/if}
           <p class="text-sm opacity-75" role="status" data-testid="builder-rung-count">
-            {#if stuckRung === null}
+            {#if (ladder === 'stuck' ? stuckRung : teamCondition) === null}
               Showing all {choices.length} structures.
             {:else}
               Showing {choices.length}
-              {choices.length === 1 ? 'structure' : 'structures'} for this question.
+              {choices.length === 1 ? 'structure' : 'structures'} for this {ladder === 'stuck'
+                ? 'question'
+                : 'condition'}.
             {/if}
           </p>
         </div>
@@ -1169,6 +1234,11 @@
                     {#if rungLabels(choice.serves) !== ''}
                       <span class="label-caps opacity-70" data-testid="builder-choice-rungs">
                         {rungLabels(choice.serves)}
+                      </span>
+                    {/if}
+                    {#if ladder === 'team' && conditionLabels(choice.tends) !== ''}
+                      <span class="label-caps opacity-70" data-testid="builder-choice-conditions">
+                        {conditionLabels(choice.tends)}
                       </span>
                     {/if}
                   </span>

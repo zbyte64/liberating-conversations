@@ -40,6 +40,10 @@ and marking the old one superseded; decisions are not edited away.
 | 32  | Cohort clocks: a cursor per group inside a span of steps                             | [0039](0039-cohort-clocks.md)                                                                                                 |
 | 33  | Custom structures in the string; every board an SVG drawn as written                 | [0040](0040-custom-structures-and-svg-boards.md)                                                                              |
 | 34  | Note ink chosen by its author, and one-level reply stacks                            | [0041](0041-note-ink-and-replies.md)                                                                                          |
+| 35  | Scoring artifacts and surveys: spread per criterion, anonymous aggregate surveys     | [0042](0042-scoring-and-surveys.md)                                                                                           |
+| 36  | Grid artifact and surface: rows × columns with write rules                           | [0043](0043-grid-artifact.md)                                                                                                 |
+| 37  | Board layouts, eight choice options and zone capacity                                | [0044](0044-board-layouts-choice-options-and-zone-capacity.md)                                                                |
+| 38  | Team-conditions ladder and second-batch starter strings                              | [0045](0045-team-conditions-ladder-and-starter-strings.md)                                                                    |
 
 ## Format
 

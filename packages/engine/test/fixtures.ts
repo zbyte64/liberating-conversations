@@ -251,6 +251,37 @@ export const positionFixture: StructurePlan = oneStep({
   ],
 });
 
+/** A one-step structure with a people-row grid whose own row each person fills. */
+export const GRID_FIXTURE = 'grid-fixture';
+
+export const gridFixture: StructurePlan = oneStep({
+  id: GRID_FIXTURE,
+  steps: [
+    {
+      id: 'solo',
+      title: 'Solo',
+      prompt: 'Fill your own row.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'sheet',
+          kind: {
+            kind: 'grid',
+            rows: { kind: 'people' },
+            columns: [{ id: 'note', label: 'Note', cell: 'text' }],
+            write: 'own-row',
+          },
+          label: 'Sheet',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 /**
  * A one-step structure for the Phase 7 mechanics: a held note (private to its author until a
  * facilitator releases it) and a plain list (whose entries its author may flag).
@@ -748,7 +779,7 @@ export const zonedFixture: StructurePlan = oneStep({
           kind: {
             kind: 'notes',
             zones: [
-              { id: 'now', label: 'Now' },
+              { id: 'now', label: 'Now', capacity: 2 },
               { id: 'next', label: 'Next' },
             ],
           },
@@ -762,13 +793,77 @@ export const zonedFixture: StructurePlan = oneStep({
   ],
 });
 
+/** The id of the grouped-zoned fixture below. */
+export const GROUPED_ZONES_FIXTURE = 'grouped-zones-fixture';
+
+/** A grouped, group-visible step with a capacity-1 zone (ADR 0044). */
+export const groupedZonesFixture: StructurePlan = oneStep({
+  id: GROUPED_ZONES_FIXTURE,
+  steps: [
+    {
+      id: 'groups',
+      title: 'Groups',
+      prompt: 'Write a card and put it in the zone.',
+      grouping: { kind: 'groupsOf', min: 3, max: 3 },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'notes',
+          kind: {
+            kind: 'notes',
+            zones: [{ id: 'now', label: 'Now', capacity: 1 }],
+          },
+          label: 'Notes',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'group',
+    },
+  ],
+});
+
+/** The id of the held-zoned fixture below. */
+export const HELD_ZONES_FIXTURE = 'held-zones-fixture';
+
+/** A held notes board with a capacity-1 zone, for held cards on the mover's board (ADR 0044). */
+export const heldZonesFixture: StructurePlan = oneStep({
+  id: HELD_ZONES_FIXTURE,
+  steps: [
+    {
+      id: 'held',
+      title: 'Held',
+      prompt: 'Write a held card and put it in the zone.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'notes',
+          kind: {
+            kind: 'notes',
+            zones: [{ id: 'now', label: 'Now', capacity: 1 }],
+          },
+          label: 'Held notes',
+          scope: 'participant',
+          carry: 'own',
+          held: true,
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
 /** Every step the engine can run in a test: the shipped plans plus the fixture. */
 export const ALL_STRUCTURES: readonly StructurePlan[] = Object.freeze([
   engineFixture,
   chosenFixture,
   zonedFixture,
+  groupedZonesFixture,
+  heldZonesFixture,
   heldFixture,
   positionFixture,
+  gridFixture,
   facilitatorFixture,
   positionCarryFixture,
   positionHeldFixture,

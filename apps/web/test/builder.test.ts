@@ -17,7 +17,7 @@
  * 7. export → import round-trips to a deeply equal draft, and a foreign document is refused;
  * 8. the two starter templates load into the builder ready to build.
  */
-import { SHIPPED_BOARDS, STUCK_RUNGS, type Tempo } from '@libcon/structures';
+import { SHIPPED_BOARDS, STUCK_RUNGS, TEAM_CONDITIONS, type Tempo } from '@libcon/structures';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -30,6 +30,8 @@ import {
   MAX_BOARDS,
   MAX_ENTRIES,
   STUCK_LADDER,
+  TEAM_LADDER,
+  conditionLabels,
   stringTimeMs,
   structureOf,
   structureTimeMs,
@@ -847,6 +849,7 @@ describe('builder: where is the group stuck?', () => {
       'impact-effort-map',
       'brainwriting-round',
       'statement-builder',
+      'scored-options',
       '1-2-4-all',
     ]);
     expect(palette('divided').map((entry) => entry.id)).toEqual([
@@ -855,6 +858,29 @@ describe('builder: where is the group stuck?', () => {
       'lean-coffee',
       'fishbowl',
     ]);
+  });
+
+  it('asks the team conditions as plain questions in ladder order', () => {
+    expect(TEAM_LADDER.map((item) => item.condition)).toEqual([...TEAM_CONDITIONS]);
+    for (const item of TEAM_LADDER) {
+      expect(item.question.length, item.condition).toBeGreaterThan(0);
+      expect(item.question.endsWith('?'), item.condition).toBe(true);
+    }
+  });
+
+  it('filters the palette to structures tending a team condition, the most direct first', () => {
+    for (const condition of TEAM_CONDITIONS) {
+      const choices = palette(null, condition);
+      expect(choices.length, condition).toBeGreaterThan(0);
+      for (const choice of choices) expect(choice.tends, condition).toContain(condition);
+    }
+    expect(palette(null, 'support').map((entry) => entry.id)).toEqual([
+      'troika-consulting',
+      'wise-crowds',
+      'team-pulse',
+    ]);
+    expect(conditionLabels(['support', 'health'])).toBe('Support · Health');
+    expect(conditionLabels(undefined)).toBe('');
   });
 
   it('lists what goes well next, template pairs first and each with its carry-over reason', () => {
@@ -917,6 +943,10 @@ describe('builder: starter templates', () => {
       'Peer help on real challenges',
       'Strategy check',
       'Showcase and feedback',
+      'Team health check and retro',
+      'Bring alignment',
+      'Blameless failure review',
+      'Tell our story',
     ]) {
       expect(titles, title).toContain(title);
     }

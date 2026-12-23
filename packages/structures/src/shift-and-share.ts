@@ -114,6 +114,7 @@ export const shiftAndShare: StructureInput = {
   },
   invitation: 'Which station will you visit first, and what will you leave there?',
   serves: ['test'],
+  tends: ['recognition', 'communicate'],
   produces: ['inspired', 'feedback'],
   totalDurationMs: 180_000 + ROUNDS * (360_000 + 240_000) + 120_000,
   summaryScreen: {

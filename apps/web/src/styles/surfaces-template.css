@@ -98,6 +98,43 @@
   color: var(--color-ink-text);
   font-size: 0.7rem;
 }
+/* Zone capacities (WIP limits, ADR 0044): "n / cap" per capped zone, and why a full zone
+   refused a drop. */
+.zone-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.5rem 1rem 0;
+  list-style: none;
+}
+.zone-cap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 24%, transparent);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.zone-cap.full {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+.zone-cap-label {
+  font-weight: 600;
+}
+.zone-cap-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.zone-notice {
+  margin: 0;
+  padding: 0.25rem 1rem 0;
+  color: var(--color-warning);
+  font-size: 0.85rem;
+}
 
 /* The network map's rings: a plain decorative SVG in the map square. */
 .template-art {

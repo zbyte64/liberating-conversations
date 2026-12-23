@@ -98,6 +98,30 @@ describe('export → import', () => {
     expect(read.file.structures[0]?.boards).toEqual(file.structures[0]?.boards);
   });
 
+  it('records the team conditions a structure tends and reads them back', () => {
+    const string = parseLsString({
+      id: 'team-conditions-string',
+      title: 'Team conditions string',
+      summary: 'One structure tending a team condition.',
+      invitation: 'Where can we get help?',
+      steps: [{ structureId: 'troika-consulting' }],
+    });
+    const file = toStringFile(string, resolve);
+    expect(file.structures[0]?.tends).toEqual(['support']);
+    const read = readStringFile(JSON.stringify(file));
+    if (!read.ok) throw new Error(read.error);
+    expect(read.file.structures[0]?.tends).toEqual(['support']);
+    // A structure with no team-condition tags omits the field from its plan.
+    const plain = parseLsString({
+      id: 'plain-string',
+      title: 'Plain string',
+      summary: 'One structure with no team-condition tags.',
+      invitation: 'What shall we do?',
+      steps: [{ structureId: 'impromptu-networking' }],
+    });
+    expect(toStringFile(plain, resolve).structures[0]?.tends).toBeUndefined();
+  });
+
   it('writes a file whose string validates against the published schema', () => {
     const file = toStringFile(built(), resolve);
     expect(lsStringSchema.safeParse(file.string).success).toBe(true);
@@ -217,6 +241,29 @@ describe('the engine-facing plans', () => {
     });
     const issues = checkCarryOvers(string, plansFor(string, resolve));
     expect(issues).toEqual([{ index: 1, message: '1-2-4-all collects no ghost' }]);
+  });
+
+  it('reports an own carry-over from a group artifact, which would move nothing', () => {
+    const carryHarvest = (scope: 'own' | 'group') =>
+      parseLsString({
+        id: 'harvest-carry',
+        title: 'Harvest carry',
+        summary: 'Carries the 1-2-4-All harvest into 15% Solutions.',
+        invitation: 'Question?',
+        steps: [
+          { structureId: '1-2-4-all' },
+          {
+            structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
+            carryOver: [{ fromArtifact: 'harvest', toArtifact: 'solo-notes', scope }],
+          },
+        ],
+      });
+    const own = carryHarvest('own');
+    expect(checkCarryOvers(own, plansFor(own, resolve))).toEqual([
+      { index: 1, message: '1-2-4-all’s harvest belongs to groups; carry it with scope group' },
+    ]);
+    const group = carryHarvest('group');
+    expect(checkCarryOvers(group, plansFor(group, resolve))).toEqual([]);
   });
 
   it('refuses a carry-over into a facilitator-only framing artifact', () => {

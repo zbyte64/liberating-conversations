@@ -6,7 +6,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  BLAMELESS_REVIEW_TEMPLATE_ID,
   BRAINWRITING_ROUND_ID,
+  BRING_ALIGNMENT_TEMPLATE_ID,
   CHOOSE_IDEAS_TEMPLATE_ID,
   CONSENT_ROUND_ID,
   CREATIVE_DESTRUCTION_ID,
@@ -14,6 +16,7 @@ import {
   FIFTEEN_PERCENT_SOLUTIONS_ID,
   FISHBOWL_ID,
   GET_UNSTUCK_TEMPLATE_ID,
+  GROUP_STORY_TEMPLATE_ID,
   HEAR_THE_SPREAD_TEMPLATE_ID,
   IMPACT_EFFORT_MAP_ID,
   IMPROMPTU_NETWORKING_ID,
@@ -30,9 +33,12 @@ import {
   SHIPPED_BOARDS,
   SHOWCASE_TEMPLATE_ID,
   SPIRAL_JOURNAL_ID,
+  TEAM_PULSE_ID,
+  CRITICAL_UNCERTAINTIES_ID,
   STATEMENT_BUILDER_ID,
   STRATEGY_CHECK_TEMPLATE_ID,
   TEAM_AGREEMENTS_TEMPLATE_ID,
+  TEAM_RETRO_TEMPLATE_ID,
   TEMPLATES,
   VALUE_CHAIN_MAP_ID,
   WHAT_SO_WHAT_NOW_WHAT_ID,
@@ -50,7 +56,7 @@ import {
 const resolve = findStructure;
 
 describe('starter templates', () => {
-  it('offers kickoff, retrospective and the ten situation recipes, by id', () => {
+  it('offers kickoff, retrospective and the situation recipes, by id', () => {
     expect(TEMPLATES.map((template) => template.id)).toEqual([
       KICKOFF_TEMPLATE_ID,
       RETROSPECTIVE_TEMPLATE_ID,
@@ -64,8 +70,20 @@ describe('starter templates', () => {
       SHOWCASE_TEMPLATE_ID,
       DECIDE_TEMPLATE_ID,
       PURPOSE_TEMPLATE_ID,
+      TEAM_RETRO_TEMPLATE_ID,
+      BRING_ALIGNMENT_TEMPLATE_ID,
+      BLAMELESS_REVIEW_TEMPLATE_ID,
+      GROUP_STORY_TEMPLATE_ID,
     ]);
-    for (const id of [KICKOFF_TEMPLATE_ID, RETROSPECTIVE_TEMPLATE_ID, GET_UNSTUCK_TEMPLATE_ID]) {
+    for (const id of [
+      KICKOFF_TEMPLATE_ID,
+      RETROSPECTIVE_TEMPLATE_ID,
+      GET_UNSTUCK_TEMPLATE_ID,
+      TEAM_RETRO_TEMPLATE_ID,
+      BRING_ALIGNMENT_TEMPLATE_ID,
+      BLAMELESS_REVIEW_TEMPLATE_ID,
+      GROUP_STORY_TEMPLATE_ID,
+    ]) {
       expect(findTemplate(id), id).toBeDefined();
     }
     expect(findTemplate('nope')).toBeUndefined();
@@ -245,6 +263,41 @@ describe('starter templates', () => {
     for (const template of TEMPLATES) {
       expect(buildTemplate(template).boards, template.id).toEqual(SHIPPED_BOARDS);
     }
+  });
+
+  it('ships the second-batch starter strings with real structures and carry-overs', () => {
+    const structuresOf = (id: string): string[] => {
+      const template = findTemplate(id);
+      if (!template) throw new Error(`missing template ${id}`);
+      return buildTemplate(template).steps.map((step) => step.structureId);
+    };
+    expect(structuresOf(TEAM_RETRO_TEMPLATE_ID)).toEqual([
+      TEAM_PULSE_ID,
+      LEAN_COFFEE_ID,
+      FIFTEEN_PERCENT_SOLUTIONS_ID,
+    ]);
+    expect(structuresOf(BRING_ALIGNMENT_TEMPLATE_ID)).toEqual([
+      NINE_WHYS_ID,
+      MIN_SPECS_ID,
+      CONSENT_ROUND_ID,
+    ]);
+    expect(structuresOf(BLAMELESS_REVIEW_TEMPLATE_ID)).toEqual([
+      WHAT_SO_WHAT_NOW_WHAT_ID,
+      FIFTEEN_PERCENT_SOLUTIONS_ID,
+    ]);
+    expect(structuresOf(GROUP_STORY_TEMPLATE_ID)).toEqual([
+      CRITICAL_UNCERTAINTIES_ID,
+      STATEMENT_BUILDER_ID,
+    ]);
+    const teamRetro = findTemplate(TEAM_RETRO_TEMPLATE_ID);
+    const blameless = findTemplate(BLAMELESS_REVIEW_TEMPLATE_ID);
+    if (!teamRetro || !blameless) throw new Error('second-batch templates missing');
+    expect(buildTemplate(teamRetro).steps[1]?.carryOver).toEqual([
+      { fromArtifact: 'actions', toArtifact: 'topics', scope: 'own' },
+    ]);
+    expect(buildTemplate(blameless).steps[1]?.carryOver).toEqual([
+      { fromArtifact: 'next-step', toArtifact: 'solo-notes', scope: 'own' },
+    ]);
   });
 
   it('places the new structures in suitable recipes', () => {

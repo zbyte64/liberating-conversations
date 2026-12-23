@@ -15,6 +15,7 @@ const UNCONSUMABLE_KINDS: Readonly<Partial<Record<ArtifactKindName, true>>> = {
   votes: true,
   drawing: true,
   rating: true,
+  score: true,
 };
 
 /** The first artifact with this id that `definition` declares in any step. */

@@ -175,6 +175,58 @@ describe('MCP board authoring and placement', () => {
       expect(badRadial.isError).toBe(true);
       expect(textOf(badRadial)).toContain('3 to 8');
 
+      const rings = await client.callTool({
+        name: 'generate_board',
+        arguments: { shape: 'rings', rings: ['why', 'how', 'what'] },
+      });
+      expect(rings.isError ?? false, textOf(rings)).toBe(false);
+      const ringsPayload = JSON.parse(textOf(rings)) as { svg: string };
+      expect(ringsPayload.svg).toContain('data-zone="how"');
+
+      const balance = await client.callTool({
+        name: 'generate_board',
+        arguments: {
+          shape: 'balance',
+          goal: 'goal',
+          for: ['drivers'],
+          against: ['blockers'],
+        },
+      });
+      expect(balance.isError ?? false, textOf(balance)).toBe(false);
+      const balancePayload = JSON.parse(textOf(balance)) as { svg: string };
+      expect(balancePayload.svg).toContain('data-zone="goal" data-zone-role="spot"');
+
+      const storyArc = await client.callTool({
+        name: 'generate_board',
+        arguments: {
+          shape: 'story-arc',
+          time: 'time',
+          fortune: 'fortune',
+          beats: ['beat-one'],
+          arc: 'wave',
+        },
+      });
+      expect(storyArc.isError ?? false, textOf(storyArc)).toBe(false);
+      const storyPayload = JSON.parse(textOf(storyArc)) as { svg: string };
+      expect(storyPayload.svg).toContain('data-text="slot.beat-one"');
+      expect(storyPayload.svg).toContain('data-axis="time"');
+
+      const lanes = await client.callTool({
+        name: 'generate_board',
+        arguments: { shape: 'lanes', lanes: ['show', 'tell'], time: 'time' },
+      });
+      expect(lanes.isError ?? false, textOf(lanes)).toBe(false);
+      const lanesPayload = JSON.parse(textOf(lanes)) as { svg: string };
+      expect(lanesPayload.svg).toContain('data-zone="show"');
+      expect(lanesPayload.svg).toContain('data-axis="time"');
+
+      const missingGoal = await client.callTool({
+        name: 'generate_board',
+        arguments: { shape: 'balance', for: ['drivers'], against: ['blockers'] },
+      });
+      expect(missingGoal.isError).toBe(true);
+      expect(textOf(missingGoal)).toContain('goal');
+
       const missing = await client.callTool({
         name: 'generate_board',
         arguments: { shape: 'grid' },

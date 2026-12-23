@@ -18,6 +18,14 @@
  */
 import { z } from 'zod';
 
+/** The scales a `score` artifact may declare (ADR 0042): whole-number ranges or RAG words. */
+export const SCORE_SCALES = ['1-3', '1-5', '0-10', 'rag'] as const;
+export const scoreScaleSchema = z.enum(SCORE_SCALES).meta({ id: 'ScoreScale' });
+export type ScoreScale = (typeof SCORE_SCALES)[number];
+export function isScoreScale(value: unknown): value is ScoreScale {
+  return typeof value === 'string' && (SCORE_SCALES as readonly string[]).includes(value);
+}
+
 /** A card status a notes artifact may carry, e.g. `circled` or `struck`. */
 export const statusIdSchema = z
   .string()
@@ -31,17 +39,88 @@ export const artifactIdSchema = z
   .meta({ id: 'ArtifactId', description: 'Stable id of an artifact within one structure.' });
 
 /**
- * A zone a notes artifact declares (ADR 0040 §6): its stable id, its name and an optional
- * prompt. Cards stored in the zone carry its id.
+ * A zone a notes artifact declares (ADR 0040 §6): its stable id, its name, an optional prompt
+ * and an optional card capacity (WIP limit, ADR 0044). Cards stored in the zone carry its id.
  */
 export const zoneSchema = z
   .strictObject({
     id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'zone ids are lower-case kebab-case'),
     label: z.string().min(1).max(48),
     prompt: z.string().min(1).max(160).optional(),
+    /**
+     * The most cards this zone holds (1–50, ADR 0044). `moveNote` refuses a card moving into a
+     * full zone; cards already there are never evicted if the limit is lowered.
+     */
+    capacity: z.number().int().min(1).max(50).optional(),
   })
   .meta({ id: 'Zone' });
 export type Zone = z.infer<typeof zoneSchema>;
+
+/** The longest text a grid cell holds, in characters (ADR 0043). */
+export const GRID_TEXT_MAX = 140;
+
+/** One column of a `grid` artifact: its id, its words and the kind of cell it holds. */
+export const gridColumnSchema = z
+  .strictObject({
+    id: artifactIdSchema,
+    label: z.string().min(1).max(64),
+    /** A short hint shown under the column label (optional). */
+    prompt: z.string().min(1).max(140).optional(),
+    /** What a cell in this column holds: a tick, a short text, or a score on the grid's scale. */
+    cell: z.enum(['tick', 'text', 'score']).default('tick'),
+  })
+  .meta({ id: 'GridColumn' });
+export type GridColumn = z.infer<typeof gridColumnSchema>;
+
+/** The small, declared scale a grid's score cells use (two to ten whole numbers; ADR 0043). */
+export const gridScaleSchema = z
+  .strictObject({
+    min: z.number().int().min(0).max(9),
+    max: z.number().int().min(1).max(10),
+  })
+  .refine((scale) => scale.min < scale.max, { message: 'scale min must be below max' })
+  .meta({ id: 'GridScale' });
+export type GridScale = z.infer<typeof gridScaleSchema>;
+
+/** How a `grid` artifact's rows are named: the room's people, fixed labels, or a notes artifact's cards. */
+export const gridRowsSchema = z
+  .discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('people') }).meta({ title: 'PeopleRows' }),
+    z
+      .strictObject({
+        kind: z.literal('labels'),
+        labels: z
+          .array(
+            z.strictObject({
+              id: artifactIdSchema,
+              label: z.string().min(1).max(80),
+            }),
+          )
+          .min(1)
+          .max(16),
+      })
+      .refine((rows) => new Set(rows.labels.map((label) => label.id)).size === rows.labels.length, {
+        message: 'row labels must be unique',
+      })
+      .meta({ title: 'LabelRows' }),
+    z
+      .strictObject({
+        kind: z.literal('notes'),
+        /** The notes artifact of the same step whose live cards are the rows. */
+        of: artifactIdSchema,
+      })
+      .meta({ title: 'NotesRows' }),
+  ])
+  .meta({ id: 'GridRows' });
+export type GridRows = z.infer<typeof gridRowsSchema>;
+
+/**
+ * Who may write in which row of a `grid` (ADR 0043): `own-row` (a person writes only their own
+ * row), `others-rows` (a person writes in everyone's row except their own: write-for-your-
+ * neighbour), or `any` row. The first two need `people` rows.
+ */
+export const gridWriteSchema = z.enum(['own-row', 'any', 'others-rows']).meta({ id: 'GridWrite' });
+export type GridWrite = z.infer<typeof gridWriteSchema>;
 
 /**
  * The "Where is the group stuck?" ladder (ADR 0035 §10): the situations a structure can serve,
@@ -62,6 +141,25 @@ export const STUCK_RUNGS = [
 
 /** One rung of the "Where is the group stuck?" ladder. */
 export const stuckRungSchema = z.enum(STUCK_RUNGS).meta({ id: 'StuckRung' });
+
+/**
+ * The team-conditions ladder (ADR 0045): the operating conditions a structure can help with,
+ * in the order a facilitator asks them when the question is "How is the team doing?" rather
+ * than "Where is the group stuck?". The first "no" is where the work starts.
+ */
+export const TEAM_CONDITIONS = [
+  'roles',
+  'direction',
+  'support',
+  'health',
+  'collaborate',
+  'communicate',
+  'recognition',
+] as const;
+
+/** One condition of the team-conditions ladder. */
+export const teamConditionSchema = z.enum(TEAM_CONDITIONS).meta({ id: 'TeamCondition' });
+export type TeamCondition = z.infer<typeof teamConditionSchema>;
 
 /** Milliseconds. Durations are always positive integers. */
 const durationMsSchema = z.number().int().min(1_000).max(3_600_000);
@@ -300,6 +398,15 @@ export const LINK_RELATIONS = ['knows', 'influences', 'advises', 'depends-on'] a
  * - `rating` — 25/10 Crowdsourcing's score: one value per person per step, a score from 1 to 5 on
  *   the card of `of` (a notes artifact of the same step) that the step's `routing` hands them.
  *   Ratings are held until a facilitator releases them, and a routing step must declare one.
+ * - `score` — unrouted scoring (ADR 0042): each person scores every card of `of` on one to
+ *   three named `criteria` (scale 1–3, 1–5, 0–10 or RAG), or answers fixed `questions` once
+ *   each. Held by default; reveal shows the spread per criterion first, with an optional
+ *   derived `total` (`sum` or `difference`) only as a sort key. A survey may declare
+ *   `anonymous: true`, which reveals aggregate totals only, never per-person values.
+ * - `grid` — a rows × columns table (ADR 0043): rows are the room's people, fixed labels or the
+ *   cards of a notes artifact of the same step; columns hold a tick, a short text or a score on
+ *   a declared scale. Each author's cells live in their own value; `write` says whose rows they
+ *   may fill (`own-row`, `any`, or `others-rows`).
  */
 export const artifactKindSchema = z
   .discriminatedUnion('kind', [
@@ -383,7 +490,7 @@ export const artifactKindSchema = z
         kind: z.literal('choice'),
         /** The notes artifact of this step whose cards are chosen. */
         of: artifactIdSchema,
-        /** The options a card may take (two to five, unique ids). */
+        /** The options a card may take (two to eight, unique ids; ADR 0044). */
         options: z
           .array(
             z.strictObject({
@@ -392,7 +499,7 @@ export const artifactKindSchema = z
             }),
           )
           .min(2)
-          .max(5),
+          .max(8),
         /** Per-card consent (ADR 0035 §7): fixes the options to `agree`, `not-yet` and `object`. */
         consent: z.literal(true).optional(),
       })
@@ -469,6 +576,143 @@ export const artifactKindSchema = z
         scale: z.literal(5).default(5),
       })
       .meta({ title: 'RatingArtifact' }),
+    z
+      .strictObject({
+        kind: z.literal('score'),
+        /**
+         * Scoring form: the notes artifact of this step whose cards are scored. Exactly one of
+         * `of` and `questions` is set (ADR 0042).
+         */
+        of: artifactIdSchema.optional(),
+        /**
+         * Survey form: fixed questions answered once each, instead of cards. One to twelve,
+         * unique ids (ADR 0042).
+         */
+        questions: z
+          .array(
+            z.strictObject({
+              id: artifactIdSchema,
+              label: z.string().min(1).max(160),
+            }),
+          )
+          .min(1)
+          .max(12)
+          .optional(),
+        /**
+         * Scoring form: one to three named criteria, each optionally with the words at the low
+         * and high ends of its scale (ADR 0042).
+         */
+        criteria: z
+          .array(
+            z.strictObject({
+              id: artifactIdSchema,
+              label: z.string().min(1).max(64),
+              low: z.string().min(1).max(32).optional(),
+              high: z.string().min(1).max(32).optional(),
+            }),
+          )
+          .min(1)
+          .max(3)
+          .optional(),
+        /** The scale every value takes: 1–3, 1–5, 0–10 or the named words red / amber / green. */
+        scale: scoreScaleSchema,
+        /**
+         * Scoring form: a derived sort key per card (why the key is never a verdict). `sum`
+         * adds every criterion; `difference` is the first criterion minus the second and needs
+         * exactly two. Numeric scales only.
+         */
+        total: z.enum(['sum', 'difference']).optional(),
+        /**
+         * Survey form only: names are never shown, only totals, and it is not a secret ballot:
+         * every device in the room receives the raw answers (ADR 0042).
+         */
+        anonymous: z.literal(true).optional(),
+      })
+      .superRefine((score, ctx) => {
+        if ((score.of === undefined) === (score.questions === undefined)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'a score artifact needs either cards to score (of) or fixed questions',
+            path: ['of'],
+          });
+        }
+        if (score.questions !== undefined) {
+          if (
+            new Set(score.questions.map((question) => question.id)).size !== score.questions.length
+          ) {
+            ctx.addIssue({
+              code: 'custom',
+              message: 'question ids must be unique',
+              path: ['questions'],
+            });
+          }
+          if (score.criteria !== undefined) {
+            ctx.addIssue({
+              code: 'custom',
+              message: 'criteria are for scored cards; a survey answers fixed questions',
+              path: ['criteria'],
+            });
+          }
+          if (score.total !== undefined) {
+            ctx.addIssue({
+              code: 'custom',
+              message: 'total is a sort key for scored cards, not a survey',
+              path: ['total'],
+            });
+          }
+        } else if (score.criteria === undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'a score artifact that scores cards needs 1 to 3 criteria',
+            path: ['criteria'],
+          });
+        } else {
+          if (
+            new Set(score.criteria.map((criterion) => criterion.id)).size !== score.criteria.length
+          ) {
+            ctx.addIssue({
+              code: 'custom',
+              message: 'criteria ids must be unique',
+              path: ['criteria'],
+            });
+          }
+          if (score.anonymous === true) {
+            ctx.addIssue({
+              code: 'custom',
+              message: 'anonymous is for a survey (questions), not a scored card set',
+              path: ['anonymous'],
+            });
+          }
+          if (score.total !== undefined && score.scale === 'rag') {
+            ctx.addIssue({
+              code: 'custom',
+              message: 'a total needs a numeric scale, not rag',
+              path: ['total'],
+            });
+          }
+          if (score.total === 'difference' && score.criteria.length !== 2) {
+            ctx.addIssue({
+              code: 'custom',
+              message: 'a difference total needs exactly two criteria',
+              path: ['total'],
+            });
+          }
+        }
+      })
+      .meta({ title: 'ScoreArtifact' }),
+    z
+      .strictObject({
+        kind: z.literal('grid'),
+        /** The rows: the room's people, fixed labels, or the live cards of a notes artifact. */
+        rows: gridRowsSchema,
+        /** The columns, in display order (one to eight; unique ids). */
+        columns: z.array(gridColumnSchema).min(1).max(8),
+        /** The scale score cells use (`min`–`max`, whole numbers); required when a column scores. */
+        scale: gridScaleSchema.optional(),
+        /** Whose rows a person may write in (ADR 0043); own-row and others-rows need people rows. */
+        write: gridWriteSchema,
+      })
+      .meta({ title: 'GridArtifact' }),
   ])
   .refine(
     (artifact) =>
@@ -493,6 +737,31 @@ export const artifactKindSchema = z
       artifact.kind !== 'position' || new Set(artifact.axes).size === artifact.axes.length,
     {
       message: 'axes must be unique',
+    },
+  )
+  .refine(
+    (artifact) =>
+      artifact.kind !== 'grid' ||
+      new Set(artifact.columns.map((column) => column.id)).size === artifact.columns.length,
+    {
+      message: 'grid column ids must be unique',
+    },
+  )
+  .refine(
+    (artifact) => {
+      if (artifact.kind !== 'grid') return true;
+      const scores = artifact.columns.some((column) => column.cell === 'score');
+      return scores ? artifact.scale !== undefined : artifact.scale === undefined;
+    },
+    {
+      message: 'a grid with a score column needs a scale, and only then',
+    },
+  )
+  .refine(
+    (artifact) =>
+      artifact.kind !== 'grid' || artifact.write === 'any' || artifact.rows.kind === 'people',
+    {
+      message: 'own-row and others-rows need people rows',
     },
   )
   .refine(
@@ -854,6 +1123,8 @@ export const surfaceSchema = z
       'topic-queue',
       'verdict-board',
       'statement-builder',
+      'grid-board',
+      'score-board',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
@@ -1127,7 +1398,12 @@ export const structureStepSchema = z
     }
     for (const artifact of step.artifacts) {
       const kind = artifact.kind;
-      if (kind.kind === 'rating' || kind.kind === 'choice' || kind.kind === 'placement') {
+      if (
+        kind.kind === 'rating' ||
+        kind.kind === 'choice' ||
+        kind.kind === 'placement' ||
+        (kind.kind === 'score' && kind.of !== undefined)
+      ) {
         const target = step.artifacts.find((other) => other.id === kind.of);
         if (target?.kind.kind !== 'notes') {
           ctx.addIssue({
@@ -1237,6 +1513,19 @@ export const structureDefinitionSchema = z
       .max(3)
       .refine((rungs) => new Set(rungs).size === rungs.length, {
         message: 'serves must be unique',
+      })
+      .optional(),
+    /**
+     * The conditions of the team-conditions ladder this structure tends (ADR 0045), one to
+     * three unique conditions. Optional so an external definition may omit it; the builder's
+     * second picker reads it.
+     */
+    tends: z
+      .array(teamConditionSchema)
+      .min(1)
+      .max(3)
+      .refine((conditions) => new Set(conditions).size === conditions.length, {
+        message: 'tends must be unique',
       })
       .optional(),
     /**
@@ -1376,6 +1665,23 @@ export const structureDefinitionSchema = z
         }
         if (artifact.kind.kind === 'choice' && artifact.scope !== 'participant') {
           issue(`choice artifact ${artifact.id} in step ${step.id} must be participant-scoped`);
+        }
+        if (artifact.kind.kind === 'score' && artifact.scope !== 'participant') {
+          issue(`score artifact ${artifact.id} in step ${step.id} must be participant-scoped`);
+        }
+        if (artifact.kind.kind === 'grid' && artifact.scope !== 'participant') {
+          issue(`grid artifact ${artifact.id} in step ${step.id} must be participant-scoped`);
+        }
+        if (artifact.kind.kind === 'grid' && artifact.kind.rows.kind === 'notes') {
+          const rowsOf = artifact.kind.rows.of;
+          const target = step.artifacts.find((other) => other.id === rowsOf);
+          if (target?.kind.kind !== 'notes') {
+            ctx.addIssue({
+              code: 'custom',
+              message: `grid ${artifact.id} builds its rows from ${rowsOf}, which is not a notes artifact of step ${step.id}`,
+              path: ['artifacts'],
+            });
+          }
         }
       }
     }
@@ -1528,11 +1834,12 @@ export interface HoldableArtifact {
 /** When a held artifact's values open (ADR 0035 §3). `never` keeps them the author's alone. */
 export type ArtifactReveal = 'release' | 'step-end' | 'gate' | 'never';
 
-/** True for the ballot kinds: votes, choice and a participant-scoped placement. */
+/** True for the ballot kinds: votes, choice, score and a participant-scoped placement. */
 export function isBallotArtifact(artifact: HoldableArtifact): boolean {
   return (
     artifact.kind.kind === 'votes' ||
     artifact.kind.kind === 'choice' ||
+    artifact.kind.kind === 'score' ||
     (artifact.kind.kind === 'placement' && artifact.scope === 'participant')
   );
 }

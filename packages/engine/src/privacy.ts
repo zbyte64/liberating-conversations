@@ -10,6 +10,7 @@
  */
 import type { Artifact, ArtifactPlan, Event, SessionState } from './model.js';
 import { stepArtifacts, structureOf } from './readable.js';
+import { aggregateScoreText } from './score.js';
 import { cloneState } from './state.js';
 
 /** Per structure instance, the cards a `carryStatus` filter left behind, by identity key. */
@@ -152,17 +153,19 @@ export function redactStateForViewer(
 ): SessionState {
   const next = cloneState(state);
   const keep = (value: Artifact): boolean => isVisibleTo(state, value, viewer);
-  const outputs = next.outputs.filter(keep);
+  const outputs = anonymizeScoreValues(state, next.outputs.filter(keep));
+  const artifacts = anonymizeScoreValues(state, next.artifacts.filter(keep));
+  const summaryArtifacts = next.summary
+    ? anonymizeScoreValues(state, next.summary.artifacts.filter(keep))
+    : null;
   const kept = new Set(
     outputs.map((value) => `${value.stepId}\u0000${value.artifactId}\u0000${value.owner}`),
   );
   return {
     ...next,
-    artifacts: next.artifacts.filter(keep),
+    artifacts,
     outputs,
-    summary: next.summary
-      ? { ...next.summary, artifacts: next.summary.artifacts.filter(keep) }
-      : null,
+    summary: next.summary ? { ...next.summary, artifacts: summaryArtifacts ?? [] } : null,
     clusters: next.clusters
       .map((entry) => ({
         stepId: entry.stepId,
@@ -203,11 +206,70 @@ function eventArtifactVisible(
   const current =
     state.outputs.find((value) => sameIdentity(value, artifact)) ??
     state.artifacts.find((value) => sameIdentity(value, artifact));
-  return isVisibleTo(state, current ?? artifact, viewer);
+  const resolved = current ?? artifact;
+  // An anonymous survey never exports per-person values, not even as an event payload.
+  if (anonymousScore(state, resolved) !== undefined) return false;
+  return isVisibleTo(state, resolved, viewer);
 }
 
 function hiddenArtifact(artifact: Artifact): Artifact {
   return { ...artifact, text: '' };
+}
+
+/** The declaration of an anonymous score artifact, or undefined for every other value. */
+function anonymousScore(state: SessionState, value: Artifact): ArtifactPlan | undefined {
+  const declared = declarationFor(state, value);
+  return declared?.kind === 'score' && declared.anonymous === true ? declared : undefined;
+}
+
+/**
+ * Replace anonymous survey answers with one aggregate record per artifact, so a redacted
+ * snapshot or export carries the totals but never who gave which answer (ADR 0042).
+ */
+export function anonymizeScoreValues(state: SessionState, values: readonly Artifact[]): Artifact[] {
+  const kept: Artifact[] = [];
+  const groups = new Map<
+    string,
+    { readonly declared: ArtifactPlan; readonly sample: Artifact; readonly values: Artifact[] }
+  >();
+  for (const value of values) {
+    const declared = declarationFor(state, value);
+    if (declared?.kind !== 'score' || declared.anonymous !== true) {
+      kept.push(value);
+      continue;
+    }
+    if (declared.scale === undefined) continue;
+    const key = `${value.entry ?? ''}\u0000${value.stepId}\u0000${value.artifactId}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, { declared, sample: value, values: [value] });
+    else group.values.push(value);
+  }
+  for (const { declared, sample, values: group } of groups.values()) {
+    const scale = declared.scale;
+    if (scale === undefined) continue;
+    const text = aggregateScoreText(
+      {
+        ...(declared.of !== undefined ? { of: declared.of } : {}),
+        ...(declared.criteria !== undefined ? { criteria: declared.criteria } : {}),
+        ...(declared.questions !== undefined ? { questions: declared.questions } : {}),
+        scale,
+        ...(declared.total !== undefined ? { total: declared.total } : {}),
+        anonymous: true,
+      },
+      group,
+    );
+    kept.push({
+      stepId: sample.stepId,
+      artifactId: sample.artifactId,
+      owner: 'anonymous',
+      scope: sample.scope,
+      text,
+      ...(sample.entry !== undefined ? { entry: sample.entry } : {}),
+      ...(group.every((value) => value.held === true) ? { held: true } : {}),
+      updatedAt: Math.max(...group.map((value) => value.updatedAt)),
+    });
+  }
+  return kept;
 }
 
 /**
@@ -230,7 +292,9 @@ export function redactEventForViewer(
     case 'voted':
     case 'rated':
     case 'chose':
-    case 'placed': {
+    case 'placed':
+    case 'cellSet':
+    case 'scored': {
       const artifact = eventArtifactVisible(state, event.artifact, viewer)
         ? event.artifact
         : hiddenArtifact(event.artifact);

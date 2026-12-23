@@ -7,9 +7,18 @@
  * in (`Artifact.entry`). A value without an entry (written before entries were recorded) is
  * matched by its step id alone.
  */
-import { choicesOf, listOf, placementsOf, votesOf } from './commands.js';
+import { cellsOf, choicesOf, listOf, placementsOf, votesOf } from './commands.js';
 import type { Artifact, ArtifactPlan, SessionState, StructurePlan } from './model.js';
 import { ratingOf } from './routing.js';
+import {
+  ANONYMOUS_SURVEY_MIN_RESPONSES,
+  anonymousSurveyHiddenLine,
+  formatSpread,
+  parseScoreText,
+  scoreValueLabel,
+  summarizeScores,
+  type ScoreValue,
+} from './score.js';
 import { helpersOf } from './state.js';
 
 /** The structure a recorded value was written in, or undefined when the string has none. */
@@ -162,6 +171,8 @@ export function linesOf(
         const rating = ratingOf(artifact);
         return `“${cardText(instance, outputs, rating.noteId)}”: score ${rating.score}`;
       });
+    case 'score':
+      return scoreLines(state, declared, live, instance, outputs);
     case 'position':
       return live.flatMap((artifact) => {
         const placed = JSON.parse(artifact.text) as Record<string, number>;
@@ -171,9 +182,134 @@ export function linesOf(
       });
     case 'drawing':
       return live.map(() => 'A drawing');
+    case 'grid':
+      return gridLines(state, declared, live, instance, outputs);
     default:
       return [];
   }
+}
+
+/**
+ * Readable lines for a score artifact (ADR 0042): the spread per criterion or question first,
+ * the derived total only as a sort key afterwards. Per-person lines are eligible only when the
+ * artifact is not anonymous and its values are open; an anonymous survey reads as totals only,
+ * never with names.
+ */
+function scoreLines(
+  state: SessionState,
+  declared: ArtifactPlan,
+  live: readonly Artifact[],
+  instance: readonly Artifact[],
+  outputs: readonly Artifact[],
+): string[] {
+  const scale = declared.scale;
+  if (scale === undefined) return [];
+  const summary = summarizeScores({ ...declared, scale }, live);
+  if (!summary.released) return [];
+  const lines: string[] = [];
+  if (declared.questions !== undefined) {
+    const anonymousSurvey = declared.anonymous === true;
+    for (const question of declared.questions) {
+      const spread = summary.answers[question.id];
+      if (spread === undefined) continue;
+      if (anonymousSurvey && spread.count < ANONYMOUS_SURVEY_MIN_RESPONSES) {
+        lines.push(`${question.label}: ${anonymousSurveyHiddenLine()}`);
+        continue;
+      }
+      if (spread.count === 0) continue;
+      lines.push(`${question.label}: ${formatSpread(scale, spread)}`);
+    }
+    return lines;
+  }
+  const criteria = declared.criteria ?? [];
+  const noteIds = new Set<string>();
+  for (const card of instance) {
+    if (
+      card.artifactId === declared.of &&
+      card.noteId !== undefined &&
+      card.deleted !== true &&
+      card.held !== true
+    ) {
+      noteIds.add(card.noteId);
+    }
+  }
+  for (const noteId of Object.keys(summary.cards)) noteIds.add(noteId);
+  let ordered = [...noteIds];
+  if (declared.total !== undefined && summary.released) {
+    ordered = [...ordered].sort(
+      (first, second) => (summary.totals[second] ?? 0) - (summary.totals[first] ?? 0),
+    );
+  }
+  for (const noteId of ordered) {
+    const spreads = summary.cards[noteId];
+    if (spreads === undefined) continue;
+    const text = cardText(instance, outputs, noteId);
+    for (const criterion of criteria) {
+      const spread = spreads[criterion.id];
+      if (spread === undefined || spread.count === 0) continue;
+      lines.push(`“${text}” — ${criterion.label}: ${formatSpread(scale, spread)}`);
+    }
+    if (declared.total !== undefined && summary.released) {
+      const total = summary.totals[noteId];
+      if (total !== undefined) lines.push(`“${text}” — total (sort key): ${total}`);
+    }
+  }
+  if (summary.released && declared.anonymous !== true) {
+    for (const value of live) {
+      const parsed = parseScoreText(value.text);
+      if (parsed === null || parsed.aggregate !== null) continue;
+      const who = ownerLabel(state, value.owner);
+      for (const [noteId, byCriterion] of Object.entries(parsed.scores)) {
+        const pairs = criteria
+          .filter((criterion) => byCriterion[criterion.id] !== undefined)
+          .map(
+            (criterion) =>
+              `${criterion.label} ${scoreValueLabel(byCriterion[criterion.id] as ScoreValue)}`,
+          );
+        if (pairs.length === 0) continue;
+        lines.push(`${who} — “${cardText(instance, outputs, noteId)}”: ${pairs.join(', ')}`);
+      }
+    }
+  }
+  return lines;
+}
+
+/** Readable lines for a grid: one line per written cell, naming the row, column and author. */
+function gridLines(
+  state: SessionState,
+  declared: ArtifactPlan,
+  values: readonly Artifact[],
+  instance: readonly Artifact[],
+  outputs: readonly Artifact[],
+): string[] {
+  const grid = declared.grid;
+  if (grid === undefined) return [];
+  const rowLabel = (row: string): string => {
+    if (grid.rows.kind === 'people') return ownerLabel(state, row);
+    if (grid.rows.kind === 'labels') {
+      return grid.rows.labels.find((label) => label.id === row)?.label ?? row;
+    }
+    return `“${cardText(instance, outputs, row)}”`;
+  };
+  const columnOf = (columnId: string) =>
+    grid.columns.find((candidate) => candidate.id === columnId);
+  const cellText = (columnId: string, value: boolean | number | string): string => {
+    const column = columnOf(columnId);
+    if (column?.cell === 'tick') return value === true ? 'ticked' : 'not ticked';
+    if (column?.cell === 'score') {
+      return grid.scale !== undefined ? `${String(value)}/${grid.scale.max}` : String(value);
+    }
+    return `“${String(value)}”`;
+  };
+  return values.flatMap((artifact) => {
+    const who = ownerLabel(state, artifact.owner);
+    return Object.entries(cellsOf(artifact)).flatMap(([row, columns]) =>
+      Object.entries(columns).map(
+        ([column, value]) =>
+          `${rowLabel(row)} — ${columnOf(column)?.label ?? column}: ${cellText(column, value)} (${who})`,
+      ),
+    );
+  });
 }
 
 /**

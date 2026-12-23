@@ -260,7 +260,7 @@ on read.
 null }` (anyone: the group closes its own loops). Events reuse `artifactPosted`, `noteEdited`,
   `noteDeleted` and `noteMarked`. Shipped boards: `parking-lot`, `agreements`, `decisions`.
 - **Categorical and consent choices.** Artifact kind `choice` (`of`, a notes artifact of the same
-  step; `options` 2–5 `{ id, label }`; optional `consent: true`) stores one person's choices as
+  step; `options` 2–8 `{ id, label }`; optional `consent: true`) stores one person's choices as
   text JSON `{ [noteId]: optionId }`. `choose` (`contribute`, participant scope only) takes
   `{ artifactId, noteId, option: string | null }`, emitting `chose { artifact }`. `consent: true`
   fixes the options to `agree`, `not-yet` and `object`; a card is agreed when nobody objects.

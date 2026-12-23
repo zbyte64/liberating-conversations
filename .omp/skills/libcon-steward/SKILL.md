@@ -236,6 +236,26 @@ run the source entry with `pnpm bridge ...`.
   `--state` to survive restarts. It generates a room id/key only for personal links and holds
   every capability.
 
+## 9a. Check-ins between sessions: team conditions
+
+Between sittings or after an async span, the room may ask **How is the team doing?** rather
+than where a piece of work is stuck. Use the team-conditions ladder in this order (ADR 0045);
+the first condition the team cannot answer "yes" to is where the next check-in starts:
+
+1. **Roles** — Do we know who does what and who decides?
+2. **Direction** — Do we share a direction and know what matters most?
+3. **Support** — Can we ask for help and get it?
+4. **Health** — Can we be honest, disagree and recover without blame?
+5. **Collaborate** — Does our work fit together across people and teams?
+6. **Communicate** — Do we share what each other needs in time to act?
+7. **Recognition** — Is good work seen and appreciated?
+
+Ask the team by proposing a short check-in string; never answer the condition for them, and
+keep the D4 rules (the group decides what the condition is and what to do about it). Structures
+declare the conditions they tend in `tends`; `libcon://catalog` lists it, and the builder's
+second picker filters by it. Use the stuck ladder (`serves`) for a work question and this one
+for the team's operating conditions.
+
 ## 10. Headless Consent Round
 
 When the group works in one self-contained Artifact page (`assets/consent-round.html`) with

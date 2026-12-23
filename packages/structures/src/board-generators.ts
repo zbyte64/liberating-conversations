@@ -308,3 +308,302 @@ ${axes.join('\n')}
 ${labels.join('\n')}
 </svg>`;
 }
+
+/** Options for {@link ringsBoard}. */
+export interface RingsBoardOptions {
+  /** Zone ids, centre outwards (2–4 rings). */
+  readonly rings: readonly string[];
+}
+
+/** Concentric ring zones, centre outwards (why → how → what; control → influence → concern). */
+export function ringsBoard({ rings }: RingsBoardOptions): string {
+  assertIds('ring', rings, 2, 4);
+  const width = 720;
+  const height = 720;
+  const centre = 360;
+  const outer = 290;
+  const band = outer / rings.length;
+  const zones = rings.map((id, index) => {
+    const outerRadius = band * (index + 1);
+    const innerRadius = band * index;
+    if (index === 0) {
+      return (
+        `  <g data-zone="${id}">\n` +
+        `    <circle class="zone" cx="${centre}" cy="${centre}" r="${round(outerRadius)}" />\n` +
+        `    <text class="zone-label" data-text="zone.${id}" x="${centre}" y="${centre + 6}" text-anchor="middle">${id}</text>\n` +
+        `  </g>`
+      );
+    }
+    const midRadius = (outerRadius + innerRadius) / 2;
+    // An annulus between the two radii: even-odd fill so only the band hit-tests as the zone.
+    const outerTop = `${centre} ${round(centre - outerRadius)}`;
+    const outerBottom = `${centre} ${round(centre + outerRadius)}`;
+    const innerTop = `${centre} ${round(centre - innerRadius)}`;
+    const innerBottom = `${centre} ${round(centre + innerRadius)}`;
+    const bandPath =
+      `M ${outerTop} A ${round(outerRadius)} ${round(outerRadius)} 0 1 1 ${outerBottom} ` +
+      `A ${round(outerRadius)} ${round(outerRadius)} 0 1 1 ${outerTop} Z ` +
+      `M ${innerTop} A ${round(innerRadius)} ${round(innerRadius)} 0 1 1 ${innerBottom} ` +
+      `A ${round(innerRadius)} ${round(innerRadius)} 0 1 1 ${innerTop} Z`;
+    return (
+      `  <g data-zone="${id}">\n` +
+      `    <path class="zone" fill-rule="evenodd" d="${bandPath}" />\n` +
+      `    <text class="zone-label" data-text="zone.${id}" x="${centre}" y="${round(centre - midRadius + 6)}" text-anchor="middle">${id}</text>\n` +
+      `  </g>`
+    );
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" class="libcon-rings">
+${style('libcon-rings', [...ZONE_STATE_CSS])}
+  <rect class="paper" x="4" y="4" width="${width - 8}" height="${height - 8}" rx="38" />
+${zones.join('\n')}
+</svg>`;
+}
+
+/** Options for {@link balanceBoard}. */
+export interface BalanceBoardOptions {
+  /** Zone id for the goal in the middle (a spot). */
+  readonly goal: string;
+  /** The `for` side's zone ids, top to bottom (1–4). */
+  readonly for: readonly string[];
+  /** The `against` side's zone ids, top to bottom (1–4). */
+  readonly against: readonly string[];
+}
+
+/**
+ * Two-sided balance: a goal in the middle, a `for` side on the left and an `against` side on
+ * the right, each split into optional named zones. The board draws no totals because a card
+ * carries no score yet; a surface adds totals once scoring is in the model.
+ */
+export function balanceBoard({ goal, for: forZones, against }: BalanceBoardOptions): string {
+  assertId('balance goal', goal);
+  assertIds('balance for zone', forZones, 1, 4);
+  assertIds('balance against zone', against, 1, 4);
+  const all = [goal, ...forZones, ...against];
+  if (new Set(all).size !== all.length) throw new Error('balance zone ids must be unique');
+
+  const width = 1000;
+  const height = 660;
+  const sideWidth = 320;
+  const top = 90;
+  const bottom = 590;
+  const gap = 12;
+  const midY = (top + bottom) / 2;
+  const goalX = 500;
+  const goalRadius = 92;
+  const zones: string[] = [];
+  const placeSide = (ids: readonly string[], x: number): void => {
+    const zoneHeight = (bottom - top - gap * (ids.length - 1)) / ids.length;
+    ids.forEach((id, index) => {
+      const y = top + index * (zoneHeight + gap);
+      zones.push(
+        `  <g data-zone="${id}">\n` +
+          `    <rect class="zone" x="${x}" y="${round(y)}" width="${sideWidth}" height="${round(zoneHeight)}" rx="16" />\n` +
+          `    <text class="zone-label" data-text="zone.${id}" x="${x + 16}" y="${round(y + 32)}" text-anchor="start">${id}</text>\n` +
+          `  </g>`,
+      );
+    });
+  };
+  placeSide(forZones, 40);
+  placeSide(against, 640);
+  zones.push(
+    `  <g data-zone="${goal}" data-zone-role="spot">\n` +
+      `    <circle class="spot" cx="${goalX}" cy="${round(midY)}" r="${goalRadius}" />\n` +
+      `    <text class="spot-label" data-text="zone.${goal}" x="${goalX}" y="${round(midY + 5)}" text-anchor="middle">${goal}</text>\n` +
+      `  </g>`,
+  );
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" class="libcon-balance">
+${style('libcon-balance', [
+  ...ZONE_STATE_CSS,
+  '.spot { fill: var(--accent); fill-opacity: 0.1; stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 2; stroke-dasharray: 7 6; stroke-linecap: round; pointer-events: all; transition: fill-opacity 180ms ease, stroke-opacity 180ms ease; }',
+  '[data-zone][data-occupied] .spot { fill-opacity: 0.18; stroke-opacity: 0.58; }',
+  '[data-zone][data-lit] .spot { fill: var(--accent); fill-opacity: 0.24; stroke-opacity: 0.85; }',
+  '[data-zone][data-active] .spot { fill: var(--accent); fill-opacity: 0.34; stroke: var(--ink); stroke-opacity: 0.9; stroke-width: 3; stroke-dasharray: none; }',
+  '.spot-label { fill: var(--ink); fill-opacity: 0.74; font-size: 16px; font-weight: 700; letter-spacing: 0.08em; }',
+  '.flow { fill: none; stroke: var(--ink); stroke-opacity: 0.3; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }',
+])}
+  <rect class="paper" x="4" y="4" width="${width - 8}" height="${height - 8}" rx="28" />
+${zones.join('\n')}
+  <path class="flow" d="M 392 ${round(midY - 10)} L 404 ${round(midY)} L 392 ${round(midY + 10)} M 608 ${round(midY - 10)} L 596 ${round(midY)} L 608 ${round(midY + 10)}" />
+</svg>`;
+}
+
+/** The story-arc shapes a {@link storyArcBoard} can draw (a curve, not an illustration). */
+export type StoryArcShape = 'dip' | 'climb' | 'peak' | 'wave';
+
+/** Options for {@link storyArcBoard}. */
+export interface StoryArcBoardOptions {
+  /** Horizontal axis id (time): 0 at the left end, 1 at the right end. */
+  readonly time: string;
+  /** Vertical axis id (fortune): 0 at the bottom end, 1 at the top end. */
+  readonly fortune: string;
+  /**
+   * Slot ids for the named beats, left to right along the curve (1–8). Declare them in the
+   * board's `slots` so `data-text="slot.<id>"` resolves to the beat's words.
+   */
+  readonly beats?: readonly string[];
+  /** The curve's shape (default `dip`: down, then back up). */
+  readonly arc?: StoryArcShape;
+}
+
+interface ArcSegment {
+  readonly t0: number;
+  readonly t1: number;
+  readonly values: readonly [number, number, number, number];
+}
+
+const STORY_ARCS: Readonly<Record<StoryArcShape, readonly ArcSegment[]>> = {
+  dip: [{ t0: 0, t1: 1, values: [0.72, 0.2, 0.25, 0.82] }],
+  climb: [{ t0: 0, t1: 1, values: [0.12, 0.32, 0.55, 0.86] }],
+  peak: [{ t0: 0, t1: 1, values: [0.62, 0.9, 0.86, 0.18] }],
+  wave: [
+    { t0: 0, t1: 0.5, values: [0.28, 0.62, 0.2, 0.48] },
+    { t0: 0.5, t1: 1, values: [0.48, 0.78, 0.58, 0.86] },
+  ],
+};
+
+function arcValueAt(segments: readonly ArcSegment[], t: number): number {
+  const segment = segments.find((candidate) => t <= candidate.t1) ?? segments[segments.length - 1];
+  if (segment === undefined) return 0.5;
+  const span = segment.t1 - segment.t0;
+  const u = span === 0 ? 0 : Math.min(1, Math.max(0, (t - segment.t0) / span));
+  const m = 1 - u;
+  const [a, b, c, d] = segment.values;
+  return m * m * m * a + 3 * m * m * u * b + 3 * m * u * u * c + u * u * u * d;
+}
+
+/**
+ * A story arc on time × fortune: two axes and a smooth curve through named beats drawn as
+ * slot references, so the author writes the beats once in the board's `slots`. It is one
+ * curve, never an illustration; place cards with `placement` on the same two axes.
+ */
+export function storyArcBoard({ time, fortune, beats, arc = 'dip' }: StoryArcBoardOptions): string {
+  assertId('story arc time axis', time);
+  assertId('story arc fortune axis', fortune);
+  if (time === fortune) throw new Error('story arc axes need different ids');
+  if (beats !== undefined) assertIds('story arc beat', beats, 1, 8);
+  const segments = STORY_ARCS[arc];
+  if (segments === undefined) {
+    throw new Error('story arc must be dip, climb, peak or wave');
+  }
+  const width = 1000;
+  const height = 660;
+  const left = 80;
+  const right = 940;
+  const top = 60;
+  const bottom = 560;
+  const xOf = (t: number): number => left + (right - left) * t;
+  const yOf = (v: number): number => bottom - (bottom - top) * v;
+  const first = segments[0];
+  if (first === undefined) throw new Error('story arc needs a segment');
+  const curves = [
+    `M ${round(xOf(first.t0))} ${round(yOf(first.values[0]))}`,
+    ...segments.map((segment) => {
+      const span = segment.t1 - segment.t0;
+      const [, v1, v2, v3] = segment.values;
+      return (
+        `C ${round(xOf(segment.t0 + span / 3))} ${round(yOf(v1))} ` +
+        `${round(xOf(segment.t0 + (span * 2) / 3))} ${round(yOf(v2))} ` +
+        `${round(xOf(segment.t1))} ${round(yOf(v3))}`
+      );
+    }),
+  ].join(' ');
+  const beatMarks: string[] = [];
+  if (beats !== undefined) {
+    beats.forEach((id, index) => {
+      const t = beats.length === 1 ? 0.5 : 0.08 + (0.84 * index) / (beats.length - 1);
+      const px = xOf(t);
+      const py = yOf(arcValueAt(segments, t));
+      const above = index % 2 === 0;
+      const labelY = above ? Math.max(top + 16, py - 20) : Math.min(bottom - 8, py + 30);
+      beatMarks.push(
+        `  <circle class="beat-dot" cx="${round(px)}" cy="${round(py)}" r="5" />`,
+        `  <text class="beat-label" data-text="slot.${id}" x="${round(px)}" y="${round(labelY)}" text-anchor="middle">${id}</text>`,
+      );
+    });
+  }
+  const midY = (top + bottom) / 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" class="libcon-story-arc">
+${style('libcon-story-arc', [
+  ...ZONE_STATE_CSS,
+  '.axis { fill: none; stroke: var(--ink); stroke-opacity: 0.58; stroke-width: 2.6; stroke-linecap: round; }',
+  '.axis-word { fill: var(--ink); fill-opacity: 0.68; font-size: 16px; font-weight: 600; letter-spacing: 0.05em; }',
+  '.axis-name { fill: var(--ink); fill-opacity: 0.6; font-size: 15px; font-weight: 700; letter-spacing: 0.12em; }',
+  '.arc { fill: none; stroke: var(--ink); stroke-opacity: 0.35; stroke-width: 3; stroke-dasharray: 12 10; stroke-linecap: round; }',
+  '.beat-dot { fill: var(--ink); fill-opacity: 0.55; }',
+  '.beat-label { fill: var(--ink); fill-opacity: 0.78; font-size: 15px; font-weight: 700; }',
+])}
+  <rect class="paper" x="4" y="4" width="${width - 8}" height="${height - 8}" rx="28" />
+  <path class="axis" data-axis="${time}" d="M ${left} ${bottom} L ${right} ${bottom}" />
+  <path class="axis" data-axis="${fortune}" d="M ${left} ${bottom} L ${left} ${top}" />
+  <path class="arc" d="${curves}" />
+${beatMarks.join('\n')}
+  <text class="axis-word" data-text="axis.${time}.low" x="${left + 4}" y="${bottom + 36}" text-anchor="start">${time}</text>
+  <text class="axis-word" data-text="axis.${time}.high" x="${right - 4}" y="${bottom + 36}" text-anchor="end">${time}</text>
+  <text class="axis-name" data-text="axis.${time}.label" x="${round((left + right) / 2)}" y="${bottom + 72}" text-anchor="middle">${time}</text>
+  <text class="axis-word" data-text="axis.${fortune}.low" x="${left + 14}" y="${bottom - 12}" text-anchor="start">${fortune}</text>
+  <text class="axis-word" data-text="axis.${fortune}.high" x="${left + 14}" y="${top + 18}" text-anchor="start">${fortune}</text>
+  <text class="axis-name" data-text="axis.${fortune}.label" x="26" y="${round(midY)}" text-anchor="middle" transform="rotate(-90 26 ${round(midY)})">${fortune}</text>
+</svg>`;
+}
+
+/** Options for {@link lanesBoard}. */
+export interface LanesBoardOptions {
+  /** Zone ids of the lanes, top to bottom (2–5). */
+  readonly lanes: readonly string[];
+  /** The time axis id, drawn left to right below the lanes. */
+  readonly time: string;
+}
+
+/**
+ * Lanes × time: horizontal lane zones with one shared time axis below them. A card's x
+ * position says when, its lane zone says what. Unlike `gridBoard`, the lanes are horizontal
+ * and a time axis carries values; `gridBoard` draws columns or row × column cells.
+ */
+export function lanesBoard({ lanes, time }: LanesBoardOptions): string {
+  assertIds('lanes lane', lanes, 2, 5);
+  assertId('lanes time axis', time);
+  if (lanes.includes(time)) throw new Error('lanes time axis must differ from the lane ids');
+  const width = 960;
+  const height = 660;
+  const pad = 24;
+  const gap = 10;
+  const top = pad;
+  const lanesBottom = 516;
+  const laneHeight = (lanesBottom - top - gap * (lanes.length - 1)) / lanes.length;
+  const zones = lanes.map((id, index) => {
+    const y = top + index * (laneHeight + gap);
+    return (
+      `  <g data-zone="${id}">\n` +
+      `    <rect class="zone" x="${pad}" y="${round(y)}" width="${width - pad * 2}" height="${round(laneHeight)}" rx="16" />\n` +
+      `    <text class="zone-label" data-text="zone.${id}" x="${pad + 16}" y="${round(y + 32)}" text-anchor="start">${id}</text>\n` +
+      `  </g>`
+    );
+  });
+  const left = pad + 24;
+  const right = width - pad - 24;
+  const lineY = 556;
+  const ticks: string[] = [];
+  for (let index = 0; index < 5; index += 1) {
+    const x = left + ((right - left) * index) / 4;
+    const half = index === 0 || index === 4 ? 12 : 8;
+    ticks.push(
+      `<path class="tick" d="M ${round(x)} ${lineY - half} L ${round(x)} ${lineY + half}" />`,
+    );
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" class="libcon-lanes">
+${style('libcon-lanes', [
+  ...ZONE_STATE_CSS,
+  '.axis { fill: none; stroke: var(--ink); stroke-opacity: 0.82; stroke-width: 4; stroke-linecap: round; }',
+  '.tick { fill: none; stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 2.2; stroke-linecap: round; }',
+  '.axis-word { fill: var(--ink); fill-opacity: 0.82; font-size: 18px; font-weight: 700; }',
+  '.axis-name { fill: var(--ink); fill-opacity: 0.62; font-size: 15px; font-weight: 700; letter-spacing: 0.12em; }',
+])}
+  <rect class="paper" x="4" y="4" width="${width - 8}" height="${height - 8}" rx="28" />
+${zones.join('\n')}
+  <path class="axis" data-axis="${time}" d="M ${left} ${lineY} L ${right} ${lineY}" />
+  ${ticks.join('\n  ')}
+  <text class="axis-word" data-text="axis.${time}.low" x="${left}" y="${lineY + 38}" text-anchor="start">${time}</text>
+  <text class="axis-word" data-text="axis.${time}.high" x="${right}" y="${lineY + 38}" text-anchor="end">${time}</text>
+  <text class="axis-name" data-text="axis.${time}.label" x="${round((left + right) / 2)}" y="${lineY + 74}" text-anchor="middle">${time}</text>
+</svg>`;
+}

@@ -5,14 +5,28 @@ Starting strings for common situations. Each is a valid LS string (checked again
 keep the shape: open → diverge → converge → commit. Times are the shipped defaults before
 scaling.
 
-The builder ships all ten situation recipes below as templates (`TEMPLATES` in
+The builder ships every situation recipe below as templates (`TEMPLATES` in
 `packages/structures/src/templates.ts`): **Kickoff**, **Retrospective**, **Get unstuck**,
 **Risk check**, **Choose among ideas**, **New team**, **Divided group**, **Peer help**,
-**Strategy check** and **Showcase**. The builder also offers string-level side boards
-(`parking-lot`, `agreements`, `decisions`), on by default in the recipes: they carry across
-every step and are reviewed in Next Step. Start from a template when it fits and adapt the
-invitations; pick the decision primitive deliberately (placement, held vote, consent, budget
-chips).
+**Strategy check**, **Showcase**, **Decide together**, **Find our purpose**, **Team health
+check and retro**, **Bring alignment**, **Blameless failure review** and **Tell our story**. The
+builder also offers string-level side boards (`parking-lot`, `agreements`, `decisions`), on by default in the
+recipes: they carry across every step and are reviewed in Next Step. Start from a template when
+it fits and adapt the invitations; pick the decision primitive deliberately (placement, held
+vote, consent, budget chips).
+
+The second-batch templates in brief (ids are their `TEMPLATES` entries):
+
+- **Team health check and retro** (`team-retro`) — Team Pulse Check → Lean Coffee → 15%
+  Solutions. Start from an anonymous pulse, talk through the next steps it suggests, then each
+  person picks a change within their reach.
+- **Bring alignment** (`bring-alignment`) — Nine Whys → Min Specs → Consent Round. Purpose,
+  then the few principles it needs, then proposals tested for consent.
+- **Blameless failure review** (`blameless-review`) — What So What Now What → 15% Solutions.
+  Review a failure without blame, name what kind of failure it was, and choose one small change
+  each; the Now What cards seed 15% Solutions.
+- **Tell our story** (`group-story`) — Critical Uncertainties → Statement Builder. Build the
+  futures the group might face, then assemble who/what/why into one sentence that holds in each.
 
 ---
 

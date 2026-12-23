@@ -6,7 +6,9 @@
 import {
   isCustomStructureId,
   structureDefinitionSchema,
+  TEAM_CONDITIONS,
   type StructureInput,
+  type TeamCondition,
 } from '@libcon/structures';
 
 /** The parts of a plan step the reconstruction reads (a resolved engine plan satisfies it). */
@@ -72,6 +74,16 @@ interface PlanArtifactLike {
   readonly maxPerEntry?: number;
   readonly perSlot?: boolean;
   readonly of?: string;
+  readonly scale?: string;
+  readonly criteria?: readonly {
+    readonly id?: string;
+    readonly label?: string;
+    readonly low?: string;
+    readonly high?: string;
+  }[];
+  readonly questions?: readonly { readonly id?: string; readonly label?: string }[];
+  readonly total?: string;
+  readonly anonymous?: true;
   readonly options?: readonly { readonly id?: string; readonly label?: string }[];
   readonly consent?: true;
   readonly prefix?: string;
@@ -96,10 +108,26 @@ interface PlanArtifactLike {
     readonly id?: string;
     readonly label?: string;
     readonly prompt?: string;
+    readonly capacity?: number;
   }[];
   readonly carryStatus?: readonly string[];
   readonly dropStatus?: readonly string[];
   readonly multiple?: boolean;
+  readonly grid?: {
+    readonly rows?: {
+      readonly kind?: string;
+      readonly of?: string;
+      readonly labels?: readonly { readonly id?: string; readonly label?: string }[];
+    };
+    readonly columns?: readonly {
+      readonly id?: string;
+      readonly label?: string;
+      readonly prompt?: string;
+      readonly cell?: string;
+    }[];
+    readonly scale?: { readonly min?: number; readonly max?: number };
+    readonly write?: string;
+  };
 }
 
 export interface PlanStructureLike {
@@ -108,6 +136,7 @@ export interface PlanStructureLike {
   readonly summary?: string;
   readonly promise?: string;
   readonly tips?: readonly string[];
+  readonly tends?: readonly string[];
   readonly invitation?: string;
   readonly attribution?: {
     readonly authors?: string;
@@ -150,6 +179,7 @@ function artifactKindFromPlan(artifact: PlanArtifactLike): Record<string, unknow
                         id: zone.id,
                         label: zone.label,
                         ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+                        ...(zone.capacity !== undefined ? { capacity: zone.capacity } : {}),
                       },
                     ]
                   : [],
@@ -219,6 +249,75 @@ function artifactKindFromPlan(artifact: PlanArtifactLike): Record<string, unknow
       return { kind: 'drawing' };
     case 'rating':
       return { kind: 'rating', of: artifact.of ?? '' };
+    case 'score': {
+      const criteria = (artifact.criteria ?? []).flatMap((criterion) =>
+        criterion.id !== undefined && criterion.label !== undefined
+          ? [
+              {
+                id: criterion.id,
+                label: criterion.label,
+                ...(criterion.low !== undefined ? { low: criterion.low } : {}),
+                ...(criterion.high !== undefined ? { high: criterion.high } : {}),
+              },
+            ]
+          : [],
+      );
+      const questions = (artifact.questions ?? []).flatMap((question) =>
+        question.id !== undefined && question.label !== undefined
+          ? [{ id: question.id, label: question.label }]
+          : [],
+      );
+      return {
+        kind: 'score',
+        ...(artifact.of !== undefined ? { of: artifact.of } : {}),
+        ...(criteria.length > 0 ? { criteria } : {}),
+        ...(questions.length > 0 ? { questions } : {}),
+        scale: artifact.scale ?? '',
+        ...(artifact.total === 'sum' || artifact.total === 'difference'
+          ? { total: artifact.total }
+          : {}),
+        ...(artifact.anonymous === true ? { anonymous: true } : {}),
+      };
+    }
+    case 'grid': {
+      const grid = artifact.grid;
+      if (grid === undefined) return { kind: 'none' };
+      const rows =
+        grid.rows?.kind === 'labels'
+          ? {
+              kind: 'labels' as const,
+              labels: (grid.rows.labels ?? []).flatMap((label) =>
+                label.id !== undefined && label.label !== undefined
+                  ? [{ id: label.id, label: label.label }]
+                  : [],
+              ),
+            }
+          : grid.rows?.kind === 'notes'
+            ? { kind: 'notes' as const, of: grid.rows.of ?? '' }
+            : { kind: 'people' as const };
+      return {
+        kind: 'grid',
+        rows,
+        columns: (grid.columns ?? []).flatMap((column) =>
+          column.id !== undefined && column.label !== undefined
+            ? [
+                {
+                  id: column.id,
+                  label: column.label,
+                  cell:
+                    column.cell === 'text' ? 'text' : column.cell === 'score' ? 'score' : 'tick',
+                  ...(column.prompt !== undefined ? { prompt: column.prompt } : {}),
+                },
+              ]
+            : [],
+        ),
+        ...(grid.scale?.min !== undefined && grid.scale.max !== undefined
+          ? { scale: { min: grid.scale.min, max: grid.scale.max } }
+          : {}),
+        write:
+          grid.write === 'any' ? 'any' : grid.write === 'others-rows' ? 'others-rows' : 'own-row',
+      };
+    }
     default:
       return { kind: 'none' };
   }
@@ -421,6 +520,13 @@ export function structureDefinitionFromPlan(
     summary: structure.summary,
     ...(structure.promise !== undefined ? { promise: structure.promise } : {}),
     ...(structure.tips !== undefined ? { tips: [...structure.tips] } : {}),
+    ...(structure.tends !== undefined
+      ? {
+          tends: structure.tends.filter((condition): condition is TeamCondition =>
+            (TEAM_CONDITIONS as readonly string[]).includes(condition),
+          ),
+        }
+      : {}),
     invitation: structure.invitation,
     attribution: {
       authors: structure.attribution?.authors ?? structure.title,

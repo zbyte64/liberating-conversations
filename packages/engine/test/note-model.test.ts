@@ -18,6 +18,8 @@ import {
 import type { LsStringPlan, StructurePlan } from '../src/index.js';
 import {
   ATTACH_FIXTURE,
+  GROUPED_ZONES_FIXTURE,
+  HELD_ZONES_FIXTURE,
   ONE_TWO_FOUR_ALL,
   ZONED_FIXTURE,
   startOf,
@@ -190,6 +192,123 @@ describe('a notes artifact is a board of cards', () => {
     const half = host.run('ada', { type: 'moveNote', artifactId: 'notes', noteId, x: 0.4 });
     expect(half.accepted).toBe(false);
     if (!half.accepted) expect(half.reason).toBe('invalid');
+  });
+
+  it('refuses a move into a full zone, allows moves within capacity, and frees a spot when a card leaves', () => {
+    const { host } = newHost();
+    host.run('host', startOf(ZONED_FIXTURE));
+    for (const text of ['one', 'two', 'three']) {
+      host.run('ada', { type: 'postNote', artifactId: 'notes', text });
+    }
+    const [first, second, third] = cardsOf(host, 'ada') as [Artifact, Artifact, Artifact];
+    const firstId = first.noteId as string;
+    const secondId = second.noteId as string;
+    const thirdId = third.noteId as string;
+    const place = (noteId: string, zone: string) =>
+      host.run('ada', { type: 'moveNote', artifactId: 'notes', noteId, zone });
+
+    expect(place(firstId, 'now').accepted).toBe(true);
+    expect(place(secondId, 'now').accepted).toBe(true);
+    const refused = place(thirdId, 'now');
+    expect(refused.accepted).toBe(false);
+    if (!refused.accepted) {
+      expect(refused.reason).toBe('zone-full');
+      expect(refused.detail).toMatch(/full/);
+    }
+    expect(cardsOf(host, 'ada').find((card) => card.noteId === thirdId)?.zone).toBeUndefined();
+
+    // A card already in the full zone keeps it on a position move and on a same-zone move.
+    const reposition = host.run('ada', {
+      type: 'moveNote',
+      artifactId: 'notes',
+      noteId: firstId,
+      x: 0.4,
+      y: 0.6,
+    });
+    expect(reposition.accepted).toBe(true);
+    expect(cardsOf(host, 'ada').find((card) => card.noteId === firstId)?.zone).toBe('now');
+    expect(place(firstId, 'now').accepted).toBe(true);
+
+    // Moving a card out opens the spot for the next one.
+    expect(place(firstId, 'next').accepted).toBe(true);
+    expect(place(thirdId, 'now').accepted).toBe(true);
+  });
+
+  it('counts a zone capacity per group board on a group-visible step', () => {
+    const { host } = newHost();
+    for (const [peer, name] of [
+      ['dee', 'Dee'],
+      ['eve', 'Eve'],
+    ] as const) {
+      host.knock({ peer, name });
+      const admitted = host.run('host', { type: 'admit', peer });
+      expect(admitted.accepted).toBe(true);
+    }
+    host.run('host', startOf(GROUPED_ZONES_FIXTURE));
+    expect(host.state.groups).toHaveLength(2);
+    const [groupA, groupB] = host.state.groups;
+    if (groupA === undefined || groupB === undefined) throw new Error('two groups are seated');
+    expect(groupA.members).toHaveLength(3);
+    expect(groupB.members).toHaveLength(3);
+
+    const post = (peer: string): string => {
+      const result = host.run(peer, {
+        type: 'postNote',
+        artifactId: 'notes',
+        text: `${peer}'s card`,
+      });
+      expect(result.accepted).toBe(true);
+      const card = cardsOf(host, peer)[0];
+      if (card?.noteId === undefined) throw new Error(`${peer} has a card`);
+      return card.noteId;
+    };
+    const aCards = groupA.members.map(post);
+    const bCards = groupB.members.map(post);
+    const place = (peer: string, noteId: string) =>
+      host.run(peer, { type: 'moveNote', artifactId: 'notes', noteId, zone: 'now' });
+
+    // Each group fills the capacity-1 zone on its own board without blocking the other.
+    expect(place(groupA.members[0] as string, aCards[0] as string).accepted).toBe(true);
+    expect(place(groupB.members[0] as string, bCards[0] as string).accepted).toBe(true);
+    const third = place(groupA.members[1] as string, aCards[1] as string);
+    expect(third.accepted).toBe(false);
+    if (!third.accepted) {
+      expect(third.reason).toBe('zone-full');
+      expect(third.detail).toContain('1 of 1 cards on your board');
+    }
+    const otherThird = place(groupB.members[1] as string, bCards[1] as string);
+    expect(otherThird.accepted).toBe(false);
+    if (!otherThird.accepted) {
+      expect(otherThird.reason).toBe('zone-full');
+      expect(otherThird.detail).toContain('1 of 1 cards on your board');
+    }
+  });
+
+  it('counts a held card only on its author’s board', () => {
+    const { host } = newHost();
+    host.run('host', startOf(HELD_ZONES_FIXTURE));
+    const post = (peer: string, text: string): string => {
+      expect(host.run(peer, { type: 'postNote', artifactId: 'notes', text }).accepted).toBe(true);
+      const card = cardsOf(host, peer).find((value) => value.text === text);
+      if (card?.noteId === undefined) throw new Error(`${peer}'s card has an id`);
+      return card.noteId;
+    };
+    const adaOne = post('ada', 'ada one');
+    const adaTwo = post('ada', 'ada two');
+    const boOne = post('bo', 'bo one');
+    const boTwo = post('bo', 'bo two');
+    const place = (peer: string, noteId: string) =>
+      host.run(peer, { type: 'moveNote', artifactId: 'notes', noteId, zone: 'now' });
+
+    expect(place('ada', adaOne).accepted).toBe(true);
+    const adaSecond = place('ada', adaTwo);
+    expect(adaSecond.accepted).toBe(false);
+    if (!adaSecond.accepted) expect(adaSecond.detail).toContain('1 of 1 cards on your board');
+    // Bo's board does not show Ada's held card, so Bo's first card fills the zone on his board.
+    expect(place('bo', boOne).accepted).toBe(true);
+    const boSecond = place('bo', boTwo);
+    expect(boSecond.accepted).toBe(false);
+    if (!boSecond.accepted) expect(boSecond.detail).toContain('1 of 1 cards on your board');
   });
 
   it('tearing a card off removes it from the board, keeps it in the record, and the event carries it', () => {

@@ -10,7 +10,12 @@ import {
   artifactIdSchema,
   boardIdSchema,
   boardSchema,
+  gridColumnSchema,
+  gridRowsSchema,
+  gridScaleSchema,
+  gridWriteSchema,
   stepVisibilitySchema,
+  teamConditionSchema,
   tempoSchema,
   zoneSchema,
 } from './schema.js';
@@ -58,6 +63,27 @@ const planSlotsSchema = z
   )
   .max(8);
 
+const gridPlanSchema = z
+  .object({
+    rows: gridRowsSchema,
+    columns: z.array(gridColumnSchema).min(1).max(8),
+    scale: gridScaleSchema.optional(),
+    write: gridWriteSchema,
+  })
+  .refine((grid) => new Set(grid.columns.map((column) => column.id)).size === grid.columns.length, {
+    message: 'grid column ids must be unique',
+  })
+  .refine(
+    (grid) => {
+      const scores = grid.columns.some((column) => column.cell === 'score');
+      return scores ? grid.scale !== undefined : grid.scale === undefined;
+    },
+    { message: 'a grid with a score column needs a scale, and only then' },
+  )
+  .refine((grid) => grid.write === 'any' || grid.rows.kind === 'people', {
+    message: 'own-row and others-rows need people rows',
+  });
+
 const artifactPlanSchema = z.object({
   id: artifactIdSchema,
   kind: z.enum([
@@ -72,6 +98,8 @@ const artifactPlanSchema = z.object({
     'links',
     'drawing',
     'rating',
+    'grid',
+    'score',
   ]),
   scope: z.enum(['participant', 'group']),
   carry: z.enum(['none', 'own', 'group']),
@@ -83,10 +111,30 @@ const artifactPlanSchema = z.object({
   maxPerEntry: z.number().int().min(1).max(100).optional(),
   perSlot: z.boolean().optional(),
   of: artifactIdSchema.optional(),
+  scale: z.enum(['1-3', '1-5', '0-10', 'rag']).optional(),
+  criteria: z
+    .array(
+      z.object({
+        id: artifactIdSchema,
+        label: z.string().min(1).max(64),
+        low: z.string().min(1).max(32).optional(),
+        high: z.string().min(1).max(32).optional(),
+      }),
+    )
+    .min(1)
+    .max(3)
+    .optional(),
+  questions: z
+    .array(z.object({ id: artifactIdSchema, label: z.string().min(1).max(160) }))
+    .min(1)
+    .max(12)
+    .optional(),
+  total: z.enum(['sum', 'difference']).optional(),
+  anonymous: z.literal(true).optional(),
   options: z
     .array(z.object({ id: artifactIdSchema, label: z.string().min(1).max(64) }))
     .min(2)
-    .max(5)
+    .max(8)
     .optional(),
   consent: z.literal(true).optional(),
   prefix: z.string().min(1).max(60).optional(),
@@ -110,6 +158,7 @@ const artifactPlanSchema = z.object({
   carryStatus: z.array(z.string()).max(4).optional(),
   dropStatus: z.array(z.string()).max(4).optional(),
   multiple: z.boolean().optional(),
+  grid: gridPlanSchema.optional(),
 });
 
 const surfacePlanSchema = z.object({
@@ -171,6 +220,14 @@ export const structurePlanSchema = z
     summary: z.string().min(1).max(400),
     promise: z.string().min(1).max(160).optional(),
     tips: z.array(z.string().min(1).max(240)).max(3).optional(),
+    tends: z
+      .array(teamConditionSchema)
+      .min(1)
+      .max(3)
+      .refine((conditions) => new Set(conditions).size === conditions.length, {
+        message: 'tends must be unique',
+      })
+      .optional(),
     invitation: z.string().min(1).max(600),
     attribution: planAttributionSchema,
     summaryScreen: z

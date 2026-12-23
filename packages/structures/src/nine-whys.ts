@@ -56,6 +56,7 @@ export const nineWhys: StructureInput = {
   },
   invitation: 'What is the purpose behind what you care about doing?',
   serves: ['purpose'],
+  tends: ['direction'],
   produces: ['whys'],
   accepts: ['whys'],
   totalDurationMs: 2 * MINUTE + WHY_ROUNDS * MINUTE + 4 * MINUTE,

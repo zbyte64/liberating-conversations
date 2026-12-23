@@ -114,8 +114,8 @@ describe('votes budgets (ADR 0035 §12)', () => {
   });
 });
 
-describe('choice and consent (ADR 0035 §7, §12)', () => {
-  it('accepts two to five unique options and requires the consent trio when consent is true', () => {
+describe('choice and consent (ADR 0035 §7, §12; ADR 0044)', () => {
+  it('accepts two to eight unique options and requires the consent trio when consent is true', () => {
     const valid = artifactKindSchema.parse({
       kind: 'choice',
       of: 'ideas',
@@ -156,7 +156,17 @@ describe('choice and consent (ADR 0035 §7, §12)', () => {
       artifactKindSchema.safeParse({
         kind: 'choice',
         of: 'ideas',
-        options: Array.from({ length: 6 }, (_, index) => ({
+        options: Array.from({ length: 8 }, (_, index) => ({
+          id: `option-${index}`,
+          label: `Option ${index}`,
+        })),
+      }).success,
+    ).toBe(true);
+    expect(
+      artifactKindSchema.safeParse({
+        kind: 'choice',
+        of: 'ideas',
+        options: Array.from({ length: 9 }, (_, index) => ({
           id: `option-${index}`,
           label: `Option ${index}`,
         })),

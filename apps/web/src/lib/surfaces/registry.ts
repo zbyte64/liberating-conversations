@@ -28,6 +28,8 @@ export const SURFACE_COMPONENTS = [
   'topic-queue',
   'verdict-board',
   'statement-builder',
+  'grid-board',
+  'score-board',
 ] as const;
 
 /** A component name a definition may declare. */

@@ -86,6 +86,7 @@ import type {
   TimerState,
 } from './model.js';
 import { routedTo, routingOrder, type RoutedCard } from './routing.js';
+import { isScoreValue, parseScoreText, type ScoreValue } from './score.js';
 import { invitedPeerId, isSeatValue } from './seat.js';
 
 /** The capability each command requires. `null` means any admitted participant may send it. */
@@ -125,7 +126,9 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   vote: 'contribute',
   choose: 'contribute',
   placeCard: 'contribute',
+  setCell: 'contribute',
   rate: 'contribute',
+  score: 'contribute',
   postNote: 'contribute',
   joinCommitment: 'contribute',
   takeSeat: 'contribute',
@@ -155,6 +158,8 @@ const RELAYABLE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>> = {
   vote: true,
   choose: true,
   placeCard: true,
+  setCell: true,
+  score: true,
   markDone: true,
   joinCommitment: true,
 };
@@ -178,6 +183,8 @@ function decorateRelayed(result: CommandResult, relayedBy: string | undefined): 
         case 'voted':
         case 'chose':
         case 'placed':
+        case 'cellSet':
+        case 'scored':
           return { ...event, relayedBy, artifact: { ...event.artifact, relayedBy } };
         case 'doneMarked':
         case 'commitmentJoined':
@@ -300,8 +307,12 @@ export function validateCommand(
         return choose(state, author, command, context);
       case 'placeCard':
         return placeCard(state, author, command, context);
+      case 'setCell':
+        return setCell(state, author, command, context);
       case 'rate':
         return rate(state, author, command, context);
+      case 'score':
+        return score(state, author, command, context);
       case 'postNote':
         return postNote(state, author, command, context);
       case 'joinCommitment':
@@ -1331,6 +1342,17 @@ function contributesValue(declared: ArtifactPlan, value: Artifact): boolean {
       return Object.keys(choicesOf(value)).length > 0;
     case 'placement':
       return Object.keys(placementsOf(value)).length > 0;
+    case 'grid':
+      return Object.keys(cellsOf(value)).length > 0;
+    case 'score': {
+      const parsed = parseScoreText(value.text);
+      return (
+        parsed !== null &&
+        (Object.keys(parsed.scores).length > 0 ||
+          Object.keys(parsed.answers).length > 0 ||
+          parsed.aggregate !== null)
+      );
+    }
     default:
       return value.text.trim() !== '';
   }
@@ -1480,7 +1502,9 @@ const GATE_REACTIVE: Readonly<Partial<Record<Command['type'], true>>> = {
   vote: true,
   choose: true,
   placeCard: true,
+  setCell: true,
   rate: true,
+  score: true,
   setPosition: true,
   link: true,
   draw: true,
@@ -2860,6 +2884,12 @@ function postNote(
   if (declared.kind === 'placement') {
     return reject('invalid', `${declared.id} is written with placeCard`);
   }
+  if (declared.kind === 'score') {
+    return reject('invalid', `${declared.id} is written with score`);
+  }
+  if (declared.kind === 'grid') {
+    return reject('invalid', `${declared.id} is written with setCell`);
+  }
   if (declared.kind === 'links' || declared.kind === 'drawing') {
     return reject(
       'invalid',
@@ -3190,6 +3220,109 @@ function choose(
 }
 
 /**
+ * Score one card on one criterion, or answer one survey question (ADR 0042). Each owner has
+ * one record per artifact in the step: a re-score replaces the earlier value in place, and
+ * the record keeps the held flag while the artifact is sealed.
+ */
+function score(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'score' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'score') {
+    return reject('unknown-artifact', `this step collects no scores under ${command.artifactId}`);
+  }
+  // An anonymous survey stops taking answers once it is open (released), and a later step
+  // that redeclares it unheld is read-only: a late answer would arrive already attributed.
+  if (
+    declared.anonymous === true &&
+    (declared.held !== true || releasedAt(state, step.id, declared.id))
+  ) {
+    return reject('anonymous-closed', 'an anonymous survey stops taking answers once it is open');
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const scale = declared.scale;
+  if (scale === undefined) return reject('invalid', `${declared.id} declares no scale`);
+  const survey = declared.questions !== undefined;
+  let text: string;
+  if (survey) {
+    if (
+      typeof command.question !== 'string' ||
+      command.noteId !== undefined ||
+      command.criterion !== undefined
+    ) {
+      return reject('invalid', 'a survey answer names one question and no card or criterion');
+    }
+    if (!(declared.questions ?? []).some((question) => question.id === command.question)) {
+      return reject('invalid', `${command.question} is not a question of ${declared.id}`);
+    }
+    if (!isScoreValue(scale, command.value)) {
+      return reject('invalid', `${String(command.value)} is not a value on ${declared.id}'s scale`);
+    }
+  } else {
+    if (
+      typeof command.noteId !== 'string' ||
+      typeof command.criterion !== 'string' ||
+      command.question !== undefined
+    ) {
+      return reject('invalid', 'a card score names one card and one criterion');
+    }
+    if (!liveCard(state, step.id, declared.of ?? '', command.noteId)) {
+      return reject('unknown-note', `no live card ${command.noteId} on ${declared.of ?? ''}`);
+    }
+    if (!(declared.criteria ?? []).some((criterion) => criterion.id === command.criterion)) {
+      return reject('invalid', `${command.criterion} is not a criterion of ${declared.id}`);
+    }
+    if (!isScoreValue(scale, command.value)) {
+      return reject('invalid', `${String(command.value)} is not a value on ${declared.id}'s scale`);
+    }
+  }
+  const owner = ownerOf(state, from, declared.scope === 'group');
+  if (owner === undefined) {
+    return reject('no-core-group', `${from} is not in a group this step writes to`);
+  }
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.owner === owner,
+  );
+  const parsed = current === undefined ? null : parseScoreText(current.text);
+  if (survey) {
+    const answers: Record<string, ScoreValue> = { ...(parsed?.answers ?? {}) };
+    answers[command.question as string] = command.value;
+    text = JSON.stringify({ answers });
+  } else {
+    const scores: Record<string, Record<string, ScoreValue>> = {};
+    for (const [noteId, byCriterion] of Object.entries(parsed?.scores ?? {})) {
+      scores[noteId] = { ...byCriterion };
+    }
+    const noteId = command.noteId as string;
+    scores[noteId] = { ...(scores[noteId] ?? {}), [command.criterion as string]: command.value };
+    text = JSON.stringify({ scores });
+  }
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner,
+    scope: declared.scope,
+    text,
+    ...heldFlag(state, step.id, declared, owner),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'scored', artifact }] };
+}
+
+/**
  * Place one card of a `placement` artifact on its axes (ADR 0035 §2). The given axes merge
  * with the card's other axes at three decimals; `null` takes the card off the sender's map.
  * A group-scoped placement writes the group's value, so any member may move any card.
@@ -3379,9 +3512,33 @@ function colorNote(
 }
 
 /**
+ * Whether `value` sits on `from`'s board for zone capacity (ADR 0044): a held card is visible
+ * only to its author, and a step that is not shared with the whole room (`visibility` other
+ * than `all`) shows the mover only their own and their group's cards. Inside a cohort span
+ * the mover's group is their open node; otherwise it is the step's seated group.
+ */
+function shownOnMoverBoard(
+  state: SessionState,
+  step: StepPlan,
+  from: string,
+  value: Artifact,
+): boolean {
+  if (value.held === true && value.owner !== from) return false;
+  if (step.visibility === 'all') return true;
+  const sender = memberOf(state, from);
+  if (sender?.agent === true) return value.owner === from;
+  if (value.owner === from) return true;
+  const group =
+    (state.cohorts !== null ? openNodeOf(state.cohorts, from) : undefined) ?? groupOf(state, from);
+  if (group === undefined) return false;
+  return value.owner === group.id || group.members.includes(value.owner);
+}
+
+/**
  * Move one of the sender's own cards (ADR 0040 §7): a position (fractions of the board, 0–1),
  * a zone its artifact declares, or both. A position-only move keeps the stored zone; a
  * zone-only move leaves `pos` unchanged; a zone the artifact does not declare is refused.
+ * Zone capacity counts the cards on the mover's board (ADR 0044).
  */
 function moveNote(
   state: SessionState,
@@ -3418,8 +3575,25 @@ function moveNote(
   }
   if (hasZone) {
     const declared = found.step.artifacts.find((artifact) => artifact.id === command.artifactId);
-    if (!declared?.zones?.some((zone) => zone.id === command.zone)) {
+    const zone = declared?.zones?.find((candidate) => candidate.id === command.zone);
+    if (!zone) {
       return reject('invalid', `${command.zone} is not a zone of ${command.artifactId}`);
+    }
+    if (zone.capacity !== undefined && found.artifact.zone !== zone.id) {
+      const occupants = state.artifacts.filter(
+        (value) =>
+          value.stepId === found.step.id &&
+          value.artifactId === command.artifactId &&
+          value.zone === zone.id &&
+          value.noteId !== found.artifact.noteId &&
+          shownOnMoverBoard(state, found.step, from, value),
+      ).length;
+      if (occupants >= zone.capacity) {
+        return reject(
+          'zone-full',
+          `the ${zone.label ?? zone.id} zone is full (${occupants} of ${zone.capacity} cards on your board)`,
+        );
+      }
     }
   }
   return {
@@ -4198,6 +4372,146 @@ export function choicesOf(artifact: Artifact): Readonly<Record<string, string>> 
   } catch {
     return {};
   }
+}
+
+/** One author's grid cells: `{ [rowId]: { [columnId]: value } }` (ADR 0043). */
+export type GridCellValue = boolean | number | string;
+export type GridCells = Readonly<Record<string, Readonly<Record<string, GridCellValue>>>>;
+
+/** The cells one value carries, parsed (absent or malformed: none). */
+export function cellsOf(artifact: Artifact | undefined): GridCells {
+  if (artifact === undefined) return {};
+  try {
+    const parsed = JSON.parse(artifact.text) as unknown;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    const cells: Record<string, Record<string, GridCellValue>> = {};
+    for (const [row, value] of Object.entries(parsed)) {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+      const columns: Record<string, GridCellValue> = {};
+      for (const [column, cell] of Object.entries(value)) {
+        if (typeof cell === 'boolean' || typeof cell === 'number' || typeof cell === 'string') {
+          columns[column] = cell;
+        }
+      }
+      if (Object.keys(columns).length > 0) cells[row] = columns;
+    }
+    return cells;
+  } catch {
+    return {};
+  }
+}
+
+/** The longest text a grid cell holds, in characters (ADR 0043). */
+const GRID_TEXT_LIMIT = 140;
+
+/**
+ * Set or clear one cell of a `grid` artifact (ADR 0043). Each author's cells live in one value
+ * they own (`{ [row]: { [column]: value } }`), so several people may write in one cell and a
+ * clear removes only the sender's entry. The row must resolve for the grid's row source and
+ * the write rule; the value must match the column's cell type.
+ */
+function setCell(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'setCell' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'grid' || declared.grid === undefined) {
+    return reject('unknown-artifact', `this step collects no grid under ${command.artifactId}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const grid = declared.grid;
+  const column = grid.columns.find((candidate) => candidate.id === command.column);
+  if (!column) {
+    return reject('invalid', `${command.column} is not a column of ${declared.id}`);
+  }
+  const rows = grid.rows;
+  if (rows.kind === 'people') {
+    if (!memberOf(state, command.row)) {
+      return reject('unknown-peer', `${command.row} is not in the room`);
+    }
+    if (grid.write === 'own-row' && command.row !== from) {
+      return reject('invalid', 'you may write only your own row');
+    }
+    if (grid.write === 'others-rows' && command.row === from) {
+      return reject('invalid', 'write in everyone’s row except your own');
+    }
+  } else if (rows.kind === 'labels') {
+    if (!rows.labels.some((label) => label.id === command.row)) {
+      return reject('invalid', `${command.row} is not a row of ${declared.id}`);
+    }
+  } else if (!liveCard(state, step.id, rows.of, command.row)) {
+    return reject('unknown-note', `no live card ${command.row} on ${rows.of}`);
+  }
+  let value: GridCellValue | null;
+  if (command.value === null) {
+    value = null;
+  } else if (column.cell === 'tick') {
+    if (typeof command.value !== 'boolean') {
+      return reject('invalid', `${column.id} holds a tick, true or false`);
+    }
+    value = command.value ? true : null;
+  } else if (column.cell === 'text') {
+    if (typeof command.value !== 'string') {
+      return reject('invalid', `${column.id} holds a short text`);
+    }
+    const text = command.value.trim();
+    if (text === '') return reject('empty-note', 'a cell text needs some text');
+    if (text.length > GRID_TEXT_LIMIT) {
+      return reject('invalid', `a cell text is at most ${GRID_TEXT_LIMIT} characters`);
+    }
+    value = text;
+  } else {
+    if (typeof command.value !== 'number' || !Number.isInteger(command.value)) {
+      return reject('invalid', `${column.id} holds a whole-number score`);
+    }
+    const scale = grid.scale ?? { min: 1, max: 5 };
+    if (command.value < scale.min || command.value > scale.max) {
+      return reject('invalid', `a score on ${declared.id} runs from ${scale.min} to ${scale.max}`);
+    }
+    value = command.value;
+  }
+  const owner = ownerOf(state, from, declared.scope === 'group');
+  if (owner === undefined) {
+    return reject('no-core-group', `${from} is not in a group this step writes to`);
+  }
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.owner === owner,
+  );
+  const cells: Record<string, Record<string, GridCellValue>> = {};
+  for (const [row, columns] of Object.entries(cellsOf(current))) {
+    cells[row] = { ...columns };
+  }
+  if (value === null) {
+    const rowCells = cells[command.row];
+    if (rowCells !== undefined) {
+      delete rowCells[command.column];
+      if (Object.keys(rowCells).length === 0) delete cells[command.row];
+    }
+  } else {
+    cells[command.row] = { ...(cells[command.row] ?? {}), [command.column]: value };
+  }
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner,
+    scope: declared.scope,
+    text: JSON.stringify(cells),
+    ...heldFlag(state, step.id, declared, owner),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'cellSet', artifact }] };
 }
 
 /** One owner's card placements: `{ [noteId]: { [axis]: number } }` (ADR 0035 §2). */
