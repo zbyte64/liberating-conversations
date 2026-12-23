@@ -1,85 +1,400 @@
 {
   "schemaVersion": 2,
-  "title": "Liberating Conversations",
+  "generatedAt": "2026-12-23T18:59:24+00:00",
+  "title": "Design System: Liberating Conversations",
   "seededFrom": "seed:eafc1757a9163307",
   "extensions": {
     "colorMeta": {
       "field": {
-        "role": "base-100 surface; the step fills it edge to edge",
+        "role": "neutral",
+        "displayName": "Daylight Field",
+        "canonical": "#eef0f5",
+        "usage": "base-100 surface; the step fills it edge to edge",
+        "night": "#14161f",
         "tonalRamp": [
-          "#14161f",
-          "#2b2f45",
-          "#4a5070",
-          "#6f7593",
-          "#9aa0b8",
-          "#c3c8d6",
-          "#dde1ea",
-          "#eef0f5"
+          "#0b0b0c",
+          "#262628",
+          "#444548",
+          "#64666a",
+          "#87898d",
+          "#adaeb1",
+          "#d0d1d3",
+          "#eeeef0"
+        ]
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Sheet",
+        "canonical": "#ffffff",
+        "usage": "lifted surface for inputs and string cards",
+        "night": "#1c1f2b",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#aeaeae",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#d6dae5",
+        "usage": "1px borders on sheets and fields",
+        "night": "#2b2f45",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#25262b",
+          "#42454b",
+          "#63666f",
+          "#868992",
+          "#abaeb5",
+          "#cfd1d6",
+          "#edeef2"
         ]
       },
       "ink": {
-        "role": "all text, rail glyphs, solid primary action",
+        "role": "primary",
+        "displayName": "Ink",
+        "canonical": "#12141c",
+        "usage": "all text, rail glyphs, the solid primary action",
+        "night": "#f4f5fa",
         "tonalRamp": [
-          "#0b0c10",
-          "#12141c",
-          "#2a2d3a",
-          "#4a4e5e",
-          "#72778a",
-          "#a4a9b8",
-          "#d0d4de",
-          "#f4f5fa"
+          "#0a0b0e",
+          "#25262b",
+          "#43454c",
+          "#63666f",
+          "#868992",
+          "#abaeb5",
+          "#cfd1d6",
+          "#edeef2"
+        ]
+      },
+      "paper-ink": {
+        "role": "neutral",
+        "displayName": "Paper Ink",
+        "canonical": "#ffffff",
+        "usage": "text on the solid ink action",
+        "night": "#14161f",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#aeaeae",
+          "#d1d1d1",
+          "#eeeeee"
         ]
       },
       "slate": {
-        "role": "secondary surface; night hairline",
+        "role": "neutral",
+        "displayName": "Slate",
+        "canonical": "#2b2f45",
+        "usage": "secondary surface; night hairline",
+        "night": "#2b2f45",
         "tonalRamp": [
-          "#0f1119",
-          "#1c1f2e",
-          "#2b2f45",
-          "#474c66",
-          "#6b7190",
-          "#9499b3",
-          "#c4c8d9",
-          "#eceef5"
+          "#0a0b11",
+          "#232631",
+          "#404455",
+          "#60657c",
+          "#83889f",
+          "#a9adbf",
+          "#cdd0de",
+          "#eceef8"
         ]
       },
       "now-amber": {
-        "role": "now: running time, unseen badge, just-arrived ring",
+        "role": "secondary",
+        "displayName": "Now Amber",
+        "canonical": "#ffc21a",
+        "usage": "\"now\" only: running time, unseen counts, just-arrived ring",
+        "night": "#ffcf3f",
         "tonalRamp": [
-          "#241a00",
-          "#4a3600",
-          "#7a5a00",
-          "#a87c00",
-          "#d99f10",
-          "#ffc21a",
-          "#ffd966",
-          "#fff3cc"
+          "#160800",
+          "#3a2000",
+          "#633c00",
+          "#8f5a00",
+          "#b18000",
+          "#cfa853",
+          "#eacd93",
+          "#ffecc4"
         ]
       },
-      "error": {
-        "role": "action-required state",
+      "now-amber-ink": {
+        "role": "secondary",
+        "displayName": "Amber Ink",
+        "canonical": "#241a00",
+        "usage": "text on amber fills",
+        "night": "#1a1400",
         "tonalRamp": [
-          "#2e0708",
-          "#5c0e12",
-          "#8a1820",
-          "#b4232a",
-          "#d24a4f",
-          "#eb7e82",
-          "#f6b9ba",
-          "#fde8e8"
+          "#0e0b05",
+          "#2b2619",
+          "#4c4430",
+          "#70654a",
+          "#93886e",
+          "#b6ad99",
+          "#d7d1c1",
+          "#f2eee3"
         ]
       },
       "info": {
-        "role": "informational state",
+        "role": "status",
+        "displayName": "Info",
+        "canonical": "#1d5fd1",
+        "usage": "states the participant must act on",
+        "night": "#7cc4ff",
         "tonalRamp": [
-          "#06142e",
-          "#0e2c63",
-          "#1a4a9e",
-          "#1d5fd1",
-          "#4d86e6",
-          "#82aef0",
-          "#bcd3f7",
-          "#eaf2fd"
+          "#000825",
+          "#052256",
+          "#13408d",
+          "#235fc8",
+          "#4c86ea",
+          "#80aefd",
+          "#afd2ff",
+          "#d7f0ff"
+        ]
+      },
+      "success": {
+        "role": "status",
+        "displayName": "Success",
+        "canonical": "#127254",
+        "usage": "states the participant must act on",
+        "night": "#7ce0c3",
+        "tonalRamp": [
+          "#000f08",
+          "#052e20",
+          "#14513c",
+          "#25765a",
+          "#53997d",
+          "#87bba4",
+          "#b5dbca",
+          "#dbf6e9"
+        ]
+      },
+      "warning": {
+        "role": "status",
+        "displayName": "Warning",
+        "canonical": "#9a5b00",
+        "usage": "states the participant must act on",
+        "night": "#ffb347",
+        "tonalRamp": [
+          "#160700",
+          "#3b1f00",
+          "#643900",
+          "#915609",
+          "#b47b40",
+          "#d1a478",
+          "#eccaaa",
+          "#ffead3"
+        ]
+      },
+      "error": {
+        "role": "status",
+        "displayName": "Error",
+        "canonical": "#b4232a",
+        "usage": "states the participant must act on",
+        "night": "#ff8a8a",
+        "tonalRamp": [
+          "#1f0001",
+          "#4b090c",
+          "#7d1b1e",
+          "#b22f31",
+          "#d75c58",
+          "#f08f88",
+          "#ffbbb5",
+          "#ffe0db"
+        ]
+      },
+      "note-mint": {
+        "role": "note-ink",
+        "displayName": "Mint",
+        "canonical": "#7ce0c3",
+        "usage": "participant note ink; author-chosen, fixed in both themes"
+      },
+      "note-coral": {
+        "role": "note-ink",
+        "displayName": "Coral",
+        "canonical": "#ff9e7a",
+        "usage": "participant note ink; author-chosen, fixed in both themes"
+      },
+      "note-periwinkle": {
+        "role": "note-ink",
+        "displayName": "Periwinkle",
+        "canonical": "#9db8ff",
+        "usage": "participant note ink; author-chosen, fixed in both themes"
+      },
+      "note-lilac": {
+        "role": "note-ink",
+        "displayName": "Lilac",
+        "canonical": "#d1b0ff",
+        "usage": "participant note ink; author-chosen, fixed in both themes"
+      },
+      "note-pink": {
+        "role": "note-ink",
+        "displayName": "Pink",
+        "canonical": "#ff9ec7",
+        "usage": "participant note ink; author-chosen, fixed in both themes"
+      },
+      "note-lime": {
+        "role": "note-ink",
+        "displayName": "Lime",
+        "canonical": "#c8e66b",
+        "usage": "participant note ink; author-chosen, fixed in both themes"
+      },
+      "note-text": {
+        "role": "neutral",
+        "displayName": "Note Text",
+        "canonical": "#14161f",
+        "usage": "text on every note ink, both themes",
+        "tonalRamp": [
+          "#0a0b0e",
+          "#25262b",
+          "#43454c",
+          "#636670",
+          "#868993",
+          "#abadb6",
+          "#cfd1d7",
+          "#edeef3"
+        ]
+      },
+      "cat-connect": {
+        "role": "category",
+        "displayName": "Connect",
+        "canonical": "#a8385a",
+        "usage": "Meet each other and hear every voice; prompt card border and label, never a note fill",
+        "night": "#f291ac",
+        "tonalRamp": [
+          "#1b0208",
+          "#441121",
+          "#72263d",
+          "#a43c5b",
+          "#c8657e",
+          "#e493a5",
+          "#fbbeca",
+          "#ffe1ea"
+        ]
+      },
+      "cat-ideas": {
+        "role": "category",
+        "displayName": "Ideas",
+        "canonical": "#a84f1c",
+        "usage": "Come up with many ideas, then build on the best; prompt card border and label, never a note fill",
+        "night": "#f3a06e",
+        "tonalRamp": [
+          "#190500",
+          "#411903",
+          "#6e310e",
+          "#9d4b1d",
+          "#c1724a",
+          "#dd9d7e",
+          "#f6c5ae",
+          "#ffe6d6"
+        ]
+      },
+      "cat-understand": {
+        "role": "category",
+        "displayName": "Understand",
+        "canonical": "#4a7326",
+        "usage": "Make sense of what is going on; prompt card border and label, never a note fill",
+        "night": "#a9d27a",
+        "tonalRamp": [
+          "#050e01",
+          "#1a2d09",
+          "#324e1a",
+          "#4d732d",
+          "#719655",
+          "#9bb986",
+          "#c3d9b4",
+          "#e5f5da"
+        ]
+      },
+      "cat-help": {
+        "role": "category",
+        "displayName": "Help",
+        "canonical": "#0f6f69",
+        "usage": "Help one person with their challenge; prompt card border and label, never a note fill",
+        "night": "#63d0c4",
+        "tonalRamp": [
+          "#000f0d",
+          "#052d2a",
+          "#134f4b",
+          "#24746e",
+          "#529791",
+          "#86bab4",
+          "#b5dad6",
+          "#dbf5f2"
+        ]
+      },
+      "cat-decide": {
+        "role": "category",
+        "displayName": "Decide",
+        "canonical": "#2a56a3",
+        "usage": "Choose together what to focus on; prompt card border and label, never a note fill",
+        "night": "#94b4ff",
+        "tonalRamp": [
+          "#020a1e",
+          "#112549",
+          "#254379",
+          "#3a64ad",
+          "#6089cf",
+          "#8eafe7",
+          "#b9d2fc",
+          "#def0ff"
+        ]
+      },
+      "cat-act": {
+        "role": "category",
+        "displayName": "Act",
+        "canonical": "#5b44ad",
+        "usage": "Turn what we know into next steps; prompt card border and label, never a note fill",
+        "night": "#b8a6ff",
+        "tonalRamp": [
+          "#0b0620",
+          "#261c4d",
+          "#45367f",
+          "#6553b5",
+          "#8779d7",
+          "#aba3ee",
+          "#cec9ff",
+          "#ece9ff"
+        ]
+      },
+      "cat-reflect": {
+        "role": "category",
+        "displayName": "Reflect",
+        "canonical": "#86398a",
+        "usage": "Look back and learn from it; prompt card border and label, never a note fill",
+        "night": "#e59ce6",
+        "tonalRamp": [
+          "#150416",
+          "#39163b",
+          "#612d64",
+          "#8d4590",
+          "#b06cb3",
+          "#cf98d0",
+          "#eac1eb",
+          "#ffe4ff"
+        ]
+      },
+      "cat-other": {
+        "role": "category",
+        "displayName": "Other",
+        "canonical": "#555b6e",
+        "usage": "A custom structure; prompt card border and label, never a note fill",
+        "night": "#aab0c2",
+        "tonalRamp": [
+          "#090b10",
+          "#23262f",
+          "#404552",
+          "#606578",
+          "#83899a",
+          "#a9aebc",
+          "#cdd1db",
+          "#eceef6"
         ]
       }
     },
@@ -124,7 +439,15 @@
           "info": "#7cc4ff",
           "success": "#7ce0c3",
           "warning": "#ffb347",
-          "error": "#ff8a8a"
+          "error": "#ff8a8a",
+          "cat-connect": "#f291ac",
+          "cat-ideas": "#f3a06e",
+          "cat-understand": "#a9d27a",
+          "cat-help": "#63d0c4",
+          "cat-decide": "#94b4ff",
+          "cat-act": "#b8a6ff",
+          "cat-reflect": "#e59ce6",
+          "cat-other": "#aab0c2"
         }
       }
     },
@@ -156,34 +479,147 @@
     "breakpoints": {
       "companion": "360px",
       "sticky-narrow": "40rem",
-      "stage-wide": "48rem"
+      "stage-wide": "48rem",
+      "stage-pinned": "80rem"
     },
     "focus": {
       "ring": "2px solid ink, offset 2px",
       "stickyNote": "2px solid primary, offset 3px"
     }
   },
-  "components": {
-    "ds-button-primary": {
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one solid action per screen (Create a room, Start).",
       "html": "<button class=\"ds-button-primary\">Create a room</button>",
       "css": ".ds-button-primary { background: var(--color-primary); color: var(--color-primary-content); border-radius: 0.625rem; border: 1px solid transparent; padding: 0.75rem 1.5rem; font: inherit; font-weight: 600; }"
     },
-    "ds-button-outline": {
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Console Controls and sheet actions; inverts on press.",
       "html": "<button class=\"ds-button-outline\">Instructions</button>",
       "css": ".ds-button-outline { background: transparent; color: var(--color-base-content); border: 1px solid var(--color-base-content); border-radius: 0.625rem; padding: 0.75rem 1.5rem; font: inherit; font-weight: 600; }"
     },
-    "ds-rail-glyph": {
+    {
+      "name": "Rail Glyph",
+      "kind": "nav",
+      "refersTo": "rail-glyph",
+      "description": "Always-there action in the rail, glyph plus tracked-caps label.",
       "html": "<button class=\"ds-rail-glyph\" aria-label=\"Chat\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><path d=\"M4 5h16v11H8l-4 4z\"/></svg></button>",
       "css": ".ds-rail-glyph { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 9999px; border: 1px solid rgb(18 20 28 / 0.25); background: transparent; color: var(--color-base-content); }"
     },
-    "ds-sticky-note": {
+    {
+      "name": "Sticky Note",
+      "kind": "card",
+      "refersTo": "sticky-note",
+      "description": "The universal artifact: one contribution in its author's ink.",
       "html": "<article class=\"ds-sticky-note\"><p>Trust the quiet ones.</p><footer>Ada</footer></article>",
       "css": ".ds-sticky-note { background: var(--color-ink-1); color: var(--color-ink-text); border-radius: 0.9rem; padding: 0.85rem 0.95rem 0.6rem; box-shadow: var(--shadow-paper, 0 1px 2px rgb(20 22 31 / 0.14), 0 6px 14px -6px rgb(20 22 31 / 0.25)); rotate: var(--tilt, 0deg); }"
     },
-    "ds-time-pill": {
+    {
+      "name": "Time Pill",
+      "kind": "chip",
+      "refersTo": "time-pill",
+      "description": "The single timer on the stage; amber while running.",
       "html": "<p class=\"ds-time-pill\"><span>12:40</span></p>",
       "css": ".ds-time-pill { background: var(--color-accent); color: var(--color-accent-content); border-radius: 9999px; padding: 0.25rem 0.75rem; font-family: Archivo, ui-sans-serif, system-ui, sans-serif; font-stretch: 62%; font-weight: 800; font-variant-numeric: tabular-nums; font-size: 1.5rem; line-height: 1; }"
+    },
+    {
+      "name": "Prompt Card",
+      "kind": "card",
+      "refersTo": "prompt-card",
+      "description": "The step's words on the board, framed in its category hue, with pictograms and one-tap answers.",
+      "html": "<article class=\"ds-prompt\"><div class=\"ds-prompt-cat\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z\"/></svg><span>Ideas</span></div><h2 class=\"ds-prompt-title\">1 — Think alone</h2><ul class=\"ds-picto\"><li><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21a8 8 0 0 1 16 0\"/></svg><span>On your own</span></li><li><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z\"/></svg><span>Write</span></li><li><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/></svg><span>4 min</span></li></ul><p class=\"ds-prompt-text\">What is one thing we could each do, starting this week?</p><button class=\"ds-answer\" aria-pressed=\"true\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 10v12\"/><path d=\"M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z\"/></svg><span>Agree</span><b>1</b></button></article>",
+      "css": ".ds-prompt{font-family: Archivo, ui-sans-serif, system-ui, sans-serif; background:#ffffff;color:#12141c;border:3px solid #a84f1c;border-radius:0.9rem;padding:0.85rem 1rem 0.9rem;box-shadow:0 1px 2px rgb(20 22 31 / 0.14),0 6px 14px -6px rgb(20 22 31 / 0.25);max-width:28rem} .ds-prompt-cat{display:flex;gap:0.35rem;align-items:center;color:#a84f1c;font-size:0.75rem;font-weight:600;letter-spacing:0.14em;text-transform:uppercase} .ds-prompt-title{margin:0.4rem 0;font-size:2rem;font-weight:800;font-variation-settings:\"wdth\" 62;line-height:0.92;text-transform:uppercase} .ds-picto{display:flex;gap:1rem;list-style:none;margin:0.5rem 0;padding:0} .ds-picto li{display:flex;flex-direction:column;align-items:center;gap:0.2rem;font-size:0.8rem;font-weight:600} .ds-picto svg{width:26px;height:26px} .ds-prompt-text{font-size:1.125rem;line-height:1.4;max-width:40ch;margin:0.5rem 0} .ds-answer{font-family: Archivo, ui-sans-serif, system-ui, sans-serif; display:inline-flex;gap:0.4rem;align-items:center;min-height:2.75rem;padding:0 0.9rem;border:1px solid #12141c;border-radius:9999px;background:transparent;color:#12141c;font-weight:600;cursor:pointer} .ds-answer[aria-pressed=\"true\"]{background:color-mix(in oklab,#a84f1c 14%,transparent);box-shadow:0 0 0 2px #a84f1c} .ds-answer:hover{background:color-mix(in oklab,#12141c 6%,transparent)} .ds-answer:focus-visible{outline:2px solid #12141c;outline-offset:2px} .ds-answer:active{transform:scale(0.97)}"
+    },
+    {
+      "name": "Facilitator Card",
+      "kind": "card",
+      "refersTo": "prompt-card",
+      "description": "\"Only you\": the line to say and the step's advice; never shown to participants.",
+      "html": "<aside class=\"ds-fac\"><span class=\"ds-fac-tag\">Only you</span><p class=\"ds-fac-say\">\"Take two minutes alone and write your own first answers.\"</p><p class=\"ds-fac-tip\">Protect the silence; the solo step gives quieter people their opening.</p></aside>",
+      "css": ".ds-fac{font-family: Archivo, ui-sans-serif, system-ui, sans-serif; background:#ffffff;color:#12141c;border:1px dashed #d6dae5;border-radius:0.9rem;padding:0.85rem 1rem;max-width:22rem} .ds-fac-tag{display:inline-block;background:#12141c;color:#ffffff;border-radius:9999px;padding:0.1rem 0.55rem;font-size:0.7rem;font-weight:600;letter-spacing:0.14em;text-transform:uppercase} .ds-fac-say{font-style:italic;font-weight:600;margin:0.5rem 0 0.25rem} .ds-fac-tip{margin:0;font-size:0.9rem;color:#2b2f45}"
+    },
+    {
+      "name": "Symbol Card",
+      "kind": "card",
+      "refersTo": "sticky-note",
+      "description": "A note of one to three emoji, drawn large in its author's ink.",
+      "html": "<div class=\"ds-symbol\" role=\"img\" aria-label=\"Thinking, by Ana\"><span class=\"ds-symbol-glyphs\">🤔</span><span class=\"ds-symbol-by\">Ana</span></div>",
+      "css": ".ds-symbol{font-family: Archivo, ui-sans-serif, system-ui, sans-serif; background:#ff9e7a;color:#14161f;border-radius:0.9rem;padding:0.85rem 0.95rem 0.6rem;width:14rem;min-height:7rem;display:flex;flex-direction:column;align-items:center;justify-content:space-between;box-shadow:0 1px 2px rgb(20 22 31 / 0.14),0 6px 14px -6px rgb(20 22 31 / 0.25)} .ds-symbol-glyphs{font-size:3rem;line-height:1} .ds-symbol-by{align-self:flex-start;font-size:0.75rem;font-weight:600}"
     }
+  ],
+  "narrative": {
+    "northStar": "The Full-Bleed Step",
+    "overview": "Each step of a Liberating Structure owns the whole viewport. The board is the item, and the\nstep's words are on it: a prompt card, in the structure's category colour, heads the board, and\nthe notes that answer it stack under it. Everything else is a rail of line glyphs at the edge.\nThere are no toolbars, no framed regions and no infinite canvas: a participant sees the prompt\ncard, their notes under it, and the composer at hand. The facilitator sees the same stage plus an\n\"Only you\" card of what to say, and a console pill at the lower left: play or pause, Next step,\nand Controls.\n\nThe stage is built for people who read slowly, read little, or do not speak. Every step says\nwhat to do three ways at once: a pictogram strip (who, what, how long), a short prompt, and the\nfull instructions one tap away. Anyone can answer a prompt card with one tap, or post a symbol\ncard instead of words. A device can ask for the column view (one column of prompt cards and\ntheir notes) and for calm mode (no tilt, no motion, no pulse). Nothing on the stage talks down:\nthe copy stays plain and adult, the palette deep and quiet.\n\nThe field is the surface. By day it is a cool daylight grey; at night a deep slate. Both themes\nshare one grammar, so a participant who switches devices or systems finds the same layout with\nthe colours inverted. Ink carries the text, paper carries the participant's notes, and amber is\nkept for one job: \"now\", the running time and anything not yet seen.\n\nMotion is the step snap. When a step advances, the outgoing step slides up as one complete item\nand the incoming one settles in from below. Cards that carry over travel to their new places\ninstead of vanishing. Each motion is a state change; under reduced motion each one becomes an\ninstant change with a brief highlight.\n\nThe product is plain and privacy-literal (PRODUCT.md). The visual language is quiet on purpose:\nnothing on screen is decorative, and nothing claims more than the page can show.",
+    "keyCharacteristics": [
+      "One step, one viewport: the stage is a grid of top line, board and rail, not a page.",
+      "Prompt cards on the board, framed in their structure's category colour; notes stack under them.",
+      "Paper notes that float on the field: bright, rounded, slightly tilted, soft-shadowed.",
+      "A condensed heavy display voice for structure names, the time and the product name.",
+      "Line glyphs in a rail, each with a tracked-caps label beneath it.",
+      "Light and dark from one set of roles; the participant note inks never change.",
+      "Meaning is never colour alone: every colour that says something sits beside a glyph and a word."
+    ],
+    "rules": [
+      {
+        "name": "The Amber Rule",
+        "body": "Amber means now: the running time, an unseen count, a card that just arrived. Nothing else is amber.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink Rule",
+        "body": "Note cards carry dark text on every ink, in both themes. A note's colour is its author's choice, never its state.",
+        "section": "colors"
+      },
+      {
+        "name": "The Category Rule",
+        "body": "A category hue belongs to a structure and its prompts. A reply never takes its prompt's colour, and a category hue never appears without its glyph and name.",
+        "section": "colors"
+      },
+      {
+        "name": "The Paper Rule",
+        "body": "A card casts a paper shadow and nothing else casts shadow. A region is never boxed in a shadow; it is separated by tone.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do let each step fill the viewport: the board is the field, the prompt card sits on it, and the rail sits on its edge.",
+      "Do keep one timer, one prompt and one home for a participant's notes on every screen.",
+      "Do use Archivo's condensed heavy width for structure names, the step title, the time and the product name, and normal width for everything else.",
+      "Do pair every rail glyph with its tracked-caps label; a glyph is a line drawn in the ink colour at 1.5px stroke.",
+      "Do keep amber for now: the running time, an unseen count, a just-arrived card.",
+      "Do keep every participant note in one of the six inks with dark text, in both themes, and let its author choose which.",
+      "Do show who sees a card or a composer with a glyph and its label, never with colour.",
+      "Do tilt cards by their deterministic ±2° jitter and nothing more.",
+      "Do make every state change an instant change under reduced motion, with a brief outline on what moved.",
+      "Do keep the \"Read the original\" link and the Liberating Structures attribution reachable from the info drawer and the footer, as PRODUCT.md requires.",
+      "Do put the step's words on a prompt card on the board, and stack the notes that answer a prompt under it.",
+      "Do pair every colour that means something with a glyph and a word: a category with its glyph and name, an ink with its author's name, a count with its noun.",
+      "Do say each step three ways: pictograms, a short prompt, and the full instructions one tap away.",
+      "Do keep every step's own affordance available in the column view."
+    ],
+    "donts": [
+      "Don't draw a box around a region: separate regions by the field, not by a frame, border or card.",
+      "Don't put amber on text over the field by day; it reads as a fill or ring only.",
+      "Don't add a kicker or eyebrow above a display heading; a label is a label, never a line above a title.",
+      "Don't use hard offset shadows, glows or gradients on cards; shadow is the paper token only.",
+      "Don't use a system display face or a second family for headings.",
+      "Don't show roster, capability strings, step counters as prose, the activity log, export controls or facilitator buttons during a participant's step.",
+      "Don't animate anything longer than about one second, except the release cascade; nothing moves without a state change behind it.",
+      "Don't let a note's colour encode its state; colour is its author's.",
+      "Don't colour a note with its prompt's category, or show a category hue without its glyph and name.",
+      "Don't use a primary-colour scheme, cartoon art or exclamation marks to look \"friendly\": the people this serves are adults.",
+      "Don't use emoji as interface icons; emoji are what people write (symbol cards, the Symbols grid)."
+    ]
   },
-  "narrative": "# Design System: Liberating Conversations\n\n## Overview\n**Creative North Star: \"The Full-Bleed Step\"**\nEach step of a Liberating Structure owns the whole viewport. The board is the item, and everything\nelse is either a rail of line glyphs at the edge or a line of words anchored low. There are no\ntoolbars, no framed regions and no infinite canvas: a participant sees the prompt, their own\nboard filling the field, and the composer at hand. The facilitator sees the same stage plus a\ncollapsed console under the prompt: play or pause, Next step, and Controls.\n\nThe field is the surface. By day it is a cool daylight grey; at night a deep slate. Both themes\nshare one grammar, so a participant who switches devices or systems finds the same layout with\nthe colours inverted. Ink carries the text, paper carries the participant's notes, and amber is\nkept for one job: \"now\", the running time and anything not yet seen.\n\nMotion is the step snap. When a step advances, the outgoing step slides up as one complete item\nand the incoming one settles in from below. Cards that carry over travel to their new places\ninstead of vanishing. Each motion is a state change; under reduced motion each one becomes an\ninstant change with a brief highlight.\n\nThe product is plain and privacy-literal (PRODUCT.md). The visual language is quiet on purpose:\nnothing on screen is decorative, and nothing claims more than the page can show.\n\n**Key Characteristics:**\n- One step, one viewport: the stage is a grid of top line, board, anchor and rail, not a page.\n- Paper notes that float on the field: bright, rounded, slightly tilted, soft-shadowed.\n- A condensed heavy display voice for structure names, the time and the product name.\n- Line glyphs in a rail, each with a tracked-caps label beneath it.\n- Light and dark from one set of roles; the participant note inks never change.\n\n## Colors\nA cool neutral field, one ink for text and action, one amber for \"now\", and six fixed note inks\nfor participants.\n\n### Primary / Secondary / Tertiary / Neutral\nThe palette has no brand hue. The field and the ink carry the design; the amber and the note inks\nare the only saturated colours on the stage.\n\n- **Field** (#eef0f5 day, #14161f night): the base-100 surface every step fills edge to edge. There are no frames between regions; regions are separated by the field itself.\n- **Sheet** (#ffffff day, #1c1f2b night): a lifted surface one step above the field, used for inputs and the builder's string cards. Hairlines around it are #d6dae5 day and #2b2f45 night.\n- **Ink** (#12141c day, #f4f5fa night): all text, rail glyphs and the solid primary action. The solid action inverts with the theme (paper-ink on ink).\n- **Slate** (#2b2f45): the secondary surface; in night it is the hairline colour.\n- **Now amber** (#ffc21a day, #ffcf3f night): reserved for \"now\". It fills the running time, the unseen-count badge on a rail glyph, the ring on a card that another person just added, and the pulse of a waiting knock. By day it is only ever a fill or a ring, never text on the field.\n- **Status** (info, success, warning, error): used only for states the participant must act on: the tear-off target while over it, validation alerts, the insecure-context notice. Night values are lighter so they read on slate.\n\n### Note inks (participant)\n- **Mint, coral, periwinkle, lilac, pink, lime** (#7ce0c3, #ff9e7a, #9db8ff, #d1b0ff, #ff9ec7, #c8e66b): one ink per author, chosen by a stable hash of the owner's id, so \"Ada's ink\" is the same on every rung and every screen. The same six inks in both themes. Note text is always #14161f.\n\nThe tonal ramps in the sidecar are synthesised from each canonical value; they are not taken from a\nshipped scale. The note inks are fixed hues, not tonal families, and have no ramp.\n\n### Named Rules\n**The Amber Rule.** Amber means now: the running time, an unseen count, a card that just arrived. Nothing else is amber.\n\n**The Ink Rule.** Note cards carry dark text on every ink, in both themes. A note's colour is its author's, never its state.\n\n## Typography\n**Display / Body / Label fonts:** Archivo (variable width) with the system sans fallback. There is no second family and no monospace in the stage; the proposals diff is the one exception and it is not a stage surface.\n\nArchivo is used in two widths. The condensed heavy width (wdth 62, weight 800, uppercase) is the display voice: structure names, the time and the product name. Normal width carries prose, prompts and controls. Labels are small tracked capitals.\n\n### Hierarchy\n- **Display** (800 weight, condensed width, uppercase, line-height 0.92, tracking 0.005em, about 2rem on a phone and clamp(2.5rem, 4.2vw, 4rem) on a wide screen): structure names, the step title, the product name on the home page.\n- **Time** (800 weight, condensed, tabular figures, about 1.5rem on a phone and 1.875rem wide): the one time display on the stage, inside a pill.\n- **Prompt** (400 weight, about 1.125rem on a phone and clamp(1.125rem, 1.45vw, 1.5rem) wide, line-height 1.4, measure capped at 40ch): the step's words. The step's only prose on the stage.\n- **Body** (400 weight, 1rem, line-height 1.5): sheets, chat, summaries and home copy.\n- **Label** (600 weight, 0.75rem, tracking 0.14em, uppercase): section labels in sheets and the rail's glyph captions (about 0.625rem there).\n\n## Layout\nNarrow first. The stage is a grid of four rows: a top line of progress, the board, the anchor and\nthe rail. On a phone (under 48rem) the anchor sits beneath the board and takes at most 45% of the\nheight; the rail is a bottom dock of 4rem and its glyph buttons stretch across the width.\n\nFrom 48rem up the grid is three columns: an anchor column of clamp(17rem, 28vw, 27rem) at the left\ncarrying the words, the board in the middle, and a rail of 6rem at the right edge with its\nglyphs stacked vertically. A stage with no anchor gives its column back to the board; a stage with\nno rail gives back the rail.\n\nGutters are 1rem on a phone and 1.5rem from 48rem up. The board is a size container, so cards\nsize with the board (`cqi` units) rather than the viewport. A card grid grows cards with the\nwidth, so a wide screen gets fewer and larger cards, never a scatter of small ones.\n\nTemplates (fixed diagrams) keep their aspect and scroll sideways rather than reflow. A place means\nthe same zone on every screen.\n\n## Elevation & Depth\nDepth is tonal first. The field is the lowest layer; sheets and inputs lift a step above it with\na sheet colour and a hairline. There are no hard offset shadows and no coloured glows.\n\nCards are the one place that casts shadow, and they use the paper shadow. Lifted cards (held by a\nfinger or a pointer) use the lifted shadow. Both shadows are theme tokens: their values change\nbetween day and night, so the card reads the same in both.\n\n**Shadow Vocabulary:**\n- **Paper** (`--shadow-paper`): every note card at rest and every sheet-style container; small contact shadow plus a broad soft drop.\n- **Lifted** (`--shadow-lifted`): a card while it is dragged; a deeper and wider drop than paper.\n\n### Named Rules\n**The Paper Rule.** A card casts a paper shadow and nothing else casts shadow. A region is never boxed in a shadow; it is separated by tone.\n\n## Shapes\nRounded everywhere, but at several radii, each with one job:\n- **Field** (0.625rem): buttons, inputs and the builder's title field.\n- **Note** (0.9rem): the note card and the sheet-style strings.\n- **Box** (1rem): sheets' top corners.\n- **Board** (1.25rem): the board's own frame where a board is inset, and the top corners of the\n  phone's anchor strip.\n- **Pill** (full): rail glyphs, the time pill, the progress segment ends, the badge and the author chips.\n\nNote cards tilt by a deterministic jitter of at most ±2° per card, so a board looks hand-placed and\nthe same card tilts the same way on every screen. The tilt is applied with CSS `rotate`, which\nleaves `transform` to motion and `translate` to drag.\n\nBorders are one hairline (1px, base-300) on sheets and fields. The tray of cards without a place is\na shelf, not a box: the cards rest on one hairline above the board. A dashed 2px border marks only\nthe tear-off strip, and only while a card is dragged over it. Focus is a 2px ink outline offset\n2px; a field's focus sits on its own border as one line.\n\n## Components\n**Rail glyphs** are the always-there actions: Instructions, Chat, Undo and History, plus Lobby (a\ndoor) for the host once the session runs. Each is a 2.75rem circle with a 1px hairline ring that\nfills with ink (inverted to field) when its sheet is open. Every glyph carries a tracked-caps label\nbeneath it, because a glyph alone is not enough for a first-time participant. Unseen counts and\nknocks sit on the glyph as an amber pill. Undo is disabled, not hidden, when there is nothing to\nundo. Before the session the same door glyph, with its knock count, heads the lobby in the host's\nanchor column, where the host admits people next to Start.\n\n**Composer** is one line that grows with its text: a field and a round + (or ✓) button, Enter to\npost, Shift+Enter for a new line. No Save bars and no field labels on screen; the placeholder says\nwhat to write. On a phone the composer is pinned at the board's lower edge and opens the anchor\nstrip: the strip's rule and shadow sit above the composer, so composer, prompt and step read as one\nstrip under the board.\n\n**Time pill** is the single timer on the stage: a condensed, tabular numeral in a pill. While the\ntimer runs the pill is solid amber; while paused it is an outlined pill with the word \"paused\"\nread by screen readers only. It sits at the right of the top line.\n\n**Progress line** is the top line: one segment per structure, the current structure subdivided\ninto its steps, each filling with elapsed time. It replaces any \"step N of M\" prose on screen.\n\n**Anchor (the words)** holds who I am with (ink chips, shown only when the group is larger than\none), the step title in display type, the round label in tracked caps, and the prompt. On a phone\nthe prompt is clamped to three lines with a \"Read all of it\" link that opens Instructions, and the\nanchor is a strip over the board's lower edge, with rounded top corners, a hairline and a soft\nshadow, so a board scrolled under it reads as behind it.\n\n**Console** (facilitators only) is a pill under the prompt: play or pause, Next step, and\nControls. Controls opens the full console as a wide sheet over the board. The time itself shows\nonce, in the time pill.\n\n**Primary button** is a solid ink fill with paper text on the field radius; it is the one solid\naction per screen (Create a room, Start). **Outline button** (the console's Controls and the sheets) has a\n1px ink border on the field radius and inverts on press. Buttons are not uppercase: the tracked\ncaps belong to labels.\n\n**Sticky note** is the universal artifact. A card has its author's ink, dark text, a paper shadow,\na 0.85rem / 0.95rem padding and the note radius. Cards size to their text up to a cap. The\nprovenance mark (the rung it was born on) sits in the card's foot. A card that another person has\njust added gets an amber ring until it is touched or about four seconds pass. A held card (a\nChatterfall submission) is shown with a dashed hairline. Tear-off is a quiet control in the card's\ncorner, always reachable on touch.\n\n**Sheets** open from the rail's edge over the board without blocking it: beside the rail on wide\nscreens, rising from the dock on narrow ones. They are non-modal, so the participant can keep\nwriting while chat is open. Escape or the close control returns focus to what opened them.\n\n**Home** puts the product name in condensed display capitals low at the left over the field, one\nline of what the product is, the name field and the Create a room primary action. No hero image,\nno marketing claim.\n\n## Do's and Don'ts\n### Do:\n- **Do** let each step fill the viewport: the board is the field, and the anchor and rail sit on its edges.\n- **Do** keep one timer, one prompt and one home for a participant's notes on every screen.\n- **Do** use Archivo's condensed heavy width for structure names, the step title, the time and the product name, and normal width for everything else.\n- **Do** pair every rail glyph with its tracked-caps label; a glyph is a line drawn in the ink colour at 1.5px stroke.\n- **Do** keep amber for now: the running time, an unseen count, a just-arrived card.\n- **Do** keep every participant note in one of the six author inks with dark text, in both themes.\n- **Do** tilt cards by their deterministic ±2° jitter and nothing more.\n- **Do** make every state change an instant change under reduced motion, with a brief outline on what moved.\n- **Do** keep the \"Read the original\" link and the Liberating Structures attribution reachable from the info drawer and the footer, as PRODUCT.md requires.\n\n### Don't:\n- **Don't** draw a box around a region: separate regions by the field, not by a frame, border or card.\n- **Don't** put amber on text over the field by day; it reads as a fill or ring only.\n- **Don't** add a kicker or eyebrow above a display heading; a label is a label, never a line above a title.\n- **Don't** use hard offset shadows, glows or gradients on cards; shadow is the paper token only.\n- **Don't** use a system display face or a second family for headings.\n- **Don't** show roster, capability strings, step counters as prose, the activity log, export controls or facilitator buttons during a participant's step.\n- **Don't** animate anything longer than about one second, except the release cascade; nothing moves without a state change behind it.\n- **Don't** let a note's colour encode its state; colour is its author's."
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "288acf22d544bda9aa8257d47dd6ff5f77916dfcaed967b3275b6ec1b09326f3"
+  }
 }
