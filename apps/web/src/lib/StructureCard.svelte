@@ -31,9 +31,20 @@
     readonly showIdentity?: boolean;
     /** The running time to show on the choose face (defaults to the structure's own pace). */
     readonly timeMs?: number;
+    /**
+     * The surrounding row already shows the promise, time, group sizes and origin link (the
+     * picker); the choose face then adds only what the row lacks.
+     */
+    readonly summaryShown?: boolean;
   }
 
-  let { structure, faces = ['choose'], showIdentity = true, timeMs }: Props = $props();
+  let {
+    structure,
+    faces = ['choose'],
+    showIdentity = true,
+    timeMs,
+    summaryShown = false,
+  }: Props = $props();
 
   const promise = $derived(structurePromise(structure));
   const rungLine = $derived(rungLabels(structure.serves));
@@ -78,9 +89,11 @@
 
   {#if faces.includes('choose')}
     <section class="flex flex-col gap-2" data-testid="structure-card-choose">
-      <p class="text-base leading-snug font-semibold" data-testid="structure-card-promise">
-        {promise}
-      </p>
+      {#if !summaryShown}
+        <p class="text-base leading-snug font-semibold" data-testid="structure-card-promise">
+          {promise}
+        </p>
+      {/if}
       {#if serveQuestions.length > 0}
         <div>
           <p class="label-caps opacity-70">Use when</p>
@@ -97,18 +110,20 @@
           <p class="text-sm" data-testid="structure-card-leave-with">{leaveWith.join(' · ')}</p>
         </div>
       {/if}
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs opacity-75">
-        <span class="inline-flex items-center gap-1">
-          <Clock size={13} strokeWidth={1.5} aria-hidden="true" />
-          About {formatDuration(totalMs)}
-        </span>
-        <span class="inline-flex items-center gap-1">
-          <Users size={13} strokeWidth={1.5} aria-hidden="true" />
-          {groups}
-        </span>
-      </div>
+      {#if !summaryShown}
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs opacity-75">
+          <span class="inline-flex items-center gap-1">
+            <Clock size={13} strokeWidth={1.5} aria-hidden="true" />
+            About {formatDuration(totalMs)}
+          </span>
+          <span class="inline-flex items-center gap-1">
+            <Users size={13} strokeWidth={1.5} aria-hidden="true" />
+            {groups}
+          </span>
+        </div>
+      {/if}
       <p class="text-xs opacity-75" data-testid="structure-card-origin">
-        Origin: {structure.attribution.authors}{#if structure.attribution.url}
+        Origin: {structure.attribution.authors}{#if structure.attribution.url && !summaryShown}
           ·
           <a
             class="link"

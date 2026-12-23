@@ -1231,7 +1231,12 @@
                   data-testid="builder-preview"
                   data-structure={choice.id}
                 >
-                  <StructureCard structure={previewStructure} faces={['choose', 'run']} />
+                  <StructureCard
+                    structure={previewStructure}
+                    faces={['choose', 'run']}
+                    showIdentity={false}
+                    summaryShown
+                  />
                 </div>
               {/if}
             </li>

@@ -155,10 +155,21 @@
         </div>
       {/if}
       {#if guide.comingUp}
-        <div class="guide-next" data-testid="coming-up">
-          <p class="label-caps guide-label">Coming up</p>
+        <details class="guide-next" data-testid="coming-up">
+          <summary class="guide-next-summary">
+            <span class="label-caps guide-label">Coming up</span>
+            {#if guide.comingUp.kind === 'step'}
+              <span class="guide-next-title" data-testid="coming-up-title">
+                {guide.comingUp.title}
+              </span>
+            {:else}
+              <span class="guide-next-title with-glyph" data-testid="coming-up-title">
+                <StructureGlyph structureId={guide.comingUp.id} size={14} />
+                <span>{guide.comingUp.title}</span>
+              </span>
+            {/if}
+          </summary>
           {#if guide.comingUp.kind === 'step'}
-            <p class="guide-next-title" data-testid="coming-up-title">{guide.comingUp.title}</p>
             {#if guide.comingUp.say}
               <blockquote class="guide-say" data-testid="coming-up-say">
                 <span class="sr-only">Say: </span>“{guide.comingUp.say}”
@@ -167,18 +178,12 @@
             {#if guide.comingUp.note}
               <p class="guide-note" data-testid="coming-up-note">{guide.comingUp.note}</p>
             {/if}
-          {:else}
-            <p class="guide-next-title with-glyph" data-testid="coming-up-title">
-              <StructureGlyph structureId={guide.comingUp.id} size={14} />
-              <span>{guide.comingUp.title}</span>
+          {:else if guide.comingUp.promise}
+            <p class="guide-next-promise" data-testid="coming-up-promise">
+              {guide.comingUp.promise}
             </p>
-            {#if guide.comingUp.promise}
-              <p class="guide-next-promise" data-testid="coming-up-promise">
-                {guide.comingUp.promise}
-              </p>
-            {/if}
           {/if}
-        </div>
+        </details>
       {/if}
     </div>
   {/if}
@@ -314,8 +319,14 @@
     margin: 0;
     font-weight: 600;
   }
+  .guide-next-summary {
+    cursor: pointer;
+  }
+  .guide-next-summary .guide-label {
+    margin-right: 0.5rem;
+  }
   .guide-next-title.with-glyph {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 0.375rem;
     min-width: 0;
