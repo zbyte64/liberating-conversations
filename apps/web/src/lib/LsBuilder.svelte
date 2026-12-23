@@ -19,6 +19,7 @@
   } from '@lucide/svelte';
 
   import StructureGlyph from '#lib/StructureGlyph.svelte';
+  import StructureCard from '#lib/StructureCard.svelte';
   import {
     afterFromParts,
     afterParts,
@@ -53,6 +54,7 @@
     quorumConsequence,
     remove,
     renameBoard,
+    rungLabels,
     saveLocally,
     setBoard,
     setBoardPrompt,
@@ -66,6 +68,7 @@
     startFresh as freshDraft,
     stringTimeMs,
     structureOf,
+    structureTimeMs,
     templateDrafts,
     tempoConsequence,
     tempoOfStep,
@@ -119,6 +122,8 @@
   let importError = $state('');
   let importDetail = $state<string | undefined>(undefined);
   let pickerOpen = $state(false);
+  /** The picker choice whose card preview is expanded, if any. */
+  let expandedChoice = $state<string | null>(null);
 
   /** Drafts before each change, newest last, so the last change can be taken back. */
   let history = $state<readonly BuilderDraft[]>([]);
@@ -399,6 +404,11 @@
               <span class="sr-only">{index + 1}.</span>
               <StructureGlyph structureId={entry.structureId} size={22} />
               <span class="min-w-0">{structure?.title ?? entry.structureId}</span>
+              {#if structure && rungLabels(structure.serves) !== ''}
+                <span class="label-caps shrink-0 opacity-70" data-testid="builder-entry-rungs">
+                  {rungLabels(structure.serves)}
+                </span>
+              {/if}
               {#if isCustomStructureId(entry.structureId)}
                 <span
                   class="badge badge-outline badge-sm align-middle"
@@ -433,6 +443,15 @@
               </button>
             </div>
           </div>
+          {#if structure}
+            <div class="rounded-field bg-base-100 p-3" data-testid="builder-entry-card">
+              <StructureCard
+                {structure}
+                showIdentity={false}
+                timeMs={structureTimeMs(structure, entry.durationMs)}
+              />
+            </div>
+          {/if}
           {#if issueFor(index)}
             <p class="text-sm text-error" role="alert" data-testid="builder-entry-issue">
               {issueFor(index)}
@@ -550,7 +569,7 @@
                       data-testid="builder-cohort-unavailable"
                       data-step={step.id}
                     >
-                      Cohort is unavailable here: {cohortIssue}.
+                      {cohortIssue}
                     </p>
                   {/if}
 
@@ -861,7 +880,12 @@
           {/if}
 
           <label class="flex flex-col gap-1.5">
-            <span class="text-sm font-semibold">Invitation</span>
+            <span class="flex flex-col gap-0.5">
+              <span class="text-sm font-semibold">Invitation (your suggestion)</span>
+              <span class="text-xs opacity-75">
+                Optional wording for this run. Leave it blank to use the structure’s own invitation.
+              </span>
+            </span>
             <textarea
               class="textarea w-full bg-base-100"
               data-testid="builder-entry-invitation"
@@ -869,7 +893,9 @@
               rows="2"
               maxlength="600"
               value={entry.invitation ?? ''}
-              placeholder={structure?.invitation ?? ''}
+              placeholder={structure === undefined
+                ? 'Suggested wording for this structure'
+                : `Suggested: ${structure.invitation}`}
               oninput={(event) =>
                 update(
                   setInvitation(draft, index, event.currentTarget.value),
@@ -986,24 +1012,53 @@
           {/if}
 
           {#if nextChoices.length > 0}
-            <div class="flex flex-col gap-1" data-testid="builder-next">
+            {@const topNext = nextChoices.slice(0, 3)}
+            {@const moreNext = nextChoices.slice(3)}
+            <div class="flex flex-col gap-1.5" data-testid="builder-next">
               <span class="text-sm font-semibold">Goes well next</span>
-              <div class="flex flex-wrap gap-x-3 gap-y-1">
-                {#each nextChoices as choice (choice.id)}
+              <div class="flex flex-col gap-1.5">
+                {#each topNext as choice (choice.id)}
                   <button
                     type="button"
-                    class="link inline-flex items-center gap-1.5 text-left text-sm disabled:opacity-50 disabled:no-underline"
+                    class="flex flex-col items-start gap-0.5 text-left text-sm disabled:opacity-50"
                     data-testid="builder-next-pick"
                     data-structure={choice.id}
-                    aria-label="Add {choice.title} next"
+                    aria-label="Add {choice.title} next. {choice.reason}"
                     disabled={!canAdd(draft)}
                     onclick={() => update(addAfter(draft, index, choice.id))}
                   >
-                    <StructureGlyph structureId={choice.id} size={14} />
-                    {choice.title}
+                    <span class="link inline-flex items-center gap-1.5 font-semibold">
+                      <StructureGlyph structureId={choice.id} size={14} />
+                      {choice.title}
+                    </span>
+                    <span class="text-xs opacity-75">{choice.reason}</span>
                   </button>
                 {/each}
               </div>
+              {#if moreNext.length > 0}
+                <details data-testid="builder-next-more">
+                  <summary class="cursor-pointer text-sm font-semibold">More</summary>
+                  <div class="mt-1.5 flex flex-col gap-1.5">
+                    {#each moreNext as choice (choice.id)}
+                      <button
+                        type="button"
+                        class="flex flex-col items-start gap-0.5 text-left text-sm disabled:opacity-50"
+                        data-testid="builder-next-pick"
+                        data-structure={choice.id}
+                        aria-label="Add {choice.title} next. {choice.reason}"
+                        disabled={!canAdd(draft)}
+                        onclick={() => update(addAfter(draft, index, choice.id))}
+                      >
+                        <span class="link inline-flex items-center gap-1.5 font-semibold">
+                          <StructureGlyph structureId={choice.id} size={14} />
+                          {choice.title}
+                        </span>
+                        <span class="text-xs opacity-75">{choice.reason}</span>
+                      </button>
+                    {/each}
+                  </div>
+                </details>
+              {/if}
             </div>
           {/if}
 
@@ -1098,43 +1153,87 @@
         </div>
         <ul class="flex flex-col divide-y divide-base-300">
           {#each choices as choice (choice.id)}
-            <li class="flex flex-wrap items-start gap-3 py-3">
-              <div class="flex min-w-0 flex-1 flex-col gap-1">
-                <span class="flex items-center gap-2 font-semibold">
-                  <StructureGlyph structureId={choice.id} size={18} />
-                  {choice.title}
-                </span>
-                <span class="line-clamp-2 text-sm opacity-80">{choice.summary}</span>
-                <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm opacity-75">
-                  <span class="inline-flex items-center gap-1">
-                    <Users size={14} strokeWidth={1.5} aria-hidden="true" />
-                    Groups: {choice.groups}.
+            {@const previewStructure = structureOf(choice.id)}
+            <li
+              class="flex flex-col gap-3 py-3"
+              data-testid="builder-choice"
+              data-structure={choice.id}
+            >
+              <div class="flex flex-wrap items-start gap-3">
+                <div class="flex min-w-0 flex-1 flex-col gap-1">
+                  <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
+                    <span class="inline-flex items-center gap-2">
+                      <StructureGlyph structureId={choice.id} size={18} />
+                      {choice.title}
+                    </span>
+                    {#if rungLabels(choice.serves) !== ''}
+                      <span class="label-caps opacity-70" data-testid="builder-choice-rungs">
+                        {rungLabels(choice.serves)}
+                      </span>
+                    {/if}
                   </span>
-                  <span class="inline-flex items-center gap-1">
-                    <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
-                    About {formatDuration(choice.timeMs)} as written.
+                  <span class="text-sm opacity-80" data-testid="builder-choice-promise">
+                    {choice.promise}
                   </span>
-                </span>
-                {#if choice.originalUrl}
-                  <a
-                    class="link text-sm"
-                    href={choice.originalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm opacity-75">
+                    <span class="inline-flex items-center gap-1">
+                      <Users size={14} strokeWidth={1.5} aria-hidden="true" />
+                      Groups: {choice.groups}.
+                    </span>
+                    <span class="inline-flex items-center gap-1">
+                      <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
+                      About {formatDuration(choice.timeMs)} as written.
+                    </span>
+                  </span>
+                  {#if choice.originalUrl}
+                    <a
+                      class="link text-sm"
+                      href={choice.originalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Read the original<span class="sr-only"> (opens in a new tab)</span>
+                    </a>
+                  {/if}
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  {#if previewStructure}
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      data-testid="builder-preview-toggle"
+                      data-structure={choice.id}
+                      aria-expanded={expandedChoice === choice.id}
+                      aria-controls={expandedChoice === choice.id
+                        ? `builder-preview-${choice.id}`
+                        : undefined}
+                      onclick={() =>
+                        (expandedChoice = expandedChoice === choice.id ? null : choice.id)}
+                    >
+                      {expandedChoice === choice.id ? 'Hide preview' : 'Preview'}
+                    </button>
+                  {/if}
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-sm"
+                    data-testid="builder-pick"
+                    data-structure={choice.id}
+                    onclick={() => pick(choice.id)}
                   >
-                    Read the original<span class="sr-only"> (opens in a new tab)</span>
-                  </a>
-                {/if}
+                    Add {choice.title}
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                class="btn btn-outline btn-sm"
-                data-testid="builder-pick"
-                data-structure={choice.id}
-                onclick={() => pick(choice.id)}
-              >
-                Add {choice.title}
-              </button>
+              {#if expandedChoice === choice.id && previewStructure}
+                <div
+                  id={`builder-preview-${choice.id}`}
+                  class="rounded-box bg-base-200 p-4"
+                  data-testid="builder-preview"
+                  data-structure={choice.id}
+                >
+                  <StructureCard structure={previewStructure} faces={['choose', 'run']} />
+                </div>
+              {/if}
             </li>
           {/each}
         </ul>

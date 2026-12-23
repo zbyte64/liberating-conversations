@@ -6,11 +6,31 @@
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { skipNotice } from '#lib/room/skip-notice';
 
+  /** What the facilitator is told beyond the step's words: the line to say, advice, and what's next. */
+  interface FacilitatorGuide {
+    readonly say?: string;
+    readonly note?: string;
+    readonly comingUp?:
+      | {
+          readonly kind: 'step';
+          readonly title: string;
+          readonly say?: string;
+          readonly note?: string;
+        }
+      | {
+          readonly kind: 'structure';
+          readonly id: string;
+          readonly title: string;
+          readonly promise?: string;
+        };
+  }
+
   /**
    * The words of a running step, anchored low beside the board on a wide screen and as a
    * compact strip at the top of a phone: who I am with, the step's name, the round, the
    * prompt, and "Read all of it". The facilitator's collapsed controls and the step's own
-   * composer are docked by the stage, tied to the step they serve.
+   * composer are docked by the stage, tied to the step they serve. A facilitator also sees
+   * the line to say, the step's advice, and what comes next here.
    *
    * Where the step sits in the string is the top line's job; the same facts are kept here as
    * text for screen readers only, so the screen never says them twice.
@@ -20,9 +40,11 @@
     readonly ownPeerId: string;
     /** Opens the Instructions sheet (the full prompt, the structure, the attribution). */
     readonly onMore: () => void;
+    /** Present only for a facilitator: the words to say, the note, and what comes next. */
+    readonly guide?: FacilitatorGuide;
   }
 
-  let { view, ownPeerId, onMore }: Props = $props();
+  let { view, ownPeerId, onMore, guide }: Props = $props();
 
   /** The people this person is with, themselves excluded, each with their ink. */
   const company = $derived(
@@ -116,6 +138,50 @@
       {/if}
     </div>
   </div>
+
+  {#if guide && view.canFacilitate}
+    <div class="facilitator-guide" data-testid="facilitator-guide">
+      {#if guide.say || guide.note}
+        <div class="guide-now" data-testid="facilitator-now">
+          <p class="label-caps guide-label">For the facilitator</p>
+          {#if guide.say}
+            <blockquote class="guide-say" data-testid="facilitator-say">
+              <span class="sr-only">Say: </span>“{guide.say}”
+            </blockquote>
+          {/if}
+          {#if guide.note}
+            <p class="guide-note" data-testid="facilitator-note">{guide.note}</p>
+          {/if}
+        </div>
+      {/if}
+      {#if guide.comingUp}
+        <div class="guide-next" data-testid="coming-up">
+          <p class="label-caps guide-label">Coming up</p>
+          {#if guide.comingUp.kind === 'step'}
+            <p class="guide-next-title" data-testid="coming-up-title">{guide.comingUp.title}</p>
+            {#if guide.comingUp.say}
+              <blockquote class="guide-say" data-testid="coming-up-say">
+                <span class="sr-only">Say: </span>“{guide.comingUp.say}”
+              </blockquote>
+            {/if}
+            {#if guide.comingUp.note}
+              <p class="guide-note" data-testid="coming-up-note">{guide.comingUp.note}</p>
+            {/if}
+          {:else}
+            <p class="guide-next-title with-glyph" data-testid="coming-up-title">
+              <StructureGlyph structureId={guide.comingUp.id} size={14} />
+              <span>{guide.comingUp.title}</span>
+            </p>
+            {#if guide.comingUp.promise}
+              <p class="guide-next-promise" data-testid="coming-up-promise">
+                {guide.comingUp.promise}
+              </p>
+            {/if}
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -211,6 +277,53 @@
     margin: 0;
     font-size: 0.875rem;
   }
+  .facilitator-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    min-width: 0;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  .guide-now,
+  .guide-next {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  .guide-label {
+    margin: 0;
+    opacity: 0.65;
+  }
+  .guide-say {
+    margin: 0;
+    max-width: 44ch;
+    font-weight: 700;
+    font-style: italic;
+    text-wrap: pretty;
+  }
+  .guide-note,
+  .guide-next-promise {
+    margin: 0;
+    max-width: 44ch;
+    opacity: 0.86;
+    text-wrap: pretty;
+  }
+  .guide-next-title {
+    margin: 0;
+    font-weight: 600;
+  }
+  .guide-next-title.with-glyph {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-width: 0;
+  }
+  .guide-next-title.with-glyph span {
+    min-width: 0;
+    text-wrap: balance;
+  }
 
   @media (min-width: 48rem) {
     .step-anchor-body {
@@ -286,7 +399,8 @@
     .structure-name,
     .round,
     .read-more,
-    .skipped {
+    .skipped,
+    .facilitator-guide {
       display: none;
     }
     .prompt-block {

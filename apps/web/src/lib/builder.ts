@@ -26,7 +26,6 @@ import {
   TEMPLATES,
   buildTemplate,
   checkCarryOvers,
-  cohortEligibilityIssue,
   consumedArtifacts,
   defaultCarryOver,
   harvestOutputIds,
@@ -41,8 +40,10 @@ import {
   type SideBoard,
   type CarryOver,
   type Gate,
+  type GroupingRule,
   type StructureInput,
   type StructureSource,
+  type StructureStep,
   type StuckRung,
   type StructureDefinition,
   type Tempo,
@@ -197,6 +198,8 @@ export interface PaletteEntry {
   readonly id: string;
   readonly title: string;
   readonly summary: string;
+  /** The one-sentence promise the card leads with (`promise`, else the first summary sentence). */
+  readonly promise: string;
   /** The group sizes the structure runs in, in words (see `groupSizeOf`). */
   readonly groups: string;
   /** How long it runs as written. */
@@ -211,6 +214,24 @@ export interface PaletteEntry {
 export interface StuckQuestion {
   readonly rung: StuckRung;
   readonly question: string;
+}
+
+/** The short name of each rung, for the line beside a structure's glyph ("Understand · Choose"). */
+export const STUCK_RUNG_LABELS: Readonly<Record<StuckRung, string>> = Object.freeze({
+  connect: 'Connect',
+  purpose: 'Purpose',
+  understand: 'Understand',
+  problem: 'Problem',
+  ideas: 'Ideas',
+  test: 'Test',
+  choose: 'Choose',
+  commit: 'Commit',
+  divided: 'Divided',
+});
+
+/** The rung names of a structure, joined with a dot: "Understand · Choose". */
+export function rungLabels(serves: readonly StuckRung[] | undefined): string {
+  return (serves ?? []).map((rung) => STUCK_RUNG_LABELS[rung]).join(' · ');
 }
 
 /**
@@ -266,10 +287,107 @@ export function newBuilder(options: { readonly id?: string } = {}): BuilderDraft
   };
 }
 
-/**
- * The group sizes a structure runs in, in words: its distinct step groupings in order, e.g.
- * "alone, pairs, everyone together".
- */
+/** The one-line promise of a structure: its own `promise`, else the summary's first sentence. */
+export function structurePromise(structure: StructureDefinition): string {
+  const promised = structure.promise?.trim();
+  if (promised !== undefined && promised !== '') return promised;
+  const summary = structure.summary.trim();
+  const end = summary.search(/[.!?](?=\s|$)/);
+  return end === -1 ? summary : summary.slice(0, end + 1);
+}
+
+/** The label of an artifact declared in any step of a structure. */
+function artifactLabelOf(
+  structure: StructureDefinition | undefined,
+  artifactId: string | undefined,
+): string | undefined {
+  if (!structure || !artifactId) return undefined;
+  for (const step of structure.steps) {
+    const artifact = step.artifacts.find((candidate) => candidate.id === artifactId);
+    if (artifact !== undefined) return artifact.label;
+  }
+  return undefined;
+}
+
+/** What a structure leaves the room with, in `produces` order, named by each artifact's label. */
+export function producesLabels(structure: StructureDefinition): readonly string[] {
+  const labels: string[] = [];
+  for (const id of structure.produces ?? []) {
+    const label = artifactLabelOf(structure, id) ?? id;
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return labels;
+}
+
+/** One step's grouping in plain words, for the run face and the carry-over reason. */
+export function groupingWords(rule: GroupingRule): string {
+  switch (rule.kind) {
+    case 'solo':
+      return 'each person alone';
+    case 'pairs':
+      return 'in pairs';
+    case 'rotatePairs':
+      return rule.rotating ? 'in rotating pairs' : 'in fresh pairs';
+    case 'groupsOf':
+      return rule.min === rule.max
+        ? `in groups of ${rule.min}`
+        : `in groups of ${rule.min}–${rule.max}`;
+    case 'merge':
+      return `merging into groups of ${rule.size}`;
+    case 'fold':
+      return `folded into groups of ${rule.size}`;
+    case 'all':
+      return 'everyone together';
+    case 'stations':
+      return 'small groups at stations';
+  }
+}
+
+/** A step's grouping in plain words, with its rounds when it repeats. */
+export function stepGroupingWords(step: Pick<StructureStep, 'grouping' | 'rounds'>): string {
+  const rounds = step.rounds > 1 ? `${step.rounds} rounds, ` : '';
+  return `${rounds}${groupingWords(step.grouping)}`;
+}
+
+/** One token of the group-shape strip: a small schematic of how a step groups people. */
+export interface GroupShapeToken {
+  /** The short shape label: "1", "2", "4–6", "All", "Stations". */
+  readonly label: string;
+  /** How many dots to draw (capped in the drawing); 0 for the special shapes. */
+  readonly dots: number;
+  readonly kind: 'count' | 'all' | 'stations';
+}
+
+/** The grouping shapes of every step in order (e.g. 1 → 2 → 4 → All). */
+export function groupShapeOf(
+  structure: Pick<StructureDefinition, 'steps'>,
+): readonly GroupShapeToken[] {
+  return structure.steps.map((step) => {
+    const rule = step.grouping;
+    switch (rule.kind) {
+      case 'solo':
+        return { label: '1', dots: 1, kind: 'count' };
+      case 'pairs':
+      case 'rotatePairs':
+        return { label: '2', dots: 2, kind: 'count' };
+      case 'groupsOf':
+        return {
+          label: rule.min === rule.max ? String(rule.min) : `${rule.min}–${rule.max}`,
+          dots: Math.min(rule.min, 4),
+          kind: 'count',
+        };
+      case 'merge':
+      case 'fold':
+        return { label: String(rule.size), dots: Math.min(rule.size, 4), kind: 'count' };
+      case 'all':
+        return { label: 'All', dots: 0, kind: 'all' };
+      case 'stations':
+        return { label: 'Stations', dots: 0, kind: 'stations' };
+    }
+  });
+}
+
+/** The distinct step groupings of a structure in order: "alone, pairs, everyone together". */
 export function groupSizeOf(structure: StructureDefinition): string {
   const words: string[] = [];
   for (const step of structure.steps) {
@@ -313,6 +431,7 @@ export function palette(rung?: StuckRung | null): readonly PaletteEntry[] {
     id: structure.id,
     title: structure.title,
     summary: structure.summary,
+    promise: structurePromise(structure),
     groups: groupSizeOf(structure),
     timeMs: structureTimeMs(structure, FULL_DURATION),
     originalUrl: structure.attribution.url,
@@ -330,18 +449,75 @@ export function palette(rung?: StuckRung | null): readonly PaletteEntry[] {
     .map((ranked) => ranked.entry);
 }
 
+/** A structure that goes well after one in the string, with the reason and template ranking. */
+export interface NextSuggestion extends PaletteEntry {
+  /** Why it goes well next, in one short line taken from the carry-over it takes. */
+  readonly reason: string;
+  /** True when this pair appears next to each other in one of the starter templates. */
+  readonly inTemplate: boolean;
+}
+
+/** Pairs of structures used next to each other in a starter template. */
+const TEMPLATE_PAIRS: ReadonlySet<string> = new Set(
+  TEMPLATES.flatMap((template) =>
+    template.entries.slice(1).map((entry, index) => {
+      const previous = template.entries[index];
+      return previous === undefined ? '' : `${previous.structureId}>${entry.structureId}`;
+    }),
+  ),
+);
+
+/** A short reason for a next suggestion, taken from the carry-over it takes. */
+function suggestionReason(
+  from: StructureDefinition | undefined,
+  to: StructureDefinition,
+  source?: StructureSource | null,
+): string {
+  if (from !== undefined) {
+    const carry = defaultCarryOver(from.id, to.id, source);
+    const carryLabel = artifactLabelOf(to, carry?.toArtifact);
+    if (carryLabel !== undefined) return `Takes “${carryLabel}”.`;
+  }
+  const consumed = consumedArtifacts(to)[0];
+  if (consumed !== undefined) return `Takes “${consumed.label}”.`;
+  const produced = from === undefined ? undefined : harvestOutputIds(from.id, source)[0];
+  const producedLabel = artifactLabelOf(from, produced);
+  if (producedLabel !== undefined) return `Picks up “${producedLabel}”.`;
+  return 'Picks up what this structure leaves off.';
+}
+
 /**
- * The structures that go well after `structureId` (from `suggestNext`), as palette entries so
- * the builder can list them by title.
+ * The structures that go well after `structureId` (from `suggestNext`), ranked so pairs used
+ * in the starter templates lead, each with a short reason from the carry-over it takes.
  */
 export function nextSuggestions(
   structureId: string,
   source?: StructureSource | null,
-): readonly PaletteEntry[] {
+): readonly NextSuggestion[] {
   const entries = new Map(palette().map((entry) => [entry.id, entry]));
+  const from = resolveStructure(structureId, source);
   return suggestNext(structureId, source)
-    .map((id) => entries.get(id))
-    .filter((entry): entry is PaletteEntry => entry !== undefined);
+    .map((id, order) => {
+      const entry = entries.get(id);
+      const to = resolveStructure(id, source);
+      if (entry === undefined || to === undefined) return undefined;
+      return {
+        entry,
+        order,
+        inTemplate: TEMPLATE_PAIRS.has(`${structureId}>${id}`),
+        reason: suggestionReason(from, to, source),
+      };
+    })
+    .filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== undefined)
+    .sort(
+      (left, right) =>
+        Number(right.inTemplate) - Number(left.inTemplate) || left.order - right.order,
+    )
+    .map((candidate) => ({
+      ...candidate.entry,
+      reason: candidate.reason,
+      inTemplate: candidate.inTemplate,
+    }));
 }
 
 /** True when the string has room for one more structure. */
@@ -567,7 +743,21 @@ export function cohortUnavailableReason(
   const step = resolveStructure(structureId, source)?.steps.find(
     (candidate) => candidate.id === stepId,
   );
-  return step === undefined ? undefined : cohortEligibilityIssue(step);
+  if (step === undefined) return undefined;
+  const kind = step.grouping.kind;
+  if (kind !== 'solo' && kind !== 'pairs' && kind !== 'groupsOf' && kind !== 'merge') {
+    return 'Each group cannot have its own gate with this grouping; use each person alone, pairs, groups of a set size, or merging groups instead.';
+  }
+  if (step.roles !== undefined) {
+    return 'This step gives people roles, so its groups cannot move on independently.';
+  }
+  if (step.routing !== undefined) {
+    return 'This step hands cards between people, so its groups cannot move on independently.';
+  }
+  if (step.rounds !== 1) {
+    return 'This step runs more than one round, so each group cannot have its own gate.';
+  }
+  return undefined;
 }
 
 /** The tempo a draft entry runs a step at: its override, else the structure's own tempo. */

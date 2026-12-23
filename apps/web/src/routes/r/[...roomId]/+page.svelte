@@ -26,7 +26,7 @@
     type OwnerAwayView,
     type ResilientFlow,
   } from '@libcon/agent-peer';
-  import { isCustomStructureId, type LsString } from '@libcon/structures';
+  import { isCustomStructureId, resolveStructure, type LsString } from '@libcon/structures';
   import { formatRemaining, invitedPeerId, seatHash, type SessionState } from '@libcon/engine';
   import {
     consumeRoomCreated,
@@ -51,6 +51,7 @@
   import { liveRemaining } from '#lib/live-timer.js';
   import { exportSessionJson, type SessionFile } from '#lib/session-export.js';
   import LsBuilder from '#lib/LsBuilder.svelte';
+  import StructureCard from '#lib/StructureCard.svelte';
   import { build, draftFromPlan, loadLocally, saveLocally, type BuilderDraft } from '#lib/builder';
   import ActivityLog from '#lib/ActivityLog.svelte';
   import Stage from '#lib/ui/Stage.svelte';
@@ -1233,9 +1234,99 @@
   const showComposer = $derived(
     flowView !== null && surfaceFor(flowView.surface?.component) === null && !cohortWaiting,
   );
-  const facilitatorNote = $derived(
-    structure?.steps.find((step) => step.id === flowView?.stepId)?.facilitatorNote,
-  );
+  /** The first sentence of a structure's summary, the fallback promise when none is declared. */
+  function firstSentence(text: string): string {
+    const trimmed = text.trim();
+    const stop = trimmed.search(/[.!?](?:\s|$)/);
+    return stop === -1 ? trimmed : trimmed.slice(0, stop + 1);
+  }
+  const currentPlanStep = $derived(structure?.steps.find((step) => step.id === flowView?.stepId));
+  const facilitatorNote = $derived(currentPlanStep?.facilitatorNote);
+  const facilitatorSay = $derived(currentPlanStep?.say);
+  /**
+   * What the facilitator sees on the main step panel besides the step's words: the line to say,
+   * the step's note, and the next step (or the next structure at the last step). Absent for
+   * participants, so the notes and say lines never reach them.
+   */
+  const facilitatorGuide = $derived.by(() => {
+    if (!flowView || !flowView.canFacilitate) return undefined;
+    const active = flowView;
+    const guide: {
+      say?: string;
+      note?: string;
+      comingUp?:
+        | { kind: 'step'; title: string; say?: string; note?: string }
+        | { kind: 'structure'; id: string; title: string; promise?: string };
+    } = {};
+    if (facilitatorSay) guide.say = facilitatorSay;
+    if (facilitatorNote) guide.note = facilitatorNote;
+
+    const steps = active.structureSteps;
+    const at = steps.findIndex((step) => step.id === active.stepId);
+    // Widening steps the next advance skips land on a later step: look ahead to that one.
+    const skippedTo = active.nextSkips.at(-1)?.landedOn;
+    const nextId = skippedTo ?? (at >= 0 ? steps[at + 1]?.id : undefined);
+    if (nextId !== undefined) {
+      const nextPlan = structure?.steps.find((step) => step.id === nextId);
+      const title = nextPlan?.title ?? steps.find((step) => step.id === nextId)?.title ?? nextId;
+      guide.comingUp = {
+        kind: 'step',
+        title,
+        ...(nextPlan?.say ? { say: nextPlan.say } : {}),
+        ...(nextPlan?.facilitatorNote ? { note: nextPlan.facilitatorNote } : {}),
+      };
+    } else if (at >= 0 ? at + 1 >= steps.length : active.stepIndex + 1 >= active.stepCount) {
+      const nextEntry = sessionState?.string.steps[active.structureIndex + 1];
+      const nextStructure = nextEntry
+        ? sessionState?.string.structures.find(
+            (candidate) => candidate.id === nextEntry.structureId,
+          )
+        : undefined;
+      if (nextStructure) {
+        guide.comingUp = {
+          kind: 'structure',
+          id: nextStructure.id,
+          title: nextStructure.title,
+          promise: nextStructure.promise ?? firstSentence(nextStructure.summary),
+        };
+      }
+    }
+    if (!guide.say && !guide.note && !guide.comingUp) return undefined;
+    return guide;
+  });
+
+  /** Bumped before printing so the hidden run sheet re-reads the saved draft. */
+  let runSheetTick = $state(0);
+  /** The host's string before the session starts, read fresh while the Instructions sheet is open. */
+  const runSheetString = $derived.by(() => {
+    void runSheetTick;
+    if (!instructionsOpen || !preStart || running || view?.isHost !== true) return null;
+    return draftString();
+  });
+  const runSheetStructures = $derived.by(() => {
+    const string = runSheetString;
+    if (!string) return [];
+    return string.steps.flatMap((entry) => {
+      const resolved = resolveStructure(entry.structureId, string);
+      return resolved === undefined ? [] : [{ entry, structure: resolved }];
+    });
+  });
+  /** Print the facilitator's run sheet: the page's print CSS shows only the run sheet. */
+  async function printRunSheet(): Promise<void> {
+    runSheetTick += 1;
+    await tick();
+    document.body.classList.add('printing-run-sheet');
+    const cleanup = (): void => {
+      document.body.classList.remove('printing-run-sheet');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    try {
+      window.print();
+    } finally {
+      cleanup();
+    }
+  }
 
   let inviteCopied = $state(false);
   async function copyInvite(): Promise<void> {
@@ -1770,6 +1861,7 @@
           view={flowView}
           ownPeerId={flow?.ownPeerId ?? ''}
           onMore={() => openSheet('instructions')}
+          guide={facilitatorGuide}
         />
       </div>
     {/key}
@@ -2134,6 +2226,7 @@
     id="sheet-instructions"
     title="Instructions"
     testid="sheet-instructions"
+    wide={!running}
   >
     <div class="flex flex-col gap-6 leading-relaxed">
       {#if running && flowView}
@@ -2147,11 +2240,20 @@
           {#if flowView.prompt}
             <p class="text-base" data-testid="instructions-prompt">{flowView.prompt}</p>
           {/if}
-          {#if flowView.canFacilitate && facilitatorNote}
-            <p class="rounded-box bg-base-100 p-3 text-sm">
-              <span class="font-semibold">For the facilitator:</span>
-              {facilitatorNote}
-            </p>
+          {#if flowView.canFacilitate && (facilitatorSay || facilitatorNote)}
+            <div class="flex flex-col gap-2 rounded-box bg-base-100 p-3 text-sm">
+              {#if facilitatorSay}
+                <blockquote class="font-bold italic" data-testid="instructions-say">
+                  <span class="sr-only">Say: </span>“{facilitatorSay}”
+                </blockquote>
+              {/if}
+              {#if facilitatorNote}
+                <p data-testid="instructions-note">
+                  <span class="font-semibold">For the facilitator:</span>
+                  {facilitatorNote}
+                </p>
+              {/if}
+            </div>
           {/if}
         </section>
       {:else if view?.isHost}
@@ -2159,6 +2261,50 @@
           Build the string on the board, let people in from the lobby, then start the session.
           Everyone sees one step at a time; you move the room on with Next step.
         </p>
+        {#if preStart}
+          {#if runSheetString && runSheetStructures.length > 0}
+            <section class="flex flex-col gap-3" data-testid="instructions-run-sheet">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p class="label-caps opacity-75">Run sheet</p>
+                  <p class="font-display text-2xl">{runSheetString.title}</p>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-outline btn-sm"
+                  data-testid="print-run-sheet"
+                  onclick={printRunSheet}
+                >
+                  Print run sheet
+                </button>
+              </div>
+              <p class="text-sm opacity-80">{runSheetString.invitation}</p>
+              <ol class="flex flex-col gap-6" data-testid="run-sheet">
+                {#each runSheetStructures as item, index (index)}
+                  <li
+                    class="flex flex-col gap-2"
+                    data-testid="run-sheet-structure"
+                    data-structure={item.structure.id}
+                  >
+                    <p class="label-caps flex flex-wrap items-center gap-2 opacity-75">
+                      Structure {index + 1} of {runSheetStructures.length}
+                      {#if isCustomStructureId(item.structure.id)}
+                        <span class="badge badge-outline badge-sm" data-testid="custom-structure">
+                          Custom
+                        </span>
+                      {/if}
+                    </p>
+                    <StructureCard structure={item.structure} faces={['run']} />
+                  </li>
+                {/each}
+              </ol>
+            </section>
+          {:else}
+            <p class="text-sm opacity-75" data-testid="run-sheet-empty">
+              Add at least one structure to the string to see the run sheet here.
+            </p>
+          {/if}
+        {/if}
       {:else}
         <p>
           The host builds the string and starts the session. The steps appear here when it starts.
@@ -2435,10 +2581,58 @@
   {/if}
 </Stage>
 
+{#if preStart && view?.isHost && runSheetString && runSheetStructures.length > 0}
+  <article class="run-sheet-print" data-testid="run-sheet-print" aria-hidden="true" inert>
+    <h1 class="font-display text-3xl">{runSheetString.title}</h1>
+    <p class="mt-1 text-base">{runSheetString.invitation}</p>
+    <ol class="mt-6 flex list-none flex-col gap-8 p-0">
+      {#each runSheetStructures as item, index (index)}
+        <li data-structure={item.structure.id} style="break-inside: avoid;">
+          <p class="label-caps opacity-75">
+            Structure {index + 1} of {runSheetStructures.length}
+            {#if isCustomStructureId(item.structure.id)}
+              <span class="badge badge-outline badge-sm">Custom</span>
+            {/if}
+          </p>
+          <StructureCard structure={item.structure} faces={['run']} />
+        </li>
+      {/each}
+    </ol>
+  </article>
+{/if}
+
 <style>
   /* A waiting member sees their closed node's step read-only: no add/edit composers. */
   .cohort-read-only :global(.board-composer),
   .cohort-read-only :global(.tear-strip) {
     display: none;
+  }
+
+  /* The print-only run sheet sits off-screen while the sheet is open so its board thumbnails
+   * load; printing hides the stage and puts it back in normal flow. */
+  :global(.run-sheet-print) {
+    position: absolute;
+    top: 0;
+    left: -200vw;
+    width: 60rem;
+    pointer-events: none;
+  }
+
+  @media print {
+    :global(body.printing-run-sheet .stage) {
+      display: none !important;
+    }
+    :global(body.printing-run-sheet .run-sheet-print) {
+      position: static !important;
+      top: auto !important;
+      left: auto !important;
+      width: auto !important;
+      padding: 0.5in;
+      pointer-events: auto;
+      background: var(--color-base-100);
+      color: var(--color-base-content);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
   }
 </style>

@@ -219,7 +219,7 @@
                 onclick={() => pick(choice.id)}
               >
                 <span class="font-semibold">{choice.title}</span>
-                <span class="line-clamp-2 text-sm opacity-80">{choice.summary}</span>
+                <span class="text-sm opacity-80">{choice.promise}</span>
                 <span class="text-sm opacity-75">
                   {formatDuration(choice.timeMs)} · {choice.groups}
                 </span>

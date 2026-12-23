@@ -53,6 +53,12 @@
             "id": "1-2-4-all",
             "title": "1-2-4-All",
             "summary": "Work one question four ways: alone, in pairs, in foursomes, then with everyone. Each larger group starts from what the smaller ones wrote, so the whole room contributes before anyone decides.",
+            "promise": "One question, four levels at once: every voice contributes before the room decides.",
+            "tips": [
+              "Keep the question visible and concrete. If people look puzzled, restate it rather than explaining the exercise.",
+              "Protect the quiet minute alone; cutting it short loses the quieter voices the structure is meant to include.",
+              "At the harvest, take one idea per foursome and look for the pattern across groups before moving on."
+            ],
             "invitation": "What is one thing we could each do, starting this week, to make our meetings worth the time they take?",
             "attribution": {
               "authors": "Henri Lipmanowicz and Keith McCandless",
@@ -65,6 +71,7 @@
                 "title": "1 — Think alone",
                 "prompt": "Write down your own first answers to the question. Anything goes: a habit to drop, a change to try, a thing you would say if asked. Nobody sees these notes unless you bring them.",
                 "facilitatorNote": "Protect the silence. Say the question once, then stay quiet; the solo step is what gives quieter people their opening.",
+                "say": "Here is our question: … Take two minutes alone and write your own first answers. Nobody will see these unless you bring them.",
                 "grouping": {
                   "kind": "solo"
                 },
@@ -94,6 +101,7 @@
                 "title": "2 — Pair up",
                 "prompt": "Take turns. Each person reads one or two ideas from their own notes and says what made them pick those. Listen for the idea your partner says differently from you.",
                 "facilitatorNote": "Keep the pairs short and time-boxed; a trio where the count is odd works fine.",
+                "say": "Turn to a partner. Take turns sharing one or two ideas from your notes, and listen for what surprises you.",
                 "grouping": {
                   "kind": "pairs"
                 },
@@ -124,6 +132,7 @@
                 "title": "4 — Join another pair",
                 "prompt": "Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four put your dots on the one or two you would bring to the whole room — the cards with the most dots are your pick.",
                 "facilitatorNote": "Pairs stay together inside the foursome. Ask for one idea per foursome rather than a list; the dots make the pick visible without anyone arguing for their own card.",
+                "say": "Join another pair to make a four. Each pair shares its most promising idea, then choose the one or two you would bring to the room.",
                 "grouping": {
                   "kind": "merge",
                   "max": 5,
@@ -166,6 +175,7 @@
                 "title": "All — Harvest together",
                 "prompt": "Each foursome offers its one idea, in a sentence, to the room. Bring what your own notes started with, so the suggestion can be traced back to a person.",
                 "facilitatorNote": "Take one idea per group, write it where everyone can see it, and look for the pattern across groups before asking \"what now?\".",
+                "say": "Each foursome offers one idea to the room. Listen for what repeats across groups, then ask what we do next.",
                 "grouping": {
                   "kind": "all"
                 },
@@ -214,6 +224,12 @@
             "id": "fifteen-percent-solutions",
             "title": "15% Solutions",
             "summary": "Find the part of a problem you can act on yourself, then get help making that first move better. Small, permitted actions add up; the structure turns a big concern into one commitment per person.",
+            "promise": "Turn a big concern into one small move you can make yourself, then get help making it better.",
+            "tips": [
+              "Push past wishes for others to act: ask what the person can do from where they stand, without permission or budget.",
+              "Keep the consultation to questions that help the author sharpen their own move; advice usually slows them down.",
+              "End with one dated commitment per person so the conversation leaves the room as action."
+            ],
             "invitation": "What is something you care about that you could move forward this month?",
             "attribution": {
               "authors": "Henri Lipmanowicz and Keith McCandless",
@@ -226,6 +242,7 @@
                 "title": "What can you do on your own?",
                 "prompt": "Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week. Only the cards you bring reach your group in the next step; the rest stay private to you.",
                 "facilitatorNote": "The 15% is what is in your own reach. If somebody lists things others must do, ask which of those they can influence from where they stand.",
+                "say": "What do you control here, and what is the smallest move you could make this week? Bring the cards you are willing to share to your group.",
                 "grouping": {
                   "kind": "solo"
                 },
@@ -262,6 +279,7 @@
                 "title": "Ask your group for help",
                 "prompt": "One at a time: read the moves you brought to the group, then ask \"what would make this easier?\" Take what is useful and leave the rest; sharpen your own cards as you go.",
                 "facilitatorNote": "Consultation, not critique: the person who acts keeps the decision. Keep the round moving.",
+                "say": "One at a time: read the moves you brought, then ask, \"What would make this easier?\" Take what is useful and leave the rest.",
                 "grouping": {
                   "kind": "groupsOf",
                   "min": 3,
@@ -312,6 +330,7 @@
                 "title": "Share what you committed to",
                 "prompt": "Write your next step on your card, in one line. Then look around the room for two things: who is working on something similar, and what help they might need.",
                 "facilitatorNote": "The social contract is on display here: everyone says what they will attempt, and help gets offered.",
+                "say": "Write your next step in one line. Then look around the room for who is working on something similar and what help they need.",
                 "grouping": {
                   "kind": "all"
                 },
@@ -1156,6 +1175,12 @@
               "id": "1-2-4-all",
               "title": "1-2-4-All",
               "summary": "Work one question four ways: alone, in pairs, in foursomes, then with everyone. Each larger group starts from what the smaller ones wrote, so the whole room contributes before anyone decides.",
+              "promise": "One question, four levels at once: every voice contributes before the room decides.",
+              "tips": [
+                "Keep the question visible and concrete. If people look puzzled, restate it rather than explaining the exercise.",
+                "Protect the quiet minute alone; cutting it short loses the quieter voices the structure is meant to include.",
+                "At the harvest, take one idea per foursome and look for the pattern across groups before moving on."
+              ],
               "invitation": "What is one thing we could each do, starting this week, to make our meetings worth the time they take?",
               "attribution": {
                 "authors": "Henri Lipmanowicz and Keith McCandless",
@@ -1168,6 +1193,7 @@
                   "title": "1 — Think alone",
                   "prompt": "Write down your own first answers to the question. Anything goes: a habit to drop, a change to try, a thing you would say if asked. Nobody sees these notes unless you bring them.",
                   "facilitatorNote": "Protect the silence. Say the question once, then stay quiet; the solo step is what gives quieter people their opening.",
+                  "say": "Here is our question: … Take two minutes alone and write your own first answers. Nobody will see these unless you bring them.",
                   "grouping": {
                     "kind": "solo"
                   },
@@ -1197,6 +1223,7 @@
                   "title": "2 — Pair up",
                   "prompt": "Take turns. Each person reads one or two ideas from their own notes and says what made them pick those. Listen for the idea your partner says differently from you.",
                   "facilitatorNote": "Keep the pairs short and time-boxed; a trio where the count is odd works fine.",
+                  "say": "Turn to a partner. Take turns sharing one or two ideas from your notes, and listen for what surprises you.",
                   "grouping": {
                     "kind": "pairs"
                   },
@@ -1227,6 +1254,7 @@
                   "title": "4 — Join another pair",
                   "prompt": "Two pairs become a foursome. Each pair adds the ideas it found most promising, then as a four put your dots on the one or two you would bring to the whole room — the cards with the most dots are your pick.",
                   "facilitatorNote": "Pairs stay together inside the foursome. Ask for one idea per foursome rather than a list; the dots make the pick visible without anyone arguing for their own card.",
+                  "say": "Join another pair to make a four. Each pair shares its most promising idea, then choose the one or two you would bring to the room.",
                   "grouping": {
                     "kind": "merge",
                     "max": 5,
@@ -1269,6 +1297,7 @@
                   "title": "All — Harvest together",
                   "prompt": "Each foursome offers its one idea, in a sentence, to the room. Bring what your own notes started with, so the suggestion can be traced back to a person.",
                   "facilitatorNote": "Take one idea per group, write it where everyone can see it, and look for the pattern across groups before asking \"what now?\".",
+                  "say": "Each foursome offers one idea to the room. Listen for what repeats across groups, then ask what we do next.",
                   "grouping": {
                     "kind": "all"
                   },
@@ -1317,6 +1346,12 @@
               "id": "fifteen-percent-solutions",
               "title": "15% Solutions",
               "summary": "Find the part of a problem you can act on yourself, then get help making that first move better. Small, permitted actions add up; the structure turns a big concern into one commitment per person.",
+              "promise": "Turn a big concern into one small move you can make yourself, then get help making it better.",
+              "tips": [
+                "Push past wishes for others to act: ask what the person can do from where they stand, without permission or budget.",
+                "Keep the consultation to questions that help the author sharpen their own move; advice usually slows them down.",
+                "End with one dated commitment per person so the conversation leaves the room as action."
+              ],
               "invitation": "What is something you care about that you could move forward this month?",
               "attribution": {
                 "authors": "Henri Lipmanowicz and Keith McCandless",
@@ -1329,6 +1364,7 @@
                   "title": "What can you do on your own?",
                   "prompt": "Write down what you control here: the time you have, the habits you can change, the decisions you can make without asking. Then name the smallest move you could actually make this week. Only the cards you bring reach your group in the next step; the rest stay private to you.",
                   "facilitatorNote": "The 15% is what is in your own reach. If somebody lists things others must do, ask which of those they can influence from where they stand.",
+                  "say": "What do you control here, and what is the smallest move you could make this week? Bring the cards you are willing to share to your group.",
                   "grouping": {
                     "kind": "solo"
                   },
@@ -1365,6 +1401,7 @@
                   "title": "Ask your group for help",
                   "prompt": "One at a time: read the moves you brought to the group, then ask \"what would make this easier?\" Take what is useful and leave the rest; sharpen your own cards as you go.",
                   "facilitatorNote": "Consultation, not critique: the person who acts keeps the decision. Keep the round moving.",
+                  "say": "One at a time: read the moves you brought, then ask, \"What would make this easier?\" Take what is useful and leave the rest.",
                   "grouping": {
                     "kind": "groupsOf",
                     "min": 3,
@@ -1415,6 +1452,7 @@
                   "title": "Share what you committed to",
                   "prompt": "Write your next step on your card, in one line. Then look around the room for two things: who is working on something similar, and what help they might need.",
                   "facilitatorNote": "The social contract is on display here: everyone says what they will attempt, and help gets offered.",
+                  "say": "Write your next step in one line. Then look around the room for who is working on something similar and what help they need.",
                   "grouping": {
                     "kind": "all"
                   },

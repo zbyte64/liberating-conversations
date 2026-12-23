@@ -477,7 +477,9 @@ describe('builder: per-step tempo', () => {
     expect(cohortUnavailableReason(ONE_TWO_FOUR_ALL, SOLO)).toBeUndefined();
     expect(cohortUnavailableReason(ONE_TWO_FOUR_ALL, 'pairs')).toBeUndefined();
     expect(cohortUnavailableReason(ONE_TWO_FOUR_ALL, 'foursomes')).toBeUndefined();
-    expect(cohortUnavailableReason(ONE_TWO_FOUR_ALL, 'all')).toMatch(/grouping/);
+    const groupingIssue = cohortUnavailableReason(ONE_TWO_FOUR_ALL, 'all');
+    expect(groupingIssue).toMatch(/grouping/);
+    expect(groupingIssue).not.toMatch(/groupsOf|cohort tempo|cannot run a all/);
 
     let draft = draftOf(ONE_TWO_FOUR_ALL);
     draft = setStepTempoMode(draft, 0, 'all', 'cohort');
@@ -547,7 +549,7 @@ describe('builder: per-step tempo', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.issues[0]?.index).toBe(0);
-      expect(result.issues[0]?.message).toMatch(/all: cohort tempo cannot run/);
+      expect(result.issues[0]?.message).toMatch(/all: Each group cannot have its own gate/);
     }
   });
 
@@ -855,12 +857,18 @@ describe('builder: where is the group stuck?', () => {
     ]);
   });
 
-  it('lists what goes well next by the structure’s produced kinds', () => {
-    expect(nextSuggestions('folding-spectrogram').map((entry) => entry.id)).toEqual([
-      'generative-relationships-star',
-    ]);
-    const next = nextSuggestions('fifteen-percent-solutions').map((entry) => entry.id);
+  it('lists what goes well next, template pairs first and each with its carry-over reason', () => {
+    const folding = nextSuggestions('folding-spectrogram');
+    expect(folding.map((entry) => entry.id)).toEqual(['generative-relationships-star']);
+    expect(folding[0]?.reason).toMatch(/^Takes “.+”.$/);
+    expect(folding[0]?.inTemplate).toBe(false);
+
+    const suggestions = nextSuggestions('fifteen-percent-solutions');
+    const next = suggestions.map((entry) => entry.id);
     expect(next[0]).toBe('next-step');
+    expect(suggestions[0]?.inTemplate).toBe(true);
+    expect(suggestions[0]?.reason).toMatch(/^Takes “.+”.$/);
+    for (const entry of suggestions) expect(entry.reason.length).toBeGreaterThan(0);
     expect(next).not.toContain('fifteen-percent-solutions');
     expect(nextSuggestions('no-such-structure')).toEqual([]);
   });
