@@ -72,6 +72,8 @@ export class Hub {
   readonly #now: () => number;
   readonly #box: EnvelopeBox;
   readonly #peers = new Map<string, HubPeer>();
+  /** Admitted guest respondents (ADR 0047): they get targeted replies only, never room broadcasts. */
+  readonly #guestPeers = new Set<string>();
   readonly #knocks = new Map<string, Knock>();
   /** Peers removed by the room (`kicked`): their frames are ignored and they cannot rejoin. */
   readonly #removedPeers = new Set<string>();
@@ -225,6 +227,7 @@ export class Hub {
       throw new Error(`${name} was removed from the room`);
     }
     this.#knocks.delete(peerId);
+    if (knock.kind === 'guest') this.#guestPeers.add(peerId);
     // A peer adopted through `presence` (a reconnected participant) already has its slot;
     // admitting it fills in the name rather than replacing the star connection.
     const peer = this.#peers.get(peerId) ?? this.#createPeer(peerId);
@@ -257,7 +260,7 @@ export class Hub {
    * Nothing is admitted by this call — the room's `presence` never admits anyone — and the
    * hub's own socket is never a `HubPeer`.
    */
-  adopt(peerId: string, name?: string): void {
+  adopt(peerId: string, name?: string, options: { readonly guest?: boolean } = {}): void {
     if (peerId === this.#peerId) return;
     if (this.#peers.has(peerId) || this.#removedPeers.has(peerId)) return;
     const peer = this.#createPeer(peerId);
@@ -265,9 +268,10 @@ export class Hub {
       peer.displayName = name;
       this.#knownPeers.set(peerId, name);
     }
+    if (options.guest === true) this.#guestPeers.add(peerId);
     peer.adopted = true;
     this.#peers.set(peerId, peer);
-    void this.#sendRosterTo(peer);
+    if (options.guest !== true) void this.#sendRosterTo(peer);
   }
 
   /**
@@ -283,6 +287,7 @@ export class Hub {
     if (name !== '') this.#removedNames.add(name);
     this.#knocks.delete(peerId);
     this.#knownPeers.delete(peerId);
+    this.#guestPeers.delete(peerId);
     if (!peer) return;
     this.#peers.delete(peerId);
     peer.close();
@@ -315,7 +320,11 @@ export class Hub {
    */
   async app(topic: string, payload: Record<string, unknown>): Promise<void> {
     const body = { type: 'app' as const, seq: this.#seq++, clock: this.#stamp(), topic, payload };
-    await Promise.all([...this.#peers.values()].map((peer) => peer.send(body)));
+    await Promise.all(
+      [...this.#peers.entries()]
+        .filter(([peerId]) => !this.#guestPeers.has(peerId))
+        .map(([, peer]) => peer.send(body)),
+    );
   }
 
   /** Send an application message to one participant (a snapshot answer, a refusal). */
@@ -350,7 +359,7 @@ export class Hub {
     };
     const results = await Promise.all(
       [...this.#peers]
-        .filter(([peerId]) => peerId !== skipPeerId)
+        .filter(([peerId]) => peerId !== skipPeerId && !this.#guestPeers.has(peerId))
         .map(async ([peerId, peer]) => [peerId, await peer.send(body)] as const),
     );
     // Diagnostics only: which copies went direct and which went to the relay.
@@ -537,6 +546,7 @@ export class Hub {
       if (returning) {
         this.#peers.delete(returning.peerId);
         this.#knownPeers.delete(returning.peerId);
+        this.#guestPeers.delete(returning.peerId);
         returning.close();
         this.#events.onLeft?.(returning.peerId);
       } else if (peer && !peer.adopted) {
@@ -579,6 +589,8 @@ export class Hub {
     if (!this.#peers.has(peerId)) return;
     switch (body.type) {
       case 'chat':
+        // A guest respondent sends commands only (ADR 0047): a chat line from one is ignored.
+        if (this.#guestPeers.has(peerId)) return;
         // The sender's own line is not echoed back to it (its UI already shows it); every
         // other participant gets exactly one copy.
         this.#events.onChat?.(peerId, body.body, { receivedAt: this.#now(), path });
@@ -651,16 +663,23 @@ export class Hub {
 
   async #broadcastRoster(): Promise<void> {
     // One copy per participant, each with its own sequence number: the roster is the same
-    // content, but every participant tracks the hub's numbers in one stream.
-    await Promise.all([...this.#peers.values()].map((peer) => this.#sendRosterTo(peer)));
+    // content, but every participant tracks the hub's numbers in one stream. Guests never
+    // receive the room roster; the room itself is not theirs to see (ADR 0047).
+    await Promise.all(
+      [...this.#peers.entries()]
+        .filter(([peerId]) => !this.#guestPeers.has(peerId))
+        .map(([, peer]) => this.#sendRosterTo(peer)),
+    );
   }
 
   /** One roster copy to one participant. */
   async #sendRosterTo(peer: { send(body: MessageBody): Promise<unknown> }): Promise<void> {
-    const entries = [...this.#peers.values()].map((entry) => ({
-      peer: entry.peerId,
-      name: entry.displayName,
-    }));
+    const entries = [...this.#peers.entries()]
+      .filter(([peerId]) => !this.#guestPeers.has(peerId))
+      .map(([, entry]) => ({
+        peer: entry.peerId,
+        name: entry.displayName,
+      }));
     await peer.send({ type: 'roster', seq: this.#nextSeq(), clock: this.#stamp(), entries });
   }
 
@@ -684,6 +703,7 @@ export class Hub {
     if (!previous) return false;
     this.#peers.delete(previous.peerId);
     this.#knownPeers.delete(previous.peerId);
+    if (this.#guestPeers.delete(previous.peerId)) this.#guestPeers.add(from);
     previous.close();
     const peer = this.#createPeer(from);
     peer.displayName = previous.displayName;
@@ -750,6 +770,7 @@ export class Hub {
       peer.close();
       this.#peers.delete(peerId);
       this.#knownPeers.delete(peerId);
+      this.#guestPeers.delete(peerId);
       this.#events.onLeft?.(peerId);
     }
     this.#events.onPresence?.(peers);

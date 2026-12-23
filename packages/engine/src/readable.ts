@@ -62,7 +62,10 @@ export function valuesAt(
  */
 export function ownerLabel(state: SessionState, owner: string): string {
   const member = state.roster.find((candidate) => candidate.peer === owner);
-  if (member) return member.name;
+  if (member)
+    return member.kind === 'guest' && member.guest !== undefined
+      ? `${member.name} (guest)`
+      : member.name;
   const node = state.cohorts?.nodes.find((candidate) => candidate.id === owner);
   if (node) return joinNames(node.members.map((peer) => nameOf(state, peer)));
   const group = state.groups.find((candidate) => candidate.id === owner);

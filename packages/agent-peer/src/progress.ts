@@ -6,7 +6,7 @@
  * room-wide), and nothing a value holds leaves this projection: no text, ids, options or
  * tallies.
  */
-import { currentStep, type SessionState } from '@libcon/engine';
+import { currentStep, isGuestMember, type SessionState } from '@libcon/engine';
 
 import type { FlowView, GateView } from './flow-session.js';
 
@@ -28,6 +28,14 @@ export interface StepMemberProgress {
   readonly lastDigestAt: number | null;
 }
 
+/** One guest respondent's progress: whether they answered and whether they consented. */
+export interface StepGuestProgress {
+  readonly peer: string;
+  readonly name: string;
+  readonly answered: boolean;
+  readonly consented: boolean;
+}
+
 /** The current step's completion projection, as `libcon://progress` serves it. */
 export interface StepProgress {
   readonly stepId: string;
@@ -36,6 +44,8 @@ export interface StepProgress {
   readonly tempo: 'sync' | 'async';
   readonly gate: GateView | null;
   readonly members: readonly StepMemberProgress[];
+  /** Guests are listed apart from members: outside the room, never counted in quorums. */
+  readonly guests: readonly StepGuestProgress[];
 }
 
 /**
@@ -98,7 +108,7 @@ export function progressOf(
         );
   const gateState =
     step !== undefined && state.gate !== null && state.gate.stepId === step.id ? state.gate : null;
-  const humans = state.roster.filter((member) => !member.agent);
+  const humans = state.roster.filter((member) => !member.agent && !isGuestMember(member));
   const listed =
     viewerNode === undefined
       ? humans
@@ -123,6 +133,14 @@ export function progressOf(
       lastDigestAt: member.lastDigestAt ?? null,
     };
   });
+  const guests = state.roster
+    .filter((member) => isGuestMember(member))
+    .map((member): StepGuestProgress => ({
+      peer: member.peer,
+      name: member.name,
+      answered: step !== undefined && contributedBy(state, step.id, member.peer) > 0,
+      consented: member.guest?.consentedAt !== undefined,
+    }));
   return {
     stepId,
     stepTitle: view.stepTitle,
@@ -130,5 +148,6 @@ export function progressOf(
     tempo: view.tempo,
     gate: view.gate,
     members,
+    guests,
   };
 }

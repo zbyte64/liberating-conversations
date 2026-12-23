@@ -5,6 +5,7 @@ Invitation: What should we export?
 A scripted session for export golden files.
 
 - Room: room_golden_0001
+- Run: 1
 - Exported: 2023-11-14T22:28:20.000Z
 - Participants: Hosty, Ada, Bo, Cy, Dee, Eve, Fay, Gus
 - Local saving: allowed

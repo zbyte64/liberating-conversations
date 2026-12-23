@@ -96,6 +96,12 @@
       readonly join: boolean;
       readonly stepId?: string;
     }) => void;
+    /** Mark a commitment done or dropped, or clear it back to open (ADR 0046). */
+    readonly onMarkCommitment?: (
+      stepId: string,
+      artifactId: string,
+      status: 'done' | 'dropped' | null,
+    ) => void;
   }
 
   let {
@@ -116,6 +122,7 @@
     onPlaceCard,
     onScore = () => undefined,
     onJoinCommitment,
+    onMarkCommitment = () => undefined,
   }: Props = $props();
 
   /** The votes artifact of this step, when it declares one. */
@@ -287,6 +294,38 @@
                 {artifact.helpers?.length === 1 ? 'helper' : 'helpers'}:
                 {(artifact.helpers ?? []).map((peer) => nameOf(peer)).join(', ')}
               </span>
+            {/if}
+          </div>
+        {/if}
+        {#if artifact.kind === 'commitment' && artifact.text !== '' && artifact.owner === ownPeerId}
+          <div class="flex flex-wrap items-center gap-2">
+            {#if artifact.status === 'done' || artifact.status === 'dropped'}
+              <span class="note-tag" data-testid="commitment-status">{artifact.status}</span>
+              <button
+                type="button"
+                class="btn btn-xs btn-ghost"
+                data-testid="commitment-reopen"
+                onclick={() => onMarkCommitment(artifact.stepId, artifact.artifactId, null)}
+              >
+                Reopen
+              </button>
+            {:else}
+              <button
+                type="button"
+                class="btn btn-xs"
+                data-testid="commitment-done"
+                onclick={() => onMarkCommitment(artifact.stepId, artifact.artifactId, 'done')}
+              >
+                Mark done
+              </button>
+              <button
+                type="button"
+                class="btn btn-xs btn-ghost"
+                data-testid="commitment-drop"
+                onclick={() => onMarkCommitment(artifact.stepId, artifact.artifactId, 'dropped')}
+              >
+                Drop
+              </button>
             {/if}
           </div>
         {/if}

@@ -48,12 +48,29 @@ export interface SessionMember {
    */
   readonly invited?: boolean;
   /**
+   * A guest respondent's scope (ADR 0047): one artifact of one step, optional read-back and
+   * the record of their consent. Present only on a member whose `kind` is `guest`.
+   */
+  readonly guest?: GuestInvite;
+  /**
    * Step runs in which a steward already nudged this member (`recordReach`). Keyed by string
    * entry and step id, so the same step id running again in a later entry starts fresh.
    */
   readonly nudgedSteps?: readonly { readonly entry: number; readonly stepId: string }[];
   /** Host-clock timestamp of the last daily digest a steward sent this member. */
   readonly lastDigestAt?: number;
+}
+
+/** A guest respondent's one-artifact scope (ADR 0047). */
+export interface GuestInvite {
+  /** The step declaring the artifact the guest may write to. */
+  readonly stepId: string;
+  /** The artifact the guest may write to. */
+  readonly artifactId: string;
+  /** An optional artifact whose public values the guest may read back, text only. */
+  readonly readBack?: { readonly stepId: string; readonly artifactId: string };
+  /** Host-clock timestamp when the guest consented; absent until consent. */
+  readonly consentedAt?: number;
 }
 
 /** The pseudo-step a string-level side board's notes live on (ADR 0035 §5). */
@@ -462,11 +479,95 @@ export interface CarryOver {
   readonly scope: 'own' | 'group';
 }
 
-/** One string-level side board (ADR 0035 §5): a label and optional prompt; its notes live on `@board`. */
+/** How often a string runs again (ADR 0048). */
+export type CadenceEvery = 'day' | 'week' | 'fortnight' | 'month';
+
+/** A string's cadence: when the next run is due, who starts it, and whether askers rotate. */
+export interface Cadence {
+  readonly every: CadenceEvery;
+  readonly start: 'hand' | 'auto';
+  readonly asker?: 'rotate';
+}
+
+/** One run of a string: when it started and, once the closing summary is up, when it ended. */
+export interface RunRecord {
+  readonly run: number;
+  readonly startedAt: number;
+  readonly endedAt?: number;
+}
+
+/** The cadence status a view exposes: the string's schedule and the current run. */
+export interface CadenceStatus {
+  readonly every: CadenceEvery;
+  readonly start: 'hand' | 'auto';
+  readonly run: number;
+  /** When the next run is due, while the current run is finished; null otherwise. */
+  readonly nextRunAt: number | null;
+  /** The peer named as this run's asker, or null when no asker rotates. */
+  readonly asker: string | null;
+}
+
+/** One string-level side board (ADR 0035 §5): a label, optional prompt and ledger flag (ADR 0046). */
 export interface BoardPlan {
   readonly id: string;
   readonly label: string;
   readonly prompt?: string;
+  /** A ledger board (ADR 0046): entries their author marks Keep outlive the run. */
+  readonly keep?: boolean;
+}
+
+/** One person a ledger entry is credited to; `peer` lets a same-room re-import keep ownership. */
+export interface LedgerPerson {
+  readonly name: string;
+  readonly peer?: string;
+}
+
+/** One kept entry on a ledger board (ADR 0046). */
+export interface LedgerEntry {
+  readonly text: string;
+  readonly by: LedgerPerson;
+  readonly at: number;
+  readonly status?: 'addressed';
+}
+
+/** One board in a room ledger file. */
+export interface LedgerBoard {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt?: string;
+  readonly entries: readonly LedgerEntry[];
+}
+
+/** One open commitment in a room ledger file. */
+export interface LedgerCommitment {
+  readonly text: string;
+  readonly by: LedgerPerson;
+  readonly due?: string;
+  readonly helpers: readonly string[];
+  readonly at: number;
+}
+
+/** The room ledger interchange file (ADR 0046): kept entries and open commitments. */
+export interface Ledger {
+  readonly format: 'libcon.ledger';
+  readonly version: '0.1';
+  readonly roomId: string;
+  readonly title?: string;
+  readonly exportedAt: number;
+  readonly boards: readonly LedgerBoard[];
+  readonly commitments: readonly LedgerCommitment[];
+}
+
+/**
+ * Where an entry came from when it was seeded from a ledger (ADR 0046). Its presence marks an
+ * imported entry: its text is read-only, and its author's name and time travel with it.
+ */
+export interface LedgerProvenance {
+  readonly kind: 'board' | 'commitment';
+  readonly by: LedgerPerson;
+  readonly at: number;
+  /** The helper names carried with an imported commitment. */
+  readonly helpers?: readonly string[];
 }
 
 /** One entry of an LS string, as the session runs it. */
@@ -495,6 +596,8 @@ export interface LsStringPlan {
   readonly invitation: string;
   readonly steps: readonly StringEntry[];
   readonly structures: readonly StructurePlan[];
+  /** How often the string runs again and who asks each run (ADR 0048). */
+  readonly cadence?: Cadence;
   /** String-level side boards carried across every step and structure (ADR 0035 §5). */
   readonly boards?: readonly BoardPlan[];
 }
@@ -589,6 +692,13 @@ export interface Artifact {
   /** A commitment's by-when date (`YYYY-MM-DD`), when its artifact asks for one (ADR 0035 §11). */
   readonly due?: string;
   /**
+   * On a ledger board (ADR 0046), true once the entry's author marked it Keep so it goes into
+   * the room's ledger for next time. Absent until then.
+   */
+  readonly kept?: boolean;
+  /** Present on an entry seeded from a ledger file (ADR 0046); its text is read-only. */
+  readonly ledger?: LedgerProvenance;
+  /**
    * The slot (id) this card fills on a slotted notes artifact (ADR 0035 §8); kept by every edit,
    * move and carry. Absent on every other value.
    */
@@ -615,6 +725,11 @@ export interface Artifact {
    * value's `owner` stays its author; absent on a value written by its owner.
    */
   readonly relayedBy?: string;
+  /**
+   * True when the value was written by a guest respondent (ADR 0047). Guests are outside the
+   * room; their contributions are always marked as external in the room, exports and views.
+   */
+  readonly external?: true;
   /**
    * The string entry (index into `string.steps`) the value was written in, recorded on the
    * session's `outputs`. Step ids repeat across structures of one string, so a record is
@@ -766,6 +881,12 @@ export interface SessionState {
    * roster and the artifacts stay, so the room can still read what it produced.
    */
   readonly stopped: boolean;
+  /** The current run, 1-based; absent means 1 (ADR 0048). */
+  readonly run?: number;
+  /** Every run of the string so far, in order (ADR 0048). */
+  readonly runs?: readonly RunRecord[];
+  /** The peer named as this run's asker when askers rotate (ADR 0048). */
+  readonly asker?: string;
   /**
    * Peer ids the host kicked, with the seq of the kick. A kick is permanent for the session:
    * the capability to remove somebody would be pointless if they could knock again.
@@ -942,6 +1063,25 @@ export type Command =
       /** The seat hash (see `seat.ts`): the invited member's 64-hex seat. */
       readonly seat: string;
     }
+  /**
+   * Invite a guest respondent (ADR 0047): one guest link to answer or choose on one artifact
+   * of one step, optionally reading back another artifact's public values. Permission
+   * `host:admit`; the guest is never part of groups, quorums or counts.
+   */
+  | {
+      readonly type: 'inviteGuest';
+      readonly name: string;
+      /** The seat hash (see `seat.ts`): the guest's 64-hex seat. */
+      readonly seat: string;
+      readonly stepId: string;
+      readonly artifactId: string;
+      readonly readBack?: { readonly stepId: string; readonly artifactId: string };
+    }
+  /**
+   * A guest agrees to the consent sentence (ADR 0047), or an agent holding `relay` records
+   * the guest's own consent with `relayFor`.
+   */
+  | { readonly type: 'giveConsent'; readonly relayFor?: string }
   | { readonly type: 'admit'; readonly peer: string; readonly capabilities?: readonly string[] }
   | { readonly type: 'deny'; readonly peer: string }
   | { readonly type: 'grant'; readonly peer: string; readonly capabilities: readonly string[] }
@@ -952,7 +1092,13 @@ export type Command =
    * Start the session. `structureId` starts a string of that one structure;
    * `string` (Phase 3) runs a resolved LS string instead.
    */
-  | { readonly type: 'start'; readonly structureId?: string; readonly string?: LsStringPlan }
+  | {
+      readonly type: 'start';
+      readonly structureId?: string;
+      readonly string?: LsStringPlan;
+      /** Kept entries and open commitments brought in from a room ledger (ADR 0046). */
+      readonly ledger?: Ledger;
+    }
   | { readonly type: 'advanceStep'; readonly from?: StepRef }
   /** Mark the sender done with the current async step's gate (any admitted participant). */
   | {
@@ -974,6 +1120,13 @@ export type Command =
     }
   /** End the current structure and show its summary screen (or finish the string). */
   | { readonly type: 'finishStructure' }
+  /**
+   * Start the next run of a string with cadence, seeded from this run's ledger (`facilitate`,
+   * ADR 0048). Refused `no-cadence` or `run-not-finished`.
+   */
+  | { readonly type: 'startNextRun' }
+  /** Name a different human member as this run's asker (`facilitate`, ADR 0048). */
+  | { readonly type: 'setAsker'; readonly peer: string }
   /** Leave the summary screen: start the next entry, or the current entry's next step. */
   | { readonly type: 'nextStructure' }
   /**
@@ -1172,6 +1325,27 @@ export type Command =
       readonly noteId: string;
       readonly status: 'addressed' | null;
     }
+  /**
+   * Keep or unkeep one of the sender's own entries on a ledger board (ADR 0046). Author only:
+   * nobody else, not even a facilitator, chooses whether somebody's words outlive the run.
+   */
+  | {
+      readonly type: 'keepBoardNote';
+      readonly boardId: string;
+      readonly noteId: string;
+      readonly keep: boolean;
+    }
+  /**
+   * Mark a commitment `done` or `dropped`, or clear it back to open with `null` (ADR 0046).
+   * A step's commitment is its owner's alone (helpers may not mark); a commitment carried over
+   * from a ledger may also be marked by a facilitator.
+   */
+  | {
+      readonly type: 'markCommitment';
+      readonly stepId: string;
+      readonly artifactId: string;
+      readonly status: 'done' | 'dropped' | null;
+    }
   /** Join two cards of a `links` artifact with a relation (one link per unordered pair and relation). */
   | {
       readonly type: 'link';
@@ -1303,6 +1477,21 @@ export type Event =
       readonly name: string;
       readonly seat: string;
     }
+  /** A guest respondent was invited (ADR 0047): on the roster with kind `guest` and a scope. */
+  | {
+      readonly type: 'guestInvited';
+      readonly peer: string;
+      readonly name: string;
+      readonly seat: string;
+      readonly guest: GuestInvite;
+    }
+  /** A guest recorded their consent to the consent sentence (ADR 0047). */
+  | {
+      readonly type: 'guestConsented';
+      readonly peer: string;
+      readonly at: number;
+      readonly relayedBy?: string;
+    }
   | { readonly type: 'lobbyJoined'; readonly knock: PendingKnock }
   | {
       readonly type: 'lobbyDenied';
@@ -1382,6 +1571,10 @@ export type Event =
       readonly skipped: readonly SkippedStep[];
       /** The cohort span this start opens, when entry 0 starts with cohort tempo. */
       readonly cohorts?: CohortSpan | null;
+      /** The run this start opens, 1-based; absent means the first run (ADR 0048). */
+      readonly run?: number;
+      /** The peer named as this run's asker when askers rotate (ADR 0048). */
+      readonly asker?: string;
     }
   /**
    * The session entered one step: the next step of the structure, the next round of the same
@@ -1452,6 +1645,8 @@ export type Event =
       readonly stepId: string;
       readonly at: number;
     }
+  /** This run's asker was named or changed (ADR 0048). */
+  | { readonly type: 'askerSet'; readonly peer: string }
   /** The structure ended: its summary screen is now showing. */
   | { readonly type: 'summarized'; readonly summary: SummaryState }
   /**
@@ -1478,6 +1673,10 @@ export type Event =
   | { readonly type: 'noteDeleted'; readonly artifact: Artifact }
   /** One note card's status was set or cleared; the record is the whole card. */
   | { readonly type: 'noteMarked'; readonly artifact: Artifact }
+  /** A board note was marked Keep (or unkept) for the ledger (ADR 0046). */
+  | { readonly type: 'noteKept'; readonly artifact: Artifact }
+  /** A commitment was marked done or dropped, or cleared back to open (ADR 0046). */
+  | { readonly type: 'commitmentMarked'; readonly artifact: Artifact }
   /** A vote was added (`points` > 0) or taken back (`points` = 0). */
   | {
       readonly type: 'voted';
@@ -1609,7 +1808,14 @@ export type RejectionReason =
   | 'already-nudged'
   | 'digest-too-soon'
   | 'zone-full'
-  | 'anonymous-closed';
+  | 'anonymous-closed'
+  | 'ledger-full'
+  | 'ledger-board-full'
+  | 'not-owner'
+  | 'guest-scope'
+  | 'guest-consent'
+  | 'no-cadence'
+  | 'run-not-finished';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

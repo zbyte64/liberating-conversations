@@ -62,12 +62,14 @@ never try to read or reconstruct hidden, sealed or `agents-excluded` content.
 
 | Tool / resource | Use |
 |---|---|
-| `libcon://progress` (`GET /resources/progress`) | Completion projection for the current step: `{ stepId, stepTitle, visibility, tempo, gate, members }`. `gate` is the contract/step `GateView` (`open`, `closedReason`, `deadlineAt`, `remainingMs`, `quorum: {needed, have} \| null`, `done: {count, total, mine}`, `whenAllDone`, `hand`, `silence`, `abstained`). `members` lists **humans only** (never agents): `{ peer, name, invited, present, contributed, done, nudged, lastDigestAt }` — `invited` = on the roster, not joined yet; `present` = on the relay now (false headless); `contributed` = count of that member's live values in the current step's artifacts (any kind); `done` = `markDone`; `nudged` and `lastDigestAt` from the reach ledger. |
+ | `libcon://progress` (`GET /resources/progress`) | Completion projection for the current step: `{ stepId, stepTitle, visibility, tempo, gate, members, guests }`. `gate` is the contract/step `GateView` (`open`, `closedReason`, `deadlineAt`, `remainingMs`, `quorum: {needed, have} \| null`, `done: {count, total, mine}`, `whenAllDone`, `hand`, `silence`, `abstained`). `members` lists **humans only** (never agents or guests): `{ peer, name, invited, present, contributed, done, nudged, lastDigestAt }` — `invited` = on the roster, not joined yet; `present` = on the relay now (false headless); `contributed` = count of that member's live values in the current step's artifacts (any kind); `done` = `markDone`; `nudged` and `lastDigestAt` from the reach ledger. `guests` lists invited outside respondents separately with counts only: `{ peer, name, answered, consented }` — never in quorums, groups or counts. |
 | `record_reach { peer, kind: "nudge" \| "digest" }` | Capability `facilitate`. Call it **immediately before** sending the nudge or digest through a channel; if refused, do not send. Records `reachRecorded { peer, kind, stepId, at }` and the transparent activity line. Per member it keeps `nudgedSteps` for the current step run and `lastDigestAt`. |
 | `libcon://contract` | The current step's pure-data contract: `structureId`, `structureName`, `stepId`, `stepTitle`, `prompt`, `reentry`, `cost`, `visibility`, `tempo`, `gate`, `inputs`, and `unsupported` when a step cannot be expressed. Inputs are `text`, `choose`, `vote` or `place`, each with `artifactId`, `label`, `held`, `reveal`; an `agents-excluded` step keeps the ask with empty `over` lists. Re-read before every step and never carry stale ids. |
 | `libcon://activity` | The room's decisions and pressure record, newest first (`{ seq, at, actor, actorName, text, kind, agent }`). Source for digest re-entry; never add to it. |
 | `libcon://step` | Live step view: revealed `choices`, `placements`, `sealed` counts, gate, timer, groups. Revealed tallies/objections are the agenda's only source. |
 | `invite_member { name }` | Mint a personal member: returns `{ peer, name, code, link }` (`host:admit`); `link` is null in headless mode. Give `code`/`link` privately. |
+| `invite_guest { name, artifactId, readBack? }` | Mint a one-artifact guest respondent link (`host:admit`): returns `{ peer, name, code, link }`; `link` is null headless. `readBack` is an artifact id in the same step or `{ stepId, artifactId }`. The guest answers only that participant-scoped `score`, `choice` or `notes` artifact, is never in groups, quorums or counts, and their answers are marked external. |
+| `give_consent { onBehalfOf }` | Record a guest’s consent to the consent sentence (`relay`). Call it only from the guest’s own recorded answer — never assume consent from silence or from a message you drafted. |
 | `member_for_code { code }` | Bind a pasted member code to `{ peer, name }`; on error never guess another member. |
 | `post_note`, `choose`, `vote`, `place_card`, `markDone` | Relay a person's own recorded input verbatim with `onBehalfOf: <member peer>` (`relay`); mutually exclusive with `forOwner`; refused on `agents-excluded` steps. |
 | `closeGate {}`, `advance_step { action? }` | Close an async gate by hand and move on (`facilitate`). Leaving a step opens step-end ballots; `reveal: 'gate'` values open when the gate closes. |
@@ -170,6 +172,19 @@ or shared storage — and belongs to the person.
   room, the engine, `round`, shared storage, a shared log or another person's message. Never
   paste the room key or invite link anywhere. For a headless Consent Round the pointer is the
   Artifact page plus the person's own code, privately.
+- **Guest respondents (ADR 0047).** For someone outside the room who should answer one survey,
+  score, choice or note, mint a guest with `invite_guest { name, artifactId, readBack? }` and
+  deliver the **guest link** (`/r/<roomId>#k=<key>&g=<guest secret>`) through that person's
+  channel, pointer-only — only the ask's cost line and their own link, never the room's
+  content, roster, tallies or other answers. The guest sees only the ask, their own answer
+  and the chosen read-back (public text, no author names). Record `give_consent { onBehalfOf }`
+  **only** from the guest's own recorded answer (they clicked "I agree"); never assume consent
+  from silence or from something you drafted. Relay their answer verbatim with `onBehalfOf`
+  when it arrives through your channel, and present outsiders' answers as **evidence for the
+  group's decision, not authority**: say who they are (guest), do not let a guest's view
+  override the room's own consent or vote, and never add a guest to quorum or all-done
+  arithmetic. Their answers are marked external in the room and exports; they can change or
+  remove an answer until the step closes.
 - **Slack MCP:** use direct messages for pointer-only nudges and digests. Never post member
   codes, personal links, room keys or step content in a channel; never read or post another
   person's channel or DM. A channel mention is not a private nudge.
@@ -226,6 +241,20 @@ run the source entry with `pnpm bridge ...`.
 - Keep the state file, key file, invite link and personal links private. `libcon://usage`
   counts frames/bytes and reports `estimatedRequests = connects + ceil(framesOut / 20)`; check
   it occasionally on long-lived rooms rather than assuming cost.
+- **Room ledgers (`--ledger <path>`).** A ledger file is plain JSON (not sealed, unlike the
+  state file), because it is the interchange file people download and import. Add
+  `--ledger ./room-ledger.json` with `--host`/`--headless`: if the file exists when the
+  bridge starts, it seeds the new session's `start`; while the bridge hosts, it rewrites the
+  file atomically (mode `0600`, debounced) whenever the ledger's content changes. Keep it
+  private like what the room wrote. A string's ledger boards are the side boards with
+  `keep: true`; read `libcon://ledger` to see the kept entries and open commitments.
+- **Never mark Keep for someone.** On a ledger board, only an entry's author marks it Keep
+  (`keep_board_note { boardId, noteId, keep }`, own entries only; the engine refuses otherwise
+  with `not-owner`). A carried ledger entry's text is read-only; its same-room author or a
+  facilitator may delete it, and anyone with `contribute` may mark it addressed. Open
+  commitments are the promises already stated to the group: carry them without a second
+  grant, and mark one done or dropped only when its owner (or, for a carried promise, a
+  facilitator) says so — never for somebody else.
 - **Capabilities.** A networked bridge asks for/defaults to
   `observe,contribute,organize,facilitate,design`; the steward needs `facilitate` for
   `record_reach`, `closeGate`, `advance_step` and `start_session`, `host:admit` for
@@ -256,6 +285,30 @@ declare the conditions they tend in `tends`; `libcon://catalog` lists it, and th
 second picker filters by it. Use the stuck ladder (`serves`) for a work question and this one
 for the team's operating conditions.
 
+## 9b. Cadence: recurring runs
+
+A string may carry `cadence: { every, start, run, nextRunAt, asker }` (ADR 0048): read it in
+`libcon://session` and `libcon://contract`. Each run starts in the same room with the ledger
+`startNextRun` builds (kept entries and open commitments carry with their owners; earlier
+outputs leave live state). `start: 'auto'` lets a present state host start the due run on its
+tick; `start: 'hand'` waits for a person.
+
+- **Never start a `hand` run yourself unless a facilitator asks.** Even then it is the
+  facilitator's `start_next_run` to send, not the steward's decision; for `auto`, leave the due
+  run to the state host tick and do not call `start_next_run` yourself.
+- **When a run opens, the next daily digest carries it pointer-only with its cost line.** The
+  one-per-day digest is the only message: no separate "the next run has opened" blast. Include
+  `Next run opened (<cost>)` with the person's own link, and check `lastDigestAt` / call
+  `record_reach { peer, kind: "digest" }` first as for any digest.
+- **Never ask the opening question yourself.** The run names its asker (`cadence.asker`, shown
+  as "<name> asks this time"); the steward keeps time and pointers, and that person opens.
+  `set_asker` is a facilitator's call, not the steward's.
+- **Offer the load review every few runs.** With the group's consent, list each recurring ask
+  with its cost line and ask whether to keep, shrink or drop it. No change happens without
+  consent: the group decides the pace, and the steward records their decision.
+- **Before starting a new run**, remind the facilitator to download the finished run's export:
+  kept entries and open commitments carry, everything else stays only in that export.
+
 ## 10. Headless Consent Round
 
 When the group works in one self-contained Artifact page (`assets/consent-round.html`) with
@@ -274,6 +327,8 @@ refusal table. The energy rules and channel tiers above still apply: nudge once 
 | `missing-capability` | Scope not granted (`facilitate`, `relay`, `host:admit`, …) | Tell the operator/host what you need and why; do not retry. On a networked bridge `relay` is never a default grant. |
 | `already-nudged` / `digest-too-soon` | Reach ledger refuses a repeat | Do not send; wait for the gate or the next 24 h window. |
 | `invalid` on `record_reach` | Target not a human member, or a nudge on a sync/closed-gate step | Use `libcon://progress` members and an open async gate only. |
+| `no-cadence` / `run-not-finished` on `start_next_run` | The string does not repeat, or its current run is still running | Do not retry; wait for the closing summary, or leave a `hand` start to the facilitator. |
+| `no-cadence` / `invalid` / `unknown-peer` on `set_asker` | No rotating asker, a non-human peer, or a peer not on the roster | Only a facilitator names a human member as asker. |
 | `agents-excluded` | The step keeps content from agents | Pointer-only nudge only; do not relay, read or reconstruct content; wait for a shared step. |
 | `rate-limited` | Too many commands | Back off and batch one member's calls; never drop a recorded contribution. |
 | `unknown-artifact` / `unknown-note` / missing option | Step advanced or id is stale | Re-read `libcon://contract` and `libcon://step`; use the ids listed now. |

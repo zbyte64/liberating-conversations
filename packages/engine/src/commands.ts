@@ -42,11 +42,20 @@ import {
   BOARD_STEP_ID,
   gateEligible,
   groupOf,
+  isGuestMember,
   memberOf,
   releasedAt,
   unique,
 } from './state.js';
 import { carryArtifacts } from './carry.js';
+import {
+  LEDGER_MAX_ENTRIES_PER_BOARD,
+  LEDGER_TEXT_MAX,
+  keptEntryCount,
+  ledgerOf,
+  seedLedger,
+} from './ledger.js';
+import { firstAsker, nextAsker, nextRunAtOf } from './cadence.js';
 import {
   deadlineAt,
   nodeAt,
@@ -70,6 +79,7 @@ import type {
   Gate,
   GateCloseReason,
   Group,
+  GuestInvite,
   LsStringPlan,
   RejectionReason,
   RoleRound,
@@ -92,6 +102,8 @@ import { invitedPeerId, isSeatValue } from './seat.js';
 /** The capability each command requires. `null` means any admitted participant may send it. */
 export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | null>> = {
   inviteMember: 'host:admit',
+  inviteGuest: 'host:admit',
+  giveConsent: null,
   admit: 'host:admit',
   deny: 'host:admit',
   grant: 'host:grant',
@@ -104,6 +116,8 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   closeGate: 'facilitate',
   recordReach: 'facilitate',
   finishStructure: 'facilitate',
+  startNextRun: 'facilitate',
+  setAsker: 'facilitate',
   nextStructure: 'facilitate',
   changeNext: 'facilitate',
   startTimer: 'facilitate',
@@ -137,6 +151,8 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   editBoardNote: 'contribute',
   deleteBoardNote: 'contribute',
   markBoardNote: 'contribute',
+  keepBoardNote: 'contribute',
+  markCommitment: 'contribute',
   setPosition: 'contribute',
   link: 'contribute',
   draw: 'contribute',
@@ -162,6 +178,16 @@ const RELAYABLE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>> = {
   score: true,
   markDone: true,
   joinCommitment: true,
+  giveConsent: true,
+};
+
+/** The write commands a guest respondent may send to their one invited artifact. */
+const GUEST_WRITE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>> = {
+  postNote: true,
+  editNote: true,
+  deleteNote: true,
+  score: true,
+  choose: true,
 };
 
 /** The relay target named by a command: `undefined` when absent, `null` when malformed. */
@@ -219,6 +245,9 @@ export function validateCommand(
   let author = from;
   let relayedBy: string | undefined;
   if (relayFor !== undefined) {
+    if (isGuestMember(sender)) {
+      return reject('guest-scope', 'a guest cannot relay for another member');
+    }
     if (RELAYABLE_COMMANDS[command.type] !== true || relayFor === null) {
       return reject('invalid', 'this command cannot relay for another member');
     }
@@ -240,29 +269,45 @@ export function validateCommand(
           : undefined;
     const openNode = state.cohorts !== null ? openNodeOf(state.cohorts, target.peer) : undefined;
     const step =
-      command.type === 'joinCommitment' && command.stepId !== undefined
-        ? targetedStep(state, command.stepId)
-        : receiving !== undefined
-          ? writeStep(state, target.peer, receiving)
-          : state.cohorts !== null && openNode !== undefined
-            ? nodeStep(state, state.cohorts, openNode)
-            : currentStep(state);
+      command.type === 'giveConsent'
+        ? undefined
+        : command.type === 'joinCommitment' && command.stepId !== undefined
+          ? targetedStep(state, command.stepId)
+          : receiving !== undefined
+            ? writeStep(state, target.peer, receiving)
+            : state.cohorts !== null && openNode !== undefined
+              ? nodeStep(state, state.cohorts, openNode)
+              : currentStep(state);
     if (sender.agent && step?.visibility === 'agents-excluded') {
       return reject('agents-excluded', 'this step keeps its content away from agents');
     }
-    if (required !== null && !target.capabilities.includes(required)) {
+    if (required !== null && !isGuestMember(target) && !target.capabilities.includes(required)) {
       return reject('missing-capability', `${target.peer} lacks ${required}`);
     }
     author = target.peer;
     relayedBy = from;
-  } else if (required !== null && !sender.capabilities.includes(required)) {
+  } else if (
+    required !== null &&
+    !isGuestMember(sender) &&
+    !sender.capabilities.includes(required)
+  ) {
     return reject('missing-capability', `${from} lacks ${required}`);
+  }
+
+  const authorMember = memberOf(state, author) ?? sender;
+  if (isGuestMember(authorMember)) {
+    const refused = guestScopeRefusal(state, authorMember, command);
+    if (refused) return refused;
   }
 
   const result = ((): CommandResult => {
     switch (command.type) {
       case 'inviteMember':
         return inviteMember(state, command);
+      case 'inviteGuest':
+        return inviteGuest(state, command);
+      case 'giveConsent':
+        return giveConsent(authorMember, context, relayedBy);
       case 'admit':
         return admit(state, sender, command);
       case 'deny':
@@ -287,6 +332,10 @@ export function validateCommand(
         return recordReach(state, command, context);
       case 'finishStructure':
         return finishStructure(state, context);
+      case 'startNextRun':
+        return startNextRun(state, context);
+      case 'setAsker':
+        return setAsker(state, command);
       case 'nextStructure':
         return nextStructure(state, context);
       case 'changeNext':
@@ -329,6 +378,10 @@ export function validateCommand(
         return deleteBoardNote(state, author, command);
       case 'markBoardNote':
         return markBoardNote(state, author, command, context);
+      case 'keepBoardNote':
+        return keepBoardNote(state, author, command, context);
+      case 'markCommitment':
+        return markCommitment(state, author, command, context);
       case 'setPosition':
         return setPosition(state, author, command, context);
       case 'link':
@@ -395,6 +448,183 @@ function inviteMember(
     ok: true,
     events: [{ type: 'memberInvited', peer, name, seat: command.seat }],
   };
+}
+
+/** Find one artifact declaration by step and artifact id anywhere in the carried string. */
+function findDeclaration(
+  state: SessionState,
+  stepId: string,
+  artifactId: string,
+):
+  | { readonly structureId: string; readonly step: StepPlan; readonly artifact: ArtifactPlan }
+  | undefined {
+  for (const structure of state.string.structures) {
+    for (const step of structure.steps) {
+      if (step.id !== stepId) continue;
+      const artifact = step.artifacts.find((candidate) => candidate.id === artifactId);
+      if (artifact !== undefined) return { structureId: structure.id, step, artifact };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Invite a guest respondent (ADR 0047): one artifact of one step, optional read-back. The
+ * target must be a participant-scoped score, choice or notes artifact; anything else is refused.
+ */
+function inviteGuest(
+  state: SessionState,
+  command: Extract<Command, { type: 'inviteGuest' }>,
+): CommandResult {
+  const name = command.name.trim();
+  if (name === '' || name.length > 60) {
+    return reject('invalid', 'a guest name is 1 to 60 characters');
+  }
+  if (!isSeatValue(command.seat)) {
+    return reject('invalid', 'a guest seat is 64 lowercase hex digits');
+  }
+  const peer = invitedPeerId(command.seat);
+  if (state.roster.some((member) => member.seat === command.seat || member.peer === peer)) {
+    return reject('invalid', 'that seat is already on the roster');
+  }
+  if (state.banned.includes(peer)) return reject('invalid', `${peer} is banned`);
+  const target = findDeclaration(state, command.stepId, command.artifactId);
+  if (target === undefined) {
+    return reject(
+      'unknown-artifact',
+      `this string declares no ${command.artifactId} in ${command.stepId}`,
+    );
+  }
+  const kind = target.artifact.kind;
+  if (kind !== 'score' && kind !== 'choice' && kind !== 'notes') {
+    return reject(
+      'invalid',
+      `a guest answers a score, choice or notes artifact, not ${String(kind)}`,
+    );
+  }
+  if (target.artifact.scope !== 'participant') {
+    return reject('invalid', 'a guest artifact must be participant-scoped');
+  }
+  if (command.readBack !== undefined) {
+    const back = findDeclaration(state, command.readBack.stepId, command.readBack.artifactId);
+    if (back === undefined) {
+      return reject(
+        'unknown-artifact',
+        `this string declares no read-back artifact ${command.readBack.artifactId}`,
+      );
+    }
+    if (
+      command.readBack.stepId === command.stepId &&
+      command.readBack.artifactId === command.artifactId &&
+      target.artifact.kind === 'score' &&
+      target.artifact.anonymous === true
+    ) {
+      return reject(
+        'invalid',
+        'an anonymous survey cannot be its own read-back: guests would see its totals',
+      );
+    }
+  }
+  const guest: GuestInvite = {
+    stepId: command.stepId,
+    artifactId: command.artifactId,
+    ...(command.readBack !== undefined
+      ? { readBack: { stepId: command.readBack.stepId, artifactId: command.readBack.artifactId } }
+      : {}),
+  };
+  return {
+    ok: true,
+    events: [{ type: 'guestInvited', peer, name, seat: command.seat, guest }],
+  };
+}
+
+/** A guest records consent to the consent sentence; relayed by an agent when `relayedBy` is set. */
+function giveConsent(
+  member: SessionMember,
+  context: CommandContext,
+  relayedBy: string | undefined,
+): CommandResult {
+  if (!isGuestMember(member) || member.guest === undefined) {
+    return reject('invalid', 'only a guest gives guest consent');
+  }
+  if (member.guest.consentedAt !== undefined) return { ok: true, events: [] };
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'guestConsented',
+        peer: member.peer,
+        at: context.now,
+        ...(relayedBy !== undefined ? { relayedBy } : {}),
+      },
+    ],
+  };
+}
+
+/** The refusal for a guest command outside their one artifact, before consent, or off-step. */
+function guestScopeRefusal(
+  state: SessionState,
+  member: SessionMember,
+  command: Command,
+): CommandResult | null {
+  const guest = member.guest;
+  if (guest === undefined) return reject('guest-scope', 'this member has no guest scope');
+  if (command.type === 'giveConsent') return null;
+  if (GUEST_WRITE_COMMANDS[command.type] !== true) {
+    return reject('guest-scope', 'a guest may only answer the artifact they were invited to');
+  }
+  const artifactId =
+    command.type === 'postNote'
+      ? (command.artifact ?? command.artifactId)
+      : 'artifactId' in command && typeof command.artifactId === 'string'
+        ? command.artifactId
+        : undefined;
+  if (artifactId !== guest.artifactId) {
+    return reject('guest-scope', `a guest may only write to ${guest.artifactId}`);
+  }
+  const target = findDeclaration(state, guest.stepId, guest.artifactId);
+  if (target === undefined) return reject('guest-scope', 'the guest artifact is gone');
+  const kind = target.artifact.kind;
+  const kindOk =
+    (command.type === 'score' && kind === 'score') ||
+    (command.type === 'choose' && kind === 'choice') ||
+    ((command.type === 'postNote' ||
+      command.type === 'editNote' ||
+      command.type === 'deleteNote') &&
+      kind === 'notes');
+  if (!kindOk) {
+    return reject('guest-scope', `a guest cannot write ${command.type} to ${guest.artifactId}`);
+  }
+  if (guest.consentedAt === undefined) {
+    return reject('guest-consent', 'a guest agrees before answering');
+  }
+  if (!state.current) return reject('no-session', 'the session has not started');
+  if (state.current.structureId !== target.structureId || currentStep(state)?.id !== guest.stepId) {
+    // The guest's step is not the running step: before it, or already closed.
+    const structure = state.string.structures.find(
+      (candidate) => candidate.id === target.structureId,
+    );
+    const currentStructure = state.string.structures.find(
+      (candidate) => candidate.id === state.current?.structureId,
+    );
+    const guestEntry = state.string.steps.findIndex(
+      (entry) => entry.structureId === target.structureId,
+    );
+    const currentEntry = state.stringIndex ?? 0;
+    const guestStepIndex = structure?.steps.findIndex((step) => step.id === guest.stepId) ?? -1;
+    const currentStepIndex =
+      currentStructure?.steps.findIndex((step) => step.id === currentStep(state)?.id) ?? -1;
+    const ahead =
+      guestEntry > currentEntry ||
+      (guestEntry === currentEntry && guestStepIndex > currentStepIndex);
+    return ahead
+      ? reject('not-yet-open', 'this step is not open for answers yet')
+      : reject('gate-closed', 'this step is closed for submissions');
+  }
+  if (state.cohorts !== null) {
+    return reject('not-yet-open', 'this step is not open for answers yet');
+  }
+  return null;
 }
 
 function admit(
@@ -565,7 +795,9 @@ function firstStep(
 
 /** Whether `groups` seat every human present together, in one group (agents sit apart). */
 function wholeRoom(groups: readonly Group[], roster: readonly SessionMember[]): boolean {
-  const humans = roster.filter((member) => !member.agent).map((member) => member.peer);
+  const humans = roster
+    .filter((member) => !member.agent && !isGuestMember(member))
+    .map((member) => member.peer);
   if (humans.length === 0) return false;
   // An `all` step seats the agents with the humans; only the humans decide "the whole room".
   return groups.some((group) => humans.every((peer) => group.members.includes(peer)));
@@ -633,7 +865,7 @@ function runnableFrom(
     passed.push({ stepIndex: at });
     at += 1;
   }
-  const people = roster.filter((member) => !member.agent).length;
+  const people = roster.filter((member) => !member.agent && !isGuestMember(member)).length;
   return {
     index: at,
     skipped: passed.map((skip) => ({ ...skip, people, landedOn: at })),
@@ -867,7 +1099,9 @@ function buildCohortSpan(
   openedAt: number,
 ): CohortSpan {
   const agents = new Set(
-    state.roster.filter((member) => member.agent).map((member) => member.peer),
+    state.roster
+      .filter((member) => member.agent || isGuestMember(member))
+      .map((member) => member.peer),
   );
   let runEnd = firstStep;
   while (
@@ -1238,6 +1472,13 @@ function start(
   } else {
     return reject('invalid', 'start needs a structure id or a string');
   }
+  let seededArtifacts: readonly Artifact[] = [];
+  if (command.ledger !== undefined) {
+    const seeded = seedLedger(state, plan, command.ledger, context.now);
+    if (!seeded.ok) return reject(seeded.reason, seeded.detail);
+    plan = seeded.plan;
+    seededArtifacts = seeded.artifacts;
+  }
   const entry = plan.steps[0] as StringEntry;
   const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
@@ -1256,6 +1497,7 @@ function start(
   });
   const spanStart = spanStartFor(state, structure, 0, stepIndex, [], context.now);
   const groups = spanStart?.groups ?? seats.groups;
+  const asker = plan.cadence?.asker === 'rotate' ? firstAsker(state.roster) : undefined;
   return {
     ok: true,
     events: [
@@ -1266,17 +1508,112 @@ function start(
         structureId: structure.id,
         stepIndex,
         groups,
-        artifacts: boardNotes(state),
+        artifacts: [...boardNotes(state), ...seededArtifacts],
         timer: runningTimer(step, 1, context),
         rotation,
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
         skipped: landing.skipped,
+        run: 1,
+        ...(asker !== undefined ? { asker } : {}),
         ...(spanStart ? { cohorts: spanStart.span } : {}),
       },
       ...(spanStart ? spanStart.opens : gateOpenEvents(step, 0, context.now)),
     ],
   };
+}
+
+/**
+ * Start the next run of a string with cadence (ADR 0048): the finished run's ledger seeds a
+ * fresh run of the same string in the same room, so kept entries and open commitments carry
+ * with their owners intact. Everything else of the previous run leaves live state.
+ */
+function startNextRun(state: SessionState, context: CommandContext): CommandResult {
+  const cadence = state.string.cadence;
+  if (!cadence) return reject('no-cadence', 'this string has no cadence');
+  if (!state.stopped) return reject('run-not-finished', 'the current run has not finished yet');
+  const ledger = ledgerOf(state);
+  const seeded = seedLedger(state, state.string, ledger, context.now);
+  if (!seeded.ok) return reject(seeded.reason, seeded.detail);
+  const plan = seeded.plan;
+  const entry = plan.steps[0];
+  if (!entry) return reject('invalid', 'the string has no structure');
+  const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
+  if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
+  const landing = firstStep(entry, structure, state.roster);
+  const stepIndex = landing.index;
+  const step = structure.steps[stepIndex] as StepPlan;
+  const rotation = rotationAtStart(step, state, 0, structure.id, stepIndex);
+  const seats = seatStep({
+    state,
+    step,
+    stepIndex,
+    stringIndex: 0,
+    structureId: structure.id,
+    previousGroups: [],
+    rotation,
+  });
+  const spanStart = spanStartFor(state, structure, 0, stepIndex, [], context.now);
+  const groups = spanStart?.groups ?? seats.groups;
+  const run = (state.run ?? 1) + 1;
+  const asker = cadence.asker === 'rotate' ? nextAsker(state.roster, state.asker) : undefined;
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'sessionStarted',
+        string: plan,
+        stringIndex: 0,
+        structureId: structure.id,
+        stepIndex,
+        groups,
+        artifacts: [...seeded.artifacts],
+        timer: runningTimer(step, 1, context),
+        rotation,
+        roleRound: seats.roleRound,
+        stationWalk: seats.stationWalk,
+        skipped: landing.skipped,
+        run,
+        ...(asker !== undefined ? { asker } : {}),
+        ...(spanStart ? { cohorts: spanStart.span } : {}),
+      },
+      ...(spanStart ? spanStart.opens : gateOpenEvents(step, 0, context.now)),
+    ],
+  };
+}
+
+/** Name this run's asker (ADR 0048). A named role only: no capability comes with it. */
+function setAsker(
+  state: SessionState,
+  command: Extract<Command, { type: 'setAsker' }>,
+): CommandResult {
+  const cadence = state.string.cadence;
+  if (!cadence) return reject('no-cadence', 'this string has no cadence');
+  if (cadence.asker !== 'rotate') {
+    return reject('invalid', 'this string does not rotate who asks');
+  }
+  const target = memberOf(state, command.peer);
+  if (!target) return reject('unknown-peer', `${command.peer} is not on the roster`);
+  if (target.agent || isGuestMember(target) || target.kind === 'guest') {
+    return reject('invalid', 'only a human member can be the asker');
+  }
+  if (state.asker === target.peer) return { ok: true, events: [] };
+  return { ok: true, events: [{ type: 'askerSet', peer: target.peer }] };
+}
+
+/**
+ * The state host tick's cadence half (ADR 0048): start the next run when the string says
+ * `auto`, the current run is finished, and the due instant has passed. Mirrors deadlines: a
+ * host absent at the due time starts the run when it is next present.
+ */
+export function tickCadence(state: SessionState, context: CommandContext): readonly Event[] {
+  const cadence = state.string.cadence;
+  if (!cadence || cadence.start !== 'auto') return [];
+  if (!state.stopped) return [];
+  const due = nextRunAtOf(state);
+  if (due === null || context.now < due) return [];
+  const started = startNextRun(state, context);
+  return started.ok ? started.events : [];
 }
 
 /**
@@ -2005,7 +2342,7 @@ function admissionOrder(roster: readonly SessionMember[]): SessionMember[] {
 /** People present who are not agents, in stable admission order. */
 function humansInAdmissionOrder(roster: readonly SessionMember[]): string[] {
   return admissionOrder(roster)
-    .filter((member) => !member.agent)
+    .filter((member) => !member.agent && !isGuestMember(member))
     .map((member) => member.peer);
 }
 
@@ -2119,7 +2456,9 @@ function seatStep(options: {
     }
     const groups = derive(null);
     const agents = new Set(
-      state.roster.filter((member) => member.agent).map((member) => member.peer),
+      state.roster
+        .filter((member) => member.agent || isGuestMember(member))
+        .map((member) => member.peer),
     );
     const roleRound: RoleRound = {
       stringIndex,
@@ -2163,7 +2502,7 @@ export function groupsForStep(
   roleRound?: RoleRound | null,
   stationWalk?: StationWalk | null,
 ): Group[] {
-  const ordered = admissionOrder(roster);
+  const ordered = admissionOrder(roster).filter((member) => !isGuestMember(member));
   const agents = ordered.filter((member) => member.agent).map((member) => member.peer);
   const people = ordered.filter((member) => !member.agent).map((member) => member.peer);
   const rule = step.grouping;
@@ -2374,7 +2713,9 @@ export function stationsOf(
   const rule = step.grouping;
   if (rule.kind !== 'stations' || rule.from === undefined) return undefined;
   const humans = new Set(
-    state.roster.filter((member) => !member.agent).map((member) => member.peer),
+    state.roster
+      .filter((member) => !member.agent && !isGuestMember(member))
+      .map((member) => member.peer),
   );
   const presenters = new Set<string>();
   const stations: Station[] = [];
@@ -2407,7 +2748,7 @@ function stationsHold(
   }
   const presenters = new Set(stations.map((station) => station.presenter));
   const listeners = state.roster.filter(
-    (member) => !member.agent && !presenters.has(member.peer),
+    (member) => !member.agent && !isGuestMember(member) && !presenters.has(member.peer),
   ).length;
   if (listeners === 0) {
     return 'Nobody is left to visit a station: ask one or two presenters to take their card back.';
@@ -3052,6 +3393,7 @@ function postNote(
     // facilitator releases the artifact (see `release`). Omitted otherwise, so a value of an
     // ordinary artifact is exactly what it was before holding existed.
     ...heldFlag(state, step.id, declared, owner),
+    ...externalFlag(state, owner),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
@@ -3214,6 +3556,7 @@ function choose(
     scope: declared.scope,
     text: JSON.stringify(choices),
     ...heldFlag(state, step.id, declared, owner),
+    ...externalFlag(state, owner),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'chose', artifact }] };
@@ -3317,6 +3660,7 @@ function score(
     scope: declared.scope,
     text,
     ...heldFlag(state, step.id, declared, owner),
+    ...externalFlag(state, owner),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'scored', artifact }] };
@@ -4006,6 +4350,9 @@ function postBoardNote(
   if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
   const text = command.text.trim();
   if (text === '') return reject('empty-note', 'a note needs some text');
+  if (text.length > LEDGER_TEXT_MAX) {
+    return reject('invalid', `a note is at most ${LEDGER_TEXT_MAX} characters`);
+  }
   const artifact: Artifact = {
     stepId: BOARD_STEP_ID,
     artifactId: board.id,
@@ -4028,12 +4375,17 @@ function editBoardNote(
   const board = boardOf(state, command.boardId);
   if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
   const card = boardNoteOf(state, board.id, command.noteId);
+  if (card?.ledger !== undefined) {
+    return reject('invalid', 'an entry brought in from a ledger cannot be edited');
+  }
   if (!card || card.owner !== from) {
     return reject('unknown-note', `${command.noteId} is not your note on ${board.id}`);
   }
   const text = command.text.trim();
   if (text === '') return reject('empty-note', 'a note needs some text');
-  if (text.length > 2000) return reject('invalid', 'a note is at most 2000 characters');
+  if (text.length > LEDGER_TEXT_MAX) {
+    return reject('invalid', `a note is at most ${LEDGER_TEXT_MAX} characters`);
+  }
   return {
     ok: true,
     events: [{ type: 'noteEdited', artifact: { ...card, text, updatedAt: context.now } }],
@@ -4049,7 +4401,16 @@ function deleteBoardNote(
   const board = boardOf(state, command.boardId);
   if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
   const card = boardNoteOf(state, board.id, command.noteId);
-  if (!card || card.owner !== from) {
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (card.ledger !== undefined) {
+    const sender = memberOf(state, from) as SessionMember;
+    if (card.owner !== from && !holds(sender, 'facilitate')) {
+      return reject(
+        'not-owner',
+        'only its original author or a facilitator may delete a ledger entry',
+      );
+    }
+  } else if (card.owner !== from) {
     return reject('unknown-note', `${command.noteId} is not your note on ${board.id}`);
   }
   return { ok: true, events: [{ type: 'noteDeleted', artifact: card }] };
@@ -4075,6 +4436,104 @@ function markBoardNote(
       ? { ...plain, updatedAt: context.now }
       : { ...plain, status: 'addressed', statusBy: from, updatedAt: context.now };
   return { ok: true, events: [{ type: 'noteMarked', artifact }] };
+}
+
+/**
+ * Keep or unkeep one of the sender's own entries on a ledger board (ADR 0046). Only the
+ * entry's author chooses whether their words outlive the run; a facilitator has no say.
+ */
+function keepBoardNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'keepBoardNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  if (board.keep !== true) {
+    return reject('invalid', `board ${board.id} is not a ledger board`);
+  }
+  if (typeof command.keep !== 'boolean') return reject('invalid', 'keep is true or false');
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (card.owner !== from) {
+    return reject('not-owner', 'only the entry’s author keeps it for next time');
+  }
+  if (command.keep && card.kept !== true) {
+    if (keptEntryCount(state, board.id) >= LEDGER_MAX_ENTRIES_PER_BOARD) {
+      return reject(
+        'ledger-board-full',
+        `board ${board.id} already holds ${LEDGER_MAX_ENTRIES_PER_BOARD} kept entries for the ledger`,
+      );
+    }
+  }
+  const { kept: _kept, ...plain } = card;
+  const artifact: Artifact = command.keep
+    ? { ...plain, kept: true, updatedAt: context.now }
+    : { ...plain, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'noteKept', artifact }] };
+}
+
+/**
+ * Mark a commitment done or dropped, or clear it back to open (ADR 0046). A commitment in a
+ * step belongs to its owner alone (helpers may not mark it); a commitment carried from a
+ * ledger can also be marked by a facilitator.
+ */
+function markCommitment(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'markCommitment' }>,
+  context: CommandContext,
+): CommandResult {
+  if (command.status !== null && command.status !== 'done' && command.status !== 'dropped') {
+    return reject('invalid', 'a commitment is done, dropped or open');
+  }
+  let card: Artifact | undefined;
+  if (command.stepId === BOARD_STEP_ID) {
+    card = state.artifacts.find(
+      (value) =>
+        value.stepId === BOARD_STEP_ID &&
+        value.artifactId === command.artifactId &&
+        value.ledger?.kind === 'commitment' &&
+        value.deleted !== true,
+    );
+    if (!card) return reject('unknown-note', `no carried commitment ${command.artifactId}`);
+    const sender = memberOf(state, from) as SessionMember;
+    if (card.owner !== from && !holds(sender, 'facilitate')) {
+      return reject('not-owner', 'only its owner or a facilitator may mark a carried commitment');
+    }
+  } else {
+    const declared = state.string.structures
+      .flatMap((structure) => structure.steps)
+      .find((step) => step.id === command.stepId)
+      ?.artifacts.find(
+        (artifact) => artifact.id === command.artifactId && artifact.kind === 'commitment',
+      );
+    if (!declared) {
+      return reject(
+        'unknown-artifact',
+        `step ${command.stepId} collects no commitment under ${command.artifactId}`,
+      );
+    }
+    const live = state.artifacts.filter(
+      (value) =>
+        value.stepId === command.stepId &&
+        value.artifactId === command.artifactId &&
+        value.deleted !== true,
+    );
+    card = live.find((value) => value.owner === from);
+    if (!card) {
+      return live.length > 0
+        ? reject('not-owner', 'only the person who made the commitment may mark it')
+        : reject('unknown-note', `no live commitment on ${command.artifactId}`);
+    }
+  }
+  const { status: _status, statusBy: _statusBy, reason: _reason, ...plain } = card;
+  const artifact: Artifact =
+    command.status === null
+      ? { ...plain, updatedAt: context.now }
+      : { ...plain, status: command.status, statusBy: from, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'commitmentMarked', artifact }] };
 }
 
 /**
@@ -4259,7 +4718,7 @@ function draw(
   const held = decodeMarks(text) ?? [];
   if (capacityRefusal(held, mark) !== null) return reject('invalid', 'the page is full');
   const value = text === '' ? command.mark : `${text};${command.mark}`;
-  const humans = state.roster.filter((member) => !member.agent).length;
+  const humans = state.roster.filter((member) => !member.agent && !isGuestMember(member)).length;
   if (value.length > inkAllowance(humans, drawingCount(state))) {
     return reject('invalid', 'out of ink');
   }
@@ -4887,6 +5346,15 @@ function release(
   };
 }
 
+/** Mark a guest respondent's value as external (ADR 0047), whatever route wrote it. */
+function externalFlag(
+  state: SessionState,
+  owner: string,
+): { readonly external: true } | Record<string, never> {
+  const member = memberOf(state, owner);
+  return member !== undefined && isGuestMember(member) ? { external: true } : {};
+}
+
 /**
  * Whether a write to `declared` in `stepId` is stamped held (ADR 0035 §3): a held artifact
  * holds new values until its release; once a release has revealed values of that artifact in
@@ -4965,6 +5433,7 @@ function spotlight(
       const chosen = memberOf(state, command.client);
       if (!chosen) return reject('unknown-peer', `${command.client} is not in the room`);
       if (chosen.agent) return reject('invalid', 'a client is a person, not an agent');
+      if (isGuestMember(chosen)) return reject('invalid', 'a guest cannot be the client');
       if (command.client !== client) consultants = [];
       client = command.client;
     }
@@ -4991,6 +5460,7 @@ function spotlight(
       const member = memberOf(state, peer);
       if (!member) return reject('unknown-peer', `${peer} is not in the room`);
       if (member.agent) return reject('invalid', 'a consultant is a person, not an agent');
+      if (isGuestMember(member)) return reject('invalid', 'a guest cannot be a consultant');
     }
     consultants = [...picked];
   }
@@ -5383,7 +5853,7 @@ function recordReach(
   context: CommandContext,
 ): CommandResult {
   const target = memberOf(state, command.peer);
-  if (!target || target.agent) {
+  if (!target || target.agent || isGuestMember(target)) {
     return reject('invalid', `${command.peer} is not a human member`);
   }
   const step = currentStep(state);

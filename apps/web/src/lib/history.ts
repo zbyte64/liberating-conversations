@@ -28,6 +28,8 @@ import { HISTORY_STORE, openLibconDatabase } from './rejoin.js';
 /** One saved session, as the history page lists it. */
 export interface HistoryEntry {
   readonly roomId: string;
+  /** The run this entry belongs to, 1-based (ADR 0048). */
+  readonly run: number;
   /** The string's title at save time. */
   readonly title: string;
   /** Milliseconds since the epoch, when the entry was written. */
@@ -39,33 +41,61 @@ export interface HistoryEntry {
   readonly file: SessionFile;
 }
 
-export interface HistoryStore {
-  save(entry: HistoryEntry): Promise<void>;
-  /** Every entry, newest first (ties by room id, ascending). */
-  list(): Promise<readonly HistoryEntry[]>;
-  remove(roomId: string): Promise<void>;
-  clear(): Promise<void>;
+/** One room's saved runs, as the IndexedDB store keeps them under the room's key. */
+interface StoredRoomHistory {
+  readonly roomId: string;
+  readonly entries: readonly HistoryEntry[];
+}
+
+/** The identity of one saved run, for list keys and expansion state. */
+export function historyEntryKey(entry: Pick<HistoryEntry, 'roomId' | 'run'>): string {
+  return `${entry.roomId}#${entry.run}`;
+}
+
+function normalizedEntry(
+  raw: HistoryEntry | (Omit<HistoryEntry, 'run'> & { run?: number }),
+): HistoryEntry {
+  return raw.run === undefined ? { ...raw, run: 1 } : (raw as HistoryEntry);
 }
 
 function newestFirst(entries: readonly HistoryEntry[]): HistoryEntry[] {
   return [...entries].sort(
-    (first, second) => second.savedAt - first.savedAt || first.roomId.localeCompare(second.roomId),
+    (first, second) =>
+      second.savedAt - first.savedAt ||
+      first.roomId.localeCompare(second.roomId) ||
+      first.run - second.run,
   );
+}
+
+export interface HistoryStore {
+  save(entry: HistoryEntry): Promise<void>;
+  /** Every entry, newest first (ties by room id, then run). */
+  list(): Promise<readonly HistoryEntry[]>;
+  /** Remove one run of a room, or every run of the room when `run` is omitted. */
+  remove(roomId: string, run?: number): Promise<void>;
+  clear(): Promise<void>;
 }
 
 /** An in-memory history (tests, and browsers without IndexedDB). */
 export function memoryHistoryStore(): HistoryStore & {
-  readonly entries: Map<string, HistoryEntry>;
+  readonly entries: Map<string, readonly HistoryEntry[]>;
 } {
-  const entries = new Map<string, HistoryEntry>();
+  const entries = new Map<string, HistoryEntry[]>();
   return {
     entries,
     save: async (entry) => {
-      entries.set(entry.roomId, entry);
+      const group = entries.get(entry.roomId) ?? [];
+      entries.set(entry.roomId, [...group.filter((saved) => saved.run !== entry.run), entry]);
     },
-    list: async () => newestFirst([...entries.values()]),
-    remove: async (roomId) => {
-      entries.delete(roomId);
+    list: async () => newestFirst([...entries.values()].flat()),
+    remove: async (roomId, run) => {
+      if (run === undefined) {
+        entries.delete(roomId);
+        return;
+      }
+      const left = (entries.get(roomId) ?? []).filter((saved) => saved.run !== run);
+      if (left.length === 0) entries.delete(roomId);
+      else entries.set(roomId, left);
     },
     clear: async () => {
       entries.clear();
@@ -78,17 +108,34 @@ export function indexedDbHistoryStore(
   factory: IDBFactory | undefined = globalThis.indexedDB,
 ): HistoryStore {
   if (!factory) return memoryHistoryStore();
-  const run = async <T>(
-    mode: IDBTransactionMode,
-    work: (store: IDBObjectStore) => IDBRequest<T>,
-  ): Promise<T> => {
+  /** One room record in the store: a single entry (older saves) or an entry per run. */
+  const readRoom = async (roomId: string): Promise<readonly HistoryEntry[]> => {
     const database = await openLibconDatabase(factory);
     try {
-      return await new Promise<T>((resolve, reject) => {
-        const transaction = database.transaction(HISTORY_STORE, mode);
-        const request = work(transaction.objectStore(HISTORY_STORE));
+      const raw = await new Promise<unknown>((resolve, reject) => {
+        const transaction = database.transaction(HISTORY_STORE, 'readonly');
+        const request = transaction.objectStore(HISTORY_STORE).get(roomId);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
+      });
+      return entriesOfRecord(raw);
+    } finally {
+      database.close();
+    }
+  };
+  const writeRoom = async (roomId: string, items: readonly HistoryEntry[]): Promise<void> => {
+    const database = await openLibconDatabase(factory);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction(HISTORY_STORE, 'readwrite');
+        const store = transaction.objectStore(HISTORY_STORE);
+        if (items.length === 0) store.delete(roomId);
+        else store.put({ roomId, entries: items } satisfies StoredRoomHistory);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () =>
+          reject(transaction.error ?? new Error('IndexedDB write failed'));
+        transaction.onabort = () =>
+          reject(transaction.error ?? new Error('IndexedDB write failed'));
       });
     } finally {
       database.close();
@@ -96,16 +143,64 @@ export function indexedDbHistoryStore(
   };
   return {
     save: async (entry) => {
-      await run('readwrite', (store) => store.put(entry));
+      const existing = await readRoom(entry.roomId);
+      await writeRoom(entry.roomId, [
+        ...existing.filter((saved) => saved.run !== entry.run),
+        entry,
+      ]);
     },
-    list: async () => newestFirst(await run<HistoryEntry[]>('readonly', (store) => store.getAll())),
-    remove: async (roomId) => {
-      await run('readwrite', (store) => store.delete(roomId));
+    list: async () => {
+      const database = await openLibconDatabase(factory);
+      try {
+        const raw = await new Promise<unknown[]>((resolve, reject) => {
+          const transaction = database.transaction(HISTORY_STORE, 'readonly');
+          const request = transaction.objectStore(HISTORY_STORE).getAll();
+          request.onsuccess = () => resolve(request.result as unknown[]);
+          request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
+        });
+        return newestFirst(raw.flatMap((record) => entriesOfRecord(record)));
+      } finally {
+        database.close();
+      }
+    },
+    remove: async (roomId, run) => {
+      if (run === undefined) {
+        await writeRoom(roomId, []);
+        return;
+      }
+      const existing = await readRoom(roomId);
+      await writeRoom(
+        roomId,
+        existing.filter((saved) => saved.run !== run),
+      );
     },
     clear: async () => {
-      await run('readwrite', (store) => store.clear());
+      const database = await openLibconDatabase(factory);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const transaction = database.transaction(HISTORY_STORE, 'readwrite');
+          transaction.objectStore(HISTORY_STORE).clear();
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () =>
+            reject(transaction.error ?? new Error('IndexedDB clear failed'));
+        });
+      } finally {
+        database.close();
+      }
     },
   };
+}
+
+/** Entries of one stored record: the new `{ roomId, entries }` shape or an older single entry. */
+function entriesOfRecord(raw: unknown): HistoryEntry[] {
+  if (typeof raw !== 'object' || raw === null) return [];
+  const record = raw as { readonly entries?: unknown };
+  if (Array.isArray(record.entries)) {
+    return record.entries
+      .filter((entry): entry is HistoryEntry => typeof entry === 'object' && entry !== null)
+      .map(normalizedEntry);
+  }
+  return 'roomId' in record ? [normalizedEntry(raw as HistoryEntry)] : [];
 }
 
 /** True when `query` is empty, or appears (case-insensitively) in the title, room or output. */

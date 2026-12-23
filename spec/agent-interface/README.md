@@ -243,10 +243,28 @@ seated }`) and `releases` (`{ stepId, artifactId }`); board notes are artifacts 
 `placed`, `chose`, `commitmentJoined`, `seatTaken`, `seatLeft` and the shared `released` (now
 also emitted at step end for `reveal: 'step-end'` ballots), plus the reused board-note events
 `artifactPosted`, `noteEdited`, `noteDeleted` and `noteMarked`, and `noteColored` for note ink
-(ADR 0041). Note cards carry optional `ink` (0–5) and `replyTo` (a root card's `noteId`). See
+(ADR 0041). Note cards carry optional `ink` (0–5) and `replyTo` (a root card's `noteId`). The
+room ledger (ADR 0046) adds `keepBoardNote` → `noteKept { artifact }` (`contribute`, author
+only; `Artifact.kept`), `markCommitment` → `commitmentMarked { artifact }` (`contribute`,
+owner only in a step; a facilitator may also mark a carried ledger commitment; `Artifact.status`
+`'done' | 'dropped'`), and `start` accepts an optional `ledger`. Seeded entries carry
+`Artifact.ledger` (`{ kind: 'board' | 'commitment', by, at, helpers? }`) and `kept: true`; a
+ledger board is a side board with `keep: true`. `libcon://ledger` serves `ledgerOf` over the
+agent's redacted view (the room's keep-board entries and open commitments), `libcon://step`
+includes `openCommitments` (carried commitments; a closed one carries `status: 'done' |
+'dropped'` until reopened), and `start_session { string?, structureId?, ledger? }` accepts a
+ledger object. Board notes are at most 2000 characters; a 201st kept entry on a board is
+refused `ledger-board-full`; a ledger file caps 3 boards, 200 entries each, 200 commitments and
+`exportedAt` ≤ 8.64e15 ms. See
 [`../protocol/README.md`](../protocol/README.md) for every field and command.
 
 ### Tools
+
+Ledger tools (ADR 0046): `keep_board_note { boardId, noteId, keep }` keeps or unkeeps this
+agent’s own entry on a keep board (`contribute`; never mark Keep for someone else — refused
+`not-owner`); `mark_commitment { stepId, artifactId, status: 'done' | 'dropped' | null }` marks
+this agent’s own commitment closed or open (`contribute`, or a facilitator on a carried ledger
+commitment).
 
 Board tools (ADR 0040 §9, ADR 0044): `generate_board { shape: 'grid' | 'plane' | 'spectrum' | 'radial' | 'rings' | 'balance' | 'story-arc' | 'lanes', columns?, rows?, x?, y?, quadrants?, centre?, axis?, stops?, arms?, rings?, goal?, for?, against?, time?, fortune?, beats?, arc?, lanes? }` returns `{ shape, svg }` (authoring helper for custom structures; no room capability); `place_in_zone { artifactId, noteId, zone }` moves this peer’s own note card into a zone its notes artifact declares (`contribute`; sends `moveNote` with `zone` only, leaving its drawn position). A zone may declare `capacity` (1–50); a move into a full zone is refused with `zone-full`.
 
@@ -318,12 +336,12 @@ notification (`level: 'info'`, `logger: 'libcon'`) naming the facilitator and th
 same listener serves a curl-friendly surface backed by an in-process MCP client connected to a
 dedicated `createMcpServer(peer)` over `InMemoryTransport`:
 
-| Request                 | Response                                                                                                                           |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /`                 | Plain-text usage of these endpoints.                                                                                               |
-| `GET /resources/<name>` | JSON resource: `session`, `step`, `contract`, `progress`, `artifacts`, `board`, `activity`, `catalog`, `schema`, `trace`, `usage`. |
-| `GET /tools`            | The tool list with input schemas (`{ tools: [...] }`).                                                                             |
-| `POST /tools/<name>`    | JSON body is the arguments object; `200 { ok: true, result }` or `4xx { ok: false, error }`.                                       |
+| Request                 | Response                                                                                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /`                 | Plain-text usage of these endpoints.                                                                                                         |
+| `GET /resources/<name>` | JSON resource: `session`, `step`, `contract`, `progress`, `artifacts`, `board`, `ledger`, `activity`, `catalog`, `schema`, `trace`, `usage`. |
+| `GET /tools`            | The tool list with input schemas (`{ tools: [...] }`).                                                                                       |
+| `POST /tools/<name>`    | JSON body is the arguments object; `200 { ok: true, result }` or `4xx { ok: false, error }`.                                                 |
 
 `wait_for_instruction` long-polls through it; the client request timeout is 330 s so the full
 300 s wait is allowed.
@@ -368,7 +386,10 @@ everyday scope set (the bridge's default request). `--relay` keeps the bridge on
 without it a direct WebRTC path is tried first. `--host` opens an agent-run room instead of
 joining one, printing its invite link to stderr. `--headless` holds the room in-process with
 no relay connection (experimental; implies `--host`). `--http <port>` serves both `/mcp` and
-the plain curl endpoints above on `127.0.0.1`.
+the plain curl endpoints above on `127.0.0.1`. `--ledger <path>` reads a plain JSON room ledger
+at startup as the seed for a fresh session, and while hosting rewrites it atomically (mode
+`0600`, debounced) whenever the ledger changes; unlike the `--state` file it is plain JSON
+because it is the interchange file people import.
 
 ## 6. The facilitator ↔ agent channel
 

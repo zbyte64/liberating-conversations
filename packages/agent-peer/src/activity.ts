@@ -174,8 +174,18 @@ export function activityOf(
       case 'artifactTagged':
         push(sequenced, 'agent-action', `${actor} organized ${event.artifactId}`);
         break;
-      case 'sessionStarted':
-        push(sequenced, 'step', `${actor} started ${structureTitle(event.structureId)}`);
+      case 'sessionStarted': {
+        const run = event.run ?? 1;
+        if (run > 1 || event.asker !== undefined) {
+          const asker = event.asker === undefined ? '' : ` ${nameOf(event.asker)} asks this time.`;
+          push(sequenced, 'step', `Run ${run} started.${asker}`);
+        } else {
+          push(sequenced, 'step', `${actor} started ${structureTitle(event.structureId)}`);
+        }
+        break;
+      }
+      case 'askerSet':
+        push(sequenced, 'step', `${actor} named ${nameOf(event.peer)} as asker`);
         break;
       case 'stepStarted':
         push(

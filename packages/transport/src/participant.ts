@@ -57,7 +57,7 @@ export interface ParticipantOptions {
   readonly webrtc?: WebRtcFactory | null;
   readonly webSocket?: SocketFactory;
   /** What this peer reports in its knock. */
-  readonly kind?: 'browser' | 'node' | 'bridge';
+  readonly kind?: 'browser' | 'node' | 'bridge' | 'guest';
   /** Reconnect timing (tests use small values). */
   readonly backoff?: {
     readonly baseMs?: number;
@@ -511,7 +511,7 @@ export class Participant {
       await Promise.all(
         door.roster
           .map((member) => member.peerId)
-          .filter((peerId) => peerId !== this.#peerId)
+          .filter((peerId) => peerId !== this.#peerId && !door.isGuest(peerId))
           .map(async (peerId) => {
             const envelope = await this.#box.seal('relay', body, peerId);
             const leg = await this.#currentLeg(10_000);
@@ -538,7 +538,11 @@ export class Participant {
    * people already in the room, by their current sockets. Opening it twice returns the same door.
    */
   openDoor(
-    members: readonly { readonly peerId: string; readonly name: string }[],
+    members: readonly {
+      readonly peerId: string;
+      readonly name: string;
+      readonly guest?: boolean;
+    }[],
     events: DoorEvents = {},
   ): RelayDoor {
     if (this.#door) return this.#door;

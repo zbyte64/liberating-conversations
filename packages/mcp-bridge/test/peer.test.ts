@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { AGENT_TOPIC, FLOW_TOPIC, ResilientFlow, planForStructure } from '@libcon/agent-peer';
-import { DEFAULT_MEMBER_CAPABILITIES } from '@libcon/engine';
+import { DEFAULT_MEMBER_CAPABILITIES, invitedPeerId, seatHash } from '@libcon/engine';
 import { Hub, Participant, type SocketLike } from '@libcon/transport';
 
 import { fakeRoom, type ClientSocket, type FakeRoom } from '../../transport/test/fake-relay.js';
@@ -434,6 +434,102 @@ describe('an agent-hosted room', () => {
     } finally {
       guest.close();
       host.close();
+    }
+  }, 60_000);
+
+  it('restarts a hosted bridge without sending room state or roster to a guest respondent', async () => {
+    const roomId = 'rhostguestrestart';
+    const { factory } = fakeRoom();
+    const invite = inviteOf(roomId);
+    const apps: string[] = [];
+    const rosters: number[] = [];
+    let admitted = false;
+    const guestParticipant = new Participant(
+      {
+        roomId,
+        roomKey: ROOM_KEY,
+        relayUrl: `ws://relay.test/room/${roomId}`,
+        displayName: 'Outside',
+        kind: 'guest',
+        forceRelay: true,
+        webSocket: factory,
+      },
+      {
+        onAdmitted: () => {
+          admitted = true;
+        },
+        onApp: (_from, _topic, payload) => {
+          apps.push(String(payload['type'] ?? ''));
+        },
+        onRoster: (entries) => {
+          rosters.push(entries.length);
+        },
+      },
+    );
+    const secret = 'ab'.repeat(32);
+    const seat = seatHash(secret);
+    let host: BridgePeer | null = null;
+    let restarted: BridgePeer | null = null;
+    try {
+      host = await BridgePeer.start({
+        host: true,
+        invite,
+        name: 'HostBot',
+        scope: [],
+        relay: true,
+        webSocket: factory,
+        backoff: { baseMs: 10, maxMs: 40, jitter: 0 },
+      });
+      host.startString(planForStructure('1-2-4-all'));
+      await host.waitFor(() => host!.view.started);
+      expect(
+        await host.command({
+          type: 'inviteGuest',
+          name: 'Outside',
+          seat,
+          stepId: 'solo',
+          artifactId: 'notes',
+        }),
+      ).toEqual({ accepted: true });
+      await guestParticipant.connect();
+      guestParticipant.setResume(seat);
+      await guestParticipant.knock();
+      await until(() => admitted && guestParticipant.peerId !== null);
+      const guestSocket = guestParticipant.peerId as string;
+      await guestParticipant.app(FLOW_TOPIC, {
+        type: 'flow-identity',
+        previous: invitedPeerId(seat),
+        peer: guestSocket,
+        secret,
+        name: 'Outside',
+      });
+      await host.waitFor(() =>
+        host!.state.roster.some((member) => member.peer === guestSocket && member.kind === 'guest'),
+      );
+      const saved = { state: host.state, log: [...host.log] as never };
+      await host.close();
+      host = null;
+      apps.length = 0;
+      rosters.length = 0;
+      restarted = await BridgePeer.start({
+        host: true,
+        invite,
+        name: 'HostBot',
+        scope: [],
+        relay: true,
+        webSocket: factory,
+        backoff: { baseMs: 10, maxMs: 40, jitter: 0 },
+        persistence: { saved, write: async () => undefined },
+      });
+      await until(() => apps.includes('flow-guest'));
+      expect(apps).toContain('flow-host-elected');
+      expect(apps).not.toContain('flow-snapshot');
+      expect(rosters).toEqual([]);
+      expect(restarted.state.roster.some((member) => member.peer === guestSocket)).toBe(true);
+    } finally {
+      await restarted?.close();
+      await host?.close();
+      guestParticipant.close();
     }
   }, 60_000);
 

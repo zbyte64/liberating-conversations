@@ -13,8 +13,8 @@
  * the next number, and the composed snapshot carries the last number. A peer that receives a
  * number it did not expect knows it missed something and asks for a snapshot.
  */
-import { extendedRotation, tickGate, validateCommand } from './commands.js';
-import { applyEvent, cloneState, createSession } from './state.js';
+import { extendedRotation, tickCadence, tickGate, validateCommand } from './commands.js';
+import { applyEvent, cloneState, createSession, isGuestMember } from './state.js';
 import { holds } from './capabilities.js';
 import type {
   Command,
@@ -37,7 +37,11 @@ export function actingCandidateOf(
 ): string | null {
   const people = state.roster
     .filter(
-      (member) => member.peer !== state.roomHost && member.agent !== true && present(member.peer),
+      (member) =>
+        member.peer !== state.roomHost &&
+        member.agent !== true &&
+        !isGuestMember(member) &&
+        present(member.peer),
     )
     .sort((a, b) => a.joinedAt - b.joinedAt);
   return (people.find((member) => holds(member, 'facilitate')) ?? people[0])?.peer ?? null;
@@ -181,7 +185,12 @@ export class SessionHost {
    */
   tick(): SequencedEvent[] {
     const now = this.#clock.now();
-    const events = tickGate(this.#state, { now });
+    const gateEvents = tickGate(this.#state, { now });
+    const afterGate =
+      gateEvents.length === 0
+        ? this.#state
+        : gateEvents.reduce((current, event) => applyEvent(current, event, now), this.#state);
+    const events = [...gateEvents, ...tickCadence(afterGate, { now })];
     if (events.length === 0) return [];
     const sequenced: SequencedEvent[] = [];
     let state = this.#state;

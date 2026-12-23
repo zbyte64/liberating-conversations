@@ -454,13 +454,16 @@ describe('anonymous survey reveal (ADR 0042)', () => {
       expect(line).not.toMatch(/Alice|Bob|Carol|bob|carol|alice/);
     }
 
-    // A redacted state carries one aggregate record, never per-person answers.
+    // A member's redacted state keeps their own answer beside one aggregate of the others.
     const redacted = redactStateForViewer(host.state, 'alice');
     const aggregated = redacted.outputs.filter((artifact) => artifact.artifactId === 'pulse');
-    expect(aggregated).toHaveLength(1);
-    expect(aggregated[0]?.owner).toBe('anonymous');
-    expect(aggregated[0]?.text).not.toMatch(/alice|bob|carol/);
-    expect(aggregated[0]?.text).toContain('aggregate');
+    expect(aggregated.map((artifact) => artifact.owner).sort()).toEqual(['alice', 'anonymous']);
+    const own = aggregated.find((artifact) => artifact.owner === 'alice');
+    expect(own?.text).toContain('green');
+    const aggregate = aggregated.find((artifact) => artifact.owner === 'anonymous');
+    expect(aggregate?.text).not.toMatch(/alice|bob|carol/);
+    expect(aggregate?.text).toContain('aggregate');
+    expect(aggregate?.text).not.toContain('"alice"');
     // A late answer after the reveal is refused: an anonymous survey is closed once open.
     refuse(
       host,
@@ -474,12 +477,34 @@ describe('anonymous survey reveal (ADR 0042)', () => {
     expect(agentPulse).toHaveLength(1);
     expect(agentPulse[0]?.owner).toBe('anonymous');
 
-    // The scored event exports with its value blanked, so the per-person value is never in a file.
+    // Another viewer's scored event carries only the aggregate of the others, never Bob's record.
     const scored = scoredEvents.find((entry) => entry.event.type === 'scored');
     if (scored === undefined) throw new Error('no scored event');
     const redactedEvent = redactEventForViewer(host.state, scored.event, 'alice');
     expect(redactedEvent.type).toBe('scored');
-    if (redactedEvent.type === 'scored') expect(redactedEvent.artifact.text).toBe('');
+    if (redactedEvent.type === 'scored') {
+      expect(redactedEvent.artifact.owner).toBe('anonymous');
+      expect(redactedEvent.artifact.text).toContain('aggregate');
+      expect(redactedEvent.artifact.text).not.toMatch(/alice|bob|carol/);
+    }
+    // Alice's own scored event stays hers (her answer selection can still be edited).
+    const aliceScored: SequencedEvent = {
+      seq: 1,
+      at: 1,
+      by: 'alice',
+      event: {
+        type: 'scored',
+        artifact: {
+          stepId: 'board',
+          artifactId: 'pulse',
+          owner: 'alice',
+          scope: 'participant',
+          text: JSON.stringify({ answers: { direction: 'green' } }),
+          updatedAt: 1,
+        },
+      },
+    };
+    expect(redactEventForViewer(host.state, aliceScored.event, 'alice')).toEqual(aliceScored.event);
   });
 
   it('hides totals below three answers and refuses answers to an unheld anonymous survey', () => {

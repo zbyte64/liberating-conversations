@@ -127,6 +127,14 @@ export interface SurfaceProps {
   readonly onDeleteBoardNote: (boardId: string, noteId: string) => void;
   /** Mark a side-board note `addressed`, or clear the mark with `null` (anyone admitted). */
   readonly onMarkBoardNote: (boardId: string, noteId: string, status: 'addressed' | null) => void;
+  /** Keep or unkeep this person's own entry on a ledger board (ADR 0046). */
+  readonly onKeepBoardNote?: (boardId: string, noteId: string, keep: boolean) => void;
+  /** Mark a commitment done or dropped, or clear it back to open (ADR 0046). */
+  readonly onMarkCommitment?: (
+    stepId: string,
+    artifactId: string,
+    status: 'done' | 'dropped' | null,
+  ) => void;
 }
 
 /** An artifact value of the current step as a board card (notes values only). */

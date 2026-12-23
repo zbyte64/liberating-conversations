@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import type { SummaryArtifactView, SummaryView } from '@libcon/agent-peer';
+  import type { CadenceStatus } from '@libcon/engine';
   import { ChevronRight } from '@lucide/svelte';
+  import { cadenceDueDate } from '#lib/cadence';
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import { stackReplies } from '#lib/notes/reply-stack';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
@@ -29,19 +31,36 @@
     readonly canFacilitate: boolean;
     readonly onNext: () => void;
     readonly onChangeNext: (structureId: string) => void;
+    /** The string's cadence and current run, when the string repeats (ADR 0048). */
+    readonly cadence?: CadenceStatus | null;
+    /** Start the next run of a cadence string (facilitator). */
+    readonly onStartNextRun?: () => void;
   }
 
-  let { summary, roster, canFacilitate, onNext, onChangeNext }: Props = $props();
+  let {
+    summary,
+    roster,
+    canFacilitate,
+    onNext,
+    onChangeNext,
+    cadence = null,
+    onStartNextRun,
+  }: Props = $props();
 
   let pickerOpen = $state(false);
   let pickerTrigger = $state<HTMLButtonElement | null>(null);
   let pickerPanel = $state<HTMLElement | null>(null);
   let footer = $state<HTMLElement | null>(null);
 
-  // Only the facilitator's "go on" button needs to stay reachable while the cards scroll. Static
-  // text (the string's closing line, or "waiting") must not pin over the cards. The picker is
-  // tall, so it unpins the footer while it is open.
-  const pinned = $derived(canFacilitate && !summary.last && !pickerOpen);
+  // Only the facilitator's action ("go on", or "start the next run" at the end of a recurring
+  // string) needs to stay reachable while the cards scroll. Static text (the string's closing
+  // line, or "waiting") must not pin over the cards. The picker is tall, so it unpins the
+  // footer while it is open.
+  const pinned = $derived(
+    canFacilitate &&
+      !pickerOpen &&
+      (!summary.last || (cadence !== null && onStartNextRun !== undefined)),
+  );
 
   /** The picker's two groups: what goes well next, then every other structure, minus the current next. */
   const choices = $derived.by(() => {
@@ -241,6 +260,43 @@
       <p class="text-lg" data-testid="summary-last">
         That was the last structure of the string. The session is over.
       </p>
+      {#if cadence}
+        <div class="flex flex-col gap-2" data-testid="summary-cadence">
+          {#if cadence.nextRunAt !== null}
+            <p class="text-base" data-testid="next-run-due">
+              Next run due <time datetime={new Date(cadence.nextRunAt).toISOString()}>
+                {cadenceDueDate(cadence.nextRunAt)}
+              </time>.
+            </p>
+          {/if}
+          <p class="text-sm opacity-75" data-testid="run-download-reminder">
+            Download this run before you start the next one. Kept entries and open commitments carry
+            over; everything else stays in this export.
+          </p>
+          {#if canFacilitate && onStartNextRun}
+            <button
+              type="button"
+              class="btn btn-primary btn-lg self-start"
+              data-testid="start-next-run"
+              onclick={onStartNextRun}
+            >
+              Start run {cadence.run + 1} now
+              <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          {:else if cadence.start === 'auto' && cadence.nextRunAt !== null}
+            <p class="opacity-75" data-testid="next-run-waiting">
+              Run {cadence.run + 1} starts by itself on
+              <time datetime={new Date(cadence.nextRunAt).toISOString()}>
+                {cadenceDueDate(cadence.nextRunAt)}
+              </time>.
+            </p>
+          {:else}
+            <p class="opacity-75" data-testid="next-run-waiting">
+              Waiting for the facilitator to start run {cadence.run + 1}.
+            </p>
+          {/if}
+        </div>
+      {/if}
     {:else if canFacilitate}
       {#if pickerOpen && summary.next}
         <section

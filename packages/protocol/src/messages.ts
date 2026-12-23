@@ -21,8 +21,10 @@ import { flowMessageSchemas } from './flow.js';
 /** A display name typed by a participant for this session. Stored locally only. */
 export const displayNameSchema = z.string().trim().min(1).max(64).meta({ id: 'DisplayName' });
 
-/** How a peer joined: a browser, a headless swarm peer or the MCP bridge. */
-export const peerKindSchema = z.enum(['browser', 'node', 'bridge']).meta({ id: 'PeerKind' });
+/** How a peer joined: a browser, a headless swarm peer, the MCP bridge or a guest link. */
+export const peerKindSchema = z
+  .enum(['browser', 'node', 'bridge', 'guest'])
+  .meta({ id: 'PeerKind' });
 
 /**
  * Normalised sender clock, so peers with skewed clocks still order messages:

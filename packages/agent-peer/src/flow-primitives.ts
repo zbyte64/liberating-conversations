@@ -8,6 +8,7 @@
  */
 import {
   ANONYMOUS_SURVEY_MIN_RESPONSES,
+  BOARD_STEP_ID,
   boardNotesOf,
   cellsOf,
   choicesOf,
@@ -143,6 +144,10 @@ export interface BoardNoteView {
   readonly text: string;
   readonly status?: string;
   readonly statusBy?: string;
+  /** True once its author marked it Keep for the ledger (ADR 0046). */
+  readonly kept?: boolean;
+  /** True when the entry was brought in from a ledger; its text is read-only. */
+  readonly imported?: boolean;
 }
 
 /** One declared side board with its live notes, in write order. */
@@ -150,7 +155,22 @@ export interface BoardView {
   readonly id: string;
   readonly label: string;
   readonly prompt?: string;
+  /** True for a ledger board (ADR 0046): entries their author marks Keep outlive the run. */
+  readonly keep?: boolean;
   readonly notes: readonly BoardNoteView[];
+}
+
+/** One commitment carried into this run from a ledger (ADR 0046). */
+export interface OpenCommitmentView {
+  readonly stepId: string;
+  readonly artifactId: string;
+  readonly owner: string;
+  readonly ownerName: string;
+  readonly text: string;
+  readonly due?: string;
+  readonly helpers: readonly string[];
+  readonly status?: 'done' | 'dropped';
+  readonly at: number;
 }
 
 /** An open-seat step's circle (ADR 0035 §13). */
@@ -766,12 +786,15 @@ function hasSubmission(kind: string, value: Artifact): boolean {
       return Object.keys(cellsOf(value)).length > 0;
     case 'score': {
       const parsed = parseScoreText(value.text);
-      return (
-        parsed !== null &&
-        (Object.keys(parsed.scores).length > 0 ||
-          Object.keys(parsed.answers).length > 0 ||
-          parsed.aggregate !== null)
-      );
+      if (parsed === null) return false;
+      if (parsed.aggregate !== null) {
+        return (
+          (parsed.aggregate.respondents ?? 0) > 0 ||
+          Object.keys(parsed.aggregate.cards).length > 0 ||
+          Object.keys(parsed.aggregate.answers).length > 0
+        );
+      }
+      return Object.keys(parsed.scores).length > 0 || Object.keys(parsed.answers).length > 0;
     }
     default:
       return value.text.trim() !== '';
@@ -791,14 +814,22 @@ export function sealedViews(ctx: PrimitiveContext): SealedView[] {
       // An agent excluded from the step's content must not learn who submitted something,
       // so only a room-shared ballot gives an agent the cast count at all.
       if (ctx.agent && ctx.visibilityOf(ctx.step.id, artifact.id) !== 'all') return [];
-      const owners = new Set(
-        values.filter((value) => hasSubmission(artifact.kind, value)).map((value) => value.owner),
-      );
+      const owners = new Set<string>();
+      let aggregateRespondents = 0;
+      for (const value of values) {
+        if (!hasSubmission(artifact.kind, value)) continue;
+        if (artifact.kind === 'score' && value.owner === 'anonymous') {
+          const parsed = parseScoreText(value.text);
+          aggregateRespondents += parsed?.aggregate?.respondents ?? 1;
+        } else {
+          owners.add(value.owner);
+        }
+      }
       return [
         {
           artifactId: artifact.id,
           kind: artifact.kind,
-          cast: owners.size,
+          cast: owners.size + aggregateRespondents,
           reveal: sealedRevealOf(ctx.step, resolvedRevealOf(artifact)),
         },
       ];
@@ -814,9 +845,17 @@ export function heldCountsOf(ctx: PrimitiveContext): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const artifact of ctx.step.artifacts) {
     if (artifact.held !== true) continue;
-    counts[artifact.id] = stepValues(ctx, artifact.id).filter(
-      (value) => value.held === true && hasSubmission(artifact.kind, value),
-    ).length;
+    let count = 0;
+    for (const value of stepValues(ctx, artifact.id)) {
+      if (value.held !== true || !hasSubmission(artifact.kind, value)) continue;
+      if (artifact.kind === 'score' && value.owner === 'anonymous') {
+        const parsed = parseScoreText(value.text);
+        count += parsed?.aggregate?.respondents ?? 1;
+      } else {
+        count += 1;
+      }
+    }
+    counts[artifact.id] = count;
   }
   return counts;
 }
@@ -892,16 +931,42 @@ export function boardViews(
     id: board.id,
     label: board.label,
     ...(board.prompt !== undefined ? { prompt: board.prompt } : {}),
+    ...(board.keep === true ? { keep: true } : {}),
     notes: boardNotesOf(state, board.id).map((card) => ({
       boardId: board.id,
       noteId: card.noteId as string,
       owner: card.owner,
-      ownerName: nameOfOwner(card.owner),
+      ownerName:
+        card.ledger !== undefined ? `${card.ledger.by.name} (earlier)` : nameOfOwner(card.owner),
       text: card.text,
       ...(card.status !== undefined ? { status: card.status } : {}),
       ...(card.statusBy !== undefined ? { statusBy: card.statusBy } : {}),
+      ...(card.kept === true ? { kept: true } : {}),
+      ...(card.ledger !== undefined ? { imported: true } : {}),
     })),
   }));
+}
+
+/** The commitments carried into this run from a ledger (ADR 0046), in ledger order. */
+export function openCommitmentViews(state: SessionState): OpenCommitmentView[] {
+  return state.outputs
+    .filter(
+      (card) =>
+        card.stepId === BOARD_STEP_ID &&
+        card.ledger?.kind === 'commitment' &&
+        card.deleted !== true,
+    )
+    .map((card) => ({
+      stepId: card.stepId,
+      artifactId: card.artifactId,
+      owner: card.owner,
+      ownerName: `${card.ledger?.by.name ?? ''} (earlier)`,
+      text: card.text,
+      ...(card.due !== undefined ? { due: card.due } : {}),
+      helpers: [...(card.ledger?.helpers ?? [])],
+      ...(card.status === 'done' || card.status === 'dropped' ? { status: card.status } : {}),
+      at: card.ledger?.at ?? card.updatedAt,
+    }));
 }
 
 /** The open-seat circle of the current step, when the step declares `roles.pick: 'open'`. */

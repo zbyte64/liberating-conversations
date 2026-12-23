@@ -32,7 +32,13 @@ import {
   snapshotOf,
   Replica,
   createSession,
+  guestViewOf,
+  hasAnonymousScore,
+  isGuestMember,
+  isReachableMember,
+  redactEventForViewer,
   redactForAgent,
+  redactStateForViewer,
   unique,
   type Clock,
   type Command,
@@ -117,6 +123,15 @@ export class FlowHost {
   #logFloor = 0;
   /** Commands handed on to the commit rule before they are broadcast (Phase 4). */
   #commit: ((events: readonly SequencedEvent[]) => boolean | Promise<boolean>) | null = null;
+  /** True once the room has had a guest: room broadcasts then go peer by peer, never to guests. */
+  #guestMode = false;
+  /** The last projection sent to each guest, so an unchanged view is not resent. */
+  #guestSignatures = new Map<string, string>();
+  /**
+   * The standby that holds the room's raw state (ADR 0026). It must keep the unredacted
+   * anonymous survey records to take over; every other non-host member is redacted.
+   */
+  #deputy: string | null = null;
 
   /** The events the state host produced, in order. */
   get log(): readonly SequencedEvent[] {
@@ -199,6 +214,11 @@ export class FlowHost {
 
   get state(): SessionState {
     return this.#host.state;
+  }
+
+  /** Tell the host who holds the standby (full-state) copy of an anonymous survey. */
+  setDeputy(peer: string | null): void {
+    this.#deputy = peer;
   }
 
   /** The opaque address this host's bodies leave from (empty for symbolic names). */
@@ -516,8 +536,54 @@ export class FlowHost {
     this.#appendToLog(events, { repair: true });
     if (this.#commit !== null) void Promise.resolve(this.#commit(events)).catch(() => undefined);
     for (const member of this.#host.state.roster) {
-      if (member.agent || member.peer === this.#self) continue;
+      if (member.agent || isGuestMember(member) || member.peer === this.#self) continue;
+      if (!isReachableMember(member)) continue;
       this.sendTo(member.peer, { type: 'flow-event', events });
+    }
+  }
+
+  /** Whether a peer may receive the room's unredacted anonymous survey records. */
+  #rawFor(peer: string): boolean {
+    return (
+      peer === this.#self ||
+      peer === this.#host.state.stateHost ||
+      (this.#deputy !== null && peer === this.#deputy)
+    );
+  }
+
+  /** What a non-guest member may read: raw for the host and standby, redacted otherwise. */
+  #stateFor(peer: string, member: SessionMember): SessionState {
+    if (member.agent === true) return redactForAgent(this.#host.state, peer);
+    if (!hasAnonymousScore(this.#host.state) || this.#rawFor(peer)) return this.#host.state;
+    return redactStateForViewer(this.#host.state, peer);
+  }
+
+  /** The events a member may receive, with other people's anonymous answers redacted. */
+  #eventsFor(
+    peer: string,
+    events: readonly SequencedEvent[],
+    anonymous: boolean,
+  ): readonly SequencedEvent[] {
+    if (!anonymous || this.#rawFor(peer)) return events;
+    const state = this.#host.state;
+    return events.map((sequenced) => ({
+      ...sequenced,
+      event: redactEventForViewer(state, sequenced.event, peer),
+    }));
+  }
+
+  /**
+   * Send each guest the projection they may see (ADR 0047), only when it changed. Guests never
+   * receive the room's events or its state: the projection is the whole of their wire view.
+   */
+  #sendGuestViews(): void {
+    for (const member of this.#host.state.roster) {
+      if (!isGuestMember(member) || !isReachableMember(member)) continue;
+      const view = guestViewOf(this.#host.state, member.peer);
+      const signature = JSON.stringify(view);
+      if (this.#guestSignatures.get(member.peer) === signature) continue;
+      this.#guestSignatures.set(member.peer, signature);
+      this.sendTo(member.peer, { type: 'flow-guest', view });
     }
   }
 
@@ -544,7 +610,41 @@ export class FlowHost {
    * event that bans it before its connection is closed.
    */
   #broadcastEvents(events: readonly SequencedEvent[]): void {
-    const sent = this.#transport.broadcast({ type: 'flow-event', events });
+    const anonymous = hasAnonymousScore(this.#host.state);
+    if (this.#host.state.roster.some((member) => isGuestMember(member))) this.#guestMode = true;
+    let sent: unknown;
+    if (this.#guestMode || anonymous) {
+      // A guest socket must never receive a room-wide event batch, and an anonymous survey's
+      // raw answers must never reach a member other than the host and its standby. Fan events
+      // out peer by peer, redacting each non-raw member's copy.
+      sent = undefined;
+      const kicked = new Set<string>();
+      for (const sequenced of events) {
+        if (sequenced.event.type === 'kicked') kicked.add(sequenced.event.peer);
+      }
+      for (const member of this.#host.state.roster) {
+        if (isGuestMember(member) || !isReachableMember(member)) continue;
+        if (this.#host.state.banned.includes(member.peer)) continue;
+        if (member.peer === this.#host.state.stateHost || member.peer === this.#self) continue;
+        this.sendTo(member.peer, {
+          type: 'flow-event',
+          events: this.#eventsFor(member.peer, events, anonymous),
+        });
+      }
+      // A kicked member leaves the roster in the same apply, so the loop above no longer sees
+      // it: send it its own kicked event before the transport closes its path.
+      for (const peer of kicked) {
+        if (peer === this.#host.state.stateHost || peer === this.#self) continue;
+        if (this.#host.state.roster.some((member) => member.peer === peer)) continue;
+        this.sendTo(peer, {
+          type: 'flow-event',
+          events: this.#eventsFor(peer, events, anonymous),
+        });
+      }
+    } else {
+      sent = this.#transport.broadcast({ type: 'flow-event', events });
+    }
+    this.#sendGuestViews();
     const pending = sent as { then?: unknown } | null | undefined;
     if (typeof pending?.then === 'function') {
       void Promise.resolve(sent as PromiseLike<unknown>)
@@ -699,7 +799,10 @@ export class FlowHost {
         const seat = body['seat'];
         // A knock carrying a personally invited seat's hash joins directly, without waiting in
         // the lobby: the invite already put the member on the roster, and their identity claim
-        // (`flow-identity`) moves the entry to this socket and clears `invited`.
+        // (`flow-identity`) moves the entry to this socket and clears `invited`. Only an
+        // invited seat is claimable by its hash: after the first claim (a guest's seat hash is
+        // visible in every member's replica) reclaiming requires the seat secret through
+        // `flow-identity`, and a socket already on the roster is never moved by a hash knock.
         if (
           typeof seat === 'string' &&
           !this.#host.state.banned.includes(from) &&
@@ -712,6 +815,14 @@ export class FlowHost {
               !this.#host.state.banned.includes(member.peer),
           );
           if (invited !== undefined) {
+            if (invited.kind === 'guest' && invited.guest !== undefined) {
+              // A guest moves onto this socket directly: their roster entry keeps its guest
+              // scope and zero capabilities, and the room sends them only the projection.
+              if (invited.peer !== from) this.rekey(invited.peer, from, invited.name);
+              this.#guestSignatures.delete(from);
+              this.#sendGuestViews();
+              return;
+            }
             this.admitMember({
               peer: from,
               name: invited.name,
@@ -782,8 +893,11 @@ export class FlowHost {
           });
           return;
         }
-        const state =
-          member.agent === true ? redactForAgent(this.#host.state, from) : this.#host.state;
+        if (isGuestMember(member)) {
+          this.sendTo(from, { type: 'flow-guest', view: guestViewOf(this.#host.state, from) });
+          return;
+        }
+        const state = this.#stateFor(from, member);
         this.sendTo(from, {
           type: 'flow-snapshot',
           snapshot: snapshotOf(state, this.#host.state.updatedAt),
@@ -821,12 +935,18 @@ export class FlowHost {
             // member and gets the state it asked for. Unknown or removed peers never reach here.
             const moved = this.#host.state.roster.find((member) => member.peer === peer);
             if (moved !== undefined) {
-              const state =
-                moved.agent === true ? redactForAgent(this.#host.state, peer) : this.#host.state;
-              this.sendTo(peer, {
-                type: 'flow-snapshot',
-                snapshot: snapshotOf(state, this.#host.state.updatedAt),
-              });
+              if (isGuestMember(moved)) {
+                this.sendTo(peer, {
+                  type: 'flow-guest',
+                  view: guestViewOf(this.#host.state, peer),
+                });
+              } else {
+                const state = this.#stateFor(peer, moved);
+                this.sendTo(peer, {
+                  type: 'flow-snapshot',
+                  snapshot: snapshotOf(state, this.#host.state.updatedAt),
+                });
+              }
             }
           }
         }

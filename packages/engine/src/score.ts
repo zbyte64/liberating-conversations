@@ -126,6 +126,8 @@ export interface ParsedScore {
       Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>
     >;
     readonly answers: Readonly<Record<string, Readonly<Record<string, number>>>>;
+    /** How many people contributed to this aggregate, when the writer recorded it. */
+    readonly respondents: number | null;
   } | null;
 }
 
@@ -174,7 +176,16 @@ export function parseScoreText(text: string): ParsedScore | null {
     const counts: {
       cards: Record<string, Record<string, Record<string, number>>>;
       answers: Record<string, Record<string, number>>;
-    } = { cards: {}, answers: {} };
+      respondents: number | null;
+    } = { cards: {}, answers: {}, respondents: null };
+    const respondentsRaw = aggregateFields.find(([key]) => key === 'respondents')?.[1];
+    if (
+      typeof respondentsRaw === 'number' &&
+      Number.isFinite(respondentsRaw) &&
+      respondentsRaw >= 0
+    ) {
+      counts.respondents = Math.floor(respondentsRaw);
+    }
     const cardsRaw = aggregateFields.find(([key]) => key === 'cards')?.[1];
     for (const [noteId, byCriterion] of entriesOf(cardsRaw)) {
       const criteria: Record<string, Record<string, number>> = {};
@@ -366,10 +377,20 @@ export function summarizeScores(
   };
 }
 
+/** Options for aggregating one anonymous survey's other respondents' records. */
+export interface AggregateScoreOptions {
+  /**
+   * Answer counts that belong to the viewer's own per-person record and are not in `values`.
+   * They count towards the minimum-respondents floor without being folded into the counts.
+   */
+  readonly extraAnswerCounts?: Readonly<Record<string, number>>;
+}
+
 /** One stored score record's aggregate text, with per-person records folded into counts. */
 export function aggregateScoreText(
   declared: ScoreDeclaration,
-  values: readonly { readonly text: string }[],
+  values: readonly { readonly text: string; readonly owner?: string }[],
+  options: AggregateScoreOptions = {},
 ): string {
   const counts = scoreCounts(declared, values);
   const cards: Record<string, Record<string, Record<string, number>>> = {};
@@ -382,7 +403,8 @@ export function aggregateScoreText(
   }
   const answers: Record<string, Record<string, number>> = {};
   for (const [question, byKey] of counts.questions) {
-    const total = [...byKey.values()].reduce((sum, count) => sum + count, 0);
+    const own = options.extraAnswerCounts?.[question] ?? 0;
+    const total = [...byKey.values()].reduce((sum, count) => sum + count, 0) + own;
     if (
       declared.anonymous === true &&
       declared.questions !== undefined &&
@@ -392,7 +414,14 @@ export function aggregateScoreText(
     }
     answers[question] = Object.fromEntries(byKey);
   }
-  const aggregate = declared.questions !== undefined ? { answers } : { cards };
+  const owners = new Set(
+    values.flatMap((value) => (value.owner === undefined ? [] : [value.owner])),
+  );
+  const respondents = owners.size > 0 ? owners.size : undefined;
+  const aggregate =
+    declared.questions !== undefined
+      ? { ...(respondents !== undefined ? { respondents } : {}), answers }
+      : { ...(respondents !== undefined ? { respondents } : {}), cards };
   return JSON.stringify({ aggregate });
 }
 

@@ -1,0 +1,169 @@
+{
+  "$id": "spec/schemas/ledger.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Liberating Conversations v0: ledger",
+  "$ref": "#/$defs/Ledger",
+  "$defs": {
+    "Ledger": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "libcon.ledger"
+        },
+        "version": {
+          "type": "string",
+          "const": "0.1"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "exportedAt": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 8640000000000000
+        },
+        "boards": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerBoard"
+          }
+        },
+        "commitments": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerCommitment"
+          }
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "roomId",
+        "exportedAt",
+        "boards",
+        "commitments"
+      ]
+    },
+    "LedgerBoard": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "entries": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerEntry"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "entries"
+      ]
+    },
+    "LedgerEntry": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "by": {
+          "$ref": "#/$defs/LedgerPerson"
+        },
+        "at": {
+          "type": "number",
+          "minimum": 0
+        },
+        "status": {
+          "type": "string",
+          "const": "addressed"
+        }
+      },
+      "required": [
+        "text",
+        "by",
+        "at"
+      ]
+    },
+    "LedgerPerson": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "peer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "LedgerCommitment": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "by": {
+          "$ref": "#/$defs/LedgerPerson"
+        },
+        "due": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "helpers": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "at": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "text",
+        "by",
+        "helpers",
+        "at"
+      ]
+    }
+  }
+}

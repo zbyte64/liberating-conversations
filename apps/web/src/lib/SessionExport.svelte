@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ResilientFlow } from '@libcon/agent-peer';
   import type { SessionState } from '@libcon/engine';
+  import { exportLedgerJson, ledgerFileName } from '#lib/ledger.js';
   import {
     exportSessionJson,
     exportSessionMarkdown,
@@ -84,6 +85,15 @@
     );
   }
 
+  function downloadLedger(): void {
+    const now = Date.now();
+    download(
+      exportLedgerJson(sessionState, now),
+      ledgerFileName(sessionState.string.title, now),
+      'application/json',
+    );
+  }
+
   function copySummary(): void {
     navigator.clipboard.writeText(summary).then(
       () => {
@@ -133,6 +143,14 @@
       onclick={downloadJson}
     >
       Download JSON
+    </button>
+    <button
+      type="button"
+      class="btn btn-ghost btn-sm"
+      data-testid="export-ledger"
+      onclick={downloadLedger}
+    >
+      Download ledger
     </button>
     <button
       type="button"

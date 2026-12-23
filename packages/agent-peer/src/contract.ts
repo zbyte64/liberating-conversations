@@ -11,7 +11,9 @@
  * every `over` card list is empty (pointer-only).
  */
 import {
+  cadenceStatusOf,
   currentStep,
+  type CadenceStatus,
   type ScoreCriterion,
   type ScoreQuestion,
   type ScoreScale,
@@ -125,6 +127,8 @@ export interface StepContract {
   readonly visibility: 'group' | 'all' | 'agents-excluded';
   readonly tempo: 'sync' | 'async';
   readonly gate: GateView | null;
+  /** The string's cadence and current run, or null when it has no cadence (ADR 0048). */
+  readonly cadence: CadenceStatus | null;
   /** One per artifact a person writes in this step. */
   readonly inputs: readonly ContractInput[];
   /** Set when the step cannot be expressed (`inputs` is empty then). */
@@ -240,6 +244,7 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
     visibility: view.visibility,
     tempo: view.tempo,
     gate: view.gate,
+    cadence: cadenceStatusOf(state),
   };
   const reentry = reentryOf(state, view);
   if (step === undefined || view.stepId === '') {

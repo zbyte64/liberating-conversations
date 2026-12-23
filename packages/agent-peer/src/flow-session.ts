@@ -25,6 +25,7 @@ import {
   remainingForClient,
   advanceHold,
   advanceWarning,
+  cadenceStatusOf,
   roleInGroup,
   ratingOf,
   rolesOf,
@@ -49,12 +50,14 @@ import {
   type StepRole,
   type Artifact,
   type ArtifactPlan,
+  type CadenceStatus,
   type CarryOver,
   type CohortNode,
   type Command,
   type FlowTransport,
   type Gate,
   type GateCloseReason,
+  type Ledger,
   type LsStringPlan,
   type NoteOrigin,
   type ScoreValue,
@@ -82,6 +85,7 @@ import {
 import { activityOf, type ActivityEntry } from './activity.js';
 import {
   boardViews,
+  openCommitmentViews,
   choiceViews,
   consentOutcomeFromTallies,
   gridViews,
@@ -94,6 +98,7 @@ import {
   slotTallies,
   type BoardView,
   type ChoiceView,
+  type OpenCommitmentView,
   type GridView,
   type OpenSeatsView,
   type PlacementView,
@@ -117,6 +122,7 @@ export type {
   GridColumnView,
   GridRowView,
   GridView,
+  OpenCommitmentView,
   OpenSeatsView,
   PlacementCardView,
   PlacementEntry,
@@ -202,6 +208,15 @@ export function planForString(string: LsString): LsStringPlan {
     title: string.title,
     summary: string.summary,
     invitation: string.invitation,
+    ...(string.cadence
+      ? {
+          cadence: {
+            every: string.cadence.every,
+            start: string.cadence.start,
+            ...(string.cadence.asker === 'rotate' ? { asker: 'rotate' as const } : {}),
+          },
+        }
+      : {}),
     ...(string.boards ? { boards: string.boards.map((board) => ({ ...board })) } : {}),
     steps: string.steps.map((step) => ({
       structureId: step.structureId,
@@ -482,6 +497,8 @@ export interface RosterView {
   readonly joinedAt?: number;
   /** True while a personally invited member has not opened their link yet. */
   readonly invited?: boolean;
+  /** True for a guest respondent (ADR 0047): outside the room, never counted as a member. */
+  readonly guest?: true;
 }
 
 /** One group of the current step, by name. */
@@ -785,6 +802,10 @@ export interface FlowView {
   readonly started: boolean;
   /** True once the whole string is over (the closing summary is up). */
   readonly stopped: boolean;
+  /** The current run of the string, 1-based (ADR 0048). */
+  readonly run: number;
+  /** The string's cadence and current run status, or null when the string has no cadence. */
+  readonly cadence: CadenceStatus | null;
   readonly stepId: string;
   readonly stepTitle: string;
   /**
@@ -877,6 +898,8 @@ export interface FlowView {
   readonly slotTallies: readonly SlotTally[];
   /** The string's side boards and their live notes, visible to everyone (ADR 0035 §5). */
   readonly boards: readonly BoardView[];
+  /** Open commitments carried in from a ledger (ADR 0046), read-only until marked. */
+  readonly openCommitments: readonly OpenCommitmentView[];
   /** The open-seat circle of the current step, when it declares `roles.pick: 'open'`. */
   readonly openSeats?: OpenSeatsView;
   /**
@@ -1451,22 +1474,33 @@ export class FlowSession {
 
   // ------------------------------------------------------------ commands
 
-  /** Start a session on one structure (a string of one entry). */
-  start(structureId: string): void {
-    this.startString(planForStructure(structureId));
+  /** Start a session on one structure (a string of one entry), optionally seeded from a ledger. */
+  start(structureId: string, ledger?: Ledger): void {
+    this.startString(planForStructure(structureId), ledger);
   }
 
   /**
    * Start a session on an LS string: the builder's plan, or a template's. The host sends the
-   * plans with the command, so every peer can run a structure it has never heard of.
+   * plans with the command, so every peer can run a structure it has never heard of. A ledger
+   * may seed the run with kept entries and open commitments.
    */
-  startString(plan: LsStringPlan): void {
-    this.command({ type: 'start', string: plan });
+  startString(plan: LsStringPlan, ledger?: Ledger): void {
+    this.command({ type: 'start', string: plan, ...(ledger !== undefined ? { ledger } : {}) });
   }
 
   /** Finish the running structure: its summary screen appears (facilitator, `finishStructure`). */
   finishStructure(): void {
     this.command({ type: 'finishStructure' });
+  }
+
+  /** Start the next run of a string with cadence (facilitator, `startNextRun`, ADR 0048). */
+  startNextRun(): void {
+    this.command({ type: 'startNextRun' });
+  }
+
+  /** Name this run's asker (facilitator, `setAsker`, ADR 0048). */
+  setAsker(peer: string): void {
+    this.command({ type: 'setAsker', peer });
   }
 
   /** Leave a summary screen: start the next structure, or the next step of this one. */
@@ -1610,6 +1644,16 @@ export class FlowSession {
   /** Mark a side-board note `addressed`, or clear the mark with `null` (anyone admitted). */
   markBoardNote(boardId: string, noteId: string, status: 'addressed' | null): void {
     this.command({ type: 'markBoardNote', boardId, noteId, status });
+  }
+
+  /** Keep or unkeep this person's own entry on a ledger board (ADR 0046). */
+  keepBoardNote(boardId: string, noteId: string, keep: boolean): void {
+    this.command({ type: 'keepBoardNote', boardId, noteId, keep });
+  }
+
+  /** Mark a commitment done or dropped, or clear it back to open (ADR 0046). */
+  markCommitment(stepId: string, artifactId: string, status: 'done' | 'dropped' | null): void {
+    this.command({ type: 'markCommitment', stepId, artifactId, status });
   }
 
   /** This person's place on one axis of a position artifact (`setPosition`), 0–1. */
@@ -3122,6 +3166,7 @@ export class FlowSession {
     const slotTallyViews = primitiveContext === null ? [] : slotTallies(primitiveContext);
     const heldCounts = primitiveContext === null ? {} : heldCountsOf(primitiveContext);
     const boards = boardViews(state, nameOfOwner);
+    const openCommitments = openCommitmentViews(state);
     const openSeats = step === undefined ? undefined : openSeatsView(state, step, this.#ownPeerId);
     const timer = step?.timer;
     const gateConfig =
@@ -3381,6 +3426,8 @@ export class FlowSession {
     return {
       started: state.current !== null,
       stopped: state.stopped,
+      run: state.run ?? 1,
+      cadence: cadenceStatusOf(state),
       stepId: step?.id ?? '',
       stepTitle: step?.title ?? '',
       question: entry?.invitation ?? state.string.invitation ?? structure?.invitation ?? '',
@@ -3407,6 +3454,7 @@ export class FlowSession {
         ...(member.seat !== undefined ? { seat: member.seat } : {}),
         joinedAt: member.joinedAt,
         ...(member.invited === true ? { invited: true } : {}),
+        ...(member.kind === 'guest' && member.guest !== undefined ? { guest: true } : {}),
       })),
       roomHost: state.roomHost,
       acting: state.acting?.peer ?? null,
@@ -3449,6 +3497,7 @@ export class FlowSession {
       sealed: overview ? [] : sealed,
       slotTallies: overview ? [] : slotTallyViews,
       boards,
+      openCommitments,
       ...(openSeats !== undefined ? { openSeats } : {}),
       timerPolicy: {
         pausable: timer?.pausable ?? true,

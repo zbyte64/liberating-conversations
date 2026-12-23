@@ -40,7 +40,7 @@ import {
 } from './fixtures.js';
 
 /** The board every seeded session carries, so the board commands have one to write to. */
-const BOARD = { id: 'parking-lot', label: 'Parking lot' } as const;
+const BOARD = { id: 'parking-lot', label: 'Parking lot', keep: true } as const;
 
 const commitmentFixture: StructurePlan = oneStep({
   id: 'commitment-fixture',
@@ -162,6 +162,14 @@ const STROKE = encodeMark({
 /** Every command type with a request that is valid in the seeded session for a capable peer. */
 const SAMPLE: Record<Command['type'], Command> = {
   inviteMember: { type: 'inviteMember', name: 'New Person', seat: 'ab'.repeat(32) },
+  inviteGuest: {
+    type: 'inviteGuest',
+    name: 'Guest',
+    seat: 'cd'.repeat(32),
+    stepId: 'solo',
+    artifactId: 'notes',
+  },
+  giveConsent: { type: 'giveConsent' },
   admit: { type: 'admit', peer: 'knocker', capabilities: [] },
   deny: { type: 'deny', peer: 'knocker' },
   grant: { type: 'grant', peer: 'mate', capabilities: ['facilitate'] },
@@ -180,6 +188,8 @@ const SAMPLE: Record<Command['type'], Command> = {
   // fixture's solo step, which `finishStructure` may end and whose summary `nextStructure`
   // has nothing to leave — so the matrix seeds each one for the state it needs below.
   finishStructure: { type: 'finishStructure' },
+  startNextRun: { type: 'startNextRun' },
+  setAsker: { type: 'setAsker', peer: 'mate' },
   nextStructure: { type: 'nextStructure' },
   startTimer: { type: 'startTimer' },
   pauseTimer: { type: 'pauseTimer' },
@@ -219,6 +229,18 @@ const SAMPLE: Record<Command['type'], Command> = {
     boardId: 'parking-lot',
     noteId: 'n1',
     status: 'addressed',
+  },
+  keepBoardNote: {
+    type: 'keepBoardNote',
+    boardId: 'parking-lot',
+    noteId: 'n1',
+    keep: true,
+  },
+  markCommitment: {
+    type: 'markCommitment',
+    stepId: 'commit',
+    artifactId: 'commitments',
+    status: 'done',
   },
   // Wise Crowds: a facilitator names the spotlight's client for round 1.
   spotlight: { type: 'spotlight', round: 1, client: 'mate' },
@@ -292,6 +314,12 @@ function seeded(
     readonly plan?: string;
     /** A one-step test structure to run instead, for a command that needs a special shape. */
     readonly custom?: StructurePlan;
+    /** Give the string a cadence, for the cadence commands. */
+    readonly cadence?: {
+      readonly every: 'day' | 'week' | 'fortnight' | 'month';
+      readonly start: 'hand' | 'auto';
+      readonly asker?: 'rotate';
+    };
   } = {},
 ): SessionHost {
   const clock = fixedClock(5_000);
@@ -333,12 +361,20 @@ function seeded(
       host.run('alice', { type: 'start', structureId: options.custom.id, string });
     } else {
       const started = startTwoOf(options.plan ?? FIXTURE);
-      host.run('alice', { ...started, string: { ...started.string, boards: [BOARD] } });
+      host.run('alice', {
+        ...started,
+        string: {
+          ...started.string,
+          boards: [BOARD],
+          ...(options.cadence !== undefined ? { cadence: options.cadence } : {}),
+        },
+      });
     }
     host.run('alice', { type: 'startTimer' });
     if (options.running !== true) host.run('alice', { type: 'pauseTimer' });
     if (options.custom === commitmentFixture) {
       host.run('mate', { type: 'postNote', artifactId: 'commitments', text: 'mate will' });
+      host.run('waiting', { type: 'postNote', artifactId: 'commitments', text: 'waiting will' });
     } else if (options.plan === HELD_FIXTURE) {
       // The held structure's values belong to `waiting`, the peer the matrix sends as: a held
       // line to release and a list entry to flag.
@@ -455,7 +491,7 @@ describe('permission matrix: every command needs its capability', () => {
     // `rate` is accepted only for a card routed to the rater; its accepted path is in the
     // routed block below, where the seed gives it such a card. `makeListener` needs a Shift &
     // Share walk, so its accepted path is in `make-listener.test.ts`.
-    if (type !== 'rate' && type !== 'makeListener')
+    if (type !== 'rate' && type !== 'makeListener' && type !== 'giveConsent')
       it(`${type}: permitted once the sender holds every capability the command needs`, () => {
         // The commands that shape the string only make sense before it starts.
         const design =
@@ -466,9 +502,13 @@ describe('permission matrix: every command needs its capability', () => {
         const host = seeded({
           started: design ? false : true,
           running: type === 'pauseTimer',
+          cadence:
+            type === 'startNextRun' || type === 'setAsker'
+              ? { every: 'week', start: 'hand', asker: 'rotate' }
+              : undefined,
           // A joinable commitment, an open-seat step or a gate needs its own one-step fixture.
           custom:
-            type === 'joinCommitment'
+            type === 'joinCommitment' || type === 'markCommitment'
               ? commitmentFixture
               : type === 'takeSeat' || type === 'leaveSeat'
                 ? openSeatsFixture
@@ -497,6 +537,12 @@ describe('permission matrix: every command needs its capability', () => {
         });
         if (type === 'nextStructure' || type === 'changeNext') {
           // The command only makes sense with an open summary screen: finish the first entry.
+          host.run('alice', { type: 'finishStructure' });
+        }
+        if (type === 'startNextRun') {
+          // The next run starts from the string's closing summary: finish both entries.
+          host.run('alice', { type: 'finishStructure' });
+          host.run('alice', { type: 'nextStructure' });
           host.run('alice', { type: 'finishStructure' });
         }
         if (type === 'skipTimer') {
@@ -570,6 +616,13 @@ describe('permission matrix: every command needs its capability', () => {
             boardId: 'parking-lot',
             noteId: boardNoteId,
             status: 'addressed',
+          };
+        } else if (type === 'keepBoardNote') {
+          sample = {
+            type: 'keepBoardNote',
+            boardId: 'parking-lot',
+            noteId: boardNoteId,
+            keep: true,
           };
         } else if (type === 'score') {
           const targetNoteId =

@@ -51,6 +51,8 @@ export interface SessionFile {
   readonly format: typeof SESSION_FILE_FORMAT;
   readonly version: string;
   readonly roomId: string;
+  /** The run this export belongs to, 1-based (ADR 0048). */
+  readonly run: number;
   /** Milliseconds since the epoch, supplied by the caller. */
   readonly exportedAt: number;
   readonly snapshot: Snapshot;
@@ -69,18 +71,30 @@ export function exportSessionJson(options: {
 }): string {
   const viewer = options.viewer ?? null;
   const state = redactStateForViewer(options.state, viewer);
+  const run = options.state.run ?? 1;
+  const sorted = [...options.events].sort((first, second) => first.seq - second.seq);
+  // Earlier runs' events leave live state, so the current state cannot redact them: keep
+  // only this run's events, from its `sessionStarted` onward. A participant log that starts
+  // mid-run has no start event and keeps what it holds.
+  let events = sorted;
+  for (let index = sorted.length - 1; index >= 0; index -= 1) {
+    const entry = sorted[index];
+    if (entry?.event.type === 'sessionStarted' && (entry.event.run ?? 1) === run) {
+      events = sorted.slice(index);
+      break;
+    }
+  }
   const file: SessionFile = {
     format: SESSION_FILE_FORMAT,
     version: SESSION_FILE_VERSION,
     roomId: options.roomId,
+    run,
     exportedAt: options.exportedAt,
     snapshot: snapshotOf(state, options.state.updatedAt),
-    events: [...options.events]
-      .sort((first, second) => first.seq - second.seq)
-      .map((entry) => ({
-        ...entry,
-        event: redactEventForViewer(options.state, entry.event, viewer),
-      })),
+    events: events.map((entry) => ({
+      ...entry,
+      event: redactEventForViewer(options.state, entry.event, viewer),
+    })),
   };
   return JSON.stringify(file, null, 2);
 }
@@ -113,10 +127,12 @@ export function importSessionJson(
   if (!snapshot) return { ok: false, error: 'That file has no valid snapshot.' };
   const events = parseEventLog(record['events']);
   if (!events) return { ok: false, error: 'That file has an invalid event log.' };
+  const run = record['run'];
   const file: SessionFile = {
     format: SESSION_FILE_FORMAT,
     version,
     roomId: typeof record['roomId'] === 'string' ? record['roomId'] : '',
+    run: typeof run === 'number' && Number.isFinite(run) && run >= 1 ? Math.floor(run) : 1,
     exportedAt: typeof record['exportedAt'] === 'number' ? record['exportedAt'] : 0,
     snapshot: { ...snapshot, state: withStoredPlans(snapshot.state) },
     events,
@@ -605,11 +621,21 @@ export function exportSessionMarkdown(options: {
   blocks.push(`# ${string.title}`);
   blocks.push(`Invitation: ${string.invitation}`);
   blocks.push(string.summary);
+  const participants = state.roster.filter(
+    (member) => !(member.kind === 'guest' && member.guest !== undefined),
+  );
+  const guests = state.roster.filter(
+    (member) => member.kind === 'guest' && member.guest !== undefined,
+  );
   blocks.push(
     [
       `- Room: ${options.roomId}`,
+      `- Run: ${state.run ?? 1}`,
       `- Exported: ${new Date(options.exportedAt).toISOString()}`,
-      `- Participants: ${state.roster.map((member) => member.name).join(', ')}`,
+      `- Participants: ${participants.map((member) => member.name).join(', ')}`,
+      ...(guests.length > 0
+        ? [`- Guests: ${guests.map((member) => `${member.name} (guest)`).join(', ')}`]
+        : []),
       `- Local saving: ${state.settings.disableLocalSaving ? 'disabled by the host' : 'allowed'}`,
     ].join('\n'),
   );
@@ -708,8 +734,14 @@ export function exportSessionMarkdown(options: {
           ? '- None recorded.'
           : notes
               .map((note) => {
-                const status = note.status === 'addressed' ? ' (addressed)' : '';
-                return `- ${ownerLabel(state, note.owner)}${status}: ${note.text}`;
+                const tags: string[] = [];
+                if (note.ledger !== undefined) tags.push('earlier');
+                if (note.kept === true) tags.push('kept');
+                if (note.status === 'addressed') tags.push('addressed');
+                const who =
+                  note.ledger !== undefined ? note.ledger.by.name : ownerLabel(state, note.owner);
+                const mark = tags.length > 0 ? ` (${tags.join(', ')})` : '';
+                return `- ${who}${mark}: ${note.text}`;
               })
               .join('\n'),
       );
@@ -718,19 +750,36 @@ export function exportSessionMarkdown(options: {
 
   blocks.push('## Commitments');
   const commitments = commitmentsOf(state, viewer);
-  if (commitments.length === 0) {
+  const carried = state.outputs.filter(
+    (output) =>
+      output.stepId === BOARD_STEP_ID &&
+      output.ledger?.kind === 'commitment' &&
+      output.deleted !== true &&
+      isVisibleTo(state, output, viewer),
+  );
+  if (commitments.length === 0 && carried.length === 0) {
     blocks.push('- None recorded.');
   } else {
     blocks.push(
-      commitments
-        .map((commitment) => {
+      [
+        ...commitments.map((commitment) => {
           const relayed =
             commitment.relayedBy === undefined
               ? ''
               : ` (relayed by ${ownerLabel(state, commitment.relayedBy)})`;
           return `- ${ownerLabel(state, commitment.owner)}${relayed}: ${commitmentLine(state, commitment)}`;
-        })
-        .join('\n'),
+        }),
+        ...carried.map((commitment) => {
+          const tags: string[] = ['earlier'];
+          if (commitment.status !== undefined) tags.push(commitment.status);
+          const due = commitment.due !== undefined ? ` — by ${commitment.due}` : '';
+          const helpers =
+            (commitment.ledger?.helpers?.length ?? 0) > 0
+              ? ` · helpers: ${(commitment.ledger?.helpers ?? []).join(', ')}`
+              : '';
+          return `- ${commitment.ledger?.by.name ?? ownerLabel(state, commitment.owner)} (${tags.join(', ')}): ${commitment.text}${due}${helpers}`;
+        }),
+      ].join('\n'),
     );
   }
 
@@ -739,7 +788,10 @@ export function exportSessionMarkdown(options: {
 
 /** The clipboard summary: what the string was and what it produced, in a few lines. */
 export function sessionSummaryText(state: SessionState, viewer: string | null = null): string {
-  const lines = [`${state.string.title} — ${state.roster.length} participants`];
+  const participants = state.roster.filter(
+    (member) => !(member.kind === 'guest' && member.guest !== undefined),
+  ).length;
+  const lines = [`${state.string.title} — ${participants} participants`];
   entriesOf(state.string).forEach(({ index, structure }, position) => {
     const kindOf = (output: Artifact): string | undefined =>
       stepArtifacts(structure, output.stepId).find((declared) => declared.id === output.artifactId)
@@ -762,9 +814,15 @@ export function sessionSummaryText(state: SessionState, viewer: string | null = 
     );
   });
   const boardNotes = state.outputs.filter(
-    (output) => output.stepId === BOARD_STEP_ID && output.deleted !== true,
+    (output) =>
+      output.stepId === BOARD_STEP_ID &&
+      output.deleted !== true &&
+      output.ledger?.kind !== 'commitment',
   );
-  if (boardNotes.length > 0) lines.push(`Boards: ${boardNotes.length} notes`);
+  if (boardNotes.length > 0) {
+    const kept = boardNotes.filter((note) => note.kept === true).length;
+    lines.push(`Boards: ${boardNotes.length} notes${kept > 0 ? ` (${kept} kept)` : ''}`);
+  }
   const commitments = commitmentsOf(state, viewer);
   if (commitments.length > 0) {
     lines.push('Commitments:');

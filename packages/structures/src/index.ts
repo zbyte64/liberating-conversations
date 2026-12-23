@@ -224,11 +224,7 @@ export {
   peerAppreciation,
   peerAppreciationDefinition,
 } from './peer-appreciation.js';
-export {
-  SCORED_OPTIONS_ID,
-  scoredOptions,
-  scoredOptionsDefinition,
-} from './scored-options.js';
+export { SCORED_OPTIONS_ID, scoredOptions, scoredOptionsDefinition } from './scored-options.js';
 export { TEAM_PULSE_ID, teamPulse, teamPulseDefinition } from './team-pulse.js';
 export { STRUCTURES, findStructure } from './library.js';
 export { resolveStructure, resolverFor, type StructureSource } from './resolve.js';
@@ -281,6 +277,7 @@ export {
   type StructureSurfaceSummary,
 } from './string-file.js';
 export {
+  cadenceSchema,
   carryOverSchema,
   deepFreeze,
   expandedLsStringSchema,
@@ -288,10 +285,32 @@ export {
   parseLsString,
   sideBoardSchema,
   stringStepSchema,
+  type Cadence,
   type CarryOver,
   type ExpandedLsString,
   type LsString,
   type SideBoard,
   type StringStep,
 } from './string.js';
+export {
+  LEDGER_FORMAT,
+  LEDGER_MAX_BOARDS,
+  LEDGER_MAX_COMMITMENTS,
+  LEDGER_MAX_ENTRIES_PER_BOARD,
+  LEDGER_MAX_HELPERS,
+  LEDGER_MAX_TIME,
+  LEDGER_TEXT_MAX,
+  LEDGER_VERSION,
+  ledgerBoardSchema,
+  ledgerCommitmentSchema,
+  ledgerEntrySchema,
+  ledgerPersonSchema,
+  ledgerSchema,
+  parseLedger,
+  type Ledger,
+  type LedgerBoard,
+  type LedgerCommitment,
+  type LedgerEntry,
+  type LedgerPerson,
+} from './ledger.js';
 export { schemaEntries, toJsonSchemas } from './json-schema.js';

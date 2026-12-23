@@ -20,6 +20,7 @@
 
   import StructureGlyph from '#lib/StructureGlyph.svelte';
   import StructureCard from '#lib/StructureCard.svelte';
+  import { CADENCE_EVERY_OPTIONS } from '#lib/cadence';
   import {
     afterFromParts,
     afterParts,
@@ -59,7 +60,11 @@
     rungLabels,
     saveLocally,
     setBoard,
+    setBoardKeep,
     setBoardPrompt,
+    setCadenceAsker,
+    setCadenceEvery,
+    setCadenceStart,
     setCarryOver,
     setDuration,
     setInvitation,
@@ -1329,6 +1334,70 @@
     {/if}
   </section>
 
+  <section aria-labelledby="cadence-heading" class="flex flex-col gap-3 px-2">
+    <div class="flex flex-col gap-1">
+      <h3 id="cadence-heading" class="label-caps opacity-75">Repeat</h3>
+      <p class="text-sm opacity-75">
+        Kept entries and open commitments carry into the next run. Everything else stays in the
+        export.
+      </p>
+    </div>
+    <div class="grid gap-3 md:grid-cols-3" data-testid="builder-cadence">
+      <label class="flex flex-col gap-1.5">
+        <span class="text-sm font-semibold">Repeat</span>
+        <select
+          class="select select-sm w-full bg-base-200"
+          data-testid="builder-cadence-every"
+          value={draft.cadence?.every ?? 'none'}
+          onchange={(event) => {
+            const value = event.currentTarget.value;
+            update(
+              setCadenceEvery(
+                draft,
+                value === 'none' ? null : (value as 'day' | 'week' | 'fortnight' | 'month'),
+              ),
+              'cadence:every',
+            );
+          }}
+        >
+          <option value="none">No</option>
+          {#each CADENCE_EVERY_OPTIONS as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </label>
+      {#if draft.cadence}
+        <label class="flex flex-col gap-1.5">
+          <span class="text-sm font-semibold">Start the next run</span>
+          <select
+            class="select select-sm w-full bg-base-200"
+            data-testid="builder-cadence-start"
+            value={draft.cadence.start}
+            onchange={(event) =>
+              update(
+                setCadenceStart(draft, event.currentTarget.value === 'auto' ? 'auto' : 'hand'),
+                'cadence:start',
+              )}
+          >
+            <option value="hand">By hand</option>
+            <option value="auto">By itself when due</option>
+          </select>
+        </label>
+        <label class="flex items-start gap-2 self-end py-1">
+          <input
+            type="checkbox"
+            class="checkbox checkbox-sm mt-0.5"
+            data-testid="builder-cadence-asker"
+            checked={draft.cadence.asker === 'rotate'}
+            onchange={(event) =>
+              update(setCadenceAsker(draft, event.currentTarget.checked), 'cadence:asker')}
+          />
+          <span class="text-sm">Rotate who asks</span>
+        </label>
+      {/if}
+    </div>
+  </section>
+
   <section aria-labelledby="boards-heading" class="flex flex-col gap-3 px-2">
     <div class="flex flex-col gap-1">
       <h3 id="boards-heading" class="label-caps opacity-75">Side boards</h3>
@@ -1390,6 +1459,23 @@
                     `board-prompt:${board.id}`,
                   )}
               />
+            </label>
+            <label class="flex items-start gap-2">
+              <input
+                type="checkbox"
+                class="checkbox checkbox-sm mt-0.5"
+                data-testid="builder-board-keep"
+                data-board={board.id}
+                checked={board.keep === true}
+                onchange={(event) =>
+                  update(
+                    setBoardKeep(draft, board.id, event.currentTarget.checked),
+                    `board-keep:${board.id}`,
+                  )}
+              />
+              <span class="text-sm">
+                Ledger board: entries their author marks Keep go into the room ledger for next time.
+              </span>
             </label>
           </li>
         {/each}

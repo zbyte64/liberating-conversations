@@ -32,7 +32,8 @@ import {
   type HostedRoom,
 } from './invite.js';
 import { createMcpServer } from './mcp.js';
-import { BridgePeer, type BridgePersistence } from './peer.js';
+import { readLedgerFile } from './ledger-file.js';
+import { BridgePeer, type BridgeLedger, type BridgePersistence } from './peer.js';
 import {
   BridgeStateError,
   defaultKeyFilePath,
@@ -64,6 +65,8 @@ interface CliOptions {
   readonly state?: string;
   /** The room key file for `--state` (default: `<state>.key`). */
   readonly keyFile?: string;
+  /** A plain JSON room ledger file: seeded when it exists and rewritten while hosting. */
+  readonly ledger?: string;
 }
 
 /** The command line usage names: the downloaded single-file bundle names itself. */
@@ -87,6 +90,7 @@ function usage(): string {
     '  --http <port>        MCP at /mcp and plain curl HTTP on 127.0.0.1 (see GET /)',
     '  --state <path>       keep the host state in a sealed file and resume it on restart',
     '  --key-file <path>    room key file for --state (default: <state>.key, mode 0600)',
+    '  --ledger <path>      plain JSON room ledger: seeds a new session, rewritten as it changes',
     '  --verbose, -v        print the session trace to stderr as it happens',
   ].join('\n');
 }
@@ -105,6 +109,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
   let verbose = false;
   let state: string | undefined;
   let keyFile: string | undefined;
+  let ledger: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     switch (arg) {
@@ -144,6 +149,13 @@ function parseArgs(argv: readonly string[]): CliOptions {
         keyFile = argv[++index];
         if (keyFile === undefined || keyFile === '') {
           process.stderr.write('bridge: --key-file needs a file path\n');
+          process.exit(2);
+        }
+        break;
+      case '--ledger':
+        ledger = argv[++index];
+        if (ledger === undefined || ledger === '') {
+          process.stderr.write('bridge: --ledger needs a file path\n');
           process.exit(2);
         }
         break;
@@ -212,6 +224,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     verbose,
     ...(state !== undefined ? { state } : {}),
     ...(keyFile !== undefined ? { keyFile } : {}),
+    ...(ledger !== undefined ? { ledger } : {}),
   };
 }
 
@@ -297,6 +310,13 @@ async function durableRoom(options: CliOptions): Promise<{
   };
 }
 
+/** Read the ledger file when it exists, so a fresh session starts seeded from it. */
+async function ledgerFor(path: string | undefined): Promise<BridgeLedger | undefined> {
+  if (path === undefined) return undefined;
+  const seed = await readLedgerFile(path);
+  return { path, ...(seed !== null ? { seed } : {}) };
+}
+
 async function run(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   if (options.verbose) {
@@ -307,6 +327,7 @@ async function run(): Promise<void> {
     });
   }
   const durable = options.state !== undefined ? await durableRoom(options) : undefined;
+  const ledger = await ledgerFor(options.ledger);
   const invite = durable?.invite ?? roomFor(options);
   const webrtc = await webrtcFor(options);
   const peer = await BridgePeer.start({
@@ -319,6 +340,7 @@ async function run(): Promise<void> {
     webrtc,
     ...(options.stunUrls !== undefined ? { stunUrls: options.stunUrls } : {}),
     ...(durable !== undefined ? { persistence: durable.persistence } : {}),
+    ...(ledger !== undefined ? { ledger } : {}),
   });
   process.stderr.write(
     `bridge: joined ${invite.roomId} as ${peer.peerId}${peer.isHost ? ' (state host)' : ''}\n`,

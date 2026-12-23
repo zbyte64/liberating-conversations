@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildGuestInviteUrl,
   buildInviteUrl,
   buildPersonalInviteUrl,
   generateKey,
   generateRoomId,
   insecureContextMessage,
   keyStorageName,
+  parseGuestInviteUrl,
   parseInviteUrl,
   parsePersonalInviteUrl,
+  readGuestSecretFromHash,
   readKeyFromHash,
   readMemberSecretFromHash,
   recallRoomKey,
@@ -131,5 +134,40 @@ describe('personal links', () => {
     expect(stripInviteSecretsFromHash('#k=key-1')).toBe('');
     expect(stripInviteSecretsFromHash('#x=1')).toBe('#x=1');
     expect(stripInviteSecretsFromHash('')).toBe('');
+  });
+});
+
+describe('guest links', () => {
+  const secret = 'cd'.repeat(32);
+  const key = 'k'.repeat(43);
+
+  it('puts the key and guest secret in the fragment, key first', () => {
+    const link = buildGuestInviteUrl('https://example.test', 'r1', 'key-1', secret);
+    expect(link).toBe(`https://example.test/r/r1#k=key-1&g=${secret}`);
+    const url = new URL(link);
+    expect(url.search).toBe('');
+    expect(url.hash).toBe(`#k=key-1&g=${secret}`);
+  });
+
+  it('round-trips room, key and guest secret out of a guest link', () => {
+    const link = buildGuestInviteUrl('http://localhost:5173', 'Rm_9-x', key, secret);
+    expect(parseGuestInviteUrl(link)).toEqual({
+      url: link,
+      roomId: 'Rm_9-x',
+      key,
+      guestSecret: secret,
+    });
+  });
+
+  it('rejects a guest link missing its key or secret', () => {
+    expect(() => parseGuestInviteUrl(`https://example.test/r/r1#k=${key}`)).toThrow('guest secret');
+    expect(() => parseGuestInviteUrl(`https://example.test/r/r1#g=${secret}`)).toThrow('room key');
+    expect(readGuestSecretFromHash(`#g=${secret.toUpperCase()}`)).toBeNull();
+    expect(readGuestSecretFromHash(`#g=${secret}`)).toBe(secret);
+  });
+
+  it('strips the guest secret from the hash and keeps other parameters', () => {
+    expect(stripInviteSecretsFromHash(`#k=key-1&g=${secret}`)).toBe('');
+    expect(stripInviteSecretsFromHash(`#k=key-1&g=${secret}&x=1`)).toBe('#x=1');
   });
 });

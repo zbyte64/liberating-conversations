@@ -591,6 +591,48 @@ describe('the whole-string board budget (ADR 0040 §8)', () => {
   });
 });
 
+describe('cadence survives a string file and the expanded string', () => {
+  const string = parseLsString({
+    id: 'cadence-string',
+    title: 'Cadence string',
+    summary: 'A weekly retro.',
+    invitation: 'How did the week go?',
+    cadence: { every: 'week', start: 'auto', asker: 'rotate' },
+    steps: [{ structureId: 'impromptu-networking' }],
+  });
+
+  it('round-trips the cadence through a string file', () => {
+    const file = toStringFile(string, resolve);
+    expect(file.string.cadence).toEqual({
+      every: 'week',
+      start: 'auto',
+      asker: 'rotate',
+    });
+    const read = readStringFile(JSON.stringify(file));
+    if (!read.ok) throw new Error(read.error);
+    expect(read.file).toEqual(file);
+    expect(read.file.string.cadence).toEqual(file.string.cadence);
+  });
+
+  it('keeps the cadence in the expanded string and defaults start to hand', () => {
+    const expanded = toExpandedString(string, resolve);
+    expect(expanded.string.cadence).toEqual({
+      every: 'week',
+      start: 'auto',
+      asker: 'rotate',
+    });
+    const parsed = parseLsString({
+      id: 'cadence-default',
+      title: 'Cadence default',
+      summary: 'Monthly.',
+      invitation: 'What changed this month?',
+      cadence: { every: 'month' },
+      steps: [{ structureId: 'impromptu-networking' }],
+    });
+    expect(parsed.cadence).toEqual({ every: 'month', start: 'hand' });
+  });
+});
+
 describe('per-step tempo and reveal gate survive a file round-trip', () => {
   const definition = structureDefinitionSchema.parse({
     id: 'tempo-source',

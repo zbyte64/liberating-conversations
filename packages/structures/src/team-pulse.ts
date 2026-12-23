@@ -6,8 +6,9 @@
  * pulse checks are a common practice in team retrospectives and health reviews.
  *
  * The `pulse` score artifact declares `anonymous: true`: the UI, readable output, agent views
- * and exports reveal aggregate totals only and never names. It is a view contract like `held`,
- * not a secret ballot: every device in the room receives the raw answers, and the step says so.
+ * and exports reveal aggregate totals only and never names. The state host redacts each non-host,
+ * non-deputy member's copy: only the host's device and its standby (the deputy) hold the raw
+ * answers, and the step says so.
  */
 import { structureDefinitionSchema } from './schema.js';
 import type { StepInput, StructureInput } from './schema.js';
@@ -65,7 +66,7 @@ export const teamPulse: StructureInput = {
   promise:
     'Take an honest, anonymous pulse of how the team is doing and leave with one agreed next step.',
   tips: [
-    'Say plainly that names are never shown, only totals — and that it is not a secret ballot, because every device in the room receives the raw answers.',
+    "Say plainly that names are never shown, only totals — only the host's device and its standby hold the raw answers.",
     'Read the spread on each question before choosing a next step; a question with fewer than three answers shows no totals, and green is the baseline.',
     'Pick one next step the team can act on before the next pulse, not a list of good intentions.',
   ],
@@ -83,10 +84,10 @@ export const teamPulse: StructureInput = {
       id: 'respond',
       title: 'Answer the pulse',
       prompt:
-        'For each question choose Red, Amber or Green: how is it right now? Names are never shown, only totals. It is not a secret ballot: every device in the room receives the raw answers.',
+        "For each question choose Red, Amber or Green: how is it right now? Names are never shown, only totals. Only the host's device and its standby hold the raw answers.",
       facilitatorNote:
-        'Announce the anonymity plainly before anyone answers: names are never shown, only totals, and it is not a secret ballot because every device in the room receives the raw answers. Nobody has to explain an answer.',
-      say: 'Answer six quick questions about how the team is doing: red, amber or green for each. Names are never shown, only totals — not a secret ballot, since every device in the room receives the raw answers.',
+        "Announce the anonymity plainly before anyone answers: names are never shown, only totals; only the host's device and its standby hold the raw answers. Nobody has to explain an answer.",
+      say: "Answer six quick questions about how the team is doing: red, amber or green for each. Names are never shown, only totals — only the host's device and its standby hold the raw answers.",
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 3 * MINUTE,
       rounds: 1,

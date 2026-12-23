@@ -83,6 +83,29 @@ async function roomWithoutItsHub() {
 }
 
 describe('a door on a promoted state host', () => {
+  it('skips guest members in appAll while still reaching human members', async () => {
+    const { factory, roomKey, ann, bob } = await roomWithoutItsHub();
+    const cy = peer(factory, roomKey, 'Cy');
+    try {
+      await cy.participant.connect();
+      const annId = ann.participant.peerId as string;
+      const bobId = bob.participant.peerId as string;
+      const cyId = cy.participant.peerId as string;
+      bob.participant.setHostAddress(annId);
+      cy.participant.setHostAddress(annId);
+      ann.participant.openDoor([
+        { peerId: bobId, name: 'Bob', guest: true },
+        { peerId: cyId, name: 'Cy' },
+      ]);
+      await ann.participant.appAll('flow', { type: 'flow-event', events: [] });
+      await waitFor(() => cy.apps.includes('flow-event'), 'Cy to hear the room broadcast');
+      await sleep(50);
+      expect(bob.apps).not.toContain('flow-event');
+    } finally {
+      cy.participant.close();
+    }
+  });
+
   it('admits a knock that arrives after the hub is gone, and fans chat out to every member', async () => {
     const { factory, roomKey, ann, bob } = await roomWithoutItsHub();
     const cy = peer(factory, roomKey, 'Cy');

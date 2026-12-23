@@ -37,6 +37,7 @@ import {
   resolveStructure,
   suggestNext,
   toStringFile,
+  type Cadence,
   type SideBoard,
   type CarryOver,
   type Gate,
@@ -187,6 +188,8 @@ export interface BuilderDraft {
   readonly title: string;
   readonly summary: string;
   readonly invitation: string;
+  /** How often the string runs again and who asks each run (ADR 0048). */
+  readonly cadence?: Cadence;
   /** String-level side boards carried across every step (ADR 0035 §5). */
   readonly boards?: readonly SideBoard[];
   /** Custom structure definitions carried inside the string (ADR 0040 §1). */
@@ -1085,6 +1088,49 @@ export function setBoardPrompt(draft: BuilderDraft, boardId: string, prompt: str
   };
 }
 
+/** Set the repeat interval, or clear the cadence with null. */
+export function setCadenceEvery(draft: BuilderDraft, every: Cadence['every'] | null): BuilderDraft {
+  if (every === null) {
+    if (draft.cadence === undefined) return draft;
+    const { cadence: _removed, ...rest } = draft;
+    return rest;
+  }
+  const start = draft.cadence?.start ?? 'hand';
+  const asker = draft.cadence?.asker === 'rotate' ? { asker: 'rotate' as const } : {};
+  if (draft.cadence?.every === every) return draft;
+  return { ...draft, cadence: { every, start, ...asker } };
+}
+
+/** Choose whether the next run starts by hand or by itself when due. */
+export function setCadenceStart(draft: BuilderDraft, start: Cadence['start']): BuilderDraft {
+  if (draft.cadence === undefined || draft.cadence.start === start) return draft;
+  return { ...draft, cadence: { ...draft.cadence, start } };
+}
+
+/** Turn rotating askers on or off for a cadence. */
+export function setCadenceAsker(draft: BuilderDraft, rotate: boolean): BuilderDraft {
+  if (draft.cadence === undefined) return draft;
+  const currently = draft.cadence.asker === 'rotate';
+  if (currently === rotate) return draft;
+  if (rotate) return { ...draft, cadence: { ...draft.cadence, asker: 'rotate' } };
+  const { asker: _cleared, ...rest } = draft.cadence;
+  return { ...draft, cadence: rest };
+}
+
+/** Make one side board a ledger board (ADR 0046), or an ordinary board again. */
+export function setBoardKeep(draft: BuilderDraft, boardId: string, keep: boolean): BuilderDraft {
+  const boards = draft.boards ?? [];
+  if (!boards.some((board) => board.id === boardId)) return draft;
+  return {
+    ...draft,
+    boards: boards.map((board) => {
+      if (board.id !== boardId) return board;
+      const { keep: _cleared, ...rest } = board;
+      return keep ? { ...rest, keep: true } : rest;
+    }),
+  };
+}
+
 /** Add, replace (same from/to) or remove a carry-over mapping on one entry. */
 export function setCarryOver(
   draft: BuilderDraft,
@@ -1272,6 +1318,15 @@ export function toStringInput(draft: BuilderDraft): unknown {
     title: draft.title,
     summary: draft.summary,
     invitation: draft.invitation,
+    ...(draft.cadence !== undefined
+      ? {
+          cadence: {
+            every: draft.cadence.every,
+            start: draft.cadence.start,
+            ...(draft.cadence.asker === 'rotate' ? { asker: 'rotate' as const } : {}),
+          },
+        }
+      : {}),
     ...(draft.boards !== undefined && draft.boards.length > 0
       ? { boards: draft.boards.map((board) => ({ ...board })) }
       : {}),
@@ -1451,6 +1506,7 @@ export function draftOf(string: {
   readonly title: string;
   readonly summary: string;
   readonly invitation: string;
+  readonly cadence?: Cadence;
   readonly boards?: readonly SideBoard[];
   readonly structures?: readonly StructureInput[];
   readonly steps: readonly {
@@ -1466,6 +1522,15 @@ export function draftOf(string: {
     title: string.title,
     summary: string.summary,
     invitation: string.invitation,
+    ...(string.cadence !== undefined
+      ? {
+          cadence: {
+            every: string.cadence.every,
+            start: string.cadence.start,
+            ...(string.cadence.asker === 'rotate' ? { asker: 'rotate' as const } : {}),
+          },
+        }
+      : {}),
     ...(string.boards !== undefined && string.boards.length > 0
       ? { boards: string.boards.map((board) => ({ ...board })) }
       : {}),
@@ -1522,6 +1587,7 @@ export function draftFromPlan(plan: {
   readonly title: string;
   readonly summary: string;
   readonly invitation: string;
+  readonly cadence?: Cadence;
   readonly boards?: readonly SideBoard[];
   readonly steps: readonly {
     readonly structureId: string;
@@ -1540,6 +1606,7 @@ export function draftFromPlan(plan: {
     title: plan.title,
     summary: plan.summary,
     invitation: plan.invitation,
+    ...(plan.cadence !== undefined ? { cadence: plan.cadence } : {}),
     ...(plan.boards !== undefined ? { boards: plan.boards } : {}),
     ...(customDefinitions.length > 0 ? { structures: customDefinitions } : {}),
     steps: plan.steps.map((step, index) => {

@@ -26,6 +26,20 @@ import {
 } from './schema.js';
 
 /**
+ * How often a string runs again, and whether the next run starts by hand or on its own
+ * (ADR 0048). `start` defaults to `hand`: nothing starts without a facilitator until the
+ * builder or the string asks for `auto`. `asker: 'rotate'` names a different human member as
+ * the asker each run.
+ */
+export const cadenceSchema = z
+  .object({
+    every: z.enum(['day', 'week', 'fortnight', 'month']),
+    start: z.enum(['hand', 'auto']).default('hand'),
+    asker: z.literal('rotate').optional(),
+  })
+  .meta({ id: 'Cadence' });
+
+/**
  * One string-level side board (ADR 0035 §5): a free-standing note board that outlives every
  * step and structure of the string (a parking lot, the agreements, the decisions). Its notes
  * are ordinary note cards on the pseudo-step `@board` under the board's id.
@@ -35,6 +49,8 @@ export const sideBoardSchema = z
     id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'board ids are lower-case kebab-case'),
     label: z.string().min(1).max(48),
     prompt: z.string().min(1).max(200).optional(),
+    /** A ledger board (ADR 0046): entries their author marks Keep outlive the run. */
+    keep: z.boolean().optional(),
   })
   .meta({ id: 'SideBoard' });
 
@@ -106,6 +122,8 @@ export const lsStringSchema = z
     /** The session-wide question this string works on. */
     invitation: z.string().min(1).max(600),
     steps: z.array(stringStepSchema).min(1).max(12),
+    /** How often the string runs again and who starts the next run (ADR 0048). */
+    cadence: cadenceSchema.optional(),
     /** Up to three side boards carried across the whole string (ADR 0035 §5). */
     boards: z.array(sideBoardSchema).max(3).optional(),
     /**
@@ -241,6 +259,7 @@ export const expandedLsStringSchema = z
   .meta({ id: 'ExpandedLsString' });
 
 export type SideBoard = z.infer<typeof sideBoardSchema>;
+export type Cadence = z.infer<typeof cadenceSchema>;
 export type CarryOver = z.infer<typeof carryOverSchema>;
 export type StringStep = z.infer<typeof stringStepSchema>;
 /** The parsed string shape, with custom definitions accepted as their input form. */

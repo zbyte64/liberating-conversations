@@ -69,6 +69,13 @@
 
   /** The steps the room went past to land on this one. */
   const skippedHere = $derived(view.skippedSteps.filter((skip) => skip.landedOn === view.stepId));
+
+  /** "Ada asks this time", when askers rotate (ADR 0048). */
+  const askerName = $derived.by(() => {
+    const peer = view.cadence?.asker ?? null;
+    if (peer === null) return '';
+    return view.roster.find((member) => member.peer === peer)?.name ?? '';
+  });
 </script>
 
 <div class="step-anchor-body">
@@ -106,6 +113,9 @@
       <h1 class="step-title font-display" data-testid="step-title" tabindex="-1">
         {view.stepTitle}
       </h1>
+      {#if askerName !== ''}
+        <p class="asker label-caps opacity-75" data-testid="asker">{askerName} asks this time</p>
+      {/if}
       {#if isCustomStructureId(view.structureId)}
         <span class="badge badge-outline badge-sm self-start" data-testid="room-custom-structure">
           Custom

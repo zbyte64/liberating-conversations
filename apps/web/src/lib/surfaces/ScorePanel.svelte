@@ -2,8 +2,8 @@
   // One score or survey artifact (ADR 0042): score cards on named criteria, or answer fixed
   // questions. Before the reveal, each person sets their own levels; after it, the board shows
   // the spread per criterion first and the derived total only as a sort key. An anonymous
-  // survey shows names never, only totals, and is not a secret ballot: every device in the
-  // room receives the raw answers.
+  // survey shows names never, only totals; only the host's device and its standby hold the
+  // raw answers.
   import type { ScoreView, SealedView } from '@libcon/agent-peer';
   import {
     anonymousSurveyHiddenLine,
@@ -59,8 +59,8 @@
     </h3>
     {#if anonymous}
       <p class="text-xs leading-snug opacity-80" data-testid="score-anonymous">
-        Anonymous — names are never shown, only totals. It is not a secret ballot: every device in
-        the room receives the raw answers.
+        Anonymous — names are never shown, only totals. Only the host's device and its standby hold
+        the raw answers.
       </p>
     {/if}
     {#if score.scale === 'rag'}

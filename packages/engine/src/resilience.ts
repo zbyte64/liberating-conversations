@@ -248,7 +248,10 @@ export class HostResilience {
       ? (candidates.find((candidate) => candidate.peer === this.#deputy) ?? null)
       : pickDeputy(candidates, { exclude: [this.#ownPeer] });
     const deputy = picked?.peer ?? null;
-    if (deputy !== this.#deputy) {
+    const changed = deputy !== this.#deputy;
+    // The host keeps the standby raw for anonymous surveys (ADR 0042, amended).
+    this.#host.setDeputy(deputy);
+    if (changed) {
       this.#deputy = deputy;
       this.#deputyStartSeq = 0;
       this.#deputyStarting = deputy !== null;
@@ -258,26 +261,28 @@ export class HostResilience {
       // whoever held them when they were numbered (a host loss in that window is unrecoverable
       // by definition — there was no copy), and the new deputy receives the state itself.
       this.#uncommitted = [];
-      if (deputy !== null) {
-        // The deputy's snapshot is the host's whole state: the deputy adopts it (when it is
-        // newer than what it holds) and then follows the event stream from there. The
-        // backlog rides along, because the adopted deputy might later have to hand its
-        // history to somebody else.
-        const snapshot = snapshotOf(this.#host.state, this.#host.state.updatedAt);
-        this.#deputyStartSeq = snapshot.seq;
-        // The backlog before this snapshot is already inside it; it is kept only because the
-        // adopted deputy may later have to hand the history on.
-        const backlog = [...this.#host.log].filter((event) => event.seq > snapshot.seq);
-        this.#unsent = [...backlog];
-        this.#deputyStarting = false;
-        this.#link.send(deputy, {
-          type: 'flow-replicate',
-          snapshot: { seq: snapshot.seq, at: snapshot.at, state: snapshot.state },
-          events: backlog,
-        });
-      }
     }
+    // Announce before the snapshot: a new deputy must first know it is the deputy (and
+    // create its replication replica), or it would drop the snapshot it is handed.
     this.#announce();
+    if (changed && deputy !== null) {
+      // The deputy's snapshot is the host's whole state: the deputy adopts it (when it is
+      // newer than what it holds) and then follows the event stream from there. The
+      // backlog rides along, because the adopted deputy might later have to hand its
+      // history to somebody else.
+      const snapshot = snapshotOf(this.#host.state, this.#host.state.updatedAt);
+      this.#deputyStartSeq = snapshot.seq;
+      // The backlog before this snapshot is already inside it; it is kept only because the
+      // adopted deputy may later have to hand the history on.
+      const backlog = [...this.#host.log].filter((event) => event.seq > snapshot.seq);
+      this.#unsent = [...backlog];
+      this.#deputyStarting = false;
+      this.#link.send(deputy, {
+        type: 'flow-replicate',
+        snapshot: { seq: snapshot.seq, at: snapshot.at, state: snapshot.state },
+        events: backlog,
+      });
+    }
   }
 
   /** The periodic heartbeat: the room learns who holds the state and that it is alive. */

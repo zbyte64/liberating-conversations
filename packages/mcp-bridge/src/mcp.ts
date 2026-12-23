@@ -27,7 +27,9 @@ import {
   type FlowView,
 } from '@libcon/agent-peer';
 import {
+  cadenceStatusOf,
   invitedPeerId,
+  ledgerOf,
   redactForAgent,
   seatHash,
   seatSecretFromBytes,
@@ -37,6 +39,7 @@ import {
 import {
   STRUCTURES,
   balanceBoard,
+  ledgerSchema,
   gridBoard,
   lanesBoard,
   parseLsString,
@@ -209,6 +212,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         roomId: peer.state.sessionId,
         peerId: peer.peerId,
         isHost: peer.isHost,
+        cadence: cadenceStatusOf(peer.state),
         state: servedState(),
       }),
   );
@@ -253,6 +257,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         // ADR 0035: side boards and open seats are always readable; a ballot's values appear
         // only after its reveal, while the sealed view counts casts without showing them.
         boards: view.boards,
+        openCommitments: view.openCommitments,
         sealed: view.sealed,
         placements: view.placements.filter((placement) => placement.revealed),
         choices: view.choices.filter((choice) => choice.revealed),
@@ -262,6 +267,18 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         ...(view.openSeats !== undefined ? { openSeats: view.openSeats } : {}),
       });
     },
+  );
+
+  server.registerResource(
+    'ledger',
+    'libcon://ledger',
+    {
+      title: 'Room ledger',
+      description:
+        'What the room ledger currently holds (ADR 0046): kept entries on ledger boards and open commitments.',
+      mimeType: 'application/json',
+    },
+    async (uri) => json(uri.href, ledgerOf(servedState())),
   );
 
   server.registerResource(
@@ -531,6 +548,38 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     async ({ boardId, noteId, status }) => {
       const result = await run({ type: 'markBoardNote', boardId, noteId, status });
       return result.ok ? ok({ marked: boardId, noteId, status }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'keep_board_note',
+    {
+      title: 'Keep a side-board note for next time',
+      description:
+        'Keep or unkeep one of this agent’s own entries on a ledger board (contribute, ADR 0046). Only the entry’s author marks Keep: never mark Keep for somebody else.',
+      inputSchema: { boardId: z.string(), noteId: z.string(), keep: z.boolean() },
+    },
+    async ({ boardId, noteId, keep }) => {
+      const result = await run({ type: 'keepBoardNote', boardId, noteId, keep });
+      return result.ok ? ok({ kept: boardId, noteId, keep }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'mark_commitment',
+    {
+      title: 'Mark a commitment done or dropped',
+      description:
+        'Mark this agent’s own commitment done or dropped, or clear it back to open with null (contribute, ADR 0046). A carried ledger commitment may also be marked by a facilitator; never mark somebody else’s promise.',
+      inputSchema: {
+        stepId: z.string(),
+        artifactId: z.string(),
+        status: z.enum(['done', 'dropped']).nullable(),
+      },
+    },
+    async ({ stepId, artifactId, status }) => {
+      const result = await run({ type: 'markCommitment', stepId, artifactId, status });
+      return result.ok ? ok({ marked: artifactId, status }) : result.result;
     },
   );
 
@@ -806,6 +855,71 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         code,
         link: peer.personalLink(code),
       });
+    },
+  );
+
+  server.registerTool(
+    'invite_guest',
+    {
+      title: 'Invite a guest respondent',
+      description:
+        'Invite someone outside the room to answer one artifact of the current step (host:admit). Returns { peer, name, code, link }: the 64-hex code is the guest’s secret (give it privately); link is the one-artifact guest link (#k=…&g=…), or null in headless mode. The guest sees only the ask, their own answer and an optional read-back of public values (readBack: an artifact id in the same step, or { stepId, artifactId }). Guests are never part of groups, quorums or counts and their answers are marked external. Deliver the ask through the person’s channel pointer-only.',
+      inputSchema: {
+        name: z.string(),
+        artifactId: z.string(),
+        readBack: z
+          .union([z.string(), z.object({ stepId: z.string().optional(), artifactId: z.string() })])
+          .optional(),
+      },
+    },
+    async ({ name, artifactId, readBack }) => {
+      const stepId = peer.view.stepId;
+      if (stepId === '') {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'invite_guest refused: no step is running' }],
+        };
+      }
+      const code = seatSecretFromBytes(new Uint8Array(randomBytes(32)));
+      const seat = seatHash(code);
+      const guestPeer = invitedPeerId(seat);
+      const trimmed = name.trim();
+      const normalizedReadBack =
+        readBack === undefined
+          ? undefined
+          : typeof readBack === 'string'
+            ? { stepId, artifactId: readBack }
+            : { stepId: readBack.stepId ?? stepId, artifactId: readBack.artifactId };
+      const result = await run({
+        type: 'inviteGuest',
+        name: trimmed,
+        seat,
+        stepId,
+        artifactId,
+        ...(normalizedReadBack !== undefined ? { readBack: normalizedReadBack } : {}),
+      });
+      if (!result.ok) return result.result;
+      return ok({
+        peer: guestPeer,
+        name: trimmed,
+        code,
+        link: peer.guestLink(code),
+      });
+    },
+  );
+
+  server.registerTool(
+    'give_consent',
+    {
+      title: 'Record a guest’s consent',
+      description:
+        'Record a guest respondent’s consent to the consent sentence (relay; pass onBehalfOf with the guest’s peer id). Record consent only from the guest’s own recorded answer — never assume it from silence or a message you drafted. ' +
+        RELAY_RULE,
+      inputSchema: { onBehalfOf: z.string() },
+    },
+    async ({ onBehalfOf }) => {
+      const result = await run({ type: 'giveConsent', relayFor: onBehalfOf });
+      return result.ok ? ok({ consented: onBehalfOf }) : result.result;
     },
   );
 
@@ -1292,12 +1406,29 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       inputSchema: {
         string: z.record(z.string(), z.unknown()).optional(),
         structureId: z.string().optional(),
+        ledger: z.record(z.string(), z.unknown()).optional(),
       },
     },
-    async ({ string, structureId }) => {
+    async ({ string, structureId, ledger }) => {
+      let seed;
+      if (ledger !== undefined) {
+        const checked = ledgerSchema.safeParse(ledger);
+        if (!checked.success) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `That ledger does not validate: ${checked.error.issues[0]?.message ?? 'invalid'}`,
+              },
+            ],
+          };
+        }
+        seed = checked.data;
+      }
       if (string !== undefined) {
         try {
-          peer.startString(planForString(parseLsString(string)));
+          peer.startString(planForString(parseLsString(string)), seed);
         } catch (error) {
           return {
             isError: true,
@@ -1308,7 +1439,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         }
       } else if (structureId !== undefined) {
         try {
-          peer.startString(planForStructure(structureId));
+          peer.startString(planForStructure(structureId), seed);
         } catch (error) {
           return {
             isError: true,
@@ -1325,6 +1456,34 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         return failure({ accepted: false, reason: peer.lastRefusal }, 'start');
       }
       return ok({ started: peer.view.structureTitle });
+    },
+  );
+
+  server.registerTool(
+    'start_next_run',
+    {
+      title: 'Start the next run',
+      description:
+        'Start the next run of a string with cadence (facilitate, ADR 0048). The current run must have finished; the room ledger seeds the new run, and earlier outputs leave live state.',
+      inputSchema: {},
+    },
+    async () => {
+      const result = await run({ type: 'startNextRun' });
+      return result.ok ? ok({ run: peer.view.cadence?.run ?? peer.state.run ?? 1 }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'set_asker',
+    {
+      title: 'Set this run’s asker',
+      description:
+        'Name a human member as the asker for this run (facilitate, ADR 0048). The asker is a named role only: it carries no extra capability.',
+      inputSchema: { peer: z.string() },
+    },
+    async ({ peer: target }) => {
+      const result = await run({ type: 'setAsker', peer: target });
+      return result.ok ? ok({ asker: target }) : result.result;
     },
   );
 

@@ -124,8 +124,18 @@
     readonly onDeleteBoardNote: (boardId: string, noteId: string) => void;
     /** Mark a side-board note `addressed`, or clear the mark with `null`. */
     readonly onMarkBoardNote: (boardId: string, noteId: string, status: 'addressed' | null) => void;
+    /** Keep or unkeep this person's own entry on a ledger board (ADR 0046). */
+    readonly onKeepBoardNote: (boardId: string, noteId: string, keep: boolean) => void;
+    /** Mark a commitment done or dropped, or clear it back to open. */
+    readonly onMarkCommitment: (
+      stepId: string,
+      artifactId: string,
+      status: 'done' | 'dropped' | null,
+    ) => void;
     /** True while the room's side-boards drawer is open: the inline review yields to it. */
     readonly boardsOpen?: boolean;
+    /** Start the next run of a string with cadence (facilitator, ADR 0048). */
+    readonly onStartNextRun?: () => void;
   }
 
   let {
@@ -160,7 +170,10 @@
     onEditBoardNote,
     onDeleteBoardNote,
     onMarkBoardNote,
+    onKeepBoardNote,
+    onMarkCommitment,
     boardsOpen = false,
+    onStartNextRun,
   }: Props = $props();
 
   /** The purpose-built surface this step declares, when this build can draw it. */
@@ -182,6 +195,8 @@
     canFacilitate={view.canFacilitate}
     onNext={onNextStructure}
     {onChangeNext}
+    cadence={view.cadence}
+    {onStartNextRun}
   />
 {/if}
 
@@ -233,6 +248,8 @@
           {onEditBoardNote}
           {onDeleteBoardNote}
           {onMarkBoardNote}
+          {onKeepBoardNote}
+          {onMarkCommitment}
         />
       </div>
     {:else}
@@ -306,6 +323,7 @@
             {onPlaceCard}
             {onScore}
             {onJoinCommitment}
+            {onMarkCommitment}
           />
         </div>
       {/if}
@@ -323,10 +341,12 @@
           {ownPeerId}
           roster={view.roster}
           openFirst
+          canFacilitate={view.canFacilitate}
           {onPostBoardNote}
           {onEditBoardNote}
           {onDeleteBoardNote}
           {onMarkBoardNote}
+          {onKeepBoardNote}
         />
       </section>
     {/if}

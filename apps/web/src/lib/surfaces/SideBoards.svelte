@@ -15,10 +15,14 @@
     /** Next Step review order: unaddressed items first, addressed after. */
     readonly openFirst?: boolean;
     readonly testId?: string;
+    /** True for a facilitator, who may delete an imported ledger entry. */
+    readonly canFacilitate?: boolean;
     readonly onPostBoardNote: (boardId: string, text: string) => void;
     readonly onEditBoardNote: (boardId: string, noteId: string, text: string) => void;
     readonly onDeleteBoardNote: (boardId: string, noteId: string) => void;
     readonly onMarkBoardNote: (boardId: string, noteId: string, status: 'addressed' | null) => void;
+    /** Keep or unkeep one of this person's own entries on a ledger board. */
+    readonly onKeepBoardNote?: (boardId: string, noteId: string, keep: boolean) => void;
   }
 
   let {
@@ -27,10 +31,12 @@
     roster,
     openFirst = false,
     testId = 'side-boards',
+    canFacilitate = false,
     onPostBoardNote,
     onEditBoardNote,
     onDeleteBoardNote,
     onMarkBoardNote,
+    onKeepBoardNote,
   }: Props = $props();
 
   /** What a person is typing on each side board, keyed by board id. */
@@ -101,6 +107,12 @@
       {#if board.prompt}
         <p class="board-prompt">{board.prompt}</p>
       {/if}
+      {#if board.keep}
+        <p class="board-rule" data-testid="board-ledger-rule">
+          Entries you mark Keep go into this room's ledger for next time. Others' entries stay
+          theirs.
+        </p>
+      {/if}
       {#if ordered.length === 0}
         <p class="side-board-empty" data-testid="board-empty">Nothing on this board yet.</p>
       {:else}
@@ -155,6 +167,9 @@
                 {#if note.status}
                   <span class="note-tag" data-testid="board-note-status">{note.status}</span>
                 {/if}
+                {#if note.kept}
+                  <span class="note-tag" data-testid="board-note-kept">kept</span>
+                {/if}
               </footer>
               <div class="board-note-actions">
                 <button
@@ -166,7 +181,19 @@
                 >
                   {addressed ? 'Reopen' : 'Mark addressed'}
                 </button>
-                {#if note.owner === ownPeerId}
+                {#if board.keep && note.owner === ownPeerId}
+                  <button
+                    type="button"
+                    class="btn btn-xs"
+                    class:btn-primary={note.kept === true}
+                    aria-pressed={note.kept === true}
+                    data-testid="board-keep"
+                    onclick={() => onKeepBoardNote?.(board.id, note.noteId, note.kept !== true)}
+                  >
+                    Keep for next time
+                  </button>
+                {/if}
+                {#if note.owner === ownPeerId && !note.imported}
                   <button
                     type="button"
                     class="btn btn-xs btn-ghost"
@@ -175,6 +202,8 @@
                   >
                     Edit
                   </button>
+                {/if}
+                {#if note.owner === ownPeerId || (canFacilitate && note.imported)}
                   <button
                     type="button"
                     class="btn btn-xs btn-ghost"
@@ -250,6 +279,11 @@
     margin: 0;
     font-size: 0.85rem;
     opacity: 0.75;
+  }
+  .board-rule {
+    margin: 0;
+    font-size: 0.8rem;
+    opacity: 0.7;
   }
   .side-board-empty {
     margin: 0;

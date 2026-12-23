@@ -88,6 +88,8 @@ export function createSession(options: {
     openSeats: [],
     releases: [],
     stopped: false,
+    run: 1,
+    runs: [],
     banned: [],
     settings: {},
     clusters: [],
@@ -108,6 +110,16 @@ export function cloneState(state: SessionState): SessionState {
     roster: state.roster.map((member) => ({
       ...member,
       capabilities: [...member.capabilities],
+      ...(member.guest !== undefined
+        ? {
+            guest: {
+              ...member.guest,
+              ...(member.guest.readBack !== undefined
+                ? { readBack: { ...member.guest.readBack } }
+                : {}),
+            },
+          }
+        : {}),
       ...(member.nudgedSteps !== undefined
         ? { nudgedSteps: member.nudgedSteps.map((entry) => ({ ...entry })) }
         : {}),
@@ -137,6 +149,7 @@ export function cloneState(state: SessionState): SessionState {
       ...entry,
       ...(entry.owners !== undefined ? { owners: [...entry.owners] } : {}),
     })),
+    ...(state.runs !== undefined ? { runs: state.runs.map((record) => ({ ...record })) } : {}),
     banned: [...state.banned],
     settings: { ...state.settings },
     clusters: state.clusters.map((entry) => ({
@@ -237,6 +250,7 @@ function cloneTempo(tempo: Tempo): Tempo {
 function cloneString(string: LsStringPlan): LsStringPlan {
   return {
     ...string,
+    ...(string.cadence ? { cadence: { ...string.cadence } } : {}),
     ...(string.boards ? { boards: string.boards.map((board) => ({ ...board })) } : {}),
     steps: string.steps.map((step) => ({
       ...step,
@@ -376,6 +390,21 @@ function moveIdentityReferences(state: Draft, from: string, to: string): void {
       })),
     };
   }
+  if (state.asker === from) state.asker = to;
+  // Ledger provenance names the person by peer too, so a later run keeps the same owner
+  // after a rekey (ADR 0048).
+  const rekeyLedger = (artifact: Artifact): Artifact =>
+    artifact.ledger?.by.peer === from
+      ? {
+          ...artifact,
+          ledger: { ...artifact.ledger, by: { ...artifact.ledger.by, peer: to } },
+        }
+      : artifact;
+  state.artifacts = state.artifacts.map(rekeyLedger);
+  state.outputs = state.outputs.map(rekeyLedger);
+  if (state.summary) {
+    state.summary = { ...state.summary, artifacts: state.summary.artifacts.map(rekeyLedger) };
+  }
 }
 
 /** A departure drops the person from an open gate's done and abstained lists. */
@@ -453,6 +482,38 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);
       return next;
     }
+    case 'guestInvited': {
+      // A guest respondent (ADR 0047): on the roster so the room can show their answer and
+      // the gate can tell their writes apart, but holding no room capability and never part
+      // of groups, quorums or counts. The first identity claim clears `invited`.
+      const guest = {
+        ...event.guest,
+        ...(event.guest.readBack !== undefined ? { readBack: { ...event.guest.readBack } } : {}),
+      };
+      const member: SessionMember = {
+        peer: event.peer,
+        name: event.name,
+        capabilities: [],
+        agent: false,
+        joinedAt: at,
+        kind: 'guest',
+        seat: event.seat,
+        invited: true,
+        guest,
+      };
+      const others = next.roster.filter((candidate) => candidate.peer !== event.peer);
+      next.roster = [...others, member];
+      next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);
+      return next;
+    }
+    case 'guestConsented': {
+      next.roster = next.roster.map((member) =>
+        member.peer === event.peer && member.guest !== undefined
+          ? { ...member, guest: { ...member.guest, consentedAt: event.at } }
+          : member,
+      );
+      return next;
+    }
     case 'lobbyJoined': {
       if (next.roster.some((member) => member.peer === event.knock.peer)) return next;
       if (next.banned.includes(event.knock.peer)) return next;
@@ -488,6 +549,16 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         joinedAt: previous.joinedAt,
         ...(previous.kind !== undefined ? { kind: previous.kind } : {}),
         ...(previous.seat !== undefined ? { seat: previous.seat } : {}),
+        ...(previous.guest !== undefined
+          ? {
+              guest: {
+                ...previous.guest,
+                ...(previous.guest.readBack !== undefined
+                  ? { readBack: { ...previous.guest.readBack } }
+                  : {}),
+              },
+            }
+          : {}),
         ...(previous.nudgedSteps !== undefined
           ? { nudgedSteps: previous.nudgedSteps.map((entry) => ({ ...entry })) }
           : {}),
@@ -584,6 +655,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       );
       if (!next.banned.includes(event.peer)) next.banned = [...next.banned, event.peer];
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+      if (next.asker === event.peer) delete next.asker;
       releaseSeats(next, event.peer);
       dropFromGate(next, event.peer);
       return next;
@@ -635,6 +707,26 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       return next;
     }
     case 'sessionStarted': {
+      const run = event.run ?? 1;
+      if (run > 1) {
+        // A new run resets the working state of the one before: steps, outputs, gates,
+        // cohorts and the per-run slots leave live state; the ledger seed in `artifacts`
+        // carries what people kept and promised. Reach per member resets differently:
+        // `nudgedSteps` belong to a step run, `lastDigestAt` is per person per day.
+        next.outputs = [];
+        next.joins = [];
+        next.openSeats = [];
+        next.releases = [];
+        next.clusters = [];
+        next.tags = [];
+        next.entryTags = [];
+        next.spotlights = [];
+        next.roster = next.roster.map((member) => {
+          if (member.nudgedSteps === undefined) return member;
+          const { nudgedSteps: _nudged, ...rest } = member;
+          return rest;
+        });
+      }
       next.string = event.string;
       next.stringIndex = event.stringIndex;
       next.current = { structureId: event.structureId, stepIndex: event.stepIndex };
@@ -642,6 +734,11 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.skipped = [...event.skipped];
       next.groups = cloneGroups(event.groups);
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
+      // Board notes seeded from a ledger are part of the session record from its first moment.
+      for (const artifact of event.artifacts) {
+        if (artifact.stepId !== BOARD_STEP_ID) continue;
+        next.outputs = upsertArtifact(next.outputs, { ...artifact });
+      }
       next.timer = event.timer ? { ...event.timer } : null;
       next.summary = null;
       next.gate = null;
@@ -650,6 +747,13 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.roleRound = event.roleRound ? cloneRoleRound(event.roleRound) : null;
       next.stationWalk = event.stationWalk ? cloneStationWalk(event.stationWalk) : null;
       next.stopped = false;
+      next.run = run;
+      next.runs = [
+        ...(next.runs ?? []).filter((record) => record.run !== run),
+        { run, startedAt: at },
+      ];
+      if (event.asker !== undefined) next.asker = event.asker;
+      else delete next.asker;
       return next;
     }
     case 'stepStarted': {
@@ -799,6 +903,10 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       });
       return next;
     }
+    case 'askerSet': {
+      next.asker = event.peer;
+      return next;
+    }
     case 'summarized': {
       next.summary = {
         ...event.summary,
@@ -810,7 +918,13 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.timer = null;
       next.gate = null;
       next.cohorts = null;
-      if (event.summary.last) next.stopped = true;
+      if (event.summary.last) {
+        next.stopped = true;
+        const run = next.run ?? 1;
+        next.runs = (next.runs ?? []).map((record) =>
+          record.run === run && record.endedAt === undefined ? { ...record, endedAt: at } : record,
+        );
+      }
       next.roleRound = null;
       next.stationWalk = null;
       return next;
@@ -842,9 +956,11 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
       return next;
     }
+    case 'noteKept':
+    case 'commitmentMarked':
     case 'noteMarked': {
-      // A status is a property of one card: the same upsert key as a move, so the record and the
-      // board's live copy change together.
+      // A status (or keep mark) is a property of one card: the same upsert key as a move, so the
+      // record and the board's live copy change together.
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
       next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
       return next;
@@ -1186,8 +1302,23 @@ export function memberOf(state: SessionState, peer: string): SessionMember | und
  */
 export function gateEligible(state: SessionState): SessionMember[] {
   return state.roster.filter(
-    (member) => !state.banned.includes(member.peer) && holds(member, 'contribute'),
+    (member) =>
+      !isGuestMember(member) && !state.banned.includes(member.peer) && holds(member, 'contribute'),
   );
+}
+
+/** True when the member is a guest respondent rather than a room participant (ADR 0047). */
+export function isGuestMember(member: SessionMember): boolean {
+  return member.kind === 'guest' && member.guest !== undefined;
+}
+
+/**
+ * Whether a roster entry has a socket a body can be addressed to. An invited seat (a personal
+ * link or a guest link nobody has opened yet) is on the roster under a synthetic id the relay
+ * does not know, so a peer-by-peer send skips it until the seat is claimed.
+ */
+export function isReachableMember(member: SessionMember): boolean {
+  return member.invited !== true;
 }
 
 /**
@@ -1253,9 +1384,10 @@ function declaredVisibility(
  * leave: the lobby and the ban list (host-only decisions), and every artifact value whose
  * declaring step is not `all` — except the agent's own values, which it wrote itself.
  *
- * The event stream is not redacted per peer: `flow-event` broadcasts carry the room's whole
- * ciphertext to everybody, so the room key is the trust boundary (ADR 0028). This function is
- * the snapshot half of the same social contract as the view.
+ * The event stream is redacted per peer only for anonymous surveys (ADR 0042, amended);
+ * other `flow-event` broadcasts carry the room's whole ciphertext to everybody, so the room
+ * key is the trust boundary (ADR 0028). This function is the snapshot half of the same
+ * social contract as the view.
  */
 export function redactForAgent(state: SessionState, agentPeer: string): SessionState {
   const next: Draft = cloneState(state);

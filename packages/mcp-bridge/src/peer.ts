@@ -29,8 +29,12 @@ import {
   type ResilientFlowOptions,
 } from '@libcon/agent-peer';
 import {
+  isGuestMember,
+  ledgerOf,
+  redactForAgent,
   seatHash,
   type Command,
+  type Ledger,
   type LsStringPlan,
   type SequencedEvent,
   type SessionState,
@@ -47,7 +51,8 @@ import {
   type WebRtcFactory,
 } from '@libcon/transport';
 
-import { personalInviteUrl, type BridgeInvite } from './invite.js';
+import { guestInviteUrl, personalInviteUrl, type BridgeInvite } from './invite.js';
+import { writeLedgerFile } from './ledger-file.js';
 
 /** How many times a guest repeats its knock, and how far apart (the page's own pattern). */
 const KNOCK_ATTEMPTS = 10;
@@ -69,6 +74,13 @@ export interface BridgeUsage {
   readonly estimatedRequests: number;
 }
 
+/** The bridge's plain-JSON ledger file (ADR 0046): a seed read at startup, rewritten as hosted. */
+export interface BridgeLedger {
+  readonly path: string;
+  /** The ledger read from the file when the bridge started, if it existed. */
+  readonly seed?: Ledger;
+}
+
 /**
  * The bridge's durable state wiring: the saved snapshot to resume from (state file present)
  * and the sink that atomically seals and writes each committed change.
@@ -83,6 +95,35 @@ export interface BridgePersistence {
 
 /** How long after a committed change the state file is written (coalesced). */
 const SAVE_DEBOUNCE_MS = 250;
+
+/** The ledger's content without its export timestamp, so unrelated changes do not rewrite it. */
+function ledgerContentOf(ledger: Ledger): string {
+  return JSON.stringify({ ...ledger, exportedAt: 0 });
+}
+
+/** True before a session starts (design mode included): no run is in progress yet. */
+function isFreshLedgerState(state: SessionState): boolean {
+  return state.current === null && state.summary === null && state.stringIndex === null;
+}
+
+/**
+ * Give a remote `start` the startup ledger seed while the session is fresh (ADR 0046). A
+ * browser facilitator starts the run without knowing the bridge's file, so the host injects
+ * the unapplied seed before the engine sees the command.
+ */
+function injectStartSeed(
+  body: Record<string, unknown>,
+  seed: Ledger | undefined,
+  state: SessionState,
+): Record<string, unknown> {
+  if (seed === undefined || !isFreshLedgerState(state)) return body;
+  if (body['type'] !== 'flow-command') return body;
+  const command = body['payload'];
+  if (typeof command !== 'object' || command === null || Array.isArray(command)) return body;
+  const record = command as Record<string, unknown>;
+  if (record['type'] !== 'start' || record['ledger'] !== undefined) return body;
+  return { ...body, payload: { ...record, ledger: seed } };
+}
 
 /** Counters for the bridge's relay traffic and lifecycle. */
 class BridgeMetrics {
@@ -214,6 +255,8 @@ export interface BridgePeerOptions {
   };
   /** Sealed state-file persistence and the snapshot to resume from (host/headless). */
   readonly persistence?: BridgePersistence;
+  /** A plain JSON room ledger file (ADR 0046): seed a new session and rewrite as it changes. */
+  readonly ledger?: BridgeLedger;
 }
 
 /** The session the peer currently runs. A reconnect replaces it (a new socket id). */
@@ -282,12 +325,17 @@ export class BridgePeer {
   readonly #ping?: ReturnType<typeof setInterval>;
   readonly #metrics: BridgeMetrics;
   readonly #persistence: BridgePersistence | undefined;
+  readonly #ledger: BridgeLedger | undefined;
   readonly #listeners = new Set<(view: FlowView) => void>();
   #stopSessionListener: (() => void) | null = null;
   #lastQueuedState: SessionState | null = null;
   #pendingSave: { state: SessionState; log: readonly SequencedEvent[] } | null = null;
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
   #draining: Promise<void> | null = null;
+  #pendingLedger: Ledger | null = null;
+  #ledgerTimer: ReturnType<typeof setTimeout> | undefined;
+  #ledgerDraining: Promise<void> | null = null;
+  #lastLedgerContent: string | null = null;
   #closing: Promise<void> | null = null;
   #closed = false;
 
@@ -303,6 +351,7 @@ export class BridgePeer {
     readonly ping?: ReturnType<typeof setInterval>;
     readonly metrics: BridgeMetrics;
     readonly persistence?: BridgePersistence;
+    readonly ledger?: BridgeLedger;
   }) {
     this.#holder = options.holder;
     this.#participant = options.participant;
@@ -315,7 +364,11 @@ export class BridgePeer {
     this.#ping = options.ping;
     this.#metrics = options.metrics;
     this.#persistence = options.persistence;
+    this.#ledger = options.ledger;
     this.#subscribeSession(this.#holder.current);
+    if (this.#ledger !== undefined) {
+      this.#lastLedgerContent = ledgerContentOf(this.#ledgerForState(this.session.state));
+    }
   }
 
   /**
@@ -331,6 +384,7 @@ export class BridgePeer {
           ? await openHost(options, metrics)
           : await joinRoom(options, metrics);
     if (options.persistence !== undefined) await peer.#flushPersistence();
+    if (options.ledger !== undefined) await peer.#flushLedger();
     return peer;
   }
 
@@ -393,6 +447,12 @@ export class BridgePeer {
     return personalInviteUrl(this.#invite, code);
   }
 
+  /** The guest respondent link for a guest secret, or null in headless mode (no relay). */
+  guestLink(code: string): string | null {
+    if (this.#headless || this.#invite === undefined) return null;
+    return guestInviteUrl(this.#invite, code);
+  }
+
   /** The last refusal the state host sent (or this host produced): `''` when none. */
   get lastRefusal(): string {
     return this.session.view().refusal;
@@ -419,13 +479,16 @@ export class BridgePeer {
       this.#saveTimer = undefined;
       void this.#drainSaves();
     }
+    if (this.#ledger !== undefined && session.isHost) this.#queueLedger(session.state);
   }
 
   #subscribeSession(session: ResilientFlow): void {
     this.#stopSessionListener?.();
     this.#stopSessionListener = session.onChange((view) => {
       for (const listener of this.#listeners) listener(view);
-      if (this.#persistence === undefined || !session.isHost) return;
+      if (!session.isHost) return;
+      if (this.#ledger !== undefined) this.#queueLedger(session.state);
+      if (this.#persistence === undefined) return;
       const state = session.state;
       if (state === this.#lastQueuedState) return;
       this.#lastQueuedState = state;
@@ -437,6 +500,74 @@ export class BridgePeer {
       }, SAVE_DEBOUNCE_MS);
       this.#saveTimer.unref?.();
     });
+  }
+
+  /** The ledger for the file: the agent's redacted view of the room (ADR 0046, ADR 0028). */
+  #ledgerForState(state: SessionState): Ledger {
+    return ledgerOf(redactForAgent(state, this.session.ownPeerId));
+  }
+
+  /** True while the startup seed is loaded and no session has started yet. */
+  #seedPending(): boolean {
+    return this.#ledger?.seed !== undefined && isFreshLedgerState(this.state);
+  }
+
+  /** Queue a plain-JSON ledger rewrite when the ledger's content (not its export time) changes. */
+  #queueLedger(state: SessionState): void {
+    if (this.#ledger === undefined) return;
+    // Never overwrite the file with an empty ledger before the startup seed has been applied.
+    if (this.#seedPending()) return;
+    const ledger = this.#ledgerForState(state);
+    const content = ledgerContentOf(ledger);
+    if (content === this.#lastLedgerContent) return;
+    this.#lastLedgerContent = content;
+    this.#pendingLedger = ledger;
+    if (this.#ledgerTimer !== undefined || this.#ledgerDraining !== null) return;
+    this.#ledgerTimer = setTimeout(() => {
+      this.#ledgerTimer = undefined;
+      void this.#drainLedger();
+    }, SAVE_DEBOUNCE_MS);
+    this.#ledgerTimer.unref?.();
+  }
+
+  async #drainLedger(): Promise<void> {
+    if (this.#ledger === undefined) return;
+    if (this.#ledgerDraining !== null) {
+      await this.#ledgerDraining;
+      return;
+    }
+    this.#ledgerDraining = (async () => {
+      while (this.#pendingLedger !== null) {
+        const next = this.#pendingLedger;
+        this.#pendingLedger = null;
+        try {
+          await writeLedgerFile(this.#ledger!.path, next);
+        } catch (error) {
+          process.stderr.write(
+            `bridge: ledger write failed: ${error instanceof Error ? error.message : String(error)}\n`,
+          );
+        }
+      }
+    })();
+    try {
+      await this.#ledgerDraining;
+    } finally {
+      this.#ledgerDraining = null;
+    }
+  }
+
+  async #flushLedger(): Promise<void> {
+    if (this.#ledger === undefined || !this.session.isHost) return;
+    if (this.#seedPending()) return;
+    const ledger = this.#ledgerForState(this.session.state);
+    const content = ledgerContentOf(ledger);
+    if (content !== this.#lastLedgerContent) {
+      this.#lastLedgerContent = content;
+      this.#pendingLedger = ledger;
+    }
+    clearTimeout(this.#ledgerTimer);
+    this.#ledgerTimer = undefined;
+    await this.#drainLedger();
   }
 
   async #drainSaves(): Promise<void> {
@@ -484,14 +615,26 @@ export class BridgePeer {
     bridgeKnock(this.session, this.#name, scope);
   }
 
-  /** Start a string (the bridge is the state host: `facilitate`). */
-  startString(plan: LsStringPlan): void {
-    this.session.startString(plan);
+  /**
+   * Start a string (the bridge is the state host: `facilitate`). An explicit ledger seeds the
+   * run; otherwise the ledger file read at startup seeds a fresh session (ADR 0046).
+   */
+  startString(plan: LsStringPlan, ledger?: Ledger): void {
+    const seed = ledger ?? (isFreshLedgerState(this.state) ? this.#ledger?.seed : undefined);
+    this.session.startString(plan, seed);
   }
 
   /** Run one engine command and report whether the host accepted it. */
   async command(command: Command): Promise<CommandOutcome> {
     if (this.removed) return { accepted: false, reason: 'removed' };
+    if (
+      command.type === 'start' &&
+      command.ledger === undefined &&
+      isFreshLedgerState(this.state)
+    ) {
+      const seed = this.#ledger?.seed;
+      if (seed !== undefined) command = { ...command, ledger: seed };
+    }
     const before = this.state.seq;
     trace('bridge-command', command.type);
     this.session.command(command);
@@ -614,6 +757,9 @@ export class BridgePeer {
       clearTimeout(this.#saveTimer);
       this.#saveTimer = undefined;
       await this.#drainSaves();
+    }
+    if (this.#ledger !== undefined && this.session.isHost) {
+      await this.#flushLedger();
     }
     this.#stopSessionListener?.();
     this.#stopSessionListener = null;
@@ -919,7 +1065,10 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
           return;
         }
         if (topic !== FLOW_TOPIC) return;
-        holder.current.receive(from, payload);
+        holder.current.receive(
+          from,
+          injectStartSeed(payload, options.ledger?.seed, holder.current.state),
+        );
         if (payload['type'] !== 'flow-knock') return;
         if (holder.current.state.roster.some((member) => member.peer === from)) return;
         admitFlowKnock(holder, from, payload);
@@ -960,7 +1109,9 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     for (const peerId of joined.peers) {
       if (peerId === ownPeerId) continue;
       const member = saved.state.roster.find((candidate) => candidate.peer === peerId);
-      if (member !== undefined) hub.adopt(peerId, member.name);
+      if (member !== undefined) {
+        hub.adopt(peerId, member.name, { guest: isGuestMember(member) });
+      }
     }
   }
 
@@ -1024,6 +1175,7 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     inbox,
     metrics,
     ...(options.persistence !== undefined ? { persistence: options.persistence } : {}),
+    ...(options.ledger !== undefined ? { ledger: options.ledger } : {}),
   });
   return bridge;
 }
@@ -1078,6 +1230,7 @@ async function openHeadless(
     inbox,
     metrics,
     ...(options.persistence !== undefined ? { persistence: options.persistence } : {}),
+    ...(options.ledger !== undefined ? { ledger: options.ledger } : {}),
   });
 }
 

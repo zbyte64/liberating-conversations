@@ -47,6 +47,8 @@ export class RelayDoor {
   readonly #events: DoorEvents;
   /** Members by socket, with the name the room knows them by, in admission order. */
   readonly #members = new Map<string, string>();
+  /** Guest respondents (ADR 0047): targeted replies only, never chat or the roster. */
+  readonly #guestMembers = new Set<string>();
   readonly #knocks = new Map<string, Knock>();
   /** The room's sockets as the relay last reported them (null before the first report). */
   #present: ReadonlySet<string> | null = null;
@@ -60,7 +62,11 @@ export class RelayDoor {
   readonly #knockNames = new Map<string, string>();
 
   constructor(options: {
-    readonly members: readonly { readonly peerId: string; readonly name: string }[];
+    readonly members: readonly {
+      readonly peerId: string;
+      readonly name: string;
+      readonly guest?: boolean;
+    }[];
     readonly send: DoorSend;
     readonly now?: () => number;
     readonly events?: DoorEvents;
@@ -68,12 +74,20 @@ export class RelayDoor {
     this.#send = options.send;
     this.#now = options.now ?? Date.now;
     this.#events = options.events ?? {};
-    for (const member of options.members) this.#members.set(member.peerId, member.name);
+    for (const member of options.members) {
+      this.#members.set(member.peerId, member.name);
+      if (member.guest === true) this.#guestMembers.add(member.peerId);
+    }
   }
 
   /** Members, in admission order. */
   get roster(): Array<{ peerId: string; name: string }> {
     return [...this.#members].map(([peerId, name]) => ({ peerId, name }));
+  }
+
+  /** Whether this socket is a guest respondent (ADR 0047): room broadcasts skip it. */
+  isGuest(peerId: string): boolean {
+    return this.#guestMembers.has(peerId);
   }
 
   /** Pending knocks, in arrival order. */
@@ -86,12 +100,19 @@ export class RelayDoor {
    * way: a seat claim, a socket the session moved). Nobody is removed here; presence does that.
    * A person still knocking is left to `admit`, which is what tells them they are in.
    */
-  include(members: readonly { readonly peerId: string; readonly name: string }[]): void {
+  include(
+    members: readonly {
+      readonly peerId: string;
+      readonly name: string;
+      readonly guest?: boolean;
+    }[],
+  ): void {
     for (const member of members) {
       if (this.#members.has(member.peerId) || this.#knocks.has(member.peerId)) continue;
       if (this.#removedPeers.has(member.peerId) || this.#removedNames.has(member.name)) continue;
       if (this.#present !== null && !this.#present.has(member.peerId)) continue;
       this.#members.set(member.peerId, member.name);
+      if (member.guest === true) this.#guestMembers.add(member.peerId);
     }
   }
 
@@ -107,6 +128,7 @@ export class RelayDoor {
     if (name !== undefined && name !== '') this.#removedNames.add(name);
     this.#knocks.delete(peerId);
     this.#departed.delete(peerId);
+    this.#guestMembers.delete(peerId);
     if (!this.#members.delete(peerId)) return;
     this.#events.onLeft?.(peerId);
     void this.#sendRoster();
@@ -135,7 +157,9 @@ export class RelayDoor {
       case 'chat':
         // Only members are heard. A line already naming an author came from a hub that is not
         // this one (a stale copy): it is nobody's to fan out again.
-        if (!this.#members.has(from) || body.author !== undefined) return true;
+        if (!this.#members.has(from) || this.#guestMembers.has(from) || body.author !== undefined) {
+          return true;
+        }
         this.#events.onChat?.(from, body.body, { receivedAt: this.#now(), path });
         void this.#fanOut(body.body, from);
         return true;
@@ -177,6 +201,7 @@ export class RelayDoor {
       throw new Error(`${knock.name} was removed from the room`);
     }
     this.#knocks.delete(peerId);
+    if (knock.kind === 'guest') this.#guestMembers.add(peerId);
     this.#members.set(peerId, knock.name);
     await this.#send(peerId, { type: 'admit', seq: 0, clock: STAMP, peer: peerId });
     await this.#sendRoster();
@@ -204,6 +229,7 @@ export class RelayDoor {
     for (const [peerId, name] of [...this.#members]) {
       if (present.has(peerId)) continue;
       this.#members.delete(peerId);
+      this.#guestMembers.delete(peerId);
       this.#departed.set(peerId, name);
       this.#events.onLeft?.(peerId);
     }
@@ -220,7 +246,7 @@ export class RelayDoor {
     };
     await Promise.all(
       [...this.#members.keys()]
-        .filter((peerId) => peerId !== author)
+        .filter((peerId) => peerId !== author && !this.#guestMembers.has(peerId))
         .map((peerId) => this.#send(peerId, body)),
     );
   }
@@ -249,6 +275,7 @@ export class RelayDoor {
     const [previous] = stale[0] as [string, string];
     this.#departed.delete(previous);
     if (this.#members.delete(previous)) this.#events.onLeft?.(previous);
+    if (this.#guestMembers.delete(previous)) this.#guestMembers.add(from);
     this.#members.set(from, reported);
     this.#knocks.delete(from);
     this.#events.onAdmitted?.({ peerId: from, name: reported });
@@ -258,11 +285,13 @@ export class RelayDoor {
   }
 
   async #sendRoster(): Promise<void> {
-    const entries = [...this.#members].map(([peer, name]) => ({ peer, name }));
+    const entries = [...this.#members]
+      .filter(([peerId]) => !this.#guestMembers.has(peerId))
+      .map(([peer, name]) => ({ peer, name }));
     await Promise.all(
-      [...this.#members.keys()].map((peerId) =>
-        this.#send(peerId, { type: 'roster', seq: 0, clock: STAMP, entries }),
-      ),
+      [...this.#members.keys()]
+        .filter((peerId) => !this.#guestMembers.has(peerId))
+        .map((peerId) => this.#send(peerId, { type: 'roster', seq: 0, clock: STAMP, entries })),
     );
   }
 }

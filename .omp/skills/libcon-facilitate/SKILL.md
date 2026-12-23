@@ -179,6 +179,12 @@ items first). The parking lot is an agent's job:
   serving us?"). Record decisions on the `decisions` board with the step they came from, or
   offer the summary in your closing reply. If the string has no such board, tell the
   facilitator (a string can be re-run with boards) and keep the list in your own notes.
+- **Ledger boards (ADR 0046).** On a board declared `keep: true`, an entry goes into the room
+  ledger for next time only when its **author** marks it Keep (`keep_board_note` on the
+  bridge; the board's "Keep for next time" toggle in the room). Never mark Keep for someone
+  else — the engine refuses it (`not-owner`), and the rule is the point. Imported ledger
+  entries are read-only; only their same-room author or a facilitator may delete one.
+  Commitments marked done or dropped leave the ledger; open ones carry forward.
 - **Reviewing.** Before the final step, read the open (unmarked) items back so each gets an
   owner or is dropped by the group.
 

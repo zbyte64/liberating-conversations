@@ -4,6 +4,7 @@
 
   import { generateKey, generateRoomId, buildInviteUrl, insecureContextMessage } from '#lib/urls';
   import {
+    historyEntryKey,
     indexedDbHistoryStore,
     participantLabel,
     savedAtLabel,
@@ -60,7 +61,7 @@
   async function forgetSaved(entry: HistoryEntry): Promise<void> {
     if (!historyStore) return;
     try {
-      await historyStore.remove(entry.roomId);
+      await historyStore.remove(entry.roomId, entry.run);
     } catch (error) {
       homeStatus = error instanceof Error ? error.message : 'Could not delete this saved session.';
       return;
@@ -183,7 +184,8 @@
         >
           <h2 id="home-saved-heading" class="label-caps opacity-75">Your saved sessions</h2>
           <ul class="flex flex-col gap-2">
-            {#each saved as entry (entry.roomId)}
+            {#each saved as entry (historyEntryKey(entry))}
+              {@const key = historyEntryKey(entry)}
               <li class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <a
                   class="underline underline-offset-4"
@@ -193,9 +195,11 @@
                   {entry.title}
                 </a>
                 <span class="text-base-content/75">
-                  {savedAtLabel(entry.savedAt)} · {participantLabel(entry.participantCount)}
+                  Run {entry.run} · {savedAtLabel(entry.savedAt)} · {participantLabel(
+                    entry.participantCount,
+                  )}
                 </span>
-                {#if confirmingDelete === entry.roomId}
+                {#if confirmingDelete === key}
                   <span class="flex flex-wrap items-baseline gap-2" role="alert">
                     <span>Delete from this device?</span>
                     <button
@@ -219,9 +223,9 @@
                   <button
                     type="button"
                     class="text-error underline underline-offset-4"
-                    aria-label={`Delete ${entry.title} from this device`}
+                    aria-label={`Delete ${entry.title} run ${entry.run} from this device`}
                     data-testid="home-saved-delete"
-                    onclick={() => (confirmingDelete = entry.roomId)}
+                    onclick={() => (confirmingDelete = key)}
                   >
                     Delete
                   </button>

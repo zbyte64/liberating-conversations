@@ -172,12 +172,14 @@ describe('privacy in the summary, exports and history', () => {
       format: SESSION_FILE_FORMAT,
       version: SESSION_FILE_VERSION,
       roomId: 'room_privacy_0001',
+      run: 1,
       exportedAt: 2_000,
       snapshot: snapshotOf(state, 2_000),
       events: [],
     };
     const entry: HistoryEntry = {
       roomId: 'room_privacy_0001',
+      run: 1,
       title: 'Privacy session',
       savedAt: 2_000,
       participantCount: 2,

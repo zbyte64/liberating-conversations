@@ -82,14 +82,18 @@ export function createParticipant(
   setup: RoomSetup,
   name: string,
   events: ParticipantEvents,
-  options: { readonly forceRelay?: boolean; readonly webSocket?: SocketFactory } = {},
+  options: {
+    readonly forceRelay?: boolean;
+    readonly webSocket?: SocketFactory;
+    readonly kind?: 'browser' | 'guest';
+  } = {},
 ): Participant {
   const participantOptions: ParticipantOptions = {
     roomId: setup.roomId,
     roomKey: resolveRoomKey(window.location.hash, setup.roomId) ?? '',
     relayUrl: setup.relayUrl,
     displayName: name,
-    kind: 'browser',
+    kind: options.kind ?? 'browser',
     forceRelay: options.forceRelay ?? false,
     ...browserWebRtc(),
     ...(options.webSocket ? { webSocket: options.webSocket } : {}),
@@ -178,6 +182,8 @@ export function roomSessionFor(
     readonly name: string;
     readonly inviteUrl?: string;
     readonly forceRelay?: boolean;
+    /** Report this participant as a guest respondent (a viewer outside the room; ADR 0047). */
+    readonly participantKind?: 'browser' | 'guest';
     /** Inject the socket factory (tests and local harnesses); defaults to the platform one. */
     readonly webSocket?: SocketFactory;
     readonly onRememberName?: (name: string) => void;
@@ -231,7 +237,7 @@ export function roomSessionFor(
                 onDisconnected: (retryInMs) => events.onDisconnected?.(retryInMs),
                 onError: (code, message) => events.onError?.(code, message),
               },
-              { ...extra, ...socket },
+              { ...extra, ...socket, kind: options.participantKind ?? 'browser' },
             );
       // A knock has no payload for the session: the lists come from the hub itself.
       return sessionTransport(role, transport);

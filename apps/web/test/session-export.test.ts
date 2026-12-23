@@ -34,6 +34,7 @@ import {
   exportSessionMarkdown,
   importSessionJson,
   sessionSummaryText,
+  type SessionFile,
 } from '../src/lib/session-export.js';
 
 const MARKDOWN_GOLDEN = new URL('./fixtures/session-export.md', import.meta.url);
@@ -213,8 +214,12 @@ describe('session export: the scripted golden session', () => {
     const imported = importSessionJson(json);
     if (!imported.ok) throw new Error(imported.error);
     expect(imported.file.roomId).toBe(ROOM);
+    const startSeq = log.find((entry) => entry.event.type === 'sessionStarted')?.seq ?? 0;
     expect(imported.file.events.map((event) => event.seq)).toEqual(
-      log.map((event) => event.seq).sort((first, second) => first - second),
+      log
+        .map((event) => event.seq)
+        .filter((seq) => seq >= startSeq)
+        .sort((first, second) => first - second),
     );
     expect(imported.state).toEqual(redactStateForViewer(host.state, 'p2'));
   });
@@ -1073,5 +1078,128 @@ describe('session export: SVG board zones come from the stored zone and declarat
     expect(markdown).toContain('- Ada: Weekly report — Rigidity trap');
     const revisit = markdown.slice(markdown.indexOf('### Revisit'));
     expect(revisit).toContain('- Ada: Weekly report — Rigidity trap');
+  });
+});
+
+describe('session export: a later run does not carry an earlier run’s private events', () => {
+  it('drops the finished run’s events so its left-behind text stays out of the JSON export', () => {
+    const plan = summarizeStructure(
+      structureDefinitionSchema.parse({
+        id: 'leak-fixture',
+        title: 'Leak fixture',
+        summary: 'Two steps with a carry filter.',
+        attribution: { authors: 'Tests', url: 'https://example.test/leak-fixture' },
+        invitation: 'What leaks?',
+        steps: [
+          {
+            id: 'first',
+            title: 'First',
+            prompt: 'Write one card.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'notes',
+                kind: { kind: 'notes', statuses: ['shared'] },
+                label: 'Notes',
+                scope: 'participant',
+                carry: 'own',
+              },
+            ],
+            visibility: 'all',
+          },
+          {
+            id: 'second',
+            title: 'Second',
+            prompt: 'Share only what you marked.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'notes',
+                kind: { kind: 'notes' },
+                label: 'Notes',
+                scope: 'participant',
+                carry: 'own',
+                carryStatus: ['shared'],
+              },
+            ],
+            visibility: 'all',
+          },
+        ],
+      }),
+    );
+    const string: LsStringPlan = {
+      id: 'leak-string',
+      title: 'Leak string',
+      summary: 'A two-step string with a private card.',
+      invitation: 'What should stay private?',
+      cadence: { every: 'week', start: 'hand' },
+      steps: [{ structureId: plan.id, run: 'full', carryOver: [] }],
+      structures: [plan],
+    };
+    const clock = fixedClock(1_000);
+    const host = new SessionHost({
+      sessionId: 'room_leak_0001',
+      stateHost: 'p0',
+      clock,
+      rateLimit: { burst: 1000, perSecond: 1000 },
+    });
+    const log: SequencedEvent[] = [];
+    const act = (from: string, command: Command): void => {
+      clock.advance(100);
+      const result = host.run(from, command);
+      if (!result.accepted) throw new Error(`${command.type}: ${result.reason} — ${result.detail}`);
+      log.push(...result.events);
+    };
+    log.push(
+      host.addMember({
+        peer: 'p0',
+        name: 'Host',
+        capabilities: [...HOST_CAPS],
+        agent: false,
+        joinedAt: 0,
+      }),
+    );
+    log.push(
+      host.addMember({
+        peer: 'p1',
+        name: 'Ada',
+        capabilities: ['observe', 'contribute'],
+        agent: false,
+        joinedAt: 1,
+      }),
+    );
+    log.push(
+      host.addMember({
+        peer: 'p2',
+        name: 'Bo',
+        capabilities: ['observe', 'contribute'],
+        agent: false,
+        joinedAt: 2,
+      }),
+    );
+    act('p0', { type: 'start', string });
+    act('p1', { type: 'postNote', artifactId: 'notes', text: 'RUN ONE LEFT BEHIND' });
+    act('p0', { type: 'finishStructure' });
+    act('p0', { type: 'startNextRun' });
+    const runTwoSeq =
+      log.find((entry) => entry.event.type === 'sessionStarted' && (entry.event.run ?? 1) === 2)
+        ?.seq ?? -1;
+    expect(runTwoSeq).toBeGreaterThan(0);
+
+    const json = exportSessionJson({
+      roomId: 'room_leak_0001',
+      state: host.state,
+      events: log,
+      exportedAt: 2_000,
+      viewer: 'p2',
+    });
+    expect(json).not.toContain('RUN ONE LEFT BEHIND');
+    const parsed = JSON.parse(json) as SessionFile;
+    expect(parsed.run).toBe(2);
+    expect(parsed.events).not.toHaveLength(0);
+    expect(parsed.events.every((entry) => entry.seq >= runTwoSeq)).toBe(true);
+    expect(parsed.events[0]?.event.type).toBe('sessionStarted');
   });
 });

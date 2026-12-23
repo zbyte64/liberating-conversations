@@ -124,7 +124,10 @@
   const allowance = $derived(
     mode === 'practice'
       ? PRACTICE_ALLOWANCE
-      : inkAllowance(view.roster.filter((member) => !member.agent).length, drawingsFrom.length + 1),
+      : inkAllowance(
+          view.roster.filter((member) => !member.agent && !member.guest).length,
+          drawingsFrom.length + 1,
+        ),
   );
   const fill = $derived(Math.min(100, (inkText.length / Math.max(1, allowance)) * 100));
 

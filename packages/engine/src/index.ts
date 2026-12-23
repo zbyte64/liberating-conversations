@@ -85,6 +85,7 @@ export {
   seatRotation,
   statementReadOnly,
   stringFor,
+  tickCadence,
   tickGate,
   validateCommand,
   votePointsOf,
@@ -131,6 +132,16 @@ export type {
   Artifact,
   ArtifactPlan,
   BoardPlan,
+  Cadence,
+  CadenceEvery,
+  CadenceStatus,
+  RunRecord,
+  Ledger,
+  LedgerBoard,
+  LedgerCommitment,
+  LedgerEntry,
+  LedgerPerson,
+  LedgerProvenance,
   SvgBoardAxis,
   SvgBoardPlan,
   SvgBoardSlot,
@@ -153,6 +164,7 @@ export type {
   GridWritePlan,
   Group,
   GroupingPlan,
+  GuestInvite,
   LsStringPlan,
   NoteOrigin,
   OpenSeats,
@@ -188,6 +200,31 @@ export {
   type Snapshot,
 } from './replica.js';
 export {
+  askerCandidates,
+  cadenceStatusOf,
+  firstAsker,
+  nextAsker,
+  nextRunAtOf,
+  runDueAt,
+  runsOf,
+} from './cadence.js';
+export {
+  LEDGER_COMMITMENT_PREFIX,
+  LEDGER_IMPORTED_OWNER,
+  LEDGER_MAX_BOARDS,
+  LEDGER_MAX_COMMITMENTS,
+  LEDGER_MAX_ENTRIES_PER_BOARD,
+  LEDGER_MAX_SIDE_BOARDS,
+  LEDGER_MAX_TIME,
+  LEDGER_TEXT_MAX,
+  commitmentIsOpen,
+  keptEntryCount,
+  ledgerOf,
+  ledgerSeedIssue,
+  seedLedger,
+  type LedgerSeedOutcome,
+} from './ledger.js';
+export {
   BOARD_STEP_ID,
   applyEvent,
   boardNotesOf,
@@ -197,6 +234,8 @@ export {
   gateEligible,
   groupOf,
   helpersOf,
+  isGuestMember,
+  isReachableMember,
   lobbyEntryOf,
   memberOf,
   redactForAgent,
@@ -204,6 +243,13 @@ export {
   seatsOf,
   unique,
 } from './state.js';
+export {
+  guestViewOf,
+  type GuestAsk,
+  type GuestAskCard,
+  type GuestReadBack,
+  type GuestView,
+} from './guest.js';
 export {
   ratingOf,
   routedTo,
@@ -216,6 +262,7 @@ export {
 } from './routing.js';
 export {
   anonymizeScoreValues,
+  hasAnonymousScore,
   isVisibleTo,
   redactEventForViewer,
   redactStateForViewer,
@@ -227,6 +274,7 @@ export {
   RAG_LEVELS,
   aggregateScoreText,
   anonymousSurveyHiddenLine,
+  type AggregateScoreOptions,
   formatSpread,
   isRagLevel,
   isScoreScale,

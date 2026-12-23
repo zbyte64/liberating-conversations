@@ -32,6 +32,7 @@ function output(text: string): Artifact {
 
 function entry(options: {
   readonly roomId: string;
+  readonly run?: number;
   readonly title?: string;
   readonly savedAt?: number;
   readonly texts?: readonly string[];
@@ -39,16 +40,19 @@ function entry(options: {
   const base = createSession({ sessionId: options.roomId, stateHost: 'p0' });
   const state = { ...base, outputs: (options.texts ?? []).map(output) };
   const savedAt = options.savedAt ?? 1;
+  const run = options.run ?? 1;
   const file: SessionFile = {
     format: SESSION_FILE_FORMAT,
     version: SESSION_FILE_VERSION,
     roomId: options.roomId,
+    run,
     exportedAt: savedAt,
     snapshot: snapshotOf(state, savedAt),
     events: [],
   };
   return {
     roomId: options.roomId,
+    run,
     title: options.title ?? `Session ${options.roomId}`,
     savedAt,
     participantCount: state.roster.length,
@@ -57,16 +61,25 @@ function entry(options: {
 }
 
 describe('the local history store', () => {
-  it('saves one entry per room, replacing an earlier save of the same room', async () => {
+  it('saves one entry per room and run, replacing an earlier save of the same run', async () => {
     const store = memoryHistoryStore();
-    await store.save(entry({ roomId: 'room_a', savedAt: 1 }));
-    await store.save(entry({ roomId: 'room_a', savedAt: 9, title: 'Later' }));
-    const listed = await store.list();
+    await store.save(entry({ roomId: 'room_a', run: 1, savedAt: 1 }));
+    await store.save(entry({ roomId: 'room_a', run: 1, savedAt: 9, title: 'Later' }));
+    let listed = await store.list();
     expect(listed).toHaveLength(1);
     expect(listed[0]?.title).toBe('Later');
+
+    await store.save(entry({ roomId: 'room_a', run: 2, savedAt: 10, title: 'Run two' }));
+    listed = await store.list();
+    expect(listed).toHaveLength(2);
+    expect(listed.map((saved) => saved.run).sort()).toEqual([1, 2]);
+
+    await store.remove('room_a', 1);
+    listed = await store.list();
+    expect(listed.map((saved) => saved.run)).toEqual([2]);
   });
 
-  it('lists newest first, and breaks a timestamp tie by room id', async () => {
+  it('lists newest first, and breaks a timestamp tie by room id and run', async () => {
     const store = memoryHistoryStore();
     await store.save(entry({ roomId: 'room_b', savedAt: 5 }));
     await store.save(entry({ roomId: 'room_c', savedAt: 9 }));
@@ -78,7 +91,7 @@ describe('the local history store', () => {
     ]);
   });
 
-  it('removes one room and clears all of them', async () => {
+  it('removes one room (every run) and clears all of them', async () => {
     const store = memoryHistoryStore();
     await store.save(entry({ roomId: 'room_a' }));
     await store.save(entry({ roomId: 'room_b' }));

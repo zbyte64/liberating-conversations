@@ -49,6 +49,9 @@
           "$ref": "#/$defs/FlowEventBody"
         },
         {
+          "$ref": "#/$defs/FlowGuestBody"
+        },
+        {
           "$ref": "#/$defs/FlowSnapshotRequestBody"
         },
         {
@@ -251,7 +254,8 @@
       "enum": [
         "browser",
         "node",
-        "bridge"
+        "bridge",
+        "guest"
       ]
     },
     "AdmitBody": {
@@ -596,6 +600,43 @@
         "event"
       ]
     },
+    "FlowGuestBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-guest"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "view"
+      ]
+    },
     "FlowSnapshotRequestBody": {
       "type": "object",
       "properties": {
@@ -707,7 +748,8 @@
           "enum": [
             "browser",
             "node",
-            "bridge"
+            "bridge",
+            "guest"
           ]
         },
         "agent": {

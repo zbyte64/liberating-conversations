@@ -9,6 +9,9 @@ export const KEY_FRAGMENT_PARAM = 'k';
 /** A personal link's member secret also travels in the fragment, beside the room key. */
 export const MEMBER_FRAGMENT_PARAM = 'm';
 
+/** A guest respondent link's secret also travels in the fragment, beside the room key. */
+export const GUEST_FRAGMENT_PARAM = 'g';
+
 export interface Invite {
   /** Absolute invite URL, e.g. `${origin}/r/<roomId>#k=<key>`. */
   readonly url: string;
@@ -20,6 +23,13 @@ export interface PersonalInvite extends Invite {
   readonly key: string;
   /** The member's seat secret (the `m` fragment parameter), 64 hex digits. */
   readonly memberSecret: string;
+}
+
+export interface GuestInvite extends Invite {
+  /** The room key (the `k` fragment parameter). */
+  readonly key: string;
+  /** The guest's seat secret (the `g` fragment parameter), 64 hex digits. */
+  readonly guestSecret: string;
 }
 
 /** Normalise an origin to `scheme://host[:port]` with no trailing slash. */
@@ -80,6 +90,30 @@ export function parsePersonalInviteUrl(invite: string): PersonalInvite {
   const memberSecret = readMemberSecretFromHash(url.hash);
   if (memberSecret === null) throw new Error('Personal link is missing a member secret');
   return { url: url.toString(), roomId, key, memberSecret };
+}
+
+/** Build a guest respondent link: the room key plus the guest's secret, in the fragment. */
+export function buildGuestInviteUrl(
+  origin: string,
+  roomId: string,
+  key: string,
+  guestSecret: string,
+): string {
+  const url = new URL(`r/${encodeURIComponent(roomId)}`, `${normalizeOrigin(origin)}/`);
+  url.hash = `${KEY_FRAGMENT_PARAM}=${key}&${GUEST_FRAGMENT_PARAM}=${guestSecret}`;
+  return url.toString();
+}
+
+/** Read a guest link's room, room key and guest secret back out of the URL. */
+export function parseGuestInviteUrl(invite: string): GuestInvite {
+  const url = new URL(invite);
+  const roomId = decodeURIComponent(url.pathname.replace(/^\/r\//, ''));
+  if (!roomId) throw new Error('Guest link is missing a room id');
+  const key = readKeyFromHash(url.hash);
+  if (key === null) throw new Error('Guest link is missing a room key');
+  const guestSecret = readGuestSecretFromHash(url.hash);
+  if (guestSecret === null) throw new Error('Guest link is missing a guest secret');
+  return { url: url.toString(), roomId, key, guestSecret };
 }
 
 /** Build the signaling WebSocket URL for a room from the public origin. */
@@ -176,6 +210,38 @@ export function readMemberSecretFromHash(hash: string): string | null {
   return secret !== null && /^[0-9a-f]{64}$/.test(secret) ? secret : null;
 }
 
+/** Remember the guest secret for this tab, so a reload keeps the same guest link. */
+export function rememberGuestSecret(
+  roomId: string,
+  secret: string,
+  storage: Storage | undefined,
+): void {
+  try {
+    storage?.setItem(`libcon.guestSecret.${roomId}`, secret);
+  } catch {
+    // Storage disabled: the secret stays in memory for this page only.
+  }
+}
+
+/** Read the guest secret this tab kept for a room, or null. */
+export function recallGuestSecret(roomId: string, storage: Storage | undefined): string | null {
+  try {
+    const value = storage?.getItem(`libcon.guestSecret.${roomId}`) ?? null;
+    return value !== null && /^[0-9a-f]{64}$/.test(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Read the guest secret out of a URL fragment (`#…&g=…`), 64 lowercase hex digits. */
+export function readGuestSecretFromHash(hash: string): string | null {
+  const text = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (text === '') return null;
+  const params = new URLSearchParams(text);
+  const secret = params.get(GUEST_FRAGMENT_PARAM);
+  return secret !== null && /^[0-9a-f]{64}$/.test(secret) ? secret : null;
+}
+
 /**
  * Drop the room key and member secret from a fragment, keeping any other parameters. The
  * page uses this to take both secrets out of the address bar once they are stored locally.
@@ -184,9 +250,16 @@ export function stripInviteSecretsFromHash(hash: string): string {
   const text = hash.startsWith('#') ? hash.slice(1) : hash;
   if (text === '') return '';
   const params = new URLSearchParams(text);
-  if (!params.has(KEY_FRAGMENT_PARAM) && !params.has(MEMBER_FRAGMENT_PARAM)) return hash;
+  if (
+    !params.has(KEY_FRAGMENT_PARAM) &&
+    !params.has(MEMBER_FRAGMENT_PARAM) &&
+    !params.has(GUEST_FRAGMENT_PARAM)
+  ) {
+    return hash;
+  }
   params.delete(KEY_FRAGMENT_PARAM);
   params.delete(MEMBER_FRAGMENT_PARAM);
+  params.delete(GUEST_FRAGMENT_PARAM);
   const rest = params.toString();
   return rest === '' ? '' : `#${rest}`;
 }

@@ -3,6 +3,97 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-22 — anonymous survey redaction
+
+No protocol or schema change; behavior and copy clarification (amends ADR 0042).
+
+- **Per-peer redaction.** While the room's string contains an anonymous score artifact, the
+  state host fans `flow-event` batches out per peer (as guest mode already does). Non-host,
+  non-deputy members receive events through `redactEventForViewer` and snapshots/resyncs
+  through `redactStateForViewer`: other people's raw `scored` records never reach them; they
+  keep their own answers plus one synthetic aggregate record (`owner: 'anonymous'`, with the
+  three-answer floor and a `respondents` count). Agents keep `redactForAgent`; the host and
+  the standby (deputy) hold raw state, and a new deputy receives a full snapshot before
+  taking over.
+- **Copy.** "Anonymous — names are never shown, only totals. Only the host's device and its
+  standby hold the raw answers." replaces the old "not a secret ballot" wording in the Team
+  Pulse playbook, the score panel, the structure card and the schema note.
+
+## 2026-12-22 — cadence
+
+Additive, no version bump (ADR 0048).
+
+- **String cadence.** `LsString.cadence?: { every: 'day' | 'week' | 'fortnight' | 'month',
+  start: 'hand' | 'auto' (default 'hand'), asker?: 'rotate' }`. Runs carry `run` (1-based,
+  absent = 1), `runs: [{ run, startedAt, endedAt? }]` and `asker?` in state; `sessionStarted`
+  gains optional `run` and `asker`. `nextRunAt` is the finished run's `startedAt` plus the
+  interval, with calendar months clamped to the target month's last day.
+- **Commands and events.** `startNextRun {}` (`facilitate`; refused `no-cadence`,
+  `run-not-finished`) starts the same string again in the same room, seeded with `ledgerOf`:
+  kept entries and open commitments carry with owners intact, per-run working state resets
+  (earlier outputs leave live state), `nudgedSteps` clears and `lastDigestAt` stays.
+  `setAsker { peer }` (`facilitate`; event `askerSet { peer }`) names this run's human asker;
+  with `asker: 'rotate'`, each run names the next human in join order, skipping agents and
+  guests. With `start: 'auto'` a present state host starts the due run on its tick.
+- **Views, web and tools.** `cadence: { every, start, run, nextRunAt, asker }` appears in
+  `FlowView`, `libcon://contract` and `libcon://session`; activity reads "Run 3 started. Ada
+  asks this time." The builder has Repeat, Start the next run and Rotate who asks; the room
+  shows "Run 3 · every week", "<name> asks this time", and on the closing screen the next due
+  date with "Start run N now". Local history is keyed per room and run; session exports carry
+  `run`. The bridge adds `start_next_run` and `set_asker`.
+
+## 2026-12-22 — room ledgers
+
+Additive, no version bump (ADR 0046).
+
+- **Ledger boards.** `SideBoard.keep?: boolean` marks a side board as a ledger board; the
+  shipped boards stay ordinary by default. On a keep board, command
+  `keepBoardNote { boardId, noteId, keep }` (`contribute`) lets the entry's **author** mark it
+  kept (event `noteKept { artifact }`, `Artifact.kept`); anyone else, including a facilitator,
+  is refused `not-owner`.
+- **Commitments.** Command `markCommitment { stepId, artifactId, status: 'done' | 'dropped' |
+  null }` (`contribute`, event `commitmentMarked { artifact }`) sets `Artifact.status` for the
+  owner's own commitment; helpers may not mark. Open commitments (live, not done/dropped) and
+  kept entries on keep boards are what a ledger holds.
+- **Ledger file.** `spec/schemas/ledger.schema.json` is generated from
+  `packages/structures/src/ledger.ts`: `{ format: 'libcon.ledger', version: '0.1', roomId,
+  title?, exportedAt, boards: [{ id, label, prompt?, entries: [{ text, by: { name, peer? }, at,
+  status? }] }], commitments: [{ text, by: { name, peer? }, due?, helpers: string[], at }] }`,
+  with caps of 3 boards, 200 entries per board, 200 commitments and 2000-character text.
+- **Seeding.** `start` accepts an optional `ledger`; seeded entries become `@board` cards with
+  `ledger` provenance and `kept: true`, owned by their same-room peer when on the roster and by
+  the `earlier` pseudo-owner otherwise. Imported text is read-only; its same-room author or a
+  facilitator may delete it. Ledger boards absent from the string are added; exceeding three
+  boards is refused `ledger-full`. Carried commitments live under `@ledger-commitment-<n>` as
+  `@board` cards and are open to owner or facilitator done/dropped marks.
+- **Bridge and tools.** `libcon://ledger` serves the current ledger over the agent's redacted
+  view; `keep_board_note` and `mark_commitment` map the new commands; `start_session` accepts
+  `ledger`; the CLI's `--ledger <path>` seeds a fresh session and rewrites the plain JSON file
+  (mode 0600, atomic) from the redacted view while hosting. A host injects an unapplied seed
+  into any `start` received while the session is fresh and does not overwrite the file before
+  then.
+- **Caps and privacy.** Board notes are refused past 2000 characters (`invalid`); keeping a
+  201st entry on a board is refused `ledger-board-full`; `seedLedger` refuses over 200
+  commitments or board entries (`ledger-full`); `ledgerOf` excludes held or author-only values
+  and clamps to the schema caps. `exportedAt` is capped at `8.64e15` ms.
+
+## 2026-12-22 — guest respondents
+
+Additive, no version bump (ADR 0047).
+
+- **Guest invite and consent commands.** `inviteGuest { name, seat, stepId, artifactId,
+  readBack? }` (`host:admit`) invites a one-artifact guest respondent and emits `guestInvited`;
+  `giveConsent {}` (relayable with `relayFor`) records consent as `guestConsented { peer, at,
+  relayedBy? }`. Guests hold no capabilities and are restricted to writing on their one
+  participant-scoped `score`, `choice` or `notes` artifact; other commands are refused
+  `guest-scope`, writes before consent `guest-consent`.
+- **External values and projections.** Guest-written `Artifact` values carry `external: true`
+  and render as `<name> (guest)`. A `flow-guest` body carries the guest projection (ask, own
+  values, consent, open, optional public read-back, no author names); guests never receive
+  room events or state. `libcon://progress` lists `guests` separately from `members`.
+- **Protocol and tools.** The protocol adds the `guest` peer/knock kind and the `flow-guest`
+  body; the bridge adds `invite_guest` and `give_consent`.
+
 ## 0.4.0-draft — custom structures and SVG boards
 
 Breaking (ADR 0040). `surface.layout` and its six layout kinds are removed. A structure

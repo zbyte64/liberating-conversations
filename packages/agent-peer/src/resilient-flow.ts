@@ -28,10 +28,17 @@ import {
   RESILIENCE_TIMING,
   actingCandidateOf,
   formatRemaining,
+  guestViewOf,
+  hasAnonymousScore,
+  isGuestMember,
+  isReachableMember,
   rankDeputies,
+  redactForAgent,
+  redactStateForViewer,
   snapshotOf,
   type Command,
   type FlowHost,
+  type Ledger,
   type LsStringPlan,
   type NoteOrigin,
   type PeerLivenessView,
@@ -290,17 +297,10 @@ export class ResilientFlow {
       if (this.#host) {
         if (options.resume !== undefined && this.#host !== null) {
           // The peers that stayed in the room were addressing the old socket: announce the
-          // host they should follow now and hand them the state it continued from.
-          this.#link.broadcast({
-            type: 'flow-host-elected',
-            peer: this.#ownPeer,
-            term: this.#term,
-          });
-          this.#link.broadcast({
-            type: 'flow-snapshot',
-            from: this.#ownPeer,
-            snapshot: snapshotOf(this.#host.state, this.#host.state.updatedAt),
-          });
+          // host they should follow now and hand them the state it continued from. A guest
+          // never gets the full snapshot: it gets its projection instead.
+          this.#announceHostElected();
+          this.#shareHostSnapshot(this.#host.state);
         }
         this.#startHost();
         if (options.resume !== undefined) this.#announce();
@@ -681,8 +681,9 @@ export class ResilientFlow {
       const member = roster.find((candidate) => candidate.peer === person.peer);
       if (member === undefined || banned.includes(person.peer)) continue;
       // A deputy replicates the room's whole ciphertext and may promote itself to state host:
-      // an agent is never one, whoever rank prefers.
+      // an agent or a guest respondent is never one, whoever rank prefers.
       if (member.agent === true) continue;
+      if (member.kind === 'guest' && member.guest !== undefined) continue;
       seen.add(person.peer);
       views.push({
         peer: person.peer,
@@ -888,6 +889,8 @@ export class ResilientFlow {
       ownerReclaim,
     });
     this.#host = this.inner.hostForShare;
+    const host = this.#host;
+    if (host === null) return;
     // The promoted browser runs its host commands through this layer too: the same commit
     // rule, the same election, one log.
     this.inner.setCommandHost((command) => this.#runHostCommand(command));
@@ -896,16 +899,72 @@ export class ResilientFlow {
     // goes out *before* the first election, which `#startHost` sends: a follower accepts an
     // election only from the host it follows, so an election that overtook the announcement
     // would be dropped and the room's deputy would arrive one heartbeat late.
-    this.#link.broadcast({ type: 'flow-host-elected', peer: this.#ownPeer, term: this.#term });
-    this.#link.broadcast({
-      type: 'flow-snapshot',
-      from: this.#ownPeer,
-      snapshot: snapshotOf(replica.state, replica.state.updatedAt),
-    });
+    this.#announceHostElected();
+    this.#shareHostSnapshot(host.state);
     // Now take the host role: this elects the first deputy (among the peers the announcement
     // has just reached) and starts the heartbeat.
     this.#startHost();
     this.#announce();
+  }
+
+  /**
+   * Announce the new state host. With no guest in the room this is the ordinary broadcast;
+   * once a guest is on the roster, every member is addressed directly (a guest must still
+   * hear the host-elected body, and ordinary broadcasts skip guests at the transport).
+   */
+  #announceHostElected(): void {
+    const body = {
+      type: 'flow-host-elected',
+      peer: this.#ownPeer,
+      term: this.#term,
+    };
+    if (!this.state.roster.some((member) => isGuestMember(member))) {
+      this.#link.broadcast(body);
+      return;
+    }
+    for (const member of this.state.roster) {
+      if (member.peer === this.#ownPeer || !isReachableMember(member)) continue;
+      this.#link.send(member.peer, body);
+    }
+  }
+
+  /**
+   * Hand the resumed or promoted state to the room. Members receive the ordinary snapshot
+   * (redacted per member while the string has an anonymous survey); each guest receives only
+   * its `flow-guest` projection, never the full state.
+   */
+  #shareHostSnapshot(state: SessionState): void {
+    const snapshot = snapshotOf(state, state.updatedAt);
+    const guests = state.roster.filter((member) => isGuestMember(member));
+    const anonymous = hasAnonymousScore(state);
+    if (guests.length === 0 && !anonymous) {
+      this.#link.broadcast({
+        type: 'flow-snapshot',
+        from: this.#ownPeer,
+        snapshot,
+      });
+      return;
+    }
+    for (const member of state.roster) {
+      if (isGuestMember(member) || member.peer === this.#ownPeer) continue;
+      if (!isReachableMember(member)) continue;
+      const viewState = !anonymous
+        ? state
+        : member.agent === true
+          ? redactForAgent(state, member.peer)
+          : redactStateForViewer(state, member.peer);
+      this.#link.send(member.peer, {
+        type: 'flow-snapshot',
+        from: this.#ownPeer,
+        snapshot: snapshotOf(viewState, state.updatedAt),
+      });
+    }
+    for (const guest of guests) {
+      if (!isReachableMember(guest)) continue;
+      const view = guestViewOf(state, guest.peer);
+      if (view === null) continue;
+      this.#link.send(guest.peer, { type: 'flow-guest', view });
+    }
   }
 
   #becomeDeputy(): void {
@@ -949,12 +1008,15 @@ export class ResilientFlow {
 
   /**
    * Re-seed the deputy's replica from the room state now (the host's events have landed). The
-   * nomination can arrive before the stream; this is called as traffic settles.
+   * nomination can arrive before the stream; this is called as traffic settles. A snapshot
+   * answer also re-seeds at the same seq: a new deputy may have been elected while its view
+   * replica still held the redacted member state, and its promotion needs the full state.
    */
-  adoptRoomState(): void {
+  adoptRoomState(force = false): void {
     const replica = this.#replica;
     if (!replica) return;
-    if (this.state.seq <= replica.state.seq) return;
+    if (this.state.seq < replica.state.seq) return;
+    if (!force && this.state.seq <= replica.state.seq) return;
     replica.receive({
       from: this.#hostPeer,
       body: {
@@ -1093,9 +1155,9 @@ export class ResilientFlow {
     this.#announce();
   }
 
-  start(structureId: string, plan?: LsStringPlan): void {
-    if (plan) this.inner.startString(plan);
-    else this.inner.start(structureId);
+  start(structureId: string, plan?: LsStringPlan, ledger?: Ledger): void {
+    if (plan) this.inner.startString(plan, ledger);
+    else this.inner.start(structureId, ledger);
   }
 
   /**
@@ -1104,8 +1166,8 @@ export class ResilientFlow {
    * the host's engine is the only place a session can be started, and it is reached through
    * {@link command}, which runs it here or sends it.
    */
-  startString(plan: LsStringPlan): void {
-    this.command({ type: 'start', string: plan });
+  startString(plan: LsStringPlan, ledger?: Ledger): void {
+    this.command({ type: 'start', string: plan, ...(ledger !== undefined ? { ledger } : {}) });
   }
 
   /** The seat secret this session holds; the page keeps it so a reload can prove the seat. */
@@ -1143,6 +1205,16 @@ export class ResilientFlow {
 
   finishStructure(): void {
     this.command({ type: 'finishStructure' });
+  }
+
+  /** Start the next run of a string with cadence (facilitator, `startNextRun`, ADR 0048). */
+  startNextRun(): void {
+    this.command({ type: 'startNextRun' });
+  }
+
+  /** Name this run's asker (facilitator, `setAsker`, ADR 0048). */
+  setAsker(peer: string): void {
+    this.command({ type: 'setAsker', peer });
   }
 
   nextStructure(): void {
@@ -1441,6 +1513,16 @@ export class ResilientFlow {
     this.command({ type: 'markBoardNote', boardId, noteId, status });
   }
 
+  /** Keep or unkeep this person's own entry on a ledger board (ADR 0046). */
+  keepBoardNote(boardId: string, noteId: string, keep: boolean): void {
+    this.command({ type: 'keepBoardNote', boardId, noteId, keep });
+  }
+
+  /** Mark a commitment done or dropped, or clear it back to open (ADR 0046). */
+  markCommitment(stepId: string, artifactId: string, status: 'done' | 'dropped' | null): void {
+    this.command({ type: 'markCommitment', stepId, artifactId, status });
+  }
+
   /** This person's place on one axis of a position artifact (`setPosition`), 0–1. */
   setPosition(artifactId: string, axis: string, value: number): void {
     this.command({ type: 'setPosition', artifactId, axis, value });
@@ -1595,7 +1677,7 @@ export class ResilientFlow {
       this.#captureStep(this.inner.state);
       // A nomination that arrived before this stream left the deputy holding less than the
       // room: keep its replica at least as current as the view, so a promotion resumes here.
-      this.adoptRoomState();
+      this.adoptRoomState(type === 'flow-snapshot');
       return;
     }
     if (from === this.#hostPeer) {

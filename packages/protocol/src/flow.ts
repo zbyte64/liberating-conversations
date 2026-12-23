@@ -108,8 +108,8 @@ export const flowKnockMessageSchema = z
      * would cycle): a knock names itself so the roster never guesses from a socket id.
      */
     name: z.string().trim().min(1).max(64).optional(),
-    /** How the peer joined: `browser`, `node` or `bridge`. */
-    kind: z.enum(['browser', 'node', 'bridge']).optional(),
+    /** How the peer joined: `browser`, `node`, `bridge` or a guest respondent link. */
+    kind: z.enum(['browser', 'node', 'bridge', 'guest']).optional(),
     /** True for an agent peer (a badge, the exclusion rules and the default scopes follow). */
     agent: z.boolean().default(false),
     /**
@@ -135,8 +135,19 @@ export const flowRefusalMessageSchema = z
   })
   .meta({ id: 'FlowRefusalBody' });
 
+/** The state host sends a guest respondent only this projection (ADR 0047). */
+export const flowGuestMessageSchema = z
+  .object({
+    type: z.literal('flow-guest'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    view: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .meta({ id: 'FlowGuestBody' });
+
 export type FlowCommandBody = z.infer<typeof flowCommandMessageSchema>;
 export type FlowEventBody = z.infer<typeof flowEventMessageSchema>;
+export type FlowGuestBody = z.infer<typeof flowGuestMessageSchema>;
 export type FlowSnapshotRequestBody = z.infer<typeof flowSnapshotRequestMessageSchema>;
 export type FlowSnapshotBody = z.infer<typeof flowSnapshotMessageSchema>;
 export type FlowKnockBody = z.infer<typeof flowKnockMessageSchema>;
@@ -298,6 +309,7 @@ export type FlowIdentityBody = z.infer<typeof flowIdentityMessageSchema>;
 export const flowMessageSchemas = [
   flowCommandMessageSchema,
   flowEventMessageSchema,
+  flowGuestMessageSchema,
   flowSnapshotRequestMessageSchema,
   flowSnapshotMessageSchema,
   flowKnockMessageSchema,

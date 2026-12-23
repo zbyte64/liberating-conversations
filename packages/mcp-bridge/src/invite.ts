@@ -85,3 +85,16 @@ export function personalInviteUrl(invite: BridgeInvite, code: string): string {
   url.hash = `k=${invite.roomKey}&m=${code}`;
   return url.toString();
 }
+
+/**
+ * A guest respondent link for an already-minted guest secret: `/r/<roomId>#k=<key>&g=<secret>`
+ * (ADR 0047). The fragment carries both secrets and never reaches a server.
+ */
+export function guestInviteUrl(invite: BridgeInvite, code: string): string {
+  const url = new URL(
+    `r/${encodeURIComponent(invite.roomId)}`,
+    `${new URL(invite.origin).origin}/`,
+  );
+  url.hash = `k=${invite.roomKey}&g=${code}`;
+  return url.toString();
+}

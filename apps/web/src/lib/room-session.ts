@@ -23,6 +23,8 @@ export type RoomPhase = 'error' | 'name' | 'lobby' | 'admitted' | 'denied';
 export interface RosterEntry {
   readonly peerId: string;
   readonly name: string;
+  /** True for a guest respondent (ADR 0047): the door keeps it out of chat and the roster. */
+  readonly guest?: boolean;
 }
 
 /** One pending knock, as the host sees it. */

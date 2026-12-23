@@ -67,7 +67,8 @@
   /** Everyone seated human who is not presenting: the audience the stations need. */
   const listenerCount = $derived(
     view.roster.filter(
-      (member) => !member.agent && !stationCards.some((card) => card.owner === member.peer),
+      (member) =>
+        !member.agent && !member.guest && !stationCards.some((card) => card.owner === member.peer),
     ).length,
   );
   /** The plenary is the last step, after the last round's feedback: nothing rotates after that. */

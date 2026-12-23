@@ -36,6 +36,9 @@
             "$ref": "#/$defs/StringStep"
           }
         },
+        "cadence": {
+          "$ref": "#/$defs/Cadence"
+        },
         "boards": {
           "maxItems": 3,
           "type": "array",
@@ -246,6 +249,35 @@
         "toArtifact"
       ]
     },
+    "Cadence": {
+      "type": "object",
+      "properties": {
+        "every": {
+          "type": "string",
+          "enum": [
+            "day",
+            "week",
+            "fortnight",
+            "month"
+          ]
+        },
+        "start": {
+          "default": "hand",
+          "type": "string",
+          "enum": [
+            "hand",
+            "auto"
+          ]
+        },
+        "asker": {
+          "type": "string",
+          "const": "rotate"
+        }
+      },
+      "required": [
+        "every"
+      ]
+    },
     "SideBoard": {
       "type": "object",
       "properties": {
@@ -262,6 +294,9 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "keep": {
+          "type": "boolean"
         }
       },
       "required": [

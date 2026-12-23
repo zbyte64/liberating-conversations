@@ -2,6 +2,7 @@
   "format": "libcon.session",
   "version": "0.1",
   "roomId": "room_golden_0001",
+  "run": 1,
   "exportedAt": 1700000900000,
   "snapshot": {
     "seq": 45,
@@ -845,6 +846,14 @@
         }
       ],
       "stopped": true,
+      "run": 1,
+      "runs": [
+        {
+          "run": 1,
+          "startedAt": 1700000480000,
+          "endedAt": 1700001320000
+        }
+      ],
       "banned": [],
       "settings": {},
       "clusters": [],
@@ -857,276 +866,6 @@
     }
   },
   "events": [
-    {
-      "seq": 1,
-      "at": 1700000030000,
-      "by": "host",
-      "event": {
-        "type": "memberJoined",
-        "member": {
-          "peer": "p0",
-          "name": "Hosty",
-          "capabilities": [
-            "observe",
-            "contribute",
-            "organize",
-            "facilitate",
-            "design",
-            "host:admit",
-            "host:grant",
-            "host:kick",
-            "host:settings"
-          ],
-          "agent": false,
-          "joinedAt": 0
-        }
-      }
-    },
-    {
-      "seq": 2,
-      "at": 1700000060000,
-      "by": "p1",
-      "event": {
-        "type": "lobbyJoined",
-        "knock": {
-          "peer": "p1",
-          "name": "Ada",
-          "agent": false,
-          "requested": [],
-          "at": 1700000060000
-        }
-      }
-    },
-    {
-      "seq": 3,
-      "at": 1700000090000,
-      "by": "p0",
-      "event": {
-        "type": "memberJoined",
-        "member": {
-          "peer": "p1",
-          "name": "Ada",
-          "capabilities": [
-            "observe",
-            "contribute",
-            "organize",
-            "design"
-          ],
-          "agent": false,
-          "joinedAt": 1
-        }
-      }
-    },
-    {
-      "seq": 4,
-      "at": 1700000120000,
-      "by": "p2",
-      "event": {
-        "type": "lobbyJoined",
-        "knock": {
-          "peer": "p2",
-          "name": "Bo",
-          "agent": false,
-          "requested": [],
-          "at": 1700000120000
-        }
-      }
-    },
-    {
-      "seq": 5,
-      "at": 1700000150000,
-      "by": "p0",
-      "event": {
-        "type": "memberJoined",
-        "member": {
-          "peer": "p2",
-          "name": "Bo",
-          "capabilities": [
-            "observe",
-            "contribute",
-            "organize",
-            "design"
-          ],
-          "agent": false,
-          "joinedAt": 2
-        }
-      }
-    },
-    {
-      "seq": 6,
-      "at": 1700000180000,
-      "by": "p3",
-      "event": {
-        "type": "lobbyJoined",
-        "knock": {
-          "peer": "p3",
-          "name": "Cy",
-          "agent": false,
-          "requested": [],
-          "at": 1700000180000
-        }
-      }
-    },
-    {
-      "seq": 7,
-      "at": 1700000210000,
-      "by": "p0",
-      "event": {
-        "type": "memberJoined",
-        "member": {
-          "peer": "p3",
-          "name": "Cy",
-          "capabilities": [
-            "observe",
-            "contribute",
-            "organize",
-            "design"
-          ],
-          "agent": false,
-          "joinedAt": 3
-        }
-      }
-    },
-    {
-      "seq": 8,
-      "at": 1700000240000,
-      "by": "p4",
-      "event": {
-        "type": "lobbyJoined",
-        "knock": {
-          "peer": "p4",
-          "name": "Dee",
-          "agent": false,
-          "requested": [],
-          "at": 1700000240000
-        }
-      }
-    },
-    {
-      "seq": 9,
-      "at": 1700000270000,
-      "by": "p0",
-      "event": {
-        "type": "memberJoined",
-        "member": {
-          "peer": "p4",
-          "name": "Dee",
-          "capabilities": [
-            "observe",
-            "contribute",
-            "organize",
-            "design"
-          ],
-          "agent": false,
-          "joinedAt": 4
-        }
-      }
-    },
-    {
-      "seq": 10,
-      "at": 1700000300000,
-      "by": "p5",
-      "event": {
-        "type": "lobbyJoined",
-        "knock": {
-          "peer": "p5",
-          "name": "Eve",
-          "agent": false,
-          "requested": [],
-          "at": 1700000300000
-        }
-      }
-    },
-    {
-      "seq": 11,
-      "at": 1700000330000,
-      "by": "p0",
-      "event": {
-        "type": "memberJoined",
-        "member": {
-          "peer": "p5",
-          "name": "Eve",
-          "capabilities": [
-            "observe",
-            "contribute",
-            "organize",
-            "design"
-          ],
-          "agent": false,
-          "joinedAt": 5
-        }
-      }
-    },
-    {
-      "seq": 12,
-      "at": 1700000360000,
-      "by": "p6",
-      "event": {
-        "type": "lobbyJoined",
-        "knock": {
-          "peer": "p6",
-          "name": "Fay",
-          "agent": false,
-          "requested": [],
-          "at": 1700000360000
-        }
-      }
-    },
-    {
-      "seq": 13,
-      "at": 1700000390000,
-      "by": "p0",
-      "event": {
-        "type": "memberJoined",
-        "member": {
-          "peer": "p6",
-          "name": "Fay",
-          "capabilities": [
-            "observe",
-            "contribute",
-            "organize",
-            "design"
-          ],
-          "agent": false,
-          "joinedAt": 6
-        }
-      }
-    },
-    {
-      "seq": 14,
-      "at": 1700000420000,
-      "by": "p7",
-      "event": {
-        "type": "lobbyJoined",
-        "knock": {
-          "peer": "p7",
-          "name": "Gus",
-          "agent": false,
-          "requested": [],
-          "at": 1700000420000
-        }
-      }
-    },
-    {
-      "seq": 15,
-      "at": 1700000450000,
-      "by": "p0",
-      "event": {
-        "type": "memberJoined",
-        "member": {
-          "peer": "p7",
-          "name": "Gus",
-          "capabilities": [
-            "observe",
-            "contribute",
-            "organize",
-            "design"
-          ],
-          "agent": false,
-          "joinedAt": 7
-        }
-      }
-    },
     {
       "seq": 16,
       "at": 1700000480000,
@@ -1553,7 +1292,8 @@
         "rotation": null,
         "roleRound": null,
         "stationWalk": null,
-        "skipped": []
+        "skipped": [],
+        "run": 1
       }
     },
     {

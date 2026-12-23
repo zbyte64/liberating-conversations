@@ -179,3 +179,41 @@ playbooks are regenerated.
   release, spread per criterion and total ordering, anonymous aggregate-only readable/redacted
   state/event output, the three-answer floor, anonymous-closed refusal, async gate quorum
   closure on a score answer, and string-file round trips for the shipped structures.
+
+## Amended — raw answers stay on the host and its standby
+
+The original §4 said every device in the room receives the raw answers. That is no longer
+true for an anonymous survey, and the step copy now says so:
+
+> Anonymous — names are never shown, only totals. Only the host's device and its standby
+> hold the raw answers.
+
+- **Per-peer fan-out.** As soon as the room's string carries an anonymous score artifact
+  (`hasAnonymousScore`), the state host stops room-wide event broadcasts and uses the same
+  peer-by-peer path as guest mode (ADR 0047). Every non-host, non-deputy human member gets
+  each `flow-event` batch passed through `redactEventForViewer(state, event, viewer)` and
+  every snapshot/resync through `redactStateForViewer(state, viewer)`. A room with no
+  anonymous score artifact keeps the ordinary broadcast path.
+- **What a member holds.** A member's copy keeps their own per-person records (so their
+  selection shows before the reveal and a re-answer still replaces it) beside one synthetic
+  aggregate record (`owner: 'anonymous'`) of everyone else's records. `aggregateScoreText`
+  records the number of other respondents and applies the three-answer floor using the
+  member's own answers too; an aggregate is omitted from a member's copy when nobody else
+  has answered. `redactEventForViewer` keeps a member's own `scored` events and replaces other
+  people's with that aggregate record, so live totals stay current without ever carrying
+  another person's `scored` payload. `stepStarted`, `sessionStarted` and `summarized` event
+  artifact lists are redacted the same way.
+- **Standby and migration.** The state host's device and the replicating deputy hold the
+  raw room state because the deputy must be able to take over (ADR 0026). When the deputy
+  changes, the new deputy is announced first and then handed a full raw snapshot; its view
+  replica re-syncs from the host's raw snapshot as well. After a host migration the promoted
+  host continues the per-peer redaction for every other member. Agents keep the
+  `redactForAgent` boundary (aggregate-only anonymous scores).
+- **Exports.** `session-export` already passes the exporter as `viewer`; it uses the same
+  `redactStateForViewer`/`redactEventForViewer`, so a member's exported JSON keeps their own
+  answers and the aggregate of the others, never another person's raw anonymous record.
+- **What it still is not.** Anonymity remains a view/export contract, not encryption: the
+  host's device and its standby hold the raw answers, and anyone who can read those devices
+  or the room key on them can see them. It also does not stop a member from trying to infer
+  who answered from timing or from the totals themselves; the floor hides small groups, not
+  every correlation. Facilitators should still say plainly what is and is not protected.

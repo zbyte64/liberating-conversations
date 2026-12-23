@@ -1302,15 +1302,15 @@ may scale them.
 **Visibility:** `all`: `respond`, `read`, `focus`.
 
 **Tips:**
-- Say plainly that names are never shown, only totals — and that it is not a secret ballot, because every device in the room receives the raw answers.
+- Say plainly that names are never shown, only totals — only the host's device and its standby hold the raw answers.
 - Read the spread on each question before choosing a next step; a question with fewer than three answers shows no totals, and green is the baseline.
 - Pick one next step the team can act on before the next pulse, not a list of good intentions.
 
 **Steps:**
 - `respond` · **Answer the pulse** · solo · 3 min · `all`
-  - **Prompt:** For each question choose Red, Amber or Green: how is it right now? Names are never shown, only totals. It is not a secret ballot: every device in the room receives the raw answers.
-  - **Say:** Answer six quick questions about how the team is doing: red, amber or green for each. Names are never shown, only totals — not a secret ballot, since every device in the room receives the raw answers.
-  - **Note:** Announce the anonymity plainly before anyone answers: names are never shown, only totals, and it is not a secret ballot because every device in the room receives the raw answers. Nobody has to explain an answer.
+  - **Prompt:** For each question choose Red, Amber or Green: how is it right now? Names are never shown, only totals. Only the host's device and its standby hold the raw answers.
+  - **Say:** Answer six quick questions about how the team is doing: red, amber or green for each. Names are never shown, only totals — only the host's device and its standby hold the raw answers.
+  - **Note:** Announce the anonymity plainly before anyone answers: names are never shown, only totals; only the host's device and its standby hold the raw answers. Nobody has to explain an answer.
   - **Held:** `pulse` (step-end)
 - `read` · **Read the pulse** · all · 5 min · `all`
   - **Prompt:** The totals are open as a spread on each question. Where is the team green, where amber or red, and where do the answers disagree? A question with fewer than three answers keeps its totals hidden so nobody is singled out; nothing here says who answered what.

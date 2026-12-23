@@ -248,7 +248,19 @@ The definitions are data; these declarations are the choices available when adap
   themselves (a facilitator may free a seat for someone away); agents never sit.
 - **Side boards (`boards`).** 0–3 string-level boards (`parking-lot`, `agreements`, `decisions`
   shipped) outlive every step and structure, are visible to agents too, and are reviewed in
-  Next Step. Offer `parking-lot` when the session will generate off-topic items.
+  Next Step. Offer `parking-lot` when the session will generate off-topic items. A board with
+  `keep: true` is a **ledger board** (ADR 0046): only entries their own author marks Keep go
+  into the room's ledger file for the next run; others' entries stay theirs (never mark Keep
+  for someone). Open commitments from the run go into the ledger too. A facilitator can bring
+  a ledger file in before starting a string, and a bridge `--ledger <path>` can keep the plain
+  JSON file for a long-running room.
+- **Cadence (`cadence`).** A string can repeat on a schedule: `cadence: { every: 'day' | 'week'
+  | 'fortnight' | 'month', start: 'hand' | 'auto', asker?: 'rotate' }` (ADR 0048). Reach for it
+  on retros, check-ins and weekly updates. Mark the boards whose entries should outlive a run
+  `keep: true` and write commitments as promises: kept entries and open commitments carry into
+  the next run with their owners; everything else stays in each run's export. Default to
+  `start: 'hand'`; `asker: 'rotate'` hands each run's opening question to the next human in
+  join order. Starter templates ship without cadence; set it when the string repeats.
 - **Commitment v2.** `due` asks for a by-when date; `joinable` lets others add themselves as
   helpers (never to their own commitment).
 - **Chains of compatibility.** A structure declares `serves` (up to three stuck rungs),

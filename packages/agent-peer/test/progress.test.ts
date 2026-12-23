@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { LsStringPlan } from '@libcon/engine';
+import { invitedPeerId, seatHash, type LsStringPlan } from '@libcon/engine';
 import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
 
 import { FlowSession } from '../src/flow-session.js';
@@ -124,5 +124,33 @@ describe('progressOf', () => {
       nudged: false,
       lastDigestAt: null,
     });
+  });
+
+  it('lists guests separately from members with counts only', () => {
+    const host = hostSession();
+    const seat = seatHash('cd'.repeat(32));
+    const guest = invitedPeerId(seat);
+    host.startString(excludedPlan());
+    host.command({
+      type: 'inviteGuest',
+      name: 'Outside',
+      seat,
+      stepId: 'wait',
+      artifactId: 'ideas',
+    });
+    host.command({ type: 'giveConsent', relayFor: guest });
+    host.command({
+      type: 'postNote',
+      artifactId: 'ideas',
+      text: 'guest idea text',
+      relayFor: guest,
+    });
+    const progress = progressOf(host.state, host.view());
+    expect(progress.members.map((member) => member.peer)).not.toContain(guest);
+    expect(progress.guests).toEqual([
+      { peer: guest, name: 'Outside', answered: true, consented: true },
+    ]);
+    const serialized = JSON.stringify(progress);
+    expect(serialized).not.toContain('guest idea text');
   });
 });

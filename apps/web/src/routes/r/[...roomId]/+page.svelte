@@ -5,9 +5,13 @@
   import { SvelteMap } from 'svelte/reactivity';
 
   import {
+    buildGuestInviteUrl,
     buildInviteUrl,
     buildPersonalInviteUrl,
+    readGuestSecretFromHash,
     readMemberSecretFromHash,
+    recallGuestSecret,
+    rememberGuestSecret,
     toRoomWebSocketUrl,
   } from '#lib/urls';
   import {
@@ -26,8 +30,21 @@
     type OwnerAwayView,
     type ResilientFlow,
   } from '@libcon/agent-peer';
-  import { isCustomStructureId, resolveStructure, type LsString } from '@libcon/structures';
-  import { formatRemaining, invitedPeerId, seatHash, type SessionState } from '@libcon/engine';
+  import {
+    isCustomStructureId,
+    resolveStructure,
+    type Ledger,
+    type LsString,
+  } from '@libcon/structures';
+  import {
+    currentStep,
+    formatRemaining,
+    invitedPeerId,
+    seatHash,
+    type GuestView,
+    type ScoreValue,
+    type SessionState,
+  } from '@libcon/engine';
   import {
     consumeRoomCreated,
     loadDisplayName,
@@ -44,16 +61,19 @@
   import { setNoteActions } from '#lib/surfaces/note-actions';
   import { attachInkFlow, configureInkRoster, initInkChoice } from '#lib/notes/ink-choice.svelte';
   import SideBoards from '#lib/surfaces/SideBoards.svelte';
+  import OpenCommitments from '#lib/surfaces/OpenCommitments.svelte';
   import { surfaceFor } from '#lib/surfaces/index';
   import { kindOf } from '#lib/surfaces/motion-kind';
   import SessionExport from '#lib/SessionExport.svelte';
   import { indexedDbHistoryStore, type HistoryStore } from '#lib/history.js';
+  import { ledgerSummary, parseLedgerText } from '#lib/ledger.js';
   import { liveRemaining } from '#lib/live-timer.js';
   import { exportSessionJson, type SessionFile } from '#lib/session-export.js';
   import LsBuilder from '#lib/LsBuilder.svelte';
   import StructureCard from '#lib/StructureCard.svelte';
   import { build, draftFromPlan, loadLocally, saveLocally, type BuilderDraft } from '#lib/builder';
   import ActivityLog from '#lib/ActivityLog.svelte';
+  import { cadenceEveryPhrase } from '#lib/cadence';
   import Stage from '#lib/ui/Stage.svelte';
   import Rail, { type RailItem } from '#lib/ui/Rail.svelte';
   import Sheet from '#lib/ui/Sheet.svelte';
@@ -67,6 +87,9 @@
   import { waitingLine } from '#lib/room/cohort-state';
   import Door from '#lib/room/Door.svelte';
   import PersonalLinks from '#lib/room/PersonalLinks.svelte';
+  import GuestLinks from '#lib/room/GuestLinks.svelte';
+  import GuestPage from '#lib/room/GuestPage.svelte';
+  import { GuestSession, type GuestRefusal } from '#lib/guest-session';
   import Proposals from '#lib/room/Proposals.svelte';
   import Roster from '#lib/room/Roster.svelte';
   import StepAnchor from '#lib/room/StepAnchor.svelte';
@@ -101,6 +124,7 @@
     clearRejoinToken,
     indexedDbSessionStore,
     loadRejoinToken,
+    newSeatSecret,
     restoreEnabled,
     saveRejoinToken,
     setRestoreEnabled,
@@ -111,17 +135,50 @@
 
   let { data } = $props();
 
+  /** A ledger file the facilitator chose to bring into the coming run, and its one-line summary. */
+  let ledgerSeed = $state<Ledger | null>(null);
+  let ledgerImportSummary = $state('');
+  let ledgerImportError = $state('');
+
+  function chooseLedger(event: Event): void {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    void file.text().then((text) => {
+      const result = parseLedgerText(text);
+      if (!result.ok) {
+        ledgerSeed = null;
+        ledgerImportSummary = '';
+        ledgerImportError = result.error;
+        return;
+      }
+      try {
+        const summary = ledgerSummary(result.ledger);
+        ledgerSeed = result.ledger;
+        ledgerImportSummary = summary;
+        ledgerImportError = '';
+      } catch (error) {
+        ledgerSeed = null;
+        ledgerImportSummary = '';
+        ledgerImportError =
+          error instanceof Error ? error.message : 'That ledger could not be read.';
+      }
+    });
+  }
+
   /**
    * Start the session: on the LS string this browser built (the builder page saves it in
    * localStorage) when there is one that still reads back, else on the default structure. The
-   * plans travel with the start command, so every peer can run the string.
+   * plans travel with the start command, so every peer can run the string. A ledger chosen
+   * before start seeds the run with its kept entries and open commitments (ADR 0046).
    */
   function startSession(): void {
     if (!flow) return;
+    const seed = ledgerSeed ?? undefined;
     // A string the room accepted (design mode) is the string: run exactly that plan rather
     // than the builder draft this browser happens to have.
     if (flow.state.stringIndex === null && flow.state.string.id !== 'none') {
-      flow.startString(flow.state.string);
+      flow.startString(flow.state.string, seed);
       return;
     }
     const built =
@@ -129,11 +186,11 @@
     if (built && built.entries.length > 0) {
       const result = build(built);
       if (result.ok) {
-        flow.startString(planForString(result.string));
+        flow.startString(planForString(result.string), seed);
         return;
       }
     }
-    flow.start(DEFAULT_STRUCTURE);
+    flow.start(DEFAULT_STRUCTURE, undefined, seed);
   }
 
   /**
@@ -166,6 +223,110 @@
     personalLinkSeq += 1;
     personalLinks = [{ id: personalLinkSeq, name: trimmed, url }, ...personalLinks];
     flow?.command({ type: 'inviteMember', name: trimmed, seat: seatHash(secret) });
+  }
+  /** Guest links minted on this host page, newest first (ADR 0047). */
+  let guestLinks = $state<
+    readonly {
+      readonly id: number;
+      readonly name: string;
+      readonly artifactLabel: string;
+      readonly url: string;
+    }[]
+  >([]);
+  let guestLinkSeq = 0;
+  /** True when this page was opened from a guest link (`#k=…&g=…`). */
+  let guestArrival = $state(false);
+  let guestSession = $state<GuestSession | null>(null);
+  let guestView = $state<GuestView | null>(null);
+  let guestRefusal = $state<GuestRefusal | null>(null);
+  let guestError = $state('');
+  let guestLoading = $state(true);
+  /** The step and artifacts a guest may answer right now, for the facilitator's invite form. */
+  const guestArtifacts = $derived.by(() => {
+    const state = flow?.state;
+    const step = state ? currentStep(state) : undefined;
+    if (!step) return [];
+    return step.artifacts
+      .filter(
+        (artifact) =>
+          artifact.scope === 'participant' &&
+          (artifact.kind === 'score' || artifact.kind === 'choice' || artifact.kind === 'notes'),
+      )
+      .map((artifact) => ({ id: artifact.id, label: artifact.label ?? artifact.id }));
+  });
+  const guestAnswerStepId = $derived.by(() => {
+    const state = flow?.state;
+    return state ? (currentStep(state)?.id ?? '') : '';
+  });
+  const guestReadBackOptions = $derived.by(
+    (): readonly {
+      readonly stepId: string;
+      readonly artifactId: string;
+      readonly label: string;
+      readonly anonymous?: true;
+    }[] => {
+      const state = flow?.state;
+      const step = state ? currentStep(state) : undefined;
+      if (!step) return [];
+      return step.artifacts.map((artifact) => ({
+        stepId: step.id,
+        artifactId: artifact.id,
+        label: artifact.label ?? artifact.id,
+        ...(artifact.kind === 'score' && artifact.anonymous === true
+          ? { anonymous: true as const }
+          : {}),
+      }));
+    },
+  );
+  /** A newly invited guest: the secret goes into the guest link, its hash into the room. */
+  function inviteGuest(
+    name: string,
+    artifactId: string,
+    readBack?: { readonly stepId: string; readonly artifactId: string },
+  ): void {
+    const trimmed = name.trim();
+    const state = flow?.state;
+    const step = state ? currentStep(state) : undefined;
+    if (trimmed === '' || roomKeyValue === '' || !flow || !step) return;
+    const secret = newSeatSecret();
+    const url = buildGuestInviteUrl(origin, data.roomId, roomKeyValue, secret);
+    const label =
+      step.artifacts.find((artifact) => artifact.id === artifactId)?.label ?? artifactId;
+    guestLinkSeq += 1;
+    guestLinks = [{ id: guestLinkSeq, name: trimmed, artifactLabel: label, url }, ...guestLinks];
+    flow.command({
+      type: 'inviteGuest',
+      name: trimmed,
+      seat: seatHash(secret),
+      stepId: step.id,
+      artifactId,
+      ...(readBack !== undefined ? { readBack } : {}),
+    });
+  }
+  let guestKnockTimer: ReturnType<typeof setInterval> | null = null;
+  let guestTeardown: (() => void) | null = null;
+  function guestScore(
+    artifactId: string,
+    target: {
+      readonly noteId?: string;
+      readonly criterion?: string;
+      readonly question?: string;
+      readonly value: ScoreValue;
+    },
+  ): void {
+    guestSession?.command({ type: 'score', artifactId, ...target });
+  }
+  function guestChoose(artifactId: string, noteId: string, option: string | null): void {
+    guestSession?.command({ type: 'choose', artifactId, noteId, option });
+  }
+  function guestPostNote(artifactId: string, text: string): void {
+    guestSession?.command({ type: 'postNote', artifactId, text });
+  }
+  function guestEditNote(artifactId: string, noteId: string, text: string): void {
+    guestSession?.command({ type: 'editNote', artifactId, noteId, text });
+  }
+  function guestDeleteNote(artifactId: string, noteId: string): void {
+    guestSession?.command({ type: 'deleteNote', artifactId, noteId });
   }
   let isHost = $state(false);
   /** An invite arrival (not this tab's room, not a room it hosted): only ever a guest. */
@@ -489,7 +650,11 @@
     session.openDoor(
       flow.state.roster
         .filter((member) => member.peer !== own)
-        .map((member) => ({ peerId: member.peer, name: member.name })),
+        .map((member) => ({
+          peerId: member.peer,
+          name: member.name,
+          ...(member.kind === 'guest' && member.guest !== undefined ? { guest: true } : {}),
+        })),
     );
   }
 
@@ -837,6 +1002,85 @@
     }
     roomKeyValue = roomKey;
     const memberSecret = readMemberSecretFromHash(hash);
+    const guestSecret =
+      memberSecret === null
+        ? (readGuestSecretFromHash(hash) ?? recallGuestSecret(data.roomId, window.sessionStorage))
+        : null;
+    if (guestSecret !== null) {
+      // A guest link (ADR 0047): a minimal one-artifact page, never the room UI or its state.
+      guestArrival = true;
+      rememberGuestSecret(data.roomId, guestSecret, window.sessionStorage);
+      stripKeyFromAddress(hash);
+      const created = roomSessionFor(setup, {
+        name: 'Guest',
+        participantKind: 'guest',
+      });
+      const client = new GuestSession({
+        seat: seatHash(guestSecret),
+        secret: guestSecret,
+        name: 'Guest',
+      });
+      guestSession = client;
+      const stopClient = client.onChange((next, refusal) => {
+        guestView = next;
+        guestRefusal = refusal;
+        guestLoading = false;
+        if (next !== null && guestKnockTimer !== null) {
+          clearInterval(guestKnockTimer);
+          guestKnockTimer = null;
+        }
+      });
+      const stopApp = created.onApp((_from, topic, payload) => client.receive(topic, payload));
+      let attached = false;
+      let knockAttempts = 0;
+      const stop = created.onChange((next) => {
+        view = next;
+        if (next.phase === 'error') {
+          guestError = next.errorMessage;
+          guestLoading = false;
+        }
+        if (next.phase === 'admitted' && !attached) {
+          attached = true;
+          const transport = created.transport;
+          const send = transport?.app;
+          if (send !== undefined && transport !== null) {
+            client.attach(
+              { app: (topic, payload) => send.call(transport, topic, payload) },
+              next.ownPeerId,
+            );
+          }
+          client.claim();
+          client.resync();
+          if (guestKnockTimer !== null) clearInterval(guestKnockTimer);
+          guestKnockTimer = setInterval(() => {
+            knockAttempts += 1;
+            if (guestView !== null || knockAttempts > 10) {
+              if (guestKnockTimer !== null) clearInterval(guestKnockTimer);
+              guestKnockTimer = null;
+              return;
+            }
+            client.claim();
+            client.resync();
+          }, 1_000);
+        }
+      });
+      guestTeardown = () => {
+        stop();
+        stopApp();
+        stopClient();
+        created.close();
+        if (guestKnockTimer !== null) {
+          clearInterval(guestKnockTimer);
+          guestKnockTimer = null;
+        }
+        guestSession = null;
+      };
+      void created.start(false, seatHash(guestSecret));
+      return () => {
+        guestTeardown?.();
+        guestTeardown = null;
+      };
+    }
     personalArrival = memberSecret !== null;
     if (memberSecret !== null) {
       // A personal link's secret is this member's seat secret: keep it like a rejoin token so
@@ -1082,6 +1326,7 @@
       ) as SessionFile;
       await historyStore.save({
         roomId: data.roomId,
+        run: flow.state.run ?? 1,
         title: flow.state.string.title,
         savedAt: Date.now(),
         participantCount: flow.state.roster.length,
@@ -1194,6 +1439,13 @@
   const running = $derived(admitted && started);
   /** A summary screen is up between structures (or after the last): it shares the step's stage line. */
   const showingSummary = $derived(admitted && flowView !== null && flowView.summary !== null);
+  /** "Ada asks this time", when askers rotate (ADR 0048). */
+  const askerLine = $derived.by(() => {
+    const peer = flowView?.cadence?.asker ?? null;
+    if (peer === null) return '';
+    const name = flowView?.roster.find((member) => member.peer === peer)?.name;
+    return name === undefined ? '' : `${name} asks this time`;
+  });
   /** A running step or a summary: the compact top line with progress and the name chip. */
   const sessionStage = $derived(running || showingSummary);
   /** Admitted, before the first structure starts (a summary or the end is not "before"). */
@@ -1527,8 +1779,15 @@
   const hasAgents = $derived(agentPeers.some((agent) => agent.removed !== true));
 
   /** Open (unaddressed) side-board items: the drawer's badge. */
-  const boardOpenCount = $derived(flowView ? openBoardCount(flowView.boards) : 0);
-  const hasBoards = $derived((flowView?.boards.length ?? 0) > 0);
+  const boardOpenCount = $derived(
+    flowView
+      ? openBoardCount(flowView.boards) +
+          flowView.openCommitments.filter((commitment) => commitment.status === undefined).length
+      : 0,
+  );
+  const hasBoards = $derived(
+    (flowView?.boards.length ?? 0) > 0 || (flowView?.openCommitments.length ?? 0) > 0,
+  );
 
   const railItems = $derived<RailItem[]>([
     {
@@ -1918,6 +2177,31 @@
         </button>
       {/if}
 
+      {#if flowView.canFacilitate}
+        <section class="flex flex-col gap-2" data-testid="ledger-import-section">
+          <label class="flex flex-col gap-1.5">
+            <span class="label-caps opacity-75">Bring in a ledger</span>
+            <input
+              type="file"
+              accept="application/json,.json"
+              class="file-input file-input-sm"
+              data-testid="ledger-import"
+              onchange={chooseLedger}
+            />
+          </label>
+          {#if ledgerImportSummary}
+            <p class="text-sm opacity-80" data-testid="ledger-import-summary">
+              {ledgerImportSummary}
+            </p>
+          {/if}
+          {#if ledgerImportError}
+            <p class="text-sm opacity-80" role="alert" data-testid="ledger-import-error">
+              {ledgerImportError}
+            </p>
+          {/if}
+        </section>
+      {/if}
+
       {#if view.isHost}
         {@render inviteSection()}
       {/if}
@@ -1987,16 +2271,25 @@
 {/snippet}
 
 {#snippet overlayNode()}
-  {#if flowView && flowView.boards.length > 0}
+  {#if flowView && hasBoards}
     <Sheet bind:open={boardsOpen} id="sheet-boards" title="Side boards" testid="sheet-boards" wide>
+      <OpenCommitments
+        commitments={flowView.openCommitments}
+        ownPeerId={flow?.ownPeerId ?? ''}
+        canFacilitate={flowView.canFacilitate}
+        onMarkCommitment={(stepId, artifactId, status) =>
+          flow?.markCommitment(stepId, artifactId, status)}
+      />
       <SideBoards
         boards={flowView.boards}
         ownPeerId={flow?.ownPeerId ?? ''}
         openFirst={isNextStepStep(flowView)}
+        canFacilitate={flowView.canFacilitate}
         onPostBoardNote={(boardId, text) => flow?.postBoardNote(boardId, text)}
         onEditBoardNote={(boardId, noteId, text) => flow?.editBoardNote(boardId, noteId, text)}
         onDeleteBoardNote={(boardId, noteId) => flow?.deleteBoardNote(boardId, noteId)}
         onMarkBoardNote={(boardId, noteId, status) => flow?.markBoardNote(boardId, noteId, status)}
+        onKeepBoardNote={(boardId, noteId, keep) => flow?.keepBoardNote(boardId, noteId, keep)}
       />
     </Sheet>
   {/if}
@@ -2099,8 +2392,15 @@
       wide
     >
       {#if canAdmit && roomKeyValue !== ''}
-        <div class="mb-8">
+        <div class="mb-8 flex flex-col gap-6">
           <PersonalLinks links={personalLinks} onInvite={inviteMember} />
+          <GuestLinks
+            artifacts={guestArtifacts}
+            answerStepId={guestAnswerStepId}
+            readBackOptions={guestReadBackOptions}
+            links={guestLinks}
+            onInvite={inviteGuest}
+          />
         </div>
       {/if}
       <ConsolePanel
@@ -2232,6 +2532,9 @@
       {#if running && flowView}
         <section class="flex flex-col gap-2">
           <h3 class="font-display text-3xl">{flowView.stepTitle}</h3>
+          {#if askerLine !== ''}
+            <p class="label-caps opacity-75" data-testid="instructions-asker">{askerLine}</p>
+          {/if}
           {#if flowView.question}
             <p class="text-base font-semibold" data-testid="instructions-question">
               {flowView.question}
@@ -2279,6 +2582,17 @@
                 </button>
               </div>
               <p class="text-sm opacity-80">{runSheetString.invitation}</p>
+              {#if runSheetString.cadence}
+                <p class="text-sm opacity-80" data-testid="run-sheet-cadence">
+                  Repeats {cadenceEveryPhrase(runSheetString.cadence.every)}. Next run:
+                  {runSheetString.cadence.start === 'auto'
+                    ? 'starts by itself when due'
+                    : 'starts by hand'}.
+                  {#if runSheetString.cadence.asker === 'rotate'}
+                    Who asks rotates each run.
+                  {/if}
+                </p>
+              {/if}
               <ol class="flex flex-col gap-6" data-testid="run-sheet">
                 {#each runSheetStructures as item, index (index)}
                   <li
@@ -2353,241 +2667,279 @@
   </Sheet>
 {/snippet}
 
-<Stage
-  label="Room"
-  top={removed || displaced ? undefined : topNode}
-  anchor={!removed && !displaced && showAnchor ? anchorNode : undefined}
-  rail={removed || displaced ? undefined : railNode}
-  overlay={removed || displaced ? undefined : overlayNode}
-  toast={removed || displaced ? undefined : toastNode}
-  composer={!removed && !displaced && running && showComposer ? composerNode : undefined}
-  controls={!removed && !displaced && showConsole ? consolePill : undefined}
->
-  {#if displaced}
-    <div
-      class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14"
-      role="status"
-      data-testid="displaced-panel"
-    >
-      <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">This room is open in another tab</h1>
-      <p class="max-w-[52ch] text-lg">
-        This browser's seat in the room now belongs to the tab you opened last, so this tab has
-        stopped. Use that tab.
-      </p>
-      <a class="btn btn-outline self-start" href="/">Back to the start</a>
-    </div>
-  {:else if removed}
-    <div
-      class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14"
-      role="status"
-      data-testid="removed-panel"
-    >
-      <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">You were removed from this room</h1>
-      <p class="max-w-[52ch] text-lg">The host removed you, so you can no longer take part.</p>
-      <a class="btn btn-outline self-start" href="/">Back to the start</a>
-    </div>
-  {:else if view}
-    {#if view.phase === 'error'}
-      <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
-        <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">This room cannot open</h1>
-        <p role="alert" class="max-w-[52ch] text-lg" data-testid="room-error">
-          {view.errorMessage}
+{#if guestArrival}
+  <GuestPage
+    view={guestView}
+    refusal={guestRefusal}
+    error={guestError}
+    loading={guestLoading}
+    onConsent={() => guestSession?.command({ type: 'giveConsent' })}
+    onScore={guestScore}
+    onChoose={guestChoose}
+    onPostNote={guestPostNote}
+    onEditNote={guestEditNote}
+    onDeleteNote={guestDeleteNote}
+  />
+{:else}
+  <Stage
+    label="Room"
+    top={removed || displaced ? undefined : topNode}
+    anchor={!removed && !displaced && showAnchor ? anchorNode : undefined}
+    rail={removed || displaced ? undefined : railNode}
+    overlay={removed || displaced ? undefined : overlayNode}
+    toast={removed || displaced ? undefined : toastNode}
+    composer={!removed && !displaced && running && showComposer ? composerNode : undefined}
+    controls={!removed && !displaced && showConsole ? consolePill : undefined}
+  >
+    {#if displaced}
+      <div
+        class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14"
+        role="status"
+        data-testid="displaced-panel"
+      >
+        <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">
+          This room is open in another tab
+        </h1>
+        <p class="max-w-[52ch] text-lg">
+          This browser's seat in the room now belongs to the tab you opened last, so this tab has
+          stopped. Use that tab.
         </p>
         <a class="btn btn-outline self-start" href="/">Back to the start</a>
       </div>
-    {:else if view.phase === 'name'}
-      <form
-        class="flex min-h-full flex-col justify-end gap-6 px-4 pb-8 md:px-8 md:pb-14"
-        onsubmit={start}
+    {:else if removed}
+      <div
+        class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14"
+        role="status"
+        data-testid="removed-panel"
       >
-        <h1 class="font-display text-[clamp(2.75rem,8vw,6.5rem)]">
-          {isHost ? 'Open the room' : 'Join the room'}
+        <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">
+          You were removed from this room
         </h1>
-        <div class="flex w-full max-w-md flex-col gap-5">
-          <label class="flex flex-col gap-1.5">
-            <span class="text-sm font-semibold">Your name (kept only on this device)</span>
-            <input
-              type="text"
-              class="input input-lg w-full"
-              name="display-name"
-              data-testid="display-name"
-              maxlength="64"
-              bind:value={name}
-              autocomplete="nickname"
-              {@attach focusOnMount}
-            />
-          </label>
-          {#if nameMissing}
-            <p role="alert" class="text-sm text-error" data-testid="name-missing">
-              Type your name first. The others in the room see it.
+        <p class="max-w-[52ch] text-lg">The host removed you, so you can no longer take part.</p>
+        <a class="btn btn-outline self-start" href="/">Back to the start</a>
+      </div>
+    {:else if view}
+      {#if view.phase === 'error'}
+        <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
+          <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">This room cannot open</h1>
+          <p role="alert" class="max-w-[52ch] text-lg" data-testid="room-error">
+            {view.errorMessage}
+          </p>
+          <a class="btn btn-outline self-start" href="/">Back to the start</a>
+        </div>
+      {:else if view.phase === 'name'}
+        <form
+          class="flex min-h-full flex-col justify-end gap-6 px-4 pb-8 md:px-8 md:pb-14"
+          onsubmit={start}
+        >
+          <h1 class="font-display text-[clamp(2.75rem,8vw,6.5rem)]">
+            {isHost ? 'Open the room' : 'Join the room'}
+          </h1>
+          <div class="flex w-full max-w-md flex-col gap-5">
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-semibold">Your name (kept only on this device)</span>
+              <input
+                type="text"
+                class="input input-lg w-full"
+                name="display-name"
+                data-testid="display-name"
+                maxlength="64"
+                bind:value={name}
+                autocomplete="nickname"
+                {@attach focusOnMount}
+              />
+            </label>
+            {#if nameMissing}
+              <p role="alert" class="text-sm text-error" data-testid="name-missing">
+                Type your name first. The others in the room see it.
+              </p>
+            {/if}
+            {#if !inviteArrival}
+              <fieldset class="flex w-full flex-col gap-2">
+                <legend class="text-sm font-semibold">
+                  Are you hosting this room or joining it?
+                </legend>
+                <div class="join w-full">
+                  <button
+                    type="button"
+                    class="btn join-item flex-1"
+                    class:btn-primary={!isHost}
+                    class:btn-outline={isHost}
+                    aria-pressed={!isHost}
+                    data-testid="join-button"
+                    onclick={() => choose(false)}
+                  >
+                    Join as a guest
+                  </button>
+                  <button
+                    type="button"
+                    class="btn join-item flex-1"
+                    class:btn-primary={isHost}
+                    class:btn-outline={!isHost}
+                    aria-pressed={isHost}
+                    data-testid="host-button"
+                    onclick={() => choose(true)}
+                  >
+                    Host the room
+                  </button>
+                </div>
+              </fieldset>
+            {/if}
+            <button type="submit" class="btn btn-primary btn-lg" data-testid="start-button">
+              {isHost ? 'Open the room' : 'Knock to join'}
+            </button>
+            <p class="text-sm leading-relaxed opacity-75">
+              The room key stays in this browser and is never sent to a server.
+            </p>
+          </div>
+        </form>
+      {:else if view.phase === 'lobby'}
+        <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
+          <span class="loading loading-dots loading-lg" aria-hidden="true"></span>
+          <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">At the door</h1>
+          <p class="text-lg" role="status" data-testid="lobby-wait">
+            Waiting for the host to let you in…
+          </p>
+          {#if lobbyPatience}
+            <p class="max-w-[52ch] opacity-75" data-testid="lobby-patience">
+              Still waiting. Keep this page open: you will be let in as soon as the host admits you.
+              If nobody answers, the host may be gone or the invite link may be wrong. Ask the host
+              for a new link.
             </p>
           {/if}
-          {#if !inviteArrival}
-            <fieldset class="flex w-full flex-col gap-2">
-              <legend class="text-sm font-semibold">
-                Are you hosting this room or joining it?
-              </legend>
-              <div class="join w-full">
-                <button
-                  type="button"
-                  class="btn join-item flex-1"
-                  class:btn-primary={!isHost}
-                  class:btn-outline={isHost}
-                  aria-pressed={!isHost}
-                  data-testid="join-button"
-                  onclick={() => choose(false)}
-                >
-                  Join as a guest
-                </button>
-                <button
-                  type="button"
-                  class="btn join-item flex-1"
-                  class:btn-primary={isHost}
-                  class:btn-outline={!isHost}
-                  aria-pressed={isHost}
-                  data-testid="host-button"
-                  onclick={() => choose(true)}
-                >
-                  Host the room
-                </button>
+          <p class="opacity-75">
+            Knocking as <strong data-testid="knock-name">{view.name}</strong>
+          </p>
+        </div>
+      {:else if view.phase === 'denied'}
+        <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
+          <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">Not this time</h1>
+          <p role="alert" class="text-lg" data-testid="denied">The host did not let you in.</p>
+          <a class="btn btn-outline self-start" href="/">Back to the start</a>
+        </div>
+      {:else if view.phase === 'admitted'}
+        {#if preStart}
+          <div class="flex min-h-full flex-col gap-6 p-3 md:p-5">
+            {#if !wide}
+              {@render preStartPanel()}
+            {/if}
+            {#if flowView && flowView.proposals.length > 0}
+              <Proposals
+                proposals={flowView.proposals}
+                current={draftString()}
+                canDecide={flowView.capabilities.includes('design')}
+                onDecide={decideProposal}
+              />
+            {/if}
+            {#if view.isHost && builderReady}
+              <LsBuilder storage={localStorage} roomId={data.roomId} adopt={adoptedDraft} />
+            {:else if !view.isHost}
+              <div class="flex flex-1 flex-col justify-end gap-3 px-1 pb-4 md:px-3 md:pb-8">
+                <span class="loading loading-dots loading-lg" aria-hidden="true"></span>
+                <p class="font-display text-[clamp(2.25rem,6vw,4.5rem)]">
+                  The host is getting the session ready
+                </p>
+                <p class="max-w-[50ch] text-lg opacity-80">
+                  The first step appears here when it starts. Keep your video call open beside this
+                  window.
+                </p>
               </div>
-            </fieldset>
-          {/if}
-          <button type="submit" class="btn btn-primary btn-lg" data-testid="start-button">
-            {isHost ? 'Open the room' : 'Knock to join'}
-          </button>
-          <p class="text-sm leading-relaxed opacity-75">
-            The room key stays in this browser and is never sent to a server.
-          </p>
-        </div>
-      </form>
-    {:else if view.phase === 'lobby'}
-      <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
-        <span class="loading loading-dots loading-lg" aria-hidden="true"></span>
-        <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">At the door</h1>
-        <p class="text-lg" role="status" data-testid="lobby-wait">
-          Waiting for the host to let you in…
-        </p>
-        {#if lobbyPatience}
-          <p class="max-w-[52ch] opacity-75" data-testid="lobby-patience">
-            Still waiting. Keep this page open: you will be let in as soon as the host admits you.
-            If nobody answers, the host may be gone or the invite link may be wrong. Ask the host
-            for a new link.
-          </p>
-        {/if}
-        <p class="opacity-75">Knocking as <strong data-testid="knock-name">{view.name}</strong></p>
-      </div>
-    {:else if view.phase === 'denied'}
-      <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
-        <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">Not this time</h1>
-        <p role="alert" class="text-lg" data-testid="denied">The host did not let you in.</p>
-        <a class="btn btn-outline self-start" href="/">Back to the start</a>
-      </div>
-    {:else if view.phase === 'admitted'}
-      {#if preStart}
-        <div class="flex min-h-full flex-col gap-6 p-3 md:p-5">
-          {#if !wide}
-            {@render preStartPanel()}
-          {/if}
-          {#if flowView && flowView.proposals.length > 0}
-            <Proposals
-              proposals={flowView.proposals}
-              current={draftString()}
-              canDecide={flowView.capabilities.includes('design')}
-              onDecide={decideProposal}
-            />
-          {/if}
-          {#if view.isHost && builderReady}
-            <LsBuilder storage={localStorage} roomId={data.roomId} adopt={adoptedDraft} />
-          {:else if !view.isHost}
-            <div class="flex flex-1 flex-col justify-end gap-3 px-1 pb-4 md:px-3 md:pb-8">
-              <span class="loading loading-dots loading-lg" aria-hidden="true"></span>
-              <p class="font-display text-[clamp(2.25rem,6vw,4.5rem)]">
-                The host is getting the session ready
-              </p>
-              <p class="max-w-[50ch] text-lg opacity-80">
-                The first step appears here when it starts. Keep your video call open beside this
-                window.
-              </p>
-            </div>
-          {/if}
-        </div>
-      {:else if flowView}
-        <div
-          class="surface-root flex h-full min-h-0 flex-col"
-          class:overflow-y-auto={exportInBoard}
-          bind:this={surfaceRoot}
-        >
-          <div class="min-h-0 flex-1" class:cohort-read-only={cohortWaiting} inert={cohortWaiting}>
-            <FlowPanels
-              view={flowView}
-              timeLeft={liveTimeLeft}
-              ownPeerId={flow?.ownPeerId ?? ''}
-              {boardsOpen}
-              onNextStructure={() => flow?.nextStructure()}
-              onChangeNext={(structureId) => flow?.changeNext(structureId)}
-              onSaveNote={(artifact, text, attachedTo, broughtFrom, options) =>
-                flow?.saveNote(artifact, text, attachedTo, broughtFrom, options)}
-              onVote={(options) => flow?.vote(options)}
-              onRelease={(artifactId, stepId) => flow?.release(artifactId, stepId)}
-              onRate={(artifactId, noteId, score) => flow?.rate({ artifactId, noteId, score })}
-              onSetCell={(artifactId, row, column, value) =>
-                flow?.setCell(artifactId, row, column, value)}
-              onScore={(artifactId, target) => flow?.score({ artifactId, ...target })}
-              onChoose={(artifactId, noteId, option) => flow?.choose(artifactId, noteId, option)}
-              onPlaceCard={(artifactId, noteId, values) =>
-                flow?.placeCard(artifactId, noteId, values)}
-              onJoinCommitment={(options) => flow?.joinCommitment(options)}
-              onTakeSeat={() => flow?.takeSeat()}
-              onLeaveSeat={(peer) => flow?.leaveSeat(peer)}
-              onPostBoardNote={(boardId, text) => flow?.postBoardNote(boardId, text)}
-              onEditBoardNote={(boardId, noteId, text) =>
-                flow?.editBoardNote(boardId, noteId, text)}
-              onDeleteBoardNote={(boardId, noteId) => flow?.deleteBoardNote(boardId, noteId)}
-              onMarkBoardNote={(boardId, noteId, status) =>
-                flow?.markBoardNote(boardId, noteId, status)}
-              onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
-              onEditNote={(artifactId, noteId, text, attachedTo) =>
-                flow?.editNote(artifactId, noteId, text, attachedTo)}
-              onMoveNote={(artifactId, noteId, x, y, zone) =>
-                flow?.moveNote(artifactId, noteId, x, y, zone)}
-              onMarkNote={(artifactId, noteId, status, reason) =>
-                flow?.markNote(artifactId, noteId, status, reason)}
-              onSpotlight={(round, change) => flow?.spotlight(round, change)}
-              onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
-              onMakeListener={(artifactId, noteId) => flow?.makeListener(artifactId, noteId)}
-              onSetPosition={(artifactId, axis, value) =>
-                flow?.setPosition(artifactId, axis, value)}
-              onLink={(artifactId, from, to, relation) =>
-                flow?.link(artifactId, from, to, relation)}
-              onDraw={(artifactId, mark) => flow?.draw(artifactId, mark)}
-              onUndoMark={(artifactId) => flow?.undoMark(artifactId)}
-            />
+            {/if}
           </div>
-          {#if flow && sessionState && flowView && exportAvailable && exportInBoard}
-            <div class="px-4 pb-8 md:px-8">
-              <SessionExport
-                {flow}
-                {sessionState}
-                roomId={data.roomId}
-                historyOn={restoreOn}
-                savingAllowed={!flowView.localSavingDisabled}
-                status={exportStatus}
-                onSaveHistory={saveHistory}
-                onKeepCopy={setKeepCopy}
+        {:else if flowView}
+          <div
+            class="surface-root flex h-full min-h-0 flex-col"
+            class:overflow-y-auto={exportInBoard}
+            bind:this={surfaceRoot}
+          >
+            <div
+              class="min-h-0 flex-1"
+              class:cohort-read-only={cohortWaiting}
+              inert={cohortWaiting}
+            >
+              <FlowPanels
+                view={flowView}
+                timeLeft={liveTimeLeft}
+                ownPeerId={flow?.ownPeerId ?? ''}
+                {boardsOpen}
+                onNextStructure={() => flow?.nextStructure()}
+                onChangeNext={(structureId) => flow?.changeNext(structureId)}
+                onStartNextRun={() => flow?.startNextRun()}
+                onSaveNote={(artifact, text, attachedTo, broughtFrom, options) =>
+                  flow?.saveNote(artifact, text, attachedTo, broughtFrom, options)}
+                onVote={(options) => flow?.vote(options)}
+                onRelease={(artifactId, stepId) => flow?.release(artifactId, stepId)}
+                onRate={(artifactId, noteId, score) => flow?.rate({ artifactId, noteId, score })}
+                onSetCell={(artifactId, row, column, value) =>
+                  flow?.setCell(artifactId, row, column, value)}
+                onScore={(artifactId, target) => flow?.score({ artifactId, ...target })}
+                onChoose={(artifactId, noteId, option) => flow?.choose(artifactId, noteId, option)}
+                onPlaceCard={(artifactId, noteId, values) =>
+                  flow?.placeCard(artifactId, noteId, values)}
+                onJoinCommitment={(options) => flow?.joinCommitment(options)}
+                onTakeSeat={() => flow?.takeSeat()}
+                onLeaveSeat={(peer) => flow?.leaveSeat(peer)}
+                onPostBoardNote={(boardId, text) => flow?.postBoardNote(boardId, text)}
+                onEditBoardNote={(boardId, noteId, text) =>
+                  flow?.editBoardNote(boardId, noteId, text)}
+                onDeleteBoardNote={(boardId, noteId) => flow?.deleteBoardNote(boardId, noteId)}
+                onMarkBoardNote={(boardId, noteId, status) =>
+                  flow?.markBoardNote(boardId, noteId, status)}
+                onKeepBoardNote={(boardId, noteId, keep) =>
+                  flow?.keepBoardNote(boardId, noteId, keep)}
+                onMarkCommitment={(stepId, artifactId, status) =>
+                  flow?.markCommitment(stepId, artifactId, status)}
+                onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
+                onEditNote={(artifactId, noteId, text, attachedTo) =>
+                  flow?.editNote(artifactId, noteId, text, attachedTo)}
+                onMoveNote={(artifactId, noteId, x, y, zone) =>
+                  flow?.moveNote(artifactId, noteId, x, y, zone)}
+                onMarkNote={(artifactId, noteId, status, reason) =>
+                  flow?.markNote(artifactId, noteId, status, reason)}
+                onSpotlight={(round, change) => flow?.spotlight(round, change)}
+                onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
+                onMakeListener={(artifactId, noteId) => flow?.makeListener(artifactId, noteId)}
+                onSetPosition={(artifactId, axis, value) =>
+                  flow?.setPosition(artifactId, axis, value)}
+                onLink={(artifactId, from, to, relation) =>
+                  flow?.link(artifactId, from, to, relation)}
+                onDraw={(artifactId, mark) => flow?.draw(artifactId, mark)}
+                onUndoMark={(artifactId) => flow?.undoMark(artifactId)}
               />
             </div>
-          {/if}
-        </div>
+            {#if flow && sessionState && flowView && exportAvailable && exportInBoard}
+              <div class="px-4 pb-8 md:px-8">
+                <SessionExport
+                  {flow}
+                  {sessionState}
+                  roomId={data.roomId}
+                  historyOn={restoreOn}
+                  savingAllowed={!flowView.localSavingDisabled}
+                  status={exportStatus}
+                  onSaveHistory={saveHistory}
+                  onKeepCopy={setKeepCopy}
+                />
+              </div>
+            {/if}
+          </div>
+        {/if}
       {/if}
     {/if}
-  {/if}
-</Stage>
+  </Stage>
+{/if}
 
 {#if preStart && view?.isHost && runSheetString && runSheetStructures.length > 0}
   <article class="run-sheet-print" data-testid="run-sheet-print" aria-hidden="true" inert>
     <h1 class="font-display text-3xl">{runSheetString.title}</h1>
     <p class="mt-1 text-base">{runSheetString.invitation}</p>
+    {#if runSheetString.cadence}
+      <p class="mt-1 text-sm">
+        Repeats {cadenceEveryPhrase(runSheetString.cadence.every)}.
+        {runSheetString.cadence.start === 'auto' ? 'Starts by itself when due.' : 'Starts by hand.'}
+        {#if runSheetString.cadence.asker === 'rotate'}
+          Who asks rotates each run.{/if}
+      </p>
+    {/if}
     <ol class="mt-6 flex list-none flex-col gap-8 p-0">
       {#each runSheetStructures as item, index (index)}
         <li data-structure={item.structure.id} style="break-inside: avoid;">

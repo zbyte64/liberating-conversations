@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { FlowView } from '@libcon/agent-peer';
+  import { cadenceEveryPhrase } from '#lib/cadence';
   import GatePanel from '#lib/room/GatePanel.svelte';
   import TimerControl from '#lib/room/TimerControl.svelte';
   import type { TimerActions } from '#lib/room/timer-control';
@@ -199,6 +200,12 @@
       {#if identity}{@render identity()}{/if}
     </div>
   </div>
+
+  {#if view.cadence}
+    <p class="label-caps opacity-75" data-testid="run-cadence-label">
+      Run {view.cadence.run} · {cadenceEveryPhrase(view.cadence.every)}
+    </p>
+  {/if}
 
   {#if !summaryUp && view.tempo === 'async' && view.gate}
     <GatePanel {view} {roomId} {measuredAt} {onMarkDone} />

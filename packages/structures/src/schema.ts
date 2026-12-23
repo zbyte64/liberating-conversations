@@ -623,8 +623,8 @@ export const artifactKindSchema = z
          */
         total: z.enum(['sum', 'difference']).optional(),
         /**
-         * Survey form only: names are never shown, only totals, and it is not a secret ballot:
-         * every device in the room receives the raw answers (ADR 0042).
+         * Survey form only: names are never shown, only totals; only the host's device and its
+         * standby hold the raw answers (ADR 0042, amended).
          */
         anonymous: z.literal(true).optional(),
       })

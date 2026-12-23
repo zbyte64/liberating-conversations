@@ -67,6 +67,9 @@ import {
   saveLocally,
   setBoard,
   setBoardPrompt,
+  setCadenceAsker,
+  setCadenceEvery,
+  setCadenceStart,
   setCarryOver,
   setDuration,
   setInvitation,
@@ -822,6 +825,38 @@ describe('builder: side boards', () => {
     const built = build(none);
     expect(built.ok).toBe(true);
     if (built.ok) expect(built.string.boards).toBeUndefined();
+  });
+});
+
+describe('builder: cadence settings', () => {
+  it('sets the repeat, start mode and rotating asker on the string', () => {
+    let draft = draftOf(ONE_TWO_FOUR_ALL);
+    expect(draft.cadence).toBeUndefined();
+    expect(setCadenceStart(draft, 'auto')).toBe(draft);
+    expect(setCadenceAsker(draft, true)).toBe(draft);
+
+    draft = setCadenceEvery(draft, 'week');
+    expect(draft.cadence).toEqual({ every: 'week', start: 'hand' });
+    draft = setCadenceStart(draft, 'auto');
+    draft = setCadenceAsker(draft, true);
+    expect(draft.cadence).toEqual({ every: 'week', start: 'auto', asker: 'rotate' });
+
+    const built = build(draft);
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.string.cadence).toEqual({ every: 'week', start: 'auto', asker: 'rotate' });
+
+    const imported = importDraft(exportDraft(draft));
+    expect(imported.ok).toBe(true);
+    if (imported.ok) expect(imported.draft.cadence).toEqual(draft.cadence);
+
+    const noAsker = setCadenceAsker(draft, false);
+    expect(noAsker.cadence).toEqual({ every: 'week', start: 'auto' });
+    const cleared = setCadenceEvery(noAsker, null);
+    expect(cleared.cadence).toBeUndefined();
+    const withoutCadence = build(cleared);
+    expect(withoutCadence.ok).toBe(true);
+    if (withoutCadence.ok) expect(withoutCadence.string.cadence).toBeUndefined();
   });
 });
 

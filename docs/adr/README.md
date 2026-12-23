@@ -44,6 +44,9 @@ and marking the old one superseded; decisions are not edited away.
 | 36  | Grid artifact and surface: rows × columns with write rules                           | [0043](0043-grid-artifact.md)                                                                                                 |
 | 37  | Board layouts, eight choice options and zone capacity                                | [0044](0044-board-layouts-choice-options-and-zone-capacity.md)                                                                |
 | 38  | Team-conditions ladder and second-batch starter strings                              | [0045](0045-team-conditions-ladder-and-starter-strings.md)                                                                    |
+| 39  | Room ledgers: keep boards, open commitments, ledger files and bridge storage         | [0046](0046-room-ledgers.md)                                                                                                  |
+| 40  | Guest respondents: one-artifact links, consent and external contributions            | [0047](0047-guest-respondents.md)                                                                                             |
+| 41  | Cadence: recurring runs and a rotating asker                                         | [0048](0048-cadence.md)                                                                                                       |
 
 ## Format
 

@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
 
   import {
+    historyEntryKey,
     indexedDbHistoryStore,
     matchesQuery,
     participantLabel,
@@ -59,10 +60,12 @@
     // The home page links straight to one saved session (`/history?room=<id>`): open its
     // review and bring it into view once the entries are on screen.
     const requested = new URLSearchParams(window.location.search).get('room');
-    if (requested) expanded = [requested];
     void refresh()
       .then(async () => {
         if (!requested) return;
+        expanded = entries
+          .filter((entry) => entry.roomId === requested)
+          .map((entry) => historyEntryKey(entry));
         await tick();
         const entry = [
           ...document.querySelectorAll<HTMLElement>('[data-testid="history-entry"]'),
@@ -74,10 +77,10 @@
       });
   });
 
-  function toggleReview(roomId: string): void {
-    expanded = expanded.includes(roomId)
-      ? expanded.filter((room) => room !== roomId)
-      : [...expanded, roomId];
+  function toggleReview(key: string): void {
+    expanded = expanded.includes(key)
+      ? expanded.filter((candidate) => candidate !== key)
+      : [...expanded, key];
   }
 
   function reviewText(entry: HistoryEntry): string {
@@ -105,16 +108,20 @@
 
   async function forget(entry: HistoryEntry): Promise<void> {
     try {
-      await historyStore.remove(entry.roomId);
-      clearRejoinToken(entry.roomId, localStorage);
-      await clearOwnerState(entry.roomId);
-      expanded = expanded.filter((room) => room !== entry.roomId);
+      await historyStore.remove(entry.roomId, entry.run);
+      const key = historyEntryKey(entry);
+      expanded = expanded.filter((candidate) => candidate !== key);
       confirmingDelete = null;
       await refresh();
-      if (new URLSearchParams(window.location.search).get('room') === entry.roomId) {
-        window.history.replaceState(null, '', '/history');
+      const stillSaved = entries.some((saved) => saved.roomId === entry.roomId);
+      if (!stillSaved) {
+        clearRejoinToken(entry.roomId, localStorage);
+        await clearOwnerState(entry.roomId);
+        if (new URLSearchParams(window.location.search).get('room') === entry.roomId) {
+          window.history.replaceState(null, '', '/history');
+        }
       }
-      status = `Deleted “${entry.title}” from this device.`;
+      status = `Deleted “${entry.title}” run ${entry.run} from this device.`;
     } catch (error) {
       status = error instanceof Error ? error.message : 'Could not delete this saved session.';
     }
@@ -275,16 +282,19 @@
         </p>
       {:else}
         <ul class="list" data-testid="history-list">
-          {#each filtered as entry (entry.roomId)}
+          {#each filtered as entry (historyEntryKey(entry))}
+            {@const key = historyEntryKey(entry)}
             <li
               class="flex flex-col gap-3 border-b border-base-300 py-6 last:border-b-0"
               data-testid="history-entry"
               data-room={entry.roomId}
+              data-run={entry.run}
             >
               <div class="flex flex-col gap-1">
                 <h2 class="font-display text-3xl" data-testid="history-title">{entry.title}</h2>
                 <p class="text-sm text-base-content/75">
                   <code>{entry.roomId}</code> ·
+                  <span data-testid="history-run">Run {entry.run}</span> ·
                   <span data-testid="history-saved-at">{savedAtLabel(entry.savedAt)}</span>
                   ·
                   <span data-testid="history-participants">
@@ -297,9 +307,9 @@
                   type="button"
                   class="btn btn-sm btn-outline"
                   data-testid="history-review"
-                  onclick={() => toggleReview(entry.roomId)}
+                  onclick={() => toggleReview(key)}
                 >
-                  {expanded.includes(entry.roomId) ? 'Hide review' : 'Review'}
+                  {expanded.includes(key) ? 'Hide review' : 'Review'}
                 </button>
                 <button
                   type="button"
@@ -323,9 +333,9 @@
                 >
                   Download JSON
                 </button>
-                {#if confirmingDelete === entry.roomId}
+                {#if confirmingDelete === key}
                   <span class="flex flex-wrap items-center gap-2 text-sm" role="alert">
-                    <span>Delete “{entry.title}” from this device?</span>
+                    <span>Delete “{entry.title}” run {entry.run} from this device?</span>
                     <button
                       type="button"
                       class="btn btn-error btn-sm"
@@ -348,13 +358,13 @@
                     type="button"
                     class="btn btn-ghost btn-sm {destructive}"
                     data-testid="history-delete"
-                    onclick={() => (confirmingDelete = entry.roomId)}
+                    onclick={() => (confirmingDelete = key)}
                   >
                     Delete
                   </button>
                 {/if}
               </div>
-              {#if expanded.includes(entry.roomId)}
+              {#if expanded.includes(key)}
                 <div data-testid="history-review-text">
                   {@render resultsView(reviewResults(entry))}
                 </div>

@@ -10,7 +10,7 @@
  */
 import type { Artifact, ArtifactPlan, Event, SessionState } from './model.js';
 import { stepArtifacts, structureOf } from './readable.js';
-import { aggregateScoreText } from './score.js';
+import { aggregateScoreText, parseScoreText } from './score.js';
 import { cloneState } from './state.js';
 
 /** Per structure instance, the cards a `carryStatus` filter left behind, by identity key. */
@@ -129,6 +129,18 @@ export function visibleOutputs(
   return state.outputs.filter((value) => isVisibleTo(state, value, viewer));
 }
 
+/**
+ * Whether the room's carried string declares an anonymous score artifact (ADR 0042, amended).
+ * The host switches the flow fan-out to per-peer redaction as soon as this is true.
+ */
+export function hasAnonymousScore(state: SessionState): boolean {
+  return state.string.structures.some((structure) =>
+    structure.steps.some((step) =>
+      step.artifacts.some((artifact) => artifact.kind === 'score' && artifact.anonymous === true),
+    ),
+  );
+}
+
 /** Whether `viewer` may see any value of one (step, artifact, owner) in the state. */
 function ownerVisible(
   state: SessionState,
@@ -153,11 +165,23 @@ export function redactStateForViewer(
 ): SessionState {
   const next = cloneState(state);
   const keep = (value: Artifact): boolean => isVisibleTo(state, value, viewer);
-  const outputs = anonymizeScoreValues(state, next.outputs.filter(keep));
-  const artifacts = anonymizeScoreValues(state, next.artifacts.filter(keep));
-  const summaryArtifacts = next.summary
-    ? anonymizeScoreValues(state, next.summary.artifacts.filter(keep))
-    : null;
+  // A member keeps their own anonymous answers beside one aggregate of everybody else's,
+  // even while the ballot is held (the aggregate carries the held flag, so the UI still hides
+  // it until release and a release flips it in place). A never-shown answer and an anonymous
+  // reader (null viewer, exports) only see what the normal visibility predicate allows.
+  const redactValues = (values: readonly Artifact[]): Artifact[] => {
+    const passed = values.filter((value) => {
+      const declared = anonymousScore(state, value);
+      if (declared === undefined) return keep(value);
+      if (viewer === null) return keep(value);
+      if (value.owner === viewer) return true;
+      return declared.reveal !== 'never';
+    });
+    return anonymizeScoreValues(state, passed, { keepOwnFor: viewer });
+  };
+  const outputs = redactValues(next.outputs);
+  const artifacts = redactValues(next.artifacts);
+  const summaryArtifacts = next.summary ? redactValues(next.summary.artifacts) : null;
   const kept = new Set(
     outputs.map((value) => `${value.stepId}\u0000${value.artifactId}\u0000${value.owner}`),
   );
@@ -207,7 +231,8 @@ function eventArtifactVisible(
     state.outputs.find((value) => sameIdentity(value, artifact)) ??
     state.artifacts.find((value) => sameIdentity(value, artifact));
   const resolved = current ?? artifact;
-  // An anonymous survey never exports per-person values, not even as an event payload.
+  // An anonymous survey's per-person values never leave in a generic event payload; the
+  // scored/list paths replace them with the viewer's own answer and the aggregate.
   if (anonymousScore(state, resolved) !== undefined) return false;
   return isVisibleTo(state, resolved, viewer);
 }
@@ -222,11 +247,77 @@ function anonymousScore(state: SessionState, value: Artifact): ArtifactPlan | un
   return declared?.kind === 'score' && declared.anonymous === true ? declared : undefined;
 }
 
+/** The group key of one artifact value: an entry's copies never fold into another's. */
+function anonymousGroupKey(value: Artifact): string {
+  return `${value.entry ?? ''}\u0000${value.stepId}\u0000${value.artifactId}`;
+}
+
+/** One record's answer counts per survey question, for the floor when its record stays own. */
+function ownAnswerCounts(values: readonly Artifact[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const value of values) {
+    const parsed = parseScoreText(value.text);
+    if (parsed === null || parsed.aggregate !== null) continue;
+    for (const question of Object.keys(parsed.answers)) {
+      counts[question] = (counts[question] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+/**
+ * One anonymous group as a viewer may hold it: the viewer's own per-person values (when
+ * `keepOwnFor` names them), beside one aggregate of the other values with the floor applied.
+ */
+function redactedAnonymousGroup(
+  declared: ArtifactPlan,
+  sample: Artifact,
+  values: readonly Artifact[],
+  keepOwnFor: string | null,
+): Artifact[] {
+  const own = keepOwnFor === null ? [] : values.filter((value) => value.owner === keepOwnFor);
+  const others =
+    keepOwnFor === null ? values : values.filter((value) => value.owner !== keepOwnFor);
+  const kept: Artifact[] = [...own];
+  if (others.length === 0) return kept;
+  const scale = declared.scale;
+  if (scale === undefined) return kept;
+  const text = aggregateScoreText(
+    {
+      ...(declared.of !== undefined ? { of: declared.of } : {}),
+      ...(declared.criteria !== undefined ? { criteria: declared.criteria } : {}),
+      ...(declared.questions !== undefined ? { questions: declared.questions } : {}),
+      scale,
+      ...(declared.total !== undefined ? { total: declared.total } : {}),
+      anonymous: true,
+    },
+    others,
+    { extraAnswerCounts: ownAnswerCounts(own) },
+  );
+  kept.push({
+    stepId: sample.stepId,
+    artifactId: sample.artifactId,
+    owner: 'anonymous',
+    scope: sample.scope,
+    text,
+    ...(sample.entry !== undefined ? { entry: sample.entry } : {}),
+    ...(values.every((value) => value.held === true) ? { held: true } : {}),
+    updatedAt: Math.max(...values.map((value) => value.updatedAt)),
+  });
+  return kept;
+}
+
 /**
  * Replace anonymous survey answers with one aggregate record per artifact, so a redacted
- * snapshot or export carries the totals but never who gave which answer (ADR 0042).
+ * snapshot or export carries the totals but never who gave which answer (ADR 0042). When
+ * `keepOwnFor` is given, that viewer's own records stay beside an aggregate of everyone else's.
  */
-export function anonymizeScoreValues(state: SessionState, values: readonly Artifact[]): Artifact[] {
+export function anonymizeScoreValues(
+  state: SessionState,
+  values: readonly Artifact[],
+  options: { readonly keepOwnFor?: string | null } = {},
+): Artifact[] {
+  const keepOwnFor = options.keepOwnFor ?? null;
   const kept: Artifact[] = [];
   const groups = new Map<
     string,
@@ -239,36 +330,60 @@ export function anonymizeScoreValues(state: SessionState, values: readonly Artif
       continue;
     }
     if (declared.scale === undefined) continue;
-    const key = `${value.entry ?? ''}\u0000${value.stepId}\u0000${value.artifactId}`;
+    const key = anonymousGroupKey(value);
     const group = groups.get(key);
     if (group === undefined) groups.set(key, { declared, sample: value, values: [value] });
     else group.values.push(value);
   }
   for (const { declared, sample, values: group } of groups.values()) {
-    const scale = declared.scale;
-    if (scale === undefined) continue;
-    const text = aggregateScoreText(
-      {
-        ...(declared.of !== undefined ? { of: declared.of } : {}),
-        ...(declared.criteria !== undefined ? { criteria: declared.criteria } : {}),
-        ...(declared.questions !== undefined ? { questions: declared.questions } : {}),
-        scale,
-        ...(declared.total !== undefined ? { total: declared.total } : {}),
-        anonymous: true,
-      },
-      group,
-    );
-    kept.push({
-      stepId: sample.stepId,
-      artifactId: sample.artifactId,
-      owner: 'anonymous',
-      scope: sample.scope,
-      text,
-      ...(sample.entry !== undefined ? { entry: sample.entry } : {}),
-      ...(group.every((value) => value.held === true) ? { held: true } : {}),
-      updatedAt: Math.max(...group.map((value) => value.updatedAt)),
-    });
+    kept.push(...redactedAnonymousGroup(declared, sample, group, keepOwnFor));
   }
+  return kept;
+}
+
+/** Every live record of the anonymous artifact an event refers to, from host state. */
+function stateAnonymousGroup(state: SessionState, artifact: Artifact): Artifact[] {
+  const entry = artifact.entry ?? state.stringIndex ?? null;
+  const byKey = new Map<string, Artifact>();
+  const consider = (value: Artifact): void => {
+    if (value.stepId !== artifact.stepId || value.artifactId !== artifact.artifactId) return;
+    if ((value.entry ?? entry) !== entry) return;
+    const key = `${value.owner}\u0000${value.noteId ?? ''}`;
+    const existing = byKey.get(key);
+    if (existing === undefined || value.updatedAt > existing.updatedAt) byKey.set(key, value);
+  };
+  for (const value of state.artifacts) consider(value);
+  for (const value of state.outputs) consider(value);
+  return [...byKey.values()];
+}
+
+/**
+ * An event's artifact list with anonymous groups redacted to own + aggregate for `viewer`.
+ * A hidden non-anonymous value is kept blanked in a started event's list (its identity still
+ * matters to the reducer) and dropped from a summary's list, as before.
+ */
+function redactEventArtifacts(
+  state: SessionState,
+  artifacts: readonly Artifact[],
+  viewer: string | null,
+  hidden: 'blank' | 'drop',
+): Artifact[] {
+  const kept: Artifact[] = [];
+  const anonymous: Artifact[] = [];
+  for (const artifact of artifacts) {
+    const declared = anonymousScore(state, artifact);
+    if (declared === undefined) {
+      if (eventArtifactVisible(state, artifact, viewer)) kept.push(artifact);
+      else if (hidden === 'blank') kept.push(hiddenArtifact(artifact));
+      continue;
+    }
+    if (viewer === null) {
+      if (isVisibleTo(state, artifact, viewer)) anonymous.push(artifact);
+      continue;
+    }
+    if (artifact.owner === viewer || declared.reveal !== 'never') anonymous.push(artifact);
+  }
+  kept.push(...anonymizeScoreValues(state, anonymous, { keepOwnFor: viewer }));
   return kept;
 }
 
@@ -289,33 +404,46 @@ export function redactEventForViewer(
     case 'noteMoved':
     case 'noteDeleted':
     case 'noteMarked':
+    case 'noteKept':
+    case 'commitmentMarked':
     case 'voted':
     case 'rated':
     case 'chose':
     case 'placed':
-    case 'cellSet':
-    case 'scored': {
+    case 'cellSet': {
       const artifact = eventArtifactVisible(state, event.artifact, viewer)
         ? event.artifact
         : hiddenArtifact(event.artifact);
       return { ...event, artifact };
     }
+    case 'scored': {
+      const declared = anonymousScore(state, event.artifact);
+      if (declared === undefined) {
+        const artifact = eventArtifactVisible(state, event.artifact, viewer)
+          ? event.artifact
+          : hiddenArtifact(event.artifact);
+        return { ...event, artifact };
+      }
+      // The author keeps their own answer; everybody else gets the aggregate of the others.
+      if (viewer !== null && event.artifact.owner === viewer) return event;
+      const group = stateAnonymousGroup(state, event.artifact);
+      const aggregate = anonymizeScoreValues(state, group, { keepOwnFor: viewer }).find(
+        (artifact) => artifact.owner === 'anonymous',
+      );
+      return { ...event, artifact: aggregate ?? hiddenArtifact(event.artifact) };
+    }
     case 'sessionStarted':
     case 'stepStarted':
       return {
         ...event,
-        artifacts: event.artifacts.map((artifact) =>
-          eventArtifactVisible(state, artifact, viewer) ? artifact : hiddenArtifact(artifact),
-        ),
+        artifacts: redactEventArtifacts(state, event.artifacts, viewer, 'blank'),
       };
     case 'summarized':
       return {
         ...event,
         summary: {
           ...event.summary,
-          artifacts: event.summary.artifacts.filter((artifact) =>
-            eventArtifactVisible(state, artifact, viewer),
-          ),
+          artifacts: redactEventArtifacts(state, event.summary.artifacts, viewer, 'drop'),
         },
       };
     case 'entryTagged':

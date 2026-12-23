@@ -90,8 +90,9 @@ export function holds(member: SessionMember, capability: CapabilityName): boolea
 /** The roles a member has, in the order the UI lists them. */
 export function rolesOf(
   member: SessionMember,
-): Array<'host' | 'facilitator' | 'agent' | 'participant'> {
-  const roles: Array<'host' | 'facilitator' | 'agent' | 'participant'> = [];
+): Array<'host' | 'facilitator' | 'agent' | 'participant' | 'guest'> {
+  if (member.kind === 'guest' && member.guest !== undefined) return ['guest'];
+  const roles: Array<'host' | 'facilitator' | 'agent' | 'participant' | 'guest'> = [];
   if (holds(member, 'host:settings')) roles.push('host');
   if (holds(member, 'facilitate')) roles.push('facilitator');
   if (member.agent) roles.push('agent');

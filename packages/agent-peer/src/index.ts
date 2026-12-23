@@ -63,6 +63,7 @@ export {
   type GridColumnView,
   type GridRowView,
   type GridView,
+  type OpenCommitmentView,
   type OpenSeatsView,
   type PlacementCardView,
   type PlacementEntry,

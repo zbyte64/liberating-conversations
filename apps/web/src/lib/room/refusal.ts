@@ -33,6 +33,14 @@ const SENTENCES: Record<RejectionReason, string> = {
   'already-nudged': 'A reminder has already gone out for this step.',
   'digest-too-soon': 'That person already received a digest in the last 24 hours.',
   'anonymous-closed': 'This anonymous survey is closed, so answers can no longer change.',
+  'guest-scope': 'A guest can only answer the one artifact they were invited to.',
+  'guest-consent': 'Agree to the consent sentence before answering.',
+  'ledger-full':
+    'This ledger is full: a string holds at most three boards, 200 entries per board and 200 commitments.',
+  'ledger-board-full': 'This board already holds 200 kept entries for the ledger.',
+  'not-owner': 'Only its author can do that (or a facilitator, for a carried entry).',
+  'no-cadence': 'This string does not repeat, so there is no next run to start.',
+  'run-not-finished': 'Finish this run before starting the next one.',
 };
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';

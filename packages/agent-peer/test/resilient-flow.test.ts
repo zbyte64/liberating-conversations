@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   RESILIENCE_TIMING,
+  invitedPeerId,
   seatHash,
   type FlowHost,
   type Gate,
@@ -175,7 +176,7 @@ async function bench(options: BenchOptions = {}): Promise<Bench> {
   for (const peer of peers) make(peer, 'participant');
   // The host itself is the facilitator: admit it with the host capabilities so its own
   // commands (`start`, `startTimer`) run exactly as the facilitator console's do.
-  host.admitPeer(hostPeer, hostPeer, ['facilitate', 'host:settings']);
+  host.admitPeer(hostPeer, hostPeer, ['facilitate', 'host:settings', 'host:admit']);
   host.startString(plan());
   host.command({ type: 'startTimer' });
   // Each peer's seat hash is recorded at admission, so its later rejoin can prove the seat.
@@ -441,6 +442,81 @@ function killHost(b: Bench): void {
 }
 
 describe('promotion', () => {
+  it('never sends an unclaimed guest seat the snapshot (or anything) on promotion', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    try {
+      const seat = seatHash('ef'.repeat(32));
+      const guestPeer = invitedPeerId(seat);
+      b.host.command({
+        type: 'inviteGuest',
+        name: 'Outside',
+        seat,
+        stepId: 'solo',
+        artifactId: 'notes',
+      });
+      settle(b.bus);
+      expect(hostState(b.host).roster.find((member) => member.peer === guestPeer)?.kind).toBe(
+        'guest',
+      );
+      b.bus.queue.length = 0;
+      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      killHost(b);
+      p2.checkHostLoss();
+      // The seat has no socket yet: the relay would refuse a frame addressed to its id.
+      expect(b.bus.pending(guestPeer, 'flow-snapshot')).toHaveLength(0);
+      expect(b.bus.pending(guestPeer, 'flow-guest')).toHaveLength(0);
+      expect(b.bus.pending(guestPeer, 'flow-host-elected')).toHaveLength(0);
+      expect(
+        b.bus.pending('p3', 'flow-snapshot').filter((entry) => entry.from === 'p2'),
+      ).toHaveLength(1);
+    } finally {
+      b.close();
+    }
+  });
+
+  it('sends a claimed guest only its projection when a saved host resumes', async () => {
+    const b = await bench({ peers: ['p2', 'p3'] });
+    const bus2 = new Bus();
+    let resumed: ResilientFlow | null = null;
+    try {
+      const seat = seatHash('ef'.repeat(32));
+      b.host.command({
+        type: 'inviteGuest',
+        name: 'Outside',
+        seat,
+        stepId: 'solo',
+        artifactId: 'notes',
+      });
+      settle(b.bus);
+      // The guest opened its link: its seat now sits on a socket id, no longer invited.
+      const guestPeer = 'p9';
+      const saved = hostState(b.host);
+      const state = {
+        ...saved,
+        roster: saved.roster.map((member) =>
+          member.kind === 'guest'
+            ? (({ invited: _invited, ...rest }) => ({ ...rest, peer: guestPeer }))(member)
+            : member,
+        ),
+      };
+      resumed = new ResilientFlow({
+        role: 'state-host',
+        ownPeerId: 'p1',
+        sessionId: 'session-test',
+        transport: bus2.link('p1'),
+        ownName: 'p1',
+        resume: { state },
+        now: () => 1_000,
+      });
+      expect(bus2.pending(guestPeer, 'flow-snapshot')).toHaveLength(0);
+      expect(bus2.pending(guestPeer, 'flow-guest')).toHaveLength(1);
+      expect(bus2.pending(guestPeer, 'flow-host-elected')).toHaveLength(1);
+      expect(bus2.pending('p3', 'flow-snapshot')).toHaveLength(1);
+    } finally {
+      resumed?.close();
+      b.close();
+    }
+  });
   it('only the nominee promotes', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {

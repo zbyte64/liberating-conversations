@@ -170,7 +170,7 @@
             {#if step.artifacts.some((artifact) => artifact.kind.kind === 'score' && artifact.kind.anonymous === true)}
               <p class="text-xs leading-snug opacity-80" data-testid="structure-card-anonymous">
                 <span class="font-semibold">Anonymous step:</span> names are never shown, only totals.
-                It is not a secret ballot: every device in the room receives the raw answers.
+                Only the host's device and its standby hold the raw answers.
               </p>
             {/if}
             {#if board}
