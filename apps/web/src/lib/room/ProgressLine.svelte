@@ -7,6 +7,7 @@
   import GatePanel from '#lib/room/GatePanel.svelte';
   import TimerControl from '#lib/room/TimerControl.svelte';
   import type { TimerActions } from '#lib/room/timer-control';
+  import { longPressTip } from '#lib/ui/tip';
 
   /**
    * The top line of a running session: where the room is in the string and how much time the
@@ -112,7 +113,15 @@
       aria-hidden="true"
       data-category={titleCategory.id}
     >
-      <CategoryGlyph id={titleCategory.id} size={18} />
+      <!-- Glyph only: the prompt card (or the summary's header) writes the category's name. -->
+      <span
+        class="category-label tip"
+        data-tip={titleCategory.name}
+        data-tip-side="bottom"
+        {@attach longPressTip}
+      >
+        <CategoryGlyph id={titleCategory.id} size={18} />
+      </span>
       <span class="line-clamp-2">{structureTitleText}</span>
     </p>
 

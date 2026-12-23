@@ -5,6 +5,9 @@
   import { Smile } from '@lucide/svelte';
   import { tick } from 'svelte';
 
+  import { iconClass } from '#lib/icon-roles';
+  import { longPressTip } from '#lib/ui/tip';
+
   import { EMOJI_COLUMNS, WORKSHOP_EMOJI, emojiFocusTarget, insertEmojiAtCaret } from './emoji';
 
   interface Props {
@@ -95,8 +98,9 @@
 <div class="emoji-picker" bind:this={rootEl}>
   <button
     type="button"
-    class="btn btn-ghost btn-circle btn-sm emoji-trigger"
+    class="btn btn-ghost btn-circle btn-sm emoji-trigger tip"
     aria-label={label}
+    data-tip={label}
     aria-haspopup="dialog"
     aria-expanded={open}
     {disabled}
@@ -104,8 +108,9 @@
     bind:this={triggerEl}
     onclick={toggle}
     onkeydown={triggerKey}
+    {@attach longPressTip}
   >
-    <Smile size={18} strokeWidth={1.5} aria-hidden="true" />
+    <Smile size={18} strokeWidth={1.5} class={iconClass('social')} aria-hidden="true" />
   </button>
   {#if open}
     <div class="emoji-pop" role="dialog" aria-label="Emoji" data-testid="{testId}-popover">

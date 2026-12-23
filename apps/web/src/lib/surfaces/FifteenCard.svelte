@@ -21,6 +21,7 @@
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
+  import { longPressTip } from '#lib/ui/tip';
   import { inkOfCard, tiltOf, type BoardCard } from '#lib/surfaces/board';
   import {
     CONTROL_FLAG,
@@ -265,16 +266,18 @@
               {#if consulting}
                 <button
                   type="button"
-                  class="btn btn-xs"
+                  class="btn btn-xs tip"
                   data-testid="fifteen-kept-bring"
                   data-note={card.noteId}
+                  aria-label="Bring to my group"
+                  data-tip="Bring to my group"
+                  {@attach longPressTip}
                   onclick={(event) => {
                     event.stopPropagation();
                     onMarkNote(NOTES, card.noteId, SHARED_STATUS);
                   }}
                 >
-                  <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" />
-                  Bring to my group
+                  <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
                 </button>
               {/if}
             </footer>
@@ -527,6 +530,8 @@
         >
           {#snippet cardExtras(card)}
             {@const tags = flagsFor(card)}
+            {@const shareLabel =
+              card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group'}
             {#if card.owner === ownPeerId}
               {#if card.status === SHARED_STATUS}
                 <AudienceTag audience="group" label="Shared with group" testId="fifteen-shared" />
@@ -535,25 +540,34 @@
               {/if}
               <button
                 type="button"
-                class="btn btn-xs"
+                class="btn btn-xs tip"
                 class:btn-primary={tags.includes(CONTROL_FLAG)}
                 data-testid="flag-control"
                 aria-pressed={tags.includes(CONTROL_FLAG)}
+                aria-label="No permission needed"
+                data-tip="No permission needed"
+                {@attach longPressTip}
                 onclick={(event) => {
                   // A mark is not a tap on the card: it must not open the card's editor.
                   event.stopPropagation();
                   toggle(card, CONTROL_FLAG);
                 }}
               >
-                <Check size={14} aria-hidden="true" />
-                No permission needed
+                <Check
+                  size={14}
+                  aria-hidden="true"
+                  class={tags.includes(CONTROL_FLAG) ? undefined : 'icon-action'}
+                />
               </button>
               <button
                 type="button"
-                class="btn btn-xs"
+                class="btn btn-xs tip"
                 class:btn-primary={card.status === SHARED_STATUS}
                 data-testid="flag-share"
                 aria-pressed={card.status === SHARED_STATUS}
+                aria-label={shareLabel}
+                data-tip={shareLabel}
+                {@attach longPressTip}
                 onclick={(event) => {
                   event.stopPropagation();
                   onMarkNote(
@@ -566,14 +580,19 @@
                 {#if card.status === SHARED_STATUS}
                   <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
                 {:else}
-                  <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" />
+                  <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
                 {/if}
-                {card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group'}
               </button>
             {:else if tags.includes(CONTROL_FLAG)}
-              <span class="fifteen-mark" data-testid="flag-control-mark">
-                <Check size={12} aria-hidden="true" />
-                No permission needed
+              <span
+                class="fifteen-mark tip"
+                role="img"
+                aria-label="No permission needed"
+                data-tip="No permission needed"
+                data-testid="flag-control-mark"
+                {@attach longPressTip}
+              >
+                <Check size={12} aria-hidden="true" class="icon-action" />
               </span>
             {/if}
           {/snippet}

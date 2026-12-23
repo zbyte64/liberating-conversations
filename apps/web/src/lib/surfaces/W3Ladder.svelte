@@ -21,6 +21,7 @@
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
+  import { longPressTip } from '#lib/ui/tip';
   import { audienceCue } from '#lib/surfaces/audience';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { inkOfCard, tiltOf } from '#lib/surfaces/board';
@@ -329,7 +330,7 @@
                       {@attach paper(false)}
                     >
                       {#if offer}
-                        <GripVertical class="grip" size={16} aria-hidden="true" />
+                        <GripVertical class="grip icon-action" size={16} aria-hidden="true" />
                       {/if}
                       {#if symbols !== null}
                         <p class="note-text symbol-text">
@@ -360,12 +361,14 @@
                         {#if offer}
                           <button
                             type="button"
-                            class="btn btn-ghost btn-xs bring-up"
+                            class="btn btn-ghost btn-xs bring-up tip"
                             data-testid="w3-bring-up"
                             aria-label="Add to {activeLabel}"
+                            data-tip="Add to {activeLabel}"
+                            {@attach longPressTip}
                             onclick={() => bringUp(entry.text, originOf(entry, rung))}
                           >
-                            <ArrowUp size={16} aria-hidden="true" />
+                            <ArrowUp size={16} aria-hidden="true" class="icon-action" />
                           </button>
                         {/if}
                       </footer>

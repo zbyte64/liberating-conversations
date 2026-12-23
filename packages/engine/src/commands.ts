@@ -4080,7 +4080,9 @@ function postNote(
 /**
  * The sender's own card under (current step, artifact, noteId), or a refusal. Editing, moving
  * and tearing off are the author's gestures: there is no `forOwner`, so nobody can rewrite or
- * rearrange somebody else's card by naming it.
+ * rearrange somebody else's card by naming it. `facilitator` widens the ownership check to a
+ * sender who holds `facilitate`, for the one gesture a facilitator may apply to any card
+ * (`colorNote`).
  */
 function ownCard(
   state: SessionState,
@@ -4088,6 +4090,7 @@ function ownCard(
   artifactId: string,
   noteId: string,
   kinds: readonly ArtifactPlan['kind'][],
+  facilitator = false,
 ):
   | { readonly ok: true; readonly artifact: Artifact; readonly step: StepPlan }
   | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string } {
@@ -4117,8 +4120,11 @@ function ownCard(
       value.artifactId === artifactId &&
       value.noteId === noteId &&
       // A facilitator may edit or clear a statement they own as a role (`purpose`, `worst`),
-      // even when the card reached this step carried from somebody else's earlier output.
-      (value.owner === from || declared.writer === 'facilitator'),
+      // even when the card reached this step carried from somebody else's earlier output; and
+      // may recolour any note card (ADR 0041, amended).
+      (value.owner === from ||
+        declared.writer === 'facilitator' ||
+        (facilitator && holds(sender, 'facilitate'))),
   );
   if (!artifact) {
     return {
@@ -4600,9 +4606,10 @@ function editNote(
 }
 
 /**
- * Recolour one of the sender's own cards (`notes`, ADR 0041). `ink` is a palette index 0–5, or
- * `null` to return the card to its author's own ink. Identity, text, place and provenance stay;
- * the event carries the whole card, so undo is another `colorNote` with the previous ink.
+ * Recolour a note card (`notes`, ADR 0041). Its author or any facilitator may recolour it. `ink`
+ * is a palette index 0–5, or `null` to return the card to its author's own ink. Identity, text,
+ * place and provenance stay; the event carries the whole card, so undo is another `colorNote`
+ * with the previous ink.
  */
 function colorNote(
   state: SessionState,
@@ -4610,7 +4617,7 @@ function colorNote(
   command: Extract<Command, { type: 'colorNote' }>,
   context: CommandContext,
 ): CommandResult {
-  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes']);
+  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes'], true);
   if (!found.ok) return found;
   if (
     command.ink !== null &&

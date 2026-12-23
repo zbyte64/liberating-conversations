@@ -81,7 +81,7 @@
             data-testid="panel-agent"
             onclick={onOpenAgent}
           >
-            <Bot size={16} strokeWidth={1.5} aria-hidden="true" />
+            <Bot size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
             AI agent
             {#if agentUnread > 0}
               <span class="badge badge-sm" aria-label="{agentUnread} unread">{agentUnread}</span>
@@ -95,7 +95,7 @@
             data-testid="panel-lobby"
             onclick={onOpenLobby}
           >
-            <DoorOpen size={16} strokeWidth={1.5} aria-hidden="true" />
+            <DoorOpen size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
             Lobby
             {#if lobbyKnocks > 0}
               <span class="badge badge-sm" aria-label="{lobbyKnocks} waiting">{lobbyKnocks}</span>

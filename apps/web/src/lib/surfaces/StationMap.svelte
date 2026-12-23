@@ -28,6 +28,7 @@
   } from '#lib/surfaces/stations';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { getUndoContext } from '#lib/ui/undo.svelte';
+  import { longPressTip } from '#lib/ui/tip';
 
   type Props = SurfaceProps;
 
@@ -191,12 +192,14 @@
         {#if slip.owner === ownPeerId}
           <button
             type="button"
-            class="btn btn-ghost btn-circle btn-xs station-slip-tear"
+            class="btn btn-ghost btn-circle btn-xs station-slip-tear tip"
             data-testid="feedback-tear"
             aria-label="Set this feedback aside"
+            data-tip="Set this feedback aside"
+            {@attach longPressTip}
             onclick={() => onDeleteNote(FEEDBACK, slip.noteId)}
           >
-            <X size={14} strokeWidth={1.5} />
+            <X size={14} strokeWidth={1.5} class="icon-negate" />
           </button>
         {/if}
       </li>
@@ -557,12 +560,14 @@
           {#if card.owner === ownPeerId}
             <button
               type="button"
-              class="btn btn-ghost btn-circle btn-xs station-slip-tear"
+              class="btn btn-ghost btn-circle btn-xs station-slip-tear tip"
               data-testid="station-tear"
               aria-label="Set your station card aside"
+              data-tip="Set your station card aside"
+              {@attach longPressTip}
               onclick={() => onDeleteNote(STATIONS, card.noteId)}
             >
-              <X size={14} strokeWidth={1.5} />
+              <X size={14} strokeWidth={1.5} class="icon-negate" />
             </button>
           {/if}
           <footer class="note-foot">

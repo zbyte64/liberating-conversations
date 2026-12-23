@@ -3,6 +3,18 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-23 — a facilitator may recolour any note
+
+Additive, no version bump (ADR 0041, amended).
+
+- **Note recolour authority.** `colorNote { artifactId, noteId, ink }` (`contribute`) sets or
+  clears the ink of any live note card when the sender is the card's author or holds
+  `facilitate`; `null` still returns the card to its author's roster ink. The step and artifact
+  kind (`notes`), writer refusal, `agents-excluded` and ink-range checks are unchanged, and a
+  participant who does not hold `facilitate` is still refused `unknown-note` on somebody
+  else's card. The web board shows an always-reachable colour control on every posted note and
+  reply for its author and for facilitators.
+
 ## 2026-12-23 — one-tap prompt answers
 
 Additive, no version bump (ADR 0056). No structure schema change: answers ride the existing

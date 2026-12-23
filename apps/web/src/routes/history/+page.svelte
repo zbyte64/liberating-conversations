@@ -21,8 +21,9 @@
   } from '#lib/session-export';
   import type { SessionState } from '@libcon/engine';
   import CategoryGlyph from '#lib/CategoryGlyph.svelte';
-  import { categoryOf } from '#lib/categories';
+  import { categoryOf, firstOccurrences } from '#lib/categories';
   import PageShell from '#lib/ui/PageShell.svelte';
+  import { longPressTip } from '#lib/ui/tip';
 
   // The local session history (ROADMAP Phase 5). This page reads only this browser: sessions
   // saved because the person opted in, plus imported export files. "Delete everything" clears
@@ -170,11 +171,14 @@
 </script>
 
 {#snippet resultsView(results: SessionResults)}
+  {@const firstCategories = firstOccurrences(
+    results.structures.map((structure) => categoryOf(structure.structureId).id),
+  )}
   <div class="flex flex-col gap-6 rounded-box border border-base-300 bg-base-200 p-4 md:p-6">
     {#if results.structures.length === 0}
       <p class="text-sm opacity-75">This session has no structures.</p>
     {:else}
-      {#each results.structures as structure (structure.number)}
+      {#each results.structures as structure, structureIndex (structure.number)}
         {@const structureCategory = categoryOf(structure.structureId)}
         <section
           class="flex flex-col gap-3"
@@ -186,10 +190,23 @@
               <h3 id={`history-structure-${structure.number}`} class="font-display text-2xl">
                 {structure.number}. {structure.title}
               </h3>
-              <span class="category-label" data-testid="history-structure-category">
-                <CategoryGlyph id={structureCategory.id} size={14} />
-                {structureCategory.name}
-              </span>
+              {#if firstCategories.has(structureIndex)}
+                <span class="category-label" data-testid="history-structure-category">
+                  <CategoryGlyph id={structureCategory.id} size={14} />
+                  {structureCategory.name}
+                </span>
+              {:else}
+                <span
+                  class="category-label tip"
+                  role="img"
+                  aria-label={structureCategory.name}
+                  data-tip={structureCategory.name}
+                  data-testid="history-structure-category"
+                  {@attach longPressTip}
+                >
+                  <CategoryGlyph id={structureCategory.id} size={14} />
+                </span>
+              {/if}
             </div>
             {#if structure.invitation.trim() !== ''}
               <p class="text-sm opacity-75">{structure.invitation}</p>

@@ -9,6 +9,8 @@
  */
 import type { FlowView } from '@libcon/agent-peer';
 
+import type { IconRole } from './icon-roles';
+
 export type PictogramId =
   | 'alone'
   | 'pair'
@@ -32,6 +34,8 @@ export interface Pictogram {
   readonly label: string;
   /** Extra information shown under the caption (e.g. `5 min`). */
   readonly detail?: string;
+  /** The glyph's word class in the modified Fitzgerald Key (`iconography.css`). */
+  readonly role: IconRole;
 }
 
 /** One artifact declaration, as far as the pictograms read it. */
@@ -106,8 +110,29 @@ const ACTION_OF_KIND: Readonly<Record<string, PictogramId>> = {
   drawing: 'draw',
 };
 
-function pic(id: PictogramId): Pictogram {
-  return { id, label: LABELS[id] };
+/** The Fitzgerald word class of each pictogram: who (people), doing (action), time/audience (describe). */
+const ROLES: Readonly<Record<PictogramId, IconRole>> = {
+  alone: 'people',
+  pair: 'people',
+  group: 'people',
+  room: 'people',
+  write: 'action',
+  talk: 'action',
+  listen: 'action',
+  vote: 'action',
+  place: 'action',
+  draw: 'action',
+  read: 'action',
+  score: 'action',
+  choose: 'action',
+  private: 'describe',
+  time: 'describe',
+};
+
+function pic(id: PictogramId, label: string = LABELS[id], detail?: string): Pictogram {
+  return detail === undefined
+    ? { id, label, role: ROLES[id] }
+    : { id, label, detail, role: ROLES[id] };
 }
 
 /** A plan summary records `kind` as a string; tolerate the definition's `{ kind }` too. */
@@ -130,7 +155,7 @@ function whoFor(
   if (groupingKind === 'all') return pic('room');
   if (groupingKind === 'pairs' || groupingKind === 'rotatePairs') {
     if (groupSize !== undefined && groupSize > 2) {
-      return { id: 'group', label: `With ${groupSize - 1}` };
+      return pic('group', `With ${groupSize - 1}`);
     }
     return pic('pair');
   }
@@ -138,19 +163,19 @@ function whoFor(
   if (groupSize !== undefined) {
     if (groupSize <= 1) return pic('alone');
     if (groupSize === 2) return pic('pair');
-    if (groupSize <= 4) return { id: 'group', label: `With ${groupSize - 1}` };
+    if (groupSize <= 4) return pic('group', `With ${groupSize - 1}`);
     return pic('group');
   }
   const planned = grouping?.size;
   if (planned !== undefined) {
     if (planned <= 2) return pic('pair');
-    if (planned <= 4) return { id: 'group', label: `With ${planned - 1}` };
+    if (planned <= 4) return pic('group', `With ${planned - 1}`);
     return pic('group');
   }
   const upper = grouping?.max;
   if (upper !== undefined) {
     if (upper <= 2) return pic('pair');
-    if (upper <= 4) return { id: 'group', label: `With ${upper - 1}` };
+    if (upper <= 4) return pic('group', `With ${upper - 1}`);
   }
   if (
     groupingKind === 'groupsOf' ||
@@ -179,10 +204,10 @@ function durationPictogram(ms: number | undefined): Pictogram | undefined {
   if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return undefined;
   if (ms < 60_000) {
     const seconds = Math.max(1, Math.round(ms / 1000));
-    return { id: 'time', label: LABELS.time, detail: `${seconds} s` };
+    return pic('time', LABELS.time, `${seconds} s`);
   }
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  return { id: 'time', label: LABELS.time, detail: `${minutes} min` };
+  return pic('time', LABELS.time, `${minutes} min`);
 }
 
 interface Facts {

@@ -92,9 +92,9 @@
   .facilitator-card {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.4rem;
     min-width: 0;
-    padding: 0.85rem 1rem;
+    padding: 0.7rem 0.85rem;
     border: 1px dashed color-mix(in oklab, var(--color-base-content) 32%, transparent);
     border-radius: 0.9rem;
     background: var(--color-base-200);

@@ -21,6 +21,7 @@
   import { inkOfCard, tiltOf } from '#lib/surfaces/board';
   import { cascade } from '#lib/surfaces/motion';
   import { arrivals } from '#lib/surfaces/motion-kind';
+  import { longPressTip } from '#lib/ui/tip';
 
   type Props = SurfaceProps;
 
@@ -118,19 +119,21 @@
 {#snippet holdExtras(card: BoardCard)}
   <button
     type="button"
-    class="btn btn-ghost btn-xs"
+    class="btn btn-ghost btn-xs tip"
     data-testid="chatterfall-hold"
+    aria-label={holdForWallLabel}
+    data-tip={holdForWallLabel}
+    {@attach longPressTip}
     onclick={(event) => {
       event.stopPropagation();
       holdForWall(card);
     }}
   >
     {#if wallHeld && wall.length === 0}
-      <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
+      <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" class="icon-describe" />
     {:else}
-      <Users size={16} strokeWidth={1.5} aria-hidden="true" />
+      <Users size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
     {/if}
-    {holdForWallLabel}
   </button>
 {/snippet}
 

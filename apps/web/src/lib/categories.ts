@@ -1,9 +1,10 @@
 /**
  * The category each Liberating Structure belongs to (DESIGN.md, "Category colour"): what the
  * structure does for the group, in seven plain verbs. A category is a hue, a line glyph and a
- * name, always shown together, so colour is never the only channel. Category colour belongs to
- * structures and their prompts (the prompt card's border, the builder's string cards, the
- * progress line); a participant's note keeps its author's ink.
+ * name; the name is written once on a page (label-once), and later uses are the glyph alone
+ * with a tooltip and an accessible name, so colour is never the only channel. Category colour
+ * belongs to structures and their prompts (the prompt card's border, the builder's string
+ * cards, the progress line); a participant's note keeps its author's ink.
  *
  * Names, not components, so the map can be read and tested without compiling Svelte;
  * `CategoryGlyph.svelte` maps each glyph name to its lucide icon. A custom (`x-`) or unknown
@@ -25,7 +26,7 @@ export type CategoryGlyphName =
 
 export interface Category {
   readonly id: CategoryId;
-  /** The category's name, shown beside its glyph wherever its colour appears. */
+  /** The category's name, written beside its glyph the first time the category appears. */
   readonly name: string;
   /** One line on what structures in this category do, for the builder and screen readers. */
   readonly does: string;
@@ -116,6 +117,21 @@ export const STRUCTURE_CATEGORIES: Readonly<Record<string, CategoryId>> = Object
 export function category(id: CategoryId): Category {
   // Every CategoryId is in CATEGORIES.
   return BY_ID.get(id) as Category;
+}
+
+/**
+ * The indices where each key first appears: a list names a category once (DESIGN.md
+ * "Iconography", label once) and shows its glyph alone after that.
+ */
+export function firstOccurrences(keys: readonly string[]): ReadonlySet<number> {
+  const seen = new Set<string>();
+  const first = new Set<number>();
+  keys.forEach((key, index) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    first.add(index);
+  });
+  return first;
 }
 
 /** The category of a structure id: its own, or `other` for a custom or unknown structure. */

@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { Moon, Sun, SunMoon } from '@lucide/svelte';
 
+  import { iconClass } from '#lib/icon-roles';
   import { applyThemeChoice, loadThemeChoice, type ThemeChoice } from './theme';
 
   /**
@@ -55,7 +56,12 @@
         onchange={() => select(option.value)}
         data-testid={`theme-${option.id}`}
       />
-      <option.icon size={16} strokeWidth={1.5} aria-hidden="true" />
+      <option.icon
+        size={16}
+        strokeWidth={1.5}
+        aria-hidden="true"
+        class={choice === option.value ? undefined : iconClass('describe')}
+      />
       <span class="sr-only">{option.label}</span>
     </label>
   {/each}

@@ -1,0 +1,157 @@
+/*
+ * Iconography (DESIGN.md "Iconography"): every glyph has a colour, chosen by what it means.
+ *
+ * - A structure's glyph and its category's glyph take the category hue (`--cat`, categories.css).
+ * - Every other glyph takes its word class in the modified Fitzgerald Key, the colour code AAC
+ *   symbol boards use: people yellow, actions green, things orange, describing words blue,
+ *   social words pink, questions purple, "no" and "stop" red. A person who reads an AAC board
+ *   already knows it.
+ *
+ * Each day hue meets 3:1 on the field, the sheet and every note ink (it also meets 4.5:1 on the
+ * field and the sheet, so a word may be written in it). Note inks are the same in both themes,
+ * so a glyph on a note keeps the day hue at night. Amber stays "now": the people hue is a deep
+ * ochre stroke, never an amber fill.
+ *
+ * Use: `class="icon-people"` (or any role) on the glyph or on the element whose `currentColor`
+ * it draws with; `data-icon-role="people"` on a container sets `--icon` for what is inside.
+ */
+
+:root {
+  --color-icon-people: #735600;
+  --color-icon-action: #1d6829;
+  --color-icon-thing: #9c4100;
+  --color-icon-describe: #1a55bd;
+  --color-icon-social: #a02a63;
+  --color-icon-question: #6b3fb0;
+  --color-icon-negate: #ab2128;
+}
+
+[data-theme='libcon-night'] {
+  --color-icon-people: #f0c860;
+  --color-icon-action: #7fd88a;
+  --color-icon-thing: #ffa05c;
+  --color-icon-describe: #8ab8ff;
+  --color-icon-social: #ff8cc0;
+  --color-icon-question: #c4a0ff;
+  --color-icon-negate: #ff8a8a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --color-icon-people: #f0c860;
+    --color-icon-action: #7fd88a;
+    --color-icon-thing: #ffa05c;
+    --color-icon-describe: #8ab8ff;
+    --color-icon-social: #ff8cc0;
+    --color-icon-question: #c4a0ff;
+    --color-icon-negate: #ff8a8a;
+  }
+}
+
+/* A note's ink is the same in both themes: glyphs on it keep the day hues. */
+.sticky-note,
+.note-face,
+[data-on-ink] {
+  --color-icon-people: #735600;
+  --color-icon-action: #1d6829;
+  --color-icon-thing: #9c4100;
+  --color-icon-describe: #1a55bd;
+  --color-icon-social: #a02a63;
+  --color-icon-question: #6b3fb0;
+  --color-icon-negate: #ab2128;
+}
+
+.icon-people {
+  color: var(--color-icon-people);
+}
+.icon-action {
+  color: var(--color-icon-action);
+}
+.icon-thing {
+  color: var(--color-icon-thing);
+}
+.icon-describe {
+  color: var(--color-icon-describe);
+}
+.icon-social {
+  color: var(--color-icon-social);
+}
+.icon-question {
+  color: var(--color-icon-question);
+}
+.icon-negate {
+  color: var(--color-icon-negate);
+}
+/* A structure or category glyph: the category hue of the nearest `data-category`. */
+.icon-category {
+  color: var(--cat, var(--color-cat-other));
+}
+
+/*
+ * Tooltip: an icon shown without its word carries the word as `data-tip` (and as its
+ * accessible name). It shows on hover, on keyboard focus and while `data-tip-open` is set (a
+ * long press on touch). Above by default; `data-tip-side` = left | right | bottom.
+ */
+.tip {
+  position: relative;
+}
+.tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 60;
+  bottom: calc(100% + 0.4rem);
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.5rem;
+  background: var(--color-base-content);
+  color: var(--color-base-100);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.tip:hover::after,
+.tip:focus-visible::after,
+.tip[data-tip-open]::after {
+  opacity: 1;
+  transition-delay: 250ms;
+}
+.tip:focus-visible::after,
+.tip[data-tip-open]::after {
+  transition-delay: 0ms;
+}
+/* An open menu or popover covers the tip's place, and its own content says what it is. */
+.tip[aria-expanded='true']::after {
+  opacity: 0;
+}
+.tip[data-tip-side='bottom']::after {
+  top: calc(100% + 0.4rem);
+  bottom: auto;
+}
+.tip[data-tip-side='left']::after {
+  top: 50%;
+  right: calc(100% + 0.5rem);
+  bottom: auto;
+  left: auto;
+  translate: 0 -50%;
+}
+.tip[data-tip-side='right']::after {
+  top: 50%;
+  left: calc(100% + 0.5rem);
+  bottom: auto;
+  translate: 0 -50%;
+}
+@media (forced-colors: active) {
+  .tip::after {
+    outline: 1px solid;
+  }
+}

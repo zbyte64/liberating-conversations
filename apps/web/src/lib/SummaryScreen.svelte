@@ -4,13 +4,14 @@
   import type { CadenceStatus } from '@libcon/engine';
   import { ChevronRight } from '@lucide/svelte';
   import CategoryGlyph from '#lib/CategoryGlyph.svelte';
-  import { categoryOf } from '#lib/categories';
+  import { categoryOf, firstOccurrences } from '#lib/categories';
   import { cadenceDueDate } from '#lib/cadence';
   import Proposals from '#lib/room/Proposals.svelte';
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import { stackReplies } from '#lib/notes/reply-stack';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
   import { formatDuration, nextSuggestions, palette, type PaletteEntry } from '#lib/builder';
+  import { longPressTip } from '#lib/ui/tip';
 
   // The screen shown between two structures of an LS string (ROADMAP Phase 3, bullet 5).
   //
@@ -142,6 +143,23 @@
   const nextCategory = $derived(
     summary.next === null ? null : categoryOf(summary.next.structureId),
   );
+
+  /** The header names its category; later categories in the list are named once, in order. */
+  const categoryNamesShown = $derived.by(() => {
+    const listed = [...choices.suggested, ...choices.others];
+    // The header, then the next structure, then the choices, in reading order.
+    const first = firstOccurrences([
+      structureCategory.id,
+      nextCategory?.id ?? structureCategory.id,
+      ...listed.map((choice) => choice.category),
+    ]);
+    return {
+      next: nextCategory !== null && first.has(1),
+      choiceIds: new Set(
+        listed.flatMap((choice, index) => (first.has(index + 2) ? [choice.id] : [])),
+      ),
+    };
+  });
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
@@ -264,6 +282,7 @@
         <h3 id={headingId} class="label-caps opacity-75">{label}</h3>
         <ul class="flex flex-col divide-y divide-base-300">
           {#each entries as choice (choice.id)}
+            {@const choiceCategory = categoryOf(choice.id)}
             <li>
               <button
                 type="button"
@@ -274,7 +293,22 @@
                 onclick={() => pick(choice.id)}
               >
                 <span class="flex flex-wrap items-center gap-2 font-semibold">
-                  <CategoryGlyph id={choice.category} size={14} />
+                  {#if categoryNamesShown.choiceIds.has(choice.id)}
+                    <span class="category-label">
+                      <CategoryGlyph id={choice.category} size={14} />
+                      {choiceCategory.name}
+                    </span>
+                  {:else}
+                    <span
+                      class="category-label tip"
+                      role="img"
+                      aria-label={choiceCategory.name}
+                      data-tip={choiceCategory.name}
+                      {@attach longPressTip}
+                    >
+                      <CategoryGlyph id={choice.category} size={14} />
+                    </span>
+                  {/if}
                   {choice.title}
                 </span>
                 <span class="text-sm opacity-80">{choice.promise}</span>
@@ -391,10 +425,22 @@
           <span class="opacity-75">Up next:</span>
           <strong class="font-semibold">{summary.next.title}</strong>
           {#if nextCategory}
-            <span class="category-label">
-              <CategoryGlyph id={nextCategory.id} size={14} />
-              {nextCategory.name}
-            </span>
+            {#if categoryNamesShown.next}
+              <span class="category-label">
+                <CategoryGlyph id={nextCategory.id} size={14} />
+                {nextCategory.name}
+              </span>
+            {:else}
+              <span
+                class="category-label tip"
+                role="img"
+                aria-label={nextCategory.name}
+                data-tip={nextCategory.name}
+                {@attach longPressTip}
+              >
+                <CategoryGlyph id={nextCategory.id} size={14} />
+              </span>
+            {/if}
           {/if}
         </p>
       {/if}

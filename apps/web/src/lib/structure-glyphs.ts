@@ -1,7 +1,8 @@
 /**
  * The line glyph each Liberating Structure carries (DESIGN.md, "Structure glyphs"), keyed by
- * the structure id and chosen for what the structure does. The glyph is always paired with
- * the structure's name; its label is the name beside it.
+ * the structure id and chosen for what the structure does. The glyph carries its structure's
+ * category hue; its label is the structure's name beside it (or a tip where the name is
+ * already written).
  *
  * Names, not components, so the map can be read and tested without compiling Svelte; the
  * `StructureGlyph.svelte` component maps each name to its lucide icon. A custom (`x-`) or

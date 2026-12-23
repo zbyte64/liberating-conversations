@@ -28,6 +28,7 @@
   import type { KnockEntry } from '#lib/room-session';
   import { permissionWords } from '#lib/room/permission-words';
   import Door from '#lib/room/Door.svelte';
+  import { longPressTip } from '#lib/ui/tip';
 
   /**
    * The AI agent desk (the Agent sheet): the instructions to hand an AI assistant, the agent's
@@ -344,11 +345,14 @@
             {/if}
             <button
               type="submit"
-              class="btn btn-primary btn-sm self-start"
+              class="btn btn-primary btn-sm btn-square self-start tip"
               disabled={removed || draft.trim() === '' || sending[agent.name] === true}
               data-testid="agent-instruction-send"
+              aria-label="Send"
+              data-tip="Send"
+              {@attach longPressTip}
             >
-              <SendHorizontal size={16} strokeWidth={1.75} aria-hidden="true" /> Send
+              <SendHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </form>
         </section>

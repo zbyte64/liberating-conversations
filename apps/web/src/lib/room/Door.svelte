@@ -103,7 +103,7 @@
       class="relative grid size-11 shrink-0 place-items-center rounded-full border border-base-content/25"
       aria-hidden="true"
     >
-      <DoorOpen size={20} />
+      <DoorOpen size={20} class="icon-people" />
       {#if knocks.length > 0}
         <span
           class="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[0.6875rem] leading-none font-bold text-accent-content tabular"

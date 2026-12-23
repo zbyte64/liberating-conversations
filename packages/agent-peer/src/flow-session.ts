@@ -2168,7 +2168,10 @@ export class FlowSession {
     });
   }
 
-  /** Set one of this person's own cards to an ink (0–5), or back to their own ink with null. */
+  /**
+   * Set a note card to an ink (0–5): one's own card, or any card as a facilitator; `null`
+   * returns it to its author's own ink.
+   */
   colorNote(artifactId: string, noteId: string, ink: number | null): void {
     this.command({ type: 'colorNote', artifactId, noteId, ink });
   }

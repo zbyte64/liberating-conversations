@@ -3,14 +3,17 @@
 
   import CategoryGlyph from '#lib/CategoryGlyph.svelte';
   import { categoryOf } from '#lib/categories';
+  import { iconClass } from '#lib/icon-roles';
   import PromptAnswers from '#lib/PromptAnswers.svelte';
   import { zoneTarget } from '#lib/prompt-answers';
+  import { longPressTip } from '#lib/ui/tip';
 
   /**
    * The prompt card that heads one group of notes: a zone, a rung, a column, a place, a slot.
    * The sheet-white card in the structure's category colour (the Pipdecks frame), with the
-   * group's label, its prompt, how many notes answer it, and the one-tap answers. The notes that
-   * answer it render after it, inside the same `.prompt-stack`, so they read as stacked under it.
+   * category glyph (word in its tip, since the poster already named it), the group's label, its
+   * prompt, how many notes answer it, and the icon-and-count answers. The notes that answer it
+   * render after it, inside the same `.prompt-stack`, so they read as stacked under it.
    *
    * Use it as the heading of every grouped notes surface, in the board view and the column view
    * alike, so one group looks the same at every width.
@@ -50,9 +53,14 @@
 
 <div class="prompt-card" data-category={category.id} data-testid={testId} data-group={groupId}>
   <div class="prompt-card-head">
-    <span class="category-label">
+    <span
+      class="zone-category tip {iconClass('category')}"
+      data-tip={category.name}
+      aria-label={category.name}
+      role="img"
+      {@attach longPressTip}
+    >
       <CategoryGlyph id={category.id} size={14} />
-      {category.name}
     </span>
     {#if count !== undefined}
       <span class="prompt-card-count" data-testid="zone-prompt-count">
@@ -74,3 +82,11 @@
     <PromptAnswers target={zoneTarget(groupId)} about={label} compact />
   {/if}
 </div>
+
+<style>
+  .zone-category {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+  }
+</style>

@@ -100,6 +100,45 @@
   box-shadow: var(--shadow-paper);
 }
 
+/* The step poster: the running step's board is its prompt card grown to frame the notes. The
+ * head (the prompt card and the facilitator's card) sits first, a hairline under it, and the
+ * surface or generic cards fill the rest of the poster so their composers dock at its edge.
+ * It fills the board's height and grows past it when what it holds needs more (a tall diagram
+ * under a long prompt): the stage board scrolls, and nothing spills out of the frame. */
+.prompt-poster {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: min(22rem, 100cqh);
+  border: 3px solid var(--cat);
+  border-radius: 0.9rem;
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+  box-shadow: var(--shadow-paper);
+}
+.prompt-poster-head {
+  flex: none;
+  min-width: 0;
+  padding: 0.7rem 0.9rem 0.6rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+}
+.prompt-poster-board {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-width: 0;
+  /* What the board leaves under the head (FlowPanels measures it), with a floor a diagram and
+   * its tray stay readable in: below it the poster grows and the stage board scrolls. */
+  min-height: max(min(40rem, 100cqh), calc(100cqh - var(--poster-head-h, 0px) - 2.5rem));
+  padding: 0.5rem 0.5rem 0.25rem;
+}
+@media (min-width: 48rem) {
+  .prompt-poster-head {
+    padding: 0.8rem 1rem 0.7rem;
+  }
+}
+
 /* A zone's prompt card heads its stack: the notes that answer it sit under it. */
 .prompt-stack {
   display: flex;

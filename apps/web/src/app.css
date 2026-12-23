@@ -370,3 +370,4 @@
 @import './styles/surfaces-drawing.css' layer(components);
 @import './styles/surfaces-sieve.css' layer(components);
 @import './styles/categories.css' layer(components);
+@import './styles/iconography.css' layer(components);

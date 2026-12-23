@@ -1,9 +1,13 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+
   import type { FlowView } from '@libcon/agent-peer';
   import type { NoteOrigin, ScoreValue } from '@libcon/engine';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import SummaryScreen from '#lib/SummaryScreen.svelte';
+  import { categoryOf } from '#lib/categories';
   import ProcessChangePanel from '#lib/room/ProcessChangePanel.svelte';
+  import { waitingLine } from '#lib/room/cohort-state';
   import { refusalSentence } from '#lib/room/refusal';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { isNextStepStep } from '#lib/surfaces/boards';
@@ -20,6 +24,12 @@
   // live on the prompt card (`lib/room/PromptCard.svelte`) and the time in the top line; the
   // facilitator's controls live in the console (`lib/room/Console.svelte`). Everything here
   // renders from one `FlowView`.
+  //
+  // The running step's board is one poster: the page's `head` (the prompt card and the
+  // facilitator's card) sits in its frame first, with the surface or generic cards underneath.
+  // Live notices (a speaking round, open process changes, a cohort wait, a time box, seats)
+  // stay above the poster; idle disclosures (starting a round, asking to change the process)
+  // sit below it.
   //
   // A step that declares a `surface` renders the component it names (`surfaces/`) in place of
   // the generic cards; a step that declares none renders the cards its artifacts collect. The
@@ -219,6 +229,8 @@
     ) => void;
     /** Withdraw one's own open process change. */
     readonly onWithdrawProcessChange?: (changeId: string) => void;
+    /** The running step's poster head: the prompt card and the facilitator's card. */
+    readonly head?: Snippet;
   }
 
   let {
@@ -274,9 +286,28 @@
     onAnswerProcessChange,
     onWithdrawProcessChange,
     timeBoxOverrun,
+    head,
   }: Props = $props();
 
   const column = $derived(viewPrefs.column);
+  const category = $derived(categoryOf(view.structureId));
+
+  /**
+   * The poster head's height. Surfaces under it are size containers (a diagram sizes to its
+   * cell), so the board part of the poster needs a definite floor: the board's height less the
+   * head's, never below a readable minimum (categories.css `.prompt-poster-board`).
+   */
+  let headHeight = $state(0);
+
+  function measureHead(element: HTMLElement): () => void {
+    const resize = new ResizeObserver(() => {
+      headHeight = Math.ceil(element.getBoundingClientRect().height);
+    });
+    resize.observe(element);
+    return () => resize.disconnect();
+  }
+  /** The line a member sees while their cohort node is closed and the next has not opened. */
+  const cohortWait = $derived(waitingLine(view.cohort ?? null));
 
   /** The purpose-built surface this step declares, when this build can draw it. */
   const surface = $derived(surfaceFor(view.surface?.component));
@@ -371,12 +402,22 @@
         {view}
         {ownPeerId}
         {speakerMs}
+        part="live"
         onStart={(options) => onStartTurnRound?.(options)}
         onEnd={() => onEndTurn?.()}
         onPass={() => onPassTurn?.()}
         onStop={() => onStopTurnRound?.()}
         onSetSeconds={(seconds) => onSetTurnSeconds?.(seconds)}
       />
+    {/if}
+    {#if cohortWait !== ''}
+      <p
+        class="rounded-field bg-base-200 px-3 py-2 text-sm font-semibold"
+        role="status"
+        data-testid="cohort-waiting"
+      >
+        {cohortWait}
+      </p>
     {/if}
     {#if pinnedRole !== undefined}
       <div class="pinned-role" data-testid="pinned-role" data-artifact={pinnedRole.artifactId}>
@@ -401,6 +442,7 @@
     {/if}
     <ProcessChangePanel
       {view}
+      part="open"
       {...onProposeProcessChange !== undefined ? { onPropose: onProposeProcessChange } : {}}
       {...onAnswerProcessChange !== undefined ? { onAnswer: onAnswerProcessChange } : {}}
       {...onWithdrawProcessChange !== undefined ? { onWithdraw: onWithdrawProcessChange } : {}}
@@ -467,90 +509,125 @@
         {/if}
       </section>
     {/if}
-    {#if surface}
-      {@const Surface = surface}
-      <!-- The companion panels above take vertical space; on a narrow stage the surface keeps a
+    <article
+      class="prompt-poster"
+      data-category={category.id}
+      data-testid="step-poster"
+      style:--poster-head-h={`${headHeight}px`}
+    >
+      {#if head}
+        <div class="prompt-poster-head" data-testid="prompt-head" {@attach measureHead}>
+          {@render head()}
+        </div>
+      {/if}
+      <div class="prompt-poster-board">
+        {#if surface}
+          {@const Surface = surface}
+          <!-- The companion panels above take vertical space; on a narrow stage the surface keeps a
            usable minimum height and the board region scrolls instead of collapsing to nothing. -->
-      <div class="flex-1 min-h-[16rem] md:min-h-0" data-column={column ? '' : undefined}>
-        <Surface
-          {view}
-          {timeLeft}
-          {ownPeerId}
-          {onSaveNote}
-          {onEditNote}
-          {onMoveNote}
-          {onMarkNote}
-          {onSpotlight}
-          {onDeleteNote}
-          {onMakeListener}
-          {onSetPosition}
-          {onLink}
-          {onDraw}
-          {onUndoMark}
-          {onVote}
-          {onFlagEntry}
-          {onRate}
-          {onSetCell}
-          {onScore}
-          {onRelease}
-          {onChoose}
-          {onConfirmProposal}
-          {onPlaceCard}
-          {onJoinCommitment}
-          {onTakeSeat}
-          {onLeaveSeat}
-          {onPostBoardNote}
-          {onEditBoardNote}
-          {onDeleteBoardNote}
-          {onMarkBoardNote}
-          {onSetBoardReview}
-          {onMoveBoardNote}
-          {onKeepBoardNote}
-          {onMarkCommitment}
-          {onSetTopicOutcome}
-          {onSetTopicTimeBox}
-        />
-      </div>
-    {:else}
-      {#if view.grids.length > 0}
-        <div class="min-h-0 flex-1 overflow-y-auto">
-          <GridBoard {view} {ownPeerId} {onSetCell} />
-        </div>
-      {/if}
-      {#if view.grids.length === 0 || view.scores.length > 0 || genericArtifacts.length > 0}
-        <!-- A step with no surface of its own: what it collected, laid out across the board in as
+          <div class="flex-1 min-h-[16rem] md:min-h-0" data-column={column ? '' : undefined}>
+            <Surface
+              {view}
+              {timeLeft}
+              {ownPeerId}
+              {onSaveNote}
+              {onEditNote}
+              {onMoveNote}
+              {onMarkNote}
+              {onSpotlight}
+              {onDeleteNote}
+              {onMakeListener}
+              {onSetPosition}
+              {onLink}
+              {onDraw}
+              {onUndoMark}
+              {onVote}
+              {onFlagEntry}
+              {onRate}
+              {onSetCell}
+              {onScore}
+              {onRelease}
+              {onChoose}
+              {onConfirmProposal}
+              {onPlaceCard}
+              {onJoinCommitment}
+              {onTakeSeat}
+              {onLeaveSeat}
+              {onPostBoardNote}
+              {onEditBoardNote}
+              {onDeleteBoardNote}
+              {onMarkBoardNote}
+              {onSetBoardReview}
+              {onMoveBoardNote}
+              {onKeepBoardNote}
+              {onMarkCommitment}
+              {onSetTopicOutcome}
+              {onSetTopicTimeBox}
+            />
+          </div>
+        {:else}
+          {#if view.grids.length > 0}
+            <div class="min-h-0 flex-1 overflow-y-auto">
+              <GridBoard {view} {ownPeerId} {onSetCell} />
+            </div>
+          {/if}
+          {#if view.grids.length === 0 || view.scores.length > 0 || genericArtifacts.length > 0}
+            <!-- A step with no surface of its own: what it collected, laid out across the board in as
              many columns as the width holds; in the column view it is one column. -->
-        <div
-          class={column
-            ? 'artifacts-column grid min-h-0 flex-1 grid-cols-1 content-start gap-y-10 overflow-y-auto p-1 md:p-3'
-            : 'grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] content-start gap-x-10 gap-y-10 overflow-y-auto p-1 md:p-3'}
-          data-column={column ? '' : undefined}
-        >
-          <ArtifactPanels
-            artifacts={genericArtifacts}
-            structureId={view.structureId}
-            dots={view.dots}
-            placements={view.placements}
-            choices={view.choices}
-            scores={view.scores}
-            sealed={view.sealed}
-            slotTallies={view.slotTallies}
-            clusters={view.clusters}
-            myDots={view.myDots}
-            roster={view.roster}
-            roleHolders={view.roleHolders}
-            {ownPeerId}
-            {nameOf}
-            {onVote}
-            {onChoose}
-            {onPlaceCard}
-            {onScore}
-            {onJoinCommitment}
-            {onMarkCommitment}
-          />
-        </div>
-      {/if}
+            <div
+              class={column
+                ? 'artifacts-column grid min-h-0 flex-1 grid-cols-1 content-start gap-y-10 overflow-y-auto p-1 md:p-3'
+                : 'grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] content-start gap-x-10 gap-y-10 overflow-y-auto p-1 md:p-3'}
+              data-column={column ? '' : undefined}
+            >
+              <ArtifactPanels
+                artifacts={genericArtifacts}
+                structureId={view.structureId}
+                dots={view.dots}
+                placements={view.placements}
+                choices={view.choices}
+                scores={view.scores}
+                sealed={view.sealed}
+                slotTallies={view.slotTallies}
+                clusters={view.clusters}
+                myDots={view.myDots}
+                roster={view.roster}
+                roleHolders={view.roleHolders}
+                {ownPeerId}
+                {nameOf}
+                {onVote}
+                {onChoose}
+                {onPlaceCard}
+                {onScore}
+                {onJoinCommitment}
+                {onMarkCommitment}
+              />
+            </div>
+          {/if}
+        {/if}
+      </div>
+    </article>
+
+    {#if view.stepId !== '' && !view.summary && !view.stopped}
+      <SpeakingOrderStrip
+        {view}
+        {ownPeerId}
+        {speakerMs}
+        part="disclosure"
+        onStart={(options) => onStartTurnRound?.(options)}
+        onEnd={() => onEndTurn?.()}
+        onPass={() => onPassTurn?.()}
+        onStop={() => onStopTurnRound?.()}
+        onSetSeconds={(seconds) => onSetTurnSeconds?.(seconds)}
+      />
     {/if}
+    <ProcessChangePanel
+      {view}
+      part="propose"
+      {...onProposeProcessChange !== undefined ? { onPropose: onProposeProcessChange } : {}}
+      {...onAnswerProcessChange !== undefined ? { onAnswer: onAnswerProcessChange } : {}}
+      {...onWithdrawProcessChange !== undefined ? { onWithdraw: onWithdrawProcessChange } : {}}
+    />
 
     {#if boardReview}
       <section
