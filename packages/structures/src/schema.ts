@@ -1460,8 +1460,11 @@ export function isCustomStructureId(id: string): boolean {
  * Attribution of a structure: our words, their idea, their page. A library structure names a
  * canonical `https://` page; for a custom `x-` structure the URL is optional and the authors
  * are free text (a person's or an agent's name). The definition schema enforces the URL for a
- * non-custom id.
+ * non-custom id, except for a pattern of our own (authors {@link OWN_PATTERN_AUTHORS}): it has
+ * no original page to link, so "Read the original" does not appear for it.
  */
+export const OWN_PATTERN_AUTHORS = 'Liberating Conversations';
+
 export const attributionSchema = z
   .object({
     /** Who created the structure, e.g. "Henri Lipmanowicz and Keith McCandless". */
@@ -1588,10 +1591,14 @@ export const structureDefinitionSchema = z
   })
   .superRefine((structure, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: 'custom', message, path: ['steps'] });
-    if (!isCustomStructureId(structure.id) && structure.attribution.url === undefined) {
+    if (
+      !isCustomStructureId(structure.id) &&
+      structure.attribution.authors !== OWN_PATTERN_AUTHORS &&
+      structure.attribution.url === undefined
+    ) {
       ctx.addIssue({
         code: 'custom',
-        message: 'a library structure needs a canonical https attribution URL',
+        message: 'a library structure from another source needs a canonical https attribution URL',
         path: ['attribution', 'url'],
       });
     }

@@ -10,9 +10,6 @@
 import { structureDefinitionSchema } from './schema.js';
 import type { StepInput, StructureInput } from './schema.js';
 
-/** Attribution link for our own pattern. */
-export const SCORED_OPTIONS_URL = 'https://www.liberatingstructures.com/';
-
 /** The structure id used in sessions, strings and exports. */
 export const SCORED_OPTIONS_ID = 'scored-options';
 
@@ -67,7 +64,6 @@ export const scoredOptions: StructureInput = {
   ],
   attribution: {
     authors: 'Liberating Conversations',
-    url: SCORED_OPTIONS_URL,
     note: 'Our own scoring pattern for this app; multi-criteria scoring is a widely used practice and we make no claim to have originated it.',
   },
   invitation: 'Which options should we weigh, and how do they compare on ease, impact and fun?',

@@ -486,7 +486,7 @@ may scale them.
 
 **Promise:** Everyone leaves with one clear next step and what they need from the group.
 **Summary:** A closing step for a string: everyone says in one line what they will do next and what would help, so the group leaves with commitments rather than intentions.
-**Origin:** Liberating Conversations — <https://www.liberatingstructures.com/>
+**Origin:** Liberating Conversations
 **Visibility:** `all`: `next-step`.
 
 **Tips:**
@@ -1012,7 +1012,7 @@ may scale them.
 
 **Promise:** Place options by effort and impact, see the room’s spread, and choose what to act on first.
 **Summary:** Write the options on the table, place each one independently on a map of effort against impact, then see every person’s spread before the room discusses and chooses what to act on first.
-**Origin:** Liberating Conversations — <https://www.liberatingstructures.com/>
+**Origin:** Liberating Conversations
 **Visibility:** `all`: `place`, `reveal`, `choose`; `group`: `options`.
 
 **Tips:**
@@ -1144,7 +1144,7 @@ may scale them.
 
 **Promise:** Everyone writes ideas at once, passes them around to be built on, then spends a budget to choose.
 **Summary:** Write ideas, pass the cards around, and build on the card handed to you each round. At the end the room spends a fixed budget on the ideas and builds worth taking forward.
-**Origin:** Liberating Conversations — <https://www.liberatingstructures.com/>
+**Origin:** Liberating Conversations
 **Visibility:** `all`: `r1`, `r2`, `r3`, `budget`; `group`: `ideas`.
 
 **Tips:**
@@ -1185,7 +1185,7 @@ may scale them.
 
 **Promise:** Build one shared sentence by writing pieces for who, what and why, then voting in each slot.
 **Summary:** Write cards for the who, what and why of a shared sentence, then vote in each slot separately. The assembled statement takes the most-voted card in every slot.
-**Origin:** Liberating Conversations — <https://www.liberatingstructures.com/>
+**Origin:** Liberating Conversations
 **Visibility:** `all`: `choose`, `assemble`; `group`: `draft`.
 
 **Tips:**
@@ -1249,7 +1249,7 @@ may scale them.
 
 **Promise:** Name what each person brings, and let everyone read the appreciation the room wrote for them.
 **Summary:** Every person writes one line in everyone else’s row about what that person brings. Then the room reads the wall together, each person starting with their own row.
-**Origin:** Liberating Conversations — <https://www.liberatingstructures.com/>
+**Origin:** Liberating Conversations
 **Visibility:** `all`: `write`, `read`.
 
 **Tips:**
@@ -1271,7 +1271,7 @@ may scale them.
 
 **Promise:** Score options on shared criteria, see the spread per criterion first, then sort by a total that never stands in for the group’s judgement.
 **Summary:** Write the options on the table, score every option on ease, impact and fun, then see the spread on each criterion before the room looks at a sorted list.
-**Origin:** Liberating Conversations — <https://www.liberatingstructures.com/>
+**Origin:** Liberating Conversations
 **Visibility:** `all`: `score`, `review`; `group`: `options`.
 
 **Tips:**
@@ -1298,7 +1298,7 @@ may scale them.
 
 **Promise:** Take an honest, anonymous pulse of how the team is doing and leave with one agreed next step.
 **Summary:** Ask the team six short questions on a red / amber / green scale, see the totals on each question without anyone being named, then agree one next step to try before the next pulse.
-**Origin:** Liberating Conversations — <https://www.liberatingstructures.com/>
+**Origin:** Liberating Conversations
 **Visibility:** `all`: `respond`, `read`, `focus`.
 
 **Tips:**

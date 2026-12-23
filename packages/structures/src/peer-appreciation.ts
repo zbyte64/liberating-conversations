@@ -8,9 +8,6 @@
 import { structureDefinitionSchema } from './schema.js';
 import type { StepInput, StructureInput } from './schema.js';
 
-/** Reference link for our own pattern. */
-export const PEER_APPRECIATION_URL = 'https://www.liberatingstructures.com/';
-
 /** The structure id used in sessions, strings and exports. */
 export const PEER_APPRECIATION_ID = 'peer-appreciation';
 
@@ -58,7 +55,6 @@ export const peerAppreciation: StructureInput = {
   ],
   attribution: {
     authors: 'Liberating Conversations',
-    url: PEER_APPRECIATION_URL,
     note: 'Our own peer-appreciation grid for this app; it borrows the round-robin appreciation idea and claims no earlier origin.',
   },
   invitation: 'What does each person in this room bring that you want to name?',

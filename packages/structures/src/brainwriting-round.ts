@@ -9,9 +9,6 @@
 import { structureDefinitionSchema } from './schema.js';
 import type { StepInput, StructureInput } from './schema.js';
 
-/** Reference link for our own adaptation. */
-export const BRAINWRITING_ROUND_URL = 'https://www.liberatingstructures.com/';
-
 /** The structure id used in sessions, strings and exports. */
 export const BRAINWRITING_ROUND_ID = 'brainwriting-round';
 
@@ -84,7 +81,6 @@ export const brainwritingRound: StructureInput = {
   ],
   attribution: {
     authors: 'Liberating Conversations',
-    url: BRAINWRITING_ROUND_URL,
     note: 'Our own round-based brainwriting pattern for this app; brainwriting itself is a widely used technique and we make no claim to have originated it.',
   },
   invitation: 'What ideas could meet this challenge, and what can we build together on each one?',

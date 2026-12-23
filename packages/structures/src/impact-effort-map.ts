@@ -11,9 +11,6 @@ import { IMPACT_EFFORT_BOARD_SVG } from './boards/impact-effort.js';
 import { structureDefinitionSchema } from './schema.js';
 import type { StepInput, StructureInput, Zone } from './schema.js';
 
-/** Attribution link for our own adaptation. */
-export const IMPACT_EFFORT_MAP_URL = 'https://www.liberatingstructures.com/';
-
 /** The structure id used in sessions, strings and exports. */
 export const IMPACT_EFFORT_MAP_ID = 'impact-effort-map';
 
@@ -78,7 +75,6 @@ export const impactEffortMap: StructureInput = {
   ],
   attribution: {
     authors: 'Liberating Conversations',
-    url: IMPACT_EFFORT_MAP_URL,
     note: 'Our own pattern for this app; the impact-and-effort grid is a widely used prioritisation tool and we make no claim to have originated it.',
   },
   invitation: 'Which options give the most impact for the effort they ask of us?',

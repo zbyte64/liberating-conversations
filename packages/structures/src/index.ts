@@ -192,7 +192,6 @@ export {
 } from './lean-coffee.js';
 export {
   IMPACT_EFFORT_MAP_ID,
-  IMPACT_EFFORT_MAP_URL,
   impactEffortMap,
   impactEffortMapDefinition,
 } from './impact-effort-map.js';
@@ -206,13 +205,11 @@ export { NINE_WHYS_ID, NINE_WHYS_URL, nineWhys, nineWhysDefinition } from './nin
 export { FISHBOWL_ID, FISHBOWL_URL, fishbowl, fishbowlDefinition } from './fishbowl.js';
 export {
   BRAINWRITING_ROUND_ID,
-  BRAINWRITING_ROUND_URL,
   brainwritingRound,
   brainwritingRoundDefinition,
 } from './brainwriting-round.js';
 export {
   STATEMENT_BUILDER_ID,
-  STATEMENT_BUILDER_URL,
   statementBuilder,
   statementBuilderDefinition,
 } from './statement-builder.js';
@@ -224,17 +221,15 @@ export {
 } from './value-chain-map.js';
 export {
   PEER_APPRECIATION_ID,
-  PEER_APPRECIATION_URL,
   peerAppreciation,
   peerAppreciationDefinition,
 } from './peer-appreciation.js';
 export {
   SCORED_OPTIONS_ID,
-  SCORED_OPTIONS_URL,
   scoredOptions,
   scoredOptionsDefinition,
 } from './scored-options.js';
-export { TEAM_PULSE_ID, TEAM_PULSE_URL, teamPulse, teamPulseDefinition } from './team-pulse.js';
+export { TEAM_PULSE_ID, teamPulse, teamPulseDefinition } from './team-pulse.js';
 export { STRUCTURES, findStructure } from './library.js';
 export { resolveStructure, resolverFor, type StructureSource } from './resolve.js';
 export { structurePlanSchema, type StructurePlanData } from './plan-schema.js';

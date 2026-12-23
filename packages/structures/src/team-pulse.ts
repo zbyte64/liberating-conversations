@@ -12,9 +12,6 @@
 import { structureDefinitionSchema } from './schema.js';
 import type { StepInput, StructureInput } from './schema.js';
 
-/** Attribution link for our own pattern. */
-export const TEAM_PULSE_URL = 'https://www.liberatingstructures.com/';
-
 /** The structure id used in sessions, strings and exports. */
 export const TEAM_PULSE_ID = 'team-pulse';
 
@@ -74,7 +71,6 @@ export const teamPulse: StructureInput = {
   ],
   attribution: {
     authors: 'Liberating Conversations',
-    url: TEAM_PULSE_URL,
     note: 'Our own short team pulse pattern for this app; pulse checks are a common team practice and we make no claim to have originated them.',
   },
   invitation: 'How is the team doing right now, and what one thing should we try next?',

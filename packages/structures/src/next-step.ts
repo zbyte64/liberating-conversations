@@ -35,7 +35,6 @@ export const nextStep: StructureInput = {
   ],
   attribution: {
     authors: 'Liberating Conversations',
-    url: 'https://www.liberatingstructures.com/',
     note: 'Our own follow-up screen between two Liberating Structures. It borrows the closing habit of 15% Solutions and ties back to any commitments the earlier structures collected.',
   },
   invitation: NEXT_STEP_INVITATION,

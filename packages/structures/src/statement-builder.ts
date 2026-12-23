@@ -8,9 +8,6 @@
 import { structureDefinitionSchema } from './schema.js';
 import type { StepInput, StructureInput } from './schema.js';
 
-/** Reference link for our own adaptation. */
-export const STATEMENT_BUILDER_URL = 'https://www.liberatingstructures.com/';
-
 /** The structure id used in sessions, strings and exports. */
 export const STATEMENT_BUILDER_ID = 'statement-builder';
 
@@ -62,7 +59,6 @@ export const statementBuilder: StructureInput = {
   ],
   attribution: {
     authors: 'Liberating Conversations',
-    url: STATEMENT_BUILDER_URL,
     note: 'Our own sentence-composer pattern for this app; it borrows the fill-in-the-blank structure of a shared statement and claims no earlier origin.',
   },
   invitation: 'What is the one sentence that says who we are, what we will do and why?',
