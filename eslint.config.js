@@ -22,6 +22,8 @@ export default tseslint.config(
       // Agent tooling and design-review artefacts, not product code.
       '.omp/**',
       '**/.impeccable/**',
+      // Gitignored study material and raw fetches; never shipped.
+      'research/**',
     ],
   },
   eslint.configs.recommended,
