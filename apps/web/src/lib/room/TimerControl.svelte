@@ -143,7 +143,7 @@
                 data-testid="pause-timer"
                 onclick={() => run((sender) => sender.pause())}
               >
-                <Pause size={16} strokeWidth={1.75} aria-hidden="true" />
+                <Pause size={16} strokeWidth={1.75} aria-hidden="true" class="icon-negate" />
                 Pause
               </button>
             {:else if view.timerPaused && !timeUp && view.timerPolicy.pausable}
@@ -153,7 +153,7 @@
                 data-testid="resume-timer"
                 onclick={() => run((sender) => sender.resume())}
               >
-                <Play size={16} strokeWidth={1.75} aria-hidden="true" />
+                <Play size={16} strokeWidth={1.75} aria-hidden="true" class="icon-action" />
                 Resume
               </button>
             {/if}
@@ -170,7 +170,7 @@
                 disabled={liveMs <= MINUTE_MS}
                 onclick={() => adjust(-MINUTE_MS)}
               >
-                <Minus size={16} strokeWidth={1.75} aria-hidden="true" />
+                <Minus size={16} strokeWidth={1.75} aria-hidden="true" class="icon-action" />
               </button>
               <button
                 type="button"
@@ -179,7 +179,7 @@
                 aria-label="Add a minute to the timer"
                 onclick={() => adjust(MINUTE_MS)}
               >
-                <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+                <Plus size={16} strokeWidth={1.75} aria-hidden="true" class="icon-action" />
               </button>
             </div>
 
@@ -234,7 +234,7 @@
               close(true);
             }}
           >
-            <Play size={16} strokeWidth={1.75} aria-hidden="true" />
+            <Play size={16} strokeWidth={1.75} aria-hidden="true" class="icon-action" />
             Start the timer
           </button>
         {/if}

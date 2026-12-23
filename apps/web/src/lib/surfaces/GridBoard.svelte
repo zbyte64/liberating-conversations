@@ -10,6 +10,7 @@
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
+  import { longPressTip } from '#lib/ui/tip';
   import { inkOf } from './template';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
@@ -122,7 +123,7 @@
         {/if}
         {#if grid.held && !grid.revealed}
           <p class="grid-only-you" data-testid="grid-only-you">
-            <EyeOff size={14} strokeWidth={1.5} aria-hidden="true" />
+            <EyeOff size={14} strokeWidth={1.5} aria-hidden="true" class="icon-describe" />
             Only you
           </p>
           <p class="text-sm opacity-75" role="status" data-testid="grid-sealed">
@@ -150,18 +151,24 @@
             {#if writable}
               <button
                 type="button"
-                class="btn btn-sm grid-tick"
+                class="btn btn-sm grid-tick tip"
                 class:btn-primary={mine === true}
                 aria-pressed={mine === true}
-                aria-label={`${row.label}: ${column.label}`}
+                aria-label={`${row.label}: ${column.label}${mine === true ? ', ticked' : ''}`}
+                data-tip={mine === true ? 'Ticked' : 'Tick'}
                 data-testid="grid-tick"
                 data-row={row.id}
                 data-column={column.id}
+                {@attach longPressTip}
                 onclick={() =>
                   onSetCell(grid.artifactId, row.id, column.id, mine === true ? null : true)}
               >
-                <Check size={14} strokeWidth={1.5} aria-hidden="true" />
-                {mine === true ? 'Ticked' : 'Tick'}
+                <Check
+                  size={14}
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                  class={mine === true ? undefined : 'icon-action'}
+                />
               </button>
             {/if}
             {#if entries.some((entry) => entry.value === true)}

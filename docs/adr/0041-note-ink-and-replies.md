@@ -27,9 +27,10 @@ as before. `postNote` takes an optional `ink`; it refuses a non-integer, a value
 and either `ink` or `replyTo` on a non-notes artifact.
 
 A new command `colorNote { artifactId, noteId, ink: number | null }` (`contribute`) sets or
-clears one of the sender's own cards, with the same authority rules as `editNote` (the card's
-author, or a facilitator on a `writer: 'facilitator'` artifact). `null` clears `ink` back to
-the default. The event is `noteColored { artifact }`, carrying the whole card; undo is the
+clears a note card's ink: its author or a facilitator may send it (amended 2026-12-23; it
+originally mirrored `editNote`: the card's author, or a facilitator on a
+`writer: 'facilitator'` artifact). `null` clears `ink` back to the author's default. The event
+is `noteColored { artifact }`, carrying the whole card; undo is the
 same command with the previous ink, just as `editNote` and `moveNote` are undone by another
 command carrying the previous value. `editNote`, `moveNote`, carry-over and rejoin keep
 `ink`.
@@ -81,7 +82,18 @@ note card face and tuck under the parent instead of changing size or style.
   coloured like a board card.
 - Held and author-only privacy rules extend to reply targets: another person's held card
   cannot be answered until it is visible.
-- Tests must cover ink and reply validation, `colorNote` authority and undo, carry keeping ink
-  and dropping an orphan `replyTo`, and the one-view-per-card summary shape.
+- Tests must cover ink and reply validation, `colorNote` authority (author, facilitator, and a
+  plain participant refused) and undo, carry keeping ink and dropping an orphan `replyTo`, and
+  the one-view-per-card summary shape.
 - No change to the colour-never-encodes-state rule; any future surface that colours a card
   must read the card's fields for meaning.
+
+## Amendment (2026-12-23): a facilitator may recolour any note
+
+A facilitator tidying the board needs to change a card's colour without editing its words. The
+`colorNote` authority widens from "the card's author, or a facilitator on a `writer:
+'facilitator'` artifact" to "the card's author, or any sender holding `facilitate`". All other
+checks stay: the running step and a `notes` artifact, writer refusal, `agents-excluded`, ink
+range 0–5, and `null` returning the card to its author's roster ink. A plain participant is
+still refused `unknown-note` on somebody else's card. The web board shows an always-reachable
+colour control on every posted note and reply for its author and for facilitators.

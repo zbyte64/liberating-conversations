@@ -384,7 +384,8 @@
   rotate: none;
 }
 
-.board-frame[data-column] .note-tear {
+.board-frame[data-column] .note-tear,
+.board-frame[data-column] .note-colour {
   width: 2.75rem;
   height: 2.75rem;
 }
@@ -394,6 +395,7 @@
     .note-body,
     .note-dot,
     .note-reply,
+    .note-colour,
     .note-more,
     .note-reply-form .btn,
     .board-composer .btn-circle,
@@ -417,7 +419,7 @@
 }
 
 .board-frame[data-column]
-  :is(.note-dot, .note-reply, .note-reply-form .btn, .board-composer .btn-circle) {
+  :is(.note-dot, .note-reply, .note-colour, .note-reply-form .btn, .board-composer .btn-circle) {
   min-width: 2.75rem;
 }
 
@@ -615,8 +617,10 @@
   opacity: 0.4;
 }
 
-/* Tearing off is always reachable (touch has no hover): a quiet control in the corner. */
-.note-tear {
+/* Tearing off is always reachable (touch has no hover): a quiet control in the corner. The
+ * `.tip` class (iconography.css, imported later) sets `position: relative`; the card scope
+ * keeps this one absolutely placed. */
+.sticky-note .note-tear {
   position: absolute;
   top: 0.3rem;
   right: 0.3rem;

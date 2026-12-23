@@ -21,8 +21,15 @@
   import CategoryGlyph from '#lib/CategoryGlyph.svelte';
   import StructureGlyph from '#lib/StructureGlyph.svelte';
   import StructureCard from '#lib/StructureCard.svelte';
-  import { CATEGORIES, category, categoryOf, type CategoryId } from '#lib/categories';
+  import {
+    CATEGORIES,
+    category,
+    categoryOf,
+    firstOccurrences,
+    type CategoryId,
+  } from '#lib/categories';
   import { CADENCE_EVERY_OPTIONS } from '#lib/cadence';
+  import { longPressTip } from '#lib/ui/tip';
   import {
     afterFromParts,
     afterParts,
@@ -246,6 +253,18 @@
       ? ladderChoices
       : ladderChoices.filter((entry) => entry.category === categoryFilter),
   );
+  /** The picker grouped by category, in spectrum order, each category heading named once. */
+  const choiceGroups = $derived(
+    CATEGORIES.map((group) => ({
+      category: group,
+      entries: choices.filter((choice) => choice.category === group.id),
+    })).filter((group) => group.entries.length > 0),
+  );
+
+  /** The string names each category on its first entry only. */
+  const firstEntryCategories = $derived(
+    firstOccurrences(draft.entries.map((entry) => categoryOf(entry.structureId).id)),
+  );
   /** The string's side boards and the shipped presets it does not carry yet. */
   const boards = $derived(draft.boards ?? []);
   const missingBoards = $derived(
@@ -444,33 +463,48 @@
                   </span>
                 {/if}
               </h4>
-              <span class="category-label" data-testid="builder-entry-category">
-                <CategoryGlyph id={entryCategory.id} size={14} />
-                {entryCategory.name}
-              </span>
+              {#if firstEntryCategories.has(index)}
+                <span class="category-label" data-testid="builder-entry-category">
+                  <CategoryGlyph id={entryCategory.id} size={14} />
+                  {entryCategory.name}
+                </span>
+              {:else}
+                <span
+                  class="category-label tip"
+                  role="img"
+                  aria-label={entryCategory.name}
+                  data-tip={entryCategory.name}
+                  data-testid="builder-entry-category"
+                  {@attach longPressTip}
+                >
+                  <CategoryGlyph id={entryCategory.id} size={14} />
+                </span>
+              {/if}
             </div>
             <div class="join">
               <button
                 type="button"
-                class="btn btn-ghost btn-sm btn-square join-item"
+                class="btn btn-ghost btn-sm btn-square join-item tip"
                 data-testid="builder-move-up"
                 aria-label="Move earlier"
-                title="Move earlier"
+                data-tip="Move earlier"
+                {@attach longPressTip}
                 disabled={index === 0}
                 onclick={() => update(move(draft, index, index - 1))}
               >
-                <ChevronUp size={18} strokeWidth={1.75} aria-hidden="true" />
+                <ChevronUp size={18} strokeWidth={1.75} aria-hidden="true" class="icon-action" />
               </button>
               <button
                 type="button"
-                class="btn btn-ghost btn-sm btn-square join-item"
+                class="btn btn-ghost btn-sm btn-square join-item tip"
                 data-testid="builder-move-down"
                 aria-label="Move later"
-                title="Move later"
+                data-tip="Move later"
+                {@attach longPressTip}
                 disabled={index === draft.entries.length - 1}
                 onclick={() => update(move(draft, index, index + 1))}
               >
-                <ChevronDown size={18} strokeWidth={1.75} aria-hidden="true" />
+                <ChevronDown size={18} strokeWidth={1.75} aria-hidden="true" class="icon-action" />
               </button>
             </div>
           </div>
@@ -492,7 +526,7 @@
           <label class="flex flex-col gap-1.5">
             <span class="flex items-baseline justify-between gap-2 text-sm">
               <span class="flex items-center gap-1.5 font-semibold">
-                <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
+                <Clock size={14} strokeWidth={1.5} aria-hidden="true" class="icon-describe" />
                 Duration
               </span>
               <span class="tabular opacity-80" data-testid="builder-duration-label">
@@ -520,7 +554,7 @@
             <fieldset class="flex flex-col gap-3">
               <legend class="mb-1 text-sm font-semibold">
                 <span class="inline-flex items-center gap-1.5">
-                  <Gauge size={14} strokeWidth={1.5} aria-hidden="true" />
+                  <Gauge size={14} strokeWidth={1.5} aria-hidden="true" class="icon-describe" />
                   How each step runs
                 </span>
               </legend>
@@ -559,7 +593,12 @@
                       <span class="text-sm font-semibold">{step.title}</span>
                       <label class="flex items-center gap-1.5 text-sm">
                         <span class="flex items-center gap-1 font-semibold">
-                          <Timer size={14} strokeWidth={1.5} aria-hidden="true" />
+                          <Timer
+                            size={14}
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                            class="icon-describe"
+                          />
                           Tempo<span class="sr-only"> for {step.title}</span>
                         </span>
                         <select
@@ -609,7 +648,12 @@
                       <div class="flex flex-col gap-1 text-sm">
                         <label class="flex flex-col gap-1">
                           <span class="flex items-center gap-1.5 font-semibold">
-                            <Lock size={14} strokeWidth={1.5} aria-hidden="true" />
+                            <Lock
+                              size={14}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                              class="icon-thing"
+                            />
                             Deadline
                           </span>
                           <select
@@ -641,7 +685,12 @@
                       {#if deadlineMode === 'after'}
                         <div class="flex flex-col gap-1 text-sm">
                           <span class="flex items-center gap-1.5 font-semibold">
-                            <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
+                            <Clock
+                              size={14}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                              class="icon-describe"
+                            />
                             Closes after
                           </span>
                           <span class="flex gap-1.5">
@@ -689,7 +738,12 @@
                       {:else if deadlineMode === 'datetime'}
                         <label class="flex flex-col gap-1 text-sm">
                           <span class="flex items-center gap-1.5 font-semibold">
-                            <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
+                            <Clock
+                              size={14}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                              class="icon-describe"
+                            />
                             Closes at
                           </span>
                           <input
@@ -713,7 +767,12 @@
                       <div class="flex flex-col gap-1 text-sm">
                         <label class="flex flex-col gap-1">
                           <span class="flex items-center gap-1.5 font-semibold">
-                            <Users size={14} strokeWidth={1.5} aria-hidden="true" />
+                            <Users
+                              size={14}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                              class="icon-people"
+                            />
                             Quorum
                           </span>
                           <select
@@ -807,7 +866,12 @@
                               )}
                           />
                           <span class="flex items-center gap-1.5">
-                            <CheckCheck size={14} strokeWidth={1.5} aria-hidden="true" />
+                            <CheckCheck
+                              size={14}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                              class="icon-action"
+                            />
                             When everyone has marked done
                           </span>
                         </label>
@@ -827,7 +891,12 @@
                               )}
                           />
                           <span class="flex items-center gap-1.5">
-                            <Hand size={14} strokeWidth={1.5} aria-hidden="true" />
+                            <Hand
+                              size={14}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                              class="icon-action"
+                            />
                             Wait for a facilitator to move on
                           </span>
                         </label>
@@ -836,7 +905,12 @@
                       <div class="flex flex-col gap-1 text-sm">
                         <label class="flex flex-col gap-1">
                           <span class="flex items-center gap-1.5 font-semibold">
-                            <DoorOpen size={14} strokeWidth={1.5} aria-hidden="true" />
+                            <DoorOpen
+                              size={14}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                              class="icon-thing"
+                            />
                             If nothing is added by the deadline
                           </span>
                           <select
@@ -868,7 +942,12 @@
                       {#if tempo.kind === 'async'}
                         <label class="flex flex-col gap-1 text-sm">
                           <span class="flex items-center gap-1.5 font-semibold">
-                            <Timer size={14} strokeWidth={1.5} aria-hidden="true" />
+                            <Timer
+                              size={14}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                              class="icon-describe"
+                            />
                             Personal timebox (minutes)
                           </span>
                           <input
@@ -971,7 +1050,7 @@
                       <option value={artifact.id}>{artifact.label}</option>
                     {/each}
                   </select>
-                  <ArrowRight size={16} strokeWidth={1.5} aria-label="into" />
+                  <ArrowRight size={16} strokeWidth={1.5} aria-label="into" class="icon-action" />
                   <select
                     class="select select-sm w-auto min-w-0"
                     aria-label="Into"
@@ -1014,25 +1093,29 @@
                   </select>
                   <button
                     type="button"
-                    class="btn btn-ghost btn-sm btn-square ml-auto"
+                    class="btn btn-ghost btn-sm btn-square ml-auto tip"
                     aria-label="Remove this mapping"
-                    title="Remove this mapping"
+                    data-tip="Remove this mapping"
                     data-testid="builder-carry-remove"
                     data-position={position}
+                    {@attach longPressTip}
                     onclick={() => update(setCarryOver(draft, index, carry, false))}
                   >
-                    <X size={16} strokeWidth={1.75} aria-hidden="true" />
+                    <X size={16} strokeWidth={1.75} aria-hidden="true" class="icon-negate" />
                   </button>
                 </div>
               {/each}
               {#if mapping}
                 <button
                   type="button"
-                  class="btn btn-ghost btn-sm self-start"
+                  class="btn btn-ghost btn-sm btn-square self-start tip"
                   data-testid="builder-carry-add"
+                  aria-label="Add a mapping"
+                  data-tip="Add a mapping"
+                  {@attach longPressTip}
                   onclick={() => mapping && update(setCarryOver(draft, index, mapping, true))}
                 >
-                  <Plus size={16} strokeWidth={1.75} aria-hidden="true" /> Add a mapping
+                  <Plus size={16} strokeWidth={1.75} aria-hidden="true" class="icon-action" />
                 </button>
               {:else if previousSources.length > 0 && noTargets}
                 <p class="text-sm opacity-75" data-testid="builder-carry-no-target">
@@ -1283,108 +1366,143 @@
             {/each}
           </div>
         </div>
-        <ul class="flex flex-col divide-y divide-base-300">
-          {#each choices as choice (choice.id)}
-            {@const previewStructure = structureOf(choice.id)}
-            {@const choiceCategory = categoryOf(choice.id)}
-            <li
-              class="flex flex-col gap-3 py-3"
-              data-testid="builder-choice"
-              data-structure={choice.id}
-              data-category={choiceCategory.id}
+        <div class="flex flex-col gap-5" data-testid="builder-choices">
+          {#each choiceGroups as group (group.category.id)}
+            <section
+              class="flex flex-col gap-1"
+              data-testid="builder-choice-group"
+              data-category={group.category.id}
             >
-              <div class="flex flex-wrap items-start gap-3">
-                <div class="flex min-w-0 flex-1 flex-col gap-1">
-                  <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
-                    <span class="inline-flex items-center gap-2">
-                      <StructureGlyph structureId={choice.id} size={18} />
-                      {choice.title}
-                    </span>
-                    <span class="category-label" data-testid="builder-choice-category">
-                      <CategoryGlyph id={choiceCategory.id} size={14} />
-                      {choiceCategory.name}
-                    </span>
-                    {#if rungLabels(choice.serves) !== ''}
-                      <span class="label-caps opacity-70" data-testid="builder-choice-rungs">
-                        {rungLabels(choice.serves)}
-                      </span>
-                    {/if}
-                    {#if ladder === 'team' && conditionLabels(choice.tends) !== ''}
-                      <span class="label-caps opacity-70" data-testid="builder-choice-conditions">
-                        {conditionLabels(choice.tends)}
-                      </span>
-                    {/if}
-                  </span>
-                  <span class="text-sm opacity-80" data-testid="builder-choice-promise">
-                    {choice.promise}
-                  </span>
-                  <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm opacity-75">
-                    <span class="inline-flex items-center gap-1">
-                      <Users size={14} strokeWidth={1.5} aria-hidden="true" />
-                      Groups: {choice.groups}.
-                    </span>
-                    <span class="inline-flex items-center gap-1">
-                      <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
-                      About {formatDuration(choice.timeMs)} as written.
-                    </span>
-                  </span>
-                  {#if choice.originalUrl}
-                    <a
-                      class="link text-sm"
-                      href={choice.originalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Read the original<span class="sr-only"> (opens in a new tab)</span>
-                    </a>
-                  {/if}
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                  {#if previewStructure}
-                    <button
-                      type="button"
-                      class="btn btn-ghost btn-sm"
-                      data-testid="builder-preview-toggle"
-                      data-structure={choice.id}
-                      aria-expanded={expandedChoice === choice.id}
-                      aria-controls={expandedChoice === choice.id
-                        ? `builder-preview-${choice.id}`
-                        : undefined}
-                      onclick={() =>
-                        (expandedChoice = expandedChoice === choice.id ? null : choice.id)}
-                    >
-                      {expandedChoice === choice.id ? 'Hide preview' : 'Preview'}
-                    </button>
-                  {/if}
-                  <button
-                    type="button"
-                    class="btn btn-outline btn-sm"
-                    data-testid="builder-pick"
+              <h5 class="category-label" data-testid="builder-choice-category-heading">
+                <CategoryGlyph id={group.category.id} size={14} />
+                {group.category.name}
+              </h5>
+              <ul class="flex flex-col divide-y divide-base-300">
+                {#each group.entries as choice (choice.id)}
+                  {@const previewStructure = structureOf(choice.id)}
+                  {@const choiceCategory = categoryOf(choice.id)}
+                  <li
+                    class="flex flex-col gap-3 py-3"
+                    data-testid="builder-choice"
                     data-structure={choice.id}
-                    onclick={() => pick(choice.id)}
+                    data-category={choiceCategory.id}
                   >
-                    Add {choice.title}
-                  </button>
-                </div>
-              </div>
-              {#if expandedChoice === choice.id && previewStructure}
-                <div
-                  id={`builder-preview-${choice.id}`}
-                  class="rounded-box bg-base-200 p-4"
-                  data-testid="builder-preview"
-                  data-structure={choice.id}
-                >
-                  <StructureCard
-                    structure={previewStructure}
-                    faces={['choose', 'run']}
-                    showIdentity={false}
-                    summaryShown
-                  />
-                </div>
-              {/if}
-            </li>
+                    <div class="flex flex-wrap items-start gap-3">
+                      <div class="flex min-w-0 flex-1 flex-col gap-1">
+                        <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
+                          <span class="inline-flex items-center gap-2">
+                            <StructureGlyph structureId={choice.id} size={18} />
+                            {choice.title}
+                          </span>
+                          <span
+                            class="category-label tip"
+                            role="img"
+                            aria-label={choiceCategory.name}
+                            data-tip={choiceCategory.name}
+                            data-testid="builder-choice-category"
+                            {@attach longPressTip}
+                          >
+                            <CategoryGlyph id={choiceCategory.id} size={14} />
+                          </span>
+                          {#if rungLabels(choice.serves) !== ''}
+                            <span class="label-caps opacity-70" data-testid="builder-choice-rungs">
+                              {rungLabels(choice.serves)}
+                            </span>
+                          {/if}
+                          {#if ladder === 'team' && conditionLabels(choice.tends) !== ''}
+                            <span
+                              class="label-caps opacity-70"
+                              data-testid="builder-choice-conditions"
+                            >
+                              {conditionLabels(choice.tends)}
+                            </span>
+                          {/if}
+                        </span>
+                        <span class="text-sm opacity-80" data-testid="builder-choice-promise">
+                          {choice.promise}
+                        </span>
+                        <span
+                          class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm opacity-75"
+                        >
+                          <span class="inline-flex items-center gap-1">
+                            <Users
+                              size={14}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                              class="icon-people"
+                            />
+                            Groups: {choice.groups}.
+                          </span>
+                          <span class="inline-flex items-center gap-1">
+                            <Clock
+                              size={14}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                              class="icon-describe"
+                            />
+                            About {formatDuration(choice.timeMs)} as written.
+                          </span>
+                        </span>
+                        {#if choice.originalUrl}
+                          <a
+                            class="link text-sm"
+                            href={choice.originalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Read the original<span class="sr-only"> (opens in a new tab)</span>
+                          </a>
+                        {/if}
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2">
+                        {#if previewStructure}
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-sm"
+                            data-testid="builder-preview-toggle"
+                            data-structure={choice.id}
+                            aria-expanded={expandedChoice === choice.id}
+                            aria-controls={expandedChoice === choice.id
+                              ? `builder-preview-${choice.id}`
+                              : undefined}
+                            onclick={() =>
+                              (expandedChoice = expandedChoice === choice.id ? null : choice.id)}
+                          >
+                            {expandedChoice === choice.id ? 'Hide preview' : 'Preview'}
+                          </button>
+                        {/if}
+                        <button
+                          type="button"
+                          class="btn btn-outline btn-sm"
+                          data-testid="builder-pick"
+                          data-structure={choice.id}
+                          onclick={() => pick(choice.id)}
+                        >
+                          Add {choice.title}
+                        </button>
+                      </div>
+                    </div>
+                    {#if expandedChoice === choice.id && previewStructure}
+                      <div
+                        id={`builder-preview-${choice.id}`}
+                        class="rounded-box bg-base-200 p-4"
+                        data-testid="builder-preview"
+                        data-structure={choice.id}
+                      >
+                        <StructureCard
+                          structure={previewStructure}
+                          faces={['choose', 'run']}
+                          showIdentity={false}
+                          summaryShown
+                        />
+                      </div>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            </section>
           {/each}
-        </ul>
+        </div>
       </section>
     {/if}
 
@@ -1502,14 +1620,15 @@
               </label>
               <button
                 type="button"
-                class="btn btn-ghost btn-sm btn-square"
+                class="btn btn-ghost btn-sm btn-square tip"
                 aria-label="Remove {board.label}"
-                title="Remove this board"
+                data-tip="Remove this board"
                 data-testid="builder-board-remove"
                 data-board={board.id}
+                {@attach longPressTip}
                 onclick={() => update(setBoard(draft, board, false))}
               >
-                <X size={16} strokeWidth={1.75} aria-hidden="true" />
+                <X size={16} strokeWidth={1.75} aria-hidden="true" class="icon-negate" />
               </button>
             </div>
             <label class="flex flex-col gap-1.5">
@@ -1599,7 +1718,7 @@
           disabled={!result.ok}
           onclick={download}
         >
-          <Download size={16} strokeWidth={1.75} aria-hidden="true" /> Export JSON
+          <Download size={16} strokeWidth={1.75} aria-hidden="true" class="icon-action" /> Export JSON
         </button>
         <span class="flex-1"></span>
         <button

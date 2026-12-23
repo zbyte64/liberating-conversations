@@ -14,6 +14,8 @@
   // colour, since a card's colour is its author's (DESIGN.md, the Ink Rule).
   import { EyeOff, Users, UsersRound } from '@lucide/svelte';
 
+  import { iconClass, type IconRole } from '#lib/icon-roles';
+
   interface Props {
     readonly audience: Audience;
     /** Overrides the label ("Only you, until released"). */
@@ -26,6 +28,7 @@
   let { audience, label, testId = 'audience-tag', plain = false }: Props = $props();
 
   const Icon = $derived(audience === 'you' ? EyeOff : audience === 'group' ? UsersRound : Users);
+  const role = $derived<IconRole>(audience === 'you' ? 'describe' : 'people');
 </script>
 
 <span
@@ -35,7 +38,7 @@
   data-testid={testId}
   data-audience={audience}
 >
-  <Icon size={plain ? 15 : 12} strokeWidth={1.5} aria-hidden="true" />
+  <Icon size={plain ? 15 : 12} strokeWidth={1.5} aria-hidden="true" class={iconClass(role)} />
   {label ?? LABELS[audience]}
 </span>
 

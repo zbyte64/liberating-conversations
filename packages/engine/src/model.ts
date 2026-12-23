@@ -1625,7 +1625,8 @@ export type Command =
       readonly retires?: readonly { readonly boardId?: string; readonly noteId: string }[];
     }
   /**
-   * Recolour one of the sender's own note cards (`notes`): `ink` is a palette index 0–5, or
+   * Recolour a note card (`notes`): the author's own, or anyone's for a sender who holds
+   * `facilitate` (ADR 0041 amendment). `ink` is a palette index 0–5, or
    * `null` to return the card to its author's own roster ink. Identity, text, place and
    * provenance stay; undo is the same command with the previous ink (ADR 0041).
    */

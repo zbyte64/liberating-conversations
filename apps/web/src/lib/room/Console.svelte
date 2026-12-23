@@ -151,7 +151,7 @@
       title="Start the timer"
       onclick={onStartTimer}
     >
-      <Play size={16} strokeWidth={1.75} aria-hidden="true" />
+      <Play size={16} strokeWidth={1.75} aria-hidden="true" class="icon-action" />
       Start timer
     </button>
   {/if}
@@ -328,7 +328,12 @@
     aria-controls="facilitator-panel"
     onclick={onToggle}
   >
-    <SlidersHorizontal size={18} strokeWidth={1.5} aria-hidden="true" />
+    <SlidersHorizontal
+      size={18}
+      strokeWidth={1.5}
+      aria-hidden="true"
+      class={expanded ? undefined : 'icon-describe'}
+    />
     Controls
   </button>
 </section>

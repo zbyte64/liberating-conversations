@@ -41,13 +41,14 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import { iconClass } from '#lib/icon-roles';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import InkMenu from '#lib/notes/InkMenu.svelte';
-  import InkPicker from '#lib/notes/InkPicker.svelte';
   import SymbolPicker from '#lib/notes/SymbolPicker.svelte';
   import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
   import { stackReplies } from '#lib/notes/reply-stack';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { longPressTip } from '#lib/ui/tip';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { getUndoContext, type UndoEntry } from '#lib/ui/undo.svelte';
   import AudienceTag, { type Audience } from './AudienceTag.svelte';
@@ -518,11 +519,16 @@
     editDraft = card.text;
   }
 
-  /** Recolour one of this person's own cards; their roster ink clears the override (`null`). */
+  /** Recolour a card (its author, or a facilitator); the author's roster ink clears with `null`. */
   function recolorCard(card: BoardCard, ink: number): void {
     if (noteActions === undefined) return;
     const ownInk = colorIndexOf(card.owner, roster);
     noteActions.recolor(card, ink === ownInk ? null : ink);
+  }
+
+  /** Whether the viewer may recolour this card: its author, or a facilitator. */
+  function mayRecolor(card: BoardCard): boolean {
+    return !readOnly && noteActions !== undefined && noteActions.canRecolor(card);
   }
 
   /** Open or close the inline reply composer under one card. */
@@ -998,13 +1004,6 @@
               editDraft = value;
             }}
           />
-          {#if mine && noteActions !== undefined}
-            <InkPicker
-              ink={inkIndexOfCard(card, roster)}
-              onPick={(ink) => recolorCard(card, ink)}
-              label="Card colour"
-            />
-          {/if}
         </div>
       </div>
     {:else if mine}
@@ -1081,20 +1080,29 @@
       {#if card.held}
         <AudienceTag audience="you" label="Only you" testId="note-held" />
       {/if}
+      {#if mayRecolor(card)}
+        <InkMenu
+          ink={inkIndexOfCard(card, roster)}
+          onPick={(ink) => recolorCard(card, ink)}
+          palette
+          testId="note-colour"
+        />
+      {/if}
       {#if canReply}
         <button
           type="button"
-          class="note-reply"
+          class="note-reply tip"
           data-testid="note-reply"
+          data-tip="Reply"
           aria-label={`Reply to ${card.ownerName}'s card`}
           aria-expanded={replyingId === card.noteId}
           onclick={(event) => {
             event.stopPropagation();
             toggleReply(card);
           }}
+          {@attach longPressTip}
         >
-          <Reply size={14} strokeWidth={1.5} aria-hidden="true" />
-          <span>Reply</span>
+          <Reply size={16} strokeWidth={1.75} class={iconClass('action')} aria-hidden="true" />
         </button>
       {/if}
       {#if onDot}
@@ -1102,9 +1110,10 @@
         {@const dotted = myDot?.(card) ?? false}
         <button
           type="button"
-          class="note-dot"
+          class="note-dot tip"
           class:on={dotted}
           data-testid="note-dot"
+          data-tip={dotted ? 'Take your dot back' : 'Put a dot on this note'}
           aria-pressed={dotted}
           aria-label={dotted ? 'Take your dot back' : 'Put a dot on this note'}
           disabled={!dotted && (dotsLeft ?? 0) <= 0}
@@ -1112,8 +1121,9 @@
             event.stopPropagation();
             dot(card, dotted);
           }}
+          {@attach longPressTip}
         >
-          <span class="dot-mark" aria-hidden="true"></span>
+          <span class="dot-mark {iconClass('action')}" aria-hidden="true"></span>
           {#if count > 0}<span data-testid="note-dot-count">{count}</span>{/if}
         </button>
       {/if}
@@ -1123,15 +1133,18 @@
       {#if mine}
         <button
           type="button"
-          class="note-tear"
+          class="note-tear tip"
           data-testid="note-tear"
+          data-tip="Set aside"
+          data-tip-side="left"
           aria-label="Set this note aside"
           onclick={(event) => {
             event.stopPropagation();
             tearOff(card);
           }}
+          {@attach longPressTip}
         >
-          <X size={16} aria-hidden="true" />
+          <X size={16} class={iconClass('negate')} aria-hidden="true" />
         </button>
       {/if}
     </footer>
@@ -1176,17 +1189,16 @@
 <style>
   /* Trailing, so the card's middle stays a grab surface (a press on a control never lifts it). */
   .note-reply {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2rem;
+    display: inline-grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
     margin-inline-start: auto;
-    padding: 0.15rem 0.35rem;
+    padding: 0;
     border: 0;
     border-radius: 999px;
     background: transparent;
     color: inherit;
-    font-size: 0.7rem;
-    font-weight: 600;
     opacity: 0.8;
     cursor: pointer;
   }

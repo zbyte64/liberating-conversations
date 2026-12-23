@@ -1,9 +1,13 @@
 <script lang="ts">
   // The composer's colour control: one swatch showing the colour the next card takes, which
-  // opens the six inks. Folded, so the composer stays one row on a phone.
+  // opens the six inks. Folded, so the composer stays one row on a phone. On a posted card the
+  // same popover opens from a palette glyph ("Change colour") for its author or a facilitator.
+  import { Palette } from '@lucide/svelte';
   import { tick } from 'svelte';
 
+  import { iconClass } from '#lib/icon-roles';
   import { INK_NAMES, NOTE_COLORS } from '#lib/surfaces/board';
+  import { longPressTip } from '#lib/ui/tip';
 
   import InkPicker from './InkPicker.svelte';
 
@@ -11,9 +15,13 @@
     readonly ink: number;
     readonly onPick: (ink: number) => void;
     readonly testId?: string;
+    /** A palette glyph with a "Change colour" tip instead of the swatch preview. */
+    readonly palette?: boolean;
   }
 
-  let { ink, onPick, testId = 'ink-menu' }: Props = $props();
+  let { ink, onPick, testId = 'ink-menu', palette = false }: Props = $props();
+  const paletteTip = 'Change colour';
+  const noteLabel = $derived(`Note colour: ${INK_NAMES[ink] ?? INK_NAMES[0]}`);
 
   let open = $state(false);
   let rootEl = $state<HTMLDivElement | null>(null);
@@ -54,15 +62,23 @@
   <button
     type="button"
     class="ink-trigger"
-    aria-label={`Note colour: ${INK_NAMES[ink] ?? INK_NAMES[0]}`}
+    class:note-colour={palette}
+    class:tip={palette}
+    aria-label={palette ? paletteTip : noteLabel}
     aria-haspopup="dialog"
     aria-expanded={open}
-    title={`Note colour: ${INK_NAMES[ink] ?? INK_NAMES[0]}`}
+    title={palette ? undefined : noteLabel}
+    data-tip={palette ? paletteTip : undefined}
     data-testid={testId}
-    style:--swatch-color={NOTE_COLORS[ink] ?? NOTE_COLORS[0]}
+    style:--swatch-color={palette ? undefined : (NOTE_COLORS[ink] ?? NOTE_COLORS[0])}
     bind:this={triggerEl}
     onclick={toggle}
-  ></button>
+    {@attach palette ? longPressTip : undefined}
+  >
+    {#if palette}
+      <Palette size={16} strokeWidth={1.75} class={iconClass('describe')} aria-hidden="true" />
+    {/if}
+  </button>
   {#if open}
     <div class="ink-pop" role="dialog" aria-label="Note colour" data-testid="{testId}-popover">
       <InkPicker
@@ -110,6 +126,26 @@
     outline: 2px solid currentColor;
     outline-offset: -2px;
     border-radius: var(--radius-field);
+  }
+
+  /* On a card the trigger is a quiet palette glyph in the footer, sized like the other card
+   * controls; the column view widens it to a 44px target (surfaces-core.css). */
+  .ink-trigger.note-colour {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 999px;
+    color: var(--color-ink-text);
+    opacity: 0.8;
+  }
+
+  .ink-trigger.note-colour::before {
+    content: none;
+  }
+
+  .ink-trigger.note-colour:hover,
+  .ink-trigger.note-colour:focus-visible {
+    opacity: 1;
+    background: color-mix(in oklab, var(--color-ink-text) 12%, transparent);
   }
 
   .ink-pop {

@@ -1,6 +1,7 @@
 // Card actions a board offers without each surface wiring them: answering a card (a reply that
-// stacks under it, ADR 0041) and recolouring one's own card. The room page provides them from
-// its flow session; a board without them (a test, a read-only view) shows neither control.
+// stacks under it, ADR 0041) and recolouring a card (its author, or a facilitator). The room
+// page provides them from its flow session; a board without them (a test, a read-only view)
+// shows neither control.
 
 import { getContext, setContext } from 'svelte';
 
@@ -9,8 +10,10 @@ import type { BoardCard } from './board';
 export interface NoteActions {
   /** Post `text` as a reply to `card`, on the card's own artifact. */
   readonly reply: (card: BoardCard, text: string) => void;
-  /** Set the ink (0–5) of one of this person's own cards; `null` returns it to their own ink. */
+  /** Set the ink (0–5) of `card`; `null` returns it to its author's own ink. */
   readonly recolor: (card: BoardCard, ink: number | null) => void;
+  /** Whether the viewer may recolour `card`: its author, or a facilitator. */
+  readonly canRecolor: (card: BoardCard) => boolean;
 }
 
 const KEY = Symbol('note-actions');

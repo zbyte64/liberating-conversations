@@ -16,20 +16,20 @@
    *                    [ dock (generic step composer / facilitator controls) ]
    *                    [ rail as a dock ]
    *
-   * The narrow order is the reading order: the step's words come first, the board next, and
-   * the writing last, so the keyboard follows the eye (title → board → composer). A landscape
-   * phone is too short to stack: its compact anchor collapses to one line across the top, so
-   * the board fills the height beside the rail.
+   * The narrow order is the reading order: the board comes before the writing, so the keyboard
+   * follows the eye (title → board → composer). A landscape phone is too short to stack: its
+   * compact anchor collapses to one line across the top, so the board fills the height beside
+   * the rail.
    *
    * `children` is the board: it fills its cell, is a size container (cqw/cqh units work for
-   * anything inside it) and scrolls when its content cannot fit; a docked composer inside it
-   * gets matching space at the end of the scroll so the last card is never hidden under it.
+   * anything inside it) and scrolls when its content cannot fit. The running step's poster
+   * (its prompt card and notes) lives inside it; a docked composer gets matching space at the
+   * end of the scroll so the last card is never hidden under it.
    * `overlay` renders above everything, positioned against the stage (sheets, the facilitator's
    * floating pill).
    */
   let {
     top,
-    prompt,
     anchor,
     rail,
     overlay,
@@ -41,11 +41,6 @@
     testid = 'stage',
   }: {
     top?: Snippet;
-    /**
-     * The running step's prompt card (and the facilitator's card): the first thing on the board,
-     * scrolling with it. Absent before the session starts.
-     */
-    prompt?: Snippet;
     anchor?: Snippet;
     rail?: Snippet;
     overlay?: Snippet;
@@ -59,22 +54,6 @@
   } = $props();
 
   let boardEl = $state<HTMLElement | null>(null);
-  let promptEl = $state<HTMLElement | null>(null);
-  /** The prompt card's height on the board: what the surface under it gives up. */
-  let promptHeight = $state(0);
-
-  $effect(() => {
-    if (promptEl === null) {
-      promptHeight = 0;
-      return;
-    }
-    const element: HTMLElement = promptEl;
-    const resize = new ResizeObserver(() => {
-      promptHeight = Math.ceil(element.getBoundingClientRect().height);
-    });
-    resize.observe(element);
-    return () => resize.disconnect();
-  });
   /** Bottom space the board's scrollable content needs so a docked composer covers nothing. */
   let dockPad = $state(0);
   /** Lift from the board bottom to clear a docked surface composer, so the toast misses the input. */
@@ -180,18 +159,9 @@
 
   <main
     class="stage-board relative min-h-0 min-w-0 overflow-auto"
-    class:has-prompt={prompt !== undefined}
     aria-label={label}
     bind:this={boardEl}
-    style:--stage-prompt-h={`${promptHeight}px`}
   >
-    <!-- One scroll: the prompt card is on the board, first. Its height is published as
-         --stage-prompt-h so the surface under it can take what is left, with a floor. -->
-    {#if prompt}
-      <section class="stage-prompt" aria-label="Step prompt" bind:this={promptEl}>
-        {@render prompt()}
-      </section>
-    {/if}
     {@render children()}
     <div class="stage-board-pad" aria-hidden="true" style:height={`${dockPad}px`}></div>
   </main>
@@ -244,41 +214,6 @@
 
   .stage-top {
     grid-area: top;
-  }
-  .stage-prompt {
-    padding: 0.75rem 1rem 0.5rem;
-  }
-  @media (min-width: 48rem) {
-    .stage-prompt {
-      padding: 1rem 1.5rem 0.5rem;
-    }
-    /* The column view at any width: one readable column, not a banner. */
-    .stage[data-column] .stage-prompt {
-      max-width: 52rem;
-    }
-  }
-  /* A wide screen has width to spare and height to keep: the prompt card is pinned at the
-     board's left, top-aligned, scrolling on its own when long, and the surface takes the rest
-     of the board at its full height. Narrower, the card heads the board and the surface takes
-     the height left under it. */
-  @media (min-width: 80rem) {
-    .stage:not([data-column]) .stage-board.has-prompt {
-      display: grid;
-      grid-template-columns: clamp(20rem, 24vw, 27rem) minmax(0, 1fr);
-      align-items: start;
-      /* The surface sizes against the whole board here: nothing sits above it. */
-      --stage-prompt-h: 0px !important;
-    }
-    .stage:not([data-column]) .stage-board.has-prompt > .stage-prompt {
-      position: sticky;
-      top: 0;
-      max-height: 100cqh;
-      overflow-y: auto;
-      padding: 1rem 0.5rem 1rem 1.5rem;
-    }
-    .stage:not([data-column]) .stage-board.has-prompt > .stage-board-pad {
-      grid-column: 1 / -1;
-    }
   }
   .stage-anchor {
     grid-area: anchor;
@@ -434,9 +369,6 @@
         'anchor'
         'board'
         'dock';
-    }
-    .stage-prompt {
-      padding: 0.35rem 1rem;
     }
     .stage-anchor {
       max-height: none;

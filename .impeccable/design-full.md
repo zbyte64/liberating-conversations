@@ -106,12 +106,12 @@ components:
 ## Overview
 **Creative North Star: "The Full-Bleed Step"**
 Each step of a Liberating Structure owns the whole viewport. The board is the item, and the
-step's words are on it: a prompt card, in the structure's category colour, heads the board, and
-the notes that answer it stack under it. Everything else is a rail of line glyphs at the edge.
-There are no toolbars, no framed regions and no infinite canvas: a participant sees the prompt
-card, their notes under it, and the composer at hand. The facilitator sees the same stage plus an
-"Only you" card of what to say, and a console pill at the lower left: play or pause, Next step,
-and Controls.
+board is the step's prompt card: one poster framed in the structure's category colour, the step's
+words at its top and the notes that answer them on it, underneath. Everything else is a rail of
+line glyphs at the edge. There are no toolbars, no side panels and no infinite canvas: a
+participant sees the poster, their notes on it, and the composer at hand. The facilitator sees
+the same stage plus an "Only you" card of what to say in the poster's head, and a console pill at
+the lower left: play or pause, Next step, and Controls.
 
 The stage is built for people who read slowly, read little, or do not speak. Every step says
 what to do three ways at once: a pictogram strip (who, what, how long), a short prompt, and the
@@ -135,12 +135,13 @@ nothing on screen is decorative, and nothing claims more than the page can show.
 
 **Key Characteristics:**
 - One step, one viewport: the stage is a grid of top line, board and rail, not a page.
-- Prompt cards on the board, framed in their structure's category colour; notes stack under them.
-- Paper notes that float on the field: bright, rounded, slightly tilted, soft-shadowed.
+- The step's prompt card is the board, framed in its category colour; notes sit on it under the words.
+- Paper notes on the poster: bright, rounded, slightly tilted, soft-shadowed.
 - A condensed heavy display voice for structure names, the time and the product name.
-- Line glyphs in a rail, each with a tracked-caps label beneath it.
+- Every glyph is coloured by what it means: its category, or its word class in the Fitzgerald Key.
+- A glyph's name is written once on a page; after that the glyph stands alone, with a tooltip.
 - Light and dark from one set of roles; the participant note inks never change.
-- Meaning is never colour alone: every colour that says something sits beside a glyph and a word.
+- Meaning is never colour alone: every colour that says something sits beside a glyph.
 
 ## Colors
 A cool neutral field, one ink for text and action, one amber for "now", seven deep category
@@ -176,12 +177,34 @@ the sheet and the field in its theme, so a category's name is written in its own
 | Other | shapes | #555b6e | #aab0c2 | A custom structure |
 
 The structure-to-category map lives in `apps/web/src/lib/categories.ts`; the tokens in
-`apps/web/src/styles/categories.css`. A category colour appears on a prompt card's border and
-label, the progress line's segment, the builder's string cards and beside a structure's name. It
-never fills a participant's note.
+`apps/web/src/styles/categories.css`. A category colour appears on the step poster's frame and
+label, a zone card's border, the progress line's segment, the builder's string cards and on every
+structure and category glyph. It never fills a participant's note.
+
+### Iconography (the Fitzgerald Key)
+Every glyph has a colour, chosen by what it means. A structure's glyph and its category's glyph
+take the category hue. Every other glyph takes its word class in the modified Fitzgerald Key, the
+colour code AAC symbol boards use, so a person who reads an AAC board already knows it.
+
+| Word class | Day | Night | Glyphs |
+|---|---|---|---|
+| People | #735600 | #f0c860 | on your own, with N, everyone, agent, the lobby's waiting people |
+| Actions | #1d6829 | #7fd88a | write, talk, post, reply, start, Next, undo, dot, fold, Agree |
+| Things | #9c4100 | #ffa05c | instructions, boards, history, symbols, files, links |
+| Describing | #1a55bd | #8ab8ff | time, visibility, layout, theme, calm, colour, View |
+| Social | #a02a63 | #ff8cc0 | chat, emoji, Love it |
+| Questions | #6b3fb0 | #c4a0ff | help, info, Not sure |
+| No / stop | #ab2128 | #ff8a8a | close, set aside, remove, pause, end, Disagree |
+
+Each day hue meets 3:1 on the field, the sheet and every note ink, and 4.5:1 on the field and
+the sheet. A glyph on a note keeps the day hue at night, because the note inks do not change. A
+glyph on a solid fill (the primary button, an open rail glyph, an amber badge) takes the fill's
+content colour. Status glyphs keep their status colours. The people hue is a deep ochre stroke,
+never an amber fill: amber still means "now". The tokens and classes (`.icon-people` …
+`.icon-negate`, `.icon-category`) live in `apps/web/src/styles/iconography.css`.
 
 ### Note inks (participant)
-- **Mint, coral, periwinkle, lilac, pink, lime** (#7ce0c3, #ff9e7a, #9db8ff, #d1b0ff, #ff9ec7, #c8e66b): each author starts with their own ink, taken from join order (the first six people get one ink each; anyone after them gets an ink from a hash of their seat). "Ada's ink" is the same on every rung and every screen. An author may pick any of the six for their next cards, or recolour one of their own cards (ADR 0041). The card keeps that ink everywhere it appears. The same six inks in both themes. Note text is always #14161f.
+- **Mint, coral, periwinkle, lilac, pink, lime** (#7ce0c3, #ff9e7a, #9db8ff, #d1b0ff, #ff9ec7, #c8e66b): each author starts with their own ink, taken from join order (the first six people get one ink each; anyone after them gets an ink from a hash of their seat). "Ada's ink" is the same on every rung and every screen. An author may pick any of the six for their next cards. After a card is posted, its author or a facilitator may recolour it (ADR 0041). The card keeps that ink everywhere it appears. The same six inks in both themes. Note text is always #14161f.
 
 The tonal ramps in the sidecar are synthesised from each canonical value; they are not taken from a
 shipped scale. The note inks are fixed hues, not tonal families, and have no ramp.
@@ -191,7 +214,9 @@ shipped scale. The note inks are fixed hues, not tonal families, and have no ram
 
 **The Ink Rule.** Note cards carry dark text on every ink, in both themes. A note's colour is its author's choice, never its state.
 
-**The Category Rule.** A category hue belongs to a structure and its prompts. A reply never takes its prompt's colour, and a category hue never appears without its glyph and name.
+**The Category Rule.** A category hue belongs to a structure and its prompts. A reply never takes its prompt's colour, and a category hue never appears without its glyph. The category's name is written once on the page (the poster's head, a list's first entry of that category, a heading), and its glyph carries it after that.
+
+**The Glyph Rule.** A glyph's colour is its meaning: its category, or its Fitzgerald word class. No glyph is drawn in plain ink except on a solid fill.
 
 ## Typography
 **Display / Body / Label fonts:** Archivo (variable width) with the system sans fallback. There is no second family and no monospace in the stage; the proposals diff is the one exception and it is not a stage surface.
@@ -207,22 +232,23 @@ Archivo is used in two widths. The condensed heavy width (wdth 62, weight 800, u
 
 ## Layout
 Narrow first. While a step runs the stage is a top line of progress, the board and the rail. The
-step's prompt card is on the board: on a phone it is the first thing under the top line and takes
-at most 45% of the height; the rail is a bottom dock of 4rem and its glyph buttons stretch across
-the width.
+board is the step poster: the step's prompt card grown to frame everything the step collects. Its
+head (the prompt card's words, and the facilitator's card) sits at the top and the surface fills
+the poster under a hairline: the notes, a diagram and its tray, or zone cards with their notes.
+On a phone the rail is a bottom dock of 4rem and its glyph buttons stretch across the width.
 
-From 48rem up the board takes everything left of a 6rem rail. Between 48rem and 80rem the prompt
-card heads the board as a banner (its lead at the left, its words and answers at the right), the
-facilitator's "Only you" card beside it when there is room, and the surface takes the height left
-under it, with a floor so a diagram never shrinks to a thumbnail. From 80rem up the prompt card is
-pinned at the board's left, top-aligned, with the facilitator's card under it, and the surface
-takes the rest of the board at its full height. Either way the card sits on the board, on the
-field, never in a framed panel. Before the session the host's lobby and Start keep an anchor
-column at the left. A stage with no rail gives back the rail.
+From 48rem up the board takes everything left of a 6rem rail. The head is one banner row (the
+lead at the left, the words and answers in the middle, the facilitator's "Only you" card at the
+right from 64rem), so the first notes show on first view at 1024×768. The poster fills the
+board's height and grows past it only when what it holds needs more: a diagram keeps a readable
+floor, and the board scrolls. The prompt card is never beside the board. Live notices (a speaking
+round, an open process change, a waiting cohort) sit above the poster; the quiet disclosures (start
+a speaking round, ask to change the process) sit under it. Before the session the host's lobby
+and Start keep an anchor column at the left. A stage with no rail gives back the rail.
 
 **Column view.** Under 48rem by default, or at any width when a device asks for it (View sheet,
-"Simple view"), every step becomes one column: the step's prompt card, then each group's prompt
-card followed by its notes, mine first, full width and untilted. Diagrams collapse to their zones
+"Simple view"), every step becomes one column: the poster's head, then each group's prompt card
+followed by its notes, mine first, full width and untilted, all on the poster. Diagrams collapse to their zones
 as groups, and a "Move to…" menu stands in for dragging. Every step's own affordance (dots, the
 share flip, held notes, seats) stays in the column. The stage carries `data-column` while it is on.
 
@@ -269,8 +295,10 @@ the tear-off strip, and only while a card is dragged over it. Focus is a 2px ink
 ## Components
 **Rail glyphs** are the always-there actions: Instructions, Chat, Undo and History, plus Lobby (a
 door) for the host once the session runs. Each is a 2.75rem circle with a 1px hairline ring that
-fills with ink (inverted to field) when its sheet is open. Every glyph carries a tracked-caps label
-beneath it, because a glyph alone is not enough for a first-time participant. Unseen counts and
+fills with ink (inverted to field) when its sheet is open. Each glyph takes its Fitzgerald colour
+(Instructions and Boards things, Chat social, Agent and Lobby people, Undo an action, View
+describing) and carries a tracked-caps label beneath it: the rail is the one place each of these
+names appears on the page. Unseen counts and
 knocks sit on the glyph as an amber pill. Undo is disabled, not hidden, when there is nothing to
 undo. Before the session the same door glyph, with its knock count, heads the lobby in the host's
 anchor column, where the host admits people next to Start.
@@ -288,33 +316,45 @@ shown beside the time, so everyone in the room can see it. It sits at the right 
 **Progress line** is the top line: one segment per structure, the current structure subdivided
 into its steps, each filling with elapsed time. It replaces any "step N of M" prose on screen.
 
-**Prompt card (the words)** is the step's own card on the board: the sheet colour, a 3px border
-in the structure's category hue, the note radius and the paper shadow. Its head row carries the
-category label (glyph and name in the hue, tracked caps) and the structure's glyph and name. Then
-the step title in display type, the round in tracked caps, the pictogram strip, the prompt, the
-step's target as progress pips with words ("1 of 2 dots placed"), who I am with (ink chips with
-names, shown only when the group is larger than one), the one-tap answers, and a "Next:" line with
-the next step's pictograms. On a phone the prompt is clamped to three lines with "Read all of it",
-which opens Instructions. The card folds to its head, title and pictograms; the fold is kept per
-device.
+**Step poster (the board)** is the running step's prompt card grown to be the board: the sheet
+colour, a 3px border in the structure's category hue, the note radius and the paper shadow. Its
+head is the prompt card's words, unframed: a head row with the category label (glyph and name in
+the hue, tracked caps) and the structure's glyph alone (the top line writes its name), the step
+title in display type, the round in tracked caps, the pictogram strip, the prompt, the step's
+target as progress pips with words ("1 of 2 dots placed"), who I am with (ink chips with names,
+shown only when the group is larger than one), the one-tap answers, and a "Next:" line with the
+next step's pictograms as glyphs alone. On a phone the prompt is clamped to three lines with
+"Read all of it", which opens Instructions. The head folds to its head row, title and pictograms;
+the fold is kept per device. Under a hairline the poster holds what the step collects.
 
 **Zone prompt card** heads each group of notes on a surface with zones, rungs, columns, places or
-slots: the same frame at a 2px border, the category label, the group's name and prompt, how many
-notes answer it, and the one-tap answers. The group's notes stack under it.
+slots, on the poster: the same frame at a 2px border, the category glyph alone (the poster named
+the category), the group's name and prompt, how many notes answer it, and the one-tap answers as
+glyphs and counts. The group's notes stack under it.
 
-**Pictogram strip** says what a step asks without reading: two to four line glyphs, each with a
-one- or two-word caption under it, ordered who → what → how long ("On your own", "Write",
-"5 min"). They are derived from what the step declares (its grouping, its artifacts, its
-visibility and its time), so every structure, custom ones included, has them.
+**Pictogram strip** says what a step asks without reading: two to four line glyphs in their
+Fitzgerald colours (who in people ochre, what in action green, how long and who sees in
+describing blue), ordered who → what → how long. On the step's own card each has a one- or
+two-word caption ("On your own", "Write", "5 min"); repeated (the "Next:" line) the glyphs stand
+alone with tooltips, and a value such as "5 min" stays. They are derived from what the step
+declares (its grouping, its artifacts, its visibility and its time), so every structure, custom
+ones included, has them.
 
-**One-tap answers** sit on every prompt card: Agree, Not sure, Disagree and Love it, each an
-outlined pill with a glyph, the word and the room's count. One answer per person per card; tap
-again to take it back. The room sees counts, never names (ADR 0056). The chosen pill fills with a
-wash of the category hue and a ring in it.
+**One-tap answers** sit on every prompt card: Agree (action green), Not sure (question purple),
+Disagree (no red) and Love it (social pink), each an outlined pill with its glyph and the room's
+count. The step's card writes the four words once; zone cards and phones show glyph and count,
+with the word as a tooltip and the button's name. One answer per person per card; tap again to
+take it back. The room sees counts, never names (ADR 0056). The chosen pill fills with a wash of
+the category hue and a ring in it.
+
+**Tooltip** names a glyph shown without its word: a small ink label above the glyph (or beside it
+in the rail) on hover, on keyboard focus and on a long press on touch; the long press does not
+press the control. The word is also the control's accessible name. A tooltip hides while its
+control's menu is open.
 
 **Facilitator card** ("Only you") holds the line to say, the step's advice and what comes next:
-the sheet colour, a dashed hairline and the eye-off "Only you" tag, beside or under the prompt
-card. Participants never see it.
+the sheet colour, a dashed hairline and the eye-off "Only you" tag, in the poster's head beside
+or under the step's words. Participants never see it.
 
 **Console** (facilitators only) is a pill at the board's lower left (above the composer on a
 phone): play or pause, Next step, and Controls. Controls opens the full console as a wide sheet
@@ -334,7 +374,9 @@ merge several notes into one card. The provenance mark (the rung it was born on)
 foot. A card that another person has just added gets an amber ring until it is touched or about
 four seconds pass. A held or kept card has a dashed hairline and an "Only you" tag (an eye-off
 glyph with its label) in its foot. Tear-off is a quiet control in the card's corner, always
-reachable on touch.
+reachable on touch. The foot carries the card's controls as glyphs alone, because they repeat on
+every card: Reply (action), the dot (action) and Change colour (a palette, describing), which its
+author and any facilitator can use on a posted card to pick one of the six inks.
 
 **Reply stack.** A card written in answer to another card sits under it in a stack. The replies are
 indented and tuck slightly under the card above, at full card size, and the stack moves as one.
@@ -356,8 +398,9 @@ sheet.
 **Calm mode** (`data-calm` on the root) turns off the tilt, every motion and every pulse: each
 change is instant, as under reduced motion, and amber stays as a still ring.
 
-**Structure glyphs.** Each structure has a line glyph. It sits beside the structure's name in the
-builder, the templates and the prompt card, and never appears without the name.
+**Structure glyphs.** Each structure has a line glyph, drawn in its category's hue. It sits beside
+the structure's name where the name is written; where the name is already on the page (the poster
+head under the top line), the glyph stands alone with the name as its tooltip.
 
 **Sheets** open from the rail's edge over the board without blocking it: beside the rail on wide
 screens, rising from the dock on narrow ones. They are non-modal, so the participant can keep
@@ -369,23 +412,25 @@ no marketing claim.
 
 ## Do's and Don'ts
 ### Do:
-- **Do** let each step fill the viewport: the board is the field, the prompt card sits on it, and the rail sits on its edge.
+- **Do** let each step fill the viewport: the board is the step's prompt card, and the rail sits on its edge.
 - **Do** keep one timer, one prompt and one home for a participant's notes on every screen.
 - **Do** use Archivo's condensed heavy width for structure names, the step title, the time and the product name, and normal width for everything else.
-- **Do** pair every rail glyph with its tracked-caps label; a glyph is a line drawn in the ink colour at 1.5px stroke.
+- **Do** draw every glyph as a 1.5px line in its meaning's colour: its category, or its Fitzgerald word class.
+- **Do** write a glyph's name once on a page, and let the glyph stand alone with a tooltip after that.
 - **Do** keep amber for now: the running time, an unseen count, a just-arrived card.
 - **Do** keep every participant note in one of the six inks with dark text, in both themes, and let its author choose which.
 - **Do** show who sees a card or a composer with a glyph and its label, never with colour.
 - **Do** tilt cards by their deterministic ±2° jitter and nothing more.
 - **Do** make every state change an instant change under reduced motion, with a brief outline on what moved.
 - **Do** keep the "Read the original" link and the Liberating Structures attribution reachable from the info drawer and the footer, as PRODUCT.md requires.
-- **Do** put the step's words on a prompt card on the board, and stack the notes that answer a prompt under it.
-- **Do** pair every colour that means something with a glyph and a word: a category with its glyph and name, an ink with its author's name, a count with its noun.
+- **Do** make the step's prompt card the board, with the notes that answer it on the card under the words; a zone's notes stack under its zone card.
+- **Do** pair every colour that means something with a glyph: a category with its glyph (and its name once on the page), an ink with its author's name, a count with its noun.
 - **Do** say each step three ways: pictograms, a short prompt, and the full instructions one tap away.
 - **Do** keep every step's own affordance available in the column view.
 
 ### Don't:
-- **Don't** draw a box around a region: separate regions by the field, not by a frame, border or card.
+- **Don't** draw a box around a region: separate regions by the field. The step poster is the one frame, because it is the prompt card itself.
+- **Don't** put the step's prompt beside the board, in a side column or a panel.
 - **Don't** put amber on text over the field by day; it reads as a fill or ring only.
 - **Don't** add a kicker or eyebrow above a display heading; a label is a label, never a line above a title.
 - **Don't** use hard offset shadows, glows or gradients on cards; shadow is the paper token only.
@@ -393,6 +438,7 @@ no marketing claim.
 - **Don't** show roster, capability strings, step counters as prose, the activity log, export controls or facilitator buttons during a participant's step.
 - **Don't** animate anything longer than about one second, except the release cascade; nothing moves without a state change behind it.
 - **Don't** let a note's colour encode its state; colour is its author's.
-- **Don't** colour a note with its prompt's category, or show a category hue without its glyph and name.
+- **Don't** colour a note with its prompt's category, or show a category hue without its glyph.
+- **Don't** write the same glyph's name twice on a page, or repeat a category's name under a heading that already says it.
 - **Don't** use a primary-colour scheme, cartoon art or exclamation marks to look "friendly": the people this serves are adults.
 - **Don't** use emoji as interface icons; emoji are what people write (symbol cards, the Symbols grid).

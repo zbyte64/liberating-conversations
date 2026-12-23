@@ -27,6 +27,7 @@
     stageOf,
   } from './spotlight';
   import { getUndoContext } from '#lib/ui/undo.svelte';
+  import { longPressTip } from '#lib/ui/tip';
 
   let {
     view,
@@ -651,12 +652,14 @@
             {@const previous = view.spotlights.find((entry) => entry.round === item.round)?.client}
             <button
               type="button"
-              class="btn btn-ghost btn-circle btn-sm"
+              class="btn btn-ghost btn-circle btn-sm tip"
               data-testid="spotlight-slot-clear"
               aria-label="Clear client {item.round}"
+              data-tip="Clear client {item.round}"
+              {@attach longPressTip}
               onclick={() => previous !== undefined && clearSlot(item.round, previous)}
             >
-              <X size={16} strokeWidth={1.5} />
+              <X size={16} strokeWidth={1.5} class="icon-negate" />
             </button>
           {/if}
         </li>

@@ -1,10 +1,14 @@
 <script lang="ts" module>
   import type { Component } from 'svelte';
 
+  import { iconClass, type IconRole } from '#lib/icon-roles';
+
   /** One always-there action: a glyph, a short label, an optional count and state. */
   export interface RailItem {
     readonly id: string;
     readonly label: string;
+    /** The glyph's Fitzgerald role; an active item keeps its inverted fill colour instead. */
+    readonly role?: IconRole;
     // Lucide icon components share this shape.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     readonly icon: Component<any>;
@@ -56,7 +60,12 @@
         class="relative grid size-11 place-items-center rounded-full border border-base-content/25 transition-colors duration-150 group-hover:border-base-content/60 group-enabled:group-active:scale-95 md:size-12"
         class:is-active={item.active}
       >
-        <item.icon size={20} strokeWidth={1.5} aria-hidden="true" />
+        <item.icon
+          size={20}
+          strokeWidth={1.5}
+          aria-hidden="true"
+          class={item.active || !item.role ? undefined : iconClass(item.role)}
+        />
         {#if item.badge}
           <span
             class="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[0.6875rem] leading-none font-bold text-accent-content tabular"

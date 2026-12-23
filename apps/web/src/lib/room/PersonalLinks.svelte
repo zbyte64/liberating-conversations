@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Check, Copy } from '@lucide/svelte';
 
+  import { longPressTip } from '#lib/ui/tip';
+
   import { newSeatSecret } from '#lib/rejoin';
 
   /**
@@ -90,14 +92,17 @@
           </code>
           <button
             type="button"
-            class="btn btn-outline btn-sm self-start"
+            class="btn btn-outline btn-sm btn-square self-start tip"
             onclick={() => copy(link)}
             data-testid="personal-link-copy"
+            aria-label={copied === link.id ? 'Copied' : `Copy ${link.name}’s link`}
+            data-tip={copied === link.id ? 'Copied' : `Copy ${link.name}’s link`}
+            {@attach longPressTip}
           >
             {#if copied === link.id}
-              <Check size={16} strokeWidth={1.75} aria-hidden="true" /> Copied
+              <Check size={16} strokeWidth={1.75} aria-hidden="true" class="icon-action" />
             {:else}
-              <Copy size={16} strokeWidth={1.5} aria-hidden="true" /> Copy {link.name}’s link
+              <Copy size={16} strokeWidth={1.5} aria-hidden="true" class="icon-action" />
             {/if}
           </button>
         </li>

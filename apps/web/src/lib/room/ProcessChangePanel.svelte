@@ -17,9 +17,14 @@
     }) => void;
     readonly onAnswer?: (changeId: string, option: 'agree' | 'not-yet' | 'object' | null) => void;
     readonly onWithdraw?: (changeId: string) => void;
+    /**
+     * Which half to render: open process changes stay above the poster; the idle "ask the
+     * room" disclosure sits below it.
+     */
+    readonly part: 'open' | 'propose';
   }
 
-  let { view, onPropose, onAnswer, onWithdraw }: Props = $props();
+  let { view, onPropose, onAnswer, onWithdraw, part }: Props = $props();
 
   const summary = $derived(view.summary);
   const onSummary = $derived(summary !== null && view.stepId === '');
@@ -106,17 +111,13 @@
   }
 </script>
 
-{#if view.processChanges.length > 0 || canPropose}
+{#if part === 'open' && view.processChanges.length > 0}
   <section
     class="process-panel"
     aria-labelledby="process-change-heading"
     data-testid="process-panel"
   >
-    {#if view.processChanges.length > 0}
-      <h2 id="process-change-heading" class="label-caps opacity-80">Changing the process</h2>
-    {:else}
-      <h2 id="process-change-heading" class="sr-only">Changing the process</h2>
-    {/if}
+    <h2 id="process-change-heading" class="label-caps opacity-80">Changing the process</h2>
 
     {#each view.processChanges as change (change.id)}
       <article
@@ -200,85 +201,85 @@
         {/if}
       </article>
     {/each}
-
-    {#if canPropose && onPropose}
-      <details class="process-propose" data-testid="process-propose">
-        <summary class="text-sm">Ask the room to change the process</summary>
-        <form class="process-form" onsubmit={submit}>
-          <label class="process-field">
-            <span class="text-sm">What change?</span>
-            <select
-              class="select select-sm"
-              data-testid="process-kind"
-              value={chosenKind}
-              onchange={(event) => {
-                pickedKind = event.currentTarget.value as ProcessChangeKind;
-              }}
-            >
-              {#each availableKinds as option (option.id)}
-                <option value={option.id}>{option.label}</option>
-              {/each}
-            </select>
-          </label>
-
-          {#if chosenKind === 'extend'}
-            <label class="process-field">
-              <span class="text-sm">Minutes to add (1–60)</span>
-              <input
-                type="number"
-                class="input input-sm w-24"
-                min="1"
-                max="60"
-                step="1"
-                data-testid="process-minutes"
-                bind:value={minutes}
-              />
-            </label>
-          {:else if chosenKind === 'next-structure'}
-            <label class="process-field">
-              <span class="text-sm">Structure to run next</span>
-              <select
-                class="select select-sm"
-                data-testid="process-next-structure"
-                bind:value={structureId}
-              >
-                {#each nextChoices as entry (entry.id)}
-                  <option value={entry.id}>{entry.title}</option>
-                {/each}
-              </select>
-            </label>
-          {:else if chosenKind === 'other'}
-            <label class="process-field">
-              <span class="text-sm">What are you asking the room to agree to?</span>
-              <textarea
-                class="textarea textarea-sm"
-                rows="2"
-                maxlength="600"
-                data-testid="process-other-text"
-                bind:value={text}></textarea>
-            </label>
-          {/if}
-
-          {#if error !== ''}
-            <p class="text-sm text-error" role="alert" data-testid="process-propose-error">
-              {error}
-            </p>
-          {/if}
-          <p class="process-note">
-            Everyone eligible answers Agree, Not yet or Object. Nothing changes until every eligible
-            person agrees; one objection or not yet keeps the plan.
-          </p>
-          <button
-            type="submit"
-            class="btn btn-sm btn-outline self-start"
-            data-testid="process-propose-submit"
-          >
-            Ask the room
-          </button>
-        </form>
-      </details>
-    {/if}
   </section>
+{/if}
+
+{#if part === 'propose' && canPropose && onPropose}
+  <details class="process-propose" data-testid="process-propose">
+    <summary class="text-sm">Ask the room to change the process</summary>
+    <form class="process-form" onsubmit={submit}>
+      <label class="process-field">
+        <span class="text-sm">What change?</span>
+        <select
+          class="select select-sm"
+          data-testid="process-kind"
+          value={chosenKind}
+          onchange={(event) => {
+            pickedKind = event.currentTarget.value as ProcessChangeKind;
+          }}
+        >
+          {#each availableKinds as option (option.id)}
+            <option value={option.id}>{option.label}</option>
+          {/each}
+        </select>
+      </label>
+
+      {#if chosenKind === 'extend'}
+        <label class="process-field">
+          <span class="text-sm">Minutes to add (1–60)</span>
+          <input
+            type="number"
+            class="input input-sm w-24"
+            min="1"
+            max="60"
+            step="1"
+            data-testid="process-minutes"
+            bind:value={minutes}
+          />
+        </label>
+      {:else if chosenKind === 'next-structure'}
+        <label class="process-field">
+          <span class="text-sm">Structure to run next</span>
+          <select
+            class="select select-sm"
+            data-testid="process-next-structure"
+            bind:value={structureId}
+          >
+            {#each nextChoices as entry (entry.id)}
+              <option value={entry.id}>{entry.title}</option>
+            {/each}
+          </select>
+        </label>
+      {:else if chosenKind === 'other'}
+        <label class="process-field">
+          <span class="text-sm">What are you asking the room to agree to?</span>
+          <textarea
+            class="textarea textarea-sm"
+            rows="2"
+            maxlength="600"
+            data-testid="process-other-text"
+            bind:value={text}></textarea>
+        </label>
+      {/if}
+
+      {#if error !== ''}
+        <p class="text-sm text-error" role="alert" data-testid="process-propose-error">
+          {error}
+        </p>
+      {/if}
+      <p class="process-note">
+        Everyone eligible answers Agree, Not yet or Object. Nothing changes until every eligible
+        person agrees; one objection or not yet keeps the plan.
+      </p>
+      <button
+        type="submit"
+        class="btn btn-sm btn-outline self-start"
+        data-testid="process-propose-submit"
+      >
+        Ask the room
+      </button>
+    </form>
+  </details>
 {/if}
 
 <style>

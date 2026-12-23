@@ -464,13 +464,19 @@
   let session: RoomSession | null = null;
   let flow = $state.raw<ResilientFlow | null>(null);
   // Card replies and recolouring come from the room's flow session (ADR 0041): every board in
-  // the step reads them from context.
+  // the step reads them from context. A card's author may recolour it, and a facilitator may
+  // recolour any card.
   setNoteActions({
     reply: (card, text) => {
       flow?.saveNote(card.artifactId, text, undefined, undefined, { replyTo: card.noteId });
     },
     recolor: (card, ink) => {
       flow?.colorNote(card.artifactId, card.noteId, ink);
+    },
+    canRecolor: (card) => {
+      const view = flowView;
+      if (view === null) return false;
+      return card.owner === (flow?.ownPeerId ?? '') || view.canFacilitate;
     },
   });
   let flowView = $state<FlowView | null>(null);
@@ -1906,6 +1912,7 @@
       label: 'Instructions',
       compactLabel: 'Guide',
       icon: BookOpen,
+      role: 'thing' as const,
       active: instructionsOpen,
       controls: 'sheet-instructions',
       testid: 'rail-instructions',
@@ -1915,6 +1922,7 @@
       id: 'chat',
       label: 'Chat',
       icon: MessageSquare,
+      role: 'social' as const,
       active: chatOpen,
       disabled: !admitted,
       hint: admitted ? undefined : 'Chat opens once you are in the room',
@@ -1929,6 +1937,7 @@
             id: 'agent',
             label: 'Agent',
             icon: Bot,
+            role: 'people' as const,
             active: agentOpen,
             narrowHidden: sessionStage,
             controls: 'sheet-agent',
@@ -1944,6 +1953,7 @@
             id: 'boards',
             label: 'Boards',
             icon: ClipboardList,
+            role: 'thing' as const,
             active: boardsOpen,
             controls: 'sheet-boards',
             badge: boardsOpen ? 0 : boardOpenCount,
@@ -1957,6 +1967,7 @@
       id: 'undo',
       label: 'Undo',
       icon: Undo2,
+      role: 'action' as const,
       disabled: undo.top === undefined,
       hint: undo.top?.label ?? 'Nothing to undo',
       testid: 'rail-undo',
@@ -1966,6 +1977,7 @@
       id: 'history',
       label: 'History',
       icon: Clock,
+      role: 'thing' as const,
       active: historyOpen,
       controls: 'sheet-history',
       testid: 'rail-history',
@@ -1975,6 +1987,7 @@
       id: 'view',
       label: 'View',
       icon: SlidersHorizontal,
+      role: 'describe' as const,
       active: viewOpen,
       controls: 'sheet-view',
       testid: 'rail-view',
@@ -1986,6 +1999,7 @@
             id: 'lobby',
             label: 'Lobby',
             icon: DoorOpen,
+            role: 'people' as const,
             badge: doorKnocks.length,
             active: lobbyOpen,
             narrowHidden: sessionStage,
@@ -2237,15 +2251,6 @@
 
 {#snippet promptNode()}
   {#if running && flowView}
-    {#if cohortWaiting}
-      <p
-        class="mb-2 rounded-field bg-base-200 px-3 py-2 text-sm font-semibold"
-        role="status"
-        data-testid="cohort-waiting"
-      >
-        {cohortWait}
-      </p>
-    {/if}
     <div class="prompt-strip-inner">
       {#key `${flowView.structureIndex}:${flowView.stepId}:${flowView.round}:${flowView.cohort?.myNode ?? ''}`}
         <div
@@ -2280,9 +2285,10 @@
       </code>
       <button type="button" class="btn btn-outline btn-sm self-start" onclick={copyInvite}>
         {#if inviteCopied}
-          <Check size={16} strokeWidth={1.75} aria-hidden="true" /> Copied
+          <Check size={16} strokeWidth={1.75} aria-hidden="true" class="icon-action" /> Copied
         {:else}
-          <Copy size={16} strokeWidth={1.5} aria-hidden="true" /> Copy the invite link
+          <Copy size={16} strokeWidth={1.5} aria-hidden="true" class="icon-action" /> Copy the invite
+          link
         {/if}
       </button>
       <p class="text-xs leading-relaxed opacity-75">
@@ -2837,7 +2843,6 @@
   <Stage
     label="Room"
     top={removed || displaced ? undefined : topNode}
-    prompt={!removed && !displaced && running && flowView ? promptNode : undefined}
     anchor={!removed && !displaced && showAnchor ? anchorNode : undefined}
     rail={removed || displaced ? undefined : railNode}
     overlay={removed || displaced ? undefined : overlayNode}
@@ -3015,6 +3020,7 @@
                 view={flowView}
                 timeLeft={liveTimeLeft}
                 ownPeerId={flow?.ownPeerId ?? ''}
+                head={promptNode}
                 {boardsOpen}
                 onNextStructure={() => flow?.nextStructure()}
                 onChangeNext={(structureId) => flow?.changeNext(structureId)}
@@ -3135,60 +3141,40 @@
 {/if}
 
 <style>
-  /* The prompt strip stacks the prompt card and the facilitator card on a phone and in the
-     column view; on a wide screen with room they sit side by side, wrapping otherwise. */
+  /* The poster head: the prompt card and the facilitator's card. On a wide screen with room
+     they sit beside each other; on a narrow screen or in the column view the facilitator's
+     card goes under the step's words. */
   .prompt-strip-inner {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
     min-width: 0;
   }
-  /* The card's own width decides its layout (a banner when wide), not the viewport's. */
+  /* The card's own width decides its layout (a banner row when wide), not the viewport's. */
   .prompt-card-slot {
     container: prompt / inline-size;
     min-width: 0;
   }
-  @media (min-width: 48rem) {
+  @media (min-width: 64rem) {
     :global(.stage:not([data-column])) .prompt-strip-inner {
       flex-direction: row;
-      flex-wrap: wrap;
       align-items: flex-start;
       gap: 1rem;
     }
     :global(.stage:not([data-column])) .prompt-card-slot {
-      flex: 1 1 34rem;
-      max-width: 72rem;
+      flex: 1 1 0;
+      min-width: 0;
     }
     :global(.stage:not([data-column])) .prompt-strip-inner > :global(.facilitator-card) {
-      flex: 0 1 22rem;
-      max-width: 26rem;
-    }
-  }
-  /* Pinned at the board's left (Stage, 80rem up): the facilitator's card stacks under the
-     prompt card in the same column. */
-  @media (min-width: 80rem) {
-    :global(.stage:not([data-column])) .prompt-strip-inner {
-      flex-direction: column;
-      flex-wrap: nowrap;
-    }
-    :global(.stage:not([data-column])) .prompt-card-slot,
-    :global(.stage:not([data-column])) .prompt-strip-inner > :global(.facilitator-card) {
-      flex: none;
-      max-width: none;
-      width: 100%;
+      flex: 0 1 21rem;
+      max-width: 24rem;
     }
   }
 
-  /* The surface fills what the board has left under the prompt card, so a surface's composer
-     sits in view at the board's lower edge; on a short screen it keeps a usable floor and the
-     board scrolls instead of the surface collapsing. */
+  /* The board's wrapper fills the stage board: the poster inside takes the height the live
+     notices and disclosures leave, so its surface and composer reach the board's lower edge. */
   .surface-fill {
-    height: max(calc(100cqh - var(--stage-prompt-h, 0px)), min(22rem, 100cqh));
-  }
-  /* In the column view the surface reads as a list under the prompt card, so the floor is low:
-     the surface's composer (its sticky dock) stays in view under a tall prompt card. */
-  :global(.stage[data-column]) .surface-fill {
-    height: max(calc(100cqh - var(--stage-prompt-h, 0px)), min(12rem, 100cqh));
+    height: 100cqh;
   }
 
   /* A waiting member sees their closed node's step read-only: no add/edit composers. */

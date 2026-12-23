@@ -79,3 +79,27 @@ affordance stays available in the column view.
 - `reducedMotion()` in `surfaces/motion.ts` also answers for calm mode, so scripted motion has one
   switch; CSS motion is turned off under `data-calm` beside the reduced-motion rule.
 - The e2e test-id contract is kept: the step's ids moved onto the prompt card.
+
+## Amendment (2026-12-23): the prompt card is the board; glyph colours; names once
+
+The first build pinned the prompt card in a column at the board's left from 80rem up, and at
+1024×768 the prompt card and the facilitator's card filled the screen before any note. Review
+asked for the prompt on the board, with the answers stacked on it, for every glyph to carry a
+colour, and for dyslexic readers to be spared repeated words.
+
+- **Step poster.** The running step's board is its prompt card: one frame in the category hue,
+  the prompt card's words (and the facilitator's "Only you" card) as its head, and the surface
+  under a hairline inside the same frame: notes, a diagram with its tray, or zone cards with their
+  notes. `FlowPanels` renders it from a `head` snippet the room page passes; `Stage` has no prompt
+  slot. Live notices sit above the poster, the quiet disclosures under it.
+- **Glyph colour.** Structure and category glyphs take the category hue. Every other glyph takes
+  its word class in the modified Fitzgerald Key, the colour code AAC symbol boards use (people,
+  actions, things, describing, social, questions, no/stop), from
+  `apps/web/src/styles/iconography.css`. The key was chosen over "every glyph takes its context's
+  colour" because AAC users already read it; the cost is a second colour code beside the category
+  hues, kept apart by role (category hues frame cards, Fitzgerald hues draw glyphs).
+- **Names once.** A glyph's name is written at its first use on a page; later uses show the glyph
+  alone with a tooltip (hover, focus, long press) and the name as the accessible name. Controls
+  that repeat on every card (Reply, the dot, Change colour) are glyph-only.
+- **Recolour.** A posted note can be recoloured by its author or a facilitator (ADR 0041
+  amendment), from a palette control in the card's foot.

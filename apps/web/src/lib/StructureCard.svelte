@@ -6,6 +6,7 @@
   import StructureGlyph from '#lib/StructureGlyph.svelte';
   import BoardThumb from '#lib/BoardThumb.svelte';
   import GroupShapeStrip from '#lib/GroupShapeStrip.svelte';
+  import { iconClass } from '#lib/icon-roles';
   import {
     formatDuration,
     FULL_DURATION,
@@ -113,11 +114,11 @@
       {#if !summaryShown}
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs opacity-75">
           <span class="inline-flex items-center gap-1">
-            <Clock size={13} strokeWidth={1.5} aria-hidden="true" />
+            <Clock size={13} strokeWidth={1.5} aria-hidden="true" class={iconClass('describe')} />
             About {formatDuration(totalMs)}
           </span>
           <span class="inline-flex items-center gap-1">
-            <Users size={13} strokeWidth={1.5} aria-hidden="true" />
+            <Users size={13} strokeWidth={1.5} aria-hidden="true" class={iconClass('people')} />
             {groups}
           </span>
         </div>

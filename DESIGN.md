@@ -30,6 +30,13 @@ colors:
   cat-act: "#5b44ad"
   cat-reflect: "#86398a"
   cat-other: "#555b6e"
+  icon-people: "#735600"
+  icon-action: "#1d6829"
+  icon-thing: "#9c4100"
+  icon-describe: "#1a55bd"
+  icon-social: "#a02a63"
+  icon-question: "#6b3fb0"
+  icon-negate: "#ab2128"
 typography:
   display:
     fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
@@ -115,13 +122,15 @@ North Star: "The Full-Bleed Step"
 Rules:
 - The Amber Rule. Amber means now: the running time, an unseen count, a card that just arrived.
 - The Ink Rule. Note cards carry dark text on every ink, in both themes.
-- The Category Rule. A category hue belongs to a structure and its prompts.
+- The Category Rule. A category hue belongs to a structure and its prompts; its name is written once on a page.
+- The Glyph Rule. A glyph's colour is its meaning: its category, or its Fitzgerald word class.
 - The Paper Rule. A card casts a paper shadow and nothing else casts shadow.
 Elevation:
 - Paper: --shadow-paper
 - Lifted: --shadow-lifted
 Don't:
-- Don't draw a box around a region: separate regions by the field, not by a frame, border or card.
+- Don't draw a box around a region: separate regions by the field. The step poster is the one frame, because it is the prompt card itself.
+- Don't put the step's prompt beside the board, in a side column or a panel.
 - Don't put amber on text over the field by day; it reads as a fill or ring only.
 - Don't add a kicker or eyebrow above a display heading; a label is a label, never a line above a title.
 - Don't use hard offset shadows, glows or gradients on cards; shadow is the paper token only.
@@ -129,15 +138,17 @@ Don't:
 - Don't show roster, capability strings, step counters as prose, the activity log, export controls or facilitator buttons during a participant's step.
 - Don't animate anything longer than about one second, except the release cascade; nothing moves without a state change behind it.
 - Don't let a note's colour encode its state; colour is its author's.
-- Don't colour a note with its prompt's category, or show a category hue without its glyph and name.
+- Don't colour a note with its prompt's category, or show a category hue without its glyph.
+- Don't write the same glyph's name twice on a page, or repeat a category's name under a heading that already says it.
 - Don't use a primary-colour scheme, cartoon art or exclamation marks to look "friendly": the people this serves are adults.
 - Don't use emoji as interface icons; emoji are what people write (symbol cards, the Symbols grid).
 Do:
-- Do let each step fill the viewport: the board is the field, the prompt card sits on it, and the rail sits on its edge.
+- Do let each step fill the viewport: the board is the step's prompt card, and the rail sits on its edge.
 - Do keep one timer, one prompt and one home for a participant's notes on every screen.
-- Do use Archivo's condensed heavy width for structure names, the step title, the time and the product name, and normal width for everything else.
-- Do pair every rail glyph with its tracked-caps label; a glyph is a line drawn in the ink colour at 1.5px stroke.
-- (+10 more)
+- Do draw every glyph as a 1.5px line in its meaning's colour: its category, or its Fitzgerald word class.
+- Do write a glyph's name once on a page, and let the glyph stand alone with a tooltip after that.
+- (+12 more)
 Map: apps/web/src/lib/categories.ts
 Map: apps/web/src/styles/categories.css
+Map: apps/web/src/styles/iconography.css
 Full: .impeccable/design-full.md (read a section when you need its detail)

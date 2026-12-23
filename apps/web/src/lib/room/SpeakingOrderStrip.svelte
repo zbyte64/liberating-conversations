@@ -28,6 +28,11 @@
     readonly onPass: () => void;
     readonly onStop: () => void;
     readonly onSetSeconds: (seconds: number | null) => void;
+    /**
+     * Which half to render: the live notice (an active or pre-armed round) stays above the
+     * poster, the idle start disclosure below it. `all` renders whichever applies in one place.
+     */
+    readonly part?: 'all' | 'live' | 'disclosure';
   }
 
   let {
@@ -39,6 +44,7 @@
     onPass,
     onStop,
     onSetSeconds,
+    part = 'all',
   }: Props = $props();
 
   const model = $derived(
@@ -163,7 +169,7 @@
 {/snippet}
 
 {#if shown}
-  {#if mode === 'active' || mode === 'prearmed'}
+  {#if (part === 'all' || part === 'live') && (mode === 'active' || mode === 'prearmed')}
     <section
       class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-200 px-3 py-2"
       aria-label="Speaking round"
@@ -325,7 +331,7 @@
       {/if}
       {@render problemLine()}
     </section>
-  {:else if mode === 'disclosure'}
+  {:else if (part === 'all' || part === 'disclosure') && mode === 'disclosure'}
     <details
       class="text-sm"
       bind:open={disclosureOpen}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Columns2, Palette, Wind } from '@lucide/svelte';
 
+  import { iconClass } from '#lib/icon-roles';
   import type { SimpleChoice } from '#lib/ui/view-prefs';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import ThemeSwitch from '#lib/ui/ThemeSwitch.svelte';
@@ -32,7 +33,7 @@
 <div class="flex flex-col gap-7" data-testid="view-sheet" data-open={open}>
   <fieldset class="flex flex-col gap-2">
     <legend class="flex items-center gap-2 text-sm font-semibold">
-      <Columns2 size={16} strokeWidth={1.5} aria-hidden="true" />
+      <Columns2 size={16} strokeWidth={1.5} aria-hidden="true" class={iconClass('describe')} />
       Simple view
     </legend>
     <p class="text-sm opacity-75">
@@ -63,7 +64,7 @@
 
   <fieldset class="flex flex-col gap-2">
     <legend class="flex items-center gap-2 text-sm font-semibold">
-      <Wind size={16} strokeWidth={1.5} aria-hidden="true" />
+      <Wind size={16} strokeWidth={1.5} aria-hidden="true" class={iconClass('describe')} />
       Calm mode
     </legend>
     <label
@@ -82,7 +83,7 @@
 
   <fieldset class="flex flex-col gap-2">
     <legend class="flex items-center gap-2 text-sm font-semibold">
-      <Palette size={16} strokeWidth={1.5} aria-hidden="true" />
+      <Palette size={16} strokeWidth={1.5} aria-hidden="true" class={iconClass('describe')} />
       Theme
     </legend>
     <ThemeSwitch />

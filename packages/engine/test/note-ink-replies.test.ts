@@ -116,7 +116,7 @@ describe('note ink', () => {
     if (!replyTo.accepted) expect(replyTo.reason).toBe('invalid');
   });
 
-  it('colorNote recolours only the author’s card, validates the ink, clears with null and undoes', () => {
+  it('colorNote lets a facilitator recolour any card; a plain participant is refused', () => {
     const host = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'mine', ink: 1 });
@@ -126,6 +126,32 @@ describe('note ink', () => {
     const notMine = host.run('bo', { type: 'colorNote', artifactId: 'notes', noteId, ink: 2 });
     expect(notMine.accepted).toBe(false);
     if (!notMine.accepted) expect(notMine.reason).toBe('unknown-note');
+
+    // A facilitator may recolour somebody else's card, and undo is the previous ink.
+    const byFacilitator = host.run('host', {
+      type: 'colorNote',
+      artifactId: 'notes',
+      noteId,
+      ink: 3,
+    });
+    expect(byFacilitator.accepted).toBe(true);
+    if (byFacilitator.accepted) {
+      const event = byFacilitator.events[0]?.event;
+      expect(event?.type).toBe('noteColored');
+      if (event?.type === 'noteColored') {
+        expect(event.artifact.owner).toBe('ada');
+        expect(event.artifact.ink).toBe(3);
+      }
+    }
+    expect(cardsOf(host, 'ada')[0]?.ink).toBe(3);
+    const undoneByFacilitator = host.run('host', {
+      type: 'colorNote',
+      artifactId: 'notes',
+      noteId,
+      ink: 1,
+    });
+    expect(undoneByFacilitator.accepted).toBe(true);
+    expect(cardsOf(host, 'ada')[0]?.ink).toBe(1);
 
     const bad = host.run('ada', { type: 'colorNote', artifactId: 'notes', noteId, ink: 6 });
     expect(bad.accepted).toBe(false);
@@ -155,7 +181,7 @@ describe('note ink', () => {
     expect(undone.accepted).toBe(true);
     expect(cardsOf(host, 'ada')[0]?.ink).toBe(1);
 
-    const cleared = host.run('ada', {
+    const cleared = host.run('host', {
       type: 'colorNote',
       artifactId: 'notes',
       noteId,

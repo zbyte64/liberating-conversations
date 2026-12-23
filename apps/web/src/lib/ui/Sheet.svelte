@@ -161,7 +161,7 @@
         data-sheet-close
         onclick={close}
       >
-        <X size={20} strokeWidth={1.5} aria-hidden="true" />
+        <X size={20} strokeWidth={1.5} aria-hidden="true" class="icon-negate" />
       </button>
     </header>
     <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">

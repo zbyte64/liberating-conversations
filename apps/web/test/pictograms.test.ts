@@ -37,6 +37,7 @@ describe('pictogramsOf', () => {
     };
     const pictograms = pictogramsOf(view, planStep);
     expect(ids(pictograms)).toEqual(['alone', 'write', 'time']);
+    expect(pictograms.map((pictogram) => pictogram.role)).toEqual(['people', 'action', 'describe']);
     expect(pictograms[0]?.label).toBe('On your own');
     expect(pictograms[2]?.detail).toBe('5 min');
   });
@@ -80,6 +81,8 @@ describe('pictogramsOf', () => {
     expect(ids(pictograms)).toEqual(['room', 'vote', 'time']);
     expect(pictograms[0]?.label).toBe('Everyone');
     expect(pictograms[1]?.label).toBe('Vote');
+    expect(pictograms[0]?.role).toBe('people');
+    expect(pictograms[1]?.role).toBe('action');
   });
 
   it('a held or group-solo step says only you can see it', () => {
@@ -102,6 +105,12 @@ describe('pictogramsOf', () => {
     const pictograms = pictogramsOf(view, planStep);
     expect(ids(pictograms)).toEqual(['alone', 'write', 'private', 'time']);
     expect(pictograms[2]?.label).toBe('Only you');
+    expect(pictograms.map((pictogram) => pictogram.role)).toEqual([
+      'people',
+      'action',
+      'describe',
+      'describe',
+    ]);
     expect(pictograms.length).toBeLessThanOrEqual(4);
   });
 

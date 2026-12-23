@@ -3,12 +3,14 @@
   import type { LucideProps } from '@lucide/svelte';
   import type { Component } from 'svelte';
 
+  import { iconClass, type IconRole } from '#lib/icon-roles';
   import {
     getPromptAnswers,
     PROMPT_ANSWER_LABELS,
     PROMPT_ANSWERS,
     type PromptAnswer,
   } from '#lib/prompt-answers';
+  import { longPressTip } from '#lib/ui/tip';
 
   /**
    * The one-tap answers on a prompt card: a glyph, a word and the room's count for each. Tap an
@@ -37,6 +39,14 @@
     disagree: ThumbsDown,
     heart: Heart,
   };
+
+  /** Agree is a yes action, Not sure a question, Disagree a no, Love it a social word. */
+  const ROLES: Record<PromptAnswer, IconRole> = {
+    agree: 'action',
+    unsure: 'question',
+    disagree: 'negate',
+    heart: 'social',
+  };
 </script>
 
 {#if answers && tally}
@@ -54,13 +64,15 @@
       <button
         type="button"
         class="prompt-answer"
+        class:tip={compact}
         aria-pressed={tally.mine === answer}
         aria-label={`${PROMPT_ANSWER_LABELS[answer]}, ${count} ${count === 1 ? 'person' : 'people'}`}
-        title={compact ? PROMPT_ANSWER_LABELS[answer] : undefined}
+        data-tip={compact ? PROMPT_ANSWER_LABELS[answer] : undefined}
         data-testid={`prompt-answer-${answer}`}
         onclick={() => answers.answer(target, tally.mine === answer ? null : answer)}
+        {@attach compact ? longPressTip : undefined}
       >
-        <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
+        <Icon size={18} strokeWidth={1.75} class={iconClass(ROLES[answer])} aria-hidden="true" />
         {#if !compact}
           <span class="prompt-answer-label">{PROMPT_ANSWER_LABELS[answer]}</span>
         {/if}

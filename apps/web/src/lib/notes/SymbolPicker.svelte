@@ -6,6 +6,9 @@
   import { LayoutGrid } from '@lucide/svelte';
   import { tick } from 'svelte';
 
+  import { iconClass } from '#lib/icon-roles';
+  import { longPressTip } from '#lib/ui/tip';
+
   import { SYMBOL_COLUMNS, SYMBOL_SET, emojiFocusTarget } from './emoji';
 
   interface Props {
@@ -77,9 +80,9 @@
 <div class="symbol-picker" bind:this={rootEl}>
   <button
     type="button"
-    class="btn btn-ghost btn-circle btn-sm symbol-trigger"
+    class="btn btn-ghost btn-circle btn-sm symbol-trigger tip"
     aria-label={label}
-    title={label}
+    data-tip={label}
     aria-haspopup="dialog"
     aria-expanded={open}
     {disabled}
@@ -87,9 +90,10 @@
     bind:this={triggerEl}
     onclick={toggle}
     onkeydown={triggerKey}
+    {@attach longPressTip}
   >
     <!-- A grid, not a face: the emoji button beside it already wears the face. -->
-    <LayoutGrid size={18} strokeWidth={1.5} aria-hidden="true" />
+    <LayoutGrid size={18} strokeWidth={1.5} class={iconClass('thing')} aria-hidden="true" />
   </button>
   {#if open}
     <div class="symbol-pop" role="dialog" aria-label="Symbols" data-testid="symbol-picker-popover">

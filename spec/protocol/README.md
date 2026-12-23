@@ -185,8 +185,8 @@ and `replyTo` (the `noteId` of the card it answers on the same notes artifact). 
 takes optional `ink` and `replyTo`; `replyTo` must name a live card of the same artifact in the
 same step the sender can see (not deleted or another person's held card; refusal `unknown-note`)
 and a reply to a reply stores the root's `noteId`, so stacks are one level deep. `colorNote
-{ artifactId, noteId, ink: number | null }` (`contribute`, same authority as `editNote`) sets
-or clears the sender's own card's ink and emits `noteColored { artifact }`; `editNote`,
+{ artifactId, noteId, ink: number | null }` (`contribute`, accepted from the card's author or a
+facilitator) sets or clears a note card's ink and emits `noteColored { artifact }`; `editNote`,
 `moveNote`, carry-over and rejoin keep `ink`, while carry-over drops `replyTo` when its parent
 does not reach the same target artifact. The summary view carries `owner`, `ink`, `noteId`,
 `replyTo` and `badge` per card. Colour never encodes state. The engine keeps the rules; a peer

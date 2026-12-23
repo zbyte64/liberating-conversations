@@ -39,15 +39,21 @@
     Workflow,
   } from '@lucide/svelte';
 
+  import { categoryOf } from '#lib/categories';
   import { structureGlyphName, type StructureGlyphName } from '#lib/structure-glyphs';
 
-  /** The line glyph for one structure (DESIGN.md, "Structure glyphs"): ink stroke at 1.5px. */
+  /**
+   * The line glyph for one structure (DESIGN.md, "Structure glyphs"): 1.5px stroke in the
+   * structure's category hue (`icon-category`). On a solid fill (a primary button, a pressed
+   * control), pass `tone="inherit"` so the glyph keeps the fill's content colour.
+   */
   interface Props {
     readonly structureId: string;
     readonly size?: number;
+    readonly tone?: 'category' | 'inherit';
   }
 
-  let { structureId, size = 18 }: Props = $props();
+  let { structureId, size = 18, tone = 'category' }: Props = $props();
 
   const ICONS: Record<StructureGlyphName, Component<LucideProps>> = {
     'arrow-down': ArrowDown,
@@ -88,6 +94,13 @@
   };
 
   const Glyph = $derived(ICONS[structureGlyphName(structureId)]);
+  const categoryId = $derived(categoryOf(structureId).id);
 </script>
 
-<Glyph {size} strokeWidth={1.5} aria-hidden="true" />
+<Glyph
+  {size}
+  strokeWidth={1.5}
+  aria-hidden="true"
+  class={tone === 'inherit' ? undefined : 'icon-category'}
+  data-category={tone === 'inherit' ? undefined : categoryId}
+/>
