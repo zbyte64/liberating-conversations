@@ -4,6 +4,9 @@
   // client's chair turns its back (Motion, or an instant flash under reduced motion). The ideas
   // pad is the consultants' alone until the turn-back; each person's takeaways are private. The
   // phase logic lives in `troika.ts`; the pads are `NoteBoard`s.
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { audienceCue } from './audience';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
   import Chair from './Chair.svelte';
@@ -16,7 +19,10 @@
   let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: SurfaceProps =
     $props();
 
+  const column = $derived(viewPrefs.column);
   const phase = $derived(phaseOf(view.stepId));
+  const labelFor = (artifactId: string): string =>
+    view.artifacts.find((value) => value.artifactId === artifactId)?.label ?? artifactId;
   const nameOf = (peer: string): string =>
     view.roster.find((entry) => entry.peer === peer)?.name ?? '';
   const members = $derived(view.myGroup?.members ?? []);
@@ -81,6 +87,7 @@
       />
     {/each}
     {#if !mini && challenge !== undefined && challenge.text !== ''}
+      {@const challengeSymbols = symbolsOf(challenge.text)}
       <div
         class="troika-challenge note-face"
         data-testid="troika-challenge"
@@ -88,7 +95,18 @@
         style:--tilt="{tiltOf(challenge.noteId ?? challenge.owner)}deg"
         {@attach paper(false)}
       >
-        <p class="note-text">{challenge.text}</p>
+        {#if challengeSymbols !== null}
+          <p class="note-text symbol-text">
+            <span class="symbol-glyphs" aria-hidden="true">
+              {#each challengeSymbols as symbol, symbolIndex (symbolIndex)}
+                <span>{symbol}</span>
+              {/each}
+            </span>
+            <span class="sr-only">{challenge.text}</span>
+          </p>
+        {:else}
+          <p class="note-text">{challenge.text}</p>
+        {/if}
         <footer class="note-foot">
           <span class="note-author">{challenge.ownerName}</span>
         </footer>
@@ -107,25 +125,34 @@
   {@const audience = readOnly ? undefined : audienceCue(view, artifactId)}
   <!-- The pad wraps the board and its composer, so the composer belongs to the pad. -->
   <section class="troika-pad" data-testid={testId}>
-    <NoteBoard
-      {cards}
-      {ownPeerId}
-      roster={view.roster}
-      stepId={view.stepId}
-      testId="{testId}-board"
-      {readOnly}
-      audience={audience?.audience}
-      audienceLabel={audience?.label}
-      {emptyText}
-      onAdd={readOnly ? undefined : (text) => onSaveNote(artifactId, text)}
-      onEdit={readOnly ? undefined : (card, text) => onEditNote(artifactId, card.noteId, text)}
-      onMove={readOnly ? undefined : (card, x, y) => onMoveNote(artifactId, card.noteId, x, y)}
-      onDelete={readOnly ? undefined : (card) => onDeleteNote(artifactId, card.noteId)}
-    />
+    <div class="prompt-stack">
+      <ZonePrompt
+        structureId={view.structureId}
+        groupId={artifactId}
+        label={labelFor(artifactId)}
+        count={cards.length}
+        answers={!readOnly}
+      />
+      <NoteBoard
+        {cards}
+        {ownPeerId}
+        roster={view.roster}
+        stepId={view.stepId}
+        testId="{testId}-board"
+        {readOnly}
+        audience={audience?.audience}
+        audienceLabel={audience?.label}
+        {emptyText}
+        onAdd={readOnly ? undefined : (text) => onSaveNote(artifactId, text)}
+        onEdit={readOnly ? undefined : (card, text) => onEditNote(artifactId, card.noteId, text)}
+        onMove={readOnly ? undefined : (card, x, y) => onMoveNote(artifactId, card.noteId, x, y)}
+        onDelete={readOnly ? undefined : (card) => onDeleteNote(artifactId, card.noteId)}
+      />
+    </div>
   </section>
 {/snippet}
 
-<div class="troika" data-testid="troika-seats">
+<div class="troika" data-testid="troika-seats" data-column={column ? '' : undefined}>
   {#if phase !== null}
     <ol
       class="troika-phases"
@@ -280,6 +307,16 @@
     flex-direction: column;
     min-height: 10rem;
     min-width: 0;
+  }
+  .troika[data-column] {
+    height: auto;
+  }
+  .troika[data-column] .troika-ring {
+    width: min(100%, 22rem);
+  }
+  .troika[data-column] .troika-pad {
+    flex: none;
+    min-height: 0;
   }
   .troika-line {
     margin: 0;

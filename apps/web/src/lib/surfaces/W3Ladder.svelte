@@ -18,6 +18,9 @@
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { audienceCue } from '#lib/surfaces/audience';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { inkOfCard, tiltOf } from '#lib/surfaces/board';
@@ -75,6 +78,7 @@
   const filled = $derived(filledRungs(view.priorRungs, active?.artifactId));
   const activeLabel = $derived(active?.label ?? '');
 
+  const column = $derived(viewPrefs.column);
   const CARD_TYPE = 'application/x-w3-card';
   let dropping = $state(false);
 
@@ -212,7 +216,12 @@
   {/if}
 {/snippet}
 
-<section class="surface w3-ladder" data-testid="w3-ladder" aria-labelledby="w3-heading">
+<section
+  class="surface w3-ladder"
+  data-testid="w3-ladder"
+  data-column={column ? '' : undefined}
+  aria-labelledby="w3-heading"
+>
   <h3 id="w3-heading" class="sr-only">The ladder</h3>
 
   <ol class="ladder ladder-stack">
@@ -227,49 +236,58 @@
         ondragleave={dragLeave}
         ondrop={drop}
       >
-        <p class="rung-title" data-testid="w3-rung-label">{active.label}</p>
-        {#if board !== undefined}
-          {@const audience = audienceCue(view, board.artifactId)}
-          <NoteBoard
-            cards={currentCards}
-            {ownPeerId}
-            roster={view.roster}
-            stepId={view.stepId}
-            audience={audience.audience}
-            audienceLabel={audience.label}
-            testId="w3-board"
-            ranked={ranking}
-            emptyText="Nothing on this rung yet."
-            onAdd={boardOpen ? addCard : undefined}
-            onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-            onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-            onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-            dotCount={ranking || claiming ? dotCount : undefined}
-            myDot={ranking || claiming ? myDot : undefined}
-            onDot={ranking ? cast : undefined}
-            dotsLeft={ranking ? dotsLeft : undefined}
-            cardExtras={claiming ? claimToggle : undefined}
-            cardAttachments={claiming ? claimers : undefined}
+        <div class="prompt-stack">
+          <ZonePrompt
+            structureId={view.structureId}
+            groupId={active.artifactId}
+            label={active.label}
+            count={board !== undefined ? currentCards.length : undefined}
+            level={4}
+            testId="w3-rung-label"
           />
-          {#if ranking}
-            {#if votesSealed}
-              <p class="dot-hint" role="status" data-testid="votes-sealed">
-                {sealedSentence(votesSealed)}
+          {#if board !== undefined}
+            {@const audience = audienceCue(view, board.artifactId)}
+            <NoteBoard
+              cards={currentCards}
+              {ownPeerId}
+              roster={view.roster}
+              stepId={view.stepId}
+              audience={audience.audience}
+              audienceLabel={audience.label}
+              testId="w3-board"
+              ranked={ranking}
+              emptyText="Nothing on this rung yet."
+              onAdd={boardOpen ? addCard : undefined}
+              onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+              onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+              onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+              dotCount={ranking || claiming ? dotCount : undefined}
+              myDot={ranking || claiming ? myDot : undefined}
+              onDot={ranking ? cast : undefined}
+              dotsLeft={ranking ? dotsLeft : undefined}
+              cardExtras={claiming ? claimToggle : undefined}
+              cardAttachments={claiming ? claimers : undefined}
+            />
+            {#if ranking}
+              {#if votesSealed}
+                <p class="dot-hint" role="status" data-testid="votes-sealed">
+                  {sealedSentence(votesSealed)}
+                </p>
+              {/if}
+              <p class="dot-hint" data-testid="dot-hint">
+                {dotsLeft > 0
+                  ? `${dotsLeft} ${dotsLeft === 1 ? 'dot' : 'dots'} left to place on the cards.`
+                  : 'Your dots are placed. Tap a dotted card to take one back.'}
+              </p>
+            {:else if claiming}
+              <p class="dot-hint" data-testid="dot-hint">
+                {dotsLeft > 0
+                  ? 'Claim the next steps you will take on or help with. A card nobody has claimed is still open.'
+                  : 'You have claimed as many as you can. Release one to claim another.'}
               </p>
             {/if}
-            <p class="dot-hint" data-testid="dot-hint">
-              {dotsLeft > 0
-                ? `${dotsLeft} ${dotsLeft === 1 ? 'dot' : 'dots'} left to place on the cards.`
-                : 'Your dots are placed. Tap a dotted card to take one back.'}
-            </p>
-          {:else if claiming}
-            <p class="dot-hint" data-testid="dot-hint">
-              {dotsLeft > 0
-                ? 'Claim the next steps you will take on or help with. A card nobody has claimed is still open.'
-                : 'You have claimed as many as you can. Release one to claim another.'}
-            </p>
           {/if}
-        {/if}
+        </div>
       </li>
     {/if}
 
@@ -285,53 +303,75 @@
               data-layout="position"
               data-layout-id="rung:{rung.stepId}:{rung.artifactId}"
             >
-              <p class="rung-title" data-testid="w3-rung-label">{rung.label}</p>
-              <div class="rung-cards">
-                {#each rankCards(rung.entries, (entry) => entry.dots ?? 0) as entry, position (entry.noteId ?? position)}
-                  {@const offer = offers(entry.text)}
-                  <article
-                    class="sticky-note rung-note"
-                    class:offer
-                    data-testid="w3-entry"
-                    data-layout-id={entry.noteId}
-                    draggable={offer}
-                    ondragstart={(event) => dragStart(event, entry.text, originOf(entry, rung))}
-                    style:background={inkOfCard(entry, view.roster)}
-                    style:--tilt="{tiltOf(entry.noteId ?? entry.owner)}deg"
-                    {@attach paper(false)}
-                  >
-                    {#if offer}
-                      <GripVertical class="grip" size={16} aria-hidden="true" />
-                    {/if}
-                    <p class="note-text">{entry.text}</p>
-                    <footer class="note-foot">
-                      <span class="note-author">{entry.ownerName}</span>
-                      {#if entry.broughtFrom}
-                        {@const label = rungLabelOf(entry.broughtFrom)}
-                        <span class="note-origin" data-testid="w3-entry-origin">
-                          from {entry.broughtFrom.ownerName}{label ? ` · ${label}` : ''}
-                        </span>
-                      {/if}
-                      {#if entry.dots}
-                        <span class="note-tag" data-testid="w3-entry-dots">
-                          {entry.dots}
-                          {entry.dots === 1 ? 'dot' : 'dots'}
-                        </span>
-                      {/if}
+              <div class="prompt-stack">
+                <ZonePrompt
+                  structureId={view.structureId}
+                  groupId={`${rung.stepId}:${rung.artifactId}`}
+                  label={rung.label}
+                  count={rung.entries.length}
+                  level={4}
+                  answers={false}
+                  testId="w3-rung-label"
+                />
+                <div class="rung-cards">
+                  {#each rankCards(rung.entries, (entry) => entry.dots ?? 0) as entry, position (entry.noteId ?? position)}
+                    {@const offer = offers(entry.text)}
+                    {@const symbols = symbolsOf(entry.text)}
+                    <article
+                      class="sticky-note rung-note"
+                      class:offer
+                      data-testid="w3-entry"
+                      data-layout-id={entry.noteId}
+                      draggable={offer}
+                      ondragstart={(event) => dragStart(event, entry.text, originOf(entry, rung))}
+                      style:background={inkOfCard(entry, view.roster)}
+                      style:--tilt="{tiltOf(entry.noteId ?? entry.owner)}deg"
+                      {@attach paper(false)}
+                    >
                       {#if offer}
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-xs bring-up"
-                          data-testid="w3-bring-up"
-                          aria-label="Add to {activeLabel}"
-                          onclick={() => bringUp(entry.text, originOf(entry, rung))}
-                        >
-                          <ArrowUp size={16} aria-hidden="true" />
-                        </button>
+                        <GripVertical class="grip" size={16} aria-hidden="true" />
                       {/if}
-                    </footer>
-                  </article>
-                {/each}
+                      {#if symbols !== null}
+                        <p class="note-text symbol-text">
+                          <span class="symbol-glyphs" aria-hidden="true">
+                            {#each symbols as symbol, symbolIndex (symbolIndex)}<span>
+                                {symbol}
+                              </span>{/each}
+                          </span>
+                          <span class="sr-only">{entry.text}</span>
+                        </p>
+                      {:else}
+                        <p class="note-text">{entry.text}</p>
+                      {/if}
+                      <footer class="note-foot">
+                        <span class="note-author">{entry.ownerName}</span>
+                        {#if entry.broughtFrom}
+                          {@const label = rungLabelOf(entry.broughtFrom)}
+                          <span class="note-origin" data-testid="w3-entry-origin">
+                            from {entry.broughtFrom.ownerName}{label ? ` · ${label}` : ''}
+                          </span>
+                        {/if}
+                        {#if entry.dots}
+                          <span class="note-tag" data-testid="w3-entry-dots">
+                            {entry.dots}
+                            {entry.dots === 1 ? 'dot' : 'dots'}
+                          </span>
+                        {/if}
+                        {#if offer}
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-xs bring-up"
+                            data-testid="w3-bring-up"
+                            aria-label="Add to {activeLabel}"
+                            onclick={() => bringUp(entry.text, originOf(entry, rung))}
+                          >
+                            <ArrowUp size={16} aria-hidden="true" />
+                          </button>
+                        {/if}
+                      </footer>
+                    </article>
+                  {/each}
+                </div>
               </div>
             </li>
           {/each}
@@ -375,6 +415,20 @@
     font-weight: 500;
   }
 
+  /* In the column view the rungs read top to bottom: each prompt card heads its cards, and
+   * every earlier rung's cards are one column, full width. */
+  .w3-ladder[data-column] .rung-cards {
+    flex-direction: column;
+  }
+  .w3-ladder[data-column] .rung-note {
+    width: 100%;
+    max-width: 100%;
+  }
+  .w3-ladder[data-column] .ladder-stack,
+  .w3-ladder[data-column] .ladder-earlier {
+    overflow: visible;
+  }
+
   /* On a phone the ladder stacks in the board's own scroll region: the active rung keeps a
    * usable board and every earlier rung keeps its full height, its heading in flow above its
    * cards (no nested clip and no sticky heading over the rung above). */
@@ -386,10 +440,6 @@
       flex: none;
       max-height: none;
       overflow: visible;
-    }
-    .w3-ladder .ladder-earlier .rung-title {
-      position: static;
-      margin-block: 0;
     }
     .w3-ladder .rung[data-active='true'] {
       min-height: 18rem;

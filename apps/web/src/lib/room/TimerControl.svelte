@@ -269,4 +269,9 @@
       transform: scale(1);
     }
   }
+
+  /* Calm mode keeps the still outline and drops the cue (lib/ui/view-prefs.svelte.ts). */
+  :global(:root[data-calm]) .time-up {
+    animation: none;
+  }
 </style>

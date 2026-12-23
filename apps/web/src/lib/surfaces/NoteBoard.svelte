@@ -4,15 +4,17 @@
   // Paper cards on a table: drag to rearrange (the place is shared state), tap to edit in
   // place, tear off with an undo, an always-ready composer where Enter posts. Every gesture
   // has a keyboard path: Tab to a card, arrows nudge, Enter edits, Delete tears off, Ctrl+Z
-  // undoes (the room's undo stack, via `getUndoContext`). At 360px the board is a vertical flow
-  // with the same gestures.
+  // undoes (the room's undo stack, via `getUndoContext`). In the column view (the simple view,
+  // lib/ui/view-prefs.svelte.ts) the board is one vertical flow with the same gestures, my own
+  // cards first, and a diagram whose surface can move cards lists them instead of keeping its
+  // geometry.
   //
   // The component owns no session state: cards come in as data, gestures go out as callbacks.
   // Pointer gestures run on dnd-kit (VISUAL_LIBRARIES.md §4.3): a mouse lifts a card after 4px
   // of travel, a finger after a 250ms long press, so a plain click or tap stays click-to-edit.
   // While a card is lifted dnd-kit's Feedback carries it; the drop commits one `moveNote`.
-  // Dropping on the tear strip (shown only during a drag) tears the card off. In the narrow
-  // form cards are drop targets of their own: a drop reorders by rewriting the moved card's
+  // Dropping on the tear strip (shown only during a drag) tears the card off. In the flow form
+  // cards are drop targets of their own: a drop reorders by rewriting the moved card's
   // `pos.y` between its new neighbours. The keyboard path is this component's own (dnd-kit's
   // KeyboardSensor would take Enter and the arrows). A just-moved card keeps its new place
   // locally until the `moveNote` echo arrives, so it never snaps back. A tear-off is local
@@ -20,9 +22,10 @@
   //
   // A board with a `backdrop` is a diagram (a fixed template, VISUAL_LIBRARIES.md §4.6): the
   // backdrop draws under the cards and may lay `zone:<id>` drop targets over the board, which
-  // place a card exactly as the board does. A diagram keeps its geometry at every width (it
-  // scrolls in the narrow form instead of becoming a column), and a card with no place yet
-  // waits in a tray above it until it is dragged onto the diagram.
+  // place a card exactly as the board does. A diagram keeps its geometry (it scrolls when it
+  // is smaller than the viewport) unless its surface offers a move path in the column view, in
+  // which case the cards flow as a list with a "Move to…" hint; a card with no place yet
+  // waits in a tray above the diagram until it is dragged onto it.
 
   import {
     Accessibility,
@@ -35,14 +38,17 @@
   import { DragDropProvider } from '@dnd-kit/svelte';
   import { Plus, Reply, X } from '@lucide/svelte';
   import { tick, untrack, type Snippet } from 'svelte';
-  import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import InkMenu from '#lib/notes/InkMenu.svelte';
   import InkPicker from '#lib/notes/InkPicker.svelte';
+  import SymbolPicker from '#lib/notes/SymbolPicker.svelte';
   import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
   import { stackReplies } from '#lib/notes/reply-stack';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { getUndoContext, type UndoEntry } from '#lib/ui/undo.svelte';
   import AudienceTag, { type Audience } from './AudienceTag.svelte';
 
@@ -176,14 +182,23 @@
   let replyingId = $state<string | null>(null);
   let replyDraft = $state('');
   let replyEl = $state<HTMLTextAreaElement | null>(null);
-  /** On a narrow diagram, the placed chip opened by tap to read its text and controls. */
+  /** On a diagram whose geometry is kept in the column view, the chip opened by tap. */
   let openChip = $state<string | null>(null);
 
-  /** The narrow form (catalog §1.5): a vertical flow in placement order. */
-  const narrow = new MediaQuery('(max-width: 40rem)');
-  /** A diagram keeps its geometry at every width, so only a plain board flows when narrow. */
+  /**
+   * The column view (catalog §1.5, the simple view): a vertical flow in placement order, my
+   * own cards first, full width. A diagram keeps its geometry unless its surface offers a move
+   * path (a "Move to…" control), in which case its cards flow as a list too; a read-only
+   * diagram with no move path stays a template so no card is stranded.
+   */
+  const column = $derived(viewPrefs.column);
   const diagram = $derived(backdrop !== undefined);
-  const flowing = $derived((narrow.current || ranked) && !diagram);
+  const flowDiagram = $derived(diagram && column && !ranked && onMove !== undefined);
+  const flowing = $derived(ranked || (column && (!diagram || flowDiagram)));
+  /** True when a diagram keeps its template geometry (not listed in the column view). */
+  const geometry = $derived(diagram && !flowDiagram);
+  /** On a diagram whose geometry is kept in the column view, tap opens a placed chip. */
+  const chipMode = $derived(geometry && column);
   /** Optimistic places of just-moved cards, until the `moveNote` echo carries them. */
   const localPos = new SvelteMap<string, { x: number; y: number }>();
   /** The card being dragged, and where on it the pointer grabbed (px from its top-left). */
@@ -204,10 +219,20 @@
   );
   /** Each root's index in `roots`: its flow slot when it has no place yet. */
   const indexOf = $derived(new Map(roots.map((card, index) => [card.noteId, index])));
-  const ordered = $derived(flowing && !ranked ? narrowOrder(roots, placeOf) : roots);
-  /** On a diagram, a root card with no place yet waits in the tray; everything else is on the board. */
-  const onBoard = $derived(diagram ? ordered.filter(isPlaced) : ordered);
-  const tray = $derived(diagram ? ordered.filter((card) => !isPlaced(card)) : []);
+  const ordered = $derived.by(() => {
+    if (!flowing || ranked) return roots;
+    const byPlace = narrowOrder(roots, placeOf);
+    if (!column) return byPlace;
+    // Column view only: a stable sort puts my own cards first, then everyone else's, each in
+    // placement order.
+    return [
+      ...byPlace.filter((card) => card.owner === ownPeerId),
+      ...byPlace.filter((card) => card.owner !== ownPeerId),
+    ];
+  });
+  /** On a diagram that keeps its geometry, an unplaced root waits in the tray; rest sit on the board. */
+  const onBoard = $derived(geometry ? ordered.filter(isPlaced) : ordered);
+  const tray = $derived(geometry ? ordered.filter((card) => !isPlaced(card)) : []);
 
   function isPlaced(card: BoardCard): boolean {
     return (
@@ -217,9 +242,9 @@
     );
   }
 
-  /** On a narrow diagram a placed chip expands on tap; its own controls keep their gestures. */
+  /** On a diagram whose geometry is kept in the column view, a placed chip expands on tap. */
   function boardClick(event: MouseEvent): void {
-    if (!diagram || !narrow.current) return;
+    if (!chipMode) return;
     const target = event.target instanceof Element ? event.target : null;
     const card =
       target?.closest<HTMLElement>('.note-stack.placed .sticky-note') ??
@@ -557,10 +582,9 @@
     }
   }
 
-  function post(event?: SubmitEvent): void {
-    event?.preventDefault();
-    const text = draft.trim();
-    if (text === '' || !onAdd || composerDisabled) return;
+  /** Post one note's text (a submitted draft or a tapped symbol) with its undo entry. */
+  function postText(text: string): void {
+    if (text.trim() === '' || !onAdd || composerDisabled) return;
     awaitCard(text, (card) => {
       if (onDelete === undefined) return;
       pushUndo(`Undo: post "${shortText(text)}"`, () => {
@@ -570,6 +594,13 @@
       });
     });
     onAdd(text);
+  }
+
+  function post(event?: SubmitEvent): void {
+    event?.preventDefault();
+    const text = draft.trim();
+    if (text === '') return;
+    postText(text);
     draft = '';
   }
 
@@ -647,7 +678,7 @@
       );
       if (place) moveTo(card, place);
     }
-    // Anything else (no target, or a flowing board in the narrow form): the card goes home.
+    // Anything else (no target, or a flowing board): the card goes home.
   }
 
   /** Narrow-form reorder: the dropped card lands next to the card it was dropped on. */
@@ -671,7 +702,7 @@
       tearOff(card);
       return;
     }
-    if (!mine || !onMove || ranked || repliesById.has(card.noteId)) return;
+    if (!mine || !onMove || ranked || flowDiagram || repliesById.has(card.noteId)) return;
     // Shift takes bigger steps: across a diagram's zone in a few presses.
     const step = event.shiftKey ? 0.1 : 0.02;
     const pos = placeOf(card, index);
@@ -684,7 +715,7 @@
     const move = delta[event.key];
     if (move) {
       event.preventDefault();
-      const fromTray = diagram && !isPlaced(card);
+      const fromTray = geometry && !isPlaced(card);
       moveTo(card, { x: clamp01(pos.x + move[0]), y: clamp01(pos.y + move[1]) });
       // Leaving the tray re-creates the card on the diagram: keep the keyboard on it.
       if (fromTray) focusBody(card.noteId);
@@ -767,8 +798,12 @@
   onDragStart={dragStart}
   onDragEnd={dragEnd}
 >
-  <div class="board-frame h-full w-full">
-    {#if diagram && (tray.length > 0 || shown.length === 0)}
+  <div
+    class="board-frame"
+    data-column={column ? '' : undefined}
+    data-flow={column && !geometry ? '' : undefined}
+  >
+    {#if geometry && (tray.length > 0 || shown.length === 0)}
       <div class="board-tray" data-testid="board-tray">
         <p class="tray-hint">{shown.length === 0 ? emptyText : trayHint}</p>
         <div class="tray-cards">
@@ -778,23 +813,29 @@
         </div>
       </div>
     {/if}
-    <div class={diagram ? 'diagram-scroll' : 'board-wrap'}>
+    {#if flowDiagram}
+      <p class="board-hint" data-testid="board-hint">Use Move to… to place each card</p>
+    {/if}
+    <div class={geometry ? 'diagram-scroll' : 'board-wrap'}>
       <DropZone
         id="board:{testId}"
-        class={diagram ? 'note-board diagram' : 'note-board'}
+        class={geometry ? 'note-board diagram' : 'note-board'}
+        data-column={column && !geometry ? '' : undefined}
         data-testid={testId}
         data-layout=""
         bind:element={boardEl}
         onclick={boardClick}
       >
-        {@render backdrop?.()}
+        {#if geometry}
+          {@render backdrop?.()}
+        {/if}
         {#each onBoard as root (root.noteId)}
           {@render stack(root)}
         {/each}
-        {#if shown.length === 0 && !diagram}
+        {#if shown.length === 0 && !geometry}
           <p class="board-empty" data-testid="board-empty">{emptyText}</p>
         {/if}
-        {#if dragging !== null && !diagram}
+        {#if dragging !== null && !geometry}
           <DropZone
             id="tear"
             priority={4}
@@ -809,7 +850,7 @@
       </DropZone>
     </div>
 
-    {#if dragging !== null && diagram}
+    {#if dragging !== null && geometry}
       <DropZone
         id="tear"
         priority={4}
@@ -863,6 +904,7 @@
                   draft = value;
                 }}
               />
+              <SymbolPicker disabled={composerDisabled} onPick={(symbol) => postText(symbol)} />
             </div>
           </div>
           <button
@@ -915,17 +957,18 @@
 {#snippet sticky(card: BoardCard, isReply: boolean, placed: boolean)}
   {@const index = isReply ? 0 : (indexOf.get(card.noteId) ?? 0)}
   {@const mine = card.owner === ownPeerId && !readOnly}
+  {@const symbols = symbolsOf(card.text)}
   <StickyCard
     {card}
     ink={inkOfCard(card, roster)}
     place={isReply ? { x: 0, y: 0 } : placeOf(card, index)}
     {placed}
-    movable={mine && !isReply && onMove !== undefined && !ranked}
-    reorderable={mine && !isReply && onMove !== undefined && flowing && !ranked}
-    fixed={ranked || isReply}
+    movable={mine && !isReply && onMove !== undefined && !ranked && !flowDiagram}
+    reorderable={mine && !isReply && onMove !== undefined && flowing && !ranked && !diagram}
+    fixed={ranked || isReply || flowDiagram}
     staying={() => shown.some((candidate) => candidate.noteId === card.noteId)}
     arrived={arrived.has(card.noteId)}
-    chipOpen={diagram && narrow.current && openChip === card.noteId}
+    chipOpen={chipMode && openChip === card.noteId}
     onintent={() => arrived.delete(card.noteId)}
   >
     {#if editingId === card.noteId}
@@ -972,26 +1015,44 @@
         onclick={() => startEdit(card)}
         onkeydown={(event) => cardKey(event, card, index)}
       >
-        <span
+        {#if symbols !== null}
+          <span class="note-text symbol-text" data-testid="note-text">
+            <span class="symbol-glyphs" aria-hidden="true">
+              {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
+            </span>
+            <span class="sr-only">{card.text}</span>
+          </span>
+        {:else}
+          <span
+            class="note-text"
+            class:clamped={!expanded.has(card.noteId)}
+            data-testid="note-text"
+            {@attach clipWatch(card.noteId)}
+          >
+            {card.text}
+          </span>
+        {/if}<span class="sr-only"> Enter edits, Delete removes.</span>
+      </button>
+    {:else}
+      {#if symbols !== null}
+        <p class="note-text symbol-text" data-testid="note-text">
+          <span class="symbol-glyphs" aria-hidden="true">
+            {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
+          </span>
+          <span class="sr-only">{card.text}</span>
+        </p>
+      {:else}
+        <p
           class="note-text"
           class:clamped={!expanded.has(card.noteId)}
           data-testid="note-text"
           {@attach clipWatch(card.noteId)}
         >
           {card.text}
-        </span><span class="sr-only"> Enter edits, Delete removes.</span>
-      </button>
-    {:else}
-      <p
-        class="note-text"
-        class:clamped={!expanded.has(card.noteId)}
-        data-testid="note-text"
-        {@attach clipWatch(card.noteId)}
-      >
-        {card.text}
-      </p>
+        </p>
+      {/if}
     {/if}
-    {#if editingId !== card.noteId && (clipped.has(card.noteId) || expanded.has(card.noteId))}
+    {#if editingId !== card.noteId && symbols === null && (clipped.has(card.noteId) || expanded.has(card.noteId))}
       <button
         type="button"
         class="note-more"

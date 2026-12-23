@@ -6,6 +6,7 @@
   import { composerAudience } from '#lib/surfaces/audience';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import InkMenu from '#lib/notes/InkMenu.svelte';
+  import SymbolPicker from '#lib/notes/SymbolPicker.svelte';
   import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
   import {
     EMPTY_PROPOSAL_EXTRAS,
@@ -310,6 +311,55 @@
     }
   });
 
+  /**
+   * Save one answer to a notes artifact through the same card rules Enter uses. A tapped
+   * symbol goes through here too, so it posts as a symbol note and follows the same
+   * one-answer or many-card rule as typed text.
+   */
+  function saveNoteText(artifact: ArtifactView, raw: string): void {
+    const buildCard = buildCardOf(artifact);
+    if (buildCard === null) return;
+    const slotId = slotIdOf(artifact);
+    const key = draftKey(artifact, slotId);
+    const typed = raw.trim();
+    if (typed === '') {
+      emptyFor = artifact.artifactId;
+      return;
+    }
+    emptyFor = null;
+    const prefix = prefixOf(artifact, slotId);
+    const text = prefix !== '' && !typed.startsWith(prefix) ? `${prefix}${typed}` : typed;
+    const rule = ruleOf(artifact, slotId);
+    const editable = editableOf(artifact, slotId);
+    const target = composerSaveTarget(rule, editable);
+    const extra = extraFor(artifact);
+    if (target.kind === 'add') {
+      onSaveNote(artifact.artifactId, text, buildCard?.noteId, {
+        ...(slotId !== undefined ? { slot: slotId } : {}),
+        ...proposalAddOptions(artifact, extra),
+      });
+      if (rule.multiple) {
+        // Many-card composers empty the field for the next card; single answers stay visible.
+        composer.drafts[key] = '';
+        savedKey = key;
+        // One proposal's driver/review/rule belongs to that proposal, not the next card.
+        extras = { ...extras, [artifact.artifactId]: { ...EMPTY_PROPOSAL_EXTRAS } };
+      } else {
+        composer.drafts[key] = typed;
+      }
+      return;
+    }
+    composer.drafts[key] = typed;
+    const editOptions = proposalEditOptions(artifact, extra);
+    const metadataChanged =
+      extra.driver.trim() !== (editable?.driver ?? '') ||
+      extra.review.trim() !== (editable?.review ?? '') ||
+      (extra.rule && (artifact.rules ?? []).includes('lazy-consent')) !==
+        (editable?.rule === 'lazy-consent');
+    if (editable?.text === text && !metadataChanged) return;
+    onEditNote(artifact.artifactId, target.noteId, text, buildCard?.noteId, editOptions);
+  }
+
   function save(event: SubmitEvent, artifact: ArtifactView): void {
     event.preventDefault();
     const buildCard = buildCardOf(artifact);
@@ -317,7 +367,6 @@
     const slotId = slotIdOf(artifact);
     const key = draftKey(artifact, slotId);
     const typed = (composer.drafts[key] ?? '').trim();
-    const prefix = prefixOf(artifact, slotId);
     if (artifact.kind === 'list') {
       if (typed === '') {
         emptyFor = artifact.artifactId;
@@ -350,41 +399,7 @@
       composer.drafts[key] = save.text;
       return;
     }
-    if (typed === '') {
-      emptyFor = artifact.artifactId;
-      return;
-    }
-    emptyFor = null;
-    const text = prefix !== '' && !typed.startsWith(prefix) ? `${prefix}${typed}` : typed;
-    const rule = ruleOf(artifact, slotId);
-    const editable = editableOf(artifact, slotId);
-    const target = composerSaveTarget(rule, editable);
-    const extra = extraFor(artifact);
-    if (target.kind === 'add') {
-      onSaveNote(artifact.artifactId, text, buildCard?.noteId, {
-        ...(slotId !== undefined ? { slot: slotId } : {}),
-        ...proposalAddOptions(artifact, extra),
-      });
-      if (rule.multiple) {
-        // Many-card composers empty the field for the next card; single answers stay visible.
-        composer.drafts[key] = '';
-        savedKey = key;
-        // One proposal's driver/review/rule belongs to that proposal, not the next card.
-        extras = { ...extras, [artifact.artifactId]: { ...EMPTY_PROPOSAL_EXTRAS } };
-      } else {
-        composer.drafts[key] = typed;
-      }
-      return;
-    }
-    composer.drafts[key] = typed;
-    const editOptions = proposalEditOptions(artifact, extra);
-    const metadataChanged =
-      extra.driver.trim() !== (editable?.driver ?? '') ||
-      extra.review.trim() !== (editable?.review ?? '') ||
-      (extra.rule && (artifact.rules ?? []).includes('lazy-consent')) !==
-        (editable?.rule === 'lazy-consent');
-    if (editable?.text === text && !metadataChanged) return;
-    onEditNote(artifact.artifactId, target.noteId, text, buildCard?.noteId, editOptions);
+    saveNoteText(artifact, composer.drafts[key] ?? '');
   }
 
   function startEditingCard(artifact: ArtifactView, card: ArtifactView): void {
@@ -559,6 +574,10 @@
                   onInput={(value) => {
                     composer.drafts[key] = value;
                   }}
+                />
+                <SymbolPicker
+                  disabled={buildCard === null}
+                  onPick={(symbol) => saveNoteText(artifact, symbol)}
                 />
               </span>
             {:else if artifact.kind === 'list'}

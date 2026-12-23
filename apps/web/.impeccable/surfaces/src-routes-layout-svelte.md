@@ -23,6 +23,15 @@ Operate. Participants and the facilitator carry equal weight (PRODUCT.md).
 - Both light and dark mode, following the system with a manual override.
 - The e2e `data-testid` contract is preserved.
 
+## Constraints from the user (2026-12-23): cognitive and nonverbal access
+
+- Colours convey data: a Pip Decks-style category per structure (hue + glyph + name) on prompt cards, the progress line and the builder. Replies keep author ink, never the prompt's colour.
+- A sophisticated, spectrum-ordered palette (the neurodiversity infinity sign), never the primary-colour puzzle scheme. Autistic people are adults: no cartoon tone or childish copy.
+- Iconography for quick comprehension: a pictogram strip on every step, derived from the step's facts.
+- Nonverbal targets: symbol cards, one-tap answers on every prompt card (ADR 0056), calm mode.
+- The board is immersive: the step's prompt, target and instructions are a prompt card on the board; notes stack under the prompt card they answer; each zone has its own prompt card. The anchor column remains for pre-start only.
+- Phone: the column view (one column of prompt cards and their grouped notes), default under 48rem, switchable at any width in the View sheet. ADR 0057.
+
 ## Direction contract
 
 THESIS: Each step owns the whole viewport. The board is the item, and everything else is either a rail of glyphs at the edge or a line anchored low. This refuses the whiteboard default of toolbars, frames, side panels and the infinite canvas.

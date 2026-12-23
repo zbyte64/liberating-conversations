@@ -22,6 +22,7 @@
   <SideBoards
     boards={view.boards}
     {ownPeerId}
+    structureId={view.structureId}
     roster={view.roster}
     canFacilitate={view.canFacilitate}
     {onPostBoardNote}

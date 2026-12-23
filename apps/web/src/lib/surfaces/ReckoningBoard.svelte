@@ -9,8 +9,11 @@
   import type { Attachment } from 'svelte/attachments';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
   import { glideMoved, layoutRects } from './motion';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { asCard, asPlacedCard, type SurfaceProps } from './props';
   import { shownTo } from './sieve';
   import { briefly } from './template';
@@ -38,6 +41,7 @@
   };
   const COLUMN_ORDER: readonly Column[] = ['left', 'middle', 'right'];
 
+  const column = $derived(viewPrefs.column);
   const everyone = $derived(view.visibility === 'all');
   const members = $derived(view.myGroup?.members ?? []);
   const declared = $derived(new Set(view.surface?.artifacts ?? []));
@@ -230,7 +234,12 @@
   });
 </script>
 
-<section class="spec-sieve reckoning-board" data-testid="reckoning-board" bind:this={root}>
+<section
+  class="spec-sieve reckoning-board"
+  class:column-view={column}
+  data-testid="reckoning-board"
+  bind:this={root}
+>
   <PurposeBanner
     {view}
     artifactId={WORST_ID}
@@ -278,227 +287,261 @@
           class="reckoning-column"
           data-testid="reckoning-column"
           data-column={column}
-          aria-labelledby="reckoning-{column}"
+          aria-labelledby={`zone-prompt-${column}`}
         >
-          <h3 id="reckoning-{column}" class="column-head">
-            {TITLES[column]}
-            <span class="column-count">{byColumn[column].length}</span>
-          </h3>
-          <ul class="spec-list" data-testid={column === 'right' ? 'stop-list' : undefined}>
-            {#each byColumn[column] as card (card.noteId)}
-              <li
-                class="reckoning-card"
-                data-testid="reckoning-card"
-                data-note={card.noteId}
-                data-column={column}
-                data-status={card.status ?? 'unmarked'}
-                data-layout-id={card.noteId}
-              >
-                <div
-                  class="spec-card reckoning-note note-face"
-                  style:background={inkOfCard(card, view.roster)}
-                  style:--tilt="{tiltOf(card.noteId)}deg"
+          <div class="prompt-stack">
+            <ZonePrompt
+              structureId={view.structureId}
+              groupId={column}
+              label={TITLES[column]}
+              count={byColumn[column].length}
+            />
+            <ul class="spec-list" data-testid={column === 'right' ? 'stop-list' : undefined}>
+              {#each byColumn[column] as card (card.noteId)}
+                {@const symbols = symbolsOf(card.text)}
+                <li
+                  class="reckoning-card"
+                  data-testid="reckoning-card"
+                  data-note={card.noteId}
+                  data-column={column}
+                  data-status={card.status ?? 'unmarked'}
+                  data-layout-id={card.noteId}
                 >
-                  {#if ownWay(card) && editingWay !== card.noteId}
-                    <button
-                      type="button"
-                      class="spec-tear btn btn-xs btn-circle btn-outline"
-                      data-testid="tear-way"
-                      aria-label="Set this note aside: {card.text}"
-                      onclick={() => onDeleteNote(WAYS_ID, card.noteId)}
-                    >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M6 6l12 12M18 6L6 18" />
-                      </svg>
-                    </button>
-                  {/if}
-
-                  {#if editingWay === card.noteId}
-                    <form class="spec-edit" onsubmit={(event) => saveWayEdit(event, card)}>
-                      <textarea
-                        class="textarea w-full"
-                        data-testid="edit-way-input"
-                        rows="2"
-                        maxlength="2000"
-                        bind:value={wayEdit}
-                        {@attach focusNow}></textarea>
+                  <div
+                    class="spec-card reckoning-note note-face"
+                    style:background={inkOfCard(card, view.roster)}
+                    style:--tilt="{tiltOf(card.noteId)}deg"
+                  >
+                    {#if ownWay(card) && editingWay !== card.noteId}
                       <button
-                        type="submit"
-                        class="btn btn-primary btn-sm"
-                        data-testid="edit-way-save"
+                        type="button"
+                        class="spec-tear btn btn-xs btn-circle btn-outline"
+                        data-testid="tear-way"
+                        aria-label="Set this note aside: {card.text}"
+                        onclick={() => onDeleteNote(WAYS_ID, card.noteId)}
                       >
-                        Save
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M6 6l12 12M18 6L6 18" />
+                        </svg>
                       </button>
-                    </form>
-                  {:else if ownWay(card)}
-                    <button
-                      type="button"
-                      class="spec-text spec-text-own note-text"
-                      data-testid="way-text"
-                      aria-label="Edit: {card.text}"
-                      onclick={() => {
-                        editingWay = card.noteId;
-                        wayEdit = card.text;
-                      }}
-                    >
-                      {card.text}
-                    </button>
-                  {:else}
-                    <p class="spec-text note-text">{card.text}</p>
-                  {/if}
+                    {/if}
 
-                  {#if weDoShown(card) || stopShown(card) || addShown(card)}
-                    <div class="spec-corner">
-                      {#if addShown(card)}
+                    {#if editingWay === card.noteId}
+                      <form class="spec-edit" onsubmit={(event) => saveWayEdit(event, card)}>
+                        <textarea
+                          class="textarea w-full"
+                          data-testid="edit-way-input"
+                          rows="2"
+                          maxlength="2000"
+                          bind:value={wayEdit}
+                          {@attach focusNow}></textarea>
                         <button
-                          type="button"
-                          class="btn btn-sm btn-square btn-ghost"
-                          data-testid="first-step-add"
-                          data-note={card.noteId}
-                          aria-label="Add a first step: {card.text}"
-                          onclick={() => openStep(card)}
+                          type="submit"
+                          class="btn btn-primary btn-sm"
+                          data-testid="edit-way-save"
                         >
-                          <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M12 5v14M5 12h14" />
-                          </svg>
+                          Save
                         </button>
-                      {/if}
-                      {#if weDoShown(card)}
-                        <button
-                          type="button"
-                          class="btn btn-sm btn-square btn-ghost"
-                          class:btn-active={card.status === WE_DO}
-                          data-testid="we-do-toggle"
-                          data-note={card.noteId}
-                          aria-label="We do this: {card.text}"
-                          aria-pressed={card.status === WE_DO}
-                          onclick={() => mark(card, WE_DO, 'we-do-toggle')}
-                        >
-                          <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M5 12h13M13 6l6 6-6 6" />
-                          </svg>
-                        </button>
-                      {/if}
-                      {#if stopShown(card)}
-                        <button
-                          type="button"
-                          class="btn btn-sm btn-square btn-ghost"
-                          class:btn-active={card.status === STOP}
-                          data-testid="stop-toggle"
-                          data-note={card.noteId}
-                          aria-label="Stop: {card.text}"
-                          aria-pressed={card.status === STOP}
-                          onclick={() => mark(card, STOP, 'stop-toggle')}
-                        >
-                          <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <circle cx="12" cy="12" r="8.5" /><path d="M8 12h8" />
-                          </svg>
-                        </button>
-                      {/if}
-                    </div>
-                  {/if}
-                  <footer class="note-foot">
-                    <span class="note-author">{card.ownerName}</span>
-                    <RelayedBy name={card.relayedBy} />
-                  </footer>
-                </div>
-
-                {#if card.status === STOP}
-                  <ul class="reckoning-slips">
-                    {#each stepsOf.get(card.noteId) ?? [] as step (step.noteId)}
-                      <li
-                        class="reckoning-slip note-face"
-                        data-testid="first-step-slip"
-                        data-note={step.noteId}
-                        style:background={inkOfCard(step, view.roster)}
-                        style:--tilt="{tiltOf(step.noteId)}deg"
+                      </form>
+                    {:else if ownWay(card)}
+                      <button
+                        type="button"
+                        class="spec-text spec-text-own note-text"
+                        data-testid="way-text"
+                        aria-label="Edit: {card.text}"
+                        onclick={() => {
+                          editingWay = card.noteId;
+                          wayEdit = card.text;
+                        }}
                       >
-                        {#if editingStep === step.noteId}
-                          <form class="spec-edit" onsubmit={(event) => saveStepEdit(event, step)}>
-                            <textarea
-                              class="textarea w-full"
-                              data-testid="first-step-edit-input"
-                              rows="2"
-                              maxlength="240"
-                              bind:value={stepEdit}
-                              {@attach focusNow}></textarea>
-                            <button
-                              type="submit"
-                              class="btn btn-primary btn-sm"
-                              data-testid="first-step-edit-save"
-                            >
-                              Save
-                            </button>
-                          </form>
-                        {:else if ownStep(step)}
-                          <button
-                            type="button"
-                            class="spec-text spec-text-own note-text"
-                            data-testid="first-step-edit"
-                            aria-label="Edit first step: {step.text}"
-                            onclick={() => {
-                              editingStep = step.noteId;
-                              stepEdit = step.text;
-                            }}
-                          >
-                            {step.text}
-                          </button>
+                        {#if symbols}
+                          <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                          <span class="sr-only">{card.text}</span>
                         {:else}
-                          <p class="spec-text note-text">{step.text}</p>
+                          {card.text}
                         {/if}
-                        {#if ownStep(step) && editingStep !== step.noteId}
+                      </button>
+                    {:else}
+                      <p class="spec-text note-text">
+                        {#if symbols}
+                          <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                          <span class="sr-only">{card.text}</span>
+                        {:else}
+                          {card.text}
+                        {/if}
+                      </p>
+                    {/if}
+
+                    {#if weDoShown(card) || stopShown(card) || addShown(card)}
+                      <div class="spec-corner">
+                        {#if addShown(card)}
                           <button
                             type="button"
-                            class="spec-tear btn btn-xs btn-circle btn-outline"
-                            data-testid="first-step-tear"
-                            aria-label="Set this first step aside: {step.text}"
-                            onclick={() => onDeleteNote(FIRST_STEPS_ID, step.noteId)}
+                            class="btn btn-sm btn-square btn-ghost"
+                            data-testid="first-step-add"
+                            data-note={card.noteId}
+                            aria-label="Add a first step: {card.text}"
+                            onclick={() => openStep(card)}
                           >
                             <svg viewBox="0 0 24 24" aria-hidden="true">
-                              <path d="M6 6l12 12M18 6L6 18" />
+                              <path d="M12 5v14M5 12h14" />
                             </svg>
                           </button>
                         {/if}
-                        <footer class="note-foot">
-                          <span class="note-author">{step.ownerName}</span>
-                        </footer>
-                      </li>
-                    {/each}
-                  </ul>
-                  {#if addingStep === card.noteId}
-                    <form
-                      class="spec-edit reckoning-step-form"
-                      data-testid="first-step-form"
-                      onsubmit={(event) => {
-                        event.preventDefault();
-                        saveStep(card);
-                      }}
-                    >
-                      <textarea
-                        class="textarea w-full"
-                        data-testid="first-step-field"
-                        rows="2"
-                        maxlength="240"
-                        aria-label="First step for: {card.text}"
-                        bind:value={stepDraft}
-                        {@attach focusNow}
-                        onkeydown={(event) => stepKey(event, card)}></textarea>
-                      <button
-                        type="submit"
-                        class="btn btn-primary btn-sm btn-square"
-                        data-testid="first-step-save"
-                        aria-label="Save first step"
+                        {#if weDoShown(card)}
+                          <button
+                            type="button"
+                            class="btn btn-sm btn-square btn-ghost"
+                            class:btn-active={card.status === WE_DO}
+                            data-testid="we-do-toggle"
+                            data-note={card.noteId}
+                            aria-label="We do this: {card.text}"
+                            aria-pressed={card.status === WE_DO}
+                            onclick={() => mark(card, WE_DO, 'we-do-toggle')}
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M5 12h13M13 6l6 6-6 6" />
+                            </svg>
+                          </button>
+                        {/if}
+                        {#if stopShown(card)}
+                          <button
+                            type="button"
+                            class="btn btn-sm btn-square btn-ghost"
+                            class:btn-active={card.status === STOP}
+                            data-testid="stop-toggle"
+                            data-note={card.noteId}
+                            aria-label="Stop: {card.text}"
+                            aria-pressed={card.status === STOP}
+                            onclick={() => mark(card, STOP, 'stop-toggle')}
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <circle cx="12" cy="12" r="8.5" /><path d="M8 12h8" />
+                            </svg>
+                          </button>
+                        {/if}
+                      </div>
+                    {/if}
+                    <footer class="note-foot">
+                      <span class="note-author">{card.ownerName}</span>
+                      <RelayedBy name={card.relayedBy} />
+                    </footer>
+                  </div>
+
+                  {#if card.status === STOP}
+                    <ul class="reckoning-slips">
+                      {#each stepsOf.get(card.noteId) ?? [] as step (step.noteId)}
+                        {@const stepSymbols = symbolsOf(step.text)}
+                        <li
+                          class="reckoning-slip note-face"
+                          data-testid="first-step-slip"
+                          data-note={step.noteId}
+                          style:background={inkOfCard(step, view.roster)}
+                          style:--tilt="{tiltOf(step.noteId)}deg"
+                        >
+                          {#if editingStep === step.noteId}
+                            <form class="spec-edit" onsubmit={(event) => saveStepEdit(event, step)}>
+                              <textarea
+                                class="textarea w-full"
+                                data-testid="first-step-edit-input"
+                                rows="2"
+                                maxlength="240"
+                                bind:value={stepEdit}
+                                {@attach focusNow}></textarea>
+                              <button
+                                type="submit"
+                                class="btn btn-primary btn-sm"
+                                data-testid="first-step-edit-save"
+                              >
+                                Save
+                              </button>
+                            </form>
+                          {:else if ownStep(step)}
+                            <button
+                              type="button"
+                              class="spec-text spec-text-own note-text"
+                              data-testid="first-step-edit"
+                              aria-label="Edit first step: {step.text}"
+                              onclick={() => {
+                                editingStep = step.noteId;
+                                stepEdit = step.text;
+                              }}
+                            >
+                              {#if stepSymbols}
+                                <span class="note-symbol" aria-hidden="true">
+                                  {stepSymbols.join(' ')}
+                                </span>
+                                <span class="sr-only">{step.text}</span>
+                              {:else}
+                                {step.text}
+                              {/if}
+                            </button>
+                          {:else}
+                            <p class="spec-text note-text">
+                              {#if stepSymbols}
+                                <span class="note-symbol" aria-hidden="true">
+                                  {stepSymbols.join(' ')}
+                                </span>
+                                <span class="sr-only">{step.text}</span>
+                              {:else}
+                                {step.text}
+                              {/if}
+                            </p>
+                          {/if}
+                          {#if ownStep(step) && editingStep !== step.noteId}
+                            <button
+                              type="button"
+                              class="spec-tear btn btn-xs btn-circle btn-outline"
+                              data-testid="first-step-tear"
+                              aria-label="Set this first step aside: {step.text}"
+                              onclick={() => onDeleteNote(FIRST_STEPS_ID, step.noteId)}
+                            >
+                              <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M6 6l12 12M18 6L6 18" />
+                              </svg>
+                            </button>
+                          {/if}
+                          <footer class="note-foot">
+                            <span class="note-author">{step.ownerName}</span>
+                          </footer>
+                        </li>
+                      {/each}
+                    </ul>
+                    {#if addingStep === card.noteId}
+                      <form
+                        class="spec-edit reckoning-step-form"
+                        data-testid="first-step-form"
+                        onsubmit={(event) => {
+                          event.preventDefault();
+                          saveStep(card);
+                        }}
                       >
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M5 12.5l4.5 4.5L19 7" />
-                        </svg>
-                      </button>
-                    </form>
+                        <textarea
+                          class="textarea w-full"
+                          data-testid="first-step-field"
+                          rows="2"
+                          maxlength="240"
+                          aria-label="First step for: {card.text}"
+                          bind:value={stepDraft}
+                          {@attach focusNow}
+                          onkeydown={(event) => stepKey(event, card)}></textarea>
+                        <button
+                          type="submit"
+                          class="btn btn-primary btn-sm btn-square"
+                          data-testid="first-step-save"
+                          aria-label="Save first step"
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M5 12.5l4.5 4.5L19 7" />
+                          </svg>
+                        </button>
+                      </form>
+                    {/if}
                   {/if}
-                {/if}
-              </li>
-            {/each}
-          </ul>
+                </li>
+              {/each}
+            </ul>
+          </div>
         </section>
       {/each}
     </div>

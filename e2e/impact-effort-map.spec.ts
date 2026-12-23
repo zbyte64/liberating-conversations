@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { advanceTo, newRoom } from './helpers';
+import { advanceTo, newRoom, setSimpleView } from './helpers';
 
 /**
  * K5: the Impact & Effort plane keeps a usable height with a long tray of options on desktop
@@ -77,8 +77,10 @@ test.describe('Impact & Effort Map', () => {
         expect(tray.scrolls).toBe(true);
       }
 
-      // On a phone the card list sits below the plane in the one scrolling surface.
+      // On a phone, in the board view, the card list sits below the plane in the one scrolling
+      // surface (the phone's default column view lists the places instead).
       await room.page.setViewportSize({ width: 390, height: 844 });
+      await setSimpleView(room.page, 'off');
       const plane = await room.page.locator('.placement-field').boundingBox();
       const tray = await room.page.getByTestId('placement-tray').boundingBox();
       const cards = await room.page.locator('.placement-cards').boundingBox();

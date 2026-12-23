@@ -76,6 +76,7 @@ import {
   type NoteOrigin,
   type ProcessChangeKind,
   type ProcessChangeOption,
+  type PromptAnswer,
   type ScoreValue,
   type SequencedEvent,
   type SessionState,
@@ -1076,6 +1077,15 @@ export interface FlowView {
   readonly artifacts: readonly ArtifactView[];
   /** Dot counts for a `votes` artifact of this step. */
   readonly dots: readonly DotCount[];
+  /**
+   * One-tap answers on the current step instance's prompt cards (ADR 0056): counts per answer
+   * and the viewer's own answer, never who gave which. Empty when none.
+   */
+  readonly promptAnswers: readonly {
+    readonly target: string;
+    readonly counts: Readonly<Record<PromptAnswer, number>>;
+    readonly mine: PromptAnswer | null;
+  }[];
   /** The dots this person has cast in the running step, as (target owner, artifact, card). */
   readonly myDots: readonly {
     readonly forOwner: string;
@@ -1803,6 +1813,14 @@ export class FlowSession {
     this.command({ type: 'withdrawProcessChange', changeId });
   }
 
+  /**
+   * Give, change or withdraw this person's one-tap answer on the running step's prompt card
+   * (ADR 0056): `target` is `'step'` or `'zone:<zoneId>'`; `null` withdraws.
+   */
+  answerPrompt(target: string, answer: PromptAnswer | null): void {
+    this.command({ type: 'answerPrompt', target, answer });
+  }
+
   /** One dot for somebody's entry or note card (`vote`), or the same command to take it back. */
   vote(options: {
     readonly artifactId: string;
@@ -2300,6 +2318,31 @@ export class FlowSession {
           : span.firstStep
         : (state.current?.stepIndex ?? 0);
     const step = structure?.steps[viewStepIndex];
+    const promptAnswers: FlowView['promptAnswers'] = (() => {
+      if (overview || step === undefined || state.summary !== null) return [];
+      const entry = state.stringIndex ?? 0;
+      const round = runningRound(state);
+      const nodeId = span !== null ? viewerNode?.id : undefined;
+      if (span !== null && viewerNode === undefined) return [];
+      return (state.promptAnswers ?? [])
+        .filter(
+          (card) =>
+            card.entry === entry &&
+            card.stepId === step.id &&
+            card.round === round &&
+            card.nodeId === nodeId,
+        )
+        .map((card) => ({
+          target: card.target,
+          counts: {
+            agree: card.counts.agree ?? 0,
+            unsure: card.counts.unsure ?? 0,
+            disagree: card.counts.disagree ?? 0,
+            heart: card.counts.heart ?? 0,
+          },
+          mine: card.answers[this.#ownPeerId] ?? null,
+        }));
+    })();
     const roleHolders = step === undefined ? [] : roleHoldersOf(state, step);
     const derivedSelection = step === undefined ? null : derivedSelectionOf(state, step);
     // A derived tally names people and counts; an agent on an agents-excluded step sees neither
@@ -4025,6 +4068,7 @@ export class FlowSession {
       })),
       harvest: overview ? [] : harvest,
       artifacts: overview ? [] : artifacts,
+      promptAnswers,
       dots: overview ? [] : dots,
       myDots: overview ? [] : myDots,
       placements: overview ? [] : placements,

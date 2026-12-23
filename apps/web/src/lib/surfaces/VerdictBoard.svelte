@@ -16,6 +16,9 @@
   import { effectiveTopicMeta } from './topics';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf } from './board';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
@@ -31,6 +34,7 @@
     ownPeerId,
   }: SurfaceProps = $props();
 
+  const column = $derived(viewPrefs.column);
   const consentChoices = $derived(view.choices.filter((choice) => choice.consent));
   const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
 
@@ -208,6 +212,7 @@
 
 <section
   class="spec-sieve verdict-board"
+  class:column-view={column}
   data-testid="verdict-board"
   aria-labelledby="verdict-heading"
 >
@@ -224,67 +229,85 @@
   {#if consentChoices.length === 0 && isDecisionsStep}
     <!-- Record decisions step: agreed decisions are recorded from the tally. -->
     <section class="flex min-w-0 flex-col gap-3" data-testid="decisions-panel">
-      <h3 class="label-caps opacity-80">Decisions</h3>
-      {#if proposalCards.length === 0}
-        <p class="text-base-content/70">No proposals were written in this round.</p>
-      {:else}
-        <ul class="verdict-list">
-          {#each proposalCards as card (card.noteId)}
-            {@const decision = view.artifacts.find(
-              (artifact) =>
-                artifact.kind === 'notes' &&
-                artifact.artifactId === 'decisions' &&
-                artifact.text === card.text,
-            )}
-            {@const topicMeta = topicMetaOf(card)}
-            <li
-              class="verdict-card"
-              data-testid="decision-card"
-              data-note={card.noteId}
-              data-recorded={decision !== undefined ? 'true' : 'false'}
-            >
-              <div
-                class="proposal-sheet note-face"
-                style:background={inkOfCard(card, view.roster)}
-                style:--tilt="{tiltOf(card.noteId ?? '')}deg"
+      <div class="prompt-stack">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId="decisions"
+          label="Decisions"
+          count={proposalCards.length}
+          answers={false}
+        />
+        {#if proposalCards.length === 0}
+          <p class="text-base-content/70">No proposals were written in this round.</p>
+        {:else}
+          <ul class="verdict-list">
+            {#each proposalCards as card (card.noteId)}
+              {@const decisionSymbols = symbolsOf(card.text)}
+              {@const decision = view.artifacts.find(
+                (artifact) =>
+                  artifact.kind === 'notes' &&
+                  artifact.artifactId === 'decisions' &&
+                  artifact.text === card.text,
+              )}
+              {@const topicMeta = topicMetaOf(card)}
+              <li
+                class="verdict-card"
+                data-testid="decision-card"
+                data-note={card.noteId}
+                data-recorded={decision !== undefined ? 'true' : 'false'}
               >
-                <p class="proposal-text note-text">{card.text}</p>
-                {#if topicMeta !== undefined}
-                  <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
+                <div
+                  class="proposal-sheet note-face"
+                  style:background={inkOfCard(card, view.roster)}
+                  style:--tilt="{tiltOf(card.noteId ?? '')}deg"
+                >
+                  <p class="proposal-text note-text">
+                    {#if decisionSymbols}
+                      <span class="note-symbol" aria-hidden="true">
+                        {decisionSymbols.join(' ')}
+                      </span>
+                      <span class="sr-only">{card.text}</span>
+                    {:else}
+                      {card.text}
+                    {/if}
+                  </p>
+                  {#if topicMeta !== undefined}
+                    <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
+                  {/if}
+                  {#if card.driver !== undefined}
+                    <p class="proposal-meta" data-testid="decision-driver">{card.driver}</p>
+                  {/if}
+                  <footer class="note-foot">
+                    <span class="note-author">{card.ownerName}</span>
+                    {#if isResolveStep && card.version !== undefined && card.version > 1}
+                      <span class="note-meta">· version {card.version}</span>
+                    {/if}
+                    {#if card.review !== undefined}
+                      <span class="note-meta" data-testid="decision-review">
+                        · review {card.review}
+                      </span>
+                    {/if}
+                    {#if card.rule === 'lazy-consent'}
+                      <span class="note-meta" data-testid="decision-rule">· lazy-consent rule</span>
+                    {/if}
+                  </footer>
+                </div>
+                {#if decision === undefined}
+                  <p class="verdict-outcome" data-testid="decision-unrecorded">
+                    <strong>Not recorded</strong>
+                    <span class="opacity-75"> · the proposal did not reach consent.</span>
+                  </p>
+                {:else}
+                  <p class="verdict-outcome" data-testid="decision-recorded">
+                    <strong>Recorded</strong>
+                    <span class="opacity-75"> · agreed by consent.</span>
+                  </p>
                 {/if}
-                {#if card.driver !== undefined}
-                  <p class="proposal-meta" data-testid="decision-driver">{card.driver}</p>
-                {/if}
-                <footer class="note-foot">
-                  <span class="note-author">{card.ownerName}</span>
-                  {#if isResolveStep && card.version !== undefined && card.version > 1}
-                    <span class="note-meta">· version {card.version}</span>
-                  {/if}
-                  {#if card.review !== undefined}
-                    <span class="note-meta" data-testid="decision-review">
-                      · review {card.review}
-                    </span>
-                  {/if}
-                  {#if card.rule === 'lazy-consent'}
-                    <span class="note-meta" data-testid="decision-rule">· lazy-consent rule</span>
-                  {/if}
-                </footer>
-              </div>
-              {#if decision === undefined}
-                <p class="verdict-outcome" data-testid="decision-unrecorded">
-                  <strong>Not recorded</strong>
-                  <span class="opacity-75"> · the proposal did not reach consent.</span>
-                </p>
-              {:else}
-                <p class="verdict-outcome" data-testid="decision-recorded">
-                  <strong>Recorded</strong>
-                  <span class="opacity-75"> · agreed by consent.</span>
-                </p>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
     </section>
   {:else if consentChoices.length === 0 && attachedId !== null}
     <!-- Clarifying questions / quick reactions: attached notes on each proposal. -->
@@ -301,6 +324,7 @@
         </p>
         <ul class="verdict-list">
           {#each proposalCards as card (card.noteId)}
+            {@const cardSymbols = symbolsOf(card.text)}
             {@const notes = attachedNotesOf(attachedId, card.noteId ?? '')}
             {@const topicMeta = topicMetaOf(card)}
             <li class="verdict-card" data-testid="attached-card" data-note={card.noteId}>
@@ -309,7 +333,14 @@
                 style:background={inkOfCard(card, view.roster)}
                 style:--tilt="{tiltOf(card.noteId ?? '')}deg"
               >
-                <p class="proposal-text note-text" data-testid="verdict-card-text">{card.text}</p>
+                <p class="proposal-text note-text" data-testid="verdict-card-text">
+                  {#if cardSymbols}
+                    <span class="note-symbol" aria-hidden="true">{cardSymbols.join(' ')}</span>
+                    <span class="sr-only">{card.text}</span>
+                  {:else}
+                    {card.text}
+                  {/if}
+                </p>
                 {#if topicMeta !== undefined}
                   <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
                 {/if}
@@ -337,6 +368,7 @@
               {#if notes.length > 0}
                 <ul class="flex flex-col gap-2" data-testid="attached-notes">
                   {#each notes as entry (entry.note.noteId)}
+                    {@const noteSymbols = symbolsOf(entry.note.text)}
                     <li
                       class="attached-note note-face"
                       data-testid="attached-note"
@@ -344,7 +376,16 @@
                       style:background={inkOfCard(entry.note, view.roster)}
                       style:--tilt="{tiltOf(entry.note.noteId ?? '')}deg"
                     >
-                      <p class="note-text">{entry.note.text}</p>
+                      <p class="note-text">
+                        {#if noteSymbols}
+                          <span class="note-symbol" aria-hidden="true">
+                            {noteSymbols.join(' ')}
+                          </span>
+                          <span class="sr-only">{entry.note.text}</span>
+                        {:else}
+                          {entry.note.text}
+                        {/if}
+                      </p>
                       <footer class="note-foot">
                         <span class="note-author">{entry.note.ownerName}</span>
                         {#if entry.note.held}
@@ -354,13 +395,23 @@
                       {#if !isReactions}
                         <ul class="flex flex-col gap-1 pl-3" data-testid="question-replies">
                           {#each entry.replies as reply (reply.noteId)}
+                            {@const replySymbols = symbolsOf(reply.text)}
                             <li
                               class="attached-reply note-face"
                               data-testid="question-reply"
                               data-note={reply.noteId}
                               style:background={inkOfCard(reply, view.roster)}
                             >
-                              <p class="note-text">{reply.text}</p>
+                              <p class="note-text">
+                                {#if replySymbols}
+                                  <span class="note-symbol" aria-hidden="true">
+                                    {replySymbols.join(' ')}
+                                  </span>
+                                  <span class="sr-only">{reply.text}</span>
+                                {:else}
+                                  {reply.text}
+                                {/if}
+                              </p>
                               <footer class="note-foot">
                                 <span class="note-author">{reply.ownerName}</span>
                               </footer>
@@ -472,314 +523,346 @@
     )}
     <section
       class="flex min-w-0 flex-col gap-3"
-      aria-labelledby="verdict-{choice.artifactId}-heading"
+      aria-labelledby={`zone-prompt-${choice.artifactId}`}
       data-testid="verdict-panel"
       data-artifact={choice.artifactId}
     >
-      <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 id="verdict-{choice.artifactId}-heading" class="label-caps opacity-80">
-          {labelOf(choice)}
-        </h3>
-        {#if choice.revealed}
-          <p class="text-sm opacity-75" role="status" data-testid="verdict-open">
-            The tallies are open.
-          </p>
-        {:else}
-          <p class="text-sm opacity-75" role="status" data-testid="verdict-sealed">
-            {sealedText(
-              view.sealed.find((entry) => entry.artifactId === choice.artifactId)?.cast ?? 0,
-              view.sealed.find((entry) => entry.artifactId === choice.artifactId)?.reveal,
-            )}
+      <div class="prompt-stack">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId={choice.artifactId}
+          label={labelOf(choice)}
+          count={model.cards.length}
+          answers={false}
+        />
+        <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          {#if choice.revealed}
+            <p class="text-sm opacity-75" role="status" data-testid="verdict-open">
+              The tallies are open.
+            </p>
+          {:else}
+            <p class="text-sm opacity-75" role="status" data-testid="verdict-sealed">
+              {sealedText(
+                view.sealed.find((entry) => entry.artifactId === choice.artifactId)?.cast ?? 0,
+                view.sealed.find((entry) => entry.artifactId === choice.artifactId)?.reveal,
+              )}
+            </p>
+          {/if}
+        </header>
+
+        {#if model.rangeLine !== null}
+          <p class="text-sm opacity-80" data-testid="verdict-range">
+            {model.rangeLine}
           </p>
         {/if}
-      </header>
 
-      {#if model.rangeLine !== null}
-        <p class="text-sm opacity-80" data-testid="verdict-range">
-          {model.rangeLine}
-        </p>
-      {/if}
+        {#if model.rangeOfTolerance !== null}
+          <RangeOfTolerance />
+        {/if}
 
-      {#if model.rangeOfTolerance !== null}
-        <RangeOfTolerance />
-      {/if}
+        {#if model.lazyConsentRule !== undefined}
+          <p class="rounded-box bg-base-200 px-3 py-2 text-sm" data-testid="verdict-lazy-rule">
+            <strong>Lazy-consent rule in force</strong>
+            {#if model.lazyConsentRule.by !== undefined}
+              <span class="opacity-75">
+                (agreed by the room{model.lazyConsentRule.by !== undefined
+                  ? `, proposed by ${model.lazyConsentRule.by}`
+                  : ''})
+              </span>
+            {/if}: silence at the gate deadline counts as consent for this step.
+            <span class="opacity-75">“{model.lazyConsentRule.text}”</span>
+          </p>
+        {/if}
 
-      {#if model.lazyConsentRule !== undefined}
-        <p class="rounded-box bg-base-200 px-3 py-2 text-sm" data-testid="verdict-lazy-rule">
-          <strong>Lazy-consent rule in force</strong>
-          {#if model.lazyConsentRule.by !== undefined}
-            <span class="opacity-75">
-              (agreed by the room{model.lazyConsentRule.by !== undefined
-                ? `, proposed by ${model.lazyConsentRule.by}`
-                : ''})
-            </span>
-          {/if}: silence at the gate deadline counts as consent for this step.
-          <span class="opacity-75">“{model.lazyConsentRule.text}”</span>
-        </p>
-      {/if}
-
-      {#if choice.hidden === true}
-        <p class="text-sm opacity-75" role="status" data-testid="verdict-hidden">
-          You step aside for this consent round; you answer next.
-        </p>
-      {:else if model.cards.length === 0}
-        <p class="opacity-70" data-testid="verdict-empty-cards">No proposals to decide yet.</p>
-      {:else}
-        <ul class="verdict-list">
-          {#each model.cards as card (card.noteId)}
-            {@const rework = reworkArtifactOf(view.artifacts, choice.of)}
-            {@const reworkNotes = rework === undefined ? [] : reworkNotesOf(rework, card.noteId)}
-            <li class="verdict-card" data-testid="verdict-card" data-note={card.noteId}>
-              <div
-                class="proposal-sheet note-face"
-                style:background={inkOfCard(card, view.roster)}
-                style:--tilt="{tiltOf(card.noteId)}deg"
-              >
-                <p class="proposal-text note-text" data-testid="verdict-card-text">
-                  {card.text}
-                </p>
-                {#if card.topicMeta !== undefined}
-                  <p class="proposal-meta" data-testid="proposal-topic-meta">{card.topicMeta}</p>
-                {/if}
-                {#if card.driver !== undefined}
-                  <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
-                {/if}
-                <footer class="note-foot">
-                  <span class="note-author">{card.ownerName}</span>
-                  {#if card.showVersion}
-                    <span class="note-meta" data-testid="proposal-version">
-                      · version {card.version}
-                    </span>
-                  {/if}
-                  {#if card.review !== undefined}
-                    <span class="note-meta" data-testid="proposal-review-line">
-                      · review {card.review}
-                    </span>
-                  {/if}
-                  {#if card.rule === 'lazy-consent'}
-                    <span class="note-meta" data-testid="proposal-rule-line">
-                      · lazy-consent rule
-                    </span>
-                  {/if}
-                  {#if card.showVersion && card.confirmed}
-                    <span class="note-meta" data-testid="proposal-confirmed">· confirmed</span>
-                  {/if}
-                </footer>
-              </div>
-
-              {#if proposalArtifact !== undefined && card.owner === ownPeerId && choice.revealed}
-                <form
-                  class="flex flex-col gap-2"
-                  data-testid="proposal-edit-form"
-                  data-note={card.noteId}
-                  onsubmit={(event) => {
-                    event.preventDefault();
-                    const text = (editDrafts[card.noteId] ?? card.text).trim();
-                    if (text === '' || text === card.text) return;
-                    onEditNote(proposalArtifact.artifactId, card.noteId, text);
-                    editDrafts[card.noteId] = text;
-                  }}
+        {#if choice.hidden === true}
+          <p class="text-sm opacity-75" role="status" data-testid="verdict-hidden">
+            You step aside for this consent round; you answer next.
+          </p>
+        {:else if model.cards.length === 0}
+          <p class="opacity-70" data-testid="verdict-empty-cards">No proposals to decide yet.</p>
+        {:else}
+          <ul class="verdict-list">
+            {#each model.cards as card (card.noteId)}
+              {@const rework = reworkArtifactOf(view.artifacts, choice.of)}
+              {@const reworkNotes = rework === undefined ? [] : reworkNotesOf(rework, card.noteId)}
+              <li class="verdict-card" data-testid="verdict-card" data-note={card.noteId}>
+                <div
+                  class="proposal-sheet note-face"
+                  style:background={inkOfCard(card, view.roster)}
+                  style:--tilt="{tiltOf(card.noteId)}deg"
                 >
-                  <label class="min-w-0">
-                    <span class="sr-only">Amend proposal text for {card.text}</span>
-                    <textarea
-                      class="textarea textarea-sm w-full"
-                      rows="2"
-                      maxlength="2000"
-                      data-testid="proposal-edit-input"
+                  <p class="proposal-text note-text" data-testid="verdict-card-text">
+                    {#if symbolsOf(card.text)}
+                      <span class="note-symbol" aria-hidden="true">
+                        {symbolsOf(card.text)?.join(' ')}
+                      </span>
+                      <span class="sr-only">{card.text}</span>
+                    {:else}
+                      {card.text}
+                    {/if}
+                  </p>
+                  {#if card.topicMeta !== undefined}
+                    <p class="proposal-meta" data-testid="proposal-topic-meta">{card.topicMeta}</p>
+                  {/if}
+                  {#if card.driver !== undefined}
+                    <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
+                  {/if}
+                  <footer class="note-foot">
+                    <span class="note-author">{card.ownerName}</span>
+                    {#if card.showVersion}
+                      <span class="note-meta" data-testid="proposal-version">
+                        · version {card.version}
+                      </span>
+                    {/if}
+                    {#if card.review !== undefined}
+                      <span class="note-meta" data-testid="proposal-review-line">
+                        · review {card.review}
+                      </span>
+                    {/if}
+                    {#if card.rule === 'lazy-consent'}
+                      <span class="note-meta" data-testid="proposal-rule-line">
+                        · lazy-consent rule
+                      </span>
+                    {/if}
+                    {#if card.showVersion && card.confirmed}
+                      <span class="note-meta" data-testid="proposal-confirmed">· confirmed</span>
+                    {/if}
+                  </footer>
+                </div>
+
+                {#if proposalArtifact !== undefined && card.owner === ownPeerId && choice.revealed}
+                  <form
+                    class="flex flex-col gap-2"
+                    data-testid="proposal-edit-form"
+                    data-note={card.noteId}
+                    onsubmit={(event) => {
+                      event.preventDefault();
+                      const text = (editDrafts[card.noteId] ?? card.text).trim();
+                      if (text === '' || text === card.text) return;
+                      onEditNote(proposalArtifact.artifactId, card.noteId, text);
+                      editDrafts[card.noteId] = text;
+                    }}
+                  >
+                    <label class="min-w-0">
+                      <span class="sr-only">Amend proposal text for {card.text}</span>
+                      <textarea
+                        class="textarea textarea-sm w-full"
+                        rows="2"
+                        maxlength="2000"
+                        data-testid="proposal-edit-input"
+                        data-note={card.noteId}
+                        value={editDrafts[card.noteId] ?? card.text}
+                        oninput={(event) => {
+                          editDrafts[card.noteId] = event.currentTarget.value;
+                        }}></textarea>
+                    </label>
+                    <button
+                      type="submit"
+                      class="btn btn-sm btn-outline"
+                      data-testid="proposal-edit-save"
                       data-note={card.noteId}
-                      value={editDrafts[card.noteId] ?? card.text}
-                      oninput={(event) => {
-                        editDrafts[card.noteId] = event.currentTarget.value;
-                      }}></textarea>
-                  </label>
-                  <button
-                    type="submit"
-                    class="btn btn-sm btn-outline"
-                    data-testid="proposal-edit-save"
-                    data-note={card.noteId}
-                  >
-                    Save amended text
-                  </button>
-                </form>
-              {/if}
+                    >
+                      Save amended text
+                    </button>
+                  </form>
+                {/if}
 
-              <div class="flex flex-wrap gap-2" role="group" aria-label="Verdict for {card.text}">
-                {#each consentOptions(choice) as option (option.id)}
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    class:btn-primary={card.mine === option.id}
-                    aria-pressed={card.mine === option.id}
-                    disabled={choice.readOnly === true}
-                    data-testid="verdict-option"
-                    data-option={option.id}
-                    data-note={card.noteId}
-                    onclick={() =>
-                      onChoose(
-                        choice.artifactId,
-                        card.noteId,
-                        card.mine === option.id ? null : option.id,
-                      )}
-                  >
-                    {option.label}
-                  </button>
-                {/each}
-              </div>
-
-              <p class="verdict-outcome" data-testid="verdict-outcome" data-outcome={card.outcome}>
-                <strong>{card.label}</strong>
-                <span class="opacity-75"> · {card.detail}</span>
-              </p>
-
-              {#if choice.revealed && choice.hidden !== true}
-                <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="verdict-tallies">
-                  {#each card.tallies as tally (tally.option)}
-                    <li data-testid="verdict-tally" data-option={tally.option}>
-                      {consentOptionLabel(tally.option, tally.label)}:
-                      <strong>{tally.count}</strong>
-                    </li>
+                <div class="flex flex-wrap gap-2" role="group" aria-label="Verdict for {card.text}">
+                  {#each consentOptions(choice) as option (option.id)}
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      class:btn-primary={card.mine === option.id}
+                      aria-pressed={card.mine === option.id}
+                      disabled={choice.readOnly === true}
+                      data-testid="verdict-option"
+                      data-option={option.id}
+                      data-note={card.noteId}
+                      onclick={() =>
+                        onChoose(
+                          choice.artifactId,
+                          card.noteId,
+                          card.mine === option.id ? null : option.id,
+                        )}
+                    >
+                      {option.label}
+                    </button>
                   {/each}
-                </ul>
-                {#if card.lazyConsentNames.length > 0}
-                  <p class="text-sm" data-testid="verdict-lazy-consented">
-                    Counted as consent by the lazy-consent rule: {card.lazyConsentNames.join(', ')}.
-                  </p>
-                {/if}
-                {#if card.noAnswerNames.length > 0}
-                  <p class="text-sm opacity-80" data-testid="verdict-no-answer">
-                    No answer yet: {card.noAnswerNames.join(', ')}.
-                  </p>
-                {/if}
-                {#if card.superseded.length > 0}
-                  <ul
-                    class="flex flex-col gap-0.5 text-sm opacity-75"
-                    data-testid="verdict-superseded"
-                  >
-                    {#each card.superseded as old (old.version)}
-                      <li>
-                        Version {old.version} tally (superseded): {old.summary || 'no verdicts'}
+                </div>
+
+                <p
+                  class="verdict-outcome"
+                  data-testid="verdict-outcome"
+                  data-outcome={card.outcome}
+                >
+                  <strong>{card.label}</strong>
+                  <span class="opacity-75"> · {card.detail}</span>
+                </p>
+
+                {#if choice.revealed && choice.hidden !== true}
+                  <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="verdict-tallies">
+                    {#each card.tallies as tally (tally.option)}
+                      <li data-testid="verdict-tally" data-option={tally.option}>
+                        {consentOptionLabel(tally.option, tally.label)}:
+                        <strong>{tally.count}</strong>
                       </li>
                     {/each}
                   </ul>
-                {/if}
-              {/if}
-
-              {#if card.outcome === 'awaiting' && card.owner === ownPeerId && !card.confirmed}
-                <button
-                  type="button"
-                  class="btn btn-sm btn-outline"
-                  data-testid="confirm-proposal"
-                  data-note={card.noteId}
-                  onclick={() => onConfirmProposal?.(choice.of, card.noteId)}
-                >
-                  Confirm amended text
-                </button>
-              {/if}
-
-              {#if card.rework}
-                <div class="verdict-rework" data-testid="verdict-rework" data-note={card.noteId}>
-                  {#if rework === undefined}
-                    <p class="text-sm opacity-75">
-                      {card.outcome === 'clarify'
-                        ? 'This proposal goes back to clarifying questions.'
-                        : 'Resolve it together: someone names what would meet the objection.'}
+                  {#if card.lazyConsentNames.length > 0}
+                    <p class="text-sm" data-testid="verdict-lazy-consented">
+                      Counted as consent by the lazy-consent rule: {card.lazyConsentNames.join(
+                        ', ',
+                      )}.
                     </p>
-                  {:else}
-                    <p class="text-sm opacity-75">
-                      {card.outcome === 'clarify'
-                        ? 'This proposal goes back to clarifying questions; an amendment can also change it.'
-                        : 'Rework this card: attach an amendment note and choose a strategy.'}
-                    </p>
-                    {#if reworkNotes.length > 0}
-                      <ul class="flex flex-col gap-1" data-testid="rework-notes">
-                        {#each reworkNotes as note (note.noteId)}
-                          <li
-                            class="rework-note note-face"
-                            data-testid="rework-note"
-                            data-note={note.noteId}
-                            style:background={inkOfCard(note, view.roster)}
-                            style:--tilt="{tiltOf(note.noteId ?? '')}deg"
-                          >
-                            <p class="note-text">{note.text}</p>
-                            <footer class="note-foot">
-                              <span class="note-author">
-                                {note.ownerName}{#if note.relayedBy}
-                                  <RelayedBy name={note.relayedBy} />{/if}
-                              </span>
-                            </footer>
-                            {#if strategyChoice !== undefined}
-                              <div
-                                class="flex flex-wrap gap-1.5"
-                                role="group"
-                                aria-label="Strategy for {note.text}"
-                                data-testid="strategy-options"
-                                data-note={note.noteId}
-                              >
-                                {#each strategyChoice.options as option (option.id)}
-                                  <button
-                                    type="button"
-                                    class="btn btn-xs"
-                                    class:btn-primary={strategyOf(
-                                      strategyChoice,
-                                      note.noteId ?? '',
-                                    ) === option.id}
-                                    aria-pressed={strategyOf(strategyChoice, note.noteId ?? '') ===
-                                      option.id}
-                                    data-testid="strategy-option"
-                                    data-option={option.id}
-                                    data-note={note.noteId}
-                                    onclick={() =>
-                                      onChoose(
-                                        strategyChoice.artifactId,
-                                        note.noteId ?? '',
-                                        strategyOf(strategyChoice, note.noteId ?? '') === option.id
-                                          ? null
-                                          : option.id,
-                                      )}
-                                  >
-                                    {option.label}
-                                  </button>
-                                {/each}
-                              </div>
-                            {/if}
-                          </li>
-                        {/each}
-                      </ul>
-                    {/if}
-                    <form
-                      class="flex items-end gap-2"
-                      data-testid="rework-form"
-                      data-note={card.noteId}
-                      onsubmit={(event) => addRework(event, rework, card.noteId)}
-                    >
-                      <label class="min-w-0 flex-1">
-                        <span class="sr-only">{rework.label} for {card.text}</span>
-                        <textarea
-                          class="textarea textarea-sm w-full"
-                          rows="2"
-                          maxlength="2000"
-                          placeholder="What would change it?"
-                          data-testid="rework-input"
-                          data-note={card.noteId}
-                          bind:value={drafts[card.noteId]}></textarea>
-                      </label>
-                      <button
-                        type="submit"
-                        class="btn btn-primary btn-sm"
-                        data-testid="rework-save"
-                        disabled={(drafts[card.noteId] ?? '').trim() === ''}
-                      >
-                        Add amendment note
-                      </button>
-                    </form>
                   {/if}
-                </div>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      {/if}
+                  {#if card.noAnswerNames.length > 0}
+                    <p class="text-sm opacity-80" data-testid="verdict-no-answer">
+                      No answer yet: {card.noAnswerNames.join(', ')}.
+                    </p>
+                  {/if}
+                  {#if card.superseded.length > 0}
+                    <ul
+                      class="flex flex-col gap-0.5 text-sm opacity-75"
+                      data-testid="verdict-superseded"
+                    >
+                      {#each card.superseded as old (old.version)}
+                        <li>
+                          Version {old.version} tally (superseded): {old.summary || 'no verdicts'}
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                {/if}
+
+                {#if card.outcome === 'awaiting' && card.owner === ownPeerId && !card.confirmed}
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline"
+                    data-testid="confirm-proposal"
+                    data-note={card.noteId}
+                    onclick={() => onConfirmProposal?.(choice.of, card.noteId)}
+                  >
+                    Confirm amended text
+                  </button>
+                {/if}
+
+                {#if card.rework}
+                  <div class="verdict-rework" data-testid="verdict-rework" data-note={card.noteId}>
+                    {#if rework === undefined}
+                      <p class="text-sm opacity-75">
+                        {card.outcome === 'clarify'
+                          ? 'This proposal goes back to clarifying questions.'
+                          : 'Resolve it together: someone names what would meet the objection.'}
+                      </p>
+                    {:else}
+                      <p class="text-sm opacity-75">
+                        {card.outcome === 'clarify'
+                          ? 'This proposal goes back to clarifying questions; an amendment can also change it.'
+                          : 'Rework this card: attach an amendment note and choose a strategy.'}
+                      </p>
+                      {#if reworkNotes.length > 0}
+                        <ul class="flex flex-col gap-1" data-testid="rework-notes">
+                          {#each reworkNotes as note (note.noteId)}
+                            {@const reworkSymbols = symbolsOf(note.text)}
+                            <li
+                              class="rework-note note-face"
+                              data-testid="rework-note"
+                              data-note={note.noteId}
+                              style:background={inkOfCard(note, view.roster)}
+                              style:--tilt="{tiltOf(note.noteId ?? '')}deg"
+                            >
+                              <p class="note-text">
+                                {#if reworkSymbols}
+                                  <span class="note-symbol" aria-hidden="true">
+                                    {reworkSymbols.join(' ')}
+                                  </span>
+                                  <span class="sr-only">{note.text}</span>
+                                {:else}
+                                  {note.text}
+                                {/if}
+                              </p>
+                              <footer class="note-foot">
+                                <span class="note-author">
+                                  {note.ownerName}{#if note.relayedBy}
+                                    <RelayedBy name={note.relayedBy} />{/if}
+                                </span>
+                              </footer>
+                              {#if strategyChoice !== undefined}
+                                <div
+                                  class="flex flex-wrap gap-1.5"
+                                  role="group"
+                                  aria-label="Strategy for {note.text}"
+                                  data-testid="strategy-options"
+                                  data-note={note.noteId}
+                                >
+                                  {#each strategyChoice.options as option (option.id)}
+                                    <button
+                                      type="button"
+                                      class="btn btn-xs"
+                                      class:btn-primary={strategyOf(
+                                        strategyChoice,
+                                        note.noteId ?? '',
+                                      ) === option.id}
+                                      aria-pressed={strategyOf(
+                                        strategyChoice,
+                                        note.noteId ?? '',
+                                      ) === option.id}
+                                      data-testid="strategy-option"
+                                      data-option={option.id}
+                                      data-note={note.noteId}
+                                      onclick={() =>
+                                        onChoose(
+                                          strategyChoice.artifactId,
+                                          note.noteId ?? '',
+                                          strategyOf(strategyChoice, note.noteId ?? '') ===
+                                            option.id
+                                            ? null
+                                            : option.id,
+                                        )}
+                                    >
+                                      {option.label}
+                                    </button>
+                                  {/each}
+                                </div>
+                              {/if}
+                            </li>
+                          {/each}
+                        </ul>
+                      {/if}
+                      <form
+                        class="flex items-end gap-2"
+                        data-testid="rework-form"
+                        data-note={card.noteId}
+                        onsubmit={(event) => addRework(event, rework, card.noteId)}
+                      >
+                        <label class="min-w-0 flex-1">
+                          <span class="sr-only">{rework.label} for {card.text}</span>
+                          <textarea
+                            class="textarea textarea-sm w-full"
+                            rows="2"
+                            maxlength="2000"
+                            placeholder="What would change it?"
+                            data-testid="rework-input"
+                            data-note={card.noteId}
+                            bind:value={drafts[card.noteId]}></textarea>
+                        </label>
+                        <button
+                          type="submit"
+                          class="btn btn-primary btn-sm"
+                          data-testid="rework-save"
+                          disabled={(drafts[card.noteId] ?? '').trim() === ''}
+                        >
+                          Add amendment note
+                        </button>
+                      </form>
+                    {/if}
+                  </div>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
     </section>
   {/each}
 </section>
@@ -799,6 +882,12 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .verdict-board.column-view .verdict-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .verdict-board.column-view .btn {
+    min-height: 2.75rem;
   }
   .verdict-card {
     display: flex;

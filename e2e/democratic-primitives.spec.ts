@@ -3,7 +3,15 @@ import path from 'node:path';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { advanceTo, knocker, newRoom, openHostRoom, type Joiner, type Room } from './helpers';
+import {
+  advanceTo,
+  knocker,
+  newRoom,
+  openHostRoom,
+  setSimpleView,
+  type Joiner,
+  type Room,
+} from './helpers';
 import { joinAgent, type ScriptedAgent } from './support/agent.js';
 
 /**
@@ -269,6 +277,8 @@ test.describe('democratic primitives in the browser', () => {
       await screenshot(room.page, 'impact-effort-map-placement.png');
 
       await room.page.setViewportSize({ width: 390, height: 844 });
+      // The plane on a phone is the board view; the phone's default column view lists places.
+      await setSimpleView(room.page, 'off');
       await room.page.locator('[data-plane-frame]').scrollIntoViewIfNeeded();
       await expect(room.page.getByTestId('placement-open')).toBeVisible();
       await screenshot(room.page, 'impact-effort-map-placement-390.png');

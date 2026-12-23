@@ -9,6 +9,8 @@
 
   import type { SurfaceProps } from '#lib/surfaces/props';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { audienceCue } from '#lib/surfaces/audience';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { autoList, shuffle } from '#lib/surfaces/motion';
@@ -42,6 +44,10 @@
   const cards = $derived(
     view.myNotesBoard.filter((card) => notesId !== undefined && card.artifactId === notesId),
   );
+  const column = $derived(viewPrefs.column);
+  const notesLabel = $derived(
+    view.artifacts.find((artifact) => artifact.artifactId === notesId)?.label ?? 'Notes',
+  );
 
   let mySeat = $state<HTMLDivElement | null>(null);
   let stage = $state<HTMLDivElement | null>(null);
@@ -60,7 +66,12 @@
   });
 </script>
 
-<section class="surface partner-card" data-testid="partner-card" aria-labelledby="partner-heading">
+<section
+  class="surface partner-card"
+  data-testid="partner-card"
+  data-column={column ? '' : undefined}
+  aria-labelledby="partner-heading"
+>
   <h3 id="partner-heading" class="sr-only">With you now</h3>
 
   {#if finding}
@@ -131,21 +142,29 @@
 
   {#if notesId}
     {@const audience = audienceCue(view, notesId)}
-    <NoteBoard
-      {cards}
-      {ownPeerId}
-      roster={view.roster}
-      stepId={view.stepId}
-      audience={audience.audience}
-      audienceLabel={audience.label}
-      testId="partner-board"
-      composerPlaceholder="What partners told me… Enter to post"
-      emptyText="Anything worth remembering from the conversation."
-      onAdd={(text) => onSaveNote(notesId, text)}
-      onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-      onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-      onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-    />
+    <div class="prompt-stack">
+      <ZonePrompt
+        structureId={view.structureId}
+        groupId={notesId}
+        label={notesLabel}
+        count={cards.length}
+      />
+      <NoteBoard
+        {cards}
+        {ownPeerId}
+        roster={view.roster}
+        stepId={view.stepId}
+        audience={audience.audience}
+        audienceLabel={audience.label}
+        testId="partner-board"
+        composerPlaceholder="What partners told me… Enter to post"
+        emptyText="Anything worth remembering from the conversation."
+        onAdd={(text) => onSaveNote(notesId, text)}
+        onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
+        onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
+        onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+      />
+    </div>
   {/if}
 </section>
 
@@ -171,6 +190,9 @@
     flex: 1 0 auto;
     min-height: 0;
   }
+  .partner-card[data-column] .pair-stage {
+    flex: none;
+  }
   /* On a phone the seats stack inside the card at a sane height. */
   @media (max-width: 47.99rem) {
     .pair-stage {
@@ -183,7 +205,7 @@
       padding: 0.85rem;
       font-size: 1.5rem;
     }
-    .partner-card > :global(.board-frame) {
+    .partner-card :global(.board-frame) {
       min-height: 9rem;
     }
   }

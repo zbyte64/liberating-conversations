@@ -7,12 +7,16 @@
   import { Check, EyeOff } from '@lucide/svelte';
   import type { GridView } from '@libcon/agent-peer';
 
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOf } from './template';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
 
   let { view, ownPeerId, onSetCell }: Pick<SurfaceProps, 'view' | 'ownPeerId' | 'onSetCell'> =
     $props();
+  const column = $derived(viewPrefs.column);
 
   const grids = $derived(view.grids);
   const readOnly = $derived(view.surface?.readOnly === true);
@@ -98,7 +102,7 @@
   }
 </script>
 
-<section class="grid-board" data-testid="grid-board" aria-label="Grid">
+<section class="grid-board" class:column-view={column} data-testid="grid-board" aria-label="Grid">
   {#if grids.length === 0}
     <p class="opacity-70" data-testid="grid-empty">No grid in this step.</p>
   {/if}
@@ -183,6 +187,7 @@
             {#if entries.length > 0}
               <ul class="grid-texts" aria-label={`Text for ${row.label}`}>
                 {#each entries as entry (entry.owner)}
+                  {@const entrySymbols = symbolsOf(String(entry.value))}
                   <li
                     class="grid-text-entry"
                     style:background={inkOf(entry.owner, view.roster)}
@@ -193,7 +198,14 @@
                     data-owner={entry.owner}
                   >
                     <span class="grid-entry-author">{who(entry.owner, entry.ownerName)}</span>
-                    <span class="grid-entry-text">{String(entry.value)}</span>
+                    <span class="grid-entry-text">
+                      {#if entrySymbols}
+                        <span class="note-symbol" aria-hidden="true">{entrySymbols.join(' ')}</span>
+                        <span class="sr-only">{String(entry.value)}</span>
+                      {:else}
+                        {String(entry.value)}
+                      {/if}
+                    </span>
                   </li>
                 {/each}
               </ul>
@@ -301,77 +313,118 @@
         </div>
       {/snippet}
 
-      <div class="grid-table-wrap">
-        <table
-          class="grid-table"
-          role="grid"
-          aria-label={grid.label}
-          aria-describedby={`grid-${grid.artifactId}-keys`}
-          data-testid="grid-table"
-          onkeydown={moveCell}
-        >
-          <thead>
-            <tr>
-              <th scope="col" class="grid-corner"><span class="sr-only">Row</span></th>
-              {#each grid.columns as column (column.id)}
-                <th scope="col" data-testid="grid-column-head">
-                  <span class="label-caps">{column.label}</span>
-                  {#if column.prompt !== undefined}
-                    <span class="grid-prompt">{column.prompt}</span>
-                  {/if}
-                </th>
-              {/each}
-            </tr>
-          </thead>
-          <tbody>
-            {#each grid.rows as row, rowIndex (row.id)}
-              <tr data-testid="grid-row" data-row={row.id}>
-                <th scope="row" class="grid-row-label">
-                  <span class="note-author">
-                    {row.kind === 'people' && row.owner === ownPeerId ? 'You' : row.label}
-                  </span>
-                </th>
-                {#each grid.columns as column, columnIndex (column.id)}
-                  <td
-                    class="grid-cell"
-                    data-grid-cell
-                    data-row={rowIndex}
-                    data-col={columnIndex}
-                    data-testid="grid-cell"
-                    data-row-id={row.id}
-                    data-column-id={column.id}
-                    tabindex="-1"
-                  >
-                    {@render cellBody(row, column)}
-                  </td>
+      {#if !column}
+        <div class="grid-table-wrap">
+          <table
+            class="grid-table"
+            role="grid"
+            aria-label={grid.label}
+            aria-describedby={`grid-${grid.artifactId}-keys`}
+            data-testid="grid-table"
+            onkeydown={moveCell}
+          >
+            <thead>
+              <tr>
+                <th scope="col" class="grid-corner"><span class="sr-only">Row</span></th>
+                {#each grid.columns as column (column.id)}
+                  <th scope="col" data-testid="grid-column-head">
+                    <ZonePrompt
+                      structureId={view.structureId}
+                      groupId={`${grid.artifactId}:${column.id}`}
+                      label={column.label}
+                      prompt={column.prompt}
+                      level={4}
+                      answers={false}
+                    />
+                  </th>
                 {/each}
               </tr>
-            {/each}
-          </tbody>
-        </table>
-        <p id={`grid-${grid.artifactId}-keys`} class="sr-only">
-          Use the arrow keys to move between cells; Alt with an arrow key moves out of a field.
-        </p>
-      </div>
+            </thead>
+            <tbody>
+              {#each grid.rows as row, rowIndex (row.id)}
+                <tr data-testid="grid-row" data-row={row.id}>
+                  <th scope="row" class="grid-row-label">
+                    <span class="note-author">
+                      {row.kind === 'people' && row.owner === ownPeerId ? 'You' : row.label}
+                    </span>
+                  </th>
+                  {#each grid.columns as column, columnIndex (column.id)}
+                    <td
+                      class="grid-cell"
+                      data-grid-cell
+                      data-row={rowIndex}
+                      data-col={columnIndex}
+                      data-testid="grid-cell"
+                      data-row-id={row.id}
+                      data-column-id={column.id}
+                      tabindex="-1"
+                    >
+                      {@render cellBody(row, column)}
+                    </td>
+                  {/each}
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          <p id={`grid-${grid.artifactId}-keys`} class="sr-only">
+            Use the arrow keys to move between cells; Alt with an arrow key moves out of a field.
+          </p>
+        </div>
+      {/if}
 
-      <div class="grid-cards" data-testid="grid-cards">
-        {#each grid.rows as row (row.id)}
-          <section class="grid-card-row" aria-label={row.label} data-testid="grid-card-row">
-            <h3 class="grid-card-row-label">
-              {row.kind === 'people' && row.owner === ownPeerId ? 'You' : row.label}
-            </h3>
-            {#each grid.columns as column (column.id)}
-              <div class="grid-card-field">
-                <span class="label-caps">{column.label}</span>
-                {#if column.prompt !== undefined}
-                  <span class="grid-prompt">{column.prompt}</span>
-                {/if}
-                {@render cellBody(row, column)}
-              </div>
-            {/each}
-          </section>
-        {/each}
-      </div>
+      {#if column}
+        <div class="grid-columns" data-testid="grid-columns">
+          {#each grid.columns as column (column.id)}
+            <div
+              class="prompt-stack grid-column-group"
+              data-testid="grid-column-group"
+              data-column={column.id}
+            >
+              <ZonePrompt
+                structureId={view.structureId}
+                groupId={`${grid.artifactId}:column:${column.id}`}
+                label={column.label}
+                prompt={column.prompt}
+                level={3}
+                answers={false}
+              />
+              {#each grid.rows as row (row.id)}
+                <div class="grid-column-cell" data-row={row.id}>
+                  <h4 class="grid-card-row-label">
+                    {row.kind === 'people' && row.owner === ownPeerId ? 'You' : row.label}
+                  </h4>
+                  {@render cellBody(row, column)}
+                </div>
+              {/each}
+            </div>
+          {/each}
+        </div>
+      {/if}
+
+      {#if !column}
+        <div class="grid-cards" data-testid="grid-cards">
+          {#each grid.rows as row (row.id)}
+            <section class="grid-card-row" aria-label={row.label} data-testid="grid-card-row">
+              <h3 class="grid-card-row-label">
+                {row.kind === 'people' && row.owner === ownPeerId ? 'You' : row.label}
+              </h3>
+              {#each grid.columns as column (column.id)}
+                <div class="grid-card-field">
+                  <ZonePrompt
+                    structureId={view.structureId}
+                    groupId={`${grid.artifactId}:${row.id}:${column.id}`}
+                    label={column.label}
+                    prompt={column.prompt}
+                    level={4}
+                    answers={false}
+                  />
+                  {@render cellBody(row, column)}
+                </div>
+              {/each}
+            </section>
+          {/each}
+        </div>
+      {/if}
     </section>
   {/each}
 </section>
@@ -432,15 +485,6 @@
     min-width: 7rem;
     font-weight: 600;
   }
-  .grid-prompt {
-    display: block;
-    margin-top: 0.15rem;
-    font-size: 0.78rem;
-    font-weight: 400;
-    letter-spacing: 0;
-    text-transform: none;
-    opacity: 0.75;
-  }
   .grid-cell {
     min-width: 9rem;
   }
@@ -494,6 +538,36 @@
   .grid-select {
     width: 100%;
     max-width: 14rem;
+  }
+  .grid-columns {
+    display: none;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .grid-column-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 16%, transparent);
+  }
+  .grid-column-cell .grid-card-row-label {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 700;
+  }
+  .grid-board.column-view .grid-columns {
+    display: flex;
+  }
+  .grid-board.column-view .grid-table-wrap,
+  .grid-board.column-view .grid-cards {
+    display: none;
+  }
+  .grid-board.column-view .btn,
+  .grid-board.column-view .grid-input,
+  .grid-board.column-view .grid-select {
+    min-height: 2.75rem;
   }
   .grid-cards {
     display: none;

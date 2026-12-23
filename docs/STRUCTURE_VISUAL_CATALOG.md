@@ -117,6 +117,11 @@ degrade to a narrow column: boards become a vertical flow of cards with drag-to-
 whole (a "Zoom in" control keeps their readable size and scrolls sideways), canvases zoom-to-fit.
 Design the narrow form first.
 
+Under 48rem the room shows the **column view** by default (ADR 0057): every step is one column
+of prompt cards, each followed by the notes that answer it, and a fixed template or plane
+collapses to its zones as groups with a "Move to…" menu in place of a drag. The board view
+(the fitted diagram with its zoom) stays one switch away in the View sheet, at every width.
+
 ---
 
 ## 2. Visual vocabulary

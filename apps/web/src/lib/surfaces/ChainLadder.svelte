@@ -5,6 +5,9 @@
   // past that cap instead of letting the engine turn the gesture back.
   import { Plus } from '@lucide/svelte';
 
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
   import {
     buildChainTree,
@@ -22,6 +25,7 @@
   let { view, ownPeerId, onSaveNote }: SurfaceProps = $props();
 
   /** The self-attaching notes declaration this step draws. */
+  const column = $derived(viewPrefs.column);
   const declaration = $derived(
     view.artifacts.find(
       (artifact) => artifact.kind === 'notes' && artifact.attachTo === artifact.artifactId,
@@ -101,6 +105,7 @@
 
 {#snippet nodeCard(node: ChainNode)}
   {@const card = node.card}
+  {@const symbols = symbolsOf(card.text)}
   {@const owned = ownedIds.has(card.noteId)}
   {@const last = lastIds.has(card.noteId)}
   {@const canAdd = canAddWhy(node, {
@@ -119,7 +124,14 @@
     style:background={inkOfCard(card, view.roster)}
     style:--tilt="{tiltOf(card.noteId)}deg"
   >
-    <p class="chain-text note-text" data-testid="chain-card-text">{card.text}</p>
+    <p class="chain-text note-text" data-testid="chain-card-text">
+      {#if symbols}
+        <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+        <span class="sr-only">{card.text}</span>
+      {:else}
+        {card.text}
+      {/if}
+    </p>
     <footer class="note-foot">
       <span class="note-author">{card.ownerName}</span>
       <RelayedBy name={card.relayedBy} />
@@ -193,16 +205,24 @@
 {:else}
   <section
     class="chain-ladder"
+    class:column-view={column}
     data-testid="chain-ladder"
     data-direction={direction}
     aria-label="Why chain"
   >
-    <header class="chain-head">
-      <h2 class="chain-title">{declaration?.label ?? 'Why chain'}</h2>
+    <div class="prompt-stack">
+      <ZonePrompt
+        structureId={view.structureId}
+        groupId={artifactId ?? 'whys'}
+        label={declaration?.label ?? 'Why chain'}
+        count={cards.length}
+        level={2}
+        answers={false}
+      />
       <p class="chain-depth" data-testid="chain-depth">
         {maxDepth === undefined ? `Depth ${tree.deepest}` : `Depth ${tree.deepest} of ${maxDepth}`}
       </p>
-    </header>
+    </div>
 
     {#if readOnly}
       {#if tree.roots.length === 0}
@@ -249,18 +269,6 @@
     min-height: 0;
     overflow: auto;
     padding: 0.5rem;
-  }
-  .chain-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 1rem;
-    flex-wrap: wrap;
-  }
-  .chain-title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: clamp(1.4rem, 2.4vw, 2rem);
   }
   .chain-depth {
     margin: 0;
@@ -375,6 +383,23 @@
     margin: 0;
     font-size: 0.875rem;
     opacity: 0.72;
+  }
+  /* Column view: every chain is a single vertical thread, reading order kept regardless of
+     the board's direction, and cards take the full width. */
+  .chain-ladder.column-view .chain-tree,
+  .chain-ladder.column-view .chain-children {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+  }
+  .chain-ladder.column-view .chain-node {
+    align-items: stretch;
+  }
+  .chain-ladder.column-view .chain-card {
+    width: 100%;
+  }
+  .chain-ladder.column-view .chain-children {
+    padding: 0 0 0 1rem;
   }
   @media (max-width: 40rem) {
     .chain-tree,

@@ -76,4 +76,5 @@ A browser-first meeting space that walks a group through [Liberating Structures]
 - Screen-reader announcements for step and timer changes.
 - `prefers-reduced-motion` collapses all motion to instant state changes with a brief highlight.
 - Every surface is fully operable at 360px width.
+- Cognitive and communication access: the room serves people who read slowly, read little or do not speak, including nonverbal autistic adults, without talking down to them. Every step says what to do with pictograms, a short prompt, and full instructions one tap away; anyone can answer a prompt with one tap or post a symbol card instead of words; a device can ask for a single-column view and a calm mode (no tilt, motion or pulse). Meaning is never carried by colour alone. No primary-colour "puzzle" palette, cartoon tone or childish copy.
 - Content must be localizable (strings externalized for i18n readiness).

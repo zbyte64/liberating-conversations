@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
+
   /**
    * The full-bleed stage: one step owns the viewport. The field (base-100) runs edge to edge
    * with no frames between regions.
@@ -9,7 +11,7 @@
    *                    [ anchor | board ................ | rail ]
    *                    [ dock   | board ................ | rail ]
    * Narrow (phone):    [ top ]
-   *                    [ anchor: compact title, prompt, Read all of it ]
+   *                    [ anchor (pre-start only) ]
    *                    [ board (scrolls; composer at its lower edge) ]
    *                    [ dock (generic step composer / facilitator controls) ]
    *                    [ rail as a dock ]
@@ -27,6 +29,7 @@
    */
   let {
     top,
+    prompt,
     anchor,
     rail,
     overlay,
@@ -38,6 +41,11 @@
     testid = 'stage',
   }: {
     top?: Snippet;
+    /**
+     * The running step's prompt card (and the facilitator's card): the first thing on the board,
+     * scrolling with it. Absent before the session starts.
+     */
+    prompt?: Snippet;
     anchor?: Snippet;
     rail?: Snippet;
     overlay?: Snippet;
@@ -51,6 +59,22 @@
   } = $props();
 
   let boardEl = $state<HTMLElement | null>(null);
+  let promptEl = $state<HTMLElement | null>(null);
+  /** The prompt card's height on the board: what the surface under it gives up. */
+  let promptHeight = $state(0);
+
+  $effect(() => {
+    if (promptEl === null) {
+      promptHeight = 0;
+      return;
+    }
+    const element: HTMLElement = promptEl;
+    const resize = new ResizeObserver(() => {
+      promptHeight = Math.ceil(element.getBoundingClientRect().height);
+    });
+    resize.observe(element);
+    return () => resize.disconnect();
+  });
   /** Bottom space the board's scrollable content needs so a docked composer covers nothing. */
   let dockPad = $state(0);
   /** Lift from the board bottom to clear a docked surface composer, so the toast misses the input. */
@@ -94,7 +118,7 @@
         // Only a composer docked near the board's lower edge needs the toast lifted over it;
         // the surface's own padding leaves the composer a little above the board's bottom.
         const bottomGap = boardRect.bottom - elementRect.bottom;
-        if (getComputedStyle(element).position === 'sticky' && bottomGap >= -2 && bottomGap <= 48) {
+        if (bottomGap >= -2 && bottomGap <= 48) {
           stickyHeight = Math.max(stickyHeight, boardRect.bottom - elementRect.top);
         }
       }
@@ -132,6 +156,7 @@
   class="stage relative grid h-dvh w-full overflow-hidden bg-base-100 text-base-content"
   class:has-anchor={anchor !== undefined}
   class:has-rail={rail !== undefined}
+  data-column={viewPrefs.column ? 'true' : undefined}
   data-testid={testid}
 >
   {#if top}
@@ -155,9 +180,18 @@
 
   <main
     class="stage-board relative min-h-0 min-w-0 overflow-auto"
+    class:has-prompt={prompt !== undefined}
     aria-label={label}
     bind:this={boardEl}
+    style:--stage-prompt-h={`${promptHeight}px`}
   >
+    <!-- One scroll: the prompt card is on the board, first. Its height is published as
+         --stage-prompt-h so the surface under it can take what is left, with a floor. -->
+    {#if prompt}
+      <section class="stage-prompt" aria-label="Step prompt" bind:this={promptEl}>
+        {@render prompt()}
+      </section>
+    {/if}
     {@render children()}
     <div class="stage-board-pad" aria-hidden="true" style:height={`${dockPad}px`}></div>
   </main>
@@ -210,6 +244,41 @@
 
   .stage-top {
     grid-area: top;
+  }
+  .stage-prompt {
+    padding: 0.75rem 1rem 0.5rem;
+  }
+  @media (min-width: 48rem) {
+    .stage-prompt {
+      padding: 1rem 1.5rem 0.5rem;
+    }
+    /* The column view at any width: one readable column, not a banner. */
+    .stage[data-column] .stage-prompt {
+      max-width: 52rem;
+    }
+  }
+  /* A wide screen has width to spare and height to keep: the prompt card is pinned at the
+     board's left, top-aligned, scrolling on its own when long, and the surface takes the rest
+     of the board at its full height. Narrower, the card heads the board and the surface takes
+     the height left under it. */
+  @media (min-width: 80rem) {
+    .stage:not([data-column]) .stage-board.has-prompt {
+      display: grid;
+      grid-template-columns: clamp(20rem, 24vw, 27rem) minmax(0, 1fr);
+      align-items: start;
+      /* The surface sizes against the whole board here: nothing sits above it. */
+      --stage-prompt-h: 0px !important;
+    }
+    .stage:not([data-column]) .stage-board.has-prompt > .stage-prompt {
+      position: sticky;
+      top: 0;
+      max-height: 100cqh;
+      overflow-y: auto;
+      padding: 1rem 0.5rem 1rem 1.5rem;
+    }
+    .stage:not([data-column]) .stage-board.has-prompt > .stage-board-pad {
+      grid-column: 1 / -1;
+    }
   }
   .stage-anchor {
     grid-area: anchor;
@@ -311,8 +380,18 @@
       border-radius: 0;
       box-shadow: none;
     }
+    /* The console pill sits in the dock row at the board's lower-left, so it never covers the
+       board's composer or the prompt card. */
     .stage-controls {
       order: 0;
+      align-self: flex-start;
+      width: fit-content;
+      max-width: min(100%, 40rem);
+      padding: 0.35rem 0.5rem 0.35rem 0.75rem;
+      border: 1px solid var(--color-base-300);
+      border-radius: 1rem;
+      background: var(--color-base-100);
+      box-shadow: var(--shadow-paper);
     }
     .stage.has-anchor {
       grid-template-columns: clamp(17rem, 28vw, 27rem) minmax(0, 1fr) var(--spacing-rail);
@@ -355,6 +434,9 @@
         'anchor'
         'board'
         'dock';
+    }
+    .stage-prompt {
+      padding: 0.35rem 1rem;
     }
     .stage-anchor {
       max-height: none;

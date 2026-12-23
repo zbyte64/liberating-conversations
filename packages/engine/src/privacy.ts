@@ -8,7 +8,14 @@
  * trust boundary. This helper is the one place the read-side rules agree, so no export can
  * drift from the summary.
  */
-import type { Artifact, ArtifactPlan, Event, SessionState } from './model.js';
+import type {
+  Artifact,
+  ArtifactPlan,
+  Event,
+  PromptAnswer,
+  PromptAnswerCard,
+  SessionState,
+} from './model.js';
 import { stepArtifacts, structureOf } from './readable.js';
 import { aggregateScoreText, parseScoreText } from './score.js';
 import { cloneState } from './state.js';
@@ -156,6 +163,25 @@ function ownerVisible(
 }
 
 /**
+ * Prompt-card answers as `viewer` may see them (ADR 0056): the room's counts survive, while
+ * only the viewer's own answer keeps its name. Anonymous readers and agents keep counts and
+ * no names.
+ */
+export function redactPromptAnswers(
+  cards: readonly PromptAnswerCard[],
+  viewer: string | null,
+): PromptAnswerCard[] {
+  return cards.map((card) => {
+    const own: PromptAnswer | undefined = viewer === null ? undefined : card.answers[viewer];
+    return {
+      ...card,
+      counts: { ...card.counts },
+      answers: own === undefined ? {} : { [viewer as string]: own },
+    };
+  });
+}
+
+/**
  * A copy of `state` whose private values have left every content list (snapshot, events'
  * payloads, clusters, tags and summary). This is what the JSON export stores for `viewer`.
  */
@@ -189,6 +215,9 @@ export function redactStateForViewer(
     ...next,
     artifacts,
     outputs,
+    ...(next.promptAnswers !== undefined
+      ? { promptAnswers: redactPromptAnswers(next.promptAnswers, viewer) }
+      : {}),
     summary: next.summary ? { ...next.summary, artifacts: summaryArtifacts ?? [] } : null,
     clusters: next.clusters
       .map((entry) => ({
@@ -418,6 +447,12 @@ export function redactEventForViewer(
         ? event.artifact
         : hiddenArtifact(event.artifact);
       return { ...event, artifact };
+    }
+    case 'promptAnswered': {
+      // Counts are the room's; who gave which answer stays private to that person, so an
+      // exported or fanned-out copy keeps the tally and only the viewer's own answer.
+      if (viewer !== null && event.peer === viewer) return event;
+      return { ...event, peer: '', answer: null };
     }
     case 'scored': {
       const declared = anonymousScore(state, event.artifact);

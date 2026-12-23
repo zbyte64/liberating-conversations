@@ -15,6 +15,9 @@
   import type { BoardCard } from '#lib/surfaces/board';
   import { inkOfCard, inkOfOwner, tiltOf } from '#lib/surfaces/board';
   import { popIn, tearOut } from '#lib/surfaces/motion';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
   import {
     dedupeByNote,
     markerPercent,
@@ -31,6 +34,7 @@
   let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote, onMakeListener }: Props = $props();
 
   const undo = getUndoContext();
+  const column = $derived(viewPrefs.column);
 
   const STATIONS = 'stations';
   const FEEDBACK = 'feedback';
@@ -162,6 +166,7 @@
   {@const list = feedbackOn(stationId)}
   <ul class="station-slips" data-testid="station-slips">
     {#each list as slip (slip.noteId)}
+      {@const slipSymbols = symbolsOf(slip.text)}
       <li
         class="station-slip note-face"
         data-testid="feedback-slip"
@@ -171,7 +176,14 @@
         in:scale={popIn()}
         out:fly={tearOut()}
       >
-        <p class="station-slip-text note-text">{slip.text}</p>
+        <p class="station-slip-text note-text">
+          {#if slipSymbols}
+            <span class="note-symbol" aria-hidden="true">{slipSymbols.join(' ')}</span>
+            <span class="sr-only">{slip.text}</span>
+          {:else}
+            {slip.text}
+          {/if}
+        </p>
         <footer class="note-foot">
           <span class="note-author">{slip.ownerName}</span>
           <RelayedBy name={slip.relayedBy} />
@@ -194,6 +206,7 @@
 
 <section
   class="surface station-map"
+  class:column-view={column}
   data-testid="station-map"
   aria-labelledby="station-map-heading"
 >
@@ -201,6 +214,7 @@
 
   {#if phase.kind === 'round'}
     {#if myStation !== null}
+      {@const myStationSymbols = symbolsOf(myStation.text)}
       <article
         class="station-card station-card-big note-face"
         data-testid="station-card"
@@ -208,7 +222,14 @@
         style:background={inkOfCard(myStation, view.roster)}
         style:--tilt="{tiltOf(myStation.noteId)}deg"
       >
-        <p class="station-topic note-text">{myStation.text}</p>
+        <p class="station-topic note-text">
+          {#if myStationSymbols}
+            <span class="note-symbol" aria-hidden="true">{myStationSymbols.join(' ')}</span>
+            <span class="sr-only">{myStation.text}</span>
+          {:else}
+            {myStation.text}
+          {/if}
+        </p>
         <footer class="note-foot">
           <span class="note-author">{myStation.ownerName}</span>
           <RelayedBy name={myStation.relayedBy} />
@@ -221,35 +242,76 @@
       </p>
     {/if}
 
-    <ol class="station-rail" data-testid="station-rail" aria-label="Stations this round">
-      {#each tiles as tile (tile.id)}
-        <li
-          class="station-tile"
-          data-testid="station-tile"
-          data-station={tile.id}
-          data-mine={tile.id === myStationId ? '' : undefined}
-          style:background={colourOf(tile.presenter)}
-        >
-          <span class="station-tile-name">{tile.presenterName}</span>
-          <span class="station-tile-count tabular" data-testid="station-count">
-            {tile.audienceNames.length} listening
-          </span>
-        </li>
-      {/each}
-      {#if myIndex >= 0}
-        <li
-          class="station-marker"
-          data-testid="station-marker"
-          data-layout-id="station-marker"
-          data-station={myStationId}
-          style:left="{markerPercent(myIndex, tiles.length)}%"
-          style:--row={myIndex}
-          aria-hidden="true"
-        >
-          <span class="station-marker-label">You are here</span>
-        </li>
-      {/if}
-    </ol>
+    {#if column}
+      <ol
+        class="station-rail station-rail-column"
+        data-testid="station-rail"
+        aria-label="Stations this round"
+      >
+        {#each tiles as tile (tile.id)}
+          {@const stationCard = stationCards.find((card) => card.noteId === tile.id)}
+          <li
+            class="station-tile prompt-stack"
+            data-testid="station-tile"
+            data-station={tile.id}
+            data-mine={tile.id === myStationId ? '' : undefined}
+          >
+            <ZonePrompt
+              structureId={view.structureId}
+              groupId={`station-${tile.id}`}
+              label={tile.presenterName}
+              prompt={stationCard?.text}
+              count={feedbackOn(tile.id).length}
+              answers={false}
+            />
+            <span class="station-tile-count tabular" data-testid="station-count">
+              {tile.audienceNames.length} listening
+            </span>
+            {#if tile.id === myStationId}
+              <div
+                class="station-marker"
+                data-testid="station-marker"
+                data-layout-id="station-marker"
+                data-station={myStationId}
+                aria-hidden="true"
+              >
+                <span class="station-marker-label">You are here</span>
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ol>
+    {:else}
+      <ol class="station-rail" data-testid="station-rail" aria-label="Stations this round">
+        {#each tiles as tile (tile.id)}
+          <li
+            class="station-tile"
+            data-testid="station-tile"
+            data-station={tile.id}
+            data-mine={tile.id === myStationId ? '' : undefined}
+            style:background={colourOf(tile.presenter)}
+          >
+            <span class="station-tile-name">{tile.presenterName}</span>
+            <span class="station-tile-count tabular" data-testid="station-count">
+              {tile.audienceNames.length} listening
+            </span>
+          </li>
+        {/each}
+        {#if myIndex >= 0}
+          <li
+            class="station-marker"
+            data-testid="station-marker"
+            data-layout-id="station-marker"
+            data-station={myStationId}
+            style:left="{markerPercent(myIndex, tiles.length)}%"
+            style:--row={myIndex}
+            aria-hidden="true"
+          >
+            <span class="station-marker-label">You are here</span>
+          </li>
+        {/if}
+      </ol>
+    {/if}
 
     {#if phase.phase === 'present'}
       {#if presenting}
@@ -307,15 +369,20 @@
     <ol class="station-stack" data-testid="station-stack">
       {#each stationCards as card (card.noteId)}
         {@const list = feedbackOn(card.noteId)}
+        {@const presenterName =
+          tiles.find((tile) => tile.id === card.noteId)?.presenterName ?? card.ownerName}
         <li
-          class="station-plenary-card note-face"
+          class="station-plenary-card prompt-stack"
           data-testid="plenary-station"
           data-note={card.noteId}
-          style:background={inkOfCard(card, view.roster)}
-          style:--tilt="{tiltOf(card.noteId)}deg"
-          in:scale={popIn()}
         >
-          <p class="station-topic note-text">{card.text}</p>
+          <ZonePrompt
+            structureId={view.structureId}
+            groupId={`station-${card.noteId}`}
+            label={presenterName}
+            prompt={card.text}
+            count={list.length}
+          />
           <footer class="note-foot">
             <span class="note-author">{card.ownerName}</span>
             <RelayedBy name={card.relayedBy} />
@@ -333,44 +400,59 @@
     </ol>
 
     <section class="station-wall" data-testid="inspired-wall" aria-label="Ideas that inspired">
-      <h4 class="label-caps">Ideas that inspired</h4>
-      <form class="station-compose" onsubmit={(event) => submit(event, saveInspired)}>
-        <label class="sr-only" for="station-inspired-input">An idea that inspired you</label>
-        <textarea
-          id="station-inspired-input"
-          class="textarea"
-          data-testid="inspired-input"
-          rows="2"
-          maxlength="500"
-          placeholder="An idea that inspired you"
-          bind:value={inspiredDraft}></textarea>
-        <button
-          type="submit"
-          class="btn btn-primary"
-          data-testid="inspired-save"
-          disabled={inspiredDraft.trim() === ''}
-        >
-          Share
-        </button>
-      </form>
-      <ul class="station-wall-list">
-        {#each inspiredCards as card (card.noteId)}
-          <li
-            class="station-slip note-face"
-            data-testid="inspired-entry"
-            data-note={card.noteId}
-            style:background={inkOfCard(card, view.roster)}
-            style:--tilt="{tiltOf(card.noteId)}deg"
-            in:scale={popIn()}
+      <div class="prompt-stack">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId="inspired"
+          label="Ideas that inspired"
+          count={inspiredCards.length}
+        />
+        <form class="station-compose" onsubmit={(event) => submit(event, saveInspired)}>
+          <label class="sr-only" for="station-inspired-input">An idea that inspired you</label>
+          <textarea
+            id="station-inspired-input"
+            class="textarea"
+            data-testid="inspired-input"
+            rows="2"
+            maxlength="500"
+            placeholder="An idea that inspired you"
+            bind:value={inspiredDraft}></textarea>
+          <button
+            type="submit"
+            class="btn btn-primary"
+            data-testid="inspired-save"
+            disabled={inspiredDraft.trim() === ''}
           >
-            <p class="station-slip-text note-text">{card.text}</p>
-            <footer class="note-foot">
-              <span class="note-author">{card.ownerName}</span>
-              <RelayedBy name={card.relayedBy} />
-            </footer>
-          </li>
-        {/each}
-      </ul>
+            Share
+          </button>
+        </form>
+        <ul class="station-wall-list">
+          {#each inspiredCards as card (card.noteId)}
+            {@const inspiredSymbols = symbolsOf(card.text)}
+            <li
+              class="station-slip note-face"
+              data-testid="inspired-entry"
+              data-note={card.noteId}
+              style:background={inkOfCard(card, view.roster)}
+              style:--tilt="{tiltOf(card.noteId)}deg"
+              in:scale={popIn()}
+            >
+              <p class="station-slip-text note-text">
+                {#if inspiredSymbols}
+                  <span class="note-symbol" aria-hidden="true">{inspiredSymbols.join(' ')}</span>
+                  <span class="sr-only">{card.text}</span>
+                {:else}
+                  {card.text}
+                {/if}
+              </p>
+              <footer class="note-foot">
+                <span class="note-author">{card.ownerName}</span>
+                <RelayedBy name={card.relayedBy} />
+              </footer>
+            </li>
+          {/each}
+        </ul>
+      </div>
     </section>
   {:else}
     <!-- The setup step (and any step this map does not know): the stations, volunteers write theirs. -->
@@ -440,10 +522,26 @@
               data-testid="station-text-own"
               onclick={() => beginEdit(card)}
             >
-              {card.text}
+              {#if symbolsOf(card.text)}
+                <span class="note-symbol" aria-hidden="true">
+                  {symbolsOf(card.text)?.join(' ')}
+                </span>
+                <span class="sr-only">{card.text}</span>
+              {:else}
+                {card.text}
+              {/if}
             </button>
           {:else}
-            <p class="station-topic note-text">{card.text}</p>
+            <p class="station-topic note-text">
+              {#if symbolsOf(card.text)}
+                <span class="note-symbol" aria-hidden="true">
+                  {symbolsOf(card.text)?.join(' ')}
+                </span>
+                <span class="sr-only">{card.text}</span>
+              {:else}
+                {card.text}
+              {/if}
+            </p>
           {/if}
           {#if card.owner !== ownPeerId && view.canFacilitate}
             <button
@@ -516,6 +614,30 @@
     margin: 0 0 1.6rem;
     padding: 0;
     list-style: none;
+  }
+  .station-rail.station-rail-column {
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-bottom: 0.5rem;
+  }
+  .station-rail-column .station-tile {
+    flex: none;
+  }
+  .station-rail-column .station-marker {
+    position: static;
+    margin: 0.25rem 0 0;
+    translate: none;
+  }
+  .station-map.column-view .station-stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .station-map.column-view .station-slip {
+    max-width: 100%;
+  }
+  .station-map.column-view .btn,
+  .station-map.column-view .station-slip-tear {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
   }
   .station-tile {
     display: grid;

@@ -104,6 +104,7 @@ import type {
   GuestInvite,
   LsStringPlan,
   ProcessChange,
+  PromptAnswer,
   RejectionReason,
   RoleRound,
   RotationState,
@@ -170,6 +171,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   setTopicOutcome: 'contribute',
   setTopicTimeBox: 'contribute',
   answerExpansion: 'contribute',
+  answerPrompt: 'contribute',
   proposeProcessChange: 'contribute',
   answerProcessChange: 'contribute',
   withdrawProcessChange: 'contribute',
@@ -464,6 +466,8 @@ export function validateCommand(
         return setTopicTimeBox(state, author, command, context);
       case 'answerExpansion':
         return answerExpansion(state, author, command, context);
+      case 'answerPrompt':
+        return answerPrompt(state, author, command, context);
       case 'proposeProcessChange':
         return proposeProcessChange(state, author, command, context);
       case 'answerProcessChange':
@@ -6999,6 +7003,105 @@ function rejectProposal(
     };
   }
   return { ok: true, events: [{ type: 'proposalRejected', proposalId: proposal.id }] };
+}
+
+/** One prompt card's valid answers, in the order a prompt card shows them. */
+const PROMPT_ANSWERS: readonly PromptAnswer[] = ['agree', 'unsure', 'disagree', 'heart'];
+
+function isPromptAnswer(value: unknown): value is PromptAnswer {
+  return typeof value === 'string' && PROMPT_ANSWERS.includes(value as PromptAnswer);
+}
+
+/** A prompt card target: the step's own card (`step`) or a zone's card (`zone:<id>`). */
+function isPromptTarget(target: unknown): target is string {
+  if (typeof target !== 'string' || target.length === 0 || target.length > 80) return false;
+  return target === 'step' || /^zone:\S+$/.test(target);
+}
+
+function promptCountsOf(
+  answers: Readonly<Record<string, PromptAnswer>>,
+): Record<PromptAnswer, number> {
+  const counts: Record<PromptAnswer, number> = { agree: 0, unsure: 0, disagree: 0, heart: 0 };
+  for (const answer of Object.values(answers)) counts[answer] += 1;
+  return counts;
+}
+
+function promptAnswersKey(target: {
+  readonly entry: number;
+  readonly stepId: string;
+  readonly round: number;
+  readonly nodeId?: string;
+  readonly target: string;
+}): string {
+  return [target.entry, target.stepId, target.round, target.nodeId ?? '', target.target].join(
+    '\u0000',
+  );
+}
+
+/**
+ * Give, change or withdraw one's own one-tap answer on a prompt card (ADR 0056). The answer
+ * belongs to the running step instance: the string entry, step id, round and (inside a cohort
+ * span) the sender's open node. One answer per peer per target; a new answer replaces the old
+ * one and `null` withdraws it. The room sees counts; the stored bucket names the answers so
+ * the person can change them, and redacted views keep only counts and the viewer's own answer.
+ */
+function answerPrompt(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'answerPrompt' }>,
+  context: CommandContext,
+): CommandResult {
+  if (state.summary !== null || state.stopped) return reject('invalid', 'no step is running');
+  if (state.current === null) return reject('no-session', 'the session has not started');
+  const step = writeStep(state, from);
+  if (!step) return reject('no-session', 'no step is running');
+  if (!isPromptTarget(command.target)) {
+    return reject('invalid', 'a prompt target is step or zone:<id>, up to 80 characters');
+  }
+  if (command.answer !== null && !isPromptAnswer(command.answer)) {
+    return reject('invalid', 'a prompt answer is agree, unsure, disagree, heart or null');
+  }
+  const closed = gateClosedRefusal(state, step.id, from);
+  if (closed) return closed;
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const entry = state.stringIndex ?? 0;
+  const round = runningRound(state);
+  const nodeId = state.cohorts !== null ? openNodeOf(state.cohorts, from)?.id : undefined;
+  const key = promptAnswersKey({
+    entry,
+    stepId: step.id,
+    round,
+    ...(nodeId !== undefined ? { nodeId } : {}),
+    target: command.target,
+  });
+  const existing = (state.promptAnswers ?? []).find((card) => promptAnswersKey(card) === key);
+  // A repeated answer or a withdrawal when none was given changes nothing.
+  if (command.answer === null && existing?.answers[from] === undefined) {
+    return { ok: true, events: [] };
+  }
+  if (command.answer !== null && existing?.answers[from] === command.answer) {
+    return { ok: true, events: [] };
+  }
+  const answers: Record<string, PromptAnswer> = { ...(existing?.answers ?? {}) };
+  if (command.answer === null) delete answers[from];
+  else answers[from] = command.answer;
+  const counts = promptCountsOf(answers);
+  const event: Extract<Event, { type: 'promptAnswered' }> = {
+    type: 'promptAnswered',
+    entry,
+    stepId: step.id,
+    round,
+    ...(nodeId !== undefined ? { nodeId } : {}),
+    target: command.target,
+    peer: from,
+    answer: command.answer,
+    counts,
+    at: context.now,
+  };
+  return { ok: true, events: [event] };
 }
 
 /** Answer agree, not yet or object to an open expansion proposal (ADR 0053). */

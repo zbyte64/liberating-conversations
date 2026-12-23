@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+import type { FlowView } from '@libcon/agent-peer';
+
+import {
+  pictogramsOf,
+  pictogramsOfPlanStep,
+  type Pictogram,
+  type PictogramPlanStep,
+} from '../src/lib/pictograms';
+
+/** Only the fields the pictograms read; the rest of FlowView is irrelevant here. */
+function viewOf(fields: Record<string, unknown>): FlowView {
+  return fields as unknown as FlowView;
+}
+
+function ids(pictograms: readonly Pictogram[]): string[] {
+  return pictograms.map((pictogram) => pictogram.id);
+}
+
+describe('pictogramsOf', () => {
+  it('a solo write step: alone, write, time', () => {
+    const view = viewOf({
+      structureId: '1-2-4-all',
+      groupingKind: 'solo',
+      myGroup: { id: 'g', names: ['Ada'], members: ['ada'] },
+      artifacts: [{ artifactId: 'notes', kind: 'notes' }],
+      visibility: 'agents-excluded',
+      timerRunning: false,
+      timerPaused: false,
+      remainingMs: 0,
+    });
+    const planStep: PictogramPlanStep = {
+      grouping: { kind: 'solo' },
+      durationMs: 300_000,
+      visibility: 'agents-excluded',
+      artifacts: [{ kind: 'notes' }],
+    };
+    const pictograms = pictogramsOf(view, planStep);
+    expect(ids(pictograms)).toEqual(['alone', 'write', 'time']);
+    expect(pictograms[0]?.label).toBe('On your own');
+    expect(pictograms[2]?.detail).toBe('5 min');
+  });
+
+  it('a pair step with nothing to write talks: with 1, talk', () => {
+    const view = viewOf({
+      structureId: 'impromptu-networking',
+      groupingKind: 'pairs',
+      myGroup: { id: 'g', names: ['Ada', 'Ben'], members: ['ada', 'ben'] },
+      artifacts: [{ artifactId: 'notes', kind: 'notes', readOnly: true }],
+      visibility: 'group',
+      timerRunning: true,
+      timerPaused: false,
+      remainingMs: 120_000,
+    });
+    const pictograms = pictogramsOf(view);
+    expect(ids(pictograms)).toEqual(['pair', 'talk', 'time']);
+    expect(pictograms[0]?.label).toBe('With 1');
+    expect(pictograms[1]?.label).toBe('Talk');
+    expect(pictograms[2]?.detail).toBe('2 min');
+  });
+
+  it('an all-room vote: everyone, vote, time', () => {
+    const view = viewOf({
+      structureId: '25-10-crowdsourcing',
+      groupingKind: 'all',
+      myGroup: { id: 'g', names: ['Ada', 'Ben', 'Cy'], members: ['ada', 'ben', 'cy'] },
+      artifacts: [{ artifactId: 'votes', kind: 'votes', jar: 3 }],
+      visibility: 'all',
+      timerRunning: false,
+      timerPaused: false,
+      remainingMs: 0,
+    });
+    const planStep: PictogramPlanStep = {
+      grouping: { kind: 'all' },
+      durationMs: 300_000,
+      visibility: 'all',
+      artifacts: [{ kind: 'votes' }],
+    };
+    const pictograms = pictogramsOf(view, planStep);
+    expect(ids(pictograms)).toEqual(['room', 'vote', 'time']);
+    expect(pictograms[0]?.label).toBe('Everyone');
+    expect(pictograms[1]?.label).toBe('Vote');
+  });
+
+  it('a held or group-solo step says only you can see it', () => {
+    const view = viewOf({
+      structureId: '1-2-4-all',
+      groupingKind: 'solo',
+      myGroup: { id: 'g', names: ['Ada'], members: ['ada'] },
+      artifacts: [{ artifactId: 'notes', kind: 'notes', held: true }],
+      visibility: 'group',
+      timerRunning: false,
+      timerPaused: false,
+      remainingMs: 0,
+    });
+    const planStep: PictogramPlanStep = {
+      grouping: { kind: 'solo' },
+      durationMs: 240_000,
+      visibility: 'group',
+      artifacts: [{ kind: 'notes', held: true }],
+    };
+    const pictograms = pictogramsOf(view, planStep);
+    expect(ids(pictograms)).toEqual(['alone', 'write', 'private', 'time']);
+    expect(pictograms[2]?.label).toBe('Only you');
+    expect(pictograms.length).toBeLessThanOrEqual(4);
+  });
+
+  it('a custom structure with no plan lookup falls back to its own facts', () => {
+    const view = viewOf({
+      structureId: 'x-my-structure',
+      groupingKind: 'custom-fold',
+      myGroup: { id: 'g', names: ['Ada', 'Ben'], members: ['ada', 'ben'] },
+      artifacts: [{ artifactId: 'notes', kind: 'notes' }],
+      visibility: 'group',
+      timerRunning: true,
+      timerPaused: false,
+      remainingMs: 180_000,
+    });
+    const pictograms = pictogramsOf(view);
+    expect(ids(pictograms)).toEqual(['pair', 'write', 'time']);
+    expect(pictograms[2]?.detail).toBe('3 min');
+  });
+
+  it('a plan step without grouping still gives what and how long', () => {
+    const pictograms = pictogramsOfPlanStep({
+      artifacts: [{ kind: 'notes' }],
+      durationMs: 300_000,
+    });
+    expect(ids(pictograms)).toEqual(['write', 'time']);
+  });
+
+  it('a held vote with writable topics keeps vote under the cap', () => {
+    const view = viewOf({
+      structureId: 'lean-coffee',
+      groupingKind: 'all',
+      myGroup: { id: 'g', names: ['Ada'], members: ['ada'] },
+      artifacts: [
+        { artifactId: 'topics', kind: 'notes' },
+        { artifactId: 'dots', kind: 'votes', jar: 3, held: true },
+      ],
+      visibility: 'all',
+      timerRunning: false,
+      timerPaused: false,
+      remainingMs: 0,
+    });
+    const planStep: PictogramPlanStep = {
+      grouping: { kind: 'all' },
+      durationMs: 120_000,
+      visibility: 'all',
+      artifacts: [{ kind: 'notes' }, { kind: 'votes', held: true }],
+    };
+    const pictograms = pictogramsOf(view, planStep);
+    expect(ids(pictograms)).toEqual(['room', 'vote', 'private', 'time']);
+  });
+
+  it('an observer on a spotlight listens', () => {
+    const view = viewOf({
+      structureId: 'wise-crowds',
+      groupingKind: 'groupsOf',
+      myGroup: { id: 'g', names: ['Ada', 'Ben', 'Cy'], members: ['ada', 'ben', 'cy'] },
+      role: 'observer',
+      artifacts: [],
+      visibility: 'group',
+      timerRunning: true,
+      timerPaused: false,
+      remainingMs: 300_000,
+    });
+    const pictograms = pictogramsOf(view);
+    expect(ids(pictograms)).toEqual(['group', 'listen', 'time']);
+  });
+});

@@ -144,6 +144,7 @@ export {
   type PresenceView,
   type ResilientFlowOptions,
 } from './resilient-flow.js';
+export type { PromptAnswer } from '@libcon/engine';
 export {
   stepContractOf,
   type ContractCard,

@@ -64,10 +64,11 @@
 }
 
 /* A diagram scrolls sideways (and down) when the screen is narrower than the template: templates
- * scroll, they never reflow (catalog §1.5). */
+ * scroll, they never reflow (catalog §1.5). It keeps a readable floor even when the prompt card
+ * leaves the surface little height: the board scrolls rather than the diagram shrinking. */
 .diagram-scroll {
   flex: 1 1 0;
-  min-height: 0;
+  min-height: min(18rem, 60cqh);
   overflow: auto;
   display: grid;
   align-content: center;
@@ -112,6 +113,13 @@
   overflow: visible;
   --placed-card-width: max(15%, 8rem);
   --placed-card-min-height: 6.5rem;
+}
+
+/* The column view's "Move to…" hint above a diagram listed as a column (NoteBoard). */
+.board-frame > .board-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
 }
 
 .board-empty {
@@ -337,21 +345,86 @@
   max-width: 44%;
 }
 
+/* The column view (the simple view): one full-width column of cards, mine first (NoteBoard
+   orders them), cards straight and controls at 44px. A diagram whose geometry is kept in the
+   column view never carries data-column on its board, so it is not touched here. */
+.surface[data-column] {
+  height: auto;
+  min-height: 0;
+}
+
+.board-frame[data-flow] {
+  flex: none;
+  height: auto;
+}
+
+.board-frame[data-flow] > .board-wrap {
+  flex: none;
+}
+
+.board-frame[data-flow] .note-board {
+  flex: none;
+  overflow: visible;
+}
+
+.note-board[data-column] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0;
+  overflow: visible;
+}
+
+.note-board[data-column] .sticky-note {
+  width: 100%;
+  min-height: 0;
+  max-width: none;
+}
+
+.board-frame[data-column] :is(.sticky-note, .note-face) {
+  rotate: none;
+}
+
+.board-frame[data-column] .note-tear {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.board-frame[data-column]
+  :is(
+    .note-body,
+    .note-dot,
+    .note-reply,
+    .note-more,
+    .note-reply-form .btn,
+    .board-composer .btn-circle,
+    .sticky-note .btn
+  ) {
+  min-height: 2.75rem;
+}
+
+/* In the column view every surface's own controls are 44px too. */
+.surface[data-column] :is(.btn, .input, .select),
+.side-boards[data-column] :is(.btn, .input, .select),
+.spot[data-column] :is(.btn, .input, .select),
+.troika[data-column] :is(.btn, .input, .select),
+.artifacts-column :is(.btn, .input, .select) {
+  min-height: 2.75rem;
+}
+
+.surface[data-column] .btn-circle,
+.surface[data-column] .btn-square {
+  min-width: 2.75rem;
+}
+
+.board-frame[data-column]
+  :is(.note-dot, .note-reply, .note-reply-form .btn, .board-composer .btn-circle) {
+  min-width: 2.75rem;
+}
+
 /* Another person's new card: an amber ring until it is touched or ~4s pass (NoteBoard). */
 .sticky-note.arrived {
   outline: 3px solid var(--color-accent);
   outline-offset: 2px;
-}
-
-@media (max-width: 40rem) {
-  .note-board:not(.diagram) .sticky-note.placed,
-  .note-board:not(.diagram) .note-stack.placed {
-    position: relative;
-    left: auto;
-    top: auto;
-    width: auto;
-    max-width: none;
-  }
 }
 
 .sticky-note.dragging {
@@ -410,6 +483,26 @@
   line-height: 1.3;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* A symbol card: one to three emoji, large and centered, with the raw text kept in the same
+   element for screen readers (the emoji's own names). */
+.note-text.symbol-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding-inline: 1.25rem;
+  text-align: center;
+}
+
+.symbol-text .symbol-glyphs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.1em;
+  font-size: clamp(2.75rem, 4.5cqi, 3.5rem);
+  line-height: 1.15;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -478,8 +571,10 @@
   border-radius: 999px;
   background: var(--color-ink-text);
   color: var(--color-ink-1);
-  font-size: 0.65rem;
+  /* Read at a glance: tracked caps this small lose their word spaces, so the space is widened. */
+  font-size: 0.75rem;
   letter-spacing: 0.08em;
+  word-spacing: 0.2em;
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
@@ -629,6 +724,17 @@
   color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
 }
 
+/* In the column view the board and the wall stack in reading order, one column each. */
+.chatterfall[data-column] .split-board {
+  flex: none;
+  height: auto;
+  min-height: 0;
+}
+
+.chatterfall[data-column] .wall {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* A board sharing the surface with a wall: the board takes the larger share on a desktop. On a
  * phone the wall is the thing to read, so it takes the larger share there and the board keeps
  * a strip for its composer. */
@@ -699,17 +805,17 @@
   background: var(--color-base-100);
 }
 
-.rung[data-active='true'] > .board-frame {
+.rung[data-active='true'] .board-frame {
   flex: none;
   height: auto;
   min-height: 12rem;
 }
 
-.rung[data-active='true'] > .board-frame > .board-wrap {
+.rung[data-active='true'] .board-frame > .board-wrap {
   flex: none;
 }
 
-.rung[data-active='true'] > .board-frame .note-board {
+.rung[data-active='true'] .board-frame .note-board {
   flex: none;
   overflow: visible;
 }
@@ -847,6 +953,73 @@
 .surface > .board-frame {
   flex: 1 1 0;
   min-height: 8rem;
+}
+
+/* A prompt stack around a board takes the space the board used to take, so its prompt card
+   heads the stack and the board fills the rest. In the column view the stack keeps its natural
+   height and the stage scrolls. */
+.partner-card > .prompt-stack {
+  flex: 1 1 0;
+  min-height: 9rem;
+}
+
+.partner-card > .prompt-stack > .board-frame {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+}
+
+.partner-card[data-column] > .prompt-stack {
+  flex: none;
+  min-height: 0;
+}
+
+.partner-card[data-column] > .prompt-stack > .board-frame {
+  flex: none;
+}
+
+.troika-pad > .prompt-stack,
+.spot-pad > .prompt-stack {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.troika-pad > .prompt-stack > .board-frame,
+.spot-pad > .prompt-stack > .board-frame {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+}
+
+/* The drawing gallery's themes board sits in a prompt stack at the foot of the page. */
+.drawing-surface.gallery > .prompt-stack {
+  flex: 1 1 0;
+  min-height: 12rem;
+}
+
+.drawing-surface.gallery > .prompt-stack > .board-frame {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+}
+
+/* In the column view the drawing page and its themes board read top to bottom. */
+.drawing-surface[data-column] {
+  height: auto;
+  min-height: 0;
+}
+
+.drawing-surface[data-column] .gallery-grid {
+  overflow: visible;
+}
+
+.drawing-surface[data-column] > .prompt-stack {
+  flex: none;
+  min-height: 0;
+}
+
+.drawing-surface[data-column] > .prompt-stack > .board-frame {
+  flex: none;
 }
 
 .partner-none,

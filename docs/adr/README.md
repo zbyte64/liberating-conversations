@@ -54,6 +54,8 @@ and marking the old one superseded; decisions are not edited away.
 | 46  | Agenda-driven circle meeting: topic tags and time boxes, expansion proposals               | [0053](0053-agenda-meeting.md)                                                                                                |
 | 48  | Open-seat binding (`roles.sameAs`), closed seat records and guest note zones               | [0055](0055-open-seat-binding-and-guest-zones.md)                                                                             |
 | 47  | Process changes by consent and the range-of-tolerance figure                               | [0054](0054-process-change-consent.md)                                                                                        |
+| 49  | One-tap prompt answers: counts, not names                                                  | [0056](0056-prompt-answers.md)                                                                                                |
+| 50  | An accessible stage: category colour, prompt cards on the board, column view, calm mode    | [0057](0057-accessible-stage.md)                                                                                              |
 
 ## Format
 

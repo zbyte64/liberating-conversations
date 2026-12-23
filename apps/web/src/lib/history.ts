@@ -257,6 +257,8 @@ export interface ResultStep {
 export interface ResultStructure {
   /** Its place in the string, from 1. */
   readonly number: number;
+  /** The structure's id in the string, so the review can show its category. */
+  readonly structureId: string;
   readonly title: string;
   readonly invitation: string;
   readonly steps: readonly ResultStep[];
@@ -383,6 +385,7 @@ export function sessionResults(state: SessionState, viewer: string | null = null
     }
     structures.push({
       number: index + 1,
+      structureId: structure.id,
       title: structure.title,
       invitation: entry?.invitation ?? structure.invitation,
       steps,

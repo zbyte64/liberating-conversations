@@ -65,6 +65,7 @@ describe('MCP tools over an agent-hosted room', () => {
       expect(names).toEqual(
         expect.arrayContaining([
           'post_note',
+          'answer_prompt',
           'cluster_artifacts',
           'tag_artifact',
           'release',
@@ -121,6 +122,68 @@ describe('MCP tools over an agent-hosted room', () => {
 
       const trace = await client.readResource({ uri: 'libcon://trace' });
       expect(resourceText(trace.contents)).toContain('bridge-command');
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
+  it('answers a prompt card with answer_prompt, refuses an excluded step and withdraws', async () => {
+    const roomId = 'rmcpprompt';
+    const peer = await BridgePeer.start({
+      host: true,
+      invite: inviteOf(roomId),
+      name: 'Claude',
+      scope: [],
+      relay: true,
+      webSocket: fakeRoom().factory,
+    });
+    try {
+      const client = await clientFor(peer);
+      const started = await client.callTool({
+        name: 'start_session',
+        arguments: { structureId: '1-2-4-all' },
+      });
+      expect(started.isError ?? false, textOf(started)).toBe(false);
+
+      // The solo step excludes agents: an answer is refused with the same boundary as a note.
+      const excluded = await client.callTool({
+        name: 'answer_prompt',
+        arguments: { target: 'step', answer: 'agree' },
+      });
+      expect(excluded.isError).toBe(true);
+      expect(textOf(excluded)).toContain('agents-excluded');
+
+      for (let index = 0; index < 3; index += 1) {
+        const moved = await client.callTool({ name: 'advance_step', arguments: {} });
+        expect(moved.isError ?? false, textOf(moved)).toBe(false);
+      }
+      expect(peer.view.stepId).toBe('all');
+
+      const answered = await client.callTool({
+        name: 'answer_prompt',
+        arguments: { target: 'step', answer: 'agree' },
+      });
+      expect(answered.isError ?? false, textOf(answered)).toBe(false);
+      expect(peer.view.promptAnswers).toEqual([
+        {
+          target: 'step',
+          counts: { agree: 1, unsure: 0, disagree: 0, heart: 0 },
+          mine: 'agree',
+        },
+      ]);
+
+      const step = await client.readResource({ uri: 'libcon://step' });
+      const stepData = JSON.parse(resourceText(step.contents) || '{}') as {
+        promptAnswers?: unknown;
+      };
+      expect(stepData.promptAnswers).toEqual(peer.view.promptAnswers);
+
+      const withdrawn = await client.callTool({
+        name: 'answer_prompt',
+        arguments: { target: 'step', answer: null },
+      });
+      expect(withdrawn.isError ?? false, textOf(withdrawn)).toBe(false);
+      expect(peer.view.promptAnswers).toEqual([]);
     } finally {
       peer.close();
     }

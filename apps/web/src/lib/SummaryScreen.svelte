@@ -3,6 +3,8 @@
   import type { FlowView, SummaryArtifactView, SummaryView } from '@libcon/agent-peer';
   import type { CadenceStatus } from '@libcon/engine';
   import { ChevronRight } from '@lucide/svelte';
+  import CategoryGlyph from '#lib/CategoryGlyph.svelte';
+  import { categoryOf } from '#lib/categories';
   import { cadenceDueDate } from '#lib/cadence';
   import Proposals from '#lib/room/Proposals.svelte';
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
@@ -135,6 +137,11 @@
   let heading = $state<HTMLElement | null>(null);
   // Finishing a structure replaces the console button with this screen; keep focus on the screen.
   onMount(() => heading?.focus());
+
+  const structureCategory = $derived(categoryOf(summary.structureId));
+  const nextCategory = $derived(
+    summary.next === null ? null : categoryOf(summary.next.structureId),
+  );
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
@@ -154,9 +161,15 @@
     >
       {summary.title}
     </h1>
-    <p class="text-lg font-semibold opacity-80" data-testid="summary-structure">
-      {summary.structureTitle}
-    </p>
+    <div class="flex flex-wrap items-center gap-3" data-category={structureCategory.id}>
+      <p class="text-lg font-semibold opacity-80" data-testid="summary-structure">
+        {summary.structureTitle}
+      </p>
+      <span class="category-label" data-testid="summary-category">
+        <CategoryGlyph id={structureCategory.id} size={14} />
+        {structureCategory.name}
+      </span>
+    </div>
     <p
       class="max-w-[46ch] text-lg leading-snug text-pretty md:text-2xl md:leading-snug"
       data-testid="summary-prompt"
@@ -257,9 +270,13 @@
                 class="flex w-full flex-col gap-0.5 rounded-field px-3 py-2.5 text-left transition-colors hover:bg-base-200 focus-visible:bg-base-200"
                 data-testid="change-next-option"
                 data-structure-id={choice.id}
+                data-category={choice.category}
                 onclick={() => pick(choice.id)}
               >
-                <span class="font-semibold">{choice.title}</span>
+                <span class="flex flex-wrap items-center gap-2 font-semibold">
+                  <CategoryGlyph id={choice.category} size={14} />
+                  {choice.title}
+                </span>
                 <span class="text-sm opacity-80">{choice.promise}</span>
                 <span class="text-sm opacity-75">
                   {formatDuration(choice.timeMs)} · {choice.groups}
@@ -366,9 +383,19 @@
         </p>
       {/if}
       {#if summary.next}
-        <p class="text-sm" data-testid="summary-next">
+        <p
+          class="flex flex-wrap items-center gap-2 text-sm"
+          data-testid="summary-next"
+          data-category={nextCategory?.id}
+        >
           <span class="opacity-75">Up next:</span>
           <strong class="font-semibold">{summary.next.title}</strong>
+          {#if nextCategory}
+            <span class="category-label">
+              <CategoryGlyph id={nextCategory.id} size={14} />
+              {nextCategory.name}
+            </span>
+          {/if}
         </p>
       {/if}
       {@render expansionPanel()}

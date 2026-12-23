@@ -6,6 +6,10 @@
   // list rather than the active columns.
   import type { BoardNoteView, BoardView } from '@libcon/agent-peer';
 
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
+
   import { inkOfCard, tiltOf, type InkMember } from './board';
   import {
     boardControlKey,
@@ -19,6 +23,8 @@
   interface Props {
     readonly boards: readonly BoardView[];
     readonly ownPeerId: string;
+    /** The running structure, so each zone's prompt card carries its category. */
+    readonly structureId?: string;
     /** The room's replicated roster, for the author inks. */
     readonly roster?: readonly InkMember[];
     /** Next Step review order: unaddressed items first, addressed after. */
@@ -45,6 +51,7 @@
   let {
     boards,
     ownPeerId,
+    structureId = '',
     roster,
     openFirst = false,
     testId = 'side-boards',
@@ -68,6 +75,7 @@
   let editingNote = $state<string | null>(null);
   let editDraft = $state('');
 
+  const column = $derived(viewPrefs.column);
   const openCount = $derived(openBoardCount(boards));
 
   function addBoardNote(event: SubmitEvent, boardId: string): void {
@@ -132,6 +140,7 @@
   {@const addressed = note.status === 'addressed'}
   {@const retired = note.status === 'retired'}
   {@const key = boardControlKey(board.id, note.noteId)}
+  {@const symbols = symbolsOf(note.text)}
   <li
     class="board-note note-face"
     class:addressed
@@ -164,7 +173,16 @@
         </div>
       </form>
     {:else}
-      <p class="board-note-text note-text">{note.text}</p>
+      {#if symbols !== null}
+        <p class="board-note-text note-text symbol-text">
+          <span class="symbol-glyphs" aria-hidden="true">
+            {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
+          </span>
+          <span class="sr-only">{note.text}</span>
+        </p>
+      {:else}
+        <p class="board-note-text note-text">{note.text}</p>
+      {/if}
     {/if}
     <footer class="note-foot">
       <span class="note-author">{note.ownerName}</span>
@@ -322,6 +340,7 @@
   class="side-boards"
   data-testid={testId}
   data-open-first={openFirst ? 'true' : undefined}
+  data-column={column ? '' : undefined}
   aria-label="Side boards"
 >
   {#if boards.length > 0}
@@ -361,24 +380,31 @@
         <div class="board-zones" data-testid="board-zones">
           {#each columns as column (`${column.id ?? '\u0000none'}`)}
             <section class="board-zone" data-testid="board-zone" data-zone={column.id ?? ''}>
-              <h3 class="board-zone-label">
-                {column.label}
-                {#if column.capacity !== undefined}
-                  <span class="board-zone-cap">{column.notes.length} / {column.capacity}</span>
+              <div class="prompt-stack">
+                <ZonePrompt
+                  {structureId}
+                  groupId={column.id ?? `${board.id}:no-zone`}
+                  label={column.label}
+                  prompt={column.prompt}
+                  count={column.notes.length}
+                  level={4}
+                >
+                  {#if column.capacity !== undefined}
+                    <span class="board-zone-cap">
+                      {column.notes.length} / {column.capacity} in this zone
+                    </span>
+                  {/if}
+                </ZonePrompt>
+                {#if column.notes.length === 0}
+                  <p class="side-board-empty" data-testid="board-zone-empty">Nothing here yet.</p>
+                {:else}
+                  <ul class="board-notes" data-testid="board-notes">
+                    {#each column.notes as note (note.noteId)}
+                      {@render noteCard(board, note)}
+                    {/each}
+                  </ul>
                 {/if}
-              </h3>
-              {#if column.prompt}
-                <p class="board-prompt">{column.prompt}</p>
-              {/if}
-              {#if column.notes.length === 0}
-                <p class="side-board-empty" data-testid="board-zone-empty">Nothing here yet.</p>
-              {:else}
-                <ul class="board-notes" data-testid="board-notes">
-                  {#each column.notes as note (note.noteId)}
-                    {@render noteCard(board, note)}
-                  {/each}
-                </ul>
-              {/if}
+              </div>
             </section>
           {/each}
         </div>
@@ -474,6 +500,17 @@
     gap: 0.75rem;
     align-items: start;
   }
+  .side-boards[data-column] .board-zones {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board-zone .prompt-stack {
+    gap: 0.5rem;
+  }
+  .board-zone-cap {
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.75;
+  }
   .board-zone {
     display: flex;
     flex-direction: column;
@@ -482,22 +519,6 @@
     padding: 0.6rem;
     border-radius: var(--radius-box);
     background: var(--color-base-100);
-  }
-  .board-zone-label {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.4rem;
-    margin: 0;
-    font-size: 0.75rem;
-    font-weight: 600;
-    opacity: 0.85;
-  }
-  .board-zone-cap {
-    font-size: 0.68rem;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-    opacity: 0.75;
   }
   .board-retired {
     display: flex;
