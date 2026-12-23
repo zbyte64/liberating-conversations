@@ -27,6 +27,33 @@
     return owner === ownPeerId ? 'You' : ownerName;
   }
 
+  /** The human a person cell names, by peer id. */
+  function personName(grid: GridView, peer: string): string {
+    return (
+      grid.people.find((person) => person.id === peer)?.name ??
+      view.roster.find((member) => member.peer === peer)?.name ??
+      'Someone (removed)'
+    );
+  }
+
+  /** Who writes a restricted grid, in words; undefined when anyone may. */
+  function writerCopy(grid: GridView): string | undefined {
+    if (readOnly) return undefined;
+    if (grid.readOnly === true) return 'Read-only in this step.';
+    if (grid.writer === undefined || grid.writable) return undefined;
+    if (grid.writer === 'facilitator') return 'Only the facilitator writes these cells.';
+    const names = view.roleHolders
+      .map((peer) => view.roster.find((member) => member.peer === peer)?.name ?? peer)
+      .filter((name, index, list) => list.indexOf(name) === index);
+    const who =
+      names.length === 0
+        ? 'the role holder'
+        : names.length === 1
+          ? names[0]
+          : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    return `Only ${who} writes these cells.`;
+  }
+
   function moveCell(event: KeyboardEvent): void {
     const target = event.target;
     if (!(target instanceof HTMLElement) || !(event.currentTarget instanceof HTMLElement)) return;
@@ -84,6 +111,11 @@
     >
       <header class="grid-head">
         <h2 id={`grid-${grid.artifactId}-heading`} class="label-caps opacity-80">{grid.label}</h2>
+        {#if writerCopy(grid) !== undefined}
+          <p class="text-sm opacity-75" role="status" data-testid="grid-writer-only">
+            {writerCopy(grid)}
+          </p>
+        {/if}
         {#if grid.held && !grid.revealed}
           <p class="grid-only-you" data-testid="grid-only-you">
             <EyeOff size={14} strokeWidth={1.5} aria-hidden="true" />
@@ -188,6 +220,45 @@
                   }
                 }}
               />
+            {/if}
+          {:else if column.cell === 'person'}
+            {#if entries.length > 0}
+              <ul class="grid-texts" aria-label={`People for ${row.label}`}>
+                {#each entries as entry (entry.owner)}
+                  <li
+                    class="grid-text-entry"
+                    style:background={inkOf(entry.owner, view.roster)}
+                    title={entry.relayedBy
+                      ? `${entry.ownerName} · relayed by ${entry.relayedBy}`
+                      : entry.ownerName}
+                    data-testid="grid-person-entry"
+                    data-owner={entry.owner}
+                    data-person={String(entry.value)}
+                  >
+                    <span class="grid-entry-author">{who(entry.owner, entry.ownerName)}</span>
+                    <span class="grid-entry-text">{personName(grid, String(entry.value))}</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if writable}
+              <select
+                class="select select-sm grid-select"
+                aria-label={`${row.label}: ${column.label}`}
+                data-testid="grid-person"
+                data-row={row.id}
+                data-column={column.id}
+                value={typeof mine === 'string' ? mine : ''}
+                onchange={(event) => {
+                  const raw = event.currentTarget.value;
+                  onSetCell(grid.artifactId, row.id, column.id, raw === '' ? null : raw);
+                }}
+              >
+                <option value="">—</option>
+                {#each grid.people as person (person.id)}
+                  <option value={person.id}>{person.name}</option>
+                {/each}
+              </select>
             {/if}
           {:else}
             {#if entries.length > 0}

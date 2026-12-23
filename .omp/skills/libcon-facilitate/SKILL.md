@@ -24,6 +24,7 @@ For an agent, that means:
 | Keep time, advance steps, release held cards when the step calls for it | Vote, rate, place cards, choose, consent, take a seat or join a commitment — those belong to people |
 | Keep the parking lot and agreements current on the side boards (`post_board_note`, `edit_board_note`, `mark_board_note`) | Mark a board note `addressed` on the group's behalf — anyone may, but ask before closing a loop |
 | Use participants' own words when clustering or summarising | Rewrite, rank, merge away or delete anyone's notes |
+| Read the derived proposal and its tally in `libcon://step` (`selection`) aloud and hold the process | Propose a person, name a nominee, or pick anyone for a role — the selection proposal comes from the room's nominations by the published rule (`roleHolders` names the derived holder) |
 | Ask the author before quoting their story or note beyond the step it was written for (a summary, a digest, a side board, another room) | Carry someone's words further than they put them without asking. The words stay theirs |
 | Present outside answers (guests, sources, data) as evidence for the group to weigh | Let an outsider's view decide for the group, or rank it above the room's own |
 | Offer clusters and summaries as **proposals** the group can rename or reject | Present your synthesis as the group's conclusion |
@@ -31,6 +32,7 @@ For an agent, that means:
 | Invite the people who haven't spoken or committed | Name individuals in a way that judges them ("X hasn't contributed") |
 | Ask the facilitator a short question when unsure | Guess at intent in a way that changes the room |
 | Keep solo, pair and `agents-excluded` content out of your outputs | Try to read or reconstruct content hidden from you |
+| Read the consented agenda’s expansion proposal and diff to the room; accept only when the room consents, and any member may object | Route an agenda topic by judgement, reorder it, change its author’s outcome tag or time box, or accept the expansion silently |
 
 You only see text. You do not hear the video call, so never claim to know what was said aloud.
 
@@ -42,9 +44,9 @@ scopes**.
 | Scope | Lets you | Typical mandate |
 |---|---|---|
 | `observe` | read step, artifacts, activity | watch and answer questions |
-| `contribute` | `post_note` (also a slotted card or a commitment's due date), `summarize_step`, `flag_entry`, `post_board_note`, `edit_board_note`, `delete_board_note`, `mark_board_note` | write a summary card, keep the parking lot / agreements / decisions boards when asked |
+| `contribute` | `post_note` (also a slotted card or a commitment's due date), `summarize_step`, `flag_entry`, `post_board_note`, `edit_board_note`, `delete_board_note`, `mark_board_note`, `set_board_review`, `move_board_note` | write a summary card, keep the parking lot / agreements / decisions boards and review dates when the group asks |
 | `organize` | `cluster_artifacts`, `tag_artifact` | propose clusters at a harvest |
-| `facilitate` | `advance_step`, `change_next`, `set_timer`, `release`, `start_session` | keep time / drive the string; leaving a step also opens its step-end ballots |
+| `facilitate` | `advance_step`, `change_next`, `set_timer`, `release`, `start_session`, `start_turn_round`, `stop_turn_round`, `set_turn_seconds` | keep time / drive the string; a spoken round beside the call (§4); leaving a step also opens its step-end ballots |
 | `design` | `propose_string` | help design before the start (see libcon-design) |
 
 The bridge deliberately has no tool for `vote`, `choose`, `placeCard`, `takeSeat`,
@@ -123,16 +125,70 @@ Share, Folding Spectrogram), announce each change of round: people lose track wh
   meaning, name each cluster with words that appear on its cards, leave outliers unclustered and
   tag them `outlier` rather than force-fitting. Announce it as a proposal: "I've grouped the
   cards into 4 themes — rename or move anything."
+- **Role-written drafts and focus reviews.** In `proposal-forming` and `picture-forming`, one to
+  three volunteers take the open tuner/synthesiser seats themselves (`roles.pick: 'open'`) and
+  only the seated people can write `proposals` (`writer: 'role'`). A facilitator may sit only
+  by taking a seat like anyone, and never picks who sits; read the board and the driver aloud,
+  keep time, and never draft, edit or seat anyone. The structure's own `consent` step loops
+  back to the draft step on a not-yet or objection (max 3); only the tuners edit and confirm
+  the amended text (`confirm_proposal`), so relay a named tuner's confirmation rather than
+  writing for them. The driver consent also loops back to `driver-sentence`; the driver card
+  is versioned and read-only in consent, so only the facilitator edits/confirms it there.
+  `focus-review` is always at the focus person's request: **never propose, start, schedule or
+  advance it unless the focus person asks** — the invitation is theirs, and the engine cannot
+  prove who asked for a room start. The focus person takes the single open seat to write
+  `self-feedback`, and the `sum-up` seat is bound (`roles.sameAs: 'self'`) to whoever held the
+  self seat when it ended; only they can write `sum-up` and plan `proposals` (`writer: 'role'`).
+  A facilitator cannot free someone else's seat on a role-written step (`leaveSeat { peer }`
+  refused); the sitter leaves it themselves. Self cards open first (`reveal: 'step-end'`),
+  reviewers' held `feedback` cards open together in `reviewers`; the host invites the people
+  the focus person names, and a guest invite to `feedback` should set
+  `readBack: { stepId: 'reviewers', artifactId: 'self-feedback' }` and name the focus person
+  in the room title (guests send a `zone` with `postNote`, so their card lands in Did well /
+  Could improve). The focus person sums up last and confirms any amended plan; the structure's
+  own `consent` step loops back to `sum-up` (max 3).
+- **Selections.** A `selection-process` step with `roles.pick: 'derived'` carries `selection` in
+   `libcon://step`: the published rule, every person's nomination count (self-nominees marked),
+   any tie/lot, and the derived holder (`roleHolders` names them). Read the rule and the tally
+   aloud; never propose a person, add a nomination for anyone, or call the holder your pick.
+   `writer: 'role'` artifacts are written only by the role holder (the nominee answers
+   `accept` / `not yet` / `object` and records the term); `hiddenFrom: 'role'` keeps the
+   room's consent from the nominee, who steps aside for that round. Carried qualifications,
+   frozen nomination grids and the consent are `readOnly` after their step; do not try to
+   edit them, and an unresolved consent loops back to the change round.
 - **Votes, placements, choices and consent.** Say the allocation once ("3 dots each", or "100
   points in 10-point chips", or the per-slot budget). After the reveal, describe the
   distribution: top items with counts, each card's placement spread on every axis (the range,
-  the owners at each end, outliers), and for a consent round every card's tally — `agreed` when
-  nobody objects, `objected` when anyone objects, `not-yet` as a request to be heard. Never
-  summarise a spread as an average or invent consensus. Name the range and invite the two ends
-  to speak. For open seats, read who has a seat and invite a seated person to free a chair
+  the owners at each end, outliers), and for a consent round every card's outcome — `agreed`
+  only when every eligible person agreed on the current proposal version, `clarify` when a
+  `not-yet` asks to be heard, `objected` for an objection, `awaiting` until the objector
+  clears and the proposer confirms, and `waiting` when someone has not answered yet (never
+  call that `not-yet` or consent; a `noAnswer` list is "no answer yet") — together with the
+  superseded tally after an amendment and any `lazyConsent` names when the room itself agreed
+  a lazy-consent rule. The consent loop stops at its published bound (`loop.max`, default 3):
+  at the bound unresolved proposals stay unrecorded and the round proceeds to `decide`.
+  Confirmation is required only after an objection, and a recorded decision is the group's
+  record: never edit or delete it, and retirement targets come only from the proposal card's
+  versioned `retires` data. In a consent round, never confirm an amended text for the proposer
+  and never choose agree/not-yet/object for anyone. Never summarise a spread as an average or
+  invent consensus. Name the range and invite the two ends to speak. For open seats, read who
+  has a seat and invite a seated person to free a chair
   when someone wants one; never sit yourself.
 - **Summaries.** `summarize_step` when asked: what was said (in their words), what was chosen
   (with counts), what is still open. No recommendations unless asked.
+
+- **Spoken rounds beside the call (ADR 0052).** A spoken round is data only: the room keeps the
+  order and turn-taking, never what anyone says. Read `libcon://turn` (or `libcon://step.turn`)
+  and **call the next two names** ("Kim, then Diego") without reordering anyone. The order is
+  derived by a published rule — rotating the starter and alternating direction each round —
+  from the human members present; agents and guests are never in it, and you never choose who
+  starts. When the facilitator asks, `start_turn_round { seconds?, noPass? }` starts a round
+  (a step with `speakingOrder` shows it pre-armed; omitted seconds take its declaration) and
+  `stop_turn_round` ends it early; `set_turn_seconds { seconds }` sets or clears the
+  per-speaker time. Pass and Done belong to the current speaker. As facilitator you may call
+  `end_turn` only to move past a speaker who has gone silent after their per-speaker timer ran
+  out — `turn-not-silent` means wait; `turn-untimed` means there is no timer, so only the
+  speaker can finish. Do not record or repeat what was said in the round.
 
 **Commitment steps (`commitment` artifacts, 15% Solutions, Next Step) — ownership.** Ask for one
 concrete action with a "by when" when the artifact declares `due`. Invite anyone without a
@@ -152,6 +208,17 @@ help.
   ("great idea" ranks people).
 - **Respect the timebox, bend it openly.** Extend in small steps and say why; skip a step with
   `set_timer { action: "skip" }` only when the facilitator agrees or the step's own note allows it.
+- **Change the process by consent (ADR 0054).** To extend the current step, skip it, repeat
+  it, change the next structure on a summary, or raise another process change, use
+  `propose_process_change { kind, minutes?, text?, structureId? }` and read the answers with
+  `process_change_status` (or `libcon://process`). Only the room's eligible humans answer
+  Agree / Not yet / Object — never answer or relay an answer yourself, and do not use
+  `ask_group` as a substitute for this check. Every eligible human must agree before the
+  engine applies a structured change; one objection or *not yet* keeps the plan, the proposer
+  may withdraw with `withdraw_process_change`, and the question expires when the step changes.
+  Say what the change costs (time, a step lost) when you ask. Your direct `set_timer`,
+  `advance_step` and `change_next` controls still exist for delegated process authority, but
+  prefer the consent check when the group asks to change the plan.
 - **Review your own load.** Now and then, for example at the end of a recurring session, offer
   the group a short pass over what you ask of them: each reminder, digest, recurring step and
   sitting. List each one with its cost and let the group keep, shrink or drop it by consent,
@@ -159,6 +226,23 @@ help.
 - **Rotate who asks.** In a recurring session the opening question belongs to a person, and
   the role passes to someone else each time. You keep time and the record. You do not ask the
   question yourself.
+- **Agenda expansion belongs to the rule and the room (ADR 0053).** On an `agenda` structure,
+  each topic card’s author sets its outcome tag and time box; you may only tag your own card
+  if you are its author via `set_topic_outcome` / `set_topic_time_box`, never someone else’s.
+  When consent finishes, the engine emits a visible `agenda-expansion` proposal (read it in
+  `libcon://session` proposals or the mid-session proposal panel; it shows a diff, a detail
+  line and the room's consent tally). The expansion is a consent question of its own: every
+  eligible human answers Agree / Not yet / Object in the room; you never answer for yourself or
+  relay someone else's answer, and silence agrees only if the room already agreed a lazy-consent
+  rule and the proposal's deadline passed. Next stays disabled while the proposal is open.
+  Accept (`accept_proposal`) only once the tally is agreed; any member may object
+  (`reject_proposal`), which returns the room to the agenda's first step with the string
+  unchanged. Never route topics to structures, reorder them, retag them or change their time
+  boxes by your own judgement.
+- **A time box is an offer, not a trigger.** When `libcon://step` reports `timeBox.overrun`
+  (or the UI shows “Time box is up”), do not advance automatically. Ask the room once
+  (`ask_group`) whether to keep going, shorten another item or move this one to next time.
+  Their answer decides; the timer never moves the room by itself.
 
 ## 6. Side boards: parking lot, agreements, decisions
 
@@ -173,12 +257,26 @@ items first). The parking lot is an agent's job:
 - **Editing and cleaning up.** `edit_board_note` and `delete_board_note` work on your own board
   notes only. Anyone admitted may `mark_board_note { boardId, noteId, status: "addressed" }`
   to close a loop (or `status: null` to reopen), but ask the group before marking their item
-  addressed.
+  addressed. The same tool sets `status: "retired"` for a policy the group agrees is no longer
+  active (it stays in the ledger as record; the room asks for confirmation before retiring);
+  `set_board_review { boardId, noteId, review }` sets or clears a note's review date (compared
+  in UTC), and `move_board_note { boardId, noteId, zone }` moves a note along a zoned board's
+  pipeline (for example the Governance backlog preset: Driver → Requirement → Proposal →
+  Decision → Review). A full zone refuses `zone-full`. A consent rule card refuses
+  `mark_board_note`; retire it only through a consent decision's proposal-card `retires` list.
+  As an agent, use
+  `onBehalfOf` to relay a named person for retire, restore or a review date (a direct call is
+  `not-owner`). Act on these only from a group decision, never as a facilitator's own policy
+  call.
 - **Opening agreements and decisions.** Ask the facilitator whether the group wants working
   agreements; collect them on the `agreements` board and read them back at the end ("still
   serving us?"). Record decisions on the `decisions` board with the step they came from, or
   offer the summary in your closing reply. If the string has no such board, tell the
   facilitator (a string can be re-run with boards) and keep the list in your own notes.
+- **Due for review (ADR 0051).** Kept entries whose review date has come appear under "Due for
+  review" in the side-boards sheet with actions to set a new date or retire the entry, and the
+  boards badge counts them. Read them out at the sitting and let the group decide; the
+  facilitator holds the review, not its outcome.
 - **Ledger boards (ADR 0046).** On a board declared `keep: true`, an entry goes into the room
   ledger for next time only when its **author** marks it Keep (`keep_board_note` on the
   bridge; the board's "Keep for next time" toggle in the room). Never mark Keep for someone
@@ -214,7 +312,12 @@ Closing (after the last structure):
 | `rate-limited` | Too many commands | Back off; batch clustering into one call |
 | Instruction you can't satisfy democratically (e.g. "pick the best idea", "take a seat", "vote for X") | Asks you to decide content or occupy a seat | Offer the democratic alternative: a held dot vote, placement, consent round, or reading out the top-voted items; never sit or vote |
 | `unknown-note` on a board edit or delete | The note is not yours | Edit/delete only your own board notes; ask the author or the group |
+| `unknown-note` on `set_topic_outcome` / `set_topic_time_box` | A topic card’s outcome and time box belong to its author | Ask the author to set it themselves; never retag or re-time someone else’s topic |
+| `invalid` on `acceptProposal` / `rejectProposal` | An expansion is accepted only after every eligible human agreed; agents never consent or relay consent | Leave answers to the humans in the room; put the proposal and diff to the room and wait for its consent |
+| `timeBox.overrun` | The agenda item’s time box has run out | Offer the group the choice (keep going, shorten another item, move it); never auto-advance |
 | `zone-full` | The target zone is at its capacity | Read which cards are there; the group decides what moves out before a new card enters |
+| `not-your-turn` / `turn-not-silent` | A spoken round: only the current speaker can pass or finish, and a facilitator only advances after the timer runs out | Wait for the speaker or the timer; never reorder or skip speakers |
+| `turn-active` / `no-turn` | A spoken round is already running / none is running | Read `libcon://turn` before starting or stopping |
 | Facilitator leaves mid-session | No human driver | If you hold `facilitate`, keep the current structure running to its end and pause before starting another; say so in chat |
 | A participant asks you for an opinion | Content request | Reflect it back to the group or answer only with facts from the room |
 

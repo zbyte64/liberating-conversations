@@ -7,7 +7,12 @@
  * Pure and dependency-free beyond the engine's types: the room page renders it, the bridge
  * serves it over MCP, and both read the same sentences.
  */
-import type { SequencedEvent, SessionState } from '@libcon/engine';
+import {
+  EXPANSION_RULE,
+  processChangeLabel,
+  type SequencedEvent,
+  type SessionState,
+} from '@libcon/engine';
 
 /** What kind of act an entry records, for the UI's grouping and its own footnotes. */
 export type ActivityKind =
@@ -94,11 +99,34 @@ export function activityOf(
         state.roster.find((member) => member.peer === event.by)?.agent === true,
     });
   };
+  const pushRoom = (event: SequencedEvent, text: string): void => {
+    entries.push({
+      seq: event.seq,
+      at: event.at,
+      actor: 'room-agreement',
+      actorName: 'the room’s agreement',
+      text,
+      kind: 'step',
+      agent: false,
+    });
+  };
+  /**
+   * The effect events of an agreed process change share the answerer's `by` and `at`; remember
+   * that until the move/summary/next-change it produced, so the log credits the room, not the
+   * last person who clicked agree.
+   */
+  let processEffect: { readonly by: string; readonly at: number } | null = null;
 
   /** Who was a member already: a later `memberJoined` for them is a rename or an upsert. */
   const members = new Set<string>();
   for (const sequenced of log) {
     const event = sequenced.event;
+    if (
+      processEffect !== null &&
+      (sequenced.by !== processEffect.by || sequenced.at !== processEffect.at)
+    ) {
+      processEffect = null;
+    }
     // Learn names before naming anyone: a peer's own join, knock, or socket change comes first.
     if (event.type === 'memberJoined') {
       people.set(event.member.peer, { name: event.member.name, agent: event.member.agent });
@@ -161,8 +189,84 @@ export function activityOf(
       case 'settingsChanged':
         push(sequenced, 'settings', `${actor} changed session settings`);
         break;
+      case 'processProposed':
+        push(
+          sequenced,
+          'proposal',
+          `${actor} proposed a process change: ${processChangeLabel(state, event.change)}`,
+        );
+        break;
+      case 'processAnswered': {
+        const change = (state.processChanges ?? []).find(
+          (candidate) => candidate.id === event.changeId,
+        );
+        if (change !== undefined) {
+          const option =
+            event.option === null
+              ? 'cleared their answer'
+              : event.option === 'agree'
+                ? 'agreed'
+                : event.option === 'not-yet'
+                  ? 'answered not yet'
+                  : 'objected';
+          push(
+            sequenced,
+            'proposal',
+            `${actor} ${option} on: ${processChangeLabel(state, change)}`,
+          );
+        }
+        break;
+      }
+      case 'processWithdrawn': {
+        const change = (state.processChanges ?? []).find(
+          (candidate) => candidate.id === event.changeId,
+        );
+        push(
+          sequenced,
+          'proposal',
+          change === undefined
+            ? `${actor} withdrew a process change`
+            : `${actor} withdrew: ${processChangeLabel(state, change)}`,
+        );
+        break;
+      }
+      case 'processBlocked':
+        processEffect = null;
+        push(sequenced, 'proposal', `The agreed process change cannot apply yet: ${event.detail}`);
+        break;
+      case 'processApplied': {
+        const change = (state.processChanges ?? []).find(
+          (candidate) => candidate.id === event.changeId,
+        );
+        pushRoom(
+          sequenced,
+          change === undefined
+            ? 'The room agreed to a process change'
+            : `The room agreed to: ${processChangeLabel(state, change)}`,
+        );
+        processEffect =
+          change === undefined ||
+          change.kind === 'skip' ||
+          change.kind === 'repeat' ||
+          change.kind === 'next-structure'
+            ? { by: sequenced.by, at: sequenced.at }
+            : null;
+        break;
+      }
       case 'stringProposed':
-        push(sequenced, 'proposal', `${actor} proposed a string: ${event.proposal.string.title}`);
+        if (event.proposal.kind === 'agenda-expansion') {
+          entries.push({
+            seq: sequenced.seq,
+            at: sequenced.at,
+            actor: EXPANSION_RULE,
+            actorName: 'the expansion rule',
+            text: `The expansion rule proposed an expansion: ${event.proposal.string.title}`,
+            kind: 'proposal',
+            agent: false,
+          });
+        } else {
+          push(sequenced, 'proposal', `${actor} proposed a string: ${event.proposal.string.title}`);
+        }
         break;
       case 'proposalAccepted':
         push(sequenced, 'proposal', `${actor} accepted the proposal ${event.proposalId}`);
@@ -188,11 +292,19 @@ export function activityOf(
         push(sequenced, 'step', `${actor} named ${nameOf(event.peer)} as asker`);
         break;
       case 'stepStarted':
-        push(
-          sequenced,
-          'step',
-          `${actor} moved to ${stepTitle(event.structureId, event.stepIndex)}`,
-        );
+        if (processEffect !== null) {
+          processEffect = null;
+          pushRoom(
+            sequenced,
+            `The room’s agreed change moved to ${stepTitle(event.structureId, event.stepIndex)}`,
+          );
+        } else {
+          push(
+            sequenced,
+            'step',
+            `${actor} moved to ${stepTitle(event.structureId, event.stepIndex)}`,
+          );
+        }
         break;
       case 'reachRecorded': {
         const target = nameOf(event.peer);
@@ -206,13 +318,26 @@ export function activityOf(
         break;
       }
       case 'summarized':
-        push(sequenced, 'step', `${actor} finished ${structureTitle(event.summary.structureId)}`);
+        if (processEffect !== null) {
+          processEffect = null;
+          pushRoom(
+            sequenced,
+            `The room’s agreed change finished ${structureTitle(event.summary.structureId)}`,
+          );
+        } else {
+          push(sequenced, 'step', `${actor} finished ${structureTitle(event.summary.structureId)}`);
+        }
         break;
       case 'nextChanged': {
         const upcoming = event.string.steps[event.stringIndex]?.structureId ?? '';
         const title =
           event.string.structures.find((plan) => plan.id === upcoming)?.title ?? upcoming;
-        push(sequenced, 'step', `${actor} changed the next structure to ${title}`);
+        if (processEffect !== null) {
+          processEffect = null;
+          pushRoom(sequenced, `The room’s agreed change changed the next structure to ${title}`);
+        } else {
+          push(sequenced, 'step', `${actor} changed the next structure to ${title}`);
+        }
         break;
       }
       default:

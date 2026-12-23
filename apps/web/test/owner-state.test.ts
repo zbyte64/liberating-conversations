@@ -47,6 +47,27 @@ describe('the owner’s saved state store', () => {
     expect((await store.load('r1', roomKey))?.state.seq).toBe(3);
   });
 
+  it('migrates a saved Consent Round rework override when loading the owner state', async () => {
+    const store = memoryOwnerStateStore();
+    const roomKey = generateRoomKey();
+    const tempo = { kind: 'async', gate: { hand: true, silence: 'not-yet' } };
+    const saved = snapshot({
+      string: {
+        id: 'owner-legacy',
+        title: 'Owner legacy',
+        summary: 'Saved before Consent Round v2.',
+        invitation: 'What do we propose?',
+        steps: [
+          { structureId: 'consent-round', run: 'full', carryOver: [], tempo: { rework: tempo } },
+        ],
+        structures: [],
+      } as unknown as SessionState['string'],
+    });
+    await store.save(saved, roomKey);
+    const loaded = await store.load('r1', roomKey);
+    expect(loaded?.state.string.steps[0]?.tempo).toEqual({ resolve: tempo });
+  });
+
   it('clears one room or every room', async () => {
     const store = memoryOwnerStateStore();
     const roomKey = generateRoomKey();

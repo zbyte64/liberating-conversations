@@ -29,8 +29,8 @@ import {
 
 describe('1-2-4-All as data', () => {
   it('is the shipped definition, found by its id', () => {
-    // The library ships thirty structures; 1-2-4-All is still among them.
-    expect(STRUCTURES).toHaveLength(30);
+    // The library ships forty-four structures; 1-2-4-All is still among them.
+    expect(STRUCTURES).toHaveLength(44);
     const parsed = structureDefinitionSchema.parse(oneTwoFourAll);
     expect(findStructure(ONE_TWO_FOUR_ALL_ID)).toEqual(parsed);
     // The shipped definition is the raw data with every default filled in, nothing else.

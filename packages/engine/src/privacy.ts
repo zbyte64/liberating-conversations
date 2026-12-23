@@ -399,11 +399,14 @@ export function redactEventForViewer(
 ): Event {
   switch (event.type) {
     case 'artifactPosted':
+    case 'proposalConfirmed':
     case 'noteEdited':
     case 'noteColored':
     case 'noteMoved':
     case 'noteDeleted':
     case 'noteMarked':
+    case 'topicUpdated':
+    case 'noteReviewed':
     case 'noteKept':
     case 'commitmentMarked':
     case 'voted':

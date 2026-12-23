@@ -10,6 +10,7 @@ import {
   roundCount,
   seatCircle,
   stageOf,
+  openSeatsReservedText,
 } from '#lib/surfaces/spotlight';
 
 describe('the Wise Crowds stage helpers', () => {
@@ -195,6 +196,37 @@ describe('the open-seat circle helper', () => {
     expect(state.chairs.map((chair) => chair.name)).toEqual(['Ada', undefined, undefined]);
   });
 
+  it('reports seats left, seated names and a bound seat’s reservation', () => {
+    const state = openSeatsState({
+      seats: 1,
+      seated: [],
+      ownPeerId: 'bo',
+      agent: false,
+      canFacilitate: true,
+      agentPeers: [],
+      only: ['ada'],
+      nameOf,
+    });
+    expect(state.seatsLeft).toBe(1);
+    expect(state.seatedNames).toEqual([]);
+    expect(state.reservedText).toBe('Only Ada can sit here.');
+    expect(state.canTake).toBe(false);
+    const holder = openSeatsState({
+      seats: 1,
+      seated: ['ada'],
+      ownPeerId: 'ada',
+      agent: false,
+      canFacilitate: false,
+      agentPeers: [],
+      only: ['ada'],
+      nameOf,
+    });
+    expect(holder.mine).toBe(true);
+    expect(holder.seatedNames).toEqual(['Ada']);
+    expect(holder.seatsLeft).toBe(0);
+    expect(holder.reservedText).toBeUndefined();
+  });
+
   it('lets a human facilitator free a seated person’s chair', () => {
     const state = openSeatsState({
       seats: 3,
@@ -208,5 +240,19 @@ describe('the open-seat circle helper', () => {
     expect(state.canFree).toBe(true);
     expect(state.canTake).toBe(true);
     expect(state.mine).toBe(false);
+  });
+});
+
+describe('openSeatsReservedText (ADR 0055)', () => {
+  const nameOf = (peer: string) => ({ ada: 'Ada', bo: 'Bo' })[peer] ?? peer;
+  it('names the bound holder, and says no one can sit when the record is empty', () => {
+    expect(openSeatsReservedText({ only: undefined, nameOf })).toBeUndefined();
+    expect(openSeatsReservedText({ only: ['ada'], nameOf })).toBe('Only Ada can sit here.');
+    expect(openSeatsReservedText({ only: ['ada', 'bo'], nameOf })).toBe(
+      'Only Ada or Bo can sit here.',
+    );
+    expect(openSeatsReservedText({ only: [], nameOf })).toBe(
+      'No one can sit here. The facilitator can finish this structure.',
+    );
   });
 });

@@ -37,6 +37,13 @@ export interface StepGuestProgress {
 }
 
 /** The current step's completion projection, as `libcon://progress` serves it. */
+/** One kept entry whose review date has come (ADR 0051): ids and date, no text. */
+export interface DueReviewProgress {
+  readonly boardId: string;
+  readonly noteId: string;
+  readonly review: string;
+}
+
 export interface StepProgress {
   readonly stepId: string;
   readonly stepTitle: string;
@@ -46,6 +53,8 @@ export interface StepProgress {
   readonly members: readonly StepMemberProgress[];
   /** Guests are listed apart from members: outside the room, never counted in quorums. */
   readonly guests: readonly StepGuestProgress[];
+  /** Kept entries whose review date has come, as the host last surfaced (ADR 0051). */
+  readonly dueForReview: readonly DueReviewProgress[];
 }
 
 /**
@@ -149,5 +158,10 @@ export function progressOf(
     gate: view.gate,
     members,
     guests,
+    dueForReview: (view.dueForReview ?? []).map((entry) => ({
+      boardId: entry.boardId,
+      noteId: entry.noteId,
+      review: entry.review,
+    })),
   };
 }

@@ -80,6 +80,12 @@ function formatRoles(roles) {
       return roles.round === 0
         ? 'roles: facilitator chooses clients'
         : `roles: chosen (round ${roles.round})`;
+    case 'derived':
+      return `roles: derived holder from ${
+        roles.from === undefined
+          ? 'the tally'
+          : `\`${roles.from.artifact}\`.\`${roles.from.column}\``
+      } (most nominations; self-nominee tie-break, then lot)`;
     default:
       return `roles: rotating client (round ${roles.round})`;
   }

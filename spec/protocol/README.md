@@ -206,6 +206,26 @@ tempo step) or `unknown-structure` (no plan). The event `nextChanged { stringInd
 prompt }` replaces the string and refills the summary prompt with the new next structure's
 title.
 
+**Process changes by consent (0.4, ADR 0054).** Additive commands and events on the same
+`flow-command`/`flow-event` bodies. State gains optional `processChanges: ProcessChange[]`
+(`id`, `by`, `at`, `kind` (`extend` | `skip` | `repeat` | `next-structure` | `other`), `where`
+(`step` | `summary`), its scope, structured fields, `status` (`open` | `applied` | `withdrawn` |
+`expired`), public `answers`, and `appliedAt`/`agreedBy`/`withdrawnAt`/`expiredAt`).
+`proposeProcessChange { kind, minutes?, text?, entry?, structure?, following? }` (`contribute`)
+records a question; `answerProcessChange { changeId, option: 'agree' | 'not-yet' | 'object' |
+null }` (`contribute`, eligible humans only, never agents) records a named public answer; and
+`withdrawProcessChange { changeId }` (`contribute`, proposer only) ends it. A structured change
+applies only when every eligible human agrees (an objection cast while eligible keeps blocking
+after removal or loss of `contribute`), through `processApplied { changeId, at, agreedBy }`
+plus the effect it produces (`timerChanged`, the whole step skipped or structure finished,
+`stepStarted` with `from: 'repeat'`, or `nextChanged`); `other` records the agreement with no
+effect. Roster/capability commands re-tally open changes in the same command and apply those
+now agreed; a rekey carries identities in `processChanges`. When an effect cannot run yet, the
+answer is kept and `processBlocked { changeId, reason, detail, at }` records the reason while
+the change stays open. Open changes expire when the step or summary changes. Events
+`processProposed`, `processAnswered`, `processBlocked`, `processWithdrawn` and
+`processApplied` are additive; a peer that ignores them still runs the plan.
+
 **Roles (0.3).** A step may declare `roles` (`round`, `pick: 'rotate'`): the client of each group
 is derived from the group's member order, never stored. A step artifact with `hiddenFrom:
 'client'` is not shown to the group's client in that step, and a client's write to it is refused
@@ -260,10 +280,53 @@ on read.
 null }` (anyone: the group closes its own loops). Events reuse `artifactPosted`, `noteEdited`,
   `noteDeleted` and `noteMarked`. Shipped boards: `parking-lot`, `agreements`, `decisions`.
 - **Categorical and consent choices.** Artifact kind `choice` (`of`, a notes artifact of the same
-  step; `options` 2–8 `{ id, label }`; optional `consent: true`) stores one person's choices as
-  text JSON `{ [noteId]: optionId }`. `choose` (`contribute`, participant scope only) takes
-  `{ artifactId, noteId, option: string | null }`, emitting `chose { artifact }`. `consent: true`
-  fixes the options to `agree`, `not-yet` and `object`; a card is agreed when nobody objects.
+  step; `options` 2–8 `{ id, label }`; optional `consent: true`; ADR 0049) stores one person's
+  choices as text JSON `{ choices: { [noteId]: { option, version, at } }, history: [{ noteId,
+option, version, at }] }`; a legacy `{ [noteId]: optionId }` reads as version 1 with no
+  history. `choose` (`contribute`, participant scope only) takes `{ artifactId, noteId, option:
+string | null }`, emitting `chose { artifact }`; on a consent choice the current proposal
+  version is stamped on the choice. When an amendment changes a versioned proposal's text,
+  `Artifact.version` increments, verdicts on older versions stop counting, and their tally
+  stays in `history` and in readable/export output (D5). `consent: true` fixes the options to
+  `agree`, `not-yet` and `object`; a card is `agreed` only when every eligible person chose
+  `agree` on the current version, `clarify` when a `not-yet` asks to be heard, `objected` for
+  an objection, `awaiting` until every prior objector clears and the proposer confirms an
+  amended version, `deferred` for an agreed defer strategy, `waiting` while someone has not
+  answered (shown as "no answer yet", never as `not-yet` or consent), and `unanswered` with no
+  answers. Prior objectors are owners whose latest cast on any version is `object` (a
+  pre-reveal change to agree is not an objection; an amendment with no objection needs no
+  confirmation); a cast made while its owner was eligible stays an objection if they later
+  lose `contribute` or leave. A cast on a revisited consent step extends the newest record in
+  `state.outputs`, keeping earlier verdicts and history.
+- **Versioned proposals, two-sided resolution and the re-consent loop.** A `notes` artifact may
+  declare `versioned`, `review`, `driver`, `rules` and `retires` (requires `versioned`);
+  `postNote` accepts `review`, `driver`, `rule` and `retires`; `editNote` accepts
+  `review`/`driver`/`rule`/`retires` and bumps `version` when a `versioned` card's text, rule
+  or retires list changes. `confirmProposal { artifactId, noteId, version? }` (`contribute`, relayable,
+  author only; `proposalConfirmed { artifact }`) is the proposer's side of the two-sided check.
+  A step may declare `loop: { while: 'consent-unresolved', proposals, questions?, resolve?,
+onlyUnresolved?, max? }` (`max` default 3): the engine routes a `not-yet` back to `questions`,
+  any objection or unconfirmed amendment to `resolve`, and carries only unresolved proposals when
+  `onlyUnresolved` is true; state `stepVisits` counts passes, and at `max` the loop stops,
+  unresolved proposals stay unrecorded, and the round moves on to `decide`. `FlowView` exposes
+  `consentLoop { max, passes }`. `recordDecisions { proposals, boardId? }` (`facilitate`,
+  idempotent; only on a step declaring `recordDecisions: proposals` and while no consent choice
+  over those proposals is held or gate-open) records agreed proposals as decisions with their
+  review date (on the `decisions` side board when present, and in the step's `decisions` notes
+  artifact); a proposal card's own versioned `retires: [{ boardId?, noteId }]` list is applied
+  through `recordAgreedDecision` (no `retires` command argument), and `finishStructure` records
+  agreed decisions for a structure declaring recording. A recorded decision card cannot be
+  edited or deleted (`invalid`). A consent `choice` step with `async` or `cohort` tempo must use
+  gate `silence: 'not-yet'`; another silence is a validation error at schema, plan,
+  expanded-string and tempo-override levels. When a consent gate closes at its deadline under a
+  room-agreed decision carrying `rule: 'lazy-consent'` (seeded from the ledger or recorded by the
+  engine), a `lazyConsented { record: { entry, stepId, artifactId, nodeId?, peers, versions, at }
+}` event is appended to state `lazyConsents`; those peers count as consent for the captured
+  proposal versions only, and readable/export output says so (grouped once per step without
+  held values; superseded lines always mark the old tally kept in the trail). Without that rule
+  the consent gate stays open past its deadline and silence remains unanswered. Guest read-backs
+  filter choices to the proposal's current version; `proposalConfirmed` is redacted like other
+  artifact events.
 - **Sentence composer and per-slot votes.** `notes` gains `prefix` (1–60), `slots` (2–6
   `{ id, label, prefix? }`) and `sentence` (1–300, `{slotId}` placeholders, every slot used once).
   `postNote` takes `slot` (required when the artifact declares slots); the value carries `slot`.
@@ -285,13 +348,16 @@ step: 10 }` is ten $10 chips. On a budget (`step > 1`) a repeated `vote` on the 
   (`contribute`; not on one's own commitment) records the sender as a helper; event
   `commitmentJoined { stepId, artifactId, owner, helper, joined }`; state list `joins:
 { stepId, artifactId, owner, helpers }[]`.
-- **Open seats.** `roles` gains `pick: 'open'` with `seats` (3–8), a single sitting (`round: 1`)
+- **Open seats.** `roles` gains `pick: 'open'` with `seats` (1–8), a single sitting (`round: 1`)
   and the whole room in one group. Nobody is chosen: `takeSeat {}` (`contribute`) takes a free
   seat, `leaveSeat {}` gives it up, and a facilitator may name `peer` in `leaveSeat` to free
-  someone who is away. A full circle refuses `takeSeat` until somebody leaves; agents never take
-  a seat (`invalid`). State list `openSeats: { stringIndex, stepId, seated: peer[] }[]`; events
-  `seatTaken` and `seatLeft` with `{ stringIndex, stepId, peer }`. A departure from the roster
-  frees the seat.
+  someone who is away (refused on a step with a `writer: 'role'` artifact). A full circle
+  refuses `takeSeat` until somebody leaves; agents never take a seat (`invalid`). An open seat
+  may declare `sameAs: '<stepId>'` (an earlier open-seat step of the structure): only a person
+  who held that step's seat when it ended may sit (`invalid` otherwise). State list `openSeats:
+{ stringIndex, stepId, seated: peer[], closed?: peer[] }[]`; events `seatTaken`, `seatLeft`
+  `{ stringIndex, stepId, peer }` and `seatsClosed { stringIndex, stepId, seated }`. A
+  departure from the roster frees the live seat and keeps `closed`.
 - **Value-chain links.** `links` relations gain `depends-on`: `knows`, `influences`, `advises`,
   `depends-on`.
 - **Builder metadata and recipes.** A structure definition declares `serves` (1–3 rungs of the

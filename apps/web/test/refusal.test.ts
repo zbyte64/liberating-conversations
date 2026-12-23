@@ -30,6 +30,13 @@ const CODES = [
   'already-nudged',
   'digest-too-soon',
   'anonymous-closed',
+  'no-speakers',
+  'turn-active',
+  'no-turn',
+  'not-your-turn',
+  'turn-untimed',
+  'turn-not-silent',
+  'turn-no-pass',
 ];
 
 describe('refusal sentences', () => {
@@ -42,5 +49,14 @@ describe('refusal sentences', () => {
 
   it('falls back to the generic sentence for a code it does not know', () => {
     expect(refusalSentence('some-future-code')).toBe(GENERIC);
+  });
+
+  it('tells a non-holder of a role-scoped writer how to take the seat', () => {
+    expect(refusalSentence('missing-capability', { seatWriter: true })).toBe(
+      'Only the person in the seat writes here — take the seat to write',
+    );
+    expect(refusalSentence('invalid', { seatWriter: true })).toBe(
+      'That does not fit the current step. Check the step and try again.',
+    );
   });
 });

@@ -176,10 +176,14 @@ describe('§9 generalised routing', () => {
 });
 
 describe('§13 open seats', () => {
-  it('accepts roles open with seats 3–8 in an all-hands step and preserves defaults', () => {
+  it('accepts roles open with seats 1–8 in an all-hands step and preserves defaults', () => {
     const parsed = structureDefinitionSchema.parse(
       tiny({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'open', seats: 4 } }),
     );
+    expect(
+      valid({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'open', seats: 1 } }),
+      'one open seat is allowed',
+    ).toBe(true);
     expect(parsed.steps[0]?.roles).toEqual({ round: 1, pick: 'open', seats: 4 });
     expect(valid({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'rotate' } })).toBe(true);
     expect(valid({ grouping: { kind: 'all' }, roles: { round: 0, pick: 'chosen' } })).toBe(true);
@@ -187,7 +191,7 @@ describe('§13 open seats', () => {
 
   it('refuses misses on seats, round, grouping and other picks', () => {
     expect(valid({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'open' } })).toBe(false);
-    for (const seats of [2, 9]) {
+    for (const seats of [0, 9]) {
       expect(valid({ grouping: { kind: 'all' }, roles: { round: 1, pick: 'open', seats } })).toBe(
         false,
       );

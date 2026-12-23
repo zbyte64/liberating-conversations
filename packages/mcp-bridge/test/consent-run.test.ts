@@ -1,10 +1,12 @@
 /**
- * A simulated headless Consent Round (contract §4): a real headless bridge over MCP, three
- * invited members, a fake Artifact `window.storage` populated exactly as the consent-round
- * page writes it (`.omp/skills/libcon-steward/SKILL.md` §6), and a scripted steward that reads
- * `libcon://contract`, lists shared `contrib/` keys, binds codes with `member_for_code`, relays
- * proposals and consent verbatim with `onBehalfOf`, closes the gates and advances, then reads
- * the revealed verdicts.
+ * A simulated headless Consent Round v2 (ADR 0049; contract §4): a real headless bridge over
+ * MCP, three invited members, a fake Artifact `window.storage` populated exactly as the
+ * consent-round page writes it (`.omp/skills/libcon-steward/reference/headless-consent-round.md`
+ * §6), and a scripted steward that reads `libcon://contract`, lists shared `contrib/` keys,
+ * binds codes with `member_for_code`, relays proposals, clarifying questions and replies,
+ * held reactions, consent, amendments and strategies, edits and confirms the amended proposal,
+ * re-consents on unresolved proposals, records agreed decisions, closes the gates and
+ * advances, then reads the revealed verdicts.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -184,8 +186,12 @@ describe('simulated headless Consent Round', () => {
                 carryOver: [],
                 tempo: {
                   propose: { kind: 'async', gate: { hand: true } },
-                  consent: { kind: 'async', gate: { hand: true } },
-                  rework: { kind: 'async', gate: { hand: true } },
+                  clarify: { kind: 'async', gate: { hand: true } },
+                  reactions: { kind: 'async', gate: { hand: true, silence: 'not-yet' } },
+                  consent: { kind: 'async', gate: { hand: true, silence: 'not-yet' } },
+                  resolve: { kind: 'async', gate: { hand: true, silence: 'not-yet' } },
+                  reconsent: { kind: 'async', gate: { hand: true, silence: 'not-yet' } },
+                  decide: { kind: 'async', gate: { hand: true } },
                 },
               },
             ],
@@ -307,8 +313,247 @@ describe('simulated headless Consent Round', () => {
         [...proposalsByMember.values()].flat().sort(),
       );
 
+      const proposalIdByText = new Map(
+        relayedProposals.map((proposal) => [proposal.text, proposal.noteId as string]),
+      );
+      const proposalOne = proposalIdByText.get('We propose that we publish on Friday') as string;
+      const proposalTwo = proposalIdByText.get(
+        'We propose that we keep a written agenda',
+      ) as string;
+      const proposalThree = proposalIdByText.get('We propose that we meet monthly') as string;
+      expect(proposalOne && proposalTwo && proposalThree).toBeTruthy();
+      const nameOfPeer = new Map(members.map((member) => [member.peer, member.name]));
+      const ownerOf = new Map(
+        relayedProposals.map((proposal) => [proposal.noteId as string, proposal.owner]),
+      );
+      const prefixOfPeer = new Map<string, string>();
+      for (const member of members) {
+        prefixOfPeer.set(member.peer, await hashPrefix(member.code));
+      }
+      const pageOf = (peerId: string): PageStorage => pages.get(peerId) as PageStorage;
+      const writeContribution = async (
+        peerId: string,
+        name: string,
+        value: unknown,
+      ): Promise<void> => {
+        const prefixOnKey = prefixOfPeer.get(peerId) as string;
+        await pageOf(peerId).set(`contrib/${prefixOnKey}/${name}`, JSON.stringify(value), true);
+      };
+      const contributionsWith = async <T>(
+        name: string,
+      ): Promise<Array<{ readonly peer: string; readonly value: T }>> => {
+        const keys = (await steward.list('contrib/', true)).filter((key) =>
+          key.endsWith(`/${name}`),
+        );
+        const found: Array<{ readonly peer: string; readonly value: T }> = [];
+        for (const key of keys) {
+          const prefixOnKey = key.split('/')[1] as string;
+          const bound = bindings.get(prefixOnKey);
+          if (bound === undefined) throw new Error(`unbound contrib prefix ${prefixOnKey}`);
+          found.push({
+            peer: bound.peer,
+            value: JSON.parse(await steward.get(key, true)) as T,
+          });
+        }
+        return found;
+      };
+      const proposalCards = () =>
+        [proposalOne, proposalTwo, proposalThree].map((noteId) => {
+          const owner = ownerOf.get(noteId) as string;
+          return {
+            noteId,
+            text: (relayedProposals.find((proposal) => proposal.noteId === noteId)?.text ??
+              '') as string,
+            author: nameOfPeer.get(owner) as string,
+            owner,
+            version: 1,
+          };
+        });
+
       await callTool(client, 'closeGate', {});
       expect(peer.view.stepId).toBe('propose');
+      await callTool(client, 'advance_step', { action: 'advance' });
+      expect(peer.view.stepId).toBe('clarify');
+
+      // ---- clarify step: questions hang on proposals, the author replies with replyTo
+      const clarifyContract = (await readResource(client, 'libcon://contract')) as ContractView;
+      expect(clarifyContract.stepId).toBe('clarify');
+      await steward.set(
+        'round',
+        JSON.stringify({
+          phase: 'clarify',
+          prompt: clarifyContract.prompt,
+          prefix,
+          proposals: proposalCards(),
+          questions: [],
+          replies: [],
+          privacy: PRIVACY,
+        }),
+        true,
+      );
+      const questionWrites = [
+        {
+          peer: members[2]!.peer,
+          proposalId: proposalOne,
+          text: 'Who sends the Friday note?',
+        },
+        {
+          peer: members[0]!.peer,
+          proposalId: proposalTwo,
+          text: 'Does the agenda include decisions?',
+        },
+      ];
+      for (const peerId of new Set(questionWrites.map((item) => item.peer))) {
+        await writeContribution(
+          peerId,
+          'questions',
+          questionWrites
+            .filter((item) => item.peer === peerId)
+            .map((item) => ({ proposalId: item.proposalId, text: item.text })),
+        );
+      }
+      const questionContribs =
+        await contributionsWith<Array<{ readonly proposalId: string; readonly text: string }>>(
+          'questions',
+        );
+      expect(questionContribs).toHaveLength(2);
+      for (const entry of questionContribs) {
+        await callTool(client, 'post_note', {
+          artifactId: 'questions',
+          attachedTo: entry.peer === members[2]!.peer ? proposalOne : proposalTwo,
+          text: entry.value[0]?.text,
+          onBehalfOf: entry.peer,
+        });
+      }
+      const questionArtifacts = peer.state.artifacts.filter(
+        (artifact) =>
+          artifact.artifactId === 'questions' &&
+          artifact.stepId === 'clarify' &&
+          artifact.replyTo === undefined,
+      );
+      expect(questionArtifacts).toHaveLength(2);
+      const questionIdByText = new Map(
+        questionArtifacts.map((artifact) => [artifact.text, artifact.noteId as string]),
+      );
+      const questionOne = questionIdByText.get('Who sends the Friday note?') as string;
+      const questionTwo = questionIdByText.get('Does the agenda include decisions?') as string;
+      expect(questionOne && questionTwo).toBeTruthy();
+      const replyWrites = [
+        {
+          peer: members[0]!.peer,
+          replyTo: questionOne,
+          proposalId: proposalOne,
+          text: 'I will send it on Friday afternoon.',
+        },
+        {
+          peer: members[1]!.peer,
+          replyTo: questionTwo,
+          proposalId: proposalTwo,
+          text: 'Yes, every decision goes on the agenda.',
+        },
+      ];
+      for (const member of members) {
+        const replies = replyWrites
+          .filter((item) => item.peer === member.peer)
+          .map((item) => ({
+            replyTo: item.replyTo,
+            proposalId: item.proposalId,
+            text: item.text,
+          }));
+        if (replies.length > 0) await writeContribution(member.peer, 'replies', replies);
+      }
+      for (const entry of await contributionsWith<
+        Array<{ readonly replyTo: string; readonly proposalId: string; readonly text: string }>
+      >('replies')) {
+        for (const reply of entry.value) {
+          await callTool(client, 'post_note', {
+            artifactId: 'questions',
+            attachedTo: reply.proposalId,
+            text: reply.text,
+            replyTo: reply.replyTo,
+            onBehalfOf: entry.peer,
+          });
+        }
+      }
+      const replyArtifacts = peer.state.artifacts.filter(
+        (artifact) => artifact.artifactId === 'questions' && artifact.stepId === 'clarify',
+      );
+      expect(replyArtifacts).toHaveLength(4);
+      for (const artifact of replyArtifacts) expect(artifact.relayedBy).toBe(peer.peerId);
+      await steward.set(
+        'round',
+        JSON.stringify({
+          phase: 'clarify',
+          prompt: clarifyContract.prompt,
+          prefix,
+          proposals: proposalCards(),
+          questions: questionWrites.map((item) => ({
+            noteId: questionIdByText.get(item.text),
+            proposalId: item.proposalId,
+            text: item.text,
+            author: nameOfPeer.get(item.peer),
+            owner: item.peer,
+          })),
+          replies: replyWrites.map((item) => ({
+            replyTo: item.replyTo,
+            proposalId: item.proposalId,
+            text: item.text,
+            author: nameOfPeer.get(item.peer),
+            owner: item.peer,
+          })),
+          people: Object.fromEntries(nameOfPeer.entries()),
+          privacy: PRIVACY,
+        }),
+        true,
+      );
+      await callTool(client, 'advance_step', { action: 'advance' });
+      expect(peer.view.stepId).toBe('reactions');
+
+      // ---- reactions step: held notes attached to proposals
+      const reactionsContract = (await readResource(client, 'libcon://contract')) as ContractView;
+      expect(reactionsContract.stepId).toBe('reactions');
+      const reactionWrites = [
+        { peer: members[0]!.peer, proposalId: proposalOne, text: 'Friday works for me.' },
+        { peer: members[1]!.peer, proposalId: proposalOne, text: 'I worry about the deadline.' },
+        { peer: members[2]!.peer, proposalId: proposalTwo, text: 'An agenda helps me prepare.' },
+      ];
+      for (const peerId of new Set(reactionWrites.map((item) => item.peer))) {
+        const map: Record<string, string> = {};
+        for (const item of reactionWrites.filter((entry) => entry.peer === peerId)) {
+          map[item.proposalId] = item.text;
+        }
+        await writeContribution(peerId, 'reactions', map);
+      }
+      for (const entry of await contributionsWith<Record<string, string>>('reactions')) {
+        for (const [noteId, text] of Object.entries(entry.value)) {
+          await callTool(client, 'post_note', {
+            artifactId: 'reactions',
+            attachedTo: noteId,
+            text,
+            onBehalfOf: entry.peer,
+          });
+        }
+      }
+      const reactionArtifacts = peer.state.artifacts.filter(
+        (artifact) => artifact.artifactId === 'reactions' && artifact.stepId === 'reactions',
+      );
+      expect(reactionArtifacts).toHaveLength(3);
+      for (const artifact of reactionArtifacts) {
+        expect(artifact.held).toBe(true);
+        expect(artifact.relayedBy).toBe(peer.peerId);
+      }
+      await steward.set(
+        'round',
+        JSON.stringify({
+          phase: 'reactions',
+          prompt: reactionsContract.prompt,
+          prefix,
+          proposals: proposalCards(),
+          people: Object.fromEntries(nameOfPeer.entries()),
+          privacy: PRIVACY,
+        }),
+        true,
+      );
       await callTool(client, 'advance_step', { action: 'advance' });
       expect(peer.view.stepId).toBe('consent');
 
@@ -325,57 +570,50 @@ describe('simulated headless Consent Round', () => {
       expect(over.map((card) => card.text).sort()).toEqual(
         [...proposalsByMember.values()].flat().sort(),
       );
-      const noteByText = new Map(over.map((card) => [card.text, card.noteId]));
-      const proposalOne = noteByText.get('We propose that we publish on Friday') as string;
-      const proposalTwo = noteByText.get('We propose that we keep a written agenda') as string;
-      const proposalThree = noteByText.get('We propose that we meet monthly') as string;
-      expect(proposalOne && proposalTwo && proposalThree).toBeTruthy();
       await steward.set(
         'round',
         JSON.stringify({
           phase: 'consent',
           prompt: consentContract.prompt,
           prefix,
-          proposals: over.map((card) => ({
-            noteId: card.noteId,
-            text: card.text,
-            author: card.ownerName,
-          })),
+          proposals: proposalCards(),
+          people: Object.fromEntries(nameOfPeer.entries()),
           privacy: PRIVACY,
         }),
         true,
       );
 
-      const consentByMember = new Map<string, Record<string, string>>([
-        [members[0]!.peer, { [proposalOne]: 'agree', [proposalTwo]: 'agree' }],
-        [members[1]!.peer, { [proposalOne]: 'agree', [proposalTwo]: 'object' }],
-        [members[2]!.peer, { [proposalOne]: 'agree' }],
+      const consentByMember = new Map<string, Record<string, { option: string; version: number }>>([
+        [
+          members[0]!.peer,
+          {
+            [proposalOne]: { option: 'agree', version: 1 },
+            [proposalTwo]: { option: 'agree', version: 1 },
+          },
+        ],
+        [
+          members[1]!.peer,
+          {
+            [proposalOne]: { option: 'agree', version: 1 },
+            [proposalTwo]: { option: 'object', version: 1 },
+          },
+        ],
+        [members[2]!.peer, { [proposalOne]: { option: 'agree', version: 1 } }],
       ]);
       for (const member of members) {
-        const page = pages.get(member.peer) as PageStorage;
-        const memberPrefix = await hashPrefix(member.code);
-        await page.set(
-          `contrib/${memberPrefix}/consent`,
-          JSON.stringify(consentByMember.get(member.peer)),
-          true,
-        );
+        await writeContribution(member.peer, 'consent', consentByMember.get(member.peer));
       }
 
-      const consentKeys = (await steward.list('contrib/', true)).filter((key) =>
-        key.endsWith('/consent'),
-      );
-      expect(consentKeys).toHaveLength(3);
-      for (const key of consentKeys) {
-        const prefixOnKey = key.split('/')[1] as string;
-        const bound = bindings.get(prefixOnKey);
-        if (bound === undefined) throw new Error(`unbound contrib prefix ${prefixOnKey}`);
-        const choices = JSON.parse(await steward.get(key, true)) as Record<string, string>;
-        for (const [noteId, option] of Object.entries(choices)) {
+      for (const entry of await contributionsWith<
+        Record<string, { option?: string; version?: number } | string>
+      >('consent')) {
+        for (const [noteId, rawChoice] of Object.entries(entry.value)) {
+          const option = typeof rawChoice === 'string' ? rawChoice : (rawChoice.option as string);
           await callTool(client, 'choose', {
             artifactId: 'verdict',
             noteId,
             option,
-            onBehalfOf: bound.peer,
+            onBehalfOf: entry.peer,
           });
         }
       }
@@ -401,7 +639,7 @@ describe('simulated headless Consent Round', () => {
       await callTool(client, 'closeGate', {});
       expect(peer.view.stepId).toBe('consent');
       await callTool(client, 'advance_step', { action: 'advance' });
-      expect(peer.view.stepId).toBe('rework');
+      expect(peer.view.stepId).toBe('resolve');
 
       // ---- revealed verdicts
       const stepAfter = (await readResource(client, 'libcon://step')) as StepView;
@@ -428,54 +666,310 @@ describe('simulated headless Consent Round', () => {
         expect(value.relayedBy).toBe(peer.peerId);
       }
 
-      const reworkContract = (await readResource(client, 'libcon://contract')) as ContractView;
-      expect(reworkContract.stepId).toBe('rework');
-      expect(reworkContract.inputs.find((input) => input.kind === 'choose')?.held).toBe(false);
+      // ---- resolve step: amendment + strategy, edit (new version), confirmation, clear
+      const resolveContract = (await readResource(client, 'libcon://contract')) as ContractView;
+      expect(resolveContract.stepId).toBe('resolve');
+      expect(
+        resolveContract.inputs.find(
+          (input) => input.kind === 'choose' && input.artifactId === 'verdict',
+        )?.held,
+      ).toBe(false);
+      const resolvePrompt = resolveContract.prompt;
+      await writeContribution(members[1]!.peer, 'amendments', [
+        {
+          key: 'amend-one',
+          proposalId: proposalTwo,
+          text: 'Make the agenda a standing weekly item.',
+          strategy: 'modify',
+        },
+      ]);
+      for (const entry of await contributionsWith<
+        Array<{
+          readonly proposalId: string;
+          readonly text: string;
+          readonly strategy: string;
+        }>
+      >('amendments')) {
+        for (const amendment of entry.value) {
+          await callTool(client, 'post_note', {
+            artifactId: 'amendments',
+            attachedTo: amendment.proposalId,
+            text: amendment.text,
+            onBehalfOf: entry.peer,
+          });
+        }
+      }
+      const amendmentArtifacts = peer.state.artifacts.filter(
+        (artifact) => artifact.artifactId === 'amendments' && artifact.stepId === 'resolve',
+      );
+      expect(amendmentArtifacts).toHaveLength(1);
+      const amendmentId = amendmentArtifacts[0]?.noteId as string;
+      await callTool(client, 'choose', {
+        artifactId: 'strategy',
+        noteId: amendmentId,
+        option: 'modify',
+        onBehalfOf: members[1]!.peer,
+      });
+      const strategyArtifacts = peer.state.artifacts.filter(
+        (artifact) => artifact.artifactId === 'strategy' && artifact.stepId === 'resolve',
+      );
+      expect(strategyArtifacts).toHaveLength(1);
+      expect(strategyArtifacts[0]?.relayedBy).toBe(peer.peerId);
 
-      // The steward publishes the revealed phase with verbatim proposals and tallies.
-      const tallies: Record<string, Record<string, number>> = {};
-      for (const card of cards) {
-        tallies[card.noteId] = {
-          agree: card.tallies.find((tally) => tally.option === 'agree')?.count ?? 0,
-          'not-yet': card.tallies.find((tally) => tally.option === 'not-yet')?.count ?? 0,
-          object: card.tallies.find((tally) => tally.option === 'object')?.count ?? 0,
-        };
+      const newProposalTwoText = 'We propose that we keep a written agenda every week';
+      await writeContribution(members[1]!.peer, 'proposalEdits', {
+        [proposalTwo]: newProposalTwoText,
+      });
+      for (const entry of await contributionsWith<Record<string, string>>('proposalEdits')) {
+        for (const [noteId, text] of Object.entries(entry.value)) {
+          await callTool(client, 'edit_note', {
+            artifactId: 'proposals',
+            noteId,
+            text,
+            onBehalfOf: entry.peer,
+          });
+        }
+      }
+      const editedProposal = peer.state.artifacts
+        .filter(
+          (artifact) =>
+            artifact.artifactId === 'proposals' &&
+            artifact.noteId === proposalTwo &&
+            artifact.deleted !== true,
+        )
+        .sort((first, second) => (second.version ?? 1) - (first.version ?? 1))[0];
+      expect(editedProposal?.text).toBe(newProposalTwoText);
+      expect(editedProposal?.version).toBe(2);
+
+      await writeContribution(members[1]!.peer, 'confirmations', { [proposalTwo]: 2 });
+      for (const entry of await contributionsWith<Record<string, number>>('confirmations')) {
+        for (const [noteId, version] of Object.entries(entry.value)) {
+          await callTool(client, 'confirm_proposal', {
+            artifactId: 'proposals',
+            noteId,
+            version,
+            onBehalfOf: entry.peer,
+          });
+        }
+      }
+      const confirmedProposal = peer.state.artifacts
+        .filter(
+          (artifact) =>
+            artifact.artifactId === 'proposals' &&
+            artifact.noteId === proposalTwo &&
+            artifact.deleted !== true,
+        )
+        .sort((first, second) => (second.version ?? 1) - (first.version ?? 1))[0];
+      expect(confirmedProposal?.confirmedVersion).toBe(2);
+
+      // The objector clears the objection on the new version; the page records the version so
+      // earlier answers no longer count.
+      await writeContribution(members[1]!.peer, 'consent', {
+        [proposalOne]: { option: 'agree', version: 1 },
+        [proposalTwo]: { option: 'agree', version: 2 },
+      });
+      const versionOfProposal = (noteId: string): number => {
+        const latest = peer.state.artifacts
+          .filter(
+            (artifact) =>
+              artifact.artifactId === 'proposals' &&
+              artifact.noteId === noteId &&
+              artifact.deleted !== true,
+          )
+          .sort((first, second) => (second.version ?? 1) - (first.version ?? 1))[0];
+        return latest?.version ?? 1;
+      };
+      for (const entry of await contributionsWith<
+        Record<string, { option?: string; version?: number } | string>
+      >('consent')) {
+        for (const [noteId, rawChoice] of Object.entries(entry.value)) {
+          const choice =
+            typeof rawChoice === 'string'
+              ? { option: rawChoice, version: 1 }
+              : { option: rawChoice.option as string, version: rawChoice.version ?? 1 };
+          if (choice.version !== versionOfProposal(noteId)) continue;
+          await callTool(client, 'choose', {
+            artifactId: 'verdict',
+            noteId,
+            option: choice.option,
+            onBehalfOf: entry.peer,
+          });
+        }
       }
       await steward.set(
         'round',
         JSON.stringify({
-          phase: 'revealed',
-          prompt: consentContract.prompt,
+          phase: 'resolve',
+          prompt: resolvePrompt,
           prefix,
-          proposals: cards.map((card) => ({
-            noteId: card.noteId,
-            text: card.text,
-            author: card.ownerName,
-          })),
-          tallies,
+          proposals: proposalCards().map((card) =>
+            card.noteId === proposalTwo
+              ? { ...card, text: newProposalTwoText, version: 2, confirmed: true }
+              : card,
+          ),
+          amendments: [
+            {
+              noteId: amendmentId,
+              proposalId: proposalTwo,
+              text: 'Make the agenda a standing weekly item.',
+              author: members[1]!.name,
+              owner: members[1]!.peer,
+              strategy: 'modify',
+            },
+          ],
+          people: Object.fromEntries(nameOfPeer.entries()),
           privacy: PRIVACY,
         }),
         true,
       );
-      const publishedRound = JSON.parse(await steward.get('round', true)) as {
+      await callTool(client, 'advance_step', { action: 'advance' });
+      expect(peer.view.stepId).toBe('reconsent');
+
+      // ---- reconsent step: only unresolved proposals are carried
+      const reconsentContract = (await readResource(client, 'libcon://contract')) as ContractView;
+      expect(reconsentContract.stepId).toBe('reconsent');
+      const reconsentChoose = reconsentContract.inputs.find(
+        (input) => input.kind === 'choose' && input.artifactId === 'reconsent',
+      );
+      expect(reconsentChoose).toMatchObject({ held: true, reveal: 'step-end' });
+      expect(reconsentChoose?.over?.map((card) => card.text)).toEqual([newProposalTwoText]);
+      await steward.set(
+        'round',
+        JSON.stringify({
+          phase: 'reconsent',
+          prompt: reconsentContract.prompt,
+          prefix,
+          proposals: [
+            {
+              noteId: proposalTwo,
+              text: newProposalTwoText,
+              author: members[1]!.name,
+              owner: members[1]!.peer,
+              version: 2,
+              confirmed: true,
+            },
+          ],
+          people: Object.fromEntries(nameOfPeer.entries()),
+          privacy: PRIVACY,
+        }),
+        true,
+      );
+      for (const member of members) {
+        await writeContribution(member.peer, 'reconsent', {
+          [proposalTwo]: { option: 'agree', version: 2 },
+        });
+      }
+      for (const entry of await contributionsWith<
+        Record<string, { option?: string; version?: number } | string>
+      >('reconsent')) {
+        for (const [noteId, rawChoice] of Object.entries(entry.value)) {
+          const option = typeof rawChoice === 'string' ? rawChoice : (rawChoice.option as string);
+          await callTool(client, 'choose', {
+            artifactId: 'reconsent',
+            noteId,
+            option,
+            onBehalfOf: entry.peer,
+          });
+        }
+      }
+      const reconsentValues = peer.state.artifacts.filter(
+        (artifact) => artifact.artifactId === 'reconsent' && artifact.stepId === 'reconsent',
+      );
+      expect(reconsentValues).toHaveLength(3);
+      for (const value of reconsentValues) expect(value.held).toBe(true);
+      await callTool(client, 'closeGate', {});
+      await callTool(client, 'advance_step', { action: 'advance' });
+      expect(peer.view.stepId).toBe('decide');
+
+      // ---- decide step: agreed proposals are recorded as decisions (idempotently)
+      const decideContract = (await readResource(client, 'libcon://contract')) as ContractView;
+      expect(decideContract.stepId).toBe('decide');
+      const decisions = peer.state.artifacts.filter(
+        (artifact) =>
+          artifact.artifactId === 'decisions' &&
+          artifact.stepId === 'decide' &&
+          artifact.deleted !== true,
+      );
+      expect(decisions.map((decision) => decision.text).sort()).toEqual(
+        ['We propose that we publish on Friday', newProposalTwoText].sort(),
+      );
+      const recordedAgain = await callTool(client, 'record_decisions', {
+        proposals: 'proposals',
+      });
+      expect(recordedAgain).toEqual({ recorded: 'proposals' });
+      const afterRecordAgain = peer.state.artifacts.filter(
+        (artifact) =>
+          artifact.artifactId === 'decisions' &&
+          artifact.stepId === 'decide' &&
+          artifact.deleted !== true,
+      );
+      expect(afterRecordAgain).toHaveLength(decisions.length);
+      await steward.set(
+        'round',
+        JSON.stringify({
+          phase: 'decide',
+          prompt: decideContract.prompt,
+          prefix,
+          proposals: [
+            {
+              noteId: proposalOne,
+              text: 'We propose that we publish on Friday',
+              author: members[0]!.name,
+              owner: members[0]!.peer,
+              version: 1,
+              outcome: 'agreed',
+            },
+            {
+              noteId: proposalTwo,
+              text: newProposalTwoText,
+              author: members[1]!.name,
+              owner: members[1]!.peer,
+              version: 2,
+              outcome: 'agreed',
+              confirmed: true,
+            },
+            {
+              noteId: proposalThree,
+              text: 'We propose that we meet monthly',
+              author: members[2]!.name,
+              owner: members[2]!.peer,
+              version: 1,
+              outcome: 'unanswered',
+            },
+          ],
+          decisions: decisions.map((decision) => ({
+            noteId: decision.noteId,
+            text: decision.text,
+            review: decision.review,
+            rule: decision.rule,
+          })),
+          people: Object.fromEntries(nameOfPeer.entries()),
+          privacy: PRIVACY,
+        }),
+        true,
+      );
+      const decideRound = JSON.parse(await steward.get('round', true)) as {
         phase: string;
-        proposals: Array<{ noteId: string; text: string; author: string }>;
-        tallies: Record<string, Record<string, number>>;
+        decisions: Array<{ text: string }>;
         privacy: string;
       };
-      expect(publishedRound.phase).toBe('revealed');
-      expect(publishedRound.privacy).toBe(PRIVACY);
-      expect(publishedRound.proposals.map((proposal) => proposal.text).sort()).toEqual(
-        [...proposalsByMember.values()].flat().sort(),
+      expect(decideRound.phase).toBe('decide');
+      expect(decideRound.decisions.map((decision) => decision.text).sort()).toEqual(
+        ['We propose that we publish on Friday', newProposalTwoText].sort(),
       );
-      expect(publishedRound.tallies[proposalOne]).toEqual({ agree: 3, 'not-yet': 0, object: 0 });
-      expect(publishedRound.tallies[proposalTwo]).toEqual({ agree: 1, 'not-yet': 0, object: 1 });
-      expect(publishedRound.tallies[proposalThree]).toEqual({ agree: 0, 'not-yet': 0, object: 0 });
+      await steward.set(
+        'round',
+        JSON.stringify({ phase: 'closed', prompt: '', prefix, privacy: PRIVACY }),
+        true,
+      );
+      expect((JSON.parse(await steward.get('round', true)) as { phase: string }).phase).toBe(
+        'closed',
+      );
 
       // The documented storage schema: only `round` and `contrib/...` shared, no codes shared.
       const sharedKeys = await steward.list('', true);
       const allContribKeys = await steward.list('contrib/', true);
-      expect(allContribKeys).toHaveLength(6);
+      expect(allContribKeys).toHaveLength(19);
       expect(sharedKeys).toEqual(['round', ...allContribKeys].sort());
       expect(sharedKeys.some((key) => key.startsWith('member/'))).toBe(false);
       for (const member of members) {

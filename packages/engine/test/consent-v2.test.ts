@@ -1,0 +1,1083 @@
+/**
+ * Consent Round v2 (ADR 0049): proposal versions keep old tallies in the trail, a two-sided
+ * resolution needs the objector's clear and the proposer's confirmation, the re-consent loop
+ * follows the published rule on amended/objected proposals only, an async consent gate must
+ * use `silence: not-yet`, and lazy consent applies only when the room itself agreed to it.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  consentStateOf,
+  DEFAULT_MEMBER_CAPABILITIES,
+  fixedClock,
+  HOST_CAPABILITIES,
+  lazyConsentRuleOf,
+  linesOf,
+  parseChoiceValue,
+  SessionHost,
+  type Command,
+  type LsStringPlan,
+  type SessionMember,
+  type StructurePlan,
+} from '../src/index.js';
+import {
+  consentRoundDefinition,
+  findStructure,
+  structureDefinitionSchema,
+  structurePlanSchema,
+  summarizeStructure,
+} from '@libcon/structures';
+import { lookup } from './fixtures.js';
+
+const HOST_SCOPES = [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES];
+
+function hostFor(options: { readonly ledger?: never } = {}): {
+  host: SessionHost;
+  clock: ReturnType<typeof fixedClock>;
+} {
+  const clock = fixedClock(10_000);
+  const host = new SessionHost({
+    sessionId: 'consent-v2',
+    stateHost: 'alice',
+    clock,
+    rateLimit: { burst: 1000, perSecond: 1000 },
+  });
+  const hostMember: SessionMember = {
+    peer: 'alice',
+    name: 'Alice',
+    capabilities: HOST_SCOPES,
+    agent: false,
+    joinedAt: 0,
+  };
+  host.addMember(hostMember);
+  for (const [peer, name] of [
+    ['bob', 'Bob'],
+    ['carol', 'Carol'],
+  ] as const) {
+    host.knock({ peer, name });
+    const admitted = host.run('alice', {
+      type: 'admit',
+      peer,
+      capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+    });
+    if (!admitted.accepted) throw new Error(admitted.reason);
+  }
+  void options;
+  return { host, clock };
+}
+
+const consentPlan = (): StructurePlan => lookup('consent-round') as StructurePlan;
+
+function consentString(
+  options: {
+    readonly plan?: StructurePlan;
+    readonly tempo?: NonNullable<LsStringPlan['steps'][number]['tempo']>;
+    readonly ledger?: boolean;
+  } = {},
+): LsStringPlan {
+  let plan = options.plan ?? consentPlan();
+  if (options.tempo !== undefined) {
+    const consentTempo = options.tempo['consent'];
+    if (consentTempo !== undefined) {
+      plan = {
+        ...plan,
+        steps: plan.steps.map((step) =>
+          step.id === 'consent' ? { ...step, tempo: consentTempo } : step,
+        ),
+      } as StructurePlan;
+    }
+  }
+  return {
+    id: 'consent-v2-string',
+    title: 'Consent Round',
+    summary: plan.summary,
+    invitation: plan.invitation,
+    boards: [{ id: 'decisions', label: 'Decisions', prompt: 'What we decided', keep: true }],
+    steps: [
+      {
+        structureId: plan.id,
+        run: 'full',
+        carryOver: [],
+        ...(options.tempo !== undefined ? { tempo: options.tempo } : {}),
+      },
+    ],
+    structures: [plan],
+  };
+}
+
+function accept(host: SessionHost, from: string, command: Command) {
+  const result = host.run(from, command);
+  if (!result.accepted) throw new Error(`${command.type}: ${result.reason} — ${result.detail}`);
+  return result;
+}
+
+function advance(host: SessionHost): void {
+  accept(host, 'alice', { type: 'advanceStep' });
+}
+
+function postProposal(
+  host: SessionHost,
+  peer: string,
+  text: string,
+  extras: {
+    readonly review?: string;
+    readonly driver?: string;
+    readonly rule?: 'lazy-consent';
+    readonly retires?: readonly { readonly boardId?: string; readonly noteId: string }[];
+  } = {},
+): string {
+  accept(host, peer, {
+    type: 'postNote',
+    artifactId: 'proposals',
+    text,
+    ...extras,
+  });
+  const card = host.state.artifacts.find(
+    (artifact) =>
+      artifact.artifactId === 'proposals' && artifact.owner === peer && artifact.text === text,
+  );
+  if (card?.noteId === undefined) throw new Error('no proposal card');
+  return card.noteId;
+}
+
+function nextStep(host: SessionHost, steps = 1): void {
+  for (let index = 0; index < steps; index += 1) advance(host);
+}
+
+describe('proposal versions and the trail (ADR 0049)', () => {
+  it('creates a new version on amendment, stops counting old verdicts and keeps the old tally', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    expect(host.state.current?.stepIndex).toBe(0);
+    const proposal = postProposal(host, 'bob', 'We propose that we meet Fridays', {
+      driver: 'We keep missing each other',
+      review: '2027-01-15',
+    });
+    // Propose -> clarify -> reactions -> consent.
+    nextStep(host, 3);
+    expect(host.state.current && host.state.artifacts.some((a) => a.stepId === 'consent')).toBe(
+      true,
+    );
+
+    accept(host, 'bob', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'object',
+    });
+    accept(host, 'alice', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+
+    // Consent -> resolve (an objection).
+    advance(host);
+    expect(host.state.current).toMatchObject({ structureId: 'consent-round' });
+
+    // Carol proposes an amendment with the modify strategy and Bob edits the proposal (v2).
+    accept(host, 'carol', {
+      type: 'postNote',
+      artifactId: 'amendments',
+      text: 'Meet every other Friday',
+      attachedTo: proposal,
+    });
+    const amendment = host.state.artifacts.find(
+      (artifact) =>
+        artifact.artifactId === 'amendments' && artifact.text === 'Meet every other Friday',
+    );
+    if (amendment?.noteId === undefined) throw new Error('no amendment');
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'strategy',
+      noteId: amendment.noteId,
+      option: 'modify',
+    });
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we meet every other Friday',
+    });
+
+    const structure = consentPlan();
+    const entry = host.state.stringIndex ?? 0;
+    let state = consentStateOf(host.state, structure, entry, 'proposals');
+    let card = state.cards.find((candidate) => candidate.noteId === proposal);
+    expect(card?.version).toBe(2);
+    // Bob confirmed nothing yet, Carol has not cleared her objection on v2, and v2 has no votes:
+    // the old v1 verdicts no longer count, while the v1 tally stays in the trail.
+    expect(card?.status).toBe('awaiting');
+    expect(card?.superseded).toHaveLength(1);
+    expect(card?.superseded[0]).toMatchObject({ version: 1 });
+    expect(card?.superseded[0]?.objects).toEqual(['carol']);
+    expect(card?.superseded[0]?.agree).toEqual(['alice', 'bob']);
+
+    // The old records are still in the history of the choice artifacts.
+    const histories = host.state.outputs
+      .filter((artifact) => artifact.artifactId === 'verdict')
+      .flatMap((artifact) => parseChoiceValue(artifact.text).history);
+    expect(histories.some((record) => record.noteId === proposal && record.version === 1)).toBe(
+      true,
+    );
+
+    // Carol clears her objection and Bob confirms: the two-sided check resolves it, but Alice's
+    // v1 agree does not count, so someone still has to consent on v2.
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    accept(host, 'bob', { type: 'confirmProposal', artifactId: 'proposals', noteId: proposal });
+    state = consentStateOf(host.state, structure, entry, 'proposals');
+    card = state.cards.find((candidate) => candidate.noteId === proposal);
+    expect(card?.status).toBe('waiting');
+    expect(card?.noAnswer).toEqual(['alice', 'bob']);
+
+    accept(host, 'alice', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    accept(host, 'bob', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    state = consentStateOf(host.state, structure, entry, 'proposals');
+    card = state.cards.find((candidate) => candidate.noteId === proposal);
+    expect(card?.status).toBe('agreed');
+    expect(card?.confirmed).toBe(true);
+
+    // Readable export keeps the superseded tally.
+    const verdictDecl = structure.steps
+      .find((step) => step.id === 'resolve')
+      ?.artifacts.find((artifact) => artifact.id === 'verdict');
+    if (verdictDecl === undefined) throw new Error('no verdict declaration');
+    const lines = linesOf(
+      host.state,
+      verdictDecl,
+      host.state.outputs.filter((artifact) => artifact.artifactId === 'verdict'),
+      host.state.outputs,
+      structure.steps.find((step) => step.id === 'resolve')?.artifacts ?? [],
+      host.state.outputs,
+    );
+    expect(lines.join('\n')).toContain('version 1 (superseded');
+  });
+
+  it('requires the proposer to confirm and the objector to clear (two-sided), not either alone', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    const proposal = postProposal(host, 'bob', 'We propose that we publish monthly');
+    nextStep(host, 3);
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'object',
+    });
+    advance(host); // resolve
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we publish every other month',
+    });
+    // Only the proposer confirms: still awaiting the objector's clear.
+    accept(host, 'bob', { type: 'confirmProposal', artifactId: 'proposals', noteId: proposal });
+    const structure = consentPlan();
+    const entry = host.state.stringIndex ?? 0;
+    let card = consentStateOf(host.state, structure, entry, 'proposals').cards.find(
+      (candidate) => candidate.noteId === proposal,
+    );
+    expect(card?.status).toBe('awaiting');
+    expect(card?.confirmed).toBe(true);
+
+    // The objector clears, but a text edit creates a new version and unconfirms the old one.
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we publish every other month, on the last Friday',
+    });
+    accept(host, 'alice', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    card = consentStateOf(host.state, structure, entry, 'proposals').cards.find(
+      (candidate) => candidate.noteId === proposal,
+    );
+    expect(card?.version).toBe(3);
+    expect(card?.status).toBe('awaiting');
+    // Confirming the current version resolves it.
+    accept(host, 'bob', { type: 'confirmProposal', artifactId: 'proposals', noteId: proposal });
+    accept(host, 'bob', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    card = consentStateOf(host.state, structure, entry, 'proposals').cards.find(
+      (candidate) => candidate.noteId === proposal,
+    );
+    expect(card?.status).toBe('agreed');
+  });
+});
+
+describe('the re-consent loop and decision recording (ADR 0049)', () => {
+  it('carries only unresolved proposals to re-consent, loops back to resolve on a new objection, and records agreed decisions', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    const contested = postProposal(host, 'bob', 'We propose that we rotate the chair');
+    const settled = postProposal(host, 'carol', 'We propose that we start on time');
+    nextStep(host, 3); // consent step
+
+    // The settled proposal is agreed by everyone; the contested one meets an objection.
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: settled,
+        option: 'agree',
+      });
+    }
+    accept(host, 'alice', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: contested,
+      option: 'agree',
+    });
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: contested,
+      option: 'object',
+    });
+    accept(host, 'bob', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: contested,
+      option: 'agree',
+    });
+    advance(host); // resolve
+    expect(host.state.current?.structureId).toBe('consent-round');
+    expect(host.state.current?.stepIndex).toBe(4);
+
+    // Bob amends and confirms; Carol clears.
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: contested,
+      text: 'We propose that we rotate the chair every month',
+    });
+    accept(host, 'bob', { type: 'confirmProposal', artifactId: 'proposals', noteId: contested });
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: contested,
+      option: 'agree',
+    });
+    advance(host); // reconsent
+    expect(host.state.current?.stepIndex).toBe(5);
+    // Only the amended/objected proposal was carried into re-consent.
+    const reconsentProposals = host.state.artifacts.filter(
+      (artifact) => artifact.artifactId === 'proposals' && artifact.stepId === 'reconsent',
+    );
+    expect(reconsentProposals.map((artifact) => artifact.noteId)).toEqual([contested]);
+
+    // A new objection in re-consent loops back to resolve by the published rule.
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'reconsent',
+      noteId: contested,
+      option: 'object',
+    });
+    advance(host);
+    expect(host.state.current?.stepIndex).toBe(4);
+
+    // Resolve again: amend, confirm, clear.
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: contested,
+      text: 'We propose that we rotate the chair every month, chosen by lot',
+    });
+    accept(host, 'bob', { type: 'confirmProposal', artifactId: 'proposals', noteId: contested });
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: contested,
+      option: 'agree',
+    });
+    advance(host); // reconsent again
+    expect(host.state.current?.stepIndex).toBe(5);
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'reconsent',
+        noteId: contested,
+        option: 'agree',
+      });
+    }
+    advance(host); // decide
+    expect(host.state.current?.stepIndex).toBe(6);
+
+    // Both agreed proposals are recorded on the Decisions board and in the decisions list, with
+    // their version; a decision is a marker the lazy-consent scan recognizes only when agreed.
+    const boardDecisions = host.state.artifacts.filter(
+      (artifact) => artifact.stepId === '@board' && artifact.artifactId === 'decisions',
+    );
+    expect(boardDecisions.map((card) => card.text).sort()).toEqual(
+      [
+        'We propose that we start on time',
+        'We propose that we rotate the chair every month, chosen by lot',
+      ].sort(),
+    );
+    expect(boardDecisions.every((card) => card.decision !== undefined && card.kept === true)).toBe(
+      true,
+    );
+    const stepDecisions = host.state.artifacts.filter(
+      (artifact) => artifact.artifactId === 'decisions' && artifact.stepId === 'decide',
+    );
+    expect(stepDecisions.length).toBe(2);
+    // Recording again is idempotent.
+    const before = host.state.outputs.length;
+    accept(host, 'alice', { type: 'recordDecisions', proposals: 'proposals' });
+    expect(host.state.outputs.length).toBe(before);
+  });
+
+  it('retires an earlier rule only from retires data declared on the consented proposal', () => {
+    const { host } = hostFor();
+    const ledger = {
+      format: 'libcon.ledger' as const,
+      version: '0.1' as const,
+      roomId: 'consent-v2',
+      exportedAt: 10_000,
+      boards: [
+        {
+          id: 'decisions',
+          label: 'Decisions',
+          keep: true,
+          entries: [
+            {
+              text: 'We adopt lazy consent',
+              by: { name: 'Alice', peer: 'alice' },
+              at: 10_000,
+              rule: 'lazy-consent' as const,
+            },
+          ],
+        },
+      ],
+      commitments: [],
+    };
+    accept(host, 'alice', { type: 'start', string: consentString(), ledger });
+    const oldRule = host.state.artifacts.find((card) => card.rule === 'lazy-consent');
+    if (oldRule?.noteId === undefined) throw new Error('seeded rule card missing');
+    const proposal = postProposal(host, 'bob', 'We propose that we meet weekly', {
+      review: '2027-01-01',
+      retires: [{ noteId: oldRule.noteId }],
+    });
+    nextStep(host, 3);
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option: 'agree',
+      });
+    }
+    // Consent -> resolve -> reconsent -> decide: entering the Record decisions step records
+    // the agreed proposal and retires only the entries the proposal itself named.
+    nextStep(host, 3);
+    expect(host.state.current?.stepIndex).toBe(6);
+    expect(host.state.artifacts.find((card) => card.noteId === oldRule.noteId)?.status).toBe(
+      'retired',
+    );
+    expect(host.state.artifacts.find((card) => card.noteId === oldRule.noteId)?.statusBy).toBe(
+      'bob',
+    );
+    expect(lazyConsentRuleOf(host.state)).toBeUndefined();
+    const boardDecision = host.state.artifacts.find(
+      (card) =>
+        card.stepId === '@board' &&
+        card.artifactId === 'decisions' &&
+        card.text === 'We propose that we meet weekly',
+    );
+    expect(boardDecision).toMatchObject({
+      review: '2027-01-01',
+      reviewBy: 'bob',
+      kept: true,
+    });
+    const stepDecision = host.state.artifacts.find(
+      (card) =>
+        card.stepId === 'decide' &&
+        card.artifactId === 'decisions' &&
+        card.text === 'We propose that we meet weekly',
+    );
+    expect(stepDecision).toMatchObject({ review: '2027-01-01', reviewBy: 'bob' });
+    // A recorded decision is the group's record: its author can no longer rewrite or delete it.
+    const editDecision = host.run('bob', {
+      type: 'editBoardNote',
+      boardId: 'decisions',
+      noteId: boardDecision?.noteId ?? '',
+      text: 'We propose something else',
+    });
+    expect(editDecision.accepted).toBe(false);
+    if (!editDecision.accepted) expect(editDecision.reason).toBe('invalid');
+    const deleteDecision = host.run('bob', {
+      type: 'deleteBoardNote',
+      boardId: 'decisions',
+      noteId: boardDecision?.noteId ?? '',
+    });
+    expect(deleteDecision.accepted).toBe(false);
+    if (!deleteDecision.accepted) expect(deleteDecision.reason).toBe('invalid');
+    expect(host.state.artifacts.find((card) => card.noteId === boardDecision?.noteId)?.text).toBe(
+      'We propose that we meet weekly',
+    );
+  });
+
+  it('loops back to clarifying questions when someone chooses not yet', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    const proposal = postProposal(host, 'bob', 'We propose that we meet less often');
+    nextStep(host, 3); // consent
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'not-yet',
+    });
+    accept(host, 'alice', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    accept(host, 'bob', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    advance(host);
+    expect(host.state.current?.stepIndex).toBe(1);
+    const structure = consentPlan();
+    const entry = host.state.stringIndex ?? 0;
+    const card = consentStateOf(host.state, structure, entry, 'proposals').cards.find(
+      (candidate) => candidate.noteId === proposal,
+    );
+    expect(card?.status).toBe('clarify');
+  });
+});
+
+describe('async consent gate rule and lazy consent (rec 5)', () => {
+  const asyncTempo = {
+    consent: {
+      kind: 'async' as const,
+      gate: {
+        afterMs: 60_000,
+        quorum: 'all' as const,
+        silence: 'not-yet' as const,
+        hand: true,
+      },
+    },
+  };
+
+  it('rejects a consent choice step at async or cohort tempo whose gate silence is not not-yet', () => {
+    const bad = {
+      ...consentRoundDefinition,
+      steps: consentRoundDefinition.steps.map((step) =>
+        step.id === 'consent'
+          ? {
+              ...step,
+              tempo: {
+                kind: 'async' as const,
+                gate: { afterMs: 60_000, quorum: 'all' as const, silence: 'abstain' as const },
+              },
+            }
+          : step,
+      ),
+    };
+    expect(structureDefinitionSchema.safeParse(bad).success).toBe(false);
+    const good = {
+      ...bad,
+      steps: bad.steps.map((step) =>
+        step.id === 'consent'
+          ? {
+              ...step,
+              tempo: {
+                kind: 'async' as const,
+                gate: { afterMs: 60_000, quorum: 'all' as const, silence: 'not-yet' as const },
+              },
+            }
+          : step,
+      ),
+    };
+    expect(structureDefinitionSchema.safeParse(good).success).toBe(true);
+    const plan = summarizeStructure(consentRoundDefinition);
+    const badPlan = {
+      ...plan,
+      steps: plan.steps.map((step) =>
+        step.id === 'consent'
+          ? {
+              ...step,
+              tempo: {
+                kind: 'async' as const,
+                gate: { afterMs: 60_000, quorum: 'all' as const, silence: 'abstain' as const },
+              },
+            }
+          : step,
+      ),
+    };
+    expect(structurePlanSchema.safeParse(badPlan).success).toBe(false);
+    expect(findStructure('consent-round')?.id).toBe('consent-round');
+  });
+
+  it('keeps a consent gate open past the deadline without a lazy-consent rule and never invents a not-yet verdict', () => {
+    const { host, clock } = hostFor();
+    accept(host, 'alice', {
+      type: 'start',
+      string: consentString({ plan: consentPlan(), tempo: asyncTempo }),
+    });
+    const proposal = postProposal(host, 'bob', 'We propose that we meet on Fridays');
+    advance(host); // clarify
+    advance(host); // reactions
+    advance(host); // consent (async gate)
+    expect(host.state.gate?.closed).toBeNull();
+    accept(host, 'bob', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    clock.advance(60_000);
+    host.tick();
+    expect(host.state.gate?.closed).toBeNull();
+    const structure = consentPlan();
+    const entry = host.state.stringIndex ?? 0;
+    const card = consentStateOf(host.state, structure, entry, 'proposals').cards.find(
+      (candidate) => candidate.noteId === proposal,
+    );
+    expect(card?.status).toBe('waiting');
+    expect(card?.notYet).toEqual([]);
+    expect(card?.noAnswer).toEqual(['alice', 'carol']);
+    expect(host.state.lazyConsents ?? []).toEqual([]);
+  });
+
+  it('counts silence at the deadline as consent only under a room-agreed lazy-consent rule, and the export says so', () => {
+    const { host, clock } = hostFor();
+    const ledger = {
+      format: 'libcon.ledger' as const,
+      version: '0.1' as const,
+      roomId: 'consent-v2',
+      exportedAt: 10_000,
+      boards: [
+        {
+          id: 'decisions',
+          label: 'Decisions',
+          keep: true,
+          entries: [
+            {
+              text: 'We adopt lazy consent for async consent steps at their deadline.',
+              by: { name: 'Ada', peer: 'alice' },
+              at: 10_000,
+              rule: 'lazy-consent' as const,
+            },
+          ],
+        },
+      ],
+      commitments: [],
+    };
+    accept(host, 'alice', {
+      type: 'start',
+      string: consentString({ plan: consentPlan(), tempo: asyncTempo }),
+      ledger,
+    });
+    expect(lazyConsentRuleOf(host.state)?.text).toContain('lazy consent');
+    const proposal = postProposal(host, 'bob', 'We propose that we meet on Fridays');
+    advance(host); // clarify
+    advance(host); // reactions
+    advance(host); // consent (async gate)
+    accept(host, 'bob', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    // Alice and Carol give no answer by the deadline; the rule counts their silence as consent.
+    clock.advance(60_000);
+    host.tick();
+    expect(host.state.gate?.closed?.reason).toBe('deadline');
+    expect(host.state.lazyConsents).toHaveLength(1);
+    const record = host.state.lazyConsents?.[0];
+    expect(record?.peers).toEqual(['alice', 'bob', 'carol']);
+    expect(record?.versions[proposal]).toBe(1);
+    const structure = consentPlan();
+    const entry = host.state.stringIndex ?? 0;
+    const card = consentStateOf(host.state, structure, entry, 'proposals').cards.find(
+      (candidate) => candidate.noteId === proposal,
+    );
+    expect(card?.status).toBe('agreed');
+    expect(card?.agree).toEqual(['bob']);
+    expect(card?.lazyConsent).toEqual(['alice', 'carol']);
+    expect(card?.noAnswer).toEqual([]);
+
+    // The readable export says who was counted by the rule.
+    const verdictDecl = structure.steps
+      .find((step) => step.id === 'consent')
+      ?.artifacts.find((artifact) => artifact.id === 'verdict');
+    if (verdictDecl === undefined) throw new Error('no verdict declaration');
+    const lines = linesOf(
+      host.state,
+      verdictDecl,
+      host.state.outputs.filter((artifact) => artifact.artifactId === 'verdict'),
+      host.state.outputs,
+      structure.steps.find((step) => step.id === 'consent')?.artifacts ?? [],
+      host.state.outputs,
+    );
+    expect(lines.join('\n')).toContain('Lazy consent');
+    expect(lines.join('\n')).toContain('Alice');
+  });
+});
+
+describe('consent review regressions (ADR 0049)', () => {
+  it('keeps earlier verdicts and their trail when the loop re-enters a consent step', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    const first = postProposal(host, 'bob', 'We propose that we meet Fridays');
+    const second = postProposal(host, 'bob', 'We propose that we rotate the chair');
+    nextStep(host, 3); // consent
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, { type: 'choose', artifactId: 'verdict', noteId: first, option: 'agree' });
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: second,
+        option: peer === 'carol' ? 'not-yet' : 'agree',
+      });
+    }
+    advance(host); // clarify
+    expect(host.state.current?.stepIndex).toBe(1);
+    advance(host); // reactions
+    advance(host); // consent, second pass
+    expect(host.state.current?.stepIndex).toBe(3);
+    // Carol only casts on the second proposal this pass; her earlier agree on the first stays.
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: second,
+      option: 'agree',
+    });
+    const structure = consentPlan();
+    const entry = host.state.stringIndex ?? 0;
+    const summary = consentStateOf(host.state, structure, entry, 'proposals');
+    expect(summary.cards.find((card) => card.noteId === first)?.status).toBe('agreed');
+    expect(summary.cards.find((card) => card.noteId === first)?.agree).toEqual([
+      'alice',
+      'bob',
+      'carol',
+    ]);
+    expect(summary.cards.find((card) => card.noteId === second)?.status).toBe('agreed');
+    const carolVerdict = host.state.outputs.find(
+      (artifact) => artifact.artifactId === 'verdict' && artifact.owner === 'carol',
+    );
+    if (carolVerdict === undefined) throw new Error('carol verdict missing');
+    const history = parseChoiceValue(carolVerdict.text).history;
+    expect(history.some((record) => record.noteId === second && record.option === 'not-yet')).toBe(
+      true,
+    );
+    expect(history.some((record) => record.noteId === second && record.option === 'agree')).toBe(
+      true,
+    );
+  });
+
+  it('stops at loop.max and reaches decisions with unresolved proposals unrecorded', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    const proposal = postProposal(host, 'bob', 'We propose that we rotate the chair');
+    nextStep(host, 3); // consent
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'object',
+    });
+    for (const peer of ['alice', 'bob']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option: 'agree',
+      });
+    }
+    const order: number[] = [];
+    for (let index = 0; index < 12 && host.state.current?.stepIndex !== 6; index += 1) {
+      advance(host);
+      order.push(host.state.current?.stepIndex ?? -1);
+    }
+    expect(host.state.current?.stepIndex).toBe(6);
+    expect(order).toEqual([4, 5, 4, 5, 4, 5, 6]);
+    expect(
+      host.state.artifacts.some(
+        (artifact) => artifact.artifactId === 'decisions' && artifact.stepId === 'decide',
+      ),
+    ).toBe(false);
+    expect(
+      host.state.artifacts.some(
+        (artifact) => artifact.artifactId === 'decisions' && artifact.stepId === '@board',
+      ),
+    ).toBe(false);
+  });
+
+  it('records agreed decisions when finishStructure ends the structure early', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    const agreed = postProposal(host, 'bob', 'We propose that we start on time');
+    const objected = postProposal(host, 'bob', 'We propose that we rotate the chair');
+    nextStep(host, 3); // consent
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: agreed,
+        option: 'agree',
+      });
+    }
+    accept(host, 'alice', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: objected,
+      option: 'agree',
+    });
+    accept(host, 'bob', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: objected,
+      option: 'agree',
+    });
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: objected,
+      option: 'object',
+    });
+    accept(host, 'alice', { type: 'finishStructure' });
+    expect(host.state.summary).not.toBeNull();
+    const decisions = host.state.artifacts.filter(
+      (artifact) => artifact.stepId === '@board' && artifact.artifactId === 'decisions',
+    );
+    expect(decisions.map((card) => card.text)).toEqual(['We propose that we start on time']);
+    expect(
+      host.state.outputs.some(
+        (artifact) =>
+          artifact.stepId === 'decide' &&
+          artifact.artifactId === 'decisions' &&
+          artifact.text === 'We propose that we start on time',
+      ),
+    ).toBe(true);
+  });
+
+  it('refuses recordDecisions off a recording step and while a consent choice is still held', () => {
+    const { host } = hostFor();
+    const base = consentPlan();
+    const recordingConsent = {
+      ...base,
+      steps: base.steps.map((step) =>
+        step.id === 'consent' ? { ...step, recordDecisions: 'proposals' } : step,
+      ),
+    } as StructurePlan;
+    accept(host, 'alice', { type: 'start', string: consentString({ plan: recordingConsent }) });
+    const proposal = postProposal(host, 'bob', 'We propose that we start on time');
+    const offStep = host.run('alice', { type: 'recordDecisions', proposals: 'proposals' });
+    expect(offStep.accepted).toBe(false);
+    if (!offStep.accepted) expect(offStep.reason).toBe('invalid');
+    nextStep(host, 3); // consent, declaring recording
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option: 'agree',
+      });
+    }
+    const held = host.run('alice', { type: 'recordDecisions', proposals: 'proposals' });
+    expect(held.accepted).toBe(false);
+    if (!held.accepted) expect(held.reason).toBe('invalid');
+    expect(
+      host.state.artifacts.some(
+        (artifact) => artifact.artifactId === 'decisions' && artifact.stepId === '@board',
+      ),
+    ).toBe(false);
+  });
+
+  it('does not require confirmation after a pre-reveal change or an edit with no objection', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    const proposal = postProposal(host, 'bob', 'We propose that we meet Fridays');
+    nextStep(host, 3); // consent
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'object',
+    });
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    for (const peer of ['alice', 'bob']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option: 'agree',
+      });
+    }
+    const structure = consentPlan();
+    const entry = host.state.stringIndex ?? 0;
+    let card = consentStateOf(host.state, structure, entry, 'proposals').cards.find(
+      (candidate) => candidate.noteId === proposal,
+    );
+    expect(card?.status).toBe('agreed');
+    expect(card?.priorObjectors).toEqual([]);
+
+    const edited = hostFor();
+    accept(edited.host, 'alice', { type: 'start', string: consentString() });
+    const editedProposal = postProposal(edited.host, 'bob', 'We propose that we meet on Fridays');
+    advance(edited.host); // clarify
+    accept(edited.host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: editedProposal,
+      text: 'We propose that we meet every Friday',
+    });
+    advance(edited.host); // reactions
+    advance(edited.host); // consent
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(edited.host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: editedProposal,
+        option: 'agree',
+      });
+    }
+    card = consentStateOf(
+      edited.host.state,
+      structure,
+      edited.host.state.stringIndex ?? 0,
+      'proposals',
+    ).cards.find((candidate) => candidate.noteId === editedProposal);
+    expect(card?.version).toBe(2);
+    expect(card?.status).toBe('agreed');
+    expect(card?.priorObjectors).toEqual([]);
+  });
+
+  it('keeps an objection active when the objector loses contribute', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    const proposal = postProposal(host, 'bob', 'We propose that we rotate the chair');
+    nextStep(host, 3); // consent
+    accept(host, 'alice', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    accept(host, 'bob', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'agree',
+    });
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'object',
+    });
+    accept(host, 'alice', {
+      type: 'revoke',
+      peer: 'carol',
+      capabilities: ['contribute'],
+    });
+    const structure = consentPlan();
+    const entry = host.state.stringIndex ?? 0;
+    const card = consentStateOf(host.state, structure, entry, 'proposals').cards.find(
+      (candidate) => candidate.noteId === proposal,
+    );
+    expect(card?.status).toBe('awaiting');
+    expect(card?.priorObjectors).toEqual(['carol']);
+  });
+
+  it('edits a proposal rule tag through editNote and versions the change', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    const proposal = postProposal(host, 'bob', 'We propose that we meet weekly', {
+      rule: 'lazy-consent',
+    });
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we meet weekly',
+      rule: null,
+    });
+    let card = host.state.artifacts.find((artifact) => artifact.noteId === proposal);
+    expect(card?.version).toBe(2);
+    expect(card?.rule).toBeUndefined();
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we meet weekly',
+      rule: 'lazy-consent',
+    });
+    card = host.state.artifacts.find((artifact) => artifact.noteId === proposal);
+    expect(card?.version).toBe(3);
+    expect(card?.rule).toBe('lazy-consent');
+  });
+
+  it('versions a proposal when its retires list changes', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    const proposal = postProposal(host, 'bob', 'We propose that we meet weekly', {
+      retires: [{ noteId: 'n999' }],
+    });
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we meet weekly',
+      retires: [],
+    });
+    const card = host.state.artifacts.find((artifact) => artifact.noteId === proposal);
+    expect(card?.version).toBe(2);
+    expect(card?.retires).toBeUndefined();
+  });
+});

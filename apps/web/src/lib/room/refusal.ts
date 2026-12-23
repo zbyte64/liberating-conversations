@@ -41,11 +41,24 @@ const SENTENCES: Record<RejectionReason, string> = {
   'not-owner': 'Only its author can do that (or a facilitator, for a carried entry).',
   'no-cadence': 'This string does not repeat, so there is no next run to start.',
   'run-not-finished': 'Finish this run before starting the next one.',
+  'no-speakers': 'No people are present yet, so there is nobody to speak in a round.',
+  'turn-active': 'A spoken round is already running. Finish or stop it first.',
+  'no-turn': 'No spoken round is running.',
+  'not-your-turn': 'Only the current speaker can do that.',
+  'turn-untimed': 'This round has no per-speaker timer, so only the speaker can finish their turn.',
+  'turn-not-silent': 'The current speaker still has time on their turn.',
+  'turn-no-pass': 'This round does not allow passing.',
 };
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';
 
 /** The sentence for a refusal code; an unknown code gets the generic sentence. */
-export function refusalSentence(reason: string): string {
+export function refusalSentence(
+  reason: string,
+  context: { readonly seatWriter?: boolean } = {},
+): string {
+  if (reason === 'missing-capability' && context.seatWriter === true) {
+    return 'Only the person in the seat writes here — take the seat to write';
+  }
   return Object.hasOwn(SENTENCES, reason) ? SENTENCES[reason as RejectionReason] : GENERIC;
 }

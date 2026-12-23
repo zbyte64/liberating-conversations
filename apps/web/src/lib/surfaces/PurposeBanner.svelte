@@ -7,8 +7,12 @@
   import type { SurfaceProps } from './props';
 
   type Props = Pick<SurfaceProps, 'view'> & {
-    /** The artifact id of the pinned card (`purpose`, `worst`, `challenge`). */
+    /** The artifact id of the pinned card (`purpose`, `worst`, `challenge`, `role`). */
     artifactId: string;
+    /** True when the artifact is pinned above the board outside a surface declaration. */
+    pinnedArtifact?: boolean;
+    /** True when the card is carried read-only: show it, but never offer edits or clearing. */
+    readOnly?: boolean;
     /** Test-id prefix: `<prefix>-banner`, `-form`, `-input`, `-save`, `-waiting`. */
     prefix: string;
     /** The label before the pinned text, e.g. "Purpose:". */
@@ -26,6 +30,8 @@
   let {
     view,
     artifactId,
+    pinnedArtifact = false,
+    readOnly = false,
     prefix,
     label,
     prompt,
@@ -36,7 +42,8 @@
     onDelete,
   }: Props = $props();
 
-  const declared = $derived((view.surface?.artifacts ?? []).includes(artifactId));
+  const declared = $derived(pinnedArtifact || (view.surface?.artifacts ?? []).includes(artifactId));
+  const canEdit = $derived(view.canFacilitate && !readOnly);
   const candidates = $derived(
     view.artifacts.filter((a) => a.artifactId === artifactId && a.text !== ''),
   );
@@ -77,7 +84,7 @@
 
 {#if declared}
   {#if pinned !== undefined}
-    {#if editing && view.canFacilitate}
+    {#if editing && canEdit}
       <form class="purpose-form" data-testid="{prefix}-form" onsubmit={save}>
         <label for="{prefix}-input">{prompt}</label>
         <textarea
@@ -121,7 +128,7 @@
             <span class="note-author">{pinned.ownerName}</span>
           </footer>
         </article>
-        {#if view.canFacilitate}
+        {#if canEdit}
           <div class="purpose-actions">
             {#if onEdit !== undefined && pinned.noteId !== undefined}
               <button
@@ -147,7 +154,7 @@
         {/if}
       </div>
     {/if}
-  {:else if view.canFacilitate}
+  {:else if canEdit}
     <form class="purpose-form" data-testid="{prefix}-form" onsubmit={save}>
       <label for="{prefix}-input">{prompt}</label>
       <textarea

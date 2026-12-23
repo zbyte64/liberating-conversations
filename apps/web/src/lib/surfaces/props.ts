@@ -27,7 +27,14 @@ export interface SurfaceProps {
     text: string,
     attachedTo?: string,
     broughtFrom?: NoteOrigin,
-    options?: { readonly slot?: string; readonly due?: string },
+    options?: {
+      readonly slot?: string;
+      readonly due?: string;
+      readonly review?: string;
+      readonly driver?: string;
+      readonly rule?: 'lazy-consent';
+      readonly replyTo?: string;
+    },
   ) => void;
   /** Edit one of this person's own cards in place; `attachedTo` re-hangs it on an `attachTo` card. */
   readonly onEditNote: (
@@ -35,6 +42,11 @@ export interface SurfaceProps {
     noteId: string,
     text: string,
     attachedTo?: string,
+    options?: {
+      readonly review?: string | null;
+      readonly driver?: string | null;
+      readonly rule?: 'lazy-consent' | null;
+    },
   ) => void;
   /**
    * Move one of this person's own cards: a board position (fractions 0–1), a declared zone, or
@@ -102,6 +114,8 @@ export interface SurfaceProps {
   readonly onRelease: (artifactId: string, stepId?: string) => void;
   /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
   readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
+  /** Confirm an amended proposal's current text (the proposer's side of resolution, ADR 0049). */
+  readonly onConfirmProposal?: (artifactId: string, noteId: string) => void;
   /** Place one card on some of a `placement` artifact's axes, or lift it with `null`. */
   readonly onPlaceCard: (
     artifactId: string,
@@ -125,8 +139,16 @@ export interface SurfaceProps {
   readonly onEditBoardNote: (boardId: string, noteId: string, text: string) => void;
   /** Tear off one of this person's own notes on a side board. */
   readonly onDeleteBoardNote: (boardId: string, noteId: string) => void;
-  /** Mark a side-board note `addressed`, or clear the mark with `null` (anyone admitted). */
-  readonly onMarkBoardNote: (boardId: string, noteId: string, status: 'addressed' | null) => void;
+  /** Mark a side-board note `addressed` or `retired`, or clear the mark with `null`. */
+  readonly onMarkBoardNote: (
+    boardId: string,
+    noteId: string,
+    status: 'addressed' | 'retired' | null,
+  ) => void;
+  /** Set or clear a side-board note's review date (ADR 0051). */
+  readonly onSetBoardReview?: (boardId: string, noteId: string, review: string | null) => void;
+  /** Move a side-board note to one of its board's zones, or clear it (ADR 0051). */
+  readonly onMoveBoardNote?: (boardId: string, noteId: string, zone: string | null) => void;
   /** Keep or unkeep this person's own entry on a ledger board (ADR 0046). */
   readonly onKeepBoardNote?: (boardId: string, noteId: string, keep: boolean) => void;
   /** Mark a commitment done or dropped, or clear it back to open (ADR 0046). */
@@ -135,6 +157,14 @@ export interface SurfaceProps {
     artifactId: string,
     status: 'done' | 'dropped' | null,
   ) => void;
+  /** Set or clear the outcome tag on one of this person's own agenda topic cards (ADR 0053). */
+  readonly onSetTopicOutcome?: (
+    artifactId: string,
+    noteId: string,
+    outcome: 'report' | 'explore' | 'decide' | null,
+  ) => void;
+  /** Set or clear the time box in minutes on one of this person's own agenda topic cards (ADR 0053). */
+  readonly onSetTopicTimeBox?: (artifactId: string, noteId: string, minutes: number | null) => void;
 }
 
 /** An artifact value of the current step as a board card (notes values only). */
@@ -157,6 +187,8 @@ export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
     ...(value.relayedBy ? { relayedBy: value.relayedBy } : {}),
     ...(value.ink !== undefined ? { ink: value.ink } : {}),
     ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
+    ...(value.outcome !== undefined ? { outcome: value.outcome } : {}),
+    ...(value.timeBoxMinutes !== undefined ? { timeBoxMinutes: value.timeBoxMinutes } : {}),
   };
 }
 

@@ -103,9 +103,26 @@ export function guestChoiceView(view: GuestView): {
 /** The guest's own live note cards for a notes ask. */
 export function guestNoteCards(
   view: GuestView,
-): { readonly noteId: string; readonly text: string }[] {
+): { readonly noteId: string; readonly text: string; readonly zone?: string }[] {
   if (view.ask.kind !== 'notes') return [];
   return view.values
     .filter((value) => value.deleted !== true && value.noteId !== undefined)
-    .map((value) => ({ noteId: value.noteId as string, text: value.text }));
+    .map((value) => ({
+      noteId: value.noteId as string,
+      text: value.text,
+      ...(value.zone !== undefined ? { zone: value.zone } : {}),
+    }));
+}
+
+/** One zoned notes column a guest may choose, with its label and prompt. */
+export interface GuestZone {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt?: string;
+}
+
+/** Look up a zone by id in the guest's ask, for the column label or its prompt. */
+export function guestZoneOf(view: GuestView, zoneId: string | undefined): GuestZone | undefined {
+  if (zoneId === undefined) return undefined;
+  return view.ask.zones?.find((column) => column.id === zoneId);
 }

@@ -59,6 +59,8 @@
     readonly ownPeerId: string;
     /** The room's replicated roster, for the author inks (names match cluster members). */
     readonly roster?: readonly (InkMember & { readonly name?: string })[];
+    /** The step's role holders by peer id, for a role-written choice's read-only copy. */
+    readonly roleHolders?: readonly string[];
     /** The dots this person has cast this step: the only tallies a sealed ballot shows them. */
     readonly myDots?: readonly {
       readonly forOwner: string;
@@ -115,6 +117,7 @@
     clusters,
     ownPeerId,
     roster,
+    roleHolders = [],
     myDots = [],
     nameOf = (owner) => owner,
     onVote,
@@ -188,6 +191,24 @@
             artifact.kind === 'votes'),
       )?.label ?? artifactId
     );
+  }
+
+  /** Who writes a restricted choice, in words; undefined when anyone may. */
+  function choiceWriterLabel(choice: ChoiceView): string | undefined {
+    if (choice.hidden === true) return 'This choice is hidden from you this step.';
+    if (choice.readOnly !== true) return undefined;
+    if (choice.writer === 'facilitator') return 'Only the facilitator writes this.';
+    if (choice.writer !== 'role') return 'Read-only in this step.';
+    const names = roleHolders
+      .map((peer) => roster?.find((member) => member.peer === peer)?.name ?? nameOf(peer))
+      .filter((name, index, list) => list.indexOf(name) === index);
+    const who =
+      names.length === 0
+        ? 'the role holder'
+        : names.length === 1
+          ? names[0]
+          : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    return `Only ${who} writes this.`;
   }
 
   /** The button label for a consent option keeps the fixed Agree / Not yet / Object wording. */
@@ -419,6 +440,11 @@
     <h3 id={`choice-${choice.artifactId}-heading`} class="label-caps opacity-80">
       {labelOf(choice.artifactId)}
     </h3>
+    {#if choiceWriterLabel(choice) !== undefined}
+      <p class="text-sm opacity-75" role="status" data-testid="choice-writer-only">
+        {choiceWriterLabel(choice)}
+      </p>
+    {/if}
     {#if !choice.revealed}
       {@const heldChoice = sealed.find((entry) => entry.artifactId === choice.artifactId)}
       <p class="text-sm opacity-75" role="status" data-testid="choice-sealed">
@@ -447,6 +473,7 @@
                 class="btn btn-sm"
                 class:btn-primary={card.mine === option.id}
                 aria-pressed={card.mine === option.id}
+                disabled={choice.readOnly === true || choice.hidden === true}
                 data-testid="choice-option"
                 data-option={option.id}
                 onclick={() =>

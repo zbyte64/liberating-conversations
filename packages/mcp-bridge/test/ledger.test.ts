@@ -33,7 +33,17 @@ function plan(visibility: 'all' | 'group' = 'all'): LsStringPlan {
     title: 'Ledger bridge',
     summary: 'A step with a ledger board.',
     invitation: 'What should we keep?',
-    boards: [{ id: 'decisions', label: 'Decisions', keep: true }],
+    boards: [
+      {
+        id: 'decisions',
+        label: 'Decisions',
+        keep: true,
+        zones: [
+          { id: 'driver', label: 'Driver' },
+          { id: 'review', label: 'Review' },
+        ],
+      },
+    ],
     steps: [{ structureId: 'x-ledger', run: 'full', carryOver: [] }],
     structures: [
       {
@@ -182,6 +192,128 @@ describe('the bridge ledger file', () => {
     } finally {
       await first?.close();
       await second?.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
+
+  it('sets review dates, moves zones, retires entries and serves due reviews over MCP', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'libcon-governance-'));
+    const ledgerPath = path.join(dir, 'room-ledger.json');
+    const invite = inviteOf('rgovernance');
+    let host: BridgePeer | null = null;
+    try {
+      host = await BridgePeer.start({
+        headless: true,
+        host: true,
+        invite,
+        name: 'Steward',
+        scope: [],
+      });
+      host.startString(plan());
+      await host.waitFor(() => host!.view.stepId === 'one');
+      const client = await connectInProcess(host, 'test-client');
+      const invited = await client.callTool({
+        name: 'invite_member',
+        arguments: { name: 'Ada' },
+      });
+      expect(invited.isError ?? false, textOf(invited)).toBe(false);
+      const adaPeer = (JSON.parse(textOf(invited)) as { peer?: string }).peer ?? '';
+      expect(adaPeer).not.toBe('');
+      const posted = await client.callTool({
+        name: 'post_board_note',
+        arguments: {
+          boardId: 'decisions',
+          text: 'Review Mondays',
+          review: '2020-01-01',
+        },
+      });
+      expect(posted.isError ?? false, textOf(posted)).toBe(false);
+      const noteId = (JSON.parse(textOf(posted)) as { noteId?: string }).noteId ?? '';
+      expect(noteId).not.toBe('');
+      const kept = await client.callTool({
+        name: 'keep_board_note',
+        arguments: { boardId: 'decisions', noteId, keep: true },
+      });
+      expect(kept.isError ?? false, textOf(kept)).toBe(false);
+      const moved = await client.callTool({
+        name: 'move_board_note',
+        arguments: { boardId: 'decisions', noteId, zone: 'review' },
+      });
+      expect(moved.isError ?? false, textOf(moved)).toBe(false);
+      const directReview = await client.callTool({
+        name: 'set_board_review',
+        arguments: { boardId: 'decisions', noteId, review: '2020-01-02' },
+      });
+      expect(directReview.isError ?? false).toBe(true);
+      expect(textOf(directReview)).toContain('not-owner');
+      const rescheduled = await client.callTool({
+        name: 'set_board_review',
+        arguments: {
+          boardId: 'decisions',
+          noteId,
+          review: '2020-01-02',
+          onBehalfOf: adaPeer,
+        },
+      });
+      expect(rescheduled.isError ?? false, textOf(rescheduled)).toBe(false);
+
+      await host.waitFor(
+        () => host!.state.dueReviews?.some((entry) => entry.noteId === noteId) === true,
+      );
+      const progressResource = await client.readResource({ uri: 'libcon://progress' });
+      const progress = JSON.parse(resourceText(progressResource.contents)) as {
+        dueForReview: Array<{ boardId: string; noteId: string; review: string }>;
+      };
+      expect(progress.dueForReview).toContainEqual({
+        boardId: 'decisions',
+        noteId,
+        review: '2020-01-02',
+      });
+      const ledgerResource = await client.readResource({ uri: 'libcon://ledger' });
+      const ledger = JSON.parse(resourceText(ledgerResource.contents)) as {
+        boards: Array<{
+          zones?: Array<{ id: string }>;
+          entries: Array<{ text: string; review?: string; zone?: string; status?: string }>;
+        }>;
+        dueForReview: Array<{ noteId: string }>;
+      };
+      expect(ledger.boards[0]?.zones?.map((zone) => zone.id)).toEqual(['driver', 'review']);
+      expect(ledger.boards[0]?.entries[0]).toMatchObject({
+        text: 'Review Mondays',
+        review: '2020-01-02',
+        reviewBy: { name: 'Ada' },
+        zone: 'review',
+      });
+      expect(ledger.dueForReview.some((entry) => entry.noteId === noteId)).toBe(true);
+
+      const directRetire = await client.callTool({
+        name: 'mark_board_note',
+        arguments: { boardId: 'decisions', noteId, status: 'retired' },
+      });
+      expect(directRetire.isError ?? false).toBe(true);
+      expect(textOf(directRetire)).toContain('not-owner');
+      const retired = await client.callTool({
+        name: 'mark_board_note',
+        arguments: {
+          boardId: 'decisions',
+          noteId,
+          status: 'retired',
+          onBehalfOf: adaPeer,
+        },
+      });
+      expect(retired.isError ?? false, textOf(retired)).toBe(false);
+      const after = JSON.parse(
+        resourceText((await client.readResource({ uri: 'libcon://ledger' })).contents),
+      ) as {
+        boards: Array<{ entries: Array<{ status?: string; statusBy?: { name: string } }> }>;
+        dueForReview: Array<{ noteId: string }>;
+      };
+      expect(after.boards[0]?.entries[0]?.status).toBe('retired');
+      expect(after.boards[0]?.entries[0]?.statusBy?.name).toBe('Ada');
+      expect(after.dueForReview.some((entry) => entry.noteId === noteId)).toBe(false);
+      expect(ledgerPath).toContain('room-ledger.json');
+    } finally {
+      await host?.close();
       await rm(dir, { recursive: true, force: true });
     }
   }, 20_000);

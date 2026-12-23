@@ -1,8 +1,10 @@
 /**
- * The pure rules of the verdict board (`VerdictBoard.svelte`, ADR 0035 §7). Per-card consent
- * has three fixed options: agree, not yet and object. A card is agreed when nobody objects;
- * a not-yet asks to be heard before the group settles; an objection opens the card for rework.
- * The wording and the rework lookup live here so the node tests can pin them without a DOM.
+ * The pure rules of the verdict board (`VerdictBoard.svelte`, ADR 0035 §7, ADR 0049). Per-card
+ * consent has three fixed options: agree, not yet and object. Agree means "I can live with it".
+ * `not yet` asks to be heard and routes the proposal back to clarifying questions; `object`
+ * opens the proposal for resolve objections. A proposal is agreed only when every eligible
+ * person agreed on the current version; unanswered stays "no answer yet" and never counts as
+ * consent unless the room's agreed lazy-consent rule applies at the gate deadline.
  */
 import {
   consentOutcomeFromTallies,
@@ -33,6 +35,14 @@ export interface TallyLike {
 export interface ConsentCardLike {
   readonly outcome?: ConsentOutcome;
   readonly tallies: readonly TallyLike[];
+  readonly version?: number;
+  readonly noAnswer?: readonly string[];
+  readonly lazyConsent?: readonly string[];
+  readonly superseded?: readonly {
+    readonly version: number;
+    readonly tallies: readonly TallyLike[];
+  }[];
+  readonly confirmed?: boolean;
 }
 
 /** The display of one card's consent outcome. */
@@ -40,20 +50,22 @@ export interface ConsentVerdict {
   readonly outcome: ConsentOutcome;
   readonly label: string;
   readonly detail: string;
-  /** Objected cards offer attaching a rework note. */
+  /** Objected or clarify cards offer attaching a rework/amendment note. */
   readonly rework: boolean;
+  /** Clarify cards route back to questions; objected/awaiting cards to resolve. */
+  readonly route?: 'questions' | 'resolve' | 'record' | 'defer';
 }
 
-/** A notes artifact whose cards hang on another artifact (the rework notes of a consent round). */
+/** A notes artifact whose cards hang on another artifact (the amendment/rework notes). */
 export interface ReworkCandidate {
   readonly artifactId: string;
   readonly kind: string;
   readonly attachTo?: string;
   readonly label: string;
-  readonly writer?: 'facilitator';
+  readonly writer?: 'facilitator' | 'role';
 }
 
-/** The rework notes artifact and its label. */
+/** The attached amendment notes artifact and its label. */
 export interface ReworkArtifact {
   readonly artifactId: string;
   readonly label: string;
@@ -90,11 +102,23 @@ export function tallyOf(
   return card.tallies.find((tally) => tally.option === optionId);
 }
 
+/** How a person who has not answered is named, never as a verdict. */
+export function noAnswerLabel(names: readonly string[]): string {
+  if (names.length === 0) return '';
+  return `No answer yet: ${names.join(', ')}.`;
+}
+
+/** The range-of-tolerance line shown right before consent. */
+export const RANGE_OF_TOLERANCE_LINE =
+  'Consent to what you can live with, not only what you prefer. Object only if the proposal harms our aim.';
+
 /**
  * How one card's verdict reads. Before the reveal every card is pending and no tally is shown;
- * after it, a card nobody answered is unanswered, an objection makes the card objected (and
- * offers rework), and a card with no objections is agreed, naming anyone who asked to be heard
- * first.
+ * after it, a card nobody answered is unanswered; an objection is objected and opens resolve;
+ * a not-yet asks to be heard and goes back to questions; an amendment awaiting a clear or the
+ * proposer's confirmation is awaiting; a confirmed defer is deferred; a card where someone has
+ * not answered is waiting (never agreed); and only a card every eligible person agreed to is
+ * agreed.
  */
 export function verdictOf(
   card: ConsentCardLike,
@@ -120,38 +144,100 @@ export function verdictOf(
       : consentOutcomeFromTallies(card.tallies);
   const objections = tallyOf(card, 'object')?.count ?? 0;
   const notYet = tallyOf(card, 'not-yet')?.count ?? 0;
-  if (outcome === 'unanswered') {
-    return {
-      outcome,
-      label: 'No one responded',
-      detail: 'Nobody answered this card.',
-      rework: false,
-    };
+  const agree = tallyOf(card, 'agree')?.count ?? 0;
+  const lazy = card.lazyConsent?.length ?? 0;
+  const noAnswer = card.noAnswer?.length ?? 0;
+  const version = card.version !== undefined ? `Version ${card.version}. ` : '';
+  switch (outcome) {
+    case 'objected': {
+      const base = `${objections} ${objections === 1 ? 'objection' : 'objections'}`;
+      return {
+        outcome,
+        label: 'Objected',
+        detail:
+          version +
+          (notYet > 0
+            ? `${base}; ${notYet} ${notYet === 1 ? 'person' : 'people'} asked to be heard first.`
+            : `${base}.`),
+        rework: true,
+        route: 'resolve',
+      };
+    }
+    case 'clarify':
+      return {
+        outcome,
+        label: 'Back to questions',
+        detail:
+          version +
+          `${notYet} ${notYet === 1 ? 'person asks' : 'people ask'} to be heard before consenting.`,
+        rework: true,
+        route: 'questions',
+      };
+    case 'awaiting':
+      return {
+        outcome,
+        label: 'Awaiting resolution',
+        detail:
+          version +
+          (!card.confirmed
+            ? 'The proposer has not confirmed the amended text yet.'
+            : 'An objector has not cleared their objection yet.'),
+        rework: false,
+        route: 'resolve',
+      };
+    case 'deferred':
+      return {
+        outcome,
+        label: 'Deferred',
+        detail: version + 'Deferred by agreement; not adopted this round.',
+        rework: false,
+        route: 'defer',
+      };
+    case 'waiting':
+      return {
+        outcome,
+        label: 'Waiting for answers',
+        detail:
+          version +
+          (noAnswer > 0
+            ? `${noAnswer} ${noAnswer === 1 ? 'person has' : 'people have'} not answered yet; silence is not consent.`
+            : 'Someone has not answered yet; silence is not consent.'),
+        rework: false,
+      };
+    case 'unanswered':
+      return {
+        outcome,
+        label: 'No one responded',
+        detail: version + 'Nobody answered this card.',
+        rework: false,
+      };
+    case 'agreed': {
+      const parts: string[] = [];
+      if (agree > 0) parts.push(`${agree} agreed`);
+      if (lazy > 0) parts.push(`${lazy} counted by the room’s lazy-consent rule`);
+      return {
+        outcome: 'agreed',
+        label: 'Agreed',
+        detail:
+          version +
+          (parts.length > 0
+            ? `Everyone eligible agreed (${parts.join(', ')}).`
+            : 'Everyone eligible agreed.'),
+        rework: false,
+        route: 'record',
+      };
+    }
+    default:
+      return {
+        outcome: 'agreed',
+        label: 'Agreed',
+        detail: 'No objections.',
+        rework: false,
+      };
   }
-  if (outcome === 'objected') {
-    const base = `${objections} ${objections === 1 ? 'objection' : 'objections'}`;
-    return {
-      outcome,
-      label: 'Objected',
-      detail:
-        notYet > 0
-          ? `${base}; ${notYet} ${notYet === 1 ? 'person' : 'people'} asked to be heard first.`
-          : `${base}.`,
-      rework: true,
-    };
-  }
-  return {
-    outcome: 'agreed',
-    label: 'Agreed',
-    detail:
-      notYet > 0
-        ? `No objections; ${notYet} ${notYet === 1 ? 'person' : 'people'} asked to be heard first.`
-        : 'No objections.',
-    rework: false,
-  };
 }
 
-/** The participant-notes artifact whose cards hang on a proposal (the rework notes), if any. */
+/** The participant-notes artifact whose cards hang on a proposal (amendments/rework), if any. */
 export function reworkArtifactOf(
   artifacts: readonly ReworkCandidate[],
   target: string,
@@ -159,7 +245,7 @@ export function reworkArtifactOf(
   const seen = new Set<string>();
   for (const artifact of artifacts) {
     if (artifact.kind !== 'notes' || artifact.attachTo !== target) continue;
-    if (artifact.artifactId === target || artifact.writer === 'facilitator') continue;
+    if (artifact.artifactId === target || artifact.writer !== undefined) continue;
     if (seen.has(artifact.artifactId)) continue;
     seen.add(artifact.artifactId);
     return { artifactId: artifact.artifactId, label: artifact.label };

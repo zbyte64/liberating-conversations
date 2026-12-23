@@ -42,6 +42,8 @@ import {
   type LsStringPlan,
   type NoteOrigin,
   type PeerLivenessView,
+  type ProcessChangeKind,
+  type ProcessChangeOption,
   type ResilienceLink,
   type PromotionInfo,
   type ScoreValue,
@@ -1227,6 +1229,52 @@ export class ResilientFlow {
     if (command) this.command(command);
   }
 
+  /** Ask the room to change the process by consent (ADR 0054). */
+  proposeProcessChange(options: {
+    readonly kind: ProcessChangeKind;
+    readonly minutes?: number;
+    readonly text?: string;
+    readonly structureId?: string;
+  }): void {
+    if (options.kind === 'next-structure') {
+      const next =
+        options.structureId === undefined
+          ? undefined
+          : changeNextCommand(this.state, options.structureId);
+      if (next === undefined || next.type !== 'changeNext') {
+        this.inner.noteRefusal('invalid', {
+          type: 'proposeProcessChange',
+          kind: 'next-structure',
+        });
+        return;
+      }
+      this.command({
+        type: 'proposeProcessChange',
+        kind: 'next-structure',
+        entry: next.entry,
+        ...(next.structure !== undefined ? { structure: next.structure } : {}),
+        ...(next.following !== undefined ? { following: next.following } : {}),
+      });
+      return;
+    }
+    this.command({
+      type: 'proposeProcessChange',
+      kind: options.kind,
+      ...(options.minutes !== undefined ? { minutes: options.minutes } : {}),
+      ...(options.text !== undefined ? { text: options.text } : {}),
+    });
+  }
+
+  /** Answer agree, not yet or object to an open process change; null clears this person's answer. */
+  answerProcessChange(changeId: string, option: ProcessChangeOption | null): void {
+    this.command({ type: 'answerProcessChange', changeId, option });
+  }
+
+  /** Withdraw one's own open process change. */
+  withdrawProcessChange(changeId: string): void {
+    this.command({ type: 'withdrawProcessChange', changeId });
+  }
+
   startTimer(): void {
     this.command({ type: 'startTimer' });
   }
@@ -1245,6 +1293,37 @@ export class ResilientFlow {
 
   skipTimer(): void {
     this.command({ type: 'skipTimer' });
+  }
+
+  /** Start a spoken round (facilitate, ADR 0052). */
+  startTurnRound(
+    options: { readonly seconds?: number | null; readonly noPass?: boolean } = {},
+  ): void {
+    this.command({
+      type: 'startTurnRound',
+      ...(options.seconds !== undefined ? { seconds: options.seconds } : {}),
+      ...(options.noPass !== undefined ? { noPass: options.noPass } : {}),
+    });
+  }
+
+  /** End this person's turn, or a facilitator's advance past a silent speaker. */
+  endTurn(): void {
+    this.command({ type: 'endTurn' });
+  }
+
+  /** Pass this person's own turn; refused in a no-pass round. */
+  passTurn(): void {
+    this.command({ type: 'passTurn' });
+  }
+
+  /** Stop the running spoken round (facilitate, ADR 0052). */
+  stopTurnRound(): void {
+    this.command({ type: 'stopTurnRound' });
+  }
+
+  /** Set or clear the running round's per-speaker seconds (facilitate, ADR 0052). */
+  setTurnSeconds(seconds: number | null): void {
+    this.command({ type: 'setTurnSeconds', seconds });
   }
 
   /** The ink new notes take (0–5), or null when new notes keep their author's own ink. */
@@ -1269,6 +1348,9 @@ export class ResilientFlow {
     options: {
       readonly slot?: string;
       readonly due?: string;
+      readonly review?: string;
+      readonly driver?: string;
+      readonly rule?: 'lazy-consent';
       readonly relayFor?: string;
       readonly ink?: number;
       readonly replyTo?: string;
@@ -1278,13 +1360,45 @@ export class ResilientFlow {
   }
 
   /** Edit one of this person's own cards in place; its identity and place stay. */
-  editNote(artifactId: string, noteId: string, text: string, attachedTo?: string): void {
+  editNote(
+    artifactId: string,
+    noteId: string,
+    text: string,
+    attachedTo?: string,
+    options: {
+      readonly review?: string | null;
+      readonly driver?: string | null;
+      readonly rule?: 'lazy-consent' | null;
+    } = {},
+  ): void {
     this.command({
       type: 'editNote',
       artifactId,
       noteId,
       text,
       ...(attachedTo !== undefined ? { attachedTo } : {}),
+      ...(options.review !== undefined ? { review: options.review } : {}),
+      ...(options.driver !== undefined ? { driver: options.driver } : {}),
+      ...(options.rule !== undefined ? { rule: options.rule } : {}),
+    });
+  }
+
+  /** Confirm an amended proposal's current text (proposer's two-sided confirmation). */
+  confirmProposal(artifactId: string, noteId: string, relayFor?: string): void {
+    this.command({
+      type: 'confirmProposal',
+      artifactId,
+      noteId,
+      ...(relayFor !== undefined ? { relayFor } : {}),
+    });
+  }
+
+  /** Record the agreed proposals as decisions (facilitate; idempotent). */
+  recordDecisions(proposals: string, boardId?: string): void {
+    this.command({
+      type: 'recordDecisions',
+      proposals,
+      ...(boardId !== undefined ? { boardId } : {}),
     });
   }
 
@@ -1493,9 +1607,14 @@ export class ResilientFlow {
     this.command(peer === undefined ? { type: 'leaveSeat' } : { type: 'leaveSeat', peer });
   }
 
-  /** Write a note on one string-level side board. */
-  postBoardNote(boardId: string, text: string): void {
-    this.command({ type: 'postBoardNote', boardId, text });
+  /** Write a note on one string-level side board, optionally with a review date (ADR 0051). */
+  postBoardNote(boardId: string, text: string, review?: string): void {
+    this.command({
+      type: 'postBoardNote',
+      boardId,
+      text,
+      ...(review !== undefined ? { review } : {}),
+    });
   }
 
   /** Edit one of this person's own notes on a side board. */
@@ -1508,9 +1627,22 @@ export class ResilientFlow {
     this.command({ type: 'deleteBoardNote', boardId, noteId });
   }
 
-  /** Mark a side-board note `addressed`, or clear the mark with `null` (anyone admitted). */
-  markBoardNote(boardId: string, noteId: string, status: 'addressed' | null): void {
+  /**
+   * Mark a side-board note `addressed` or `retired`, or clear the mark with `null` (anyone
+   * admitted; ADR 0035 §5, ADR 0051).
+   */
+  markBoardNote(boardId: string, noteId: string, status: 'addressed' | 'retired' | null): void {
     this.command({ type: 'markBoardNote', boardId, noteId, status });
+  }
+
+  /** Set or clear a side-board note's review date (ADR 0051). */
+  setBoardReview(boardId: string, noteId: string, review: string | null): void {
+    this.command({ type: 'setBoardReview', boardId, noteId, review });
+  }
+
+  /** Place a side-board note in one of its board's zones, or clear it with null (ADR 0051). */
+  moveBoardNote(boardId: string, noteId: string, zone: string | null): void {
+    this.command({ type: 'moveBoardNote', boardId, noteId, zone });
   }
 
   /** Keep or unkeep this person's own entry on a ledger board (ADR 0046). */

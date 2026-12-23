@@ -38,7 +38,17 @@ export interface PlanStepLike {
   };
   readonly tempo?: unknown;
   readonly visibility?: string;
-  readonly roles?: { readonly round?: number; readonly pick?: string; readonly seats?: number };
+  readonly roles?: {
+    readonly round?: number;
+    readonly pick?: string;
+    readonly seats?: number;
+    readonly sameAs?: string;
+    readonly from?: {
+      readonly artifact?: string;
+      readonly column?: string;
+      readonly fallback?: { readonly artifact?: string; readonly column?: string };
+    };
+  };
   readonly routing?: {
     readonly of?: string;
     readonly round?: number;
@@ -46,6 +56,10 @@ export interface PlanStepLike {
     readonly deal?: string;
   };
   readonly skipWhenWhole?: boolean;
+  readonly speakingOrder?: {
+    readonly noPass?: boolean;
+    readonly seconds?: number;
+  };
   readonly surface?: {
     readonly component?: string;
     readonly artifacts?: readonly string[];
@@ -99,6 +113,8 @@ interface PlanArtifactLike {
   readonly joinable?: boolean;
   readonly writer?: string;
   readonly hiddenFrom?: string;
+  readonly readOnly?: boolean;
+  readonly versioned?: boolean;
   readonly axes?: readonly string[];
   readonly between?: string;
   readonly relations?: readonly string[];
@@ -187,6 +203,7 @@ function artifactKindFromPlan(artifact: PlanArtifactLike): Record<string, unknow
             }
           : {}),
         ...(artifact.prefix !== undefined ? { prefix: artifact.prefix } : {}),
+        ...(artifact.versioned === true ? { versioned: true } : {}),
         ...(artifact.slots !== undefined
           ? {
               slots: artifact.slots.flatMap((slot) =>
@@ -305,7 +322,13 @@ function artifactKindFromPlan(artifact: PlanArtifactLike): Record<string, unknow
                   id: column.id,
                   label: column.label,
                   cell:
-                    column.cell === 'text' ? 'text' : column.cell === 'score' ? 'score' : 'tick',
+                    column.cell === 'text'
+                      ? 'text'
+                      : column.cell === 'score'
+                        ? 'score'
+                        : column.cell === 'person'
+                          ? 'person'
+                          : 'tick',
                   ...(column.prompt !== undefined ? { prompt: column.prompt } : {}),
                 },
               ]
@@ -448,12 +471,35 @@ export function structureDefinitionFromPlan(
           ? { visibility: step.visibility }
           : {}),
         ...(step.roles?.round !== undefined &&
-        (step.roles.pick === 'rotate' || step.roles.pick === 'chosen' || step.roles.pick === 'open')
+        (step.roles.pick === 'rotate' ||
+          step.roles.pick === 'chosen' ||
+          step.roles.pick === 'open' ||
+          step.roles.pick === 'derived')
           ? {
               roles: {
                 round: step.roles.round,
                 pick: step.roles.pick,
                 ...(step.roles.seats !== undefined ? { seats: step.roles.seats } : {}),
+                ...(typeof step.roles.sameAs === 'string' && step.roles.sameAs !== ''
+                  ? { sameAs: step.roles.sameAs }
+                  : {}),
+                ...(step.roles.from?.artifact !== undefined && step.roles.from.column !== undefined
+                  ? {
+                      from: {
+                        artifact: step.roles.from.artifact,
+                        column: step.roles.from.column,
+                        ...(step.roles.from.fallback?.artifact !== undefined &&
+                        step.roles.from.fallback.column !== undefined
+                          ? {
+                              fallback: {
+                                artifact: step.roles.from.fallback.artifact,
+                                column: step.roles.from.fallback.column,
+                              },
+                            }
+                          : {}),
+                      },
+                    }
+                  : {}),
               },
             }
           : {}),
@@ -472,6 +518,18 @@ export function structureDefinitionFromPlan(
             }
           : {}),
         ...(step.skipWhenWhole === true ? { skipWhenWhole: true } : {}),
+        ...(step.speakingOrder !== undefined
+          ? {
+              speakingOrder: {
+                ...(step.speakingOrder.noPass !== undefined
+                  ? { noPass: step.speakingOrder.noPass }
+                  : {}),
+                ...(step.speakingOrder.seconds !== undefined
+                  ? { seconds: step.speakingOrder.seconds }
+                  : {}),
+              },
+            }
+          : {}),
         ...(surface !== undefined ? { surface } : {}),
         artifacts: (step.artifacts ?? []).flatMap((artifact) =>
           artifact.id === undefined
@@ -497,8 +555,17 @@ export function structureDefinitionFromPlan(
                   ...(artifact.dropStatus !== undefined
                     ? { dropStatus: [...artifact.dropStatus] }
                     : {}),
-                  ...(artifact.writer === 'facilitator' ? { writer: 'facilitator' as const } : {}),
-                  ...(artifact.hiddenFrom === 'client' ? { hiddenFrom: 'client' as const } : {}),
+                  ...(artifact.writer === 'facilitator'
+                    ? { writer: 'facilitator' as const }
+                    : artifact.writer === 'role'
+                      ? { writer: 'role' as const }
+                      : {}),
+                  ...(artifact.hiddenFrom === 'client'
+                    ? { hiddenFrom: 'client' as const }
+                    : artifact.hiddenFrom === 'role'
+                      ? { hiddenFrom: 'role' as const }
+                      : {}),
+                  ...(artifact.readOnly === true ? { readOnly: true } : {}),
                 },
               ],
         ),

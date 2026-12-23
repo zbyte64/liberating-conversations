@@ -15,6 +15,13 @@ export {
   SCORE_SCALES,
   isScoreScale,
   scoreScaleSchema,
+  TOPIC_MINUTES_MAX,
+  TOPIC_MINUTES_MIN,
+  TOPIC_OUTCOMES,
+  topicOutcomeSchema,
+  expansionSchema,
+  type Expansion,
+  type TopicOutcome,
   type ScoreScale,
   attributionSchema,
   boardIdSchema,
@@ -22,6 +29,7 @@ export {
   carrySchema,
   COHORT_GROUPING_KINDS,
   cohortEligibilityIssue,
+  consentTempoIssue,
   gateSchema,
   gridColumnSchema,
   gridRowsSchema,
@@ -226,6 +234,36 @@ export {
 } from './peer-appreciation.js';
 export { SCORED_OPTIONS_ID, scoredOptions, scoredOptionsDefinition } from './scored-options.js';
 export { TEAM_PULSE_ID, teamPulse, teamPulseDefinition } from './team-pulse.js';
+export { CHECK_IN_ID, checkIn, checkInDefinition } from './check-in.js';
+export { ADMIN_ID, admin, adminDefinition } from './admin.js';
+export { AGENDA_ID, AGENDA_URL, agenda, agendaDefinition } from './agenda.js';
+export { UPDATE_BACKLOG_ID, updateBacklog, updateBacklogDefinition } from './update-backlog.js';
+export {
+  MEETING_EVALUATION_ID,
+  meetingEvaluation,
+  meetingEvaluationDefinition,
+} from './meeting-evaluation.js';
+export { READ_BACK_ID, readBack, readBackDefinition } from './read-back.js';
+export {
+  CHECKLIST_REVIEW_ID,
+  checklistReview,
+  checklistReviewDefinition,
+} from './checklist-review.js';
+export { METRICS_REVIEW_ID, metricsReview, metricsReviewDefinition } from './metrics-review.js';
+export { PROGRESS_NOTES_ID, progressNotes, progressNotesDefinition } from './progress-notes.js';
+export { AGENDA_LABELS_ID, agendaLabels, agendaLabelsDefinition } from './agenda-labels.js';
+export {
+  SELECTION_PROCESS_ID,
+  selectionProcess,
+  selectionProcessDefinition,
+} from './selection-process.js';
+export {
+  PROPOSAL_FORMING_ID,
+  proposalForming,
+  proposalFormingDefinition,
+} from './proposal-forming.js';
+export { PICTURE_FORMING_ID, pictureForming, pictureFormingDefinition } from './picture-forming.js';
+export { FOCUS_REVIEW_ID, focusReview, focusReviewDefinition } from './focus-review.js';
 export { STRUCTURES, findStructure } from './library.js';
 export { resolveStructure, resolverFor, type StructureSource } from './resolve.js';
 export { structurePlanSchema, type StructurePlanData } from './plan-schema.js';
@@ -234,18 +272,25 @@ export {
   BLAMELESS_REVIEW_TEMPLATE_ID,
   BRING_ALIGNMENT_TEMPLATE_ID,
   CHOOSE_IDEAS_TEMPLATE_ID,
+  CIRCLE_MEETING_TEMPLATE_ID,
   DECIDE_TEMPLATE_ID,
+  FOCUS_REVIEW_TEMPLATE_ID,
   GET_UNSTUCK_TEMPLATE_ID,
+  GOVERNANCE_BOARD,
   GROUP_STORY_TEMPLATE_ID,
   HEAR_THE_SPREAD_TEMPLATE_ID,
   KICKOFF_TEMPLATE_ID,
   PEER_HELP_TEMPLATE_ID,
+  PICTURE_FORMING_TEMPLATE_ID,
+  PROPOSAL_FORMING_TEMPLATE_ID,
   PURPOSE_TEMPLATE_ID,
   RETROSPECTIVE_TEMPLATE_ID,
   RISK_CHECK_TEMPLATE_ID,
   SHIPPED_BOARDS,
   SHOWCASE_TEMPLATE_ID,
+  SIDE_BOARD_PRESETS,
   STRATEGY_CHECK_TEMPLATE_ID,
+  TACTICAL_MEETING_TEMPLATE_ID,
   TEAM_AGREEMENTS_TEMPLATE_ID,
   TEAM_RETRO_TEMPLATE_ID,
   TEMPLATES,
@@ -282,6 +327,7 @@ export {
   deepFreeze,
   expandedLsStringSchema,
   lsStringSchema,
+  migrateLegacyTempoOverrides,
   parseLsString,
   sideBoardSchema,
   stringStepSchema,

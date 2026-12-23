@@ -49,14 +49,18 @@ than inventing a workaround.
 
 | Rule | What it means in practice |
 |---|---|
-| **Hold the pen, never the content** | You write into the engine only what a person wrote in the page, under their member id via `onBehalfOf`. You never draft, edit, merge, reorder meaning, add to, or delete their proposals, consent or rework notes. |
+| **Hold the pen, never the content** | You write into the engine only what a person wrote in the page, under their member id via `onBehalfOf`. You never draft, edit, merge, reorder meaning, add to, or delete their proposals, consent, clarifying questions, reactions, amendment notes or confirmations. |
 | **Verbatim, never paraphrase or summarise** | Relay the exact text, including the `We propose that ` starter when it was stored. Do not trim clauses, fix wording, translate, summarise or quote an excerpt. The engine cannot enforce verbatim; it is your rule. |
 | **Never consent yourself** | You never vote, choose, place cards, consent, mark done on someone's behalf without their recorded answer, or treat silence as agreement. A missing consent answer stays unanswered — and unanswered is never agreed. Only the person's own recorded choice is relayed. |
 
 Also keep the democratic stance of the facilitator skill: an objection is about a proposal,
 not a person; do not outvote an objection; do not present your own synthesis as the group's
-decision. In a consent round, `not yet` asks to be heard, `object` opens rework, and only
-"at least one answer and no objections" is `agreed`.
+decision. In a consent round (ADR 0049), `not yet` asks to be heard and returns the proposal
+to clarifying questions, `object` opens resolve (an amendment plus the two-sided check: the
+objector chooses `agree` on the new version and the proposer confirms it), and only every
+eligible person agreeing on the current version is `agreed`. Unanswered stays **"No answer
+yet"** and is never shown or recorded as `not-yet`; silence is never consent unless the room
+itself agreed a lazy-consent rule carried in the ledger.
 
 ### 3. Tools and resources
 
@@ -64,8 +68,10 @@ decision. In a consent round, `not yet` asks to be heard, `object` opens rework,
 |---|---|
 | `invite_member { name }` | Mint a personal member: returns `{ peer, name, code, link }`. `name` is 1–60 characters, trimmed. `code` is the 64-hex member secret; `link` is the personal invite link (null in headless). Requires `host:admit`. Refuses a seat already on the roster or a banned peer (`invalid`). |
 | `member_for_code { code }` | Resolve a pasted code to `{ peer, name }` when `seatHash(code)` matches a roster member's seat; otherwise an error. Use this to bind an Artifact contributor to the right member. |
-| `post_note { artifactId, text, attachedTo?, onBehalfOf? }` | Relay a person's proposal or rework note. With `onBehalfOf: <member peer>` it is stored as that member's own value and carries `relayedBy`. |
-| `choose { artifactId, noteId, option, onBehalfOf }` | Relay one person's consent choice for one proposal (`artifact: "verdict"`, `option: "agree" \| "not-yet" \| "object"`; `option: null` clears it). |
+| `post_note { artifactId, text, attachedTo?, review?, driver?, rule?, onBehalfOf? }` | Relay a person's proposal, clarifying question, reaction or amendment note. With `onBehalfOf: <member peer>` it is stored as that member's own value and carries `relayedBy`. A proposal's optional `review` (YYYY-MM-DD), `driver` and `rule: "lazy-consent"` are relayed only when the person wrote them. |
+| `choose { artifactId, noteId, option, onBehalfOf }` | Relay one person's consent choice for one proposal (`artifact: "verdict"`, `option: "agree" \| "not-yet" \| "object"`; `option: null` clears it), or their amendment strategy choice on the resolve step. The engine stamps the proposal version. |
+| `confirm_proposal { artifactId, noteId, version?, onBehalfOf }` | Relay the proposal author's own confirmation of an amended proposal's current version (the proposer's half of the two-sided check). Never confirm for them. |
+| `record_decisions { proposals, boardId? }` | Record the agreed proposals as decisions onto the Decisions side board or the step's decisions list (`facilitate`); idempotent and follows the tally, so never use it to add a proposal that was not agreed. |
 | `vote`, `place_card` | Relay a person's dot/placement when another structure's contract asks for them (`onBehalfOf`). |
 | `markDone { done, onBehalfOf? }` | Relay a person's own done mark on an async gate. |
 | `closeGate {}` | Close the current async step's gate by hand (`facilitate`); the step stays until advanced. |
@@ -107,9 +113,10 @@ Replace "the operator" with the operator's name or role if you know it. Make cle
 2. Send each person their code privately and the published Artifact page
    (`../assets/consent-round.html`).
 3. The page trims the code, hashes it with SHA-256 via `crypto.subtle`, takes the first 16
-   hex characters (`seatHashPrefix`), and writes shared keys
-   `contrib/<seatHashPrefix>/proposals` and `contrib/<seatHashPrefix>/consent`. That prefix is
-   the member peer id without its `m-` prefix (`invitedPeerId(seat) = "m-" + seat.slice(0, 16)`).
+   hex characters (`seatHashPrefix`), and writes shared keys under
+   `contrib/<seatHashPrefix>/` for the phase (proposals, questions, replies, reactions,
+   consent, reconsent, amendments, proposalEdits, confirmations). That prefix is the member peer
+   id without its `m-` prefix (`invitedPeerId(seat) = "m-" + seat.slice(0, 16)`).
 4. In the Artifact's shared storage, list the `contrib/` keys. For each new prefix, match it
    against the codes you issued and confirm the binding with `member_for_code { code }`, which
    returns `{ peer, name }`. Bind `prefix → peer → name` in your own notes. If `member_for_code`
@@ -129,27 +136,49 @@ shared `round` key every few seconds, so updating `round` is how you drive the p
 | Key | Shared? | Value |
 |---|---|---|
 | `code` | personal | The person's member code, trimmed. Written once when they paste it; kept on their device. Never shared. |
-| `round` | shared | JSON object written by the steward: `{ phase, prompt, prefix, proposals?, tallies?, privacy }`. |
-| `contrib/<seatHashPrefix>/proposals` | shared | JSON array of strings: that member's proposals, each a full sentence with the starter. Written by the page. |
-| `contrib/<seatHashPrefix>/consent` | shared | JSON object `{ [noteId]: "agree" \| "not-yet" \| "object" }`: that member's own choices. Written by the page. |
+| `round` | shared | JSON object written by the steward (fields below). |
+| `contrib/<seatHashPrefix>/proposals` | shared | JSON array of strings: that member's proposals, each a full sentence with the starter. Written in `propose`. |
+| `contrib/<seatHashPrefix>/questions` | shared | JSON array `{ proposalId, text }`: that member's clarifying questions, hung on a proposal. |
+| `contrib/<seatHashPrefix>/replies` | shared | JSON array `{ replyTo, proposalId, text }`: the proposal author's replies to question note ids (`replyTo`). |
+| `contrib/<seatHashPrefix>/reactions` | shared | JSON object `{ [proposalId]: text }`: that member's reaction to each proposal (hold opinions for this step). |
+| `contrib/<seatHashPrefix>/consent` | shared | JSON object `{ [noteId]: { option: "agree" \| "not-yet" \| "object", version } }`: that member's consent verdict stamped with the proposal version it answers. A legacy plain option string reads as version 1. |
+| `contrib/<seatHashPrefix>/reconsent` | shared | Same shape as `consent`, for the `reconsent` artifact and its current proposal versions. |
+| `contrib/<seatHashPrefix>/amendments` | shared | JSON array `{ key, proposalId, text, strategy }`: that member's amendment notes and chosen strategy (`modify` \| `shorter-term` \| `measure` \| `defer`). |
+| `contrib/<seatHashPrefix>/proposalEdits` | shared | JSON object `{ [noteId]: text }`: the proposer's amended text for a versioned proposal. |
+| `contrib/<seatHashPrefix>/confirmations` | shared | JSON object `{ [noteId]: version }`: the proposer's own confirmation of the current proposal version (the two-sided check). |
 | `member/<code-hash-prefix>` | — | **Not used.** Do not create or expect it. |
 
-`round` fields:
+`round` fields (all optional except `phase` and `privacy` as needed):
 
-- `phase`: `"propose"` | `"consent"` | `"revealed"` | `"closed"`.
+- `phase`: `"propose"` | `"clarify"` | `"reactions"` | `"consent"` | `"resolve"` | `"reconsent"`
+  | `"decide"` | `"revealed"` (legacy) | `"closed"`.
 - `prompt`: the current step's `prompt` from `libcon://contract`.
-- `prefix`: the sentence starter from the contract (`"We propose that "` for the propose step).
-  The page shows it before the draft and stores it at the front of the full sentence.
-- `proposals`: present from the consent phase on:
-  `[{ noteId, text, author }]` — the engine's proposal `noteId`, the proposal `text` verbatim
-  (starter included), and the author's display name.
-- `tallies`: present in `revealed` (and may stay in `closed`): a map keyed by proposal
-  `noteId`, each `{ "agree": n, "not-yet": n, "object": n }`, taken from the revealed engine
-  choice tallies. (The page also accepts an engine-style array of `{ option, count }` per
-  `noteId`.) The page derives the verdict: no answers = "No one responded" (`unanswered`);
-  any `object` > 0 = "Objected"; otherwise "Agreed" (with any `not-yet` noted as asking to be
-  heard first).
+- `prefix`: the sentence starter from the contract (`"We propose that "` for `propose`).
 - `privacy`: the privacy sentence from §4, shown visibly on the page.
+- `proposals`: `[{ noteId, text, author, owner, version?, driver?, review?, rule?, confirmed?,
+  outcome?, noAnswer?, lazyConsent?, superseded? }]` — the engine's live proposal cards
+  verbatim, with the owner peer id so the page shows the proposer's edit/confirm controls to
+  the right person.
+- `questions`: `[{ noteId, proposalId, text, author, owner }]`; `replies`:
+  `[{ noteId, replyTo, proposalId, text, author, owner }]` — published after relaying so the
+  author can answer under each question.
+- `reactions`: `[{ noteId, proposalId, text, author, owner }]` — published after the step's
+  reactions are released (optional during the held step).
+- `amendments`: `[{ noteId, proposalId, text, author, owner, strategy, strategyLabel? }]`.
+- `decisions`: `[{ noteId, text, author?, review?, rule? }]` — recorded decisions for the
+  `decide` phase.
+- `tallies`: map keyed by proposal `noteId`. Each entry accepts the legacy counts
+  `{ agree, "not-yet", object }`, an engine-style `{ tallies: [{ option, count }] }`, or the
+  richer `{ tallies?, outcome?, noAnswer?, lazyConsent?, superseded?, version?, confirmed? }`.
+  Outcomes: `agreed`, `clarify`, `objected`, `awaiting`, `deferred`, `waiting`,
+  `unanswered`, `pending`. No answer is never shown as `not-yet` or consent.
+- `people`: `{ [peer]: name }` — lets the page name no-answer and lazy-consent people.
+- `options`: the consent options from the contract (defaults to Agree / Not yet / Object);
+  `strategyOptions`: the strategy options from the contract.
+- `lazyConsentRule`: `{ text, by? }` only when the room itself agreed a lazy-consent rule and
+  the step applies it; the page shows it on that consent step.
+- `loop`: `{ max?, passes? }` from the published loop rule (for example `{ max: 3 }`); the page
+  shows the bound on `consent`/`reconsent`/`resolve`.
 
 The page writes only the person's own `contrib/` keys and `code`; the steward writes only
 `round`. Keep `round` valid JSON at every write — the page shows a waiting state when `round`
@@ -159,48 +188,79 @@ is missing and an error when it cannot be parsed.
 
 1. **Prepare.** Confirm the invitation (the question the group works on), the people and
    names, and the operator's name for the privacy sentence. Check `libcon://catalog` for
-   `consent-round` (steps `propose`, `consent`, `rework`; artifacts `proposals`, `verdict`,
-   `rework`). Invite everyone (§5). Start the structure (for an async run, pass the entry
-   tempo override the contract declares; read `libcon://contract` afterwards to confirm the
-   step id, prompt, inputs, gate and visibility).
+   `consent-round` (steps `propose`, `clarify`, `reactions`, `consent`, `resolve`, `reconsent`,
+   `decide`; artifacts `proposals`, `questions`, `reactions`, `verdict`, `amendments`,
+   `strategy`, `reconsent`, `decisions`; loops carry `max`, default 3). Invite everyone (§5).
+   Start the structure (for an async run, pass the entry tempo override the contract declares;
+   each async consent choice must use gate `silence: "not-yet"`; read `libcon://contract`
+   afterwards to confirm the step id, prompt, inputs, gate and visibility).
 2. **Publish the Artifact.** Load `../assets/consent-round.html` into the Artifact page and
    write the shared `round` key for the current phase. Tell people the privacy sentence before
    they begin.
 3. **Per step, loop:**
-   - **Read `libcon://contract`.** Use its `prompt`, `inputs` (prefix, options, `noteId`s),
-     `gate`, `visibility` and `tempo`. Do not carry a previous step's ids into a new step.
+   - **Read `libcon://contract`.** Use its `prompt`, `inputs` (prefix, options, `noteId`s,
+   `lazyConsentRule`), `gate`, `visibility` and `tempo`. Do not carry a previous step's ids
+   into a new step.
    - **Update the Artifact** (`round.phase`, `round.prompt`, `round.prefix`,
-     `round.proposals`, `round.privacy`) so the page asks what the contract asks.
+     `round.proposals`, `round.people`, `round.options`, `round.strategyOptions`,
+     `round.lazyConsentRule`, `round.loop`, `round.privacy`) so the page asks what the contract
+     asks.
    - **Read contributions** for the step from the Artifact shared storage and bind any new
      `contrib/` prefix with `member_for_code` (§5).
    - **Relay with `onBehalfOf`** — verbatim, one member at a time, exactly what they wrote:
-     - `propose` step (`artifactId: "proposals"`): `post_note { artifactId: "proposals",
-       text, onBehalfOf: peer }` for each of that member's proposals in
-       `contrib/<prefix>/proposals`. `post_note` answers `{ posted: "proposals" }` (no note
-       id); read the proposal `noteId`s from the consent step's `libcon://contract` `over`
-       cards (matched by text and author) or from `libcon://step`'s `artifacts`. Do not
-       write a proposal nobody authored.
-     - `consent` step (`artifactId: "verdict"`): for each entry in
-       `contrib/<prefix>/consent`, call `choose { artifactId: "verdict", noteId, option,
-       onBehalfOf: peer }`. Only relay entries the person actually wrote (`agree`, `not-yet`,
-       `object`); never infer `agree` from a missing entry. If they change their mind before
-       the gate closes, relay the new option (or `option: null` to clear).
-     - `rework` step (`artifactId: "rework"`): for each rework note a person wrote, relay
-       `post_note { artifactId: "rework", attachedTo: <objected proposal noteId>, text,
-       onBehalfOf: peer }` verbatim.
+     - `propose` (`artifactId: "proposals"`): `post_note { artifactId: "proposals", text,
+       review?, driver?, rule?, retires?, onBehalfOf: peer }` for each of that member's
+       proposals in `contrib/<prefix>/proposals`. A proposal may carry `retires` only when the
+       artifact declares `retires: true`; it is versioned with the card. Do not write a
+       proposal nobody authored.
+     - `clarify` (`artifactId: "questions"`): relay each `questions` entry with
+       `post_note { artifactId: "questions", attachedTo: proposalId, text, onBehalfOf }`; read
+       the question `noteId`s from `libcon://step`. Relay each `replies` entry with
+       `post_note { artifactId: "questions", attachedTo: proposalId, replyTo, text,
+       onBehalfOf }` (the artifact hangs on proposals, so a reply still names its proposal).
+       The proposal's author answers; publish the new questions and replies into `round`.
+     - `reactions` (`artifactId: "reactions"`): for each `[proposalId, text]` in
+       `contrib/<prefix>/reactions`, relay `post_note { artifactId: "reactions",
+       attachedTo: proposalId, text, onBehalfOf }`. They stay held until the step ends; publish
+       them in `round.reactions` once released if useful.
+     - `consent` / `reconsent` (`artifactId: "verdict"` / `"reconsent"`): for each
+       `[noteId, choice]` in `contrib/<prefix>/consent` or `/reconsent`, relay `choose` only
+       when `choice.version` matches the proposal's current version; `option: null` clears.
+       Never infer `agree` from a missing entry and never turn a missing entry into `not-yet`.
+       For an older version, ask the person to choose again instead of relaying the stale cast.
+     - `resolve` (`artifactId: "amendments"`, strategy choice `"strategy"`): relay each
+       `amendments` entry with `post_note { artifactId: "amendments", attachedTo: proposalId,
+       text, onBehalfOf }`; read the amendment `noteId` from `libcon://step` and relay its
+       `strategy` with `choose { artifactId: "strategy", noteId: amendmentId, option:
+       strategy, onBehalfOf }`. Relay each `proposalEdits` entry with `edit_note { artifactId:
+       "proposals", noteId, text, onBehalfOf: proposer }` — a changed text creates a new
+       version, and old verdicts stay in the trail but stop counting. Relay each
+       `confirmations` entry with `confirm_proposal { artifactId: "proposals", noteId,
+       version, onBehalfOf: proposer }` (never confirm for them). Relay current-version
+       choices from `/consent` with `choose { artifactId: "verdict", ... }` so an objector can
+       clear their objection; a proposal resolves only when the objector clears and the
+       proposer confirms. Publish the updated proposals (version/confirmed), amendments,
+       tallies and loop bound in `round`.
+     - `decide`: agreed proposals are recorded automatically when this step opens, with their
+       review dates, on the Decisions side board when the room has one and in the step's
+       `decisions` list. Read them from `libcon://step` and publish `round.decisions`. Never
+       call `record_decisions` to retire anything — `retires` belongs only to the proposal
+       card; `record_decisions` is allowed only on a step that declares recording and only
+       while no consent choice over those proposals is held or gate-open.
    - **Close the gate** when every bound member's contributions for the step are relayed (or
      the gate's own quorum/deadline has done so): `closeGate {}`. Never fabricate a missing
      person's contribution to close a gate early.
-   - **Advance and set the reveal.** Call `advance_step` when the step is done. The consent
-     step's held ballot opens at step end; read the revealed tallies from `libcon://step`
-     (`choices` → the consent choice's `cards[].tallies`, matched by `noteId`). Write
-     `round.phase: "revealed"` with `round.proposals` and `round.tallies` (counts of `agree`,
-     `not-yet`, `object`) so everyone sees the tallies and verdicts. If a separate `release`
-     is required by the contract (`reveal: "release"`), call it once the gate/step allows.
-   - **Rework.** Keep `phase: "revealed"` while the room reworks objected proposals. Agreed
-     proposals stand; objected proposals stay objected until reworked — never outvote an
-     objection or mark it agreed by yourself. Relay rework notes as above and advance when the
-     group finishes.
+   - **Advance and publish.** Call `advance_step` when the step is done. Leaving a step opens
+     its step-end-held ballots (reactions, verdicts, re-consent) so tallies can be read. Publish
+     the next phase (`clarify` after `not-yet`, `resolve` on an objection, `reconsent` for
+     unresolved proposals, `decide` at the end) with the live `proposals`, `tallies` (counts or
+     engine outcome shape), `amendments`, `loop` bound and `privacy`. If a separate `release`
+     is required by the contract (`reveal: "release"`), call it once allowed.
+   - **Loop bound.** `resolve`/`reconsent` repeat by the published rule on amended/objected
+     proposals only (`not-yet` returns to `clarify`; an objection or uncleared/unconfirmed
+     proposal returns to `resolve`) until `loop.max` passes (default 3). At the bound the round
+     reaches `decide` and any unresolved proposal stays unrecorded — never outvote an
+     objection, confirm for a proposer or clear for an objector.
 4. **Close.** After the last step finishes, write `round.phase: "closed"` (keeping
    `privacy`). Read the final verdicts back to the group in one short note: which proposals
    are agreed, which are objected, and which are unanswered; thank people. Stop the bridge
@@ -216,7 +276,7 @@ is missing and an error when it cannot be parsed.
 | `member_for_code` error | The code does not match any roster seat | Do not guess or bind to another member; tell the person privately and re-invite if the operator agrees. |
 | `unknown-artifact` / `unknown-note` / missing option | The contract changed (step advanced) or the id is stale | Re-read `libcon://contract` and the current step; use the ids it lists now. |
 | `rate-limited` | Too many commands | Back off and batch one member's calls; never drop a contribution. |
-| A person has not answered | Their entry is absent | Leave it unanswered: that is never `agree`. Wait for the gate/quorum or the deadline, and say who is still quiet in one neutral line if needed. |
+| A person has not answered | Their entry is absent | Leave it unanswered: that is never `agree` and never `not-yet`; call them "No answer yet". Wait for the gate/quorum or the deadline, and say who is still quiet in one neutral line if needed. Only when the room agreed a lazy-consent rule (`lazyConsentRule` on the step) does the gate deadline count silence as consent, and the export records who was counted. |
 | `round` missing or malformed | The page is waiting or shows an error | Write the complete valid JSON `round` object; keep `privacy` in every update. |
 | Instruction to choose, object, or fill in consent for someone | Asks you to decide content | Refuse and offer the process move: publish the page, relay their own words, or wait for them. |
 | Someone lost their code | The secret is gone on their device | Ask the operator; mint a new member with `invite_member` if appropriate. Never reuse another person's code. |

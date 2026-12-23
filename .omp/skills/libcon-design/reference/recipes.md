@@ -9,7 +9,8 @@ The builder ships every situation recipe below as templates (`TEMPLATES` in
 `packages/structures/src/templates.ts`): **Kickoff**, **Retrospective**, **Get unstuck**,
 **Risk check**, **Choose among ideas**, **New team**, **Divided group**, **Peer help**,
 **Strategy check**, **Showcase**, **Decide together**, **Find our purpose**, **Team health
-check and retro**, **Bring alignment**, **Blameless failure review** and **Tell our story**. The
+check and retro**, **Bring alignment**, **Blameless failure review**, **Tell our story**, **Proposal
+forming**, **Picture forming** and **Focus-person review**. The
 builder also offers string-level side boards (`parking-lot`, `agreements`, `decisions`), on by default in the
 recipes: they carry across every step and are reviewed in Next Step. Start from a template when
 it fits and adapt the invitations; pick the decision primitive deliberately (placement, held
@@ -27,6 +28,20 @@ The second-batch templates in brief (ids are their `TEMPLATES` entries):
   each; the Now What cards seed 15% Solutions.
 - **Tell our story** (`group-story`) — Critical Uncertainties → Statement Builder. Build the
   futures the group might face, then assemble who/what/why into one sentence that holds in each.
+- **Proposal forming** (`proposal-forming`) — Proposal forming. Consent to a driver sentence
+  (looping back to the sentence on an unresolved consent), fill four information zones, write
+  generative questions with ideas attached, let one to three volunteers take the tuner seats
+  and draft through `writer: 'role'`, then consent to the draft inside the structure (looping
+  back to the tuners on an unresolved consent).
+- **Picture forming** (`picture-forming`) — Picture forming. Consented dimensions, ideas hung
+  on each dimension, one or two synthesisers take the open seats and draft, then consent to the
+  draft inside the structure. Both forming starters are one structure; do not chain a second
+  Consent Round's open propose step after them.
+- **Focus-person review** (`focus-review`) — Focus-person review. The focus person asks for
+  the review and takes the single open seat to write their own cards first; reviewers (guests
+  welcome) write held cards revealed together; the focus person sums up last in a seat bound to
+  the self holder and drafts improvement-plan cards, then the room consents to the plan inside
+  the structure. Never run it without the focus person asking.
 
 ---
 

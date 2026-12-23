@@ -38,6 +38,20 @@ const GLYPHS = {
   'peer-appreciation': 'hand-heart',
   'scored-options': 'sliders-horizontal',
   'team-pulse': 'heart-pulse',
+  'selection-process': 'user-check',
+  'proposal-forming': 'file-pen-line',
+  'picture-forming': 'lightbulb',
+  'focus-review': 'speech',
+  'check-in': 'handshake',
+  admin: 'notebook-pen',
+  agenda: 'coffee',
+  'update-backlog': 'workflow',
+  'meeting-evaluation': 'heart-pulse',
+  'read-back': 'quote',
+  'checklist-review': 'filter',
+  'metrics-review': 'sliders-horizontal',
+  'progress-notes': 'footprints',
+  'agenda-labels': 'shuffle',
 } as const;
 
 /** The neutral glyph for a custom or unknown structure. */

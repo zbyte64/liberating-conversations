@@ -12,17 +12,27 @@
   import SvgBoard from './SvgBoard.svelte';
   import { type BoardRect, type SvgBoardApi } from './svg-board';
   import {
+    effectiveTopicMeta,
     topicColumns,
     topicLaneOf,
     topicQueue,
     topicRoundOf,
     topicVotesFromRungs,
     topicsInColumn,
+    TOPIC_OUTCOME_OPTIONS,
     type QueueTopic,
     type TopicColumn,
   } from './topics';
 
-  let { view, onSaveNote, onVote, onChoose }: SurfaceProps = $props();
+  let {
+    view,
+    ownPeerId,
+    onSaveNote,
+    onVote,
+    onChoose,
+    onSetTopicOutcome,
+    onSetTopicTimeBox,
+  }: SurfaceProps = $props();
 
   const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
 
@@ -35,6 +45,13 @@
           (surfaceArtifacts.length === 0 || surfaceArtifacts.includes(artifact.artifactId)),
       ) ?? view.artifacts.find((artifact) => artifact.kind === 'notes')
     )?.artifactId,
+  );
+
+  /** True when the topic notes artifact lets each author tag outcome and time box. */
+  const topicCardsDeclared = $derived(
+    view.artifacts.some(
+      (artifact) => artifact.artifactId === topicArtifactId && artifact.topic === true,
+    ),
   );
 
   /** The topics in write order: the step's cards, or the carried cards from an earlier rung. */
@@ -67,6 +84,8 @@
             ...(entry.zone !== undefined ? { zone: entry.zone } : {}),
             ...(entry.ink !== undefined ? { ink: entry.ink } : {}),
             ...(entry.replyTo !== undefined ? { replyTo: entry.replyTo } : {}),
+            ...(entry.outcome !== undefined ? { outcome: entry.outcome } : {}),
+            ...(entry.timeBoxMinutes !== undefined ? { timeBoxMinutes: entry.timeBoxMinutes } : {}),
           },
         ];
       });
@@ -278,6 +297,62 @@
               <p class="topic-card-text note-text" data-testid="topic-card-text">
                 {entry.card.text}
               </p>
+              {#if effectiveTopicMeta(entry.card, view.topicDefaults)}
+                <p class="topic-meta" data-testid="topic-meta">
+                  {effectiveTopicMeta(entry.card, view.topicDefaults)}
+                </p>
+              {/if}
+              {#if topicCardsDeclared && entry.card.owner === ownPeerId}
+                <div class="topic-edit" data-testid="topic-edit">
+                  <label class="topic-edit-field">
+                    <span class="sr-only">Outcome for {entry.card.text}</span>
+                    <select
+                      class="select select-xs"
+                      data-testid="topic-outcome"
+                      aria-label={`Outcome for ${entry.card.text}`}
+                      value={entry.card.outcome ?? ''}
+                      onchange={(event) => {
+                        const value = event.currentTarget.value;
+                        onSetTopicOutcome?.(
+                          entry.card.artifactId,
+                          entry.card.noteId,
+                          value === '' ? null : (value as 'report' | 'explore' | 'decide'),
+                        );
+                      }}
+                    >
+                      <option value="">No outcome</option>
+                      {#each TOPIC_OUTCOME_OPTIONS as option (option.id)}
+                        <option value={option.id}>{option.label}</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <label class="topic-edit-field">
+                    <span class="sr-only">Time box in minutes for {entry.card.text}</span>
+                    <input
+                      class="input input-xs topic-minutes"
+                      type="number"
+                      min="1"
+                      max="120"
+                      step="1"
+                      data-testid="topic-minutes"
+                      aria-label={`Time box in minutes for ${entry.card.text}`}
+                      value={entry.card.timeBoxMinutes ?? ''}
+                      onchange={(event) => {
+                        const raw = event.currentTarget.value.trim();
+                        if (raw === '') {
+                          onSetTopicTimeBox?.(entry.card.artifactId, entry.card.noteId, null);
+                          return;
+                        }
+                        const parsed = Number(raw);
+                        if (!Number.isFinite(parsed)) return;
+                        const minutes = Math.min(120, Math.max(1, Math.round(parsed)));
+                        onSetTopicTimeBox?.(entry.card.artifactId, entry.card.noteId, minutes);
+                      }}
+                    />
+                    <span class="topic-minutes-label">min</span>
+                  </label>
+                </div>
+              {/if}
               <footer class="topic-card-foot note-foot">
                 <span class="note-author topic-author">{entry.card.ownerName}</span>
                 {#if showVotes}
@@ -513,13 +588,17 @@
   .topic-column.topic-lane {
     position: absolute;
     gap: 0.4rem;
-    padding: 0.35rem 0.45rem 0.45rem;
+    /* Leave the SVG board's own zone heading clear above the cards and the empty note. */
+    padding: 3rem 0.45rem 0.45rem;
     border-radius: 0.75rem;
     background: transparent;
     box-sizing: border-box;
     overflow-y: auto;
   }
   .topic-lane-count {
+    position: absolute;
+    top: 0.35rem;
+    right: 0.45rem;
     display: flex;
     justify-content: flex-end;
     margin: 0;
@@ -567,6 +646,31 @@
   .topic-card.current {
     outline: 3px solid var(--color-base-content);
     outline-offset: 2px;
+  }
+  .topic-meta {
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    opacity: 0.85;
+  }
+  .topic-edit {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: center;
+  }
+  .topic-edit-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+  }
+  .topic-minutes {
+    width: 4.2rem;
+  }
+  .topic-minutes-label {
+    opacity: 0.75;
   }
   .topic-card-foot {
     justify-content: space-between;

@@ -9,6 +9,7 @@ import {
   guestNoteCards,
   guestScoreView,
   guestStatusLine,
+  guestZoneOf,
   hasAnswered,
 } from '../src/lib/guest-view';
 
@@ -129,14 +130,36 @@ describe('guest answer rendering', () => {
     expect(JSON.stringify(choice)).not.toContain('tally');
   });
 
-  it('lists the guest’s own note cards and ignores deleted ones', () => {
+  it('lists the guest’s own note cards with an optional zone and ignores deleted ones', () => {
     const view = baseView({
       values: [
-        artifact({ artifactId: 'notes', noteId: 'n1', text: 'First' }),
+        artifact({ artifactId: 'notes', noteId: 'n1', text: 'First', zone: 'did-well' }),
         artifact({ artifactId: 'notes', noteId: 'n2', text: 'Gone', deleted: true }),
       ],
+      ask: {
+        structureName: 'Structure',
+        stepTitle: 'Step',
+        prompt: 'Tell us one thing.',
+        artifactId: 'notes',
+        label: 'Reactions',
+        kind: 'notes',
+        zones: [
+          { id: 'did-well', label: 'Did well', prompt: 'What should they keep doing?' },
+          { id: 'could-improve', label: 'Could improve' },
+        ],
+      },
     });
-    expect(guestNoteCards(view)).toEqual([{ noteId: 'n1', text: 'First' }]);
+    expect(guestNoteCards(view)).toEqual([{ noteId: 'n1', text: 'First', zone: 'did-well' }]);
+    expect(guestZoneOf(view, 'did-well')).toEqual({
+      id: 'did-well',
+      label: 'Did well',
+      prompt: 'What should they keep doing?',
+    });
+    expect(guestZoneOf(view, 'could-improve')).toEqual({
+      id: 'could-improve',
+      label: 'Could improve',
+    });
+    expect(guestZoneOf(view, undefined)).toBeUndefined();
   });
 });
 

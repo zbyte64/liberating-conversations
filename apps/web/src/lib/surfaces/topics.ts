@@ -5,6 +5,59 @@ import type { BoardCard } from './board';
 /** Where a topic sits in the queue this round (ADR 0035 §6). */
 export type TopicStatus = 'to-discuss' | 'discussing' | 'discussed';
 
+/** The outcome tags an agenda topic can carry, in display order (ADR 0053). */
+export const TOPIC_OUTCOME_OPTIONS = [
+  { id: 'report', label: 'Report' },
+  { id: 'explore', label: 'Explore' },
+  { id: 'decide', label: 'Decide' },
+] as const;
+
+/** The label for a topic outcome tag, or undefined when untagged. */
+export function topicOutcomeLabel(outcome: string | undefined): string | undefined {
+  return TOPIC_OUTCOME_OPTIONS.find((option) => option.id === outcome)?.label;
+}
+
+/** The one-line meta shown on a topic card: outcome tag and time box, when either is set. */
+export function topicMetaLine(card: {
+  readonly outcome?: string;
+  readonly timeBoxMinutes?: number;
+}): string | undefined {
+  const parts: string[] = [];
+  const outcome = topicOutcomeLabel(card.outcome);
+  if (outcome !== undefined) parts.push(outcome);
+  if (card.timeBoxMinutes !== undefined) parts.push(`${card.timeBoxMinutes} min`);
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
+
+/** The defaults an agenda gives an untagged topic card (ADR 0053). */
+export interface TopicDefaults {
+  readonly defaultOutcome: 'report' | 'explore' | 'decide';
+  readonly defaultMinutes: number;
+  readonly minMinutes?: Readonly<Partial<Record<'report' | 'explore' | 'decide', number>>>;
+}
+
+/**
+ * The topic card's meta line with the agenda's published defaults applied: an untagged card
+ * shows the outcome and time box the room would consent to, marked as the default.
+ */
+export function effectiveTopicMeta(
+  card: { readonly outcome?: string; readonly timeBoxMinutes?: number },
+  defaults?: TopicDefaults | null,
+): string | undefined {
+  if (defaults === undefined || defaults === null) return topicMetaLine(card);
+  const outcome = card.outcome ?? defaults.defaultOutcome;
+  const key =
+    outcome === 'report' || outcome === 'explore' || outcome === 'decide'
+      ? outcome
+      : defaults.defaultOutcome;
+  const minutes =
+    card.timeBoxMinutes ?? Math.max(defaults.defaultMinutes, defaults.minMinutes?.[key] ?? 0);
+  const label = topicOutcomeLabel(outcome);
+  const parts = [...(label === undefined ? [] : [label]), `${minutes} min`];
+  const defaulted = card.outcome === undefined || card.timeBoxMinutes === undefined;
+  return `${parts.join(' · ')}${defaulted ? ' (default)' : ''}`;
+}
+
 /** One topic card ranked by its revealed votes. */
 export interface RankedTopic {
   readonly card: BoardCard;

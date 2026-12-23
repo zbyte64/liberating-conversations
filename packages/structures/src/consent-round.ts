@@ -1,11 +1,14 @@
 /**
- * Consent Round, as data (ADR 0035 §7, §8).
+ * Consent Round v2, as data (ADR 0049; ADR 0035 §7, §8).
  *
- * **Our own words.** This consent-round pattern draws on the long sociocratic practice of
- * consent decision-making; we do not claim to have originated the practice. Everyone composes
- * proposals with the same sentence starter, then chooses agree, not yet or object on every
- * proposal. A proposal is agreed when nobody objects; `not yet` asks to be heard first. After
- * the reveal, the room reworks objected proposals with attached notes.
+ * **Our own words.** This consent-round pattern draws on sociocratic consent decision-making:
+ * proposals with a driver and a review date, clarifying questions answered by the proposer,
+ * held quick reactions, a held consent round (agree / not yet / object), resolving objections
+ * with amendments and a two-sided check (objector clears and proposer confirms the amended
+ * version), a published re-consent loop on amended or objected proposals only, and the
+ * agreed proposals recorded as decisions with their review date. Consent means "I can live
+ * with this", not "this is my favourite". We credit the practice to its sources and do not
+ * claim to have originated it.
  */
 import { structureDefinitionSchema } from './schema.js';
 import type { StepInput, StructureInput } from './schema.js';
@@ -28,11 +31,39 @@ const CONSENT_OPTIONS = [
 
 const PROPOSALS: ArtifactInput = {
   id: 'proposals',
-  kind: { kind: 'notes', prefix: 'We propose that ' },
+  kind: {
+    kind: 'notes',
+    prefix: 'We propose that ',
+    versioned: true,
+    review: true,
+    driver: true,
+    rules: ['lazy-consent'],
+    retires: true,
+  },
   scope: 'participant',
   carry: 'group',
   multiple: true,
   label: 'Proposal',
+};
+
+const QUESTIONS: ArtifactInput = {
+  id: 'questions',
+  kind: { kind: 'notes', attachTo: 'proposals' },
+  scope: 'participant',
+  carry: 'none',
+  multiple: true,
+  label: 'Clarifying question',
+};
+
+const REACTIONS: ArtifactInput = {
+  id: 'reactions',
+  kind: { kind: 'notes', attachTo: 'proposals' },
+  scope: 'participant',
+  carry: 'none',
+  multiple: true,
+  held: true,
+  reveal: 'step-end',
+  label: 'Reaction',
 };
 
 const VERDICT: ArtifactInput = {
@@ -48,94 +79,223 @@ const VERDICT: ArtifactInput = {
   label: 'Consent',
 };
 
-const REWORK: ArtifactInput = {
-  id: 'rework',
+const AMENDMENTS: ArtifactInput = {
+  id: 'amendments',
   kind: { kind: 'notes', attachTo: 'proposals' },
   scope: 'participant',
   carry: 'none',
-  label: 'Rework note',
+  multiple: true,
+  label: 'Amendment',
 };
 
+const STRATEGY: ArtifactInput = {
+  id: 'strategy',
+  kind: {
+    kind: 'choice',
+    of: 'amendments',
+    options: [
+      { id: 'modify', label: 'Modify the proposal' },
+      { id: 'shorter-term', label: 'Shorten the term' },
+      { id: 'measure', label: 'Measure the concern' },
+      { id: 'defer', label: 'Defer' },
+    ],
+  },
+  scope: 'participant',
+  carry: 'none',
+  held: false,
+  label: 'Strategy',
+};
+
+const RECONSENT: ArtifactInput = {
+  id: 'reconsent',
+  kind: {
+    kind: 'choice',
+    of: 'proposals',
+    options: CONSENT_OPTIONS,
+    consent: true,
+  },
+  scope: 'participant',
+  carry: 'own',
+  held: true,
+  reveal: 'step-end',
+  label: 'Re-consent',
+};
+
+const DECISIONS: ArtifactInput = {
+  id: 'decisions',
+  kind: { kind: 'notes', review: true, rules: ['lazy-consent'] },
+  scope: 'participant',
+  carry: 'none',
+  multiple: true,
+  writer: 'facilitator',
+  label: 'Decision',
+};
+
+/** The verdict-board surface reads these artifacts on each step. */
+const SURFACE = (artifacts: string[]) => ({
+  component: 'verdict-board' as const,
+  artifacts,
+});
+
 /**
- * Consent Round.
+ * Consent Round v2.
  *
- * Steps: compose proposals with a prefix → one held consent choice per proposal → rework
- * objected proposals with attached notes.
+ * Steps: propose (driver and review date optional) → clarifying questions (attached, author
+ * replies) → held quick reactions → held consent (agree / not yet / object) → resolve
+ * objections (amendments with a strategy, proposer confirms the new version and the objector
+ * clears) → re-consent loop on amended or objected proposals only → decisions recorded.
  */
 export const consentRound: StructureInput = {
   id: CONSENT_ROUND_ID,
   title: 'Consent Round',
   summary:
-    'Compose proposals in one sentence each, then ask every person to agree, say not yet or object to each one. Proposals with no objection are agreed; the room reworks the objected ones with attached notes.',
+    'Write proposals in one sentence each, with an optional driver line and review date. Ask clarifying questions, write held reactions, then choose agree, not yet or object. Not yet sends a proposal back to questions; objections are amended and confirmed. Only amended or objected proposals are put to consent again, and agreed ones are recorded with their review date.',
   promise:
-    'Test proposals sentence by sentence, agree what nobody objects to, and rework what gets an objection.',
+    'Decide what everyone can live with, resolve objections into better proposals, and leave with decisions that carry a review date.',
   tips: [
-    'Write proposals as complete sentences with one action each, so a person can agree or object to something specific.',
-    'Treat objections as information about the proposal, not about the person raising them.',
-    'Do not outvote an objection; rework the proposal until everyone can live with it.',
+    'Write proposals as complete sentences with one action each; add the driver (the situation it answers) and a review date if the decision should come back.',
+    'Consent to what you can live with, not only what you prefer. Object only when a proposal would take the group where it cannot go.',
+    'Do not outvote an objection: modify the proposal, shorten its term, measure the concern or defer it until everyone can live with it.',
   ],
   attribution: {
     authors: 'Liberating Conversations',
     url: CONSENT_ROUND_URL,
-    note: 'Our own consent-round pattern for this app, drawing on sociocratic consent decision-making; the practice is credited to the sociocracy tradition and we do not claim to have originated it.',
+    note: 'Adapted from Sociocracy 3.0 Consent Decision-Making, Clarifying Questions, Resolve Objections and the two-sided resolution check (Bernhard Bockelbrink, James Priest, Liliana David, CC BY-SA 4.0), and from Many Voices One Song (Ted J. Rau and Jerry Koch-Gonzalez, CC BY-SA 3.0), in our own words; changed for this app.',
   },
   invitation: 'What are we proposing, and can everyone live with it?',
   serves: ['choose', 'commit'],
   tends: ['collaborate'],
-  produces: ['proposals', 'rework'],
+  produces: ['decisions', 'proposals'],
   accepts: ['proposals'],
-  totalDurationMs: 4 * MINUTE + 4 * MINUTE + 5 * MINUTE,
+  totalDurationMs: 31 * MINUTE,
   steps: [
     {
       id: 'propose',
       title: 'Compose proposals',
       prompt:
-        'Write each proposal as a full sentence starting with “We propose that”. One proposal per card; say what we would do, plainly enough for someone to agree with or object to.',
+        'Write each proposal as a full sentence starting with “We propose that”. One proposal per card; add the driver (the situation it answers) and a review date if the decision should come back. Say what we would do, plainly enough for someone to agree with or object to.',
       facilitatorNote:
-        'The starter is shown before the cursor so every proposal reads as a decision.',
-      say: 'Write each proposal as a full sentence starting with “We propose that”. One proposal per card, plain enough to agree with or object to.',
+        'The starter is shown before the cursor so every proposal reads as a decision. Proposals stay with you until the questions step. A proposal that adopts the room’s lazy-consent rule can be tagged with that rule before consent.',
+      say: 'Write each proposal as a full sentence starting with “We propose that”. Add the driver if it helps, and a review date if this decision should come back. One proposal per card.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 4 * MINUTE,
       rounds: 1,
       artifacts: [PROPOSALS],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'verdict-board', artifacts: ['proposals'] },
+      surface: SURFACE(['proposals']),
+    },
+    {
+      id: 'clarify',
+      title: 'Clarifying questions',
+      prompt:
+        'Ask what you need to know to understand each proposal: what it means, who does what, by when. Hang each question on the proposal. The proposal’s author answers with a reply under the question. Hold opinions for the reactions round.',
+      facilitatorNote:
+        'Questions clarify the what, never the why. Opinion questions wait for the reactions round; the proposal’s author answers with a reply (ADR 0041).',
+      say: 'Ask only what you need to understand a proposal. Hang each question on the proposal; the author answers under it. Hold opinions for reactions.',
+      grouping: { kind: 'all' },
+      durationMs: 5 * MINUTE,
+      rounds: 1,
+      artifacts: [PROPOSALS, QUESTIONS],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface: SURFACE(['proposals', 'questions']),
+    },
+    {
+      id: 'reactions',
+      title: 'Quick reactions',
+      prompt:
+        'Write a reaction to each proposal as a few sentences: how it lands, what excites you, what worries you. Keep it short and do not reply to each other. Reactions stay held and open together when the step ends.',
+      facilitatorNote:
+        'Hold the reactions until the step ends so nobody anchors on the first voice. The proposer may amend afterwards only to serve the original driver.',
+      say: 'A few sentences for each proposal on how it lands. No replies, no passing. Reactions open together when we leave this step.',
+      grouping: { kind: 'all' },
+      durationMs: 4 * MINUTE,
+      rounds: 1,
+      artifacts: [PROPOSALS, REACTIONS],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface: SURFACE(['proposals', 'reactions']),
     },
     {
       id: 'consent',
       title: 'Consent round',
       prompt:
-        'For each proposal, choose agree, not yet or object. Choose not yet if you need to be heard before consenting; choose object if the proposal would take the group where it cannot go. The tally opens when the step ends.',
+        'For each proposal, choose agree, not yet or object. Agree means you can live with it, even if it is not your favourite. Not yet asks to be heard and sends the proposal back to questions. Object means the proposal would take the group where it cannot go; the room will resolve it together. Tallies open when the step ends.',
       facilitatorNote:
-        'An objection is about the proposal, not the person. The tally stays hidden until the step ends.',
-      say: 'Agreement means no objection, not everyone’s favourite. For each proposal choose agree, not yet or object: not yet asks to be heard; object means it blocks until reworked.',
+        'Consent to what you can live with, not only what you prefer. A not yet asks for the proposal to go back to questions; an objection goes to resolve. The tally stays hidden until the step ends.',
+      say: 'Agreement means no objection, not everyone’s favourite. Agree if you can live with it. Not yet asks to be heard; object means it blocks until we amend it.',
       grouping: { kind: 'all' },
       durationMs: 4 * MINUTE,
       rounds: 1,
       artifacts: [PROPOSALS, VERDICT],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
-      surface: { component: 'verdict-board', artifacts: ['proposals', 'verdict'] },
+      surface: SURFACE(['proposals', 'verdict']),
+      loop: {
+        while: 'consent-unresolved',
+        proposals: 'proposals',
+        questions: 'clarify',
+        resolve: 'resolve',
+        max: 3,
+      },
     },
     {
-      id: 'rework',
-      title: 'Rework objections',
+      id: 'resolve',
+      title: 'Resolve objections',
       prompt:
-        'Look at each proposal’s tally. Agreed proposals stand; for every proposal with an objection, hear the objection and attach a rework note to the proposal saying what would change.',
+        'For each proposal with an objection or a not yet, hear the concern and add amendment notes hung on the proposal. Choose a strategy for each amendment: modify the proposal, shorten the term, measure the concern or defer it. The proposer edits the proposal (a new version) and confirms the amended text; the objector clears their objection. A proposal resolves only when both happen.',
       facilitatorNote:
-        'Objected proposals are reworked until nobody objects; do not outvote an objection. Invite the objector’s concern and the author’s revision, not a vote.',
-      say: 'Agreed proposals stand. For each proposal with an objection, hear the objection and add a note saying what would change.',
+        'Objections are information about the proposal, not the person. Never outvote an objection. An amendment creates a new version: verdicts on the old version stay in the trail but stop counting, so the room consents again.',
+      say: 'Hear the objection, then amend: modify it, shorten the term, measure the concern or defer it. The proposer confirms the amended text and the objector clears the objection.',
       grouping: { kind: 'all' },
-      durationMs: 5 * MINUTE,
+      durationMs: 8 * MINUTE,
       rounds: 1,
-      artifacts: [PROPOSALS, { ...VERDICT, held: false }, REWORK],
+      artifacts: [PROPOSALS, { ...VERDICT, held: false }, AMENDMENTS, STRATEGY],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
-      surface: {
-        component: 'verdict-board',
-        artifacts: ['proposals', 'verdict', 'rework'],
+      surface: SURFACE(['proposals', 'verdict', 'amendments', 'strategy']),
+    },
+    {
+      id: 'reconsent',
+      title: 'Re-consent amended proposals',
+      prompt:
+        'Only proposals that were amended or still have an objection are here. Choose agree, not yet or object on each again. The room repeats this step and resolve until every proposal here is agreed, amended and confirmed, or deferred — at most three passes by rule; after that any unresolved proposal stays unrecorded and the round moves to decisions.',
+      facilitatorNote:
+        'The step repeats by rule while any proposal still has an objection, asks to be heard, or awaits a clear or confirmation, at most three passes (loop.max). At the bound unresolved proposals stay unrecorded and the round reaches decisions. Unanswered stays no answer yet and is never consent.',
+      say: 'Consent again to the amended proposals only. Agree if you can live with the new text; not yet sends it back to questions; object sends it back to resolve.',
+      grouping: { kind: 'all' },
+      durationMs: 4 * MINUTE,
+      rounds: 1,
+      artifacts: [PROPOSALS, RECONSENT],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface: SURFACE(['proposals', 'reconsent']),
+      loop: {
+        while: 'consent-unresolved',
+        proposals: 'proposals',
+        questions: 'clarify',
+        resolve: 'resolve',
+        onlyUnresolved: true,
+        max: 3,
       },
+    },
+    {
+      id: 'decide',
+      title: 'Record decisions',
+      prompt:
+        'Proposals that reached consent are recorded here as decisions, with their review date. Proposals that did not reach consent stay in the record unanswered; nothing is recorded as a decision unless everyone eligible agreed.',
+      facilitatorNote:
+        'Decisions are recorded automatically from the tally when this step opens: on the Decisions side board when the room has one, and in the decisions list here. A decision tagged as the lazy-consent rule applies to async consent gates at their deadline.',
+      say: 'These are the decisions that reached consent, with their review dates. Anything not agreed is not a decision.',
+      grouping: { kind: 'all' },
+      durationMs: 2 * MINUTE,
+      rounds: 1,
+      artifacts: [PROPOSALS, DECISIONS],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface: SURFACE(['proposals', 'decisions']),
+      recordDecisions: 'proposals',
     },
   ],
 };

@@ -19,11 +19,62 @@ import {
   MAX_STRING_BOARD_BYTES,
   boardsBytes,
   cohortEligibilityIssue,
+  consentTempoIssue,
   isCustomStructureId,
   structureDefinitionSchema,
   tempoSchema,
+  zoneSchema,
   type StructureInput,
 } from './schema.js';
+
+/**
+ * Removed step ids whose per-entry tempo overrides still live in saved strings (ADR 0049):
+ * Consent Round v2 replaced `rework` with `resolve`, so an older saved string carries
+ * `tempo.rework` for a step that no longer exists. Keys are structure ids; values map the old
+ * step id to the current one.
+ */
+const LEGACY_STEP_TEMPO_ALIASES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'consent-round': { rework: 'resolve' },
+};
+
+/**
+ * Move legacy step tempo overrides onto their current step ids (ADR 0049). Pure and
+ * idempotent: returns the same value when there is nothing to migrate. Works on a string,
+ * an expanded string's `string`, or a resolved `LsStringPlan` (all carry `steps` entries with
+ * `structureId` and an optional `tempo` record). An existing current key wins over the legacy
+ * one when both are present.
+ */
+export function migrateLegacyTempoOverrides<T>(value: T): T {
+  if (typeof value !== 'object' || value === null) return value;
+  const record = value as Record<string, unknown>;
+  const steps = record['steps'];
+  if (!Array.isArray(steps)) return value;
+  let changed = false;
+  const nextSteps = steps.map((step) => {
+    if (typeof step !== 'object' || step === null) return step;
+    const entry = step as Record<string, unknown>;
+    const structureId = entry['structureId'];
+    if (typeof structureId !== 'string') return step;
+    const aliases = LEGACY_STEP_TEMPO_ALIASES[structureId];
+    const tempo = entry['tempo'];
+    if (aliases === undefined || typeof tempo !== 'object' || tempo === null) return step;
+    if (Array.isArray(tempo)) return step;
+    const source = tempo as Record<string, unknown>;
+    let tempoChanged = false;
+    const nextTempo: Record<string, unknown> = { ...source };
+    for (const [legacy, current] of Object.entries(aliases)) {
+      if (!(legacy in nextTempo)) continue;
+      const moved = nextTempo[legacy];
+      delete nextTempo[legacy];
+      if (!(current in nextTempo) && moved !== undefined) nextTempo[current] = moved;
+      tempoChanged = true;
+    }
+    if (!tempoChanged) return step;
+    changed = true;
+    return { ...entry, tempo: nextTempo };
+  });
+  return changed ? ({ ...record, steps: nextSteps } as T) : value;
+}
 
 /**
  * How often a string runs again, and whether the next run starts by hand or on its own
@@ -51,7 +102,18 @@ export const sideBoardSchema = z
     prompt: z.string().min(1).max(200).optional(),
     /** A ledger board (ADR 0046): entries their author marks Keep outlive the run. */
     keep: z.boolean().optional(),
+    /**
+     * Optional columns for the board's notes (ADR 0051), reusing the zones a notes artifact
+     * declares: one to twelve unique ids, with optional WIP limits. A note carries its zone id.
+     */
+    zones: z.array(zoneSchema).min(1).max(12).optional(),
   })
+  .refine(
+    (board) =>
+      board.zones === undefined ||
+      new Set(board.zones.map((zone) => zone.id)).size === board.zones.length,
+    { message: 'zone ids must be unique' },
+  )
   .meta({ id: 'SideBoard' });
 
 /** What one structure hands to the next. */
@@ -91,6 +153,11 @@ export const stringStepSchema = z
      * least five seconds; the engine never sees the scale.
      */
     durationMs: z.number().int().min(250).max(3_600_000).optional(),
+    /**
+     * An absolute time box for this entry in minutes (1–120; ADR 0053): the entry's step
+     * durations scale to that budget. An agenda expansion sets each item's time box here.
+     */
+    timeBoxMinutes: z.number().int().min(1).max(120).optional(),
     /**
      * Per-use tempo overrides, keyed by the step id of the structure this entry runs. The
      * builder writes these for a run that overrides a step's tempo; the planner applies them
@@ -244,12 +311,31 @@ export const expandedLsStringSchema = z
           });
           continue;
         }
-        if (tempo.kind !== 'cohort') continue;
-        const issue = cohortEligibilityIssue(step);
-        if (issue !== undefined) {
+        if (tempo.kind === 'cohort') {
+          const issue = cohortEligibilityIssue(step);
+          if (issue !== undefined) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `${stepId}: ${issue}`,
+              path: ['string', 'steps', index, 'tempo', stepId],
+            });
+          }
+        }
+        const consentIssue = consentTempoIssue({
+          artifacts: step.artifacts.map((artifact) => ({
+            kind: {
+              kind: artifact.kind.kind,
+              ...(artifact.kind.kind === 'choice' && artifact.kind.consent === true
+                ? { consent: true as const }
+                : {}),
+            },
+          })),
+          tempo,
+        });
+        if (consentIssue !== undefined) {
           ctx.addIssue({
             code: 'custom',
-            message: `${stepId}: ${issue}`,
+            message: `${stepId}: ${consentIssue}`,
             path: ['string', 'steps', index, 'tempo', stepId],
           });
         }
@@ -273,7 +359,7 @@ export type ExpandedLsString = z.infer<typeof expandedLsStringSchema>;
  * definition never changes while the session runs.
  */
 export function parseLsString(input: unknown): LsString {
-  return deepFreeze(lsStringSchema.parse(input)) as LsString;
+  return deepFreeze(migrateLegacyTempoOverrides(lsStringSchema.parse(input))) as LsString;
 }
 
 /** Freeze a value and everything reachable from it (plain objects and arrays only). */

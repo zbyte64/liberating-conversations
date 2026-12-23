@@ -17,6 +17,7 @@ import {
 } from '@libcon/engine';
 
 import { exportLedgerJson, ledgerFileName, ledgerSummary, parseLedgerText } from '#lib/ledger';
+import { exportSessionMarkdown } from '#lib/session-export';
 
 const EXPORTED_AT = 1_700_000_000_000;
 
@@ -112,6 +113,102 @@ describe('room ledger files on the web', () => {
       '1 entry on 1 board, 1 open commitment, from 2023-11-14',
     );
     expect(ledgerFileName('Ledger Room!', EXPORTED_AT)).toBe('ledger-room-ledger-2023-11-14.json');
+  });
+
+  it('downloads review dates, retired entries and board zones, and the Markdown export shows them', () => {
+    const structure = plan();
+    const host = new SessionHost({
+      sessionId: 'web-governance-room',
+      stateHost: 'host',
+      clock: fixedClock(1_700_000_000_000),
+      rateLimit: { burst: 1000, perSecond: 1000 },
+    });
+    host.addMember({
+      peer: 'host',
+      name: 'Host',
+      capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 0,
+    });
+    host.knock({ peer: 'ada', name: 'Ada' });
+    host.run('host', { type: 'admit', peer: 'ada' });
+    const string: LsStringPlan = {
+      ...stringOf(structure),
+      boards: [
+        {
+          id: 'decisions',
+          label: 'Decisions',
+          keep: true,
+          zones: [
+            { id: 'driver', label: 'Driver' },
+            { id: 'review', label: 'Review' },
+          ],
+        },
+      ],
+    };
+    host.run('host', { type: 'start', string });
+    host.run('ada', {
+      type: 'postBoardNote',
+      boardId: 'decisions',
+      text: 'Review Mondays',
+      review: '2026-12-22',
+    });
+    host.run('ada', {
+      type: 'postBoardNote',
+      boardId: 'decisions',
+      text: 'Retire old policy',
+      review: '2027-01-05',
+    });
+    for (const text of ['Review Mondays', 'Retire old policy']) {
+      const card = host.state.artifacts.find((value) => value.text === text);
+      if (!card?.noteId) throw new Error(`missing note ${text}`);
+      host.run('ada', {
+        type: 'keepBoardNote',
+        boardId: 'decisions',
+        noteId: card.noteId,
+        keep: true,
+      });
+      if (text === 'Review Mondays') {
+        host.run('ada', {
+          type: 'moveBoardNote',
+          boardId: 'decisions',
+          noteId: card.noteId,
+          zone: 'review',
+        });
+      } else {
+        host.run('ada', {
+          type: 'markBoardNote',
+          boardId: 'decisions',
+          noteId: card.noteId,
+          status: 'retired',
+        });
+      }
+    }
+    const text = exportLedgerJson(host.state, EXPORTED_AT);
+    const parsed = parseLedgerText(text);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.ledger.boards[0]?.zones?.map((zone) => zone.label)).toEqual(['Driver', 'Review']);
+    expect(parsed.ledger.boards[0]?.entries).toEqual([
+      expect.objectContaining({
+        text: 'Review Mondays',
+        review: '2026-12-22',
+        zone: 'review',
+      }),
+      expect.objectContaining({
+        text: 'Retire old policy',
+        review: '2027-01-05',
+        status: 'retired',
+      }),
+    ]);
+    const markdown = exportSessionMarkdown({
+      roomId: 'web-governance-room',
+      state: host.state,
+      exportedAt: EXPORTED_AT,
+    });
+    expect(markdown).toContain('review 2026-12-22');
+    expect(markdown).toContain('review set by Ada');
+    expect(markdown).toContain('kept, retired by Ada');
   });
 
   it('caps exportedAt at the Date range and never throws while summarizing the maximum', () => {

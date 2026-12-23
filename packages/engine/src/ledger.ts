@@ -10,6 +10,8 @@ import type {
   Artifact,
   ArtifactPlan,
   BoardPlan,
+  DueReview,
+  Event,
   Ledger,
   LedgerBoard,
   LedgerCommitment,
@@ -18,6 +20,7 @@ import type {
   LsStringPlan,
   RejectionReason,
   SessionState,
+  ZonePlan,
 } from './model.js';
 import { BOARD_STEP_ID } from './model.js';
 import { isVisibleTo } from './privacy.js';
@@ -27,6 +30,22 @@ export const LEDGER_IMPORTED_OWNER = 'earlier';
 
 /** The prefix of the artifact ids carried commitments live under on the `@board` step. */
 export const LEDGER_COMMITMENT_PREFIX = '@ledger-commitment-';
+
+/** The side board an agreed decision is recorded on when the string declares it (ADR 0051). */
+export const DECISIONS_BOARD_ID = 'decisions';
+
+/** True for a real calendar date written `YYYY-MM-DD` (ADR 0035 §11, ADR 0051). */
+export function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (month < 1 || month > 12 || day < 1) return false;
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return day <= days;
+}
+
+const ZONE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** The side-board limit a ledger seed may not push a string past. */
 export const LEDGER_MAX_BOARDS = 3;
@@ -109,6 +128,40 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
     if (prompt !== undefined && !isText(prompt, LEDGER_MAX_PROMPT)) {
       return `${where}.prompt is 1 to ${LEDGER_MAX_PROMPT} characters`;
     }
+    const zones = board['zones'];
+    const zoneIds = new Set<string>();
+    if (zones !== undefined) {
+      if (!Array.isArray(zones) || zones.length < 1 || zones.length > 12) {
+        return `${where}.zones is 1 to 12 zones`;
+      }
+      for (const [zoneIndex, zone] of zones.entries()) {
+        const zoneWhere = `${where}.zones[${zoneIndex}]`;
+        if (!isRecord(zone)) return `${zoneWhere} is not an object`;
+        const zoneId = zone['id'];
+        if (typeof zoneId !== 'string' || !ZONE_ID.test(zoneId)) {
+          return `${zoneWhere}.id is lower-case kebab-case`;
+        }
+        if (zoneIds.has(zoneId)) return `${where}.zones has duplicate id ${zoneId}`;
+        zoneIds.add(zoneId);
+        if (!isText(zone['label'], LEDGER_MAX_LABEL)) {
+          return `${zoneWhere}.label is 1 to ${LEDGER_MAX_LABEL} characters`;
+        }
+        const zonePrompt = zone['prompt'];
+        if (zonePrompt !== undefined && !isText(zonePrompt, 160)) {
+          return `${zoneWhere}.prompt is 1 to 160 characters`;
+        }
+        const capacity = zone['capacity'];
+        if (
+          capacity !== undefined &&
+          (typeof capacity !== 'number' ||
+            !Number.isInteger(capacity) ||
+            capacity < 1 ||
+            capacity > 50)
+        ) {
+          return `${zoneWhere}.capacity is an integer from 1 to 50`;
+        }
+      }
+    }
     const entries = board['entries'];
     if (!Array.isArray(entries)) return `${where}.entries must be an array`;
     if (entries.length > LEDGER_MAX_ENTRIES_PER_BOARD) {
@@ -124,8 +177,31 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
       if (personIssue !== undefined) return personIssue;
       if (!isTime(entry['at'])) return `${entryWhere}.at must be a non-negative number`;
       const status = entry['status'];
-      if (status !== undefined && status !== 'addressed') {
-        return `${entryWhere}.status is addressed or absent`;
+      if (status !== undefined && status !== 'addressed' && status !== 'retired') {
+        return `${entryWhere}.status is addressed, retired or absent`;
+      }
+      if (entry['statusBy'] !== undefined) {
+        const statusByIssue = personIssueOf(entry['statusBy'], `${entryWhere}.statusBy`);
+        if (statusByIssue !== undefined) return statusByIssue;
+      }
+      const review = entry['review'];
+      if (review !== undefined && (typeof review !== 'string' || !isCalendarDate(review))) {
+        return `${entryWhere}.review is a date in YYYY-MM-DD`;
+      }
+      if (entry['reviewBy'] !== undefined) {
+        const reviewByIssue = personIssueOf(entry['reviewBy'], `${entryWhere}.reviewBy`);
+        if (reviewByIssue !== undefined) return reviewByIssue;
+      }
+      const zone = entry['zone'];
+      if (zone !== undefined && (typeof zone !== 'string' || !ZONE_ID.test(zone))) {
+        return `${entryWhere}.zone is lower-case kebab-case`;
+      }
+      if (zone !== undefined && !zoneIds.has(zone)) {
+        return `${entryWhere}.zone is not a zone of board ${id}`;
+      }
+      const rule = entry['rule'];
+      if (rule !== undefined && rule !== 'lazy-consent') {
+        return `${entryWhere}.rule is lazy-consent or absent`;
       }
     }
   }
@@ -143,7 +219,7 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
     const personIssue = personIssueOf(commitment['by'], `${where}.by`);
     if (personIssue !== undefined) return personIssue;
     const due = commitment['due'];
-    if (due !== undefined && (typeof due !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(due))) {
+    if (due !== undefined && (typeof due !== 'string' || !isCalendarDate(due))) {
       return `${where}.due is a date in YYYY-MM-DD`;
     }
     const helpers = commitment['helpers'];
@@ -164,6 +240,233 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
 /** A local alias so validation does not collide with the exported `personIssue` helper below. */
 function personIssueOf(value: unknown, where: string): string | undefined {
   return personIssue(value, where);
+}
+
+function copyZones(zones: readonly ZonePlan[]): ZonePlan[] {
+  return zones.map((zone) => ({
+    id: zone.id,
+    label: zone.label,
+    ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+    ...(zone.capacity !== undefined ? { capacity: zone.capacity } : {}),
+  }));
+}
+
+function cloneBoard(board: BoardPlan): BoardPlan {
+  return {
+    id: board.id,
+    label: board.label,
+    ...(board.prompt !== undefined ? { prompt: board.prompt } : {}),
+    ...(board.keep !== undefined ? { keep: board.keep } : {}),
+    ...(board.zones !== undefined ? { zones: copyZones(board.zones) } : {}),
+  };
+}
+
+/** The UTC calendar date at `now`, written `YYYY-MM-DD`. */
+function utcDateOf(now: number): string {
+  return new Date(Math.max(0, now)).toISOString().slice(0, 10);
+}
+
+/**
+ * Kept, visible, non-retired side-board notes whose review date is today or already past
+ * (ADR 0051), in board declaration order then write order. Pure: the caller supplies the time.
+ */
+export function dueForReviewOf(state: SessionState, now: number): DueReview[] {
+  const today = utcDateOf(now);
+  const due: DueReview[] = [];
+  for (const board of (state.string.boards ?? []).slice(0, LEDGER_MAX_BOARDS)) {
+    if (board.keep !== true) continue;
+    for (const card of state.artifacts) {
+      if (card.stepId !== BOARD_STEP_ID || card.artifactId !== board.id) continue;
+      if (card.deleted === true || card.kept !== true) continue;
+      if (card.status === 'retired') continue;
+      if (card.noteId === undefined || card.review === undefined) continue;
+      if (card.review > today) continue;
+      if (!isVisibleTo(state, card, null)) continue;
+      due.push({ boardId: board.id, noteId: card.noteId, review: card.review });
+    }
+  }
+  return due;
+}
+
+/** True when two due-review lists name the same entries and dates in the same order. */
+function sameDueReviews(first: readonly DueReview[], second: readonly DueReview[]): boolean {
+  return (
+    first.length === second.length &&
+    first.every(
+      (entry, index) =>
+        entry.boardId === second[index]?.boardId &&
+        entry.noteId === second[index]?.noteId &&
+        entry.review === second[index]?.review,
+    )
+  );
+}
+
+/**
+ * The host tick's review half (ADR 0051): record which kept entries have come due, or clear
+ * the record when none are. Nothing is numbered when the answer has not changed.
+ */
+export function tickDueReviews(
+  state: SessionState,
+  context: { readonly now: number },
+): readonly Event[] {
+  const due = dueForReviewOf(state, context.now);
+  const current = state.dueReviews ?? [];
+  if (sameDueReviews(current, due)) return [];
+  return [{ type: 'reviewsDue', entries: due }];
+}
+
+/** Input for recording an agreed decision on a side board (ADR 0051). */
+export interface AgreedDecisionInput {
+  /** The agreed words, as the group settled them. */
+  readonly text: string;
+  /** The admitted member the entry is credited to. */
+  readonly by: string;
+  /** Host-clock timestamp of the recording. */
+  readonly at: number;
+  /** The board to record on; the `decisions` board by default. */
+  readonly boardId?: string;
+  /** The card id; defaults to the room's next note id. */
+  readonly noteId?: string;
+  /** The next review date (`YYYY-MM-DD`), when the group set one. */
+  readonly review?: string;
+  /** A group-consented rule attached to the entry (`lazy-consent`, ADR 0049). */
+  readonly rule?: 'lazy-consent';
+  /** Earlier entries this agreed decision retires, kept in the ledger as record. */
+  readonly retires?: readonly RetireTarget[];
+}
+
+/** One earlier entry a consent decision retires (ADR 0051). */
+export type RetireTarget = { readonly boardId?: string; readonly noteId: string };
+
+/** The events that retire earlier board entries for an agreed decision, or a refusal. */
+export function retireBoardNoteEvents(
+  state: SessionState,
+  retires: readonly RetireTarget[] | undefined,
+  defaultBoardId: string,
+  by: string,
+  at: number,
+):
+  | { readonly ok: true; readonly events: readonly Event[] }
+  | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string } {
+  const events: Event[] = [];
+  const seen = new Set<string>();
+  for (const target of retires ?? []) {
+    const targetBoard = target.boardId ?? defaultBoardId;
+    const key = `${targetBoard}\u0000${target.noteId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const card = state.artifacts.find(
+      (candidate) =>
+        candidate.stepId === BOARD_STEP_ID &&
+        candidate.artifactId === targetBoard &&
+        candidate.noteId === target.noteId &&
+        candidate.deleted !== true,
+    );
+    if (card === undefined) {
+      return {
+        ok: false,
+        reason: 'unknown-note',
+        detail: `${target.noteId} is not a live note on ${targetBoard}`,
+      };
+    }
+    if (card.status === 'retired') continue;
+    const { reason: _reason, ...plain } = card;
+    events.push({
+      type: 'noteMarked',
+      artifact: { ...plain, status: 'retired', statusBy: by, updatedAt: at },
+    });
+  }
+  return { ok: true, events };
+}
+
+/** The outcome of recording an agreed decision (ADR 0051). */
+export type AgreedDecisionOutcome =
+  | {
+      readonly ok: true;
+      readonly events: readonly Event[];
+      readonly artifact: Artifact;
+      readonly boardId: string;
+      readonly noteId: string;
+    }
+  | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string };
+
+/**
+ * Turn an agreed decision into board events (ADR 0051): a kept entry on the room's Decisions
+ * (ledger) board carrying its review date, plus a `retired` mark on any earlier entries it
+ * supersedes. Consent decision-making calls this when the group agrees, so the decision enters
+ * the room ledger through the same path as any kept board entry. The caller emits the events
+ * through its own command; the entry is credited to `input.by`.
+ */
+export function recordAgreedDecision(
+  state: SessionState,
+  input: AgreedDecisionInput,
+): AgreedDecisionOutcome {
+  const text = input.text.trim();
+  if (text === '' || text.length > LEDGER_TEXT_MAX) {
+    return {
+      ok: false,
+      reason: 'invalid',
+      detail: `a decision is 1 to ${LEDGER_TEXT_MAX} characters`,
+    };
+  }
+  const admitted = state.roster.some((member) => member.peer === input.by);
+  const ownsCard = [...state.outputs, ...state.artifacts].some(
+    (card) => card.owner === input.by && card.deleted !== true,
+  );
+  if (!admitted && !ownsCard) {
+    return {
+      ok: false,
+      reason: 'not-member',
+      detail: `${input.by} is not admitted to this session`,
+    };
+  }
+  if (input.review !== undefined && !isCalendarDate(input.review)) {
+    return {
+      ok: false,
+      reason: 'invalid',
+      detail: 'a review date is a calendar date in YYYY-MM-DD',
+    };
+  }
+  if (input.rule !== undefined && input.rule !== 'lazy-consent') {
+    return { ok: false, reason: 'invalid', detail: 'a board note rule is lazy-consent or absent' };
+  }
+  const boardId = input.boardId ?? DECISIONS_BOARD_ID;
+  const board = (state.string.boards ?? []).find((candidate) => candidate.id === boardId);
+  if (board === undefined) {
+    return {
+      ok: false,
+      reason: 'unknown-artifact',
+      detail: `this string declares no ${boardId} board`,
+    };
+  }
+  const noteId = input.noteId ?? `n${state.seq + 1}`;
+  if (state.artifacts.some((card) => card.stepId === BOARD_STEP_ID && card.noteId === noteId)) {
+    return { ok: false, reason: 'invalid', detail: `note id ${noteId} is already in use` };
+  }
+  if (board.keep === true && keptEntryCount(state, board.id) >= LEDGER_MAX_ENTRIES_PER_BOARD) {
+    return {
+      ok: false,
+      reason: 'ledger-board-full',
+      detail: `board ${board.id} already holds ${LEDGER_MAX_ENTRIES_PER_BOARD} kept entries for the ledger`,
+    };
+  }
+  const retirement = retireBoardNoteEvents(state, input.retires, board.id, input.by, input.at);
+  if (!retirement.ok) return retirement;
+  const events: Event[] = [...retirement.events];
+  const artifact: Artifact = {
+    stepId: BOARD_STEP_ID,
+    artifactId: board.id,
+    owner: input.by,
+    scope: 'participant',
+    text,
+    noteId,
+    ...(board.keep === true ? { kept: true } : {}),
+    ...(input.review !== undefined ? { review: input.review, reviewBy: input.by } : {}),
+    ...(input.rule !== undefined ? { rule: input.rule } : {}),
+    updatedAt: input.at,
+  };
+  events.push({ type: 'artifactPosted', artifact });
+  return { ok: true, events, artifact, boardId: board.id, noteId };
 }
 
 function clonePerson(by: LedgerPerson): LedgerPerson {
@@ -195,6 +498,13 @@ function carriedBy(state: SessionState, card: Artifact, by: LedgerPerson): Ledge
 function byOf(state: SessionState, card: Artifact): LedgerPerson {
   if (card.ledger !== undefined) return carriedBy(state, card, card.ledger.by);
   return personOf(state, card.owner);
+}
+
+/** Who set a board mark (`statusBy`/`reviewBy`): roster name and peer, else the stored name. */
+function attributionOf(state: SessionState, value: string | undefined): LedgerPerson | undefined {
+  if (value === undefined) return undefined;
+  const member = state.roster.find((candidate) => candidate.peer === value);
+  return member === undefined ? { name: value } : { name: member.name, peer: member.peer };
 }
 
 function atOf(card: Artifact): number {
@@ -259,17 +569,31 @@ export function ledgerOf(
       const key = `${card.owner}\u0000${card.noteId ?? ''}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      const statusBy = attributionOf(state, card.statusBy);
+      const reviewBy = attributionOf(state, card.reviewBy);
       entries.push({
         text: card.text,
         by: byOf(state, card),
         at: atOf(card),
-        ...(card.status === 'addressed' ? { status: 'addressed' as const } : {}),
+        ...(card.status === 'addressed' || card.status === 'retired'
+          ? { status: card.status }
+          : {}),
+        ...(statusBy !== undefined ? { statusBy } : {}),
+        ...(card.review !== undefined ? { review: card.review } : {}),
+        ...(reviewBy !== undefined ? { reviewBy } : {}),
+        ...(card.zone !== undefined ? { zone: card.zone } : {}),
+        // A rule is exported only from a consent decision or a ledger-carried rule record.
+        ...(card.rule !== undefined &&
+        (card.decision !== undefined || card.ledger?.kind === 'board')
+          ? { rule: card.rule }
+          : {}),
       });
     }
     boards.push({
       id: board.id,
       label: board.label,
       ...(board.prompt !== undefined ? { prompt: board.prompt } : {}),
+      ...(board.zones !== undefined ? { zones: copyZones(board.zones) } : {}),
       entries,
     });
   }
@@ -404,6 +728,7 @@ export function seedLedger(
       label: board.label,
       ...(board.prompt !== undefined ? { prompt: board.prompt } : {}),
       keep: true,
+      ...(board.zones !== undefined ? { zones: copyZones(board.zones) } : {}),
     });
   }
   if (existing.length + added.length > LEDGER_MAX_SIDE_BOARDS) {
@@ -413,11 +738,18 @@ export function seedLedger(
       detail: `the ledger adds ${added.length} board(s), past the ${LEDGER_MAX_SIDE_BOARDS}-board limit`,
     };
   }
-  const ledgerIds = new Set(ledgerBoards.map((board) => board.id));
+  const ledgerIds = new Map(ledgerBoards.map((board) => [board.id, board]));
   const boards: BoardPlan[] = [
     ...existing.map((board) => {
-      if (!ledgerIds.has(board.id) || board.keep === true) return { ...board };
-      return { ...board, keep: true };
+      const incoming = ledgerIds.get(board.id);
+      if (incoming === undefined && board.keep !== true) return cloneBoard(board);
+      return {
+        ...cloneBoard(board),
+        ...(board.keep === true ? {} : { keep: true }),
+        ...(board.zones === undefined && incoming?.zones !== undefined
+          ? { zones: copyZones(incoming.zones) }
+          : {}),
+      };
     }),
     ...added,
   ];
@@ -427,6 +759,17 @@ export function seedLedger(
     if (ledger.roomId !== state.sessionId) return LEDGER_IMPORTED_OWNER;
     if (by.peer === undefined) return LEDGER_IMPORTED_OWNER;
     return state.roster.some((member) => member.peer === by.peer) ? by.peer : LEDGER_IMPORTED_OWNER;
+  };
+  const attributionFor = (person: LedgerPerson | undefined): string | undefined => {
+    if (person === undefined) return undefined;
+    if (
+      ledger.roomId === state.sessionId &&
+      person.peer !== undefined &&
+      state.roster.some((member) => member.peer === person.peer)
+    ) {
+      return person.peer;
+    }
+    return person.name;
   };
 
   const artifacts: Artifact[] = [];
@@ -441,7 +784,18 @@ export function seedLedger(
         text: entry.text,
         noteId: `ledger-${note}`,
         kept: true,
-        ...(entry.status === 'addressed' ? { status: 'addressed' as const } : {}),
+        ...(entry.status === 'addressed' || entry.status === 'retired'
+          ? { status: entry.status }
+          : {}),
+        ...(attributionFor(entry.statusBy) !== undefined
+          ? { statusBy: attributionFor(entry.statusBy) }
+          : {}),
+        ...(entry.review !== undefined ? { review: entry.review } : {}),
+        ...(attributionFor(entry.reviewBy) !== undefined
+          ? { reviewBy: attributionFor(entry.reviewBy) }
+          : {}),
+        ...(entry.zone !== undefined ? { zone: entry.zone } : {}),
+        ...(entry.rule !== undefined ? { rule: entry.rule } : {}),
         ledger: { kind: 'board', by: clonePerson(entry.by), at: entry.at },
         updatedAt: now,
       });

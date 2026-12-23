@@ -40,7 +40,15 @@ import {
 } from './fixtures.js';
 
 /** The board every seeded session carries, so the board commands have one to write to. */
-const BOARD = { id: 'parking-lot', label: 'Parking lot', keep: true } as const;
+const BOARD = {
+  id: 'parking-lot',
+  label: 'Parking lot',
+  keep: true,
+  zones: [
+    { id: 'driver', label: 'Driver' },
+    { id: 'requirement', label: 'Requirement' },
+  ],
+};
 
 const commitmentFixture: StructurePlan = oneStep({
   id: 'commitment-fixture',
@@ -58,6 +66,132 @@ const commitmentFixture: StructurePlan = oneStep({
           label: 'My next step',
           scope: 'participant',
           carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
+/** A one-step topic-board fixture for the agenda topic metadata commands (ADR 0053). */
+const topicFixture: StructurePlan = oneStep({
+  id: 'topic-fixture',
+  steps: [
+    {
+      id: 'topics',
+      title: 'Topics',
+      prompt: 'Write topics.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'topics',
+          kind: { kind: 'notes', topic: true },
+          label: 'Topic',
+          scope: 'participant',
+          carry: 'none',
+          multiple: true,
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
+/** A one-step agenda-expansion fixture for `answerExpansion` (ADR 0053). */
+const expansionFixture: StructurePlan = oneStep({
+  id: 'expansion-fixture',
+  expands: {
+    topics: 'topics',
+    consent: 'verdict',
+    routes: {
+      report: 'expansion-fixture',
+      explore: 'expansion-fixture',
+      decide: 'expansion-fixture',
+    },
+  },
+  steps: [
+    {
+      id: 'topics',
+      title: 'Topics',
+      prompt: 'Write topics and consent.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'topics',
+          kind: { kind: 'notes', topic: true },
+          label: 'Topic',
+          scope: 'participant',
+          carry: 'group',
+          multiple: true,
+        },
+        {
+          id: 'verdict',
+          kind: {
+            kind: 'choice',
+            of: 'topics',
+            options: [
+              { id: 'agree', label: 'Agree' },
+              { id: 'not-yet', label: 'Not yet' },
+              { id: 'object', label: 'Object' },
+            ],
+            consent: true,
+          },
+          label: 'Consent',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
+/** A one-step fixture declaring decision recording for `recordDecisions` (ADR 0049). */
+const decisionsFixture: StructurePlan = oneStep({
+  id: 'decisions-fixture',
+  steps: [
+    {
+      id: 'record',
+      title: 'Record',
+      prompt: 'Record agreed decisions.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      recordDecisions: 'notes',
+      artifacts: [
+        {
+          id: 'notes',
+          kind: { kind: 'notes' },
+          label: 'Proposal',
+          scope: 'participant',
+          carry: 'none',
+          multiple: true,
+        },
+      ],
+      visibility: 'all',
+    },
+  ],
+});
+
+/** A one-step versioned-proposal fixture for `confirmProposal` (ADR 0049). */
+const proposalFixture: StructurePlan = oneStep({
+  id: 'proposal-fixture',
+  steps: [
+    {
+      id: 'propose',
+      title: 'Propose',
+      prompt: 'Write a proposal.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'proposals',
+          kind: { kind: 'notes', versioned: true, review: true, driver: true },
+          label: 'Proposal',
+          scope: 'participant',
+          carry: 'none',
+          multiple: true,
         },
       ],
       visibility: 'all',
@@ -190,6 +324,11 @@ const SAMPLE: Record<Command['type'], Command> = {
   finishStructure: { type: 'finishStructure' },
   startNextRun: { type: 'startNextRun' },
   setAsker: { type: 'setAsker', peer: 'mate' },
+  startTurnRound: { type: 'startTurnRound', seconds: 30 },
+  endTurn: { type: 'endTurn' },
+  passTurn: { type: 'passTurn' },
+  stopTurnRound: { type: 'stopTurnRound' },
+  setTurnSeconds: { type: 'setTurnSeconds', seconds: 30 },
   nextStructure: { type: 'nextStructure' },
   startTimer: { type: 'startTimer' },
   pauseTimer: { type: 'pauseTimer' },
@@ -199,6 +338,8 @@ const SAMPLE: Record<Command['type'], Command> = {
   // Phase 3 artifacts: a dot for somebody else's note, and a note of one's own.
   vote: { type: 'vote', artifactId: 'dots', forOwner: 'mate', forId: 'notes', side: 'yes' },
   choose: { type: 'choose', artifactId: 'pick', noteId: 'n1', option: 'agree' },
+  confirmProposal: { type: 'confirmProposal', artifactId: 'notes', noteId: 'n1' },
+  recordDecisions: { type: 'recordDecisions', proposals: 'notes' },
   placeCard: {
     type: 'placeCard',
     artifactId: 'places',
@@ -230,6 +371,18 @@ const SAMPLE: Record<Command['type'], Command> = {
     noteId: 'n1',
     status: 'addressed',
   },
+  setBoardReview: {
+    type: 'setBoardReview',
+    boardId: 'parking-lot',
+    noteId: 'n1',
+    review: '2026-12-22',
+  },
+  moveBoardNote: {
+    type: 'moveBoardNote',
+    boardId: 'parking-lot',
+    noteId: 'n1',
+    zone: 'driver',
+  },
   keepBoardNote: {
     type: 'keepBoardNote',
     boardId: 'parking-lot',
@@ -255,6 +408,17 @@ const SAMPLE: Record<Command['type'], Command> = {
   // The note-card gestures act on the sender's own card; the seed gives `waiting` one below.
   editNote: { type: 'editNote', artifactId: 'notes', noteId: 'n1', text: 'edited' },
   colorNote: { type: 'colorNote', artifactId: 'notes', noteId: 'n1', ink: 2 },
+  setTopicOutcome: {
+    type: 'setTopicOutcome',
+    artifactId: 'topics',
+    noteId: 'n1',
+    outcome: 'report',
+  },
+  setTopicTimeBox: { type: 'setTopicTimeBox', artifactId: 'topics', noteId: 'n1', minutes: 10 },
+  answerExpansion: { type: 'answerExpansion', proposalId: 'prop-1', option: 'agree' },
+  proposeProcessChange: { type: 'proposeProcessChange', kind: 'extend', minutes: 5 },
+  answerProcessChange: { type: 'answerProcessChange', changeId: 'proc-1', option: 'agree' },
+  withdrawProcessChange: { type: 'withdrawProcessChange', changeId: 'proc-1' },
   moveNote: { type: 'moveNote', artifactId: 'notes', noteId: 'n1', x: 0.5, y: 0.5 },
   deleteNote: { type: 'deleteNote', artifactId: 'notes', noteId: 'n1' },
   // Shift & Share: a facilitator takes a station card down (`make-listener.test.ts` runs it).
@@ -354,7 +518,12 @@ function seeded(
         title: options.custom.title,
         summary: options.custom.summary,
         invitation: options.custom.invitation,
-        steps: [{ structureId: options.custom.id, run: 'full', carryOver: [] }],
+        steps: [
+          { structureId: options.custom.id, run: 'full', carryOver: [] },
+          ...(options.custom === expansionFixture
+            ? [{ structureId: options.custom.id, run: 'full' as const, carryOver: [] }]
+            : []),
+        ],
         structures: [options.custom],
         boards: [BOARD],
       };
@@ -383,6 +552,20 @@ function seeded(
     } else if (options.plan === STATUS_FIXTURE) {
       // The sender's own card on the status board, for markNote to mark.
       host.run('waiting', { type: 'postNote', artifactId: 'circles', text: 'waiting idea' });
+    } else if (options.custom === topicFixture) {
+      // The sender's own topic card, for the agenda topic metadata commands.
+      host.run('waiting', { type: 'postNote', artifactId: 'topics', text: 'waiting topic' });
+    } else if (options.custom === expansionFixture) {
+      // One agreed topic, then finish the structure so an expansion proposal is open.
+      host.run('waiting', { type: 'postNote', artifactId: 'topics', text: 'waiting topic' });
+      const topicId =
+        host.state.artifacts.find(
+          (value) => value.artifactId === 'topics' && value.text === 'waiting topic',
+        )?.noteId ?? 'n1';
+      for (const peer of ['alice', 'mate', 'waiting']) {
+        host.run(peer, { type: 'choose', artifactId: 'verdict', noteId: topicId, option: 'agree' });
+      }
+      host.run('alice', { type: 'finishStructure' });
     } else if (options.plan === CANVAS_FIXTURE) {
       // Two people cards for a link to join, and one mark for undoMark to take back.
       host.run('mate', { type: 'postNote', artifactId: 'people', text: 'Ben' });
@@ -516,7 +699,15 @@ describe('permission matrix: every command needs its capability', () => {
                   ? gateFixture
                   : type === 'score'
                     ? scoreFixture
-                    : undefined,
+                    : type === 'setTopicOutcome' || type === 'setTopicTimeBox'
+                      ? topicFixture
+                      : type === 'confirmProposal'
+                        ? proposalFixture
+                        : type === 'recordDecisions'
+                          ? decisionsFixture
+                          : type === 'answerExpansion'
+                            ? expansionFixture
+                            : undefined,
           // The Phase 7 commands act on a held artifact and a list: run that structure.
           plan:
             type === 'spotlight'
@@ -531,9 +722,13 @@ describe('permission matrix: every command needs its capability', () => {
                       ? STATUS_FIXTURE
                       : type === 'choose' || type === 'placeCard'
                         ? BALLOT_FIXTURE
-                        : type === 'setCell'
-                          ? GRID_FIXTURE
-                          : undefined,
+                        : type === 'confirmProposal'
+                          ? 'proposal-fixture'
+                          : type === 'recordDecisions'
+                            ? 'decisions-fixture'
+                            : type === 'setCell'
+                              ? GRID_FIXTURE
+                              : undefined,
         });
         if (type === 'nextStructure' || type === 'changeNext') {
           // The command only makes sense with an open summary screen: finish the first entry.
@@ -551,6 +746,20 @@ describe('permission matrix: every command needs its capability', () => {
           host.run('alice', { type: 'advanceStep' });
           host.run('alice', { type: 'startTimer' });
           host.run('alice', { type: 'pauseTimer' });
+        }
+        if (
+          type === 'stopTurnRound' ||
+          type === 'setTurnSeconds' ||
+          type === 'endTurn' ||
+          type === 'passTurn'
+        ) {
+          // The round commands need a running round; endTurn/passTurn need `waiting` to be
+          // the current speaker (the third human in admission order).
+          host.run('alice', { type: 'startTurnRound' });
+          if (type === 'endTurn' || type === 'passTurn') {
+            host.run('alice', { type: 'endTurn' });
+            host.run('mate', { type: 'endTurn' });
+          }
         }
         // `grant`/`revoke` need `host:grant` to send *and* the capability being handed out;
         // the others need exactly the one capability the command asks for; a null capability
@@ -575,10 +784,57 @@ describe('permission matrix: every command needs its capability', () => {
         let sample: Command = SAMPLE[type];
         if (type === 'acceptProposal' || type === 'rejectProposal') {
           sample = { type, proposalId: host.state.proposals[0]?.id ?? 'prop-1' };
+        } else if (type === 'answerExpansion') {
+          sample = {
+            type: 'answerExpansion',
+            proposalId: host.state.proposals[0]?.id ?? 'prop-1',
+            option: 'agree',
+          };
+        } else if (type === 'answerProcessChange') {
+          host.run('alice', { type: 'proposeProcessChange', kind: 'extend', minutes: 5 });
+          sample = {
+            type: 'answerProcessChange',
+            changeId: host.state.processChanges?.at(-1)?.id ?? 'proc-1',
+            option: 'agree',
+          };
+        } else if (type === 'withdrawProcessChange') {
+          host.run('waiting', {
+            type: 'proposeProcessChange',
+            kind: 'other',
+            text: 'shorten the check-in',
+          });
+          sample = {
+            type: 'withdrawProcessChange',
+            changeId: host.state.processChanges?.at(-1)?.id ?? 'proc-1',
+          };
         } else if (type === 'editNote') {
           sample = { type: 'editNote', artifactId: 'notes', noteId: ownNoteId, text: 'edited' };
         } else if (type === 'colorNote') {
           sample = { type: 'colorNote', artifactId: 'notes', noteId: ownNoteId, ink: 2 };
+        } else if (type === 'confirmProposal') {
+          host.run('waiting', { type: 'postNote', artifactId: 'proposals', text: 'A proposal' });
+          sample = {
+            type: 'confirmProposal',
+            artifactId: 'proposals',
+            noteId:
+              host.state.artifacts.find(
+                (value) => value.artifactId === 'proposals' && value.owner === 'waiting',
+              )?.noteId ?? 'n1',
+          };
+        } else if (type === 'setTopicOutcome') {
+          sample = {
+            type: 'setTopicOutcome',
+            artifactId: 'topics',
+            noteId: ownNoteId,
+            outcome: 'report',
+          };
+        } else if (type === 'setTopicTimeBox') {
+          sample = {
+            type: 'setTopicTimeBox',
+            artifactId: 'topics',
+            noteId: ownNoteId,
+            minutes: 10,
+          };
         } else if (type === 'moveNote') {
           sample = { type: 'moveNote', artifactId: 'notes', noteId: ownNoteId, x: 0.5, y: 0.5 };
         } else if (type === 'link') {
@@ -616,6 +872,20 @@ describe('permission matrix: every command needs its capability', () => {
             boardId: 'parking-lot',
             noteId: boardNoteId,
             status: 'addressed',
+          };
+        } else if (type === 'setBoardReview') {
+          sample = {
+            type: 'setBoardReview',
+            boardId: 'parking-lot',
+            noteId: boardNoteId,
+            review: '2026-12-22',
+          };
+        } else if (type === 'moveBoardNote') {
+          sample = {
+            type: 'moveBoardNote',
+            boardId: 'parking-lot',
+            noteId: boardNoteId,
+            zone: 'driver',
           };
         } else if (type === 'keepBoardNote') {
           sample = {

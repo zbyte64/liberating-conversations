@@ -57,6 +57,7 @@ export const FIXTURE = 'engine-fixture';
 /** A one-step structure, for tests that need a step with a particular declaration. */
 export function oneStep(options: {
   readonly id?: string;
+  readonly expands?: StructureInput['expands'];
   readonly steps: readonly StepInputLike[];
 }): StructurePlan {
   const definition = structureDefinitionSchema.parse({
@@ -65,6 +66,7 @@ export function oneStep(options: {
     summary: 'A structure with the steps a test gives it.',
     attribution: { authors: 'Tests', url: 'https://example.test/one-step' },
     invitation: 'What should the engine check?',
+    ...(options.expands !== undefined ? { expands: options.expands } : {}),
     steps: [...options.steps],
   } satisfies StructureInput);
   return planOf(definition);

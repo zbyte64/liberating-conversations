@@ -1,10 +1,11 @@
 /**
  * The diff a human reads before accepting an agent's proposed string (Phase 6, design mode).
  *
- * Entry-level, by position and structure id: the proposal is the same shape as the string the
- * room was about to start, so a reader is comparing two plans, not two documents. A changed
- * duration or a moved entry shows up as one line out and one line in, which is what the
- * accept/reject decision is made on. A custom (`x-`) entry also lists every step it runs —
+ * Entry-level, aligned by structure id and duration: a reader is comparing two plans, not two
+ * documents, so an inserted entry is one added line and the entries after it stay unchanged.
+ * A changed duration or a replaced entry shows up as one line out and one line in, which is
+ * what the accept/reject decision is made on. A custom (`x-`) entry also lists every step it
+ * runs —
  * grouping, rounds, tempo, roles, routing, artifacts, visibility and board — because a human
  * is accepting a structure the library has never seen (ADR 0040 §3).
  */
@@ -17,6 +18,10 @@ export interface DiffableEntry {
   readonly structureId: string;
   /** The builder's duration scale (1000 is the definition's own pace), when this is a draft. */
   readonly durationMs?: number;
+  /** The entry's invitation; shown with the title when the entry carries a time box. */
+  readonly invitation?: string;
+  /** A per-entry time box in minutes, which the engine scales the steps to at run time. */
+  readonly timeBoxMinutes?: number;
 }
 
 /** One artifact a plan declares, as the diff lists it. */
@@ -152,21 +157,28 @@ function structuresOf(source: DiffableString): readonly DiffableStructure[] {
   return (source.structures ?? []) as readonly DiffableStructure[];
 }
 
-function displayEntry(entry: DiffableEntry, index: number, source: DiffableString): DisplayEntry {
+function displayEntry(entry: DiffableEntry, source: DiffableString): DisplayEntry {
   const structures = structuresOf(source);
-  const planned =
-    structures[index] ?? structures.find((structure) => structure.id === entry.structureId);
+  const planned = structures.find((structure) => structure.id === entry.structureId);
   const definition = resolveStructure(entry.structureId);
   const custom = isCustomStructureId(entry.structureId);
   const baseTitle = planned?.title ?? definition?.title ?? entry.structureId;
   const title = custom ? `${baseTitle} (Custom)` : baseTitle;
-  const durationMs = planned
-    ? planned.steps.reduce((total, step) => total + step.durationMs * (step.rounds ?? 1), 0)
-    : definition
-      ? structureTimeMs(definition, entry.durationMs ?? FULL_DURATION)
+  const boxedMs =
+    entry.timeBoxMinutes !== undefined && entry.timeBoxMinutes > 0
+      ? entry.timeBoxMinutes * 60_000
       : undefined;
+  const durationMs =
+    boxedMs ??
+    (planned
+      ? planned.steps.reduce((total, step) => total + step.durationMs * (step.rounds ?? 1), 0)
+      : definition
+        ? structureTimeMs(definition, entry.durationMs ?? FULL_DURATION)
+        : undefined);
+  const topic = boxedMs !== undefined ? entry.invitation?.trim() : undefined;
+  const name = topic !== undefined && topic !== '' ? `${title} — ${topic}` : title;
   const label =
-    durationMs !== undefined && durationMs > 0 ? `${title} (${formatDuration(durationMs)})` : title;
+    durationMs !== undefined && durationMs > 0 ? `${name} (${formatDuration(durationMs)})` : name;
   return { structureId: entry.structureId, label, durationMs };
 }
 
@@ -312,6 +324,55 @@ function customDetailLines(custom: CustomEntryDiff): DiffLine[] {
   return lines;
 }
 
+/** Align two entry lists by identity and duration, keeping inserted entries minimal. */
+function diffEntries(
+  before: readonly DisplayEntry[],
+  after: readonly DisplayEntry[],
+): Array<{ readonly kind: 'same' | 'add' | 'remove'; readonly index: number }> {
+  const rows = before.length;
+  const columns = after.length;
+  const matches = before.map((left) =>
+    after.map(
+      (right) => left.structureId === right.structureId && left.durationMs === right.durationMs,
+    ),
+  );
+  const table: number[][] = Array.from({ length: rows + 1 }, () =>
+    Array.from({ length: columns + 1 }, () => 0),
+  );
+  for (let row = rows - 1; row >= 0; row -= 1) {
+    for (let column = columns - 1; column >= 0; column -= 1) {
+      table[row]![column] = matches[row]![column]
+        ? (table[row + 1]![column + 1] ?? 0) + 1
+        : Math.max(table[row + 1]![column] ?? 0, table[row]![column + 1] ?? 0);
+    }
+  }
+  const ops: Array<{ readonly kind: 'same' | 'add' | 'remove'; readonly index: number }> = [];
+  let row = 0;
+  let column = 0;
+  while (row < rows && column < columns) {
+    if (matches[row]![column]) {
+      ops.push({ kind: 'same', index: column });
+      row += 1;
+      column += 1;
+    } else if ((table[row + 1]![column] ?? 0) >= (table[row]![column + 1] ?? 0)) {
+      ops.push({ kind: 'remove', index: row });
+      row += 1;
+    } else {
+      ops.push({ kind: 'add', index: column });
+      column += 1;
+    }
+  }
+  while (row < rows) {
+    ops.push({ kind: 'remove', index: row });
+    row += 1;
+  }
+  while (column < columns) {
+    ops.push({ kind: 'add', index: column });
+    column += 1;
+  }
+  return ops;
+}
+
 /**
  * Compare the string the room would start (`current`, when this browser has a draft) with the
  * proposal. Without a draft the diff is the proposal itself: every entry is new.
@@ -319,7 +380,7 @@ function customDetailLines(custom: CustomEntryDiff): DiffLine[] {
 export function diffStrings(current: DiffableString | null, proposed: DiffableString): StringDiff {
   const lines: DiffLine[] = [];
   const custom: CustomEntryDiff[] = [];
-  const afterEntries = proposed.steps.map((entry, index) => displayEntry(entry, index, proposed));
+  const afterEntries = proposed.steps.map((entry) => displayEntry(entry, proposed));
   const detailFor = (entry: DiffableEntry): DiffLine[] => {
     if (!isCustomStructureId(entry.structureId)) return [];
     const details = customEntry(entry.structureId, proposed);
@@ -339,26 +400,23 @@ export function diffStrings(current: DiffableString | null, proposed: DiffableSt
 
   lines.push(...textLines(current.title, proposed.title));
   lines.push(...textLines(current.invitation, proposed.invitation));
-  const beforeEntries = current.steps.map((entry, index) => displayEntry(entry, index, current));
-  const longest = Math.max(beforeEntries.length, afterEntries.length);
-  for (let index = 0; index < longest; index += 1) {
-    const before = beforeEntries[index];
-    const after = afterEntries[index];
-    const proposedEntry = proposed.steps[index];
-    if (before && after && before.structureId === after.structureId) {
-      if (before.durationMs === after.durationMs) {
-        lines.push({ kind: 'same', text: after.label });
-      } else {
-        lines.push(entryLine('remove', before), entryLine('add', after));
-      }
+  const beforeEntries = current.steps.map((entry) => displayEntry(entry, current));
+  for (const op of diffEntries(beforeEntries, afterEntries)) {
+    if (op.kind === 'same') {
+      const after = afterEntries[op.index] as DisplayEntry;
+      lines.push({ kind: 'same', text: after.label });
+      const proposedEntry = proposed.steps[op.index];
       if (proposedEntry) lines.push(...detailFor(proposedEntry));
       continue;
     }
-    if (before) lines.push(entryLine('remove', before));
-    if (after) {
-      lines.push(entryLine('add', after));
-      if (proposedEntry) lines.push(...detailFor(proposedEntry));
+    if (op.kind === 'remove') {
+      lines.push(entryLine('remove', beforeEntries[op.index] as DisplayEntry));
+      continue;
     }
+    const after = afterEntries[op.index] as DisplayEntry;
+    lines.push(entryLine('add', after));
+    const proposedEntry = proposed.steps[op.index];
+    if (proposedEntry) lines.push(...detailFor(proposedEntry));
   }
   return { title: proposed.title, lines, custom };
 }

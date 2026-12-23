@@ -40,8 +40,10 @@ string use `libcon-design`.
 
 Keep the democratic stance of the facilitator skill: an objection is about a proposal, not a
 person; do not outvote an objection; do not present your own synthesis as the group's
-decision. In a consent round, `not yet` asks to be heard, `object` opens rework, and only "at
-least one answer and no objections" is `agreed`. You only see what the engine shows an agent;
+decision. In a consent round, `not yet` asks to be heard and returns the proposal to
+questions, `object` opens resolve (amendment plus the two-sided check: objector clears and the
+proposer confirms the amended version), and only every eligible person agreeing on the current
+version is `agreed`. Unanswered is "No answer yet", never `not-yet`. You only see what the engine shows an agent;
 never try to read or reconstruct hidden, sealed or `agents-excluded` content.
 
 ## 3. Energy rules and how to apply them
@@ -52,7 +54,7 @@ never try to read or reconstruct hidden, sealed or `agents-excluded` content.
 | **One digest per person per day at most** | Check `members[].lastDigestAt` in `libcon://progress`, then `record_reach { peer, kind: "digest" }`. `digest-too-soon` (under 24 h on the host clock) means do not send. Batch every open ask across steps into that one digest. |
 | **Asks across steps are batched** | Do not send a separate message per step or per round of nudges. One nudge per gate; one digest a day carrying all open asks. |
 | **One nudge per gate, then the gate's rule decides** | Check `members[].nudged` and call `record_reach { peer, kind: "nudge" }` once. After one nudge, stop: the gate's deadline, quorum, all-done or hand rule decides. Never close an open gate to push a quiet person. |
-| **Silence is never consent** | A missing answer stays unanswered; `not-yet`/`object` stands until the person changes it. Only the gate's own `silence` rule (`abstain` at deadline, or `not-yet` keeping it open) may record an abstention, and that is not agreement. |
+| **Silence is never consent** | A missing answer stays unanswered and is shown as **"No answer yet"**, never as the `not-yet` verdict. `not-yet`/`object` stands until the person changes it. A consent step in async/cohort tempo must use gate `silence: 'not-yet'`; only a room-agreed lazy-consent decision carried in the ledger (a `lazyConsentRule` on the step) may count silence at the deadline as consent, and the export says who was counted. |
 | **Channel preference belongs to the person** | Keep each person's channel and opt-in in the steward's own private notes — never in the room, the engine, an Artifact or shared storage. Honour it as given; never change it or share it without them. |
 | **Re-entry is paid by the system** | Supply `contract.reentry` and the `libcon://activity` record so a returning person does not reconstruct context or redo work. State where things are; never charge them with a recap task. |
 | **Pointer-only by default; content-bearing only on agent-readable steps and with group opt-in, stated plainly** | Default messages carry only the cost line and the person's own link. Content-bearing messages need both (a) the group plainly opted in and (b) a step an agent may read (`group`/`all`, never `agents-excluded`); then relay only recorded content verbatim. Say the opt-in and how to withdraw; if either is missing, stay pointer-only. |
@@ -62,7 +64,7 @@ never try to read or reconstruct hidden, sealed or `agents-excluded` content.
 
 | Tool / resource | Use |
 |---|---|
- | `libcon://progress` (`GET /resources/progress`) | Completion projection for the current step: `{ stepId, stepTitle, visibility, tempo, gate, members, guests }`. `gate` is the contract/step `GateView` (`open`, `closedReason`, `deadlineAt`, `remainingMs`, `quorum: {needed, have} \| null`, `done: {count, total, mine}`, `whenAllDone`, `hand`, `silence`, `abstained`). `members` lists **humans only** (never agents or guests): `{ peer, name, invited, present, contributed, done, nudged, lastDigestAt }` — `invited` = on the roster, not joined yet; `present` = on the relay now (false headless); `contributed` = count of that member's live values in the current step's artifacts (any kind); `done` = `markDone`; `nudged` and `lastDigestAt` from the reach ledger. `guests` lists invited outside respondents separately with counts only: `{ peer, name, answered, consented }` — never in quorums, groups or counts. |
+ | `libcon://progress` (`GET /resources/progress`) | Completion projection for the current step: `{ stepId, stepTitle, visibility, tempo, gate, members, guests, dueForReview }`. `dueForReview` lists `{ boardId, noteId, review }` for kept entries whose review date has come (ids and dates only; read the words in `libcon://ledger` or `libcon://step`). `gate` is the contract/step `GateView` (`open`, `closedReason`, `deadlineAt`, `remainingMs`, `quorum: {needed, have} \| null`, `done: {count, total, mine}`, `whenAllDone`, `hand`, `silence`, `abstained`). `members` lists **humans only** (never agents or guests): `{ peer, name, invited, present, contributed, done, nudged, lastDigestAt }` — `invited` = on the roster, not joined yet; `present` = on the relay now (false headless); `contributed` = count of that member's live values in the current step's artifacts (any kind); `done` = `markDone`; `nudged` and `lastDigestAt` from the reach ledger. `guests` lists invited outside respondents separately with counts only: `{ peer, name, answered, consented }` — never in quorums, groups or counts. |
 | `record_reach { peer, kind: "nudge" \| "digest" }` | Capability `facilitate`. Call it **immediately before** sending the nudge or digest through a channel; if refused, do not send. Records `reachRecorded { peer, kind, stepId, at }` and the transparent activity line. Per member it keeps `nudgedSteps` for the current step run and `lastDigestAt`. |
 | `libcon://contract` | The current step's pure-data contract: `structureId`, `structureName`, `stepId`, `stepTitle`, `prompt`, `reentry`, `cost`, `visibility`, `tempo`, `gate`, `inputs`, and `unsupported` when a step cannot be expressed. Inputs are `text`, `choose`, `vote` or `place`, each with `artifactId`, `label`, `held`, `reveal`; an `agents-excluded` step keeps the ask with empty `over` lists. Re-read before every step and never carry stale ids. |
 | `libcon://activity` | The room's decisions and pressure record, newest first (`{ seq, at, actor, actorName, text, kind, agent }`). Source for digest re-entry; never add to it. |
@@ -247,11 +249,21 @@ run the source entry with `pnpm bridge ...`.
   bridge starts, it seeds the new session's `start`; while the bridge hosts, it rewrites the
   file atomically (mode `0600`, debounced) whenever the ledger's content changes. Keep it
   private like what the room wrote. A string's ledger boards are the side boards with
-  `keep: true`; read `libcon://ledger` to see the kept entries and open commitments.
+  `keep: true`; read `libcon://ledger` to see the kept entries, their review dates, retired
+  records and zones, and open commitments (the resource also carries `dueForReview`).
 - **Never mark Keep for someone.** On a ledger board, only an entry's author marks it Keep
   (`keep_board_note { boardId, noteId, keep }`, own entries only; the engine refuses otherwise
-  with `not-owner`). A carried ledger entry's text is read-only; its same-room author or a
-  facilitator may delete it, and anyone with `contribute` may mark it addressed. Open
+  with `not-owner`). A decision card is the group's record: even its proposer cannot unkeep it
+  (`keepBoardNote` refuses). A carried ledger entry's text is read-only; its same-room author
+  or a facilitator may delete it, and anyone with `contribute` may mark it addressed, retired
+  (`mark_board_note { status: "retired" }`, or `status: null` to restore), set a review date
+  (`set_board_review`, in UTC) or move it to a board zone (`move_board_note`). Those three are
+  group marks: act on them only from a group decision, never to settle policy alone. An agent
+  member may retire, restore or set a review date only by relaying a named person with
+  `onBehalfOf` (`relay`); a direct call is refused `not-owner`. A card carrying
+  `rule: "lazy-consent"` refuses `mark_board_note` status changes (`invalid`): retire it only
+  through a consent decision whose proposal card lists it in `retires` (its notes artifact
+  declares `retires: true`). Open
   commitments are the promises already stated to the group: carry them without a second
   grant, and mark one done or dropped only when its owner (or, for a carried promise, a
   facilitator) says so — never for somebody else.
@@ -308,6 +320,17 @@ tick; `start: 'hand'` waits for a person.
   consent: the group decides the pace, and the steward records their decision.
 - **Before starting a new run**, remind the facilitator to download the finished run's export:
   kept entries and open commitments carry, everything else stays only in that export.
+- **Due for review (ADR 0051).** Read `dueForReview` in `libcon://progress` (ids and dates) and
+  match the ids to the entries in `libcon://ledger` for their words. When a kept decision
+  reaches its review date, **offer** the group a short review pass — which policy still serves
+  its purpose, what to change, the next review date — costing it plainly and carrying the old
+  entry's words pointer-only by default. Never start a review session on your own, and never set
+  a date or retire an entry without the group's consent. Record only what the group agrees with
+  `set_board_review { boardId, noteId, review, onBehalfOf }` (next date, UTC) or
+  `mark_board_note { boardId, noteId, status: "retired", onBehalfOf }` (no longer active, kept
+  as record); `status: null` restores. As an agent, relay the named person with `onBehalfOf`;
+  never change a consent rule card (only a consent decision's `retires` can). A retired entry
+  is not due again; `dueForReview` is never a judgement about a policy.
 
 ## 10. Headless Consent Round
 
@@ -329,6 +352,7 @@ refusal table. The energy rules and channel tiers above still apply: nudge once 
 | `invalid` on `record_reach` | Target not a human member, or a nudge on a sync/closed-gate step | Use `libcon://progress` members and an open async gate only. |
 | `no-cadence` / `run-not-finished` on `start_next_run` | The string does not repeat, or its current run is still running | Do not retry; wait for the closing summary, or leave a `hand` start to the facilitator. |
 | `no-cadence` / `invalid` / `unknown-peer` on `set_asker` | No rotating asker, a non-human peer, or a peer not on the roster | Only a facilitator names a human member as asker. |
+| `invalid` / `zone-full` / `not-owner` on board review, retire or zone moves | The date is not a calendar date (UTC), the zone is undeclared or full, the card is a consent rule, or the edit is not yours / you did not relay a person | Re-read the board entry; never change words or Keep for someone else, never change a rule card with `mark_board_note`, and act on review, retire and zone moves only from a group decision with `onBehalfOf` for a named person. |
 | `agents-excluded` | The step keeps content from agents | Pointer-only nudge only; do not relay, read or reconstruct content; wait for a shared step. |
 | `rate-limited` | Too many commands | Back off and batch one member's calls; never drop a recorded contribution. |
 | `unknown-artifact` / `unknown-note` / missing option | Step advanced or id is stale | Re-read `libcon://contract` and `libcon://step`; use the ids listed now. |
@@ -343,6 +367,7 @@ refusal table. The energy rules and channel tiers above still apply: nudge once 
 
 - [`reference/headless-consent-round.md`](reference/headless-consent-round.md) — the full
   headless Consent Round procedure, code binding, storage key schema, privacy sentence and
-  refusal table (with `assets/consent-round.html` unchanged).
+  refusal table (the Artifact page `assets/consent-round.html` implements every Consent Round
+  v2 phase: propose, clarify, reactions, consent, resolve, reconsent, decide).
 - [`reference/messages.md`](reference/messages.md) — pointer-only nudge, daily digest,
   re-entry opener and sitting invite templates, each with its cost line and no content.

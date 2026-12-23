@@ -80,6 +80,80 @@ describe('diffStrings', () => {
     expect(shorter.lines.at(-1)).toEqual({ kind: 'remove', text: '- Next Step (3 min)' });
   });
 
+  it('shows an entry inserted in the middle as one added line, using its own structure plan', () => {
+    const structures = [
+      { id: 'check-in', title: 'Check-in', steps: [{ durationMs: 60_000 }] },
+      { id: 'admin', title: 'ADMIN', steps: [{ durationMs: 60_000 }] },
+      { id: 'agenda', title: 'Agenda', steps: [{ durationMs: 180_000 }] },
+      { id: 'update-backlog', title: 'Update backlog', steps: [{ durationMs: 300_000 }] },
+      { id: 'meeting-evaluation', title: 'Meeting evaluation', steps: [{ durationMs: 300_000 }] },
+      { id: 'read-back', title: 'Read-back', steps: [{ durationMs: 300_000 }] },
+      { id: 'consent-round', title: 'Consent Round', steps: [{ durationMs: 900_000 }] },
+    ];
+    const base = {
+      title: 'Circle meeting',
+      invitation: 'What should the circle take up today?',
+      structures,
+      steps: [
+        { structureId: 'check-in' },
+        { structureId: 'admin' },
+        { structureId: 'agenda' },
+        { structureId: 'update-backlog' },
+        { structureId: 'meeting-evaluation' },
+      ],
+    };
+    const proposed = {
+      ...base,
+      steps: [
+        ...base.steps.slice(0, 3),
+        {
+          structureId: 'consent-round',
+          invitation: 'Budget for the offsite',
+          timeBoxMinutes: 15,
+        },
+        ...base.steps.slice(3),
+      ],
+    };
+    const diff = diffStrings(base, proposed);
+    expect(diff.lines).toEqual([
+      { kind: 'same', text: 'Circle meeting' },
+      { kind: 'same', text: 'What should the circle take up today?' },
+      { kind: 'same', text: 'Check-in (1 min)' },
+      { kind: 'same', text: 'ADMIN (1 min)' },
+      { kind: 'same', text: 'Agenda (3 min)' },
+      { kind: 'add', text: '+ Consent Round — Budget for the offsite (15 min)' },
+      { kind: 'same', text: 'Update backlog (5 min)' },
+      { kind: 'same', text: 'Meeting evaluation (5 min)' },
+    ]);
+  });
+
+  it('names boxed items by their invitation so several decide items are distinguishable', () => {
+    const structures = [
+      { id: 'consent-round', title: 'Consent Round', steps: [{ durationMs: 1_860_000 }] },
+    ];
+    const base = {
+      title: 'Circle meeting',
+      invitation: 'What should the circle take up today?',
+      structures,
+      steps: [{ structureId: 'consent-round', invitation: 'Not budgeted' }],
+    };
+    const diff = diffStrings(null, {
+      ...base,
+      steps: [
+        {
+          structureId: 'consent-round',
+          invitation: 'Budget for the offsite',
+          timeBoxMinutes: 15,
+        },
+        { structureId: 'consent-round', invitation: 'Hiring plan', timeBoxMinutes: 20 },
+      ],
+    });
+    expect(diff.lines.slice(-2)).toEqual([
+      { kind: 'add', text: '+ Consent Round — Budget for the offsite (15 min)' },
+      { kind: 'add', text: '+ Consent Round — Hiring plan (20 min)' },
+    ]);
+  });
+
   it('reads a changed duration as one line out and one line in, in its real length', () => {
     const diff = diffStrings(
       string('K', [['1-2-4-all', 1000]]),

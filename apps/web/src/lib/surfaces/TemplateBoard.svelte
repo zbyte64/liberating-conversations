@@ -23,6 +23,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import { composerWriterState } from '#lib/room/composer';
   import { audienceCue } from './audience';
   import { asPlacedCard, type SurfaceProps } from './props';
   import { clamp01, inkOfCard, tiltOf, type BoardCard } from './board';
@@ -598,6 +599,18 @@
     {:else if addTo}
       {@const cardsId = addTo.id}
       {@const audience = audienceCue(view, cardsId)}
+      {@const targetArtifact = view.artifacts.find((artifact) => artifact.artifactId === cardsId)}
+      {@const writer =
+        targetArtifact === undefined
+          ? { disabled: false, hide: false }
+          : composerWriterState({
+              artifact: targetArtifact,
+              ownPeerId,
+              roleHolders: view.roleHolders,
+              canFacilitate: view.canFacilitate,
+              nameOf: (peer) => view.roster.find((member) => member.peer === peer)?.name ?? peer,
+              openSeat: view.openSeats !== undefined,
+            })}
       {#if cardArtifacts.length > 1}
         <div class="template-add-to" role="group" aria-label="Write new cards to">
           <span class="label-caps">Write to</span>
@@ -643,7 +656,9 @@
           emptyText="Write your first card, then drag it to where it sits on the diagram."
           trayHint="Drag each card to where it sits on the diagram."
           composerPlaceholder="Write to {addTo.label}…"
-          onAdd={(text) => onSaveNote(cardsId, text)}
+          composerDisabled={writer.disabled}
+          composerDisabledLabel={writer.label}
+          onAdd={writer.hide ? undefined : (text) => onSaveNote(cardsId, text)}
           onEdit={(card, text) => {
             undo?.push({
               label: `Undo: edit "${briefly(card.text)}"`,

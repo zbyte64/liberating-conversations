@@ -92,6 +92,20 @@ describe('the shipped library', () => {
       PEER_APPRECIATION_ID,
       SCORED_OPTIONS_ID,
       TEAM_PULSE_ID,
+      'check-in',
+      'admin',
+      'agenda',
+      'update-backlog',
+      'meeting-evaluation',
+      'read-back',
+      'checklist-review',
+      'metrics-review',
+      'progress-notes',
+      'agenda-labels',
+      'selection-process',
+      'proposal-forming',
+      'picture-forming',
+      'focus-review',
     ]);
     for (const structure of STRUCTURES) {
       expect(structureDefinitionSchema.safeParse(structure).success, structure.id).toBe(true);

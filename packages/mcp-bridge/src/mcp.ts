@@ -30,10 +30,16 @@ import {
   cadenceStatusOf,
   invitedPeerId,
   ledgerOf,
+  processChangeAnswerNames,
+  processChangeCost,
+  processChangeLabel,
+  processChangeRecordStatusOf,
+  processChangeTallyOf,
   redactForAgent,
   seatHash,
   seatSecretFromBytes,
   type LsStringPlan,
+  type ProcessChange,
   type SessionState,
 } from '@libcon/engine';
 import {
@@ -80,13 +86,20 @@ const SERVER_INSTRUCTIONS = [
   'place your own cards in a zone with place_in_zone.',
   'Keep the room’s parking lot, agreements and decisions on the side boards with the board_note',
   'tools; agents never cast their own ballot, consent, take a seat or join a commitment.',
+  'A spoken round beside the call is data only: read libcon://turn (or libcon://step) and, when',
+  'asked, start or stop one with start_turn_round / stop_turn_round. Its order follows the',
+  'published rule (rotating start, alternating direction); never choose or reorder speakers.',
   'Agents-excluded steps refuse agent writes (agents-excluded) and hide their values.',
+  'To change the process (extend, skip, repeat, change the next structure, or other free text),',
+  'use propose_process_change and read process_change_status. Only eligible people answer agree /',
+  'not yet / object; every eligible person must agree before a structured change applies, and',
+  'agents never answer a process change.',
   '',
   'Relay (proxy authorship; the `relay` capability is required, and a headless bridge holds',
   'every capability): on a Consent Round, read libcon://contract before every step, invite',
   'people with invite_member (hand each their personal code privately), bind a pasted code to',
   'its member with member_for_code, and relay a member’s own words with onBehalfOf on',
-  'post_note, vote, choose, place_card or markDone. Verbatim only: relay exactly what the',
+  'post_note, vote, choose, confirm_proposal, place_card or markDone. Verbatim only: relay exactly what the',
   'member wrote — no paraphrase, no summarising, no edits — and never vote, choose, place,',
   'consent or mark done for someone who gave no answer. The target must be a member (not an',
   'agent, not banned); an agent may not relay content on agents-excluded steps.',
@@ -244,6 +257,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         personalTimerMs: view.personalTimerMs,
         timerRunning: view.timerRunning,
         timerPaused: view.timerPaused,
+        speakingOrder: view.speakingOrder,
+        timeBox: view.timeBox,
+        topicDefaults: view.topicDefaults,
+        turn: view.turn,
         groups: view.groups,
         myGroup: view.myGroup,
         visibility: view.visibility,
@@ -261,10 +278,49 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         sealed: view.sealed,
         placements: view.placements.filter((placement) => placement.revealed),
         choices: view.choices.filter((choice) => choice.revealed),
+        lazyConsentRule:
+          view.choices.find((choice) => choice.lazyConsentRule !== undefined)?.lazyConsentRule ??
+          null,
         grids: view.grids,
+        roleHolders: view.roleHolders,
+        ...(view.selection !== undefined ? { selection: view.selection } : {}),
+        processChanges: view.processChanges,
         scores: view.scores,
         slotTallies: view.slotTallies,
         ...(view.openSeats !== undefined ? { openSeats: view.openSeats } : {}),
+      });
+    },
+  );
+
+  server.registerResource(
+    'turn',
+    'libcon://turn',
+    {
+      title: 'Speaking round',
+      description:
+        'The active spoken round, the step’s pre-armed speaking round, and completed rounds (order and passes only, no words; ADR 0052).',
+      mimeType: 'application/json',
+    },
+    async (uri) => {
+      const state = servedState();
+      return json(uri.href, {
+        turn: peer.view.turn,
+        speakingOrder: peer.view.speakingOrder,
+        history: (state.turnRounds ?? []).map((record) => ({
+          id: record.id,
+          stringIndex: record.stringIndex,
+          structureId: record.structureId,
+          stepId: record.stepId,
+          order: [...record.order],
+          starter: record.starter,
+          direction: record.direction,
+          passes: [...record.passes],
+          ...(record.seconds !== undefined ? { seconds: record.seconds } : {}),
+          noPass: record.noPass,
+          startedAt: record.startedAt,
+          endedAt: record.endedAt,
+          ended: record.ended,
+        })),
       });
     },
   );
@@ -275,10 +331,43 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Room ledger',
       description:
-        'What the room ledger currently holds (ADR 0046): kept entries on ledger boards and open commitments.',
+        'What the room ledger currently holds (ADR 0046): kept entries on ledger boards (with review dates, retired marks and zones, ADR 0051), open commitments, and `dueForReview`.',
       mimeType: 'application/json',
     },
-    async (uri) => json(uri.href, ledgerOf(servedState())),
+    async (uri) =>
+      json(uri.href, {
+        ...ledgerOf(servedState()),
+        dueForReview: peer.view.dueForReview,
+      }),
+  );
+
+  server.registerResource(
+    'process',
+    'libcon://process',
+    {
+      title: 'Process changes',
+      description:
+        'Process changes proposed in this session: the open questions, their answers and the trail (ADR 0054).',
+      mimeType: 'application/json',
+    },
+    async (uri) => {
+      const state = servedState();
+      return json(uri.href, {
+        active: peer.view.processChanges,
+        changes: (state.processChanges ?? []).map((change) => ({
+          id: change.id,
+          kind: change.kind,
+          by: change.by,
+          at: change.at,
+          status: processChangeRecordStatusOf(state, change),
+          label: processChangeLabel(state, change),
+          cost: processChangeCost(change),
+          ...(change.text !== undefined ? { text: change.text } : {}),
+          ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+          ...processStatusOf(state, change),
+        })),
+      });
+    },
   );
 
   server.registerResource(
@@ -299,7 +388,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Step progress',
       description:
-        'Completion counts per human member for the current step (invited, present, contributed, done, nudged, lastDigestAt): no content.',
+        'Completion counts per human member for the current step (invited, present, contributed, done, nudged, lastDigestAt), and the kept entries due for review (ids and dates): no step content.',
       mimeType: 'application/json',
     },
     async (uri) =>
@@ -441,7 +530,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Write into the current step’s artifact (contribute). With onBehalfOf (a member peer id) this relays that member’s own note (`relay`), stored owned by them with relayedBy. ' +
         RELAY_RULE +
-        ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041).',
+        ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041). A proposal card may also take a `review` date (YYYY-MM-DD), a `driver` line, a `rule` tag (`lazy-consent`) and an early-board `retires` list (`[{ boardId?, noteId }]`, versioned with the card) when its artifact declares them (ADR 0049, ADR 0051).',
       inputSchema: {
         artifactId: z.string(),
         text: z.string().optional(),
@@ -450,6 +539,13 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         attachedTo: z.string().optional(),
         slot: z.string().optional(),
         due: z.string().optional(),
+        review: z.string().optional(),
+        driver: z.string().optional(),
+        rule: z.enum(['lazy-consent']).optional(),
+        retires: z
+          .array(z.object({ boardId: z.string().optional(), noteId: z.string() }))
+          .max(20)
+          .optional(),
         ink: z.number().int().min(0).max(5).optional(),
         replyTo: z.string().optional(),
         onBehalfOf: z.string().optional(),
@@ -463,6 +559,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       attachedTo,
       slot,
       due,
+      review,
+      driver,
+      rule,
+      retires,
       ink,
       replyTo,
       onBehalfOf,
@@ -476,6 +576,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         ...(attachedTo !== undefined ? { attachedTo } : {}),
         ...(slot !== undefined ? { slot } : {}),
         ...(due !== undefined ? { due } : {}),
+        ...(review !== undefined ? { review } : {}),
+        ...(driver !== undefined ? { driver } : {}),
+        ...(rule !== undefined ? { rule } : {}),
+        ...(retires !== undefined ? { retires } : {}),
         ...(ink !== undefined ? { ink } : {}),
         ...(replyTo !== undefined ? { replyTo } : {}),
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
@@ -485,20 +589,68 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   );
 
   server.registerTool(
+    'edit_note',
+    {
+      title: 'Edit a note',
+      description:
+        'Edit one of the author’s own note cards in place: the card keeps its id, place and provenance (contribute; with onBehalfOf the relayed author’s own edit, `relay`). Editing a versioned proposal’s text, `rule` or `retires` list creates a new version and old verdicts stop counting; a proposer confirms the amended text separately with `confirm_proposal`. ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: z.string(),
+        noteId: z.string(),
+        text: z.string(),
+        review: z.string().nullable().optional(),
+        driver: z.string().nullable().optional(),
+        rule: z.enum(['lazy-consent']).nullable().optional(),
+        retires: z
+          .array(z.object({ boardId: z.string().optional(), noteId: z.string() }))
+          .max(20)
+          .optional(),
+        onBehalfOf: z.string().optional(),
+      },
+    },
+    async ({ artifactId, noteId, text, review, driver, rule, retires, onBehalfOf }) => {
+      const result = await run({
+        type: 'editNote',
+        artifactId,
+        noteId,
+        text,
+        ...(review !== undefined ? { review } : {}),
+        ...(driver !== undefined ? { driver } : {}),
+        ...(rule !== undefined ? { rule } : {}),
+        ...(retires !== undefined ? { retires } : {}),
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ edited: noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'post_board_note',
     {
       title: 'Post a side-board note',
       description:
-        'Write on one of the string’s side boards (contribute): the parking lot, agreements or decisions. Board notes stay visible through every step.',
-      inputSchema: { boardId: z.string(), text: z.string() },
+        'Write on one of the string’s side boards (contribute): the parking lot, agreements, decisions or governance backlog. Board notes stay visible through every step; an optional `review` date (YYYY-MM-DD, UTC) marks when a kept entry comes up for review. `rule` is refused here: a group-consented rule is recorded only by a consent decision (ADR 0051, ADR 0049).',
+      inputSchema: {
+        boardId: z.string(),
+        text: z.string(),
+        review: z.string().optional(),
+        rule: z.enum(['lazy-consent']).optional(),
+      },
     },
-    async ({ boardId, text }) => {
+    async ({ boardId, text, review, rule }) => {
       const known = new Set(
         (peer.view.boards.find((board) => board.id === boardId)?.notes ?? []).map(
           (note) => note.noteId,
         ),
       );
-      const result = await run({ type: 'postBoardNote', boardId, text });
+      const result = await run({
+        type: 'postBoardNote',
+        boardId,
+        text,
+        ...(review !== undefined ? { review } : {}),
+        ...(rule !== undefined ? { rule } : {}),
+      });
       if (!result.ok) return result.result;
       const created = peer.view.boards
         .find((board) => board.id === boardId)
@@ -536,18 +688,64 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   server.registerTool(
     'mark_board_note',
     {
-      title: 'Mark a side-board note addressed',
+      title: 'Mark a side-board note addressed or retired',
       description:
-        'Mark a board note “addressed”, or clear its mark with null (contribute); the group closes its own loops.',
+        'Mark a board note “addressed” or “retired”, or clear the mark with null (contribute; ADR 0035 §5, ADR 0051). Retiring means a policy is no longer active; it stays in the ledger as record. The group closes its own loops and retires only by consent; a consent rule card can be retired only by a consent decision. An agent may retire or restore only by relaying a named person with onBehalfOf (`relay`).',
       inputSchema: {
         boardId: z.string(),
         noteId: z.string(),
-        status: z.enum(['addressed']).nullable(),
+        status: z.enum(['addressed', 'retired']).nullable(),
+        onBehalfOf: z.string().optional(),
       },
     },
-    async ({ boardId, noteId, status }) => {
-      const result = await run({ type: 'markBoardNote', boardId, noteId, status });
+    async ({ boardId, noteId, status, onBehalfOf }) => {
+      const result = await run({
+        type: 'markBoardNote',
+        boardId,
+        noteId,
+        status,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
       return result.ok ? ok({ marked: boardId, noteId, status }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'set_board_review',
+    {
+      title: 'Set a side-board note’s review date',
+      description:
+        'Set a board note’s next review date (a real calendar date YYYY-MM-DD, compared in UTC) or clear it with null (contribute, ADR 0051). Use it to schedule a review the group agreed to; never invent a date for the group. An agent may set a date only by relaying a named person with onBehalfOf (`relay`).',
+      inputSchema: {
+        boardId: z.string(),
+        noteId: z.string(),
+        review: z.string().nullable(),
+        onBehalfOf: z.string().optional(),
+      },
+    },
+    async ({ boardId, noteId, review, onBehalfOf }) => {
+      const result = await run({
+        type: 'setBoardReview',
+        boardId,
+        noteId,
+        review,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ reviewed: boardId, noteId, review }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'move_board_note',
+    {
+      title: 'Move a side-board note to a zone',
+      description:
+        'Place a side-board note in a zone its board declares, or clear its zone with null (contribute, ADR 0051). A zone may cap how many active notes it holds; a full zone is refused with zone-full.',
+      inputSchema: { boardId: z.string(), noteId: z.string(), zone: z.string().nullable() },
+    },
+    async ({ boardId, noteId, zone }) => {
+      const result = await run({ type: 'moveBoardNote', boardId, noteId, zone });
+      return result.ok ? ok({ moved: boardId, noteId, zone }) : result.result;
     },
   );
 
@@ -714,6 +912,54 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   );
 
   server.registerTool(
+    'confirm_proposal',
+    {
+      title: 'Relay a proposer’s confirmation',
+      description:
+        'Relay the proposal author’s own confirmation of an amended proposal’s current text (consent round, `relay`): onBehalfOf is the author’s peer id. An amendment is resolved only when the objector clears their objection and the proposer confirms the current version. ' +
+        RELAY_RULE +
+        ' Never confirm amended text the proposer did not confirm in their own words.',
+      inputSchema: {
+        artifactId: z.string(),
+        noteId: z.string(),
+        version: z.number().int().positive().optional(),
+        onBehalfOf: z.string(),
+      },
+    },
+    async ({ artifactId, noteId, version, onBehalfOf }) => {
+      const result = await run({
+        type: 'confirmProposal',
+        artifactId,
+        noteId,
+        ...(version !== undefined ? { version } : {}),
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ confirmed: noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'record_decisions',
+    {
+      title: 'Record agreed decisions',
+      description:
+        'Record the consent round’s agreed proposals as decisions (facilitate): onto the room’s Decisions board when it has one, else the current step’s decisions list. Idempotent; only proposals that reached consent are recorded. The Consent Round does this automatically when its Record decisions step opens. A proposal card’s own `retires` list (where its notes artifact enables `retires`) supersedes earlier board entries through the consent-decision path; that is the only way to retire a consent rule card (ADR 0051).',
+      inputSchema: {
+        proposals: z.string(),
+        boardId: z.string().optional(),
+      },
+    },
+    async ({ proposals, boardId }) => {
+      const result = await run({
+        type: 'recordDecisions',
+        proposals,
+        ...(boardId !== undefined ? { boardId } : {}),
+      });
+      return result.ok ? ok({ recorded: proposals }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'score',
     {
       title: 'Score a card or answer a survey',
@@ -774,7 +1020,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Relay a grid cell',
       description:
-        'Relay one member’s own cell in a grid artifact (ADR 0043), or clear it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. `row` is a peer id (people rows), a declared label id or a note card id; `column` is a declared column; `value` is a tick (boolean), a short text or a score, matched to the column’s cell type. Agents never fill cells for themselves, so there is no form without onBehalfOf. ' +
+        'Relay one member’s own cell in a grid artifact (ADR 0043), or clear it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. `row` is a peer id (people rows), a declared label id or a note card id; `column` is a declared column; `value` is a tick (boolean), a short text, a score, or a human peer id from the roster for a `person` column (never an agent or guest), matched to the column’s cell type. Agents never fill cells for themselves, so there is no form without onBehalfOf. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: z.string(),
@@ -1009,6 +1255,42 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   );
 
   server.registerTool(
+    'set_topic_outcome',
+    {
+      title: 'Tag one of my agenda topic cards',
+      description:
+        'Set or clear the outcome tag (report, explore or decide) on this peer’s own agenda topic card (contribute). Only the card’s author may set it; a facilitator has no special right over someone else’s card.',
+      inputSchema: {
+        artifactId: z.string(),
+        noteId: z.string(),
+        outcome: z.enum(['report', 'explore', 'decide']).nullable(),
+      },
+    },
+    async ({ artifactId, noteId, outcome }) => {
+      const result = await run({ type: 'setTopicOutcome', artifactId, noteId, outcome });
+      return result.ok ? ok({ noteId, outcome }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'set_topic_time_box',
+    {
+      title: 'Time-box one of my agenda topic cards',
+      description:
+        'Set or clear the time box in whole minutes (1–120) on this peer’s own agenda topic card (contribute). Only the card’s author may set it.',
+      inputSchema: {
+        artifactId: z.string(),
+        noteId: z.string(),
+        minutes: z.number().int().min(1).max(120).nullable(),
+      },
+    },
+    async ({ artifactId, noteId, minutes }) => {
+      const result = await run({ type: 'setTopicTimeBox', artifactId, noteId, minutes });
+      return result.ok ? ok({ noteId, minutes }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'summarize_step',
     {
       title: 'Summarize the step',
@@ -1109,6 +1391,144 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   );
 
   server.registerTool(
+    'propose_process_change',
+    {
+      title: 'Propose a process change',
+      description:
+        'Ask the room to change the process by consent (ADR 0054, contribute). Kinds: extend the current step by `minutes` (1–60), skip the current step, repeat the current step, change the next structure on a summary screen (`structureId`, composed exactly as change_next), or `other` free text that applies nothing automatically. Any admitted member or agent may propose; only eligible humans answer Agree / Not yet / Object, and every eligible human must agree before a structured change applies. Silence, one answer or an agent never decides it alone; a facilitator’s direct timer or step controls stay, but prefer asking the room first. Read the question and its answers with process_change_status.',
+      inputSchema: {
+        kind: z.enum(['extend', 'skip', 'repeat', 'next-structure', 'other']),
+        minutes: z.number().int().min(1).max(60).optional(),
+        text: z.string().min(1).max(600).optional(),
+        structureId: z.string().optional(),
+      },
+    },
+    async ({ kind, minutes, text, structureId }) => {
+      if (kind === 'next-structure') {
+        if (structureId === undefined) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'next-structure needs structureId' }],
+          };
+        }
+        const command = changeNextCommand(peer.state, structureId);
+        if (command === undefined || command.type !== 'changeNext') {
+          const summary = peer.state.summary;
+          const reason =
+            summary === null
+              ? 'no summary screen is showing; a next-structure change is proposed between structures'
+              : summary.last
+                ? 'this is the closing summary; there is no next structure to change'
+                : `the library has no structure with id ${structureId}`;
+          return { isError: true, content: [{ type: 'text', text: reason }] };
+        }
+        const result = await run({
+          type: 'proposeProcessChange',
+          kind: 'next-structure',
+          entry: command.entry,
+          ...(command.structure !== undefined ? { structure: command.structure } : {}),
+          ...(command.following !== undefined ? { following: command.following } : {}),
+        });
+        if (!result.ok) return result.result;
+        const change = peer.state.processChanges?.at(-1);
+        return ok({
+          changeId: change?.id ?? '',
+          kind,
+          status: 'open',
+          ...(change !== undefined
+            ? {
+                label: processChangeLabel(peer.state, change),
+                ...processStatusOf(peer.state, change),
+              }
+            : {}),
+        });
+      }
+      const result = await run({
+        type: 'proposeProcessChange',
+        kind,
+        ...(minutes !== undefined ? { minutes } : {}),
+        ...(text !== undefined ? { text } : {}),
+      });
+      if (!result.ok) return result.result;
+      const change = peer.state.processChanges?.at(-1);
+      return ok({
+        changeId: change?.id ?? '',
+        kind,
+        status: 'open',
+        ...(change !== undefined
+          ? {
+              label: processChangeLabel(peer.state, change),
+              ...processStatusOf(peer.state, change),
+            }
+          : {}),
+      });
+    },
+  );
+
+  server.registerTool(
+    'process_change_status',
+    {
+      title: 'Read process change status',
+      description:
+        'Read open process-change questions and their answers (names, never hidden), or the full trail of one change with changeId (ADR 0054). Agents may propose and read; only eligible humans answer agree / not yet / object, and the engine applies a structured change only after every eligible person agrees.',
+      inputSchema: { changeId: z.string().optional() },
+    },
+    async ({ changeId }) => {
+      const state = servedState();
+      if (changeId !== undefined) {
+        const change = (state.processChanges ?? []).find((candidate) => candidate.id === changeId);
+        if (change === undefined) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: `unknown-proposal: no process change ${changeId}` }],
+          };
+        }
+        return ok({
+          id: change.id,
+          kind: change.kind,
+          by: change.by,
+          at: change.at,
+          status: processChangeRecordStatusOf(state, change),
+          label: processChangeLabel(state, change),
+          cost: processChangeCost(change),
+          ...(change.text !== undefined ? { text: change.text } : {}),
+          ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+          ...processStatusOf(state, change),
+        });
+      }
+      return ok({
+        active: peer.view.processChanges,
+        changes: (state.processChanges ?? []).map((change) => ({
+          id: change.id,
+          kind: change.kind,
+          by: change.by,
+          at: change.at,
+          status: processChangeRecordStatusOf(state, change),
+          label: processChangeLabel(state, change),
+          cost: processChangeCost(change),
+          ...(change.text !== undefined ? { text: change.text } : {}),
+          ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+          ...processStatusOf(state, change),
+        })),
+      });
+    },
+  );
+
+  server.registerTool(
+    'withdraw_process_change',
+    {
+      title: 'Withdraw a process change',
+      description:
+        'Withdraw one of this peer’s own open process-change questions (contribute; proposer only). The plan is unchanged either way; withdrawing stops the question.',
+      inputSchema: { changeId: z.string() },
+    },
+    async ({ changeId }) => {
+      const result = await run({ type: 'withdrawProcessChange', changeId });
+      return result.ok ? ok({ withdrawn: changeId }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'set_timer',
     {
       title: 'Drive the timer',
@@ -1138,6 +1558,82 @@ export function createMcpServer(peer: BridgePeer): McpServer {
                 : ({ type: 'skipTimer' } as const);
       const result = await run(command);
       return result.ok ? ok({ timer: action, timeLeft: peer.view.timeLeft }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'start_turn_round',
+    {
+      title: 'Start a spoken round',
+      description:
+        'Start a spoken round beside the call (facilitate, ADR 0052). The order of human members present follows the published rule — the round after the previous starter, alternating direction — so you never choose or reorder speakers. `seconds` (5–3600) sets the per-speaker timer; omit it to take the step’s declared value, or pass null for no timer. `noPass` forbids passing. Read the result with libcon://turn; if the step declares speakingOrder the round is pre-armed and can also be started from the room.',
+      inputSchema: {
+        seconds: z.number().int().min(5).max(3600).nullable().optional(),
+        noPass: z.boolean().optional(),
+      },
+    },
+    async ({ seconds, noPass }) => {
+      const result = await run({
+        type: 'startTurnRound',
+        ...(seconds !== undefined ? { seconds } : {}),
+        ...(noPass !== undefined ? { noPass } : {}),
+      });
+      return result.ok
+        ? ok({
+            started: peer.view.turn?.id ?? null,
+            order: peer.view.turn?.order ?? [],
+            phrase:
+              (peer.view.turn?.order ?? [])
+                .slice(0, 2)
+                .map(
+                  (candidate) =>
+                    peer.view.roster.find((member) => member.peer === candidate)?.name ?? candidate,
+                )
+                .join(', then ') ?? '',
+          })
+        : result.result;
+    },
+  );
+
+  server.registerTool(
+    'end_turn',
+    {
+      title: 'End the current turn',
+      description:
+        'Advance the active spoken round (ADR 0052). The current speaker ends their own turn; a facilitator may use this only to move past a speaker who has gone silent after the per-speaker timer ran out (refused turn-untimed or turn-not-silent). Nobody may skip or reorder speakers otherwise.',
+      inputSchema: {},
+    },
+    async () => {
+      const result = await run({ type: 'endTurn' });
+      return result.ok ? ok({ turn: peer.view.turn }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'stop_turn_round',
+    {
+      title: 'Stop the spoken round',
+      description:
+        'Stop the active spoken round (facilitate, ADR 0052). The round is recorded as stopped with its order; no words are stored.',
+      inputSchema: {},
+    },
+    async () => {
+      const result = await run({ type: 'stopTurnRound' });
+      return result.ok ? ok({ stopped: true }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'set_turn_seconds',
+    {
+      title: 'Set the per-speaker time',
+      description:
+        'Set or clear the active spoken round’s per-speaker timer (facilitate, ADR 0052). Pass seconds 5–3600, or null for no timer; the current speaker’s deadline restarts from now.',
+      inputSchema: { seconds: z.number().int().min(5).max(3600).nullable() },
+    },
+    async ({ seconds }) => {
+      const result = await run({ type: 'setTurnSeconds', seconds });
+      return result.ok ? ok({ seconds, turn: peer.view.turn }) : result.result;
     },
   );
 
@@ -1585,6 +2081,26 @@ export function createMcpServer(peer: BridgePeer): McpServer {
   });
 
   return server;
+}
+
+/** The tally and answers of one process change, shared by the status tool and resource. */
+function processStatusOf(state: SessionState, change: ProcessChange): Record<string, unknown> {
+  const tally = processChangeTallyOf(state, change);
+  return {
+    tally: {
+      eligible: tally.eligible.length,
+      agree: tally.agree.length,
+      notYet: tally.notYet.length,
+      objects: tally.objects.length,
+      noAnswer: tally.noAnswer.length,
+    },
+    answers: processChangeAnswerNames(state, change),
+    ...(change.blocked !== undefined ? { blocked: { ...change.blocked } } : {}),
+    ...(change.appliedAt !== undefined ? { appliedAt: change.appliedAt } : {}),
+    ...(change.appliedBy !== undefined ? { appliedBy: change.appliedBy } : {}),
+    ...(change.withdrawnAt !== undefined ? { withdrawnAt: change.withdrawnAt } : {}),
+    ...(change.expiredAt !== undefined ? { expiredAt: change.expiredAt } : {}),
+  };
 }
 
 /** What counts as "the step changed" for the notification: structure, step and round. */

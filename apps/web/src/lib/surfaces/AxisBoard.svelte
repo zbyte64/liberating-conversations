@@ -201,7 +201,7 @@
   }
 
   const statementId = $derived(
-    view.artifacts.find((a) => a.kind === 'notes' && a.writer === 'facilitator')?.artifactId,
+    view.artifacts.find((a) => a.kind === 'notes' && a.writer !== undefined)?.artifactId,
   );
   const statements = $derived(
     view.artifacts
@@ -232,7 +232,7 @@
     const declared = view.surface?.artifacts;
     const labels = new SvelteMap<string, string>();
     for (const artifact of view.artifacts) {
-      if (artifact.kind !== 'notes' || artifact.writer === 'facilitator') continue;
+      if (artifact.kind !== 'notes' || artifact.writer !== undefined) continue;
       if (artifact.attachTo !== undefined) continue;
       if (declared !== undefined && !declared.includes(artifact.artifactId)) continue;
       if (!labels.has(artifact.artifactId)) {

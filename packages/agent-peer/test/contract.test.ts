@@ -116,6 +116,9 @@ describe('stepContractOf on consent-round', () => {
       text: 'We propose that we keep a written agenda',
       relayFor: 'bo',
     });
+    // propose -> clarify -> reactions -> consent
+    host.advance();
+    host.advance();
     host.advance();
 
     const contract = stepContractOf(host.state, host.view());
@@ -146,7 +149,7 @@ describe('stepContractOf on consent-round', () => {
     for (const card of choose?.over ?? []) expect(card.noteId).not.toBe('');
   });
 
-  it('states the rework step with the verdict unsealed and the rework notes as text', () => {
+  it('states the resolve step with the verdict unsealed, amendments and the strategy choice', () => {
     const host = hostSession();
     host.startString(planForStructure('consent-round'));
     host.command({
@@ -154,29 +157,41 @@ describe('stepContractOf on consent-round', () => {
       artifactId: 'proposals',
       text: 'We propose that we meet monthly',
     });
-    host.advance();
-    host.advance();
-    expect(host.view().stepId).toBe('rework');
+    host.advance(); // clarify
+    host.advance(); // reactions
+    host.advance(); // consent
+    host.advance(); // resolve
+    expect(host.view().stepId).toBe('resolve');
     const contract = stepContractOf(host.state, host.view());
-    expect(contract.stepId).toBe('rework');
+    expect(contract.stepId).toBe('resolve');
     expect(contract.unsupported).toBeUndefined();
     const verdict = contract.inputs.find(
       (candidate): candidate is ContractChooseInput =>
         candidate.kind === 'choose' && candidate.artifactId === 'verdict',
     );
-    expect(verdict).toMatchObject({ held: false, reveal: 'immediate' });
-    const rework = contract.inputs.find(
+    expect(verdict).toMatchObject({ held: false, reveal: 'immediate', consent: true });
+    const amendments = contract.inputs.find(
       (candidate): candidate is ContractTextInput =>
-        candidate.kind === 'text' && candidate.artifactId === 'rework',
+        candidate.kind === 'text' && candidate.artifactId === 'amendments',
     );
-    expect(rework).toMatchObject({
+    expect(amendments).toMatchObject({
       kind: 'text',
-      artifactId: 'rework',
-      label: 'Rework note',
+      artifactId: 'amendments',
+      label: 'Amendment',
       max: 2000,
       held: false,
       reveal: 'immediate',
     });
+    const strategy = contract.inputs.find(
+      (candidate): candidate is ContractChooseInput =>
+        candidate.kind === 'choose' && candidate.artifactId === 'strategy',
+    );
+    expect(strategy?.options.map((option) => option.id)).toEqual([
+      'modify',
+      'shorter-term',
+      'measure',
+      'defer',
+    ]);
   });
 });
 

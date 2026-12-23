@@ -12,9 +12,25 @@
     readonly current: DiffableString | null;
     readonly canDecide: boolean;
     readonly onDecide: (type: 'acceptProposal' | 'rejectProposal', proposalId: string) => void;
+    /** Answer an agenda expansion proposal (ADR 0053); null clears this person's answer. */
+    readonly onAnswer?: (proposalId: string, option: 'agree' | 'not-yet' | 'object' | null) => void;
   }
 
-  let { proposals, current, canDecide, onDecide }: Props = $props();
+  let { proposals, current, canDecide, onDecide, onAnswer }: Props = $props();
+
+  function consentSummary(consent: NonNullable<FlowView['proposals'][number]['consent']>): string {
+    const parts = [
+      `${consent.agree} agree`,
+      `${consent.notYet} not yet`,
+      `${consent.objects} object`,
+      `${consent.noAnswer} no answer`,
+    ];
+    return `${parts.join(' · ')} of ${consent.eligible} ${consent.eligible === 1 ? 'person' : 'people'}`;
+  }
+
+  const expansion = $derived(
+    proposals.length > 0 && proposals.every((proposal) => proposal.kind === 'agenda-expansion'),
+  );
 </script>
 
 <section
@@ -22,12 +38,20 @@
   aria-labelledby="proposal-heading"
   data-testid="proposal-panel"
 >
-  <h2 id="proposal-heading" class="text-sm font-semibold">Proposed strings</h2>
+  <h2 id="proposal-heading" class="text-sm font-semibold">
+    {expansion ? 'Agenda expansion' : 'Proposed strings'}
+  </h2>
   <p class="text-xs leading-relaxed opacity-75" data-testid="proposal-help">
-    Accept makes this string the draft the session will start; Reject keeps the draft you have.
+    {#if expansion}
+      The agreed agenda expands into one structure per topic, in the order the topics were written.
+      Every eligible person answers Agree, Not yet or Object; it runs only once the room agrees.
+      Return to agenda leaves the string as it was and no item runs.
+    {:else}
+      Accept makes this string the draft the session will start; Reject keeps the draft you have.
+    {/if}
   </p>
   {#each proposals as proposal (proposal.id)}
-    {@const diff = diffStrings(current, proposal.string)}
+    {@const diff = diffStrings(proposal.base ?? current, proposal.string)}
     <article
       class="flex flex-col gap-2 rounded-box bg-base-200 p-4"
       data-testid="proposal"
@@ -40,6 +64,42 @@
           <span class="badge badge-outline badge-sm" data-testid="proposal-agent-badge">agent</span>
         {/if}
       </p>
+      {#if proposal.detail}
+        <p class="text-sm opacity-80" data-testid="proposal-detail">{proposal.detail}</p>
+      {/if}
+      {#if proposal.kind === 'agenda-expansion' && proposal.consent}
+        <div
+          class="flex flex-col gap-2 rounded-field bg-base-100 p-3"
+          data-testid="expansion-consent"
+        >
+          <p class="text-sm" data-testid="expansion-consent-status">
+            {consentSummary(proposal.consent)}
+          </p>
+          {#if onAnswer}
+            <div class="flex flex-wrap gap-2">
+              {#each [['agree', 'Agree'], ['not-yet', 'Not yet'], ['object', 'Object']] as [option, label] (option)}
+                <button
+                  type="button"
+                  class="btn btn-sm {proposal.consent.mine === option
+                    ? 'btn-primary'
+                    : 'btn-outline'}"
+                  data-testid="expansion-answer-{option}"
+                  aria-pressed={proposal.consent.mine === option}
+                  onclick={() =>
+                    onAnswer(
+                      proposal.id,
+                      proposal.consent?.mine === option
+                        ? null
+                        : (option as 'agree' | 'not-yet' | 'object'),
+                    )}
+                >
+                  {label}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
       <ul class="font-mono text-sm" data-testid="proposal-diff">
         {#each diff.lines as line, index (index)}
           <li data-kind={line.kind} class:opacity-75={line.kind === 'detail'}>{line.text}</li>
@@ -116,10 +176,11 @@
           type="button"
           class="btn btn-sm btn-primary"
           data-testid="accept-proposal"
-          disabled={!canDecide}
+          disabled={!canDecide ||
+            (proposal.kind === 'agenda-expansion' && proposal.consent?.status !== 'agreed')}
           onclick={() => onDecide('acceptProposal', proposal.id)}
         >
-          Accept
+          {proposal.kind === 'agenda-expansion' ? 'Run this agenda' : 'Accept'}
         </button>
         <button
           type="button"
@@ -128,7 +189,7 @@
           disabled={!canDecide}
           onclick={() => onDecide('rejectProposal', proposal.id)}
         >
-          Reject
+          {proposal.kind === 'agenda-expansion' ? 'Return to agenda' : 'Reject'}
         </button>
       </div>
     </article>

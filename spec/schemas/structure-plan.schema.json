@@ -90,6 +90,9 @@
             "prompt"
           ]
         },
+        "expands": {
+          "$ref": "#/$defs/Expansion"
+        },
         "boards": {
           "minItems": 1,
           "maxItems": 6,
@@ -234,13 +237,48 @@
                     "enum": [
                       "rotate",
                       "chosen",
-                      "open"
+                      "open",
+                      "derived"
                     ]
                   },
                   "seats": {
                     "type": "integer",
-                    "minimum": 3,
+                    "minimum": 1,
                     "maximum": 8
+                  },
+                  "sameAs": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "from": {
+                    "type": "object",
+                    "properties": {
+                      "artifact": {
+                        "$ref": "#/$defs/ArtifactId"
+                      },
+                      "column": {
+                        "$ref": "#/$defs/ArtifactId"
+                      },
+                      "fallback": {
+                        "type": "object",
+                        "properties": {
+                          "artifact": {
+                            "$ref": "#/$defs/ArtifactId"
+                          },
+                          "column": {
+                            "$ref": "#/$defs/ArtifactId"
+                          }
+                        },
+                        "required": [
+                          "artifact",
+                          "column"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "artifact",
+                      "column"
+                    ]
                   }
                 },
                 "required": [
@@ -281,6 +319,55 @@
               },
               "skipWhenWhole": {
                 "type": "boolean"
+              },
+              "speakingOrder": {
+                "type": "object",
+                "properties": {
+                  "noPass": {
+                    "type": "boolean"
+                  },
+                  "seconds": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 3600
+                  }
+                }
+              },
+              "loop": {
+                "type": "object",
+                "properties": {
+                  "while": {
+                    "type": "string",
+                    "const": "consent-unresolved"
+                  },
+                  "proposals": {
+                    "$ref": "#/$defs/ArtifactId"
+                  },
+                  "questions": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "resolve": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "onlyUnresolved": {
+                    "type": "boolean"
+                  },
+                  "max": {
+                    "default": 3,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  }
+                },
+                "required": [
+                  "while",
+                  "proposals"
+                ]
+              },
+              "recordDecisions": {
+                "$ref": "#/$defs/ArtifactId"
               },
               "surface": {
                 "type": "object",
@@ -525,6 +612,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "topic": {
+                      "type": "boolean",
+                      "const": true
+                    },
                     "prefix": {
                       "type": "string",
                       "minLength": 1,
@@ -577,11 +668,20 @@
                     },
                     "writer": {
                       "type": "string",
-                      "const": "facilitator"
+                      "enum": [
+                        "facilitator",
+                        "role"
+                      ]
                     },
                     "hiddenFrom": {
                       "type": "string",
-                      "const": "client"
+                      "enum": [
+                        "client",
+                        "role"
+                      ]
+                    },
+                    "readOnly": {
+                      "type": "boolean"
                     },
                     "axes": {
                       "minItems": 1,
@@ -643,6 +743,29 @@
                       }
                     },
                     "multiple": {
+                      "type": "boolean"
+                    },
+                    "versioned": {
+                      "type": "boolean"
+                    },
+                    "review": {
+                      "type": "boolean"
+                    },
+                    "driver": {
+                      "type": "boolean"
+                    },
+                    "rules": {
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "lazy-consent"
+                        ]
+                      }
+                    },
+                    "retires": {
                       "type": "boolean"
                     },
                     "grid": {
@@ -712,6 +835,92 @@
         "collaborate",
         "communicate",
         "recognition"
+      ]
+    },
+    "Expansion": {
+      "type": "object",
+      "properties": {
+        "topics": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "consent": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "routes": {
+          "type": "object",
+          "properties": {
+            "report": {
+              "type": "string",
+              "minLength": 2,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "explore": {
+              "type": "string",
+              "minLength": 2,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "decide": {
+              "type": "string",
+              "minLength": 2,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            }
+          },
+          "required": [
+            "report",
+            "explore",
+            "decide"
+          ],
+          "additionalProperties": false
+        },
+        "defaultOutcome": {
+          "$ref": "#/$defs/TopicOutcome"
+        },
+        "defaultMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "minMinutes": {
+          "type": "object",
+          "properties": {
+            "report": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "explore": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "decide": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "topics",
+        "consent",
+        "routes"
+      ],
+      "additionalProperties": false,
+      "description": "The rule that expands a consented agenda into items."
+    },
+    "ArtifactId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "Stable id of an artifact within one structure."
+    },
+    "TopicOutcome": {
+      "type": "string",
+      "enum": [
+        "report",
+        "explore",
+        "decide"
       ]
     },
     "Board": {
@@ -835,11 +1044,6 @@
     "BoardId": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,31}$"
-    },
-    "ArtifactId": {
-      "type": "string",
-      "pattern": "^[a-z][a-z0-9-]{0,31}$",
-      "description": "Stable id of an artifact within one structure."
     },
     "Tempo": {
       "oneOf": [
@@ -1082,7 +1286,8 @@
           "enum": [
             "tick",
             "text",
-            "score"
+            "score",
+            "person"
           ]
         }
       },

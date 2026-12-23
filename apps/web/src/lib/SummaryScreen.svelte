@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import type { SummaryArtifactView, SummaryView } from '@libcon/agent-peer';
+  import type { FlowView, SummaryArtifactView, SummaryView } from '@libcon/agent-peer';
   import type { CadenceStatus } from '@libcon/engine';
   import { ChevronRight } from '@lucide/svelte';
   import { cadenceDueDate } from '#lib/cadence';
+  import Proposals from '#lib/room/Proposals.svelte';
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import { stackReplies } from '#lib/notes/reply-stack';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
@@ -35,6 +36,20 @@
     readonly cadence?: CadenceStatus | null;
     /** Start the next run of a cadence string (facilitator). */
     readonly onStartNextRun?: () => void;
+    /** The expansion proposal open on this summary, when there is one (ADR 0053). */
+    readonly proposals?: FlowView['proposals'];
+    /** True when this person holds `design` and may accept or object to the expansion. */
+    readonly canDecideProposal?: boolean;
+    /** Accept or object to the expansion proposal (facilitator). */
+    readonly onDecideProposal?: (
+      type: 'acceptProposal' | 'rejectProposal',
+      proposalId: string,
+    ) => void;
+    /** Answer the expansion proposal as this person (ADR 0053). */
+    readonly onAnswerExpansion?: (
+      proposalId: string,
+      option: 'agree' | 'not-yet' | 'object' | null,
+    ) => void;
   }
 
   let {
@@ -45,6 +60,10 @@
     onChangeNext,
     cadence = null,
     onStartNextRun,
+    proposals = [],
+    canDecideProposal = false,
+    onDecideProposal,
+    onAnswerExpansion,
   }: Props = $props();
 
   let pickerOpen = $state(false);
@@ -56,9 +75,12 @@
   // string) needs to stay reachable while the cards scroll. Static text (the string's closing
   // line, or "waiting") must not pin over the cards. The picker is tall, so it unpins the
   // footer while it is open.
+  const hasExpansion = $derived(proposals.length > 0);
   const pinned = $derived(
     canFacilitate &&
       !pickerOpen &&
+      !hasExpansion &&
+      summary.nextBlocked === undefined &&
       (!summary.last || (cadence !== null && onStartNextRun !== undefined)),
   );
 
@@ -118,7 +140,7 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <section
-  class="flex h-full flex-col gap-6 overflow-y-auto px-4 pt-6 pb-8 md:gap-8 md:px-8 md:pt-10"
+  class="flex flex-col gap-6 px-4 pt-6 pb-8 md:gap-8 md:px-8 md:pt-10"
   aria-labelledby="summary-heading"
   data-testid="summary-screen"
 >
@@ -250,11 +272,26 @@
     {/if}
   {/snippet}
 
+  {#snippet expansionPanel()}
+    {#if proposals.length > 0 && onDecideProposal}
+      <div class="flex flex-col gap-2" data-testid="summary-expansion">
+        <Proposals
+          {proposals}
+          current={null}
+          canDecide={canDecideProposal}
+          onDecide={onDecideProposal}
+          {...onAnswerExpansion !== undefined ? { onAnswer: onAnswerExpansion } : {}}
+        />
+      </div>
+    {/if}
+  {/snippet}
+
   <footer
     bind:this={footer}
     class:sticky={pinned}
     class:bottom-0={pinned}
-    class="-mx-4 flex shrink-0 flex-col gap-3 bg-base-100 px-4 pt-2 pb-3 md:-mx-8 md:px-8"
+    class:shrink-0={!hasExpansion}
+    class="-mx-4 flex flex-col gap-3 bg-base-100 px-4 pt-2 pb-3 md:-mx-8 md:px-8"
   >
     {#if summary.last}
       <p class="text-lg" data-testid="summary-last">
@@ -323,17 +360,24 @@
           </div>
         </section>
       {/if}
+      {#if summary.nextBlocked}
+        <p class="text-sm" role="status" data-testid="summary-next-blocked">
+          {summary.nextBlocked}
+        </p>
+      {/if}
       {#if summary.next}
         <p class="text-sm" data-testid="summary-next">
           <span class="opacity-75">Up next:</span>
           <strong class="font-semibold">{summary.next.title}</strong>
         </p>
       {/if}
+      {@render expansionPanel()}
       <div class="flex flex-wrap items-center gap-3">
         <button
           type="button"
           class="btn btn-primary btn-lg"
           data-testid="next-structure"
+          disabled={summary.nextBlocked !== undefined}
           onclick={onNext}
         >
           Go on to the next structure
@@ -345,6 +389,7 @@
             class="btn btn-outline"
             bind:this={pickerTrigger}
             data-testid="change-next"
+            disabled={summary.nextBlocked !== undefined}
             aria-expanded={pickerOpen}
             aria-controls={pickerOpen ? 'change-next-picker' : undefined}
             onclick={togglePicker}
@@ -354,6 +399,7 @@
         {/if}
       </div>
     {:else}
+      {@render expansionPanel()}
       <p class="opacity-75" data-testid="summary-waiting">Waiting for the facilitator to go on.</p>
     {/if}
   </footer>

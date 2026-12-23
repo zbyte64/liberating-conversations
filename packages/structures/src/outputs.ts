@@ -45,7 +45,7 @@ export function consumedArtifacts(definition: StructureDefinition): readonly Ste
   if (!first) return [];
   return first.artifacts.filter(
     (artifact) =>
-      artifact.writer !== 'facilitator' &&
+      artifact.writer === undefined &&
       artifact.carry !== 'none' &&
       UNCONSUMABLE_KINDS[artifact.kind.kind] !== true,
   );

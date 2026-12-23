@@ -4,11 +4,17 @@ import { FlowSession, type ArtifactView } from '@libcon/agent-peer';
 import type { FlowTransport } from '@libcon/engine';
 
 import {
+  EMPTY_PROPOSAL_EXTRAS,
   commitmentSaveOf,
   commitmentUnchanged,
   composerCardsFor,
   composerSaveTarget,
   composerStepKey,
+  composerWriterState,
+  proposalAddOptions,
+  proposalEditOptions,
+  proposalExtrasOf,
+  proposalHasExtras,
   refreshComposerDrafts,
   resetComposerDrafts,
 } from '#lib/room/composer';
@@ -113,6 +119,139 @@ describe('composer card rules', () => {
     });
     expect(commitmentUnchanged(existing, { text: 'book the room', due: '2026-01-01' })).toBe(true);
     expect(commitmentSaveOf('', '', undefined)).toBeNull();
+  });
+
+  it('builds proposal metadata options only where the artifact declares them', () => {
+    const proposal = note({
+      driverLine: true,
+      reviewable: true,
+      rules: ['lazy-consent'],
+    });
+    expect(proposalHasExtras(proposal)).toBe(true);
+    expect(proposalHasExtras(note())).toBe(false);
+    expect(proposalHasExtras({ ...proposal, kind: 'commitment' })).toBe(false);
+    expect(proposalExtrasOf(undefined)).toEqual(EMPTY_PROPOSAL_EXTRAS);
+    expect(
+      proposalExtrasOf({
+        driver: 'Keep meetings short',
+        review: '2027-01-15',
+        rule: 'lazy-consent',
+      }),
+    ).toEqual({ driver: 'Keep meetings short', review: '2027-01-15', rule: true });
+
+    const extras = { driver: '  Keep meetings short ', review: '2027-01-15', rule: true };
+    expect(proposalAddOptions(proposal, extras)).toEqual({
+      driver: 'Keep meetings short',
+      review: '2027-01-15',
+      rule: 'lazy-consent',
+    });
+    expect(proposalEditOptions(proposal, extras)).toEqual({
+      driver: 'Keep meetings short',
+      review: '2027-01-15',
+      rule: 'lazy-consent',
+    });
+    expect(
+      proposalAddOptions(note({ driverLine: true }), {
+        driver: '',
+        review: '2027-01-15',
+        rule: true,
+      }),
+    ).toEqual({});
+    expect(
+      proposalEditOptions(note({ driverLine: true }), {
+        driver: '',
+        review: '2027-01-15',
+        rule: true,
+      }),
+    ).toEqual({ driver: null });
+    expect(proposalEditOptions(note(), extras)).toEqual({});
+  });
+
+  it('wires saveNote and editNote driver/review/rule through the flow session to the engine', () => {
+    const host = hostSession();
+    host.start('consent-round');
+    host.saveNote('proposals', 'We propose that we meet Fridays', undefined, undefined, {
+      driver: 'We keep missing each other',
+      review: '2027-01-15',
+      rule: 'lazy-consent',
+    });
+    const submitted = host
+      .view()
+      .artifacts.find((value) => value.artifactId === 'proposals' && value.owner === 'host');
+    expect(submitted).toMatchObject({
+      driver: 'We keep missing each other',
+      review: '2027-01-15',
+      rule: 'lazy-consent',
+      version: 1,
+    });
+    if (submitted?.noteId === undefined) throw new Error('proposal note id missing');
+    host.editNote(
+      'proposals',
+      submitted.noteId,
+      'We propose that we meet every Friday',
+      undefined,
+      {
+        driver: 'We keep missing each other',
+        review: '2027-02-01',
+        rule: null,
+      },
+    );
+    const edited = host
+      .view()
+      .artifacts.find(
+        (value) => value.artifactId === 'proposals' && value.noteId === submitted.noteId,
+      );
+    expect(edited).toMatchObject({
+      text: 'We propose that we meet every Friday',
+      driver: 'We keep missing each other',
+      review: '2027-02-01',
+      version: 2,
+    });
+    expect(edited?.rule).toBeUndefined();
+  });
+
+  it('keeps a role-scoped composer visible but disabled for non-holders, with take-the-seat copy', () => {
+    const roleArtifact = note({ writer: 'role' });
+    const input = {
+      artifact: roleArtifact,
+      ownPeerId: 'ada',
+      roleHolders: ['bo'],
+      canFacilitate: true,
+      nameOf: (peer: string) => ({ bo: 'Bo', cy: 'Cy' })[peer] ?? peer,
+      openSeat: true,
+    };
+    expect(composerWriterState(input)).toEqual({
+      disabled: true,
+      hide: false,
+      label: 'Only the person in the seat writes here — take the seat to write',
+    });
+    expect(composerWriterState({ ...input, ownPeerId: 'bo' })).toEqual({
+      disabled: false,
+      hide: false,
+    });
+    // A derived role names the holder instead of talking about a seat anyone can take.
+    expect(composerWriterState({ ...input, openSeat: false })).toMatchObject({
+      disabled: true,
+      hide: false,
+      label: 'Only Bo writes this.',
+    });
+    expect(composerWriterState({ ...input, ownPeerId: 'bo', openSeat: false })).toMatchObject({
+      disabled: false,
+    });
+    expect(
+      composerWriterState({
+        ...input,
+        artifact: note({ writer: 'facilitator' }),
+        canFacilitate: false,
+      }),
+    ).toMatchObject({
+      disabled: true,
+      hide: true,
+    });
+    expect(composerWriterState({ ...input, artifact: note({ readOnly: true }) })).toMatchObject({
+      disabled: true,
+      hide: true,
+    });
   });
 
   it('resets drafts when the structure, step or round changes', () => {

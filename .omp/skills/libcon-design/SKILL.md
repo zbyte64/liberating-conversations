@@ -67,11 +67,12 @@ artifacts; `libcon://schema` has the definition schema.
 | 4 | Do we have enough ideas? | generate widely, from everyone | 1-2-4-All, 25/10 Crowdsourcing, Brainwriting Round, Drawing Together, Lean Coffee |
 | 5 | Have we tested the ideas? | get help and challenge without defensiveness | Troika Consulting, Wise Crowds, Shift & Share, Impact & Effort Map (see where ideas land) |
 | 6 | Have we chosen? | prioritise visibly | 25/10 Crowdsourcing, Lean Coffee (held dot vote), Impact & Effort Map (placement), Consent Round, Brainwriting Round (budget chips), dots in 1-2-4-All / W3, Min Specs (sieve) |
-| 7 | Does everyone know what they'll do? | commit, each within their own reach | 15% Solutions, Next Step, Consent Round (what all can live with) |
+| 7 | Does everyone know what they'll do? | commit, each within their own reach | 15% Solutions, Next Step, Consent Round (what all can live with), Focus-person review (development plan) |
 | — | Are we divided? (any time) | hear the spread before seeking agreement | Folding Spectrogram, Consent Round, Spiral Journal (private first) |
 
 Agents never vote, place cards, choose, consent or take a seat; a string that needs those moves
-leaves them to the group, and the agent keeps the side boards.
+leaves them to the group, and the agent keeps the side boards. In a selection, an agent never
+proposes or names a person; the proposal is derived from the room's nominations.
 
 ### 3a. How is the team doing?
 
@@ -127,7 +128,11 @@ is pre-wired otherwise).
 | `shift-and-share` | 75 | showcase several pieces of work, get feedback | `stations` | `feedback` |
 | `lean-coffee` | 37 | let the group set the agenda: topics, held dot vote, timed rounds with a keep-going poll | `topics` | `topics` |
 | `impact-effort-map` | 15 | sort options on effort × impact by independent placement, revealed together, then dot-pick | `options` | `placements`, `picks` |
-| `consent-round` | 13 | decide what everyone can live with: agree / not-yet / object, answered with no objections = agreed; unanswered is never agreed | `proposals` | `proposals`, `verdict` |
+| `consent-round` | 31 | decide what everyone can live with: proposals with driver and review date, clarifying questions, held reactions, consent (agree / not-yet / object), amendments with a strategy and a two-sided confirmation, a re-consent loop on unresolved proposals, and decisions recorded with their review date. Not-yet returns to questions; unanswered is never agreed; an async consent step must use gate silence `not-yet` | `proposals` | `proposals`, `decisions` |
+| `selection-process` | 28 | choose a person for a role openly, on reasons, by consent: role and term → qualifications → held nominations grid → change round → published-rule proposal → consent → nominee answers last | (facilitator writes `role`) | `term`, `answer` |
+| `proposal-forming` | 41 | shape a proposal from the room's knowledge: driver sentence with consent (loops back to its sentence) → four-zone info board → generative questions → attached ideas → one to three tuner seats draft through `writer: 'role'` → consent to the draft inside the structure (loops back to draft) | — | `proposals` |
+| `picture-forming` | 21 | lighter proposal shaping: consented dimensions → ideas hung on dimensions → one or two synthesiser seats draft through `writer: 'role'` → consent to the draft inside the structure (loops back to draft) | — | `proposals` |
+| `focus-review` | 23 | focus person's own review: self cards revealed first → reviewers' held cards (guests welcome) → focus person sums up last in a seat bound to the self holder and drafts improvement-plan cards through `writer: 'role'` → consent to the plan inside the structure (loops back to sum-up) | — | `proposals`, `sum-up` |
 | `nine-whys` | 14 | deepen purpose or a problem with a self-attaching why-chain (depth 9, up to eight rounds) | `whys` | `whys` |
 | `fishbowl` | 18 | an inner circle of five talks while the room listens; people take and free open seats | `question` | `observations`, `insights` |
 | `brainwriting-round` | 18 | everyone builds silently on a routed card for three rounds, then spends budget chips (100 in 10-point steps) | `ideas` | `ideas`, `builds`, `budget` |
@@ -135,7 +140,110 @@ is pre-wired otherwise).
 | `value-chain-map` | 30 | map components by evolution × visibility to users and link `depends-on` (Wardley, CC BY-SA) | `components` | `components`, `positions`, `dependencies` |
 | `next-step` | 3 | closing commitments for any string; reviews the side boards | `my-next-step` | — |
 
+Meeting structures (ADR 0053): `check-in` (one line each, no replies), `admin` (attendance,
+duration, minutes approved, information, next date), `agenda` (topic queue with outcome tag and
+time box, clarify, then consent to the whole agenda), `update-backlog` (a `side-boards` step for
+the Parking lot and Decisions boards), `meeting-evaluation` (More of / Less of / Keep zones),
+`read-back` (report item: read-back and short notes, no decision), `checklist-review` (people ×
+recurring-actions grid, `own-row`), `metrics-review` (score survey, then read the spread),
+`progress-notes` (only progress since last time), `agenda-labels` (short-label topic queue).
+
 Always confirm ids, steps and default minutes against `libcon://catalog`; the library grows.
+
+**Proposal forming, Picture forming and Focus-person review (recs 9–10).** Three structures
+compose the existing primitives and carry their own consent step; the starter templates are
+one-structure strings (do not chain another Consent Round's open `propose` step after them):
+
+- `proposal-forming` (`proposal-forming` starter: Proposal forming) — write three Statement
+  Builder slots for a driver sentence (`{conditions} leading to {effect}, which matters because
+  {relevance}`), vote per slot, the facilitator records the assembled sentence verbatim in a
+  versioned, facilitator-written card, then a consent choice on the purpose (`loop` back to
+  `driver-sentence` while unresolved, max 3; the driver is `readOnly` in the consent step, so
+  any change happens in `driver-sentence` and its version supersedes the old verdicts). The
+  `driver-sentence` surface is `statement-builder` with `artifacts: ['driver-pieces',
+  'driver-votes']`, reading the prior slot dots while the driver card stays writable in the
+  composer. Fill a four-zone `template-board` (`constraints`, `resources`, `other-information`,
+  `open-questions`); write held generative questions; hang held ideas on those questions
+  (`attachTo`); then one to three people take the three open tuner seats themselves and draft
+  `proposals` with `writer: 'role'` (the board rides read-only into the draft step; each tuner
+  writes and edits their own cards — or one types for the group). The draft step's
+  `facilitatorNote` says not to leave until someone has sat and written. The structure's own
+  `consent` step uses `choice consent` over `proposals` with `loop` back to `draft` (max 3):
+  an objection or not-yet returns to the tuners, an edit creates a new version, and the tuner
+  confirms the amended text before the room consents again.
+- `picture-forming` (`picture-forming` starter: Picture forming) — a lighter variant: held
+  dimensions → per-card consent that the list is complete (`loop` back to `dimensions`, max 3;
+  the copy says what per-card consent means) → held ideas attached to each dimension → one or
+  two open synthesiser seats draft `proposals` through `writer: 'role'` → the structure's own
+  `consent` step with `loop` back to `draft`. The draft `facilitatorNote` says not to leave
+  until someone has sat and written.
+- `focus-review` (`focus-review` starter: Focus-person review) — a sibling of Peer Appreciation
+  led by the focus person. They take the single open seat in `self` to write `self-feedback`
+  (did well / could improve, `writer: 'role'`, held with `reveal: 'step-end'`), so their own
+  cards open first; the step's closed seat holders are recorded (`seatsClosed`, `openSeats[].closed`,
+  ADR 0055). In `reviewers` everyone else writes `feedback` held, revealed together; the host
+  invites the people the focus person names, and a guest invitation to `feedback` should set
+  `readBack: { stepId: 'reviewers', artifactId: 'self-feedback' }` and use a room title naming
+  the focus person. `GuestAsk.zones` carries the artifact's columns and the guest page sends
+  `zone` on `postNote` (the engine also raises a guest post's zone into the store), so a guest
+  can put a card in Did well / Could improve. In `sum-up` the role is
+  `{ pick: 'open', seats: 1, sameAs: 'self' }`: only whoever held the self seat when that step
+  ended — the focus person who opened the review — may take this seat and write `sum-up` and
+  improvement-plan `proposals` through `writer: 'role'`. The structure's own `consent` step
+  loops back to `sum-up` (max 3) on a not-yet or objection. A facilitator cannot free someone
+  else's seat on a role-written step (`leaveSeat { peer }` is refused); the sitter leaves it
+  themselves. In forming steps a facilitator may sit like anyone by taking a seat, and never
+  picks who sits. **Never run it without the focus person asking**: there is no cadence or
+  automatic start, the invitation is written in their voice, and the facilitator starts or
+  advances the room only at their request. The engine cannot prove who asked for a start; the
+  `sameAs` seat binding and role-writer gates ensure the sum-up and plan belong to whoever held
+  the self seat, and that reviewers cannot edit them.
+
+**Circle meeting and agenda expansion (`agenda`, `expands`, ADR 0053).** An `agenda` structure
+proposes topics in a topic queue, clarifies questions on them, then consents to them card by card
+with `choice consent` (looping back to clarification while unresolved). Its `topics` notes
+artifact declares `topic: true`: the card's **author** sets `outcome` (`report` / `explore` /
+`decide`) and `timeBoxMinutes` (1–120), via the room UI or `set_topic_outcome` /
+`set_topic_time_box` (author only; never for someone else). The structure declares
+`expands: { topics, consent, routes, defaultOutcome?, defaultMinutes?, minMinutes? }`; the
+shipped rule is `report → read-back`, `explore → 1-2-4-all`, `decide → consent-round`, default
+`explore` / 5 min, with floors 5 / 10 / 15 min. Untagged cards show those default values in the
+queue. The engine derives the expansion deterministically from the consented cards: write order;
+a card is agreed only when `consentStateOf` reports `agreed` (every eligible human agreed on its
+current version, no not-yet or object; silence counts only under the room's lazy-consent rule
+with a passed deadline); other cards are left out and counted; topic text is the entry
+invitation; the time box is the card's minutes or default raised to the route's floor (clamped
+1–120). On finishing the agenda structure the engine puts an `agenda-expansion` `StringProposal`
+(with `base`, `entryIndex` and `detail`) in front of the room, and **the room consents to it**
+(Agree / Not yet / Object in the room; eligible humans only — agents never answer).
+Only once every eligible human agrees can a person accept it (`accept_proposal`, which
+re-derives from the latest cards) and it runs; a not-yet or object blocks, and any member
+objecting (`reject_proposal`) returns the room to the agenda's first step with the string
+unchanged. Do not write an agenda expansion by hand or pre-list one item per topic: use `agenda`
+with `expands`, and never reorder, retag or re-time a topic card for the group. The **Circle
+meeting** starter (Check-in → ADMIN → Agenda → Update backlog → Meeting evaluation) and the
+**Tactical meeting** starter (Check-in → Checklist review → Metrics review → Progress notes →
+Agenda labels → Next Step triage → Check-in) show the two arcs. An entry's `timeBoxMinutes` is
+an approximate budget (the engine scales the structure's steps to it, each at least 30 s); an
+overrun is offered to the room, never forced.
+
+**Selection Process (`selection-process`) as a building block.** Use it whenever the group
+chooses a person for a role (facilitator, secretary, delegate, coordinator) or chooses a person
+between options by reasons and consent: role sentence + term, qualifications with a consent
+choice, a held nominations grid (people rows, `own-row`, a `person` Nominee column and a `Why`
+text column), a held change round, a **derived proposal** computed by the engine from the final
+tally (most nominations; a tie goes to a self-nominee; still tied: drawn by lot, and the
+screen says so — the same draw across every step of one selection), a
+held consent choice from everyone except the nominee (an unresolved consent loops back to the
+change round), the nominee's own answer last (`writer: 'role'`, only the nominee writes it;
+the carried consent is `readOnly`), and a term commitment with a due date owned by the role
+holder. Never design a variant where the facilitator or an agent names the nominee: the
+derived rule does that from the room's nominations, and `libcon://step` shows `selection`
+(rule, tally, holder) and `roleHolders`. The same pieces compose into other designs: a `grid`
+column with `cell: 'person'` picks a human from the roster (agents and guests are refused),
+`roles.pick: 'derived'` derives a holder from a revealed grid, `writer: 'role'` restricts an
+artifact to the step's role holders, and `readOnly: true` carries an artifact visibly frozen
+(qualifications and frozen grids in `selection-process`).
 
 ## 5. Invitations
 
@@ -151,6 +259,20 @@ Rules:
   heard…").
 - Don't embed the answer ("How can we adopt tool X?" → "What would make our work easier?").
 - Keep the facilitator's wording when the draft has it; change only what was asked.
+
+**Describe each step by intention, tools and completion.** For a custom structure, or a step
+whose prompt you rewrite, say three things: the step's *intention* (what the group gets from
+it), its *tools* (what people write, place or choose), and when it is *complete*. Put the
+intention and tools in `prompt`, and the completion in `facilitatorNote` and in the step's gate.
+"Complete when nobody has more to add" is an async gate with `whenAllDone: true` where each
+person may answer "Nothing more" (an empty card or a Pass), never the facilitator's sense that
+the room is done.
+
+**Preference first, tolerance second.** When a string both gathers preferences and decides,
+put the preference step first and the consent step after it: nominate, then consent; react,
+then object; vote, then agree. People say what they would choose, then whether they can live
+with the result. A consent step placed before a held preference step asks people to accept
+something they haven't weighed.
 
 ## 6. Carry-overs
 
@@ -189,7 +311,7 @@ structure into this one, keeping their identity (same card, same author, same co
 Validated starting points with invitations and carry-overs:
 [`reference/recipes.md`](reference/recipes.md) — kickoff, retrospective, get unstuck,
 risk check, choose among ideas, new team agreements, divided group, peer help, strategy check,
-showcase. The same ten situation recipes ship as builder templates in
+showcase, plus the starter strings for Proposal forming, Picture forming and Focus-person review. The same recipes ship as builder templates in
 `packages/structures/src/templates.ts` (`buildTemplate`, `TEMPLATES`), including the carried
 boards (`parking-lot`, `agreements`, `decisions`) the builder offers by default. Adapt the
 invitations to the group; keep the shape.
@@ -244,8 +366,15 @@ The definitions are data; these declarations are the choices available when adap
   (deterministic derangement per round, never your own card).
 - **Sentence composer (`prefix`, `slots`, `sentence`, per-slot votes).** Each card fills one slot
   column; votes pick the most-supported wording per slot and the surface assembles the sentence.
-- **Open seats (`roles.pick: 'open'`, `seats` 3–8).** A fishbowl circle people join and leave
-  themselves (a facilitator may free a seat for someone away); agents never sit.
+- **Open seats (`roles.pick: 'open'`, `seats` 1–8).** A fishbowl circle, a tuner/synthesiser pair
+  or a single focus-person seat that people join and leave themselves (a facilitator may free a
+  seat for someone away, except on a step with a `writer: 'role'` artifact where the sitter
+  leaves it themselves); agents never sit. Seats are per step, so a repeated role step needs its
+  holder to take the seat again; `roles.sameAs: '<stepId>'` (ADR 0055) binds a later open seat
+  to whoever held that earlier open step's seats when it ended, recorded at step end so a
+  departure or rekey keeps the record. `writer: 'role'` limits an artifact to the seated people
+  (or the step's rotate/chosen/derived holder); `hiddenFrom: 'role'` hides it from them;
+  `readOnly: true` freezes a carried artifact. Never pick who sits.
 - **Side boards (`boards`).** 0–3 string-level boards (`parking-lot`, `agreements`, `decisions`
   shipped) outlive every step and structure, are visible to agents too, and are reviewed in
   Next Step. Offer `parking-lot` when the session will generate off-topic items. A board with
@@ -254,6 +383,17 @@ The definitions are data; these declarations are the choices available when adap
   for someone). Open commitments from the run go into the ledger too. A facilitator can bring
   a ledger file in before starting a string, and a bridge `--ledger <path>` can keep the plain
   JSON file for a long-running room.
+- **Review dates, retirement and board zones (ADR 0051).** A kept decision can carry
+  `review: "YYYY-MM-DD"`; when the date arrives the room and the steward see it under "Due for
+  review", and the group decides whether to keep, re-date or retire it (`status: "retired"` stays
+  in the ledger as record). Mark the Decisions board `keep: true` on a string that records
+  decisions by consent, so agreed decisions enter the ledger and carry forward (`review` and
+  date fields are UTC; a consent rule is created and retired only by consent decisions,
+  never by an ordinary board note). A board may
+  declare `zones` (1–12, the same shape as notes zones: `{ id, label, prompt?, capacity? }`): the
+  builder's "Add a shipped board" list includes the **Governance backlog** preset
+  (`governance-backlog`, `keep: true`, zones Driver → Requirement → Proposal → Decision →
+  Review) for an async governance board that lives between runs.
 - **Cadence (`cadence`).** A string can repeat on a schedule: `cadence: { every: 'day' | 'week'
   | 'fortnight' | 'month', start: 'hand' | 'auto', asker?: 'rotate' }` (ADR 0048). Reach for it
   on retros, check-ins and weekly updates. Mark the boards whose entries should outlive a run
@@ -354,6 +494,13 @@ Custom structure ids start with `x-`; the definition travels in the string's `st
    "carryOver": [] }]` and `structures: [<the definition from step 2>]` — then propose it with
    `propose_string { string }`. The host validates every plan: a changed library structure must
    take an `x-` id, and an `x-` definition resolves only from the string that carries it.
+
+   A step may also declare `speakingOrder: { seconds?, noPass? }` (`seconds` 5–3600) to show
+   the room's spoken-round companion pre-armed for that step: everyone sees who speaks in
+   turn, and the facilitator starts it. The order follows the room's published rule (rotating
+   starter, alternating direction, human members present only); a designer never fixes who
+   speaks first. Use `noPass: true` for a round where passing is not allowed. The companion
+   stores no words — the conversation stays in the call.
 
 ## 9. The proposal
 

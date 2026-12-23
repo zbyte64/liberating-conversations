@@ -20,10 +20,12 @@ import {
   boardSchema,
   boardsBytes,
   cohortEligibilityIssue,
+  expansionSchema,
   gridColumnSchema,
   gridRowsSchema,
   gridScaleSchema,
   gridWriteSchema,
+  consentTempoIssue,
   isCustomStructureId,
   isScoreScale,
   resolvedHold,
@@ -36,13 +38,19 @@ import type {
   GridColumn,
   GridRows,
   GridScale,
+  Expansion,
   GridWrite,
   ScoreScale,
   TeamCondition,
   Tempo,
   Zone,
 } from './schema.js';
-import { deepFreeze, expandedLsStringSchema, lsStringSchema } from './string.js';
+import {
+  deepFreeze,
+  expandedLsStringSchema,
+  lsStringSchema,
+  migrateLegacyTempoOverrides,
+} from './string.js';
 import type { LsString, StringStep } from './string.js';
 import { findStructure } from './library.js';
 import { structurePlanSchema } from './plan-schema.js';
@@ -110,12 +118,20 @@ export interface StructureStepSummary {
   readonly tempo?: Tempo;
   /** Who may see what this step writes; written explicitly by the summariser. */
   readonly visibility?: 'all' | 'group' | 'agents-excluded';
-  /** The client role this step runs (rotate, chosen spotlight, or open seats); absent for none. */
+  /** The client role this step runs (rotate, chosen spotlight, open seats or derived holder); absent for none. */
   readonly roles?: {
     readonly round: number;
-    readonly pick: 'rotate' | 'chosen' | 'open';
+    readonly pick: 'rotate' | 'chosen' | 'open' | 'derived';
     /** `open`: the number of seats in the circle (ADR 0035 §13). */
     readonly seats?: number;
+    /** `open`: the earlier open-seat step whose closed holders may sit here (ADR 0055). */
+    readonly sameAs?: string;
+    /** `derived`: the grid artifact and person column tallied (ADR 0050). */
+    readonly from?: {
+      readonly artifact: string;
+      readonly column: string;
+      readonly fallback?: { readonly artifact: string; readonly column: string };
+    };
   };
   /** The routing this step runs (25/10 rate, or build; ADR 0035 §9); absent for an ordinary step. */
   readonly routing?: {
@@ -126,8 +142,24 @@ export interface StructureStepSummary {
   };
   /** A widening step the engine skips when the room is too small to split (written when true). */
   readonly skipWhenWhole?: true;
+  /** A spoken round the step asks for (ADR 0052); written only when declared. */
+  readonly speakingOrder?: {
+    readonly noPass?: boolean;
+    readonly seconds?: number;
+  };
+  /** The published re-consent loop rule (ADR 0049); written only when declared. */
+  readonly loop?: {
+    readonly while: 'consent-unresolved';
+    readonly proposals: string;
+    readonly questions?: string;
+    readonly resolve?: string;
+    readonly onlyUnresolved?: boolean;
+    readonly max?: number;
+  };
+  /** Record agreed proposals as decisions when this step starts (ADR 0049). */
+  readonly recordDecisions?: string;
   /**
-   * The purpose-built visual surface this step renders (Phase 7). Recorded only when the
+   * The purpose-built visual surface this step renders (Phase 27). Recorded only when the
    * definition declares one, so an older plan and a generic step stay byte-identical.
    */
   readonly surface?: StructureSurfaceSummary;
@@ -172,6 +204,8 @@ export interface StructureStepSummary {
     readonly options?: readonly { readonly id: string; readonly label: string }[];
     /** A consent choice: the options are agree, not-yet and object (ADR 0035 §7). */
     readonly consent?: true;
+    /** Topic cards (ADR 0053): authors may set an outcome and a time box on their cards. */
+    readonly topic?: true;
     /** A notes artifact's sentence-composer starter (ADR 0035 §8). */
     readonly prefix?: string;
     /** A notes artifact's sentence slots (ADR 0035 §8). */
@@ -190,10 +224,12 @@ export interface StructureStepSummary {
     readonly due?: boolean;
     /** A commitment others may join as helpers (ADR 0035 §11). */
     readonly joinable?: boolean;
-    /** Only the facilitator may write this artifact (Folding Spectrogram statements). */
-    readonly writer?: 'facilitator';
-    /** Hidden from the step's client, and refused to them as a write (Troika Consulting). */
-    readonly hiddenFrom?: 'client';
+    /** Who may write this artifact: only the facilitator, or only the step's role holders. */
+    readonly writer?: 'facilitator' | 'role';
+    /** Hidden from the step's client or role holder, and refused to them as a write. */
+    readonly hiddenFrom?: 'client' | 'role';
+    /** True: a frozen record read in this step and written by nobody (ADR 0050). */
+    readonly readOnly?: boolean;
     /** A position or placement artifact's axes, in declaration order. */
     readonly axes?: readonly string[];
     /** A links artifact: the notes artifact its cards join, and the relations a link may name. */
@@ -202,6 +238,16 @@ export interface StructureStepSummary {
     /** A notes artifact's card statuses, and who may mark them (`author` unless `group`). */
     readonly statuses?: readonly string[];
     readonly marker?: 'author' | 'group';
+    /** Proposal versioning: an edit that changes the text creates a new version (ADR 0049). */
+    readonly versioned?: boolean;
+    /** Notes cards may carry a review date (ADR 0049). */
+    readonly review?: boolean;
+    /** Notes cards may carry a driver line (ADR 0049). */
+    readonly driver?: boolean;
+    /** Rule tags a card may carry (`lazy-consent`, ADR 0049). */
+    readonly rules?: readonly string[];
+    /** Proposal cards may declare earlier entries their decision retires (ADR 0049, ADR 0051). */
+    readonly retires?: boolean;
     /** A notes artifact's declared zones (ADR 0040 §6), in declaration order. */
     readonly zones?: readonly Zone[];
     /** Only the cards with one of these statuses carry into the step. */
@@ -243,6 +289,8 @@ export interface StructurePlan {
     readonly title: string;
     readonly prompt: string;
   };
+  /** Agenda expansion (ADR 0053): the published routing from consented topics to items. */
+  readonly expands?: Expansion;
   /** The SVG boards the structure's steps draw (ADR 0040 §4), by id. */
   readonly boards?: readonly Board[];
   readonly steps: ReadonlyArray<StructureStepSummary>;
@@ -267,6 +315,8 @@ export interface ResolvableStructure {
     readonly title: string;
     readonly prompt: string;
   };
+  /** Agenda expansion (ADR 0053), copied into its plan. */
+  readonly expands?: Expansion;
   /** The SVG boards the structure draws (ADR 0040 §4), copied into its plan. */
   readonly boards?: readonly Board[];
   readonly steps: ReadonlyArray<{
@@ -298,11 +348,17 @@ export interface ResolvableStructure {
     };
     /** Who may see what this step writes; absent means `group`. */
     readonly visibility?: 'all' | 'group' | 'agents-excluded';
-    /** The client role this step runs (rotate, chosen spotlight, or open seats). */
+    /** The client role this step runs (rotate, chosen spotlight, open seats or derived holder). */
     readonly roles?: {
       readonly round: number;
-      readonly pick: 'rotate' | 'chosen' | 'open';
+      readonly pick: 'rotate' | 'chosen' | 'open' | 'derived';
       readonly seats?: number;
+      readonly sameAs?: string;
+      readonly from?: {
+        readonly artifact: string;
+        readonly column: string;
+        readonly fallback?: { readonly artifact: string; readonly column: string };
+      };
     };
     /** The routing this step runs (25/10 rate, or build). */
     readonly routing?: {
@@ -313,6 +369,22 @@ export interface ResolvableStructure {
     };
     /** A widening step, skipped when the room is too small to split. */
     readonly skipWhenWhole?: boolean;
+    /** A spoken round the step asks for (ADR 0052). */
+    readonly speakingOrder?: {
+      readonly noPass?: boolean;
+      readonly seconds?: number;
+    };
+    /** The published re-consent loop rule (ADR 0049). */
+    readonly loop?: {
+      readonly while: 'consent-unresolved';
+      readonly proposals: string;
+      readonly questions?: string;
+      readonly resolve?: string;
+      readonly onlyUnresolved?: boolean;
+      readonly max?: number;
+    };
+    /** Record agreed proposals as decisions when this step starts (ADR 0049). */
+    readonly recordDecisions?: string;
     /** The purpose-built surface this step renders; absent means generic panels. */
     readonly surface?: StructureSurfaceSummary;
     readonly artifacts: ReadonlyArray<{
@@ -326,6 +398,12 @@ export interface ResolvableStructure {
         readonly of?: string;
         readonly options?: readonly { readonly id: string; readonly label: string }[];
         readonly consent?: true;
+        readonly topic?: true;
+        readonly versioned?: boolean;
+        readonly review?: boolean;
+        readonly driver?: boolean;
+        readonly rules?: readonly string[];
+        readonly retires?: boolean;
         readonly prefix?: string;
         readonly slots?: readonly {
           readonly id: string;
@@ -364,9 +442,11 @@ export interface ResolvableStructure {
       readonly dropStatus?: readonly string[];
       /** A notes artifact takes many cards per person (`multiple: true`). */
       readonly multiple?: boolean;
-      readonly writer?: 'facilitator';
-      /** Hidden from the step's client, and refused to them as a write (Troika Consulting). */
-      readonly hiddenFrom?: 'client';
+      readonly writer?: 'facilitator' | 'role';
+      /** Hidden from the step's client or role holder, and refused to them as a write. */
+      readonly hiddenFrom?: 'client' | 'role';
+      /** True: a frozen record read in this step and written by nobody (ADR 0050). */
+      readonly readOnly?: boolean;
       /** The label a client shows beside the artifact, e.g. "My 15%". */
       readonly label?: string;
       /** Values stay private to their author until a facilitator releases them. */
@@ -470,6 +550,24 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
           },
         }
       : {}),
+    ...(structure.expands
+      ? {
+          expands: {
+            topics: structure.expands.topics,
+            consent: structure.expands.consent,
+            routes: { ...structure.expands.routes },
+            ...(structure.expands.defaultOutcome !== undefined
+              ? { defaultOutcome: structure.expands.defaultOutcome }
+              : {}),
+            ...(structure.expands.defaultMinutes !== undefined
+              ? { defaultMinutes: structure.expands.defaultMinutes }
+              : {}),
+            ...(structure.expands.minMinutes !== undefined
+              ? { minMinutes: { ...structure.expands.minMinutes } }
+              : {}),
+          },
+        }
+      : {}),
     ...(structure.boards ? { boards: structure.boards.map((board) => copyBoard(board)) } : {}),
     steps: structure.steps.map((step) => ({
       id: step.id,
@@ -482,13 +580,30 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       rounds: step.rounds ?? 1,
       // Written only when declared: a step with no tempo runs sync, as it always has.
       ...(step.tempo !== undefined ? { tempo: copyTempo(step.tempo) } : {}),
-      // Written only when declared: the client role a step runs (rotate, chosen or open seats).
+      // Written only when declared: the client role a step runs (rotate, chosen, open or derived).
       ...(step.roles
         ? {
             roles: {
               round: step.roles.round,
               pick: step.roles.pick,
               ...(step.roles.seats !== undefined ? { seats: step.roles.seats } : {}),
+              ...(step.roles.sameAs !== undefined ? { sameAs: step.roles.sameAs } : {}),
+              ...(step.roles.from !== undefined
+                ? {
+                    from: {
+                      artifact: step.roles.from.artifact,
+                      column: step.roles.from.column,
+                      ...(step.roles.from.fallback !== undefined
+                        ? {
+                            fallback: {
+                              artifact: step.roles.from.fallback.artifact,
+                              column: step.roles.from.fallback.column,
+                            },
+                          }
+                        : {}),
+                    },
+                  }
+                : {}),
             },
           }
         : {}),
@@ -503,6 +618,31 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
           }
         : {}),
       ...(step.skipWhenWhole === true ? { skipWhenWhole: true as const } : {}),
+      ...(step.speakingOrder
+        ? {
+            speakingOrder: {
+              ...(step.speakingOrder.noPass !== undefined
+                ? { noPass: step.speakingOrder.noPass }
+                : {}),
+              ...(step.speakingOrder.seconds !== undefined
+                ? { seconds: step.speakingOrder.seconds }
+                : {}),
+            },
+          }
+        : {}),
+      ...(step.loop
+        ? {
+            loop: {
+              while: 'consent-unresolved' as const,
+              proposals: step.loop.proposals,
+              ...(step.loop.questions !== undefined ? { questions: step.loop.questions } : {}),
+              ...(step.loop.resolve !== undefined ? { resolve: step.loop.resolve } : {}),
+              ...(step.loop.onlyUnresolved === true ? { onlyUnresolved: true } : {}),
+              ...(step.loop.max !== undefined ? { max: step.loop.max } : {}),
+            },
+          }
+        : {}),
+      ...(step.recordDecisions !== undefined ? { recordDecisions: step.recordDecisions } : {}),
       timer: {
         pausable: step.timer?.pausable ?? true,
         extendable: step.timer?.extendable ?? true,
@@ -549,6 +689,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
           : {}),
         ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
         ...(artifact.hiddenFrom !== undefined ? { hiddenFrom: artifact.hiddenFrom } : {}),
+        ...(artifact.readOnly === true ? { readOnly: true } : {}),
         ...(artifact.multiple === true ? { multiple: true } : {}),
         ...(artifact.carryStatus !== undefined ? { carryStatus: [...artifact.carryStatus] } : {}),
         ...(artifact.dropStatus !== undefined ? { dropStatus: [...artifact.dropStatus] } : {}),
@@ -557,6 +698,21 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
           : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.marker !== undefined
           ? { marker: artifact.kind.marker }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.versioned === true
+          ? { versioned: true }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.review === true
+          ? { review: true }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.driver === true
+          ? { driver: true }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.rules !== undefined
+          ? { rules: [...artifact.kind.rules] }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.retires === true
+          ? { retires: true }
           : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.zones !== undefined
           ? {
@@ -619,6 +775,9 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
               })),
               ...(artifact.kind.consent === true ? { consent: true as const } : {}),
             }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.topic === true
+          ? { topic: true as const }
           : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.prefix !== undefined
           ? { prefix: artifact.kind.prefix }
@@ -807,9 +966,25 @@ function tempoOverrideIssues(
         issues.push({ index, message: `unknown step ${stepId} in ${entry.structureId}` });
         continue;
       }
-      if (tempo.kind !== 'cohort') continue;
-      const issue = cohortEligibilityIssue(step);
-      if (issue !== undefined) issues.push({ index, message: `${stepId}: ${issue}` });
+      if (tempo.kind === 'cohort') {
+        const issue = cohortEligibilityIssue(step);
+        if (issue !== undefined) issues.push({ index, message: `${stepId}: ${issue}` });
+      }
+      const resolvedTempo = tempo;
+      const consentIssue = consentTempoIssue({
+        artifacts: step.artifacts.map((artifact) => ({
+          kind: {
+            kind: artifact.kind,
+            ...(artifact.kind === 'choice' && artifact.consent === true
+              ? { consent: true as const }
+              : {}),
+          },
+        })),
+        tempo: resolvedTempo,
+      });
+      if (consentIssue !== undefined) {
+        issues.push({ index, message: `${stepId}: ${consentIssue}` });
+      }
     }
   }
   return issues;
@@ -839,22 +1014,38 @@ function currentLibraryPlan(plan: StructurePlan): StructurePlan {
   return structure === undefined ? plan : summarizeStructure(structure);
 }
 
+/** The route structure ids an expansion names, in published order. */
+function expansionRouteIds(plan: { readonly expands?: Expansion }): string[] {
+  if (plan.expands === undefined) return [];
+  return [plan.expands.routes.report, plan.expands.routes.explore, plan.expands.routes.decide];
+}
+
 /** The plans an LS string needs, in first-use order; throws with the id when one is missing. */
 export function plansFor(
   string: LsString,
   resolve: StructureResolver = (id) => resolveStructure(id, string),
 ): StructurePlan[] {
+  const migrated = migrateLegacyTempoOverrides(string);
   const seen = new Map<string, StructurePlan>();
-  for (const step of string.steps) {
+  for (const step of migrated.steps) {
     if (seen.has(step.structureId)) continue;
-    const structure = resolve(step.structureId) ?? resolveStructure(step.structureId, string);
+    const structure = resolve(step.structureId) ?? resolveStructure(step.structureId, migrated);
     if (!structure) throw new Error(`unknown structure ${step.structureId}`);
     seen.set(step.structureId, summarizeStructure(structure));
+  }
+  for (const plan of [...seen.values()]) {
+    if (plan.expands === undefined) continue;
+    for (const id of expansionRouteIds(plan)) {
+      if (seen.has(id)) continue;
+      const structure = resolve(id) ?? resolveStructure(id, migrated);
+      if (!structure) throw new Error(`unknown structure ${id}`);
+      seen.set(id, summarizeStructure(structure));
+    }
   }
   const plans = [...seen.values()];
   const budget = boardBudgetIssue(plans);
   if (budget !== undefined) throw new Error(budget);
-  const issues = tempoOverrideIssues(string, plans);
+  const issues = tempoOverrideIssues(migrated, plans);
   if (issues.length > 0) {
     const first = issues[0] as { readonly index: number; readonly message: string };
     throw new Error(first.message);
@@ -867,7 +1058,7 @@ export function toStringFile(
   string: LsString,
   resolve: StructureResolver = (id) => resolveStructure(id, string),
 ): StringFile {
-  const validated = lsStringSchema.parse(string) as LsString;
+  const validated = migrateLegacyTempoOverrides(lsStringSchema.parse(string) as LsString);
   return deepFreeze({
     format: STRING_FILE_FORMAT,
     version: STRING_FILE_VERSION,
@@ -902,6 +1093,7 @@ function readPlans(
     ids.add(id);
     const steps = record['steps'];
     if (!Array.isArray(steps)) return { error: `The structure ${id} has no steps.` };
+    let speakingOrderIssue: string | undefined;
     const normalized = steps.map((step, index) => {
       const value = step as Record<string, unknown>;
       const grouping = (value['grouping'] ?? {}) as Record<string, unknown>;
@@ -936,15 +1128,39 @@ function readPlans(
                   ? ('chosen' as const)
                   : record['pick'] === 'open'
                     ? ('open' as const)
-                    : ('rotate' as const);
+                    : record['pick'] === 'derived'
+                      ? ('derived' as const)
+                      : ('rotate' as const);
               const seats =
                 typeof record['seats'] === 'number' && Number.isFinite(record['seats'])
                   ? record['seats']
+                  : undefined;
+              const sameAs =
+                typeof record['sameAs'] === 'string' && record['sameAs'] !== ''
+                  ? record['sameAs']
+                  : undefined;
+              const rawFrom = record['from'];
+              const readFrom = (raw: unknown): { artifact: string; column: string } | undefined => {
+                if (typeof raw !== 'object' || raw === null) return undefined;
+                const source = raw as Record<string, unknown>;
+                return typeof source['artifact'] === 'string' &&
+                  typeof source['column'] === 'string'
+                  ? { artifact: source['artifact'], column: source['column'] }
+                  : undefined;
+              };
+              const from = readFrom(rawFrom);
+              const fallback =
+                from !== undefined && typeof rawFrom === 'object' && rawFrom !== null
+                  ? readFrom((rawFrom as Record<string, unknown>)['fallback'])
                   : undefined;
               return {
                 round: Number(record['round'] ?? 0),
                 pick,
                 ...(seats !== undefined ? { seats } : {}),
+                ...(sameAs !== undefined ? { sameAs } : {}),
+                ...(from !== undefined
+                  ? { from: { ...from, ...(fallback !== undefined ? { fallback } : {}) } }
+                  : {}),
               };
             })()
           : undefined;
@@ -960,6 +1176,61 @@ function readPlans(
       if (surfaceUsesLayout(rawSurface)) usedLayout = true;
       const surface = readSurface(rawSurface);
       const tempo = readTempo(value['tempo']);
+      const rawSpeakingOrder = value['speakingOrder'];
+      const speakingOrder =
+        typeof rawSpeakingOrder === 'object' && rawSpeakingOrder !== null
+          ? (() => {
+              const order = rawSpeakingOrder as Record<string, unknown>;
+              const noPass = typeof order['noPass'] === 'boolean' ? order['noPass'] : undefined;
+              const rawSeconds = order['seconds'];
+              let seconds: number | undefined;
+              if (rawSeconds !== undefined) {
+                if (
+                  typeof rawSeconds === 'number' &&
+                  Number.isInteger(rawSeconds) &&
+                  rawSeconds >= 5 &&
+                  rawSeconds <= 3600
+                ) {
+                  seconds = rawSeconds;
+                } else {
+                  speakingOrderIssue ??= `The step ${String(value['id'] ?? index)} of ${id} has an invalid speakingOrder.seconds; it must be a whole number from 5 to 3600.`;
+                }
+              }
+              if (noPass === undefined && seconds === undefined) return {};
+              return {
+                ...(noPass !== undefined ? { noPass } : {}),
+                ...(seconds !== undefined ? { seconds } : {}),
+              };
+            })()
+          : undefined;
+      const rawLoop = value['loop'];
+      const loop =
+        typeof rawLoop === 'object' &&
+        rawLoop !== null &&
+        (rawLoop as Record<string, unknown>)['while'] === 'consent-unresolved' &&
+        typeof (rawLoop as Record<string, unknown>)['proposals'] === 'string'
+          ? (() => {
+              const record = rawLoop as Record<string, unknown>;
+              return {
+                while: 'consent-unresolved' as const,
+                proposals: record['proposals'] as string,
+                ...(typeof record['questions'] === 'string'
+                  ? { questions: record['questions'] }
+                  : {}),
+                ...(typeof record['resolve'] === 'string' ? { resolve: record['resolve'] } : {}),
+                ...(record['onlyUnresolved'] === true ? { onlyUnresolved: true } : {}),
+                ...(typeof record['max'] === 'number' &&
+                Number.isFinite(record['max']) &&
+                record['max'] >= 1
+                  ? { max: Math.floor(record['max']) }
+                  : { max: 3 }),
+              };
+            })()
+          : undefined;
+      const recordDecisions =
+        typeof value['recordDecisions'] === 'string' && value['recordDecisions'] !== ''
+          ? value['recordDecisions']
+          : undefined;
       return {
         id: String(value['id'] ?? `${id}-${index}`),
         title: String(value['title'] ?? ''),
@@ -989,6 +1260,9 @@ function readPlans(
         ...(roles !== undefined ? { roles } : {}),
         ...(routing !== undefined ? { routing } : {}),
         ...(value['skipWhenWhole'] === true ? { skipWhenWhole: true as const } : {}),
+        ...(speakingOrder !== undefined ? { speakingOrder } : {}),
+        ...(loop !== undefined ? { loop } : {}),
+        ...(recordDecisions !== undefined ? { recordDecisions } : {}),
         ...(surface !== undefined ? { surface } : {}),
         artifacts: artifacts.map((artifact) => {
           const item = artifact as Record<string, unknown>;
@@ -1002,6 +1276,18 @@ function readPlans(
             item['reveal'] === 'never'
               ? (item['reveal'] as 'release' | 'step-end' | 'gate' | 'never')
               : undefined;
+          const writer: 'facilitator' | 'role' | undefined =
+            item['writer'] === 'facilitator'
+              ? 'facilitator'
+              : item['writer'] === 'role'
+                ? 'role'
+                : undefined;
+          const hiddenFrom: 'client' | 'role' | undefined =
+            item['hiddenFrom'] === 'client'
+              ? 'client'
+              : item['hiddenFrom'] === 'role'
+                ? 'role'
+                : undefined;
           return {
             id: String(item['id'] ?? ''),
             kind: String(item['kind'] ?? ''),
@@ -1071,6 +1357,18 @@ function readPlans(
                 }
               : {}),
             ...(item['consent'] === true ? { consent: true as const } : {}),
+            ...(item['topic'] === true ? { topic: true as const } : {}),
+            ...(item['versioned'] === true ? { versioned: true as const } : {}),
+            ...(item['review'] === true ? { review: true as const } : {}),
+            ...(item['driver'] === true ? { driver: true as const } : {}),
+            ...(Array.isArray(item['rules'])
+              ? {
+                  rules: (item['rules'] as unknown[]).filter(
+                    (a): a is string => typeof a === 'string',
+                  ),
+                }
+              : {}),
+            ...(item['retires'] === true ? { retires: true as const } : {}),
             ...(typeof item['prefix'] === 'string' ? { prefix: item['prefix'] } : {}),
             ...(Array.isArray(item['slots'])
               ? {
@@ -1157,7 +1455,9 @@ function readPlans(
                   ),
                 }
               : {}),
-            ...(item['writer'] === 'facilitator' ? { writer: 'facilitator' as const } : {}),
+            ...(writer !== undefined ? { writer } : {}),
+            ...(hiddenFrom !== undefined ? { hiddenFrom } : {}),
+            ...(item['readOnly'] === true ? { readOnly: true as const } : {}),
             ...(Array.isArray(item['axes'])
               ? {
                   axes: (item['axes'] as unknown[]).filter(
@@ -1173,8 +1473,16 @@ function readPlans(
         }),
       };
     });
+    if (speakingOrderIssue !== undefined) return { error: speakingOrderIssue };
     const attribution = (record['attribution'] ?? {}) as Record<string, unknown>;
     const screen = record['summaryScreen'];
+    const rawExpands = record['expands'];
+    const parsedExpands =
+      rawExpands === undefined ? undefined : expansionSchema.safeParse(rawExpands);
+    if (rawExpands !== undefined && parsedExpands?.success !== true) {
+      return { error: `The structure ${id} has an invalid expansion.` };
+    }
+    const expands = parsedExpands?.success ? parsedExpands.data : undefined;
     const boards = Array.isArray(record['boards'])
       ? (record['boards'] as unknown[]).flatMap((entry) => {
           const parsed = boardSchema.safeParse(entry);
@@ -1239,6 +1547,7 @@ function readPlans(
             },
           }
         : {}),
+      ...(expands !== undefined ? { expands } : {}),
       ...(boards.length > 0 ? { boards } : {}),
       steps: normalized,
     };
@@ -1297,7 +1606,13 @@ export function readStringFile(text: string): StringFileResult {
       error: `That string does not validate: ${parsed.error.issues[0]?.message ?? 'unknown'}`,
     };
   }
-  const string = parsed.data as LsString;
+  const rawString = parsed.data as LsString;
+  const string = migrateLegacyTempoOverrides(rawString);
+  const migratedIds = new Set(
+    string.steps
+      .filter((step, index) => step.tempo !== rawString.steps[index]?.tempo)
+      .map((step) => step.structureId),
+  );
   const read = readPlans(record['structures'], string);
   if ('error' in read) return { ok: false, error: read.error };
   const ids = new Set(read.plans.map((plan) => plan.id));
@@ -1305,7 +1620,9 @@ export function readStringFile(text: string): StringFileResult {
   if (missing !== undefined)
     return { ok: false, error: `That file is missing the structure ${missing}.` };
   const plans =
-    version === '0.1' || read.usedLayout ? read.plans.map(currentLibraryPlan) : read.plans;
+    version === '0.1' || read.usedLayout
+      ? read.plans.map(currentLibraryPlan)
+      : read.plans.map((plan) => (migratedIds.has(plan.id) ? currentLibraryPlan(plan) : plan));
   const budget = boardBudgetIssue(plans);
   if (budget !== undefined) return { ok: false, error: budget };
   const tempoIssues = tempoOverrideIssues(string, plans);
@@ -1334,22 +1651,36 @@ export function toExpandedString(
   string: LsString,
   resolve: StructureResolver = (id) => resolveStructure(id, string),
 ): ReturnType<typeof expandedLsStringSchema.parse> {
+  const migrated = migrateLegacyTempoOverrides(string);
   const distinct = new Map<string, ResolvableStructure>();
-  for (const step of string.steps) {
+  for (const step of migrated.steps) {
     if (distinct.has(step.structureId)) continue;
-    const structure = resolve(step.structureId) ?? resolveStructure(step.structureId, string);
+    const structure = resolve(step.structureId) ?? resolveStructure(step.structureId, migrated);
     if (!structure) throw new Error(`unknown structure ${step.structureId}`);
     distinct.set(step.structureId, structure);
   }
+  for (const structure of [...distinct.values()]) {
+    if (structure.expands === undefined) continue;
+    for (const id of expansionRouteIds(structure)) {
+      if (distinct.has(id)) continue;
+      const route = resolve(id) ?? resolveStructure(id, migrated);
+      if (!route) throw new Error(`unknown structure ${id}`);
+      distinct.set(id, route);
+    }
+  }
   const budget = boardBudgetIssue([...distinct.values()]);
   if (budget !== undefined) throw new Error(budget);
+  const used = new Set(migrated.steps.map((step) => step.structureId));
   return expandedLsStringSchema.parse({
-    string,
-    structures: string.steps.map((step) => {
-      const structure = distinct.get(step.structureId);
-      if (!structure) throw new Error(`unknown structure ${step.structureId}`);
-      return structure;
-    }),
+    string: migrated,
+    structures: [
+      ...migrated.steps.map((step) => {
+        const structure = distinct.get(step.structureId);
+        if (!structure) throw new Error(`unknown structure ${step.structureId}`);
+        return structure;
+      }),
+      ...[...distinct.entries()].filter(([id]) => !used.has(id)).map(([, structure]) => structure),
+    ],
   });
 }
 
@@ -1439,10 +1770,13 @@ export function checkCarryOvers(
             index,
             message: `${entry.structureId} does not collect ${carry.toArtifact} in its opening step`,
           });
-        } else if (target?.writer === 'facilitator') {
+        } else if (target?.writer !== undefined) {
           issues.push({
             index,
-            message: `${entry.structureId}’s ${carry.toArtifact} is the facilitator’s framing; it cannot receive cards`,
+            message:
+              target.writer === 'role'
+                ? `${entry.structureId}’s ${carry.toArtifact} is written by the role holder; it cannot receive cards`
+                : `${entry.structureId}’s ${carry.toArtifact} is the facilitator’s framing; it cannot receive cards`,
           });
         }
       }

@@ -152,8 +152,8 @@ test.describe('the Spiral Journal', () => {
       await advanceTo(room, SHARE);
       const adaPage = bo.page.getByTestId('journal-page').filter({ hasText: 'Ada' });
       await expect(adaPage.getByTestId('journal-card')).toHaveText(['keep this']);
-      await expect(bo.page.getByText('skip this')).toHaveCount(0);
-      await expect(ada.page.getByText('skip this')).toHaveCount(0);
+      await expect(bo.page.getByText('skip this', { exact: true })).toHaveCount(0);
+      await expect(ada.page.getByText('skip this', { exact: true })).toHaveCount(0);
     } finally {
       await room.close();
     }

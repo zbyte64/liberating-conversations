@@ -298,6 +298,8 @@ test.describe('democratic primitives in the browser', () => {
       await ada.getByTestId('note-input').press('Enter');
       await expect(ada.getByTestId('answer-saved')).toBeVisible();
 
+      await advanceTo(room, 'Clarifying questions');
+      await advanceTo(room, 'Quick reactions');
       await advanceTo(room, 'Consent round');
       await expect(room.page.getByTestId('verdict-card')).toHaveCount(2);
       await expect(room.page.getByTestId('verdict-board')).toContainText(
@@ -342,7 +344,7 @@ test.describe('democratic primitives in the browser', () => {
         friday(ada).locator('[data-testid="verdict-option"][data-option="object"]'),
       ).toHaveAttribute('aria-pressed', 'false');
 
-      await advanceTo(room, 'Rework objections');
+      await advanceTo(room, 'Resolve objections');
       await expect(room.page.getByTestId('verdict-open')).toContainText('tallies are open');
       await expect(friday(room.page).getByTestId('verdict-outcome')).toHaveAttribute(
         'data-outcome',

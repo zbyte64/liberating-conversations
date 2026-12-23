@@ -7,6 +7,9 @@
  * definitions it runs — which is what keeps "a fifth structure needs only a definition file"
  * true (see `packages/engine/test/agnostic.test.ts`).
  */
+import { adminDefinition } from './admin.js';
+import { agendaLabelsDefinition } from './agenda-labels.js';
+import { agendaDefinition } from './agenda.js';
 import { agreementAndCertaintyDefinition } from './agreement-and-certainty.js';
 import { brainwritingRoundDefinition } from './brainwriting-round.js';
 import { consentRoundDefinition } from './consent-round.js';
@@ -20,6 +23,8 @@ import { fishbowlDefinition } from './fishbowl.js';
 import { impactEffortMapDefinition } from './impact-effort-map.js';
 import { impromptuNetworkingDefinition } from './impromptu-networking.js';
 import { leanCoffeeDefinition } from './lean-coffee.js';
+import { meetingEvaluationDefinition } from './meeting-evaluation.js';
+import { metricsReviewDefinition } from './metrics-review.js';
 import { nextStepDefinition } from './next-step.js';
 import { nineWhysDefinition } from './nine-whys.js';
 import { oneTwoFourAllDefinition } from './one-two-four-all.js';
@@ -28,14 +33,23 @@ import { statementBuilderDefinition } from './statement-builder.js';
 import { twentyFiveTenDefinition } from './twenty-five-ten.js';
 import { valueChainMapDefinition } from './value-chain-map.js';
 import { peerAppreciationDefinition } from './peer-appreciation.js';
+import { progressNotesDefinition } from './progress-notes.js';
+import { readBackDefinition } from './read-back.js';
 import { scoredOptionsDefinition } from './scored-options.js';
 import { teamPulseDefinition } from './team-pulse.js';
 import { minSpecsDefinition } from './min-specs.js';
+import { checklistReviewDefinition } from './checklist-review.js';
+import { checkInDefinition } from './check-in.js';
 import { creativeDestructionDefinition } from './creative-destruction.js';
 import { shiftAndShareDefinition } from './shift-and-share.js';
 import { spiralJournalDefinition } from './spiral-journal.js';
 import { troikaConsultingDefinition } from './troika-consulting.js';
+import { updateBacklogDefinition } from './update-backlog.js';
 import { wiseCrowdsDefinition } from './wise-crowds.js';
+import { selectionProcessDefinition } from './selection-process.js';
+import { proposalFormingDefinition } from './proposal-forming.js';
+import { pictureFormingDefinition } from './picture-forming.js';
+import { focusReviewDefinition } from './focus-review.js';
 import { whatSoWhatNowWhatDefinition } from './what-so-what-now-what.js';
 import type { StructureDefinition } from './schema.js';
 
@@ -71,6 +85,20 @@ export const STRUCTURES: readonly StructureDefinition[] = Object.freeze([
   peerAppreciationDefinition,
   scoredOptionsDefinition,
   teamPulseDefinition,
+  checkInDefinition,
+  adminDefinition,
+  agendaDefinition,
+  updateBacklogDefinition,
+  meetingEvaluationDefinition,
+  readBackDefinition,
+  checklistReviewDefinition,
+  metricsReviewDefinition,
+  progressNotesDefinition,
+  agendaLabelsDefinition,
+  selectionProcessDefinition,
+  proposalFormingDefinition,
+  pictureFormingDefinition,
+  focusReviewDefinition,
 ]);
 
 /** Look a structure up by id. */

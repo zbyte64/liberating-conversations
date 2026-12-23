@@ -954,7 +954,7 @@ describe('democratic primitives in the agent-peer view', () => {
     ]);
     const secondAfter = after?.cards.find((card) => card.noteId === second);
     expect(secondAfter?.mine).toBeNull();
-    expect(secondAfter?.outcome).toBe('agreed');
+    expect(secondAfter?.outcome).toBe('clarify');
     expect(secondAfter?.tallies.find((tally) => tally.option === 'not-yet')?.count).toBe(1);
     expect(p1.view().sealed.some((entry) => entry.artifactId === 'verdict')).toBe(false);
   });
@@ -1359,7 +1359,7 @@ describe('democratic primitives in the agent-peer view', () => {
     ).toBe(true);
     expect(
       summary.artifacts.some(
-        (artifact) => artifact.items[0] === 'Second idea' && artifact.badge === 'Agreed',
+        (artifact) => artifact.items[0] === 'Second idea' && artifact.badge === 'Back to questions',
       ),
     ).toBe(true);
     expect(
@@ -1465,5 +1465,65 @@ describe('changing the next structure on the summary', () => {
     host.finishStructure();
     session(sessions, 'p1').changeNext('fifteen-percent-solutions');
     expect(host.view().summary?.next?.structureId).toBe('impromptu-networking');
+  });
+});
+
+describe('proposal-forming driver sentence: statement surface beside the composer', () => {
+  it('shows the assembled sentence from prior dots while keeping the driver card writable', () => {
+    const sessions = roomOf(1);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.start('proposal-forming');
+    p1.saveNote('driver-pieces', 'Meetings drift past the hour', undefined, undefined, {
+      slot: 'conditions',
+    });
+    const piece = p1
+      .view()
+      .artifacts.find(
+        (artifact) => artifact.artifactId === 'driver-pieces' && artifact.slot === 'conditions',
+      );
+    if (piece?.noteId === undefined) throw new Error('the driver piece exists');
+    host.advance(); // driver-choose
+    p1.vote({
+      artifactId: 'driver-votes',
+      forOwner: 'p1',
+      forId: 'driver-pieces',
+      noteFor: piece.noteId,
+    });
+    host.advance(); // driver-sentence
+    const view = p1.view();
+    expect(view.stepId).toBe('driver-sentence');
+    expect(view.surface?.component).toBe('statement-builder');
+    expect(view.surface?.artifacts).toEqual(['driver-pieces', 'driver-votes']);
+    const driver = view.artifacts.find((artifact) => artifact.artifactId === 'driver');
+    expect(driver).toMatchObject({ kind: 'notes', writer: 'facilitator' });
+    expect(driver?.readOnly).not.toBe(true);
+    const dotted = view.priorRungs
+      .filter((candidate) => candidate.artifactId === 'driver-pieces')
+      .flatMap((candidate) => candidate.entries)
+      .find((entry) => entry.noteId === piece.noteId && entry.dots !== undefined);
+    expect(dotted?.dots).toBe(1);
+  });
+});
+
+describe('focus-review bound sum-up seat view', () => {
+  it('exposes only the holder who closed the self seat, while the structure can still finish', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    const p2 = session(sessions, 'p2');
+    host.start('focus-review');
+    expect(host.view().openSeats).toEqual({ seats: 1, seated: [], mine: false });
+    p1.takeSeat();
+    p1.saveNote('self-feedback', 'I kept meetings clear.');
+    host.advance(); // reviewers
+    host.advance(); // sum-up
+    expect(p2.view().openSeats).toEqual({ seats: 1, seated: [], mine: false, only: ['p1'] });
+    expect(p1.view().openSeats).toEqual({ seats: 1, seated: [], mine: false, only: ['p1'] });
+    p2.takeSeat();
+    expect(p2.view().refusal).toBe('invalid');
+    expect(p2.view().openSeats?.seated).toEqual([]);
+    host.finishStructure();
+    expect(host.view().summary).toBeDefined();
   });
 });

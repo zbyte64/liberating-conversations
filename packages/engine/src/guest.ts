@@ -1,7 +1,7 @@
 /**
  * The guest respondent projection (ADR 0047): what a person outside the room sees of the one
  * artifact they were invited to answer, their own values, their consent status and — only
- * when the invitation names a read-back artifact — that artifact's public values, text only
+ * when the invitation names a readback artifact — that artifact's public values, text only
  * and with no author names.
  *
  * The room never sends a guest the room state or its event stream. This projection is the
@@ -15,7 +15,8 @@ import type {
   SessionState,
   StepPlan,
 } from './model.js';
-import { choicesOf, listOf, votesOf } from './commands.js';
+import { listOf, votesOf } from './commands.js';
+import { parseChoiceValue, proposalVersionOf } from './consent.js';
 import { isVisibleTo } from './privacy.js';
 import { isGuestMember, releasedAt } from './state.js';
 import {
@@ -54,10 +55,16 @@ export interface GuestAsk {
     readonly label: string;
     readonly prefix?: string;
   }[];
+  /** For a zoned notes artifact: the column a guest card may take (ADR 0040 §6, ADR 0055). */
+  readonly zones?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly prompt?: string;
+  }[];
   readonly cards?: readonly GuestAskCard[];
 }
 
-/** The public read-back lines a guest may see when the invitation names an artifact. */
+/** The public readback lines a guest may see when the invitation names an artifact. */
 export interface GuestReadBack {
   readonly stepId: string;
   readonly artifactId: string;
@@ -65,7 +72,7 @@ export interface GuestReadBack {
   readonly lines: readonly string[];
 }
 
-/** What a guest socket is sent: the ask, own answers, consent and optional read-back. */
+/** What a guest socket is sent: the ask, own answers, consent and optional readback. */
 export interface GuestView {
   readonly peer: string;
   readonly name: string;
@@ -187,7 +194,7 @@ function publicCards(
   return cards;
 }
 
-/** Plain public lines of a read-back artifact: text only, no owner names. */
+/** Plain public lines of a readback artifact: text only, no owner names. */
 function readBackLines(
   state: SessionState,
   stepId: string,
@@ -219,11 +226,18 @@ function readBackLines(
           card.text,
         ]),
       );
+      const cardVersions = new Map(
+        latestValues(state, stepId, artifact.of ?? '', declared.entry >= 0 ? declared.entry : null)
+          .filter((value) => value.noteId !== undefined && isVisibleTo(state, value, null))
+          .map((value) => [value.noteId as string, proposalVersionOf(value)] as const),
+      );
       return values.flatMap((value) =>
-        Object.entries(choicesOf(value)).map(([noteId, option]) => {
+        Object.entries(parseChoiceValue(value.text).current).flatMap(([noteId, choice]) => {
+          if (choice.version !== (cardVersions.get(noteId) ?? 1)) return [];
           const label =
-            (artifact.options ?? []).find((candidate) => candidate.id === option)?.label ?? option;
-          return `“${cards.get(noteId) ?? 'a card'}”: ${label}`;
+            (artifact.options ?? []).find((candidate) => candidate.id === choice.option)?.label ??
+            choice.option;
+          return [`“${cards.get(noteId) ?? 'a card'}”: ${label}`];
         }),
       );
     }
@@ -315,7 +329,7 @@ function ownValues(
 
 /**
  * The projection a guest socket may see: their ask, own values, consent and optional
- * read-back. Null for a peer who is not a guest or whose artifact is not in the string.
+ * readback. Null for a peer who is not a guest or whose artifact is not in the string.
  */
 export function guestViewOf(state: SessionState, peer: string): GuestView | null {
   const member: SessionMember | undefined = state.roster.find(
@@ -348,6 +362,15 @@ export function guestViewOf(state: SessionState, peer: string): GuestView | null
     ...(declared.artifact.multiple === true ? { multiple: true } : {}),
     ...(declared.artifact.prefix !== undefined ? { prefix: declared.artifact.prefix } : {}),
     ...(declared.artifact.slots !== undefined ? { slots: declared.artifact.slots } : {}),
+    ...(declared.artifact.zones !== undefined
+      ? {
+          zones: declared.artifact.zones.map((zone) => ({
+            id: zone.id,
+            label: zone.label ?? zone.id,
+            ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+          })),
+        }
+      : {}),
     ...(cards !== undefined ? { cards } : {}),
   };
   let readBack: GuestReadBack | undefined;

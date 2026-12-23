@@ -10,12 +10,14 @@
  */
 import {
   BOARD_STEP_ID,
+  boardNoteLine,
   chainGroups,
   commitmentLine,
   isVisibleTo,
   linesOf,
   listOf,
   ownerLabel,
+  processChangeLines,
   redactEventForViewer,
   redactStateForViewer,
   replay,
@@ -23,6 +25,7 @@ import {
   snapshotOf,
   stepArtifacts,
   structureOf,
+  turnRoundLines,
   valuesAt,
   votesOf,
   type Artifact,
@@ -36,6 +39,7 @@ import {
 } from '@libcon/engine';
 import {
   isCustomStructureId,
+  migrateLegacyTempoOverrides,
   resolveStructure,
   stepBoard,
   summarizeStructure,
@@ -172,17 +176,19 @@ function parseEventLog(value: unknown): SequencedEvent[] | undefined {
  * removed layout or older template fields takes the current library plan for each library id.
  */
 function withStoredPlans(state: SessionState): SessionState {
-  const string = state.string;
-  if (string?.structures === undefined) return state;
-  let changed = false;
-  const structures = string.structures.map((structure) => {
+  const stored = state.string;
+  if (stored === undefined || stored === null) return state;
+  const migrated = migrateLegacyTempoOverrides(stored);
+  let changed = migrated !== stored;
+  const structures = (migrated.structures ?? []).map((structure) => {
     if (!structure.steps.some((step) => surfaceUsesLayout(step.surface))) return structure;
     const current = resolveStructure(structure.id);
     if (current === undefined) return structure;
     changed = true;
     return summarizeStructure(current);
   });
-  return changed ? { ...state, string: { ...string, structures } } : state;
+  if (!changed) return state;
+  return { ...state, string: { ...migrated, ...(structures.length > 0 ? { structures } : {}) } };
 }
 
 /**
@@ -575,7 +581,9 @@ function declaredBlock(
       : [value, ...values.filter((reply) => isReply(reply) && reply.replyTo === value.noteId)],
   );
   const bullets =
-    declared.kind === 'votes' || declared.kind === 'score'
+    declared.kind === 'votes' ||
+    declared.kind === 'score' ||
+    (declared.kind === 'choice' && declared.consent === true)
       ? linesOf(state, declared, values, instance, step.artifacts, outputs).map(
           (line) => `- ${line}`,
         )
@@ -646,10 +654,11 @@ export function exportSessionMarkdown(options: {
   blocks.push(
     entriesOf(string)
       .map(({ index, structure }) => {
-        const ms = structure.steps.reduce(
-          (total, step) => total + step.durationMs * step.rounds,
-          0,
-        );
+        const entry = string.steps[index];
+        const ms =
+          entry?.timeBoxMinutes !== undefined
+            ? entry.timeBoxMinutes * 60_000
+            : structure.steps.reduce((total, step) => total + step.durationMs * step.rounds, 0);
         const custom = isCustomStructureId(structure.id) ? 'Custom, ' : '';
         return `${index + 1}. ${structure.title} (${custom}${structure.steps.length} steps, ${Math.round(
           ms / 60_000,
@@ -732,20 +741,21 @@ export function exportSessionMarkdown(options: {
       blocks.push(
         notes.length === 0
           ? '- None recorded.'
-          : notes
-              .map((note) => {
-                const tags: string[] = [];
-                if (note.ledger !== undefined) tags.push('earlier');
-                if (note.kept === true) tags.push('kept');
-                if (note.status === 'addressed') tags.push('addressed');
-                const who =
-                  note.ledger !== undefined ? note.ledger.by.name : ownerLabel(state, note.owner);
-                const mark = tags.length > 0 ? ` (${tags.join(', ')})` : '';
-                return `- ${who}${mark}: ${note.text}`;
-              })
-              .join('\n'),
+          : notes.map((note) => `- ${boardNoteLine(state, note)}`).join('\n'),
       );
     }
+  }
+
+  const turns = turnRoundLines(state);
+  if (turns.length > 0) {
+    blocks.push('## Speaking rounds');
+    blocks.push(turns.join('\n'));
+  }
+
+  const processLines = processChangeLines(state);
+  if (processLines.length > 0) {
+    blocks.push('## Process changes');
+    blocks.push(processLines.join('\n'));
   }
 
   blocks.push('## Commitments');

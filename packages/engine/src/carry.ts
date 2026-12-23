@@ -100,10 +100,27 @@ export function carryArtifacts(
       ...(declared.kind === 'notes' && source.replyTo !== undefined
         ? { replyTo: source.replyTo }
         : {}),
+      // A topic card's outcome and time box travel with the card (ADR 0053).
+      ...(source.outcome !== undefined ? { outcome: source.outcome } : {}),
+      ...(source.timeBoxMinutes !== undefined ? { timeBoxMinutes: source.timeBoxMinutes } : {}),
       // A slot card keeps its column across the rung (ADR 0035 §8).
       ...(source.slot !== undefined ? { slot: source.slot } : {}),
       // A commitment's by-when date travels with the promise (ADR 0035 §11).
       ...(source.due !== undefined ? { due: source.due } : {}),
+      // A proposal card's version, confirmation, review date, driver line and rule travel with
+      // it (ADR 0049); a recorded decision keeps its provenance if copied.
+      ...(source.version !== undefined ? { version: source.version } : {}),
+      ...(source.confirmedVersion !== undefined
+        ? { confirmedVersion: source.confirmedVersion }
+        : {}),
+      ...(source.review !== undefined ? { review: source.review } : {}),
+      ...(source.reviewBy !== undefined ? { reviewBy: source.reviewBy } : {}),
+      ...(source.driver !== undefined ? { driver: source.driver } : {}),
+      ...(source.rule !== undefined ? { rule: source.rule } : {}),
+      ...(source.retires !== undefined
+        ? { retires: source.retires.map((target) => ({ ...target })) }
+        : {}),
+      ...(source.decision !== undefined ? { decision: { ...source.decision } } : {}),
       // A card brought up from an earlier rung still says where it came from.
       ...(source.broughtFrom !== undefined ? { broughtFrom: { ...source.broughtFrom } } : {}),
       // Proxy authorship travels with the value: the card is still the person's, relayed by the same peer.

@@ -36,26 +36,48 @@ import {
   type Station,
 } from './grouping.js';
 import { capacityRefusal, decodeMark, decodeMarks, inkAllowance, type Mark } from './drawing.js';
-import { clientOfGroup, roleInGroup, spotlightOfStep } from './roles.js';
+import { cellsOf, type GridCellValue } from './grid.js';
+import { clientOfGroup, roleHoldersOf, roleInGroup, spotlightOfStep } from './roles.js';
 import {
   applyEvent,
   BOARD_STEP_ID,
+  closedSeatsOf,
   gateEligible,
   groupOf,
   isGuestMember,
   memberOf,
+  plannedStringOf,
   releasedAt,
+  seatsOf,
   unique,
 } from './state.js';
+import { deriveExpansionProposal, expansionConsentOf, expansionTopicsOf } from './expansion.js';
 import { carryArtifacts } from './carry.js';
 import {
+  DECISIONS_BOARD_ID,
   LEDGER_MAX_ENTRIES_PER_BOARD,
   LEDGER_TEXT_MAX,
+  isCalendarDate,
   keptEntryCount,
   ledgerOf,
+  recordAgreedDecision,
   seedLedger,
 } from './ledger.js';
+import {
+  consentChoiceOf,
+  consentEligiblePeers,
+  consentLoopTarget,
+  consentStateOf,
+  encodeChoiceValue,
+  isConsentStep,
+  lazyConsentRuleOf,
+  parseChoiceValue,
+  proposalVersionOf,
+  recordChoice,
+  unresolvedProposalIdsOf,
+} from './consent.js';
 import { firstAsker, nextAsker, nextRunAtOf } from './cadence.js';
+import { isValidTurnSeconds, nextTurnOrder, TURN_SECONDS_MAX, TURN_SECONDS_MIN } from './turn.js';
 import {
   deadlineAt,
   nodeAt,
@@ -81,6 +103,7 @@ import type {
   Group,
   GuestInvite,
   LsStringPlan,
+  ProcessChange,
   RejectionReason,
   RoleRound,
   RotationState,
@@ -91,13 +114,21 @@ import type {
   StationWalk,
   StepPlan,
   StringEntry,
+  StringProposal,
   StructurePlan,
   SummaryState,
   TimerState,
+  TurnRecord,
+  TurnRound,
 } from './model.js';
 import { routedTo, routingOrder, type RoutedCard } from './routing.js';
 import { isScoreValue, parseScoreText, type ScoreValue } from './score.js';
 import { invitedPeerId, isSeatValue } from './seat.js';
+import {
+  activeProcessChangesOf,
+  processChangeScopeMatches,
+  processChangeTallyOf,
+} from './process.js';
 
 /** The capability each command requires. `null` means any admitted participant may send it. */
 export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | null>> = {
@@ -118,6 +149,11 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   finishStructure: 'facilitate',
   startNextRun: 'facilitate',
   setAsker: 'facilitate',
+  startTurnRound: 'facilitate',
+  endTurn: null,
+  passTurn: null,
+  stopTurnRound: 'facilitate',
+  setTurnSeconds: 'facilitate',
   nextStructure: 'facilitate',
   changeNext: 'facilitate',
   startTimer: 'facilitate',
@@ -131,6 +167,12 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   flagEntry: 'contribute',
   editNote: 'contribute',
   colorNote: 'contribute',
+  setTopicOutcome: 'contribute',
+  setTopicTimeBox: 'contribute',
+  answerExpansion: 'contribute',
+  proposeProcessChange: 'contribute',
+  answerProcessChange: 'contribute',
+  withdrawProcessChange: 'contribute',
   moveNote: 'contribute',
   deleteNote: 'contribute',
   makeListener: 'facilitate',
@@ -151,8 +193,12 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   editBoardNote: 'contribute',
   deleteBoardNote: 'contribute',
   markBoardNote: 'contribute',
+  setBoardReview: 'contribute',
+  moveBoardNote: 'contribute',
   keepBoardNote: 'contribute',
   markCommitment: 'contribute',
+  confirmProposal: 'contribute',
+  recordDecisions: 'facilitate',
   setPosition: 'contribute',
   link: 'contribute',
   draw: 'contribute',
@@ -179,6 +225,10 @@ const RELAYABLE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>> = {
   markDone: true,
   joinCommitment: true,
   giveConsent: true,
+  editNote: true,
+  confirmProposal: true,
+  markBoardNote: true,
+  setBoardReview: true,
 };
 
 /** The write commands a guest respondent may send to their one invited artifact. */
@@ -336,6 +386,16 @@ export function validateCommand(
         return startNextRun(state, context);
       case 'setAsker':
         return setAsker(state, command);
+      case 'startTurnRound':
+        return startTurnRound(state, command, context);
+      case 'endTurn':
+        return endTurn(state, author, context);
+      case 'passTurn':
+        return passTurn(state, author, context);
+      case 'stopTurnRound':
+        return stopTurnRound(state, context);
+      case 'setTurnSeconds':
+        return setTurnSeconds(state, command, context);
       case 'nextStructure':
         return nextStructure(state, context);
       case 'changeNext':
@@ -378,6 +438,10 @@ export function validateCommand(
         return deleteBoardNote(state, author, command);
       case 'markBoardNote':
         return markBoardNote(state, author, command, context);
+      case 'setBoardReview':
+        return setBoardReview(state, author, command, context);
+      case 'moveBoardNote':
+        return moveBoardNote(state, command, context);
       case 'keepBoardNote':
         return keepBoardNote(state, author, command, context);
       case 'markCommitment':
@@ -394,6 +458,18 @@ export function validateCommand(
         return editNote(state, author, command, context);
       case 'colorNote':
         return colorNote(state, author, command, context);
+      case 'setTopicOutcome':
+        return setTopicOutcome(state, author, command, context);
+      case 'setTopicTimeBox':
+        return setTopicTimeBox(state, author, command, context);
+      case 'answerExpansion':
+        return answerExpansion(state, author, command, context);
+      case 'proposeProcessChange':
+        return proposeProcessChange(state, author, command, context);
+      case 'answerProcessChange':
+        return answerProcessChange(state, author, command, context);
+      case 'withdrawProcessChange':
+        return withdrawProcessChange(state, author, command, context);
       case 'moveNote':
         return moveNote(state, author, command, context);
       case 'deleteNote':
@@ -402,6 +478,10 @@ export function validateCommand(
         return makeListener(state, command);
       case 'markNote':
         return markNote(state, author, command, context);
+      case 'confirmProposal':
+        return confirmProposal(state, author, command, context);
+      case 'recordDecisions':
+        return recordDecisions(state, command, context);
       case 'spotlight':
         return spotlight(state, author, command);
       case 'cluster':
@@ -415,12 +495,18 @@ export function validateCommand(
       case 'proposeString':
         return proposeString(state, author, command, context);
       case 'acceptProposal':
-        return acceptProposal(state, command);
+        return acceptProposal(state, author, command, context);
       case 'rejectProposal':
-        return rejectProposal(state, command);
+        return rejectProposal(state, author, command, context);
     }
   })();
-  return closeGateAfterCommand(state, command.type, decorateRelayed(result, relayedBy), context);
+  const settled = closeGateAfterCommand(
+    state,
+    command.type,
+    decorateRelayed(result, relayedBy),
+    context,
+  );
+  return settleProcessChangesAfterRosterChange(state, command.type, settled, context);
 }
 
 // ------------------------------------------------------------------ admission
@@ -469,7 +555,7 @@ function findDeclaration(
 }
 
 /**
- * Invite a guest respondent (ADR 0047): one artifact of one step, optional read-back. The
+ * Invite a guest respondent (ADR 0047): one artifact of one step, optional readback. The
  * target must be a participant-scoped score, choice or notes artifact; anything else is refused.
  */
 function inviteGuest(
@@ -510,7 +596,7 @@ function inviteGuest(
     if (back === undefined) {
       return reject(
         'unknown-artifact',
-        `this string declares no read-back artifact ${command.readBack.artifactId}`,
+        `this string declares no readback artifact ${command.readBack.artifactId}`,
       );
     }
     if (
@@ -521,7 +607,7 @@ function inviteGuest(
     ) {
       return reject(
         'invalid',
-        'an anonymous survey cannot be its own read-back: guests would see its totals',
+        'an anonymous survey cannot be its own readback: guests would see its totals',
       );
     }
   }
@@ -966,7 +1052,11 @@ function missingClient(state: SessionState, step: StepPlan): string | undefined 
 /** The first facilitator-written card a step declares that has no live value yet. */
 function missingFacilitatorSetup(state: SessionState, step: StepPlan): string | undefined {
   for (const artifact of step.artifacts) {
-    if (artifact.writer !== 'facilitator' || artifact.kind === 'none') continue;
+    // A frozen grid is a collection that may legitimately be empty (a change round with no
+    // changes); it is never a facilitator card participants are waiting for.
+    if (artifact.writer !== 'facilitator' || artifact.kind === 'none' || artifact.kind === 'grid') {
+      continue;
+    }
     if (hasLiveSetup(state, artifact.id)) continue;
     return `No ${setupNoun(artifact)} set yet — participants are waiting.`;
   }
@@ -1243,6 +1333,8 @@ function nodeGateReason(
       config.quorum !== undefined &&
       have < quorumNeeded(config.quorum, eligible.length)
     ) {
+      const step = nodeStep(state, span, node);
+      if (isConsentStep(step) && lazyConsentRuleOf(state) !== undefined) return 'deadline';
       return null;
     }
     return 'deadline';
@@ -1300,7 +1392,20 @@ function nodeClosedEvents(
   span: CohortSpan,
   node: CohortNode,
   reason: GateCloseReason,
+  context?: CommandContext,
 ): Event[] {
+  const step = nodeStep(state, span, node);
+  const lazy =
+    step === undefined
+      ? undefined
+      : lazyConsentEventFor(
+          state,
+          step,
+          reason,
+          context?.now ?? state.updatedAt,
+          node.id,
+          node.members,
+        );
   return [
     {
       type: 'nodeClosed',
@@ -1308,6 +1413,7 @@ function nodeClosedEvents(
       reason,
       abstained: nodeAbstained(state, span, node),
     },
+    ...(lazy !== undefined ? [lazy] : []),
     ...nodeReleaseEvents(state, span, node),
   ];
 }
@@ -1371,7 +1477,7 @@ function autoCloseCohortEvents(state: SessionState, context: CommandContext): Ev
     if (!node || node.gate.opened === null || node.gate.closed !== null) continue;
     const reason = nodeGateReason(current, span, node, context.now);
     if (reason === null) continue;
-    const close = nodeClosedEvents(current, span, node, reason);
+    const close = nodeClosedEvents(current, span, node, reason, context);
     events.push(...close);
     current = applyEvents(current, close, context.now);
     const opens = openedDependentsEvents(current, context.now);
@@ -1398,7 +1504,7 @@ function closeCohortNodeEvents(
   if (!span) return [];
   const node = span.nodes.find((candidate) => candidate.id === nodeId);
   if (!node || node.gate.opened === null || node.gate.closed !== null) return [];
-  const close = nodeClosedEvents(state, span, node, reason);
+  const close = nodeClosedEvents(state, span, node, reason, context);
   let current = applyEvents(state, close, context.now);
   const events = [...close];
   const opens = openedDependentsEvents(current, context.now);
@@ -1437,7 +1543,7 @@ function closeAllCohortNodesEvents(
     }
     const liveSpan = current.cohorts;
     if (!liveSpan) break;
-    const close = nodeClosedEvents(current, liveSpan, node, 'hand');
+    const close = nodeClosedEvents(current, liveSpan, node, 'hand', context);
     events.push(...close);
     current = applyEvents(current, close, context.now);
     const opens = openedDependentsEvents(current, context.now);
@@ -1509,7 +1615,7 @@ function start(
         stepIndex,
         groups,
         artifacts: [...boardNotes(state), ...seededArtifacts],
-        timer: runningTimer(step, 1, context),
+        timer: runningTimer(step, 1, context, entryStepDurationMs(entry, structure, step)),
         rotation,
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
@@ -1529,11 +1635,12 @@ function start(
  * with their owners intact. Everything else of the previous run leaves live state.
  */
 function startNextRun(state: SessionState, context: CommandContext): CommandResult {
-  const cadence = state.string.cadence;
+  const planned = plannedStringOf(state);
+  const cadence = planned.cadence ?? state.string.cadence;
   if (!cadence) return reject('no-cadence', 'this string has no cadence');
   if (!state.stopped) return reject('run-not-finished', 'the current run has not finished yet');
   const ledger = ledgerOf(state);
-  const seeded = seedLedger(state, state.string, ledger, context.now);
+  const seeded = seedLedger(state, planned, ledger, context.now);
   if (!seeded.ok) return reject(seeded.reason, seeded.detail);
   const plan = seeded.plan;
   const entry = plan.steps[0];
@@ -1568,7 +1675,7 @@ function startNextRun(state: SessionState, context: CommandContext): CommandResu
         stepIndex,
         groups,
         artifacts: [...seeded.artifacts],
-        timer: runningTimer(step, 1, context),
+        timer: runningTimer(step, 1, context, entryStepDurationMs(entry, structure, step)),
         rotation,
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
@@ -1599,6 +1706,194 @@ function setAsker(
   }
   if (state.asker === target.peer) return { ok: true, events: [] };
   return { ok: true, events: [{ type: 'askerSet', peer: target.peer }] };
+}
+
+// ------------------------------------------------------------------ speaking order (ADR 0052)
+
+/** The same round with some fields replaced, keeping its identity and lists copied. */
+function turnCopy(turn: TurnRound, changes: Partial<TurnRound>): TurnRound {
+  return {
+    ...turn,
+    order: [...turn.order],
+    passes: [...turn.passes],
+    ...changes,
+  };
+}
+
+/** The completed record of a round that ended (finished or stopped). */
+function turnRecordOf(
+  turn: TurnRound,
+  at: number,
+  ended: TurnRecord['ended'],
+  passes: readonly string[] = turn.passes,
+): TurnRecord {
+  return {
+    id: turn.id,
+    stringIndex: turn.stringIndex,
+    structureId: turn.structureId,
+    stepId: turn.stepId,
+    order: [...turn.order],
+    starter: turn.starter,
+    direction: turn.direction,
+    passes: [...passes],
+    ...(turn.seconds !== undefined ? { seconds: turn.seconds } : {}),
+    noPass: turn.noPass,
+    startedAt: turn.startedAt,
+    endedAt: at,
+    ended,
+  };
+}
+
+/** Move to the next speaker; the last speaker's end finishes the round. */
+function advanceTurn(turn: TurnRound, at: number, passes: readonly string[]): CommandResult {
+  const nextIndex = turn.index + 1;
+  if (nextIndex >= turn.order.length) {
+    return {
+      ok: true,
+      events: [{ type: 'turnEnded', record: turnRecordOf(turn, at, 'finished', passes) }],
+    };
+  }
+  const next = turnCopy(turn, {
+    index: nextIndex,
+    passes: [...passes],
+    ...(turn.seconds !== undefined
+      ? { turnEndsAt: at + turn.seconds * 1000 }
+      : { turnEndsAt: undefined }),
+  });
+  // `turnCopy` spreads the old record first, so a round without a timer must drop the deadline
+  // explicitly rather than keeping a stale one through the spread.
+  if (turn.seconds === undefined) delete (next as { turnEndsAt?: number }).turnEndsAt;
+  return { ok: true, events: [{ type: 'turnAdvanced', turn: next }] };
+}
+
+/**
+ * Start a spoken round (`facilitate`, ADR 0052). The order follows the published rule from the
+ * previous round — start after its starter, alternate direction — never a facilitator's
+ * choice. Agents, guests and invited-but-not-yet-joined members are never in the order.
+ */
+function startTurnRound(
+  state: SessionState,
+  command: Extract<Command, { type: 'startTurnRound' }>,
+  context: CommandContext,
+): CommandResult {
+  if (state.current === null) return reject('no-session', 'the session has not started');
+  if (state.summary !== null || state.stopped) return reject('invalid', 'no step is running');
+  if (state.turn) return reject('turn-active', 'a spoken round is already running');
+  const step = currentStep(state);
+  if (!step) return reject('no-session', 'no step is running');
+  const history = state.turnRounds ?? [];
+  const next = nextTurnOrder(state.roster, history[history.length - 1]);
+  if (!next) return reject('no-speakers', 'no human members are present to speak');
+  let seconds: number | undefined;
+  if (command.seconds === null) {
+    seconds = undefined;
+  } else if (command.seconds !== undefined) {
+    if (!isValidTurnSeconds(command.seconds)) {
+      return reject(
+        'invalid',
+        `per-speaker seconds are a whole number from ${TURN_SECONDS_MIN} to ${TURN_SECONDS_MAX}`,
+      );
+    }
+    seconds = command.seconds;
+  } else if (
+    step.speakingOrder?.seconds !== undefined &&
+    isValidTurnSeconds(step.speakingOrder.seconds)
+  ) {
+    seconds = step.speakingOrder.seconds;
+  }
+  const noPass = command.noPass ?? step.speakingOrder?.noPass ?? false;
+  const turn: TurnRound = {
+    id: history.length + 1,
+    stringIndex: state.stringIndex ?? 0,
+    structureId: state.current.structureId,
+    stepId: step.id,
+    order: [...next.order],
+    index: 0,
+    direction: next.direction,
+    starter: next.starter,
+    ...(seconds !== undefined ? { seconds, turnEndsAt: context.now + seconds * 1000 } : {}),
+    noPass,
+    passes: [],
+    startedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'turnStarted', turn }] };
+}
+
+/**
+ * End the current speaker's turn (`Done`). Only the current speaker may; a facilitator may
+ * move the round past a silent speaker only when the round has a per-speaker timer and that
+ * timer has run out — never to pick a different order.
+ */
+function endTurn(state: SessionState, from: string, context: CommandContext): CommandResult {
+  const turn = state.turn;
+  if (!turn) return reject('no-turn', 'no spoken round is running');
+  const current = turn.order[turn.index];
+  if (from !== current) {
+    const sender = memberOf(state, from);
+    if (!sender || !holds(sender, 'facilitate')) {
+      return reject('not-your-turn', 'only the current speaker may finish their turn');
+    }
+    if (turn.seconds === undefined || turn.turnEndsAt === undefined) {
+      return reject(
+        'turn-untimed',
+        'this round has no per-speaker timer; only the speaker can finish',
+      );
+    }
+    if (context.now < turn.turnEndsAt) {
+      return reject('turn-not-silent', 'the current speaker’s time has not run out yet');
+    }
+  }
+  return advanceTurn(turn, context.now, turn.passes);
+}
+
+/** Pass the current speaker's turn; refused in a `noPass` round and for anyone else. */
+function passTurn(state: SessionState, from: string, context: CommandContext): CommandResult {
+  const turn = state.turn;
+  if (!turn) return reject('no-turn', 'no spoken round is running');
+  const current = turn.order[turn.index];
+  if (from !== current) return reject('not-your-turn', 'only the current speaker may pass');
+  if (turn.noPass) return reject('turn-no-pass', 'this round does not allow passing');
+  const passes = turn.passes.includes(from) ? [...turn.passes] : [...turn.passes, from];
+  return advanceTurn(turn, context.now, passes);
+}
+
+/** End the running spoken round early (`facilitate`). */
+function stopTurnRound(state: SessionState, context: CommandContext): CommandResult {
+  const turn = state.turn;
+  if (!turn) return reject('no-turn', 'no spoken round is running');
+  return {
+    ok: true,
+    events: [{ type: 'turnEnded', record: turnRecordOf(turn, context.now, 'stopped') }],
+  };
+}
+
+/** Set or clear the running round's per-speaker seconds (`facilitate`). */
+function setTurnSeconds(
+  state: SessionState,
+  command: Extract<Command, { type: 'setTurnSeconds' }>,
+  context: CommandContext,
+): CommandResult {
+  const turn = state.turn;
+  if (!turn) return reject('no-turn', 'no spoken round is running');
+  if (command.seconds !== null && !isValidTurnSeconds(command.seconds)) {
+    return reject(
+      'invalid',
+      `per-speaker seconds are a whole number from ${TURN_SECONDS_MIN} to ${TURN_SECONDS_MAX}`,
+    );
+  }
+  const next = turnCopy(turn, {
+    ...(command.seconds === null
+      ? { seconds: undefined, turnEndsAt: undefined }
+      : {
+          seconds: command.seconds,
+          turnEndsAt: context.now + command.seconds * 1000,
+        }),
+  });
+  if (command.seconds === null) {
+    delete (next as { seconds?: number }).seconds;
+    delete (next as { turnEndsAt?: number }).turnEndsAt;
+  }
+  return { ok: true, events: [{ type: 'turnAdvanced', turn: next }] };
 }
 
 /**
@@ -1753,6 +2048,7 @@ export function evaluateGate(state: SessionState, now: number): GateCloseReason 
       config.quorum !== undefined &&
       have < quorumNeeded(config.quorum, eligible.length)
     ) {
+      if (isConsentStep(step) && lazyConsentRuleOf(state) !== undefined) return 'deadline';
       return null;
     }
     return 'deadline';
@@ -1789,13 +2085,64 @@ function gateReleaseEvents(
     }));
 }
 
+/** The lazy-consent event for a gate closing at its deadline on a consent step, if it applies. */
+function lazyConsentEventFor(
+  state: SessionState,
+  step: StepPlan,
+  reason: GateCloseReason,
+  at: number,
+  nodeId?: string,
+  members?: readonly string[],
+): Event | undefined {
+  if (reason !== 'deadline' || !isConsentStep(step)) return undefined;
+  if (lazyConsentRuleOf(state) === undefined) return undefined;
+  const choice = consentChoiceOf(step);
+  if (choice === undefined || choice.of === undefined) return undefined;
+  const byId = new Map<string, Artifact>();
+  for (const card of state.artifacts) {
+    if (card.stepId !== step.id || card.artifactId !== choice.of) continue;
+    if (card.noteId === undefined || card.deleted === true) continue;
+    const previous = byId.get(card.noteId);
+    if (previous === undefined || card.updatedAt >= previous.updatedAt) byId.set(card.noteId, card);
+  }
+  if (byId.size === 0) return undefined;
+  const versions: Record<string, number> = {};
+  for (const [noteId, card] of byId) versions[noteId] = proposalVersionOf(card);
+  const hidesRole = step.artifacts.some(
+    (artifact) =>
+      artifact.kind === 'choice' && artifact.consent === true && artifact.hiddenFrom === 'role',
+  );
+  const base = hidesRole
+    ? consentEligiblePeers(state).filter((peer) => !roleHoldersOf(state, step).includes(peer))
+    : consentEligiblePeers(state);
+  const peers = members === undefined ? base : base.filter((peer) => members.includes(peer));
+  if (peers.length === 0) return undefined;
+  return {
+    type: 'lazyConsented',
+    record: {
+      entry: state.stringIndex ?? 0,
+      stepId: step.id,
+      artifactId: choice.id,
+      ...(nodeId !== undefined ? { nodeId } : {}),
+      peers,
+      versions,
+      at,
+    },
+  };
+}
+
 /** Close the current gate: `gateClosed` then one `released` for each held gate artifact. */
-function gateClosedEvents(state: SessionState, reason: GateCloseReason): Event[] {
+function gateClosedEvents(
+  state: SessionState,
+  reason: GateCloseReason,
+  context?: CommandContext,
+): Event[] {
   const gate = state.gate;
   const step = currentStep(state);
   if (!gate || gate.closed !== null || !step || gate.stepId !== step.id) return [];
   const config = gateOfStep(step);
   if (!config) return [];
+  const lazy = lazyConsentEventFor(state, step, reason, context?.now ?? state.updatedAt);
   return [
     {
       type: 'gateClosed',
@@ -1803,6 +2150,7 @@ function gateClosedEvents(state: SessionState, reason: GateCloseReason): Event[]
       reason,
       abstained: abstainedOf(state, step, config),
     },
+    ...(lazy !== undefined ? [lazy] : []),
     ...gateReleaseEvents(state, step),
   ];
 }
@@ -1819,7 +2167,7 @@ function gateClosingEvents(
   context: CommandContext,
   advance: boolean,
 ): Event[] {
-  const close = gateClosedEvents(state, reason);
+  const close = gateClosedEvents(state, reason, context);
   if (close.length === 0) return [];
   const config = gateOfStep(currentStep(state));
   if (!advance || config?.hand === true) return close;
@@ -1910,8 +2258,54 @@ function stepEndReleases(
     }));
 }
 
-/** The normal transition out of the current step, without gate or stale-step checks. */
-function transitionFromStep(state: SessionState, context: CommandContext): CommandResult {
+/** The seatsClosed event for an open-seat step that is being left (ADR 0055). */
+function seatEndEvents(state: SessionState, step: StepPlan): readonly Event[] {
+  if (step.roles?.pick !== 'open') return [];
+  const stringIndex = state.stringIndex ?? 0;
+  return [
+    {
+      type: 'seatsClosed',
+      stringIndex,
+      stepId: step.id,
+      seated: [...seatsOf(state, stringIndex, step.id)],
+    },
+  ];
+}
+
+/**
+ * Why an open-seat step cannot be left: a later step in the same structure binds its seat to
+ * this step with `roles.sameAs`, and nobody is seated here, so the bound seat would be
+ * impossible to fill (ADR 0055). Returns null when the step may be left.
+ */
+export function sameAsSeatLeaveRefusal(state: SessionState, step: StepPlan): CommandResult | null {
+  if (step.roles?.pick !== 'open') return null;
+  const structure = currentStructure(state);
+  if (structure === undefined) return null;
+  const currentIndex = state.current?.stepIndex ?? -1;
+  const boundLater = structure.steps.some(
+    (candidate, index) =>
+      index > currentIndex &&
+      candidate.roles?.pick === 'open' &&
+      candidate.roles.sameAs === step.id,
+  );
+  if (!boundLater) return null;
+  if (roleHoldersOf(state, step).length > 0) return null;
+  return reject(
+    'invalid',
+    `a later seat is reserved for whoever holds the ${step.id} seat when it ends; someone must take the seat before leaving this step`,
+  );
+}
+
+/**
+ * The normal transition out of the current step, without gate or stale-step checks.
+ * `skipWholeStep` leaves the step itself: no next round and no consent-loop return, just the
+ * following step (or a `not-last-step` answer the skip handler turns into finishing).
+ */
+function transitionFromStep(
+  state: SessionState,
+  context: CommandContext,
+  skipWholeStep = false,
+): CommandResult {
   const index = state.stringIndex ?? 0;
   const entry = state.string.steps[index];
   const structure = currentStructure(state);
@@ -1920,7 +2314,7 @@ function transitionFromStep(state: SessionState, context: CommandContext): Comma
     return reject('invalid', 'the current step is gone');
   }
   const round = runningRound(state);
-  if (entry.run !== 'next-step' && round < step.rounds) {
+  if (!skipWholeStep && entry.run !== 'next-step' && round < step.rounds) {
     // The next round of the same step: nothing carried, and for a rotation the next turn of
     // the circle over the seats the step fixed at its start.
     const currentIndex = state.current.stepIndex;
@@ -1967,7 +2361,12 @@ function transitionFromStep(state: SessionState, context: CommandContext): Comma
             ),
             ...boardNotes(state),
           ],
-          timer: runningTimer(step, round + 1, context),
+          timer: runningTimer(
+            step,
+            round + 1,
+            context,
+            entryStepDurationMs(entry, structure, step),
+          ),
           rotation,
           roleRound: seats.roleRound,
           stationWalk: seats.stationWalk,
@@ -1976,19 +2375,39 @@ function transitionFromStep(state: SessionState, context: CommandContext): Comma
       ],
     };
   }
+  const seatRefusal = sameAsSeatLeaveRefusal(state, step);
+  if (seatRefusal !== null) return seatRefusal;
   const following = state.current.stepIndex + 1;
-  if (entry.run === 'next-step' || following >= structure.steps.length) {
+  const loopTarget =
+    skipWholeStep || entry.run === 'next-step'
+      ? undefined
+      : consentLoopTarget(state, structure, step, index);
+  if (
+    loopTarget === undefined &&
+    (entry.run === 'next-step' || following >= structure.steps.length)
+  ) {
     return reject('not-last-step', 'the structure is finished; use finishStructure');
   }
-  const hold = stationsHold(state, structure, structure.steps[following] as StepPlan, step);
-  if (hold !== undefined) return reject('stations-unseated', hold);
-  const landing = landingFrom(state, structure, following);
-  const nextIndex = landing.index;
+  let nextIndex: number;
+  let skipped: readonly SkippedStep[];
+  if (loopTarget !== undefined && loopTarget !== state.current.stepIndex) {
+    // The published re-consent loop rule (ADR 0049): back to questions or resolve while any
+    // proposal still needs the loop, never on a facilitator's judgement.
+    nextIndex = loopTarget;
+    skipped = [];
+  } else {
+    const hold = stationsHold(state, structure, structure.steps[following] as StepPlan, step);
+    if (hold !== undefined) return reject('stations-unseated', hold);
+    const landing = landingFrom(state, structure, following);
+    nextIndex = landing.index;
+    skipped = landing.skipped;
+  }
   const next = structure.steps[nextIndex] as StepPlan;
   const rotation = rotationAtStart(next, state, index, structure.id, nextIndex);
   // Leaving the step reveals the ballots that open at step end (ADR 0035 §3), before the
   // next step's own values are carried in.
   const releases = stepEndReleases(state, step);
+  const closedSeats = seatEndEvents(state, step);
   // The step just finished supplies the units an `exact`/`merge` rule folds (a pair step's
   // pairs into foursomes); every other rule ignores them and works from the roster.
   const seats = seatStep({
@@ -2005,39 +2424,60 @@ function transitionFromStep(state: SessionState, context: CommandContext): Comma
   });
   const spanStart = spanStartFor(state, structure, index, nextIndex, state.groups, context.now);
   const groups = spanStart?.groups ?? seats.groups;
+  const carried = carryArtifacts(
+    next,
+    state.artifacts,
+    [],
+    index,
+    state.outputs,
+    stepIdsOf(structure),
+    true,
+    remapGroupOwners(state.groups, groups),
+    structure.steps,
+  );
+  const loopProposals = next.loop;
+  const filtered =
+    loopProposals?.onlyUnresolved === true
+      ? (() => {
+          const unresolved = unresolvedProposalIdsOf(
+            state,
+            structure,
+            index,
+            loopProposals.proposals,
+          );
+          return carried.filter(
+            (value) =>
+              value.artifactId !== loopProposals.proposals ||
+              (value.noteId !== undefined && unresolved.has(value.noteId)),
+          );
+        })()
+      : carried;
+  const recorded =
+    next.recordDecisions !== undefined && entry.run !== 'next-step'
+      ? decisionEventsFor(state, structure, index, next.recordDecisions, next, context)
+      : { ok: true as const, events: [] as readonly Event[] };
   return {
     ok: true,
     events: [
       ...releases,
+      ...closedSeats,
       {
         type: 'stepStarted',
         structureId: structure.id,
         stepIndex: nextIndex,
         stringIndex: index,
         from: 'step',
-        skipped: landing.skipped,
+        skipped,
         groups,
-        artifacts: [
-          ...carryArtifacts(
-            next,
-            state.artifacts,
-            [],
-            index,
-            state.outputs,
-            stepIdsOf(structure),
-            true,
-            remapGroupOwners(state.groups, groups),
-            structure.steps,
-          ),
-          ...boardNotes(state),
-        ],
-        timer: runningTimer(next, 1, context),
+        artifacts: [...filtered, ...boardNotes(state)],
+        timer: runningTimer(next, 1, context, entryStepDurationMs(entry, structure, next)),
         rotation,
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
         ...(spanStart ? { cohorts: spanStart.span } : {}),
       },
       ...(spanStart ? spanStart.opens : gateOpenEvents(next, index, context.now)),
+      ...(recorded.ok ? recorded.events : []),
     ],
   };
 }
@@ -2073,7 +2513,8 @@ function advanceStep(
     return { ok: true, events: closeAllCohortNodesEvents(state, context, true) };
   }
   // An open gate closes by hand before the advance, in one command.
-  const close = state.gate && state.gate.closed === null ? gateClosedEvents(state, 'hand') : [];
+  const close =
+    state.gate && state.gate.closed === null ? gateClosedEvents(state, 'hand', context) : [];
   const effective = close.length > 0 ? applyEvents(state, close, context.now) : state;
   const transition = transitionFromStep(effective, context);
   if (!transition.ok) return transition;
@@ -2104,7 +2545,9 @@ export function finishStructure(
   // Finishing closes an open gate and leaves the running step, so its gate and step-end
   // ballots reveal here too (ADR 0035 §3).
   const gateClose =
-    finishing.gate && finishing.gate.closed === null ? gateClosedEvents(finishing, 'hand') : [];
+    finishing.gate && finishing.gate.closed === null
+      ? gateClosedEvents(finishing, 'hand', context)
+      : [];
   const releases = step ? stepEndReleases(finishing, step) : [];
   const released = new Set(
     [...gateClose, ...releases]
@@ -2133,15 +2576,62 @@ export function finishStructure(
       })),
     last: next === undefined,
   };
-  return {
-    ok: true,
-    events: [...cohortEvents, ...gateClose, ...releases, { type: 'summarized', summary }],
-  };
+  const revealed = applyEvents(state, [...cohortEvents, ...gateClose, ...releases], context.now);
+  // Finishing early still records the proposals that reached consent (ADR 0049): the
+  // structure's declared recording step supplies the wording and target, mechanically.
+  const recordStep = structure?.steps.find((candidate) => candidate.recordDecisions !== undefined);
+  const recorded =
+    structure !== undefined && recordStep?.recordDecisions !== undefined
+      ? decisionEventsFor(
+          revealed,
+          structure,
+          index,
+          recordStep.recordDecisions,
+          recordStep,
+          context,
+        )
+      : { ok: true as const, events: [] as readonly Event[] };
+  if (!recorded.ok) return reject(recorded.reason, recorded.detail);
+  const events: Event[] = [
+    ...cohortEvents,
+    ...gateClose,
+    ...releases,
+    ...(step ? seatEndEvents(finishing, step) : []),
+    ...recorded.events,
+    { type: 'summarized', summary },
+  ];
+  const expansion =
+    next === undefined
+      ? null
+      : deriveExpansionProposal(
+          revealed,
+          index,
+          context.now,
+          `prop-${state.seq + events.length + 1}`,
+        );
+  if (expansion !== null) events.push({ type: 'stringProposed', proposal: expansion });
+  return { ok: true, events };
+}
+
+/** The expansion proposal open on the current summary (ADR 0053), if any. */
+function pendingExpansion(state: SessionState): StringProposal | undefined {
+  const summary = state.summary;
+  if (summary === null) return undefined;
+  return state.proposals.find(
+    (proposal) =>
+      proposal.kind === 'agenda-expansion' && proposal.entryIndex === summary.stringIndex,
+  );
 }
 
 /** Carry on after a summary: the next entry starts, with the string's carry-overs applied. */
 export function nextStructure(state: SessionState, context: CommandContext): CommandResult {
   if (!state.summary) return reject('invalid', 'there is no summary to leave');
+  if (pendingExpansion(state) !== undefined) {
+    return reject(
+      'invalid',
+      'the expansion proposal is open: consent to it or return to the topics first',
+    );
+  }
   const index = state.summary.stringIndex + 1;
   const entry = state.string.steps[index];
   if (!entry) return reject('invalid', 'the string has no structure after this one');
@@ -2186,7 +2676,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
           ),
           ...boardNotes(state),
         ],
-        timer: runningTimer(step, 1, context),
+        timer: runningTimer(step, 1, context, entryStepDurationMs(entry, structure, step)),
         rotation,
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
@@ -2208,6 +2698,12 @@ function changeNext(
 ): CommandResult {
   const summary = state.summary;
   if (!summary) return reject('invalid', 'the next structure changes on the summary screen');
+  if (pendingExpansion(state) !== undefined) {
+    return reject(
+      'invalid',
+      'the expansion proposal is open: consent to it or return to the topics first',
+    );
+  }
   const index = summary.stringIndex + 1;
   const replaced = state.string.steps[index];
   if (summary.last || !replaced) {
@@ -2255,10 +2751,27 @@ function changeNext(
         ? { ...candidate, carryOver: following }
         : candidate,
   );
-  // The replaced structure's plan goes once no entry names it; every other plan stays.
-  const structures = [...state.string.structures, ...(carried ? [] : [structure])].filter(
-    (plan) =>
-      plan.id !== replaced.structureId || steps.some((step) => step.structureId === plan.id),
+  // The replaced structure's plan goes once no entry or expansion route names it; every other
+  // plan stays, including route targets of a kept expansion rule (ADR 0053).
+  const allStructures = [...state.string.structures, ...(carried ? [] : [structure])];
+  const byId = new Map(allStructures.map((plan) => [plan.id, plan]));
+  const needed = new Set(steps.map((step) => step.structureId));
+  let added = true;
+  while (added) {
+    added = false;
+    for (const id of [...needed]) {
+      const plan = byId.get(id);
+      if (plan?.expands === undefined) continue;
+      for (const route of Object.values(plan.expands.routes)) {
+        if (byId.has(route) && !needed.has(route)) {
+          needed.add(route);
+          added = true;
+        }
+      }
+    }
+  }
+  const structures = allStructures.filter(
+    (plan) => needed.has(plan.id) || plan.id !== replaced.structureId,
   );
   const written = finished?.summaryScreen ?? DEFAULT_SUMMARY;
   return {
@@ -2943,14 +3456,38 @@ function turnSeats(order: readonly string[], turns: number): string[] {
   return [seats[0] as string, ...rest.slice(turn), ...rest.slice(0, turn)];
 }
 
-function timerOf(step: StepPlan, round: number): TimerState {
-  return { round, rounds: step.rounds, durationMs: step.durationMs };
+function timerOf(step: StepPlan, round: number, durationMs = step.durationMs): TimerState {
+  return { round, rounds: step.rounds, durationMs };
 }
 
 /** A step's timer as a round begins: already running; an async step has no step timer. */
-function runningTimer(step: StepPlan, round: number, context: CommandContext): TimerState | null {
+function runningTimer(
+  step: StepPlan,
+  round: number,
+  context: CommandContext,
+  durationMs = step.durationMs,
+): TimerState | null {
   if (step.tempo?.kind === 'async' || step.tempo?.kind === 'cohort') return null;
-  return { ...timerOf(step, round), endsAt: context.now + step.durationMs };
+  return { ...timerOf(step, round, durationMs), endsAt: context.now + durationMs };
+}
+
+/**
+ * The length of one step when its string entry carries an absolute time box (ADR 0053): the
+ * structure's steps are scaled so their total equals the box, each step held to at least 5 s.
+ */
+function entryStepDurationMs(
+  entry: StringEntry | undefined,
+  structure: StructurePlan | undefined,
+  step: StepPlan,
+): number {
+  const minutes = entry?.timeBoxMinutes;
+  if (minutes === undefined || structure === undefined) return step.durationMs;
+  const total = structure.steps.reduce(
+    (sum, candidate) => sum + candidate.durationMs * candidate.rounds,
+    0,
+  );
+  if (total <= 0) return step.durationMs;
+  return Math.max(30_000, Math.round((step.durationMs * minutes * 60_000) / total));
 }
 
 // ------------------------------------------------------------------ artifacts
@@ -3145,11 +3682,39 @@ function writerRefusal(
       detail: `${declared.id} is read-only after the vote`,
     };
   }
+  if (declared.readOnly === true) {
+    return {
+      ok: false,
+      reason: 'invalid',
+      detail: `${declared.id} is read-only in this step`,
+    };
+  }
   if (declared.writer === 'facilitator' && !holds(sender, 'facilitate')) {
     return {
       ok: false,
       reason: 'missing-capability',
       detail: `only a facilitator may write ${declared.id}`,
+    };
+  }
+  if (
+    declared.writer === 'role' &&
+    (step === undefined || !roleHoldersOf(state, step).includes(from))
+  ) {
+    return {
+      ok: false,
+      reason: 'missing-capability',
+      detail: `only the role holder may write ${declared.id}`,
+    };
+  }
+  if (
+    declared.hiddenFrom === 'role' &&
+    step !== undefined &&
+    roleHoldersOf(state, step).includes(from)
+  ) {
+    return {
+      ok: false,
+      reason: 'missing-capability',
+      detail: `${declared.id} is hidden from the role holder this step`,
     };
   }
   if (declared.hiddenFrom === 'client' && step !== undefined) {
@@ -3203,6 +3768,47 @@ function gateClosedRefusal(
  * - `list` adds an entry, or replaces `entry` when the caller names the entry it is changing;
  * - `votes` is never written by a note: the count changes only through `vote`.
  */
+/** Validate a proposal card's declared retires list (`{ boardId?, noteId }[]`, ADR 0049/0051). */
+function readRetires(raw: readonly { readonly boardId?: string; readonly noteId: string }[]):
+  | {
+      readonly ok: true;
+      readonly value?: readonly { readonly boardId?: string; readonly noteId: string }[];
+    }
+  | { readonly ok: false; readonly detail: string } {
+  if (!Array.isArray(raw)) {
+    return { ok: false, detail: 'retires must be a list of earlier board entries' };
+  }
+  if (raw.length > 20) {
+    return { ok: false, detail: 'a proposal retires at most 20 entries' };
+  }
+  const targets: Array<{ readonly boardId?: string; readonly noteId: string }> = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) {
+      return { ok: false, detail: 'each retired entry needs a noteId' };
+    }
+    const record = item as Record<string, unknown>;
+    const rawNoteId = record['noteId'];
+    if (typeof rawNoteId !== 'string' || rawNoteId.trim() === '' || rawNoteId.length > 64) {
+      return { ok: false, detail: 'each retired entry needs a noteId of 1 to 64 characters' };
+    }
+    const rawBoardId = record['boardId'];
+    if (
+      rawBoardId !== undefined &&
+      (typeof rawBoardId !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(rawBoardId))
+    ) {
+      return { ok: false, detail: 'a retired entry boardId is lower-case kebab-case' };
+    }
+    const noteId = rawNoteId.trim();
+    const boardId = rawBoardId as string | undefined;
+    const key = `${boardId ?? ''}\u0000${noteId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targets.push({ ...(boardId !== undefined ? { boardId } : {}), noteId });
+  }
+  return { ok: true, ...(targets.length > 0 ? { value: targets } : {}) };
+}
+
 function postNote(
   state: SessionState,
   from: string,
@@ -3271,9 +3877,46 @@ function postNote(
     if (declared.due !== true) {
       return reject('invalid', `the commitment ${declared.id} does not ask for a due date`);
     }
-    if (!isIsoDate(command.due)) {
+    if (!isCalendarDate(command.due)) {
       return reject('invalid', 'a due date is a calendar date in YYYY-MM-DD');
     }
+  }
+  if (command.review !== undefined) {
+    if (declared.kind !== 'notes') {
+      return reject('invalid', `only a note card takes a review date, not ${declared.id}`);
+    }
+    if (declared.review !== true) {
+      return reject('invalid', `${declared.id} does not take a review date`);
+    }
+    if (!isCalendarDate(command.review)) {
+      return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+    }
+  }
+  const driver = command.driver?.trim();
+  if (command.driver !== undefined) {
+    if (declared.kind !== 'notes') {
+      return reject('invalid', `only a note card takes a driver line, not ${declared.id}`);
+    }
+    if (declared.driver !== true) {
+      return reject('invalid', `${declared.id} does not take a driver line`);
+    }
+    if (driver === undefined || driver.length < 1 || driver.length > 280) {
+      return reject('invalid', 'a driver line is 1 to 280 characters');
+    }
+  }
+  if (command.rule !== undefined) {
+    if (declared.kind !== 'notes' || !(declared.rules ?? []).includes(command.rule)) {
+      return reject('invalid', `${declared.id} does not take the ${command.rule} rule`);
+    }
+  }
+  let retires: readonly { readonly boardId?: string; readonly noteId: string }[] | undefined;
+  if (command.retires !== undefined) {
+    if (declared.kind !== 'notes' || declared.retires !== true) {
+      return reject('invalid', `${declared.id} does not take a retires list`);
+    }
+    const read = readRetires(command.retires);
+    if (!read.ok) return reject('invalid', read.detail);
+    retires = read.value;
   }
   const entries = command.list?.map((entry) => entry.trim()).filter((entry) => entry !== '');
   const text = command.text?.trim();
@@ -3308,6 +3951,31 @@ function postNote(
     }
   } else if (command.slot !== undefined) {
     return reject('invalid', `the artifact ${declared.id} declares no slots`);
+  }
+  if (command.zone !== undefined) {
+    if (declared.kind !== 'notes') {
+      return reject('invalid', `only a note card takes a zone, not ${declared.id}`);
+    }
+    const zone = declared.zones?.find((candidate) => candidate.id === command.zone);
+    if (zone === undefined) {
+      return reject('invalid', `${command.zone} is not a zone of ${declared.id}`);
+    }
+    if (zone.capacity !== undefined) {
+      const occupants = state.artifacts.filter(
+        (value) =>
+          value.stepId === step.id &&
+          value.artifactId === declared.id &&
+          value.zone === zone.id &&
+          value.deleted !== true &&
+          shownOnMoverBoard(state, step, from, value),
+      ).length;
+      if (occupants >= zone.capacity) {
+        return reject(
+          'zone-full',
+          `the ${zone.label ?? zone.id} zone is full (${occupants} of ${zone.capacity} cards on your board)`,
+        );
+      }
+    }
   }
   if (declared.attachTo === undefined && command.attachedTo !== undefined) {
     return reject('invalid', `the artifact ${declared.id} does not hang on another artifact`);
@@ -3382,7 +4050,13 @@ function postNote(
     ...(replyRoot !== undefined ? { replyTo: replyRoot } : {}),
     ...(command.ink !== undefined ? { ink: command.ink } : {}),
     ...(command.due !== undefined ? { due: command.due } : {}),
+    ...(command.review !== undefined ? { review: command.review } : {}),
+    ...(driver !== undefined ? { driver } : {}),
+    ...(command.rule !== undefined ? { rule: command.rule } : {}),
+    ...(retires !== undefined ? { retires } : {}),
+    ...(declared.kind === 'notes' && declared.versioned === true ? { version: 1 } : {}),
     ...(command.slot !== undefined ? { slot: command.slot } : {}),
+    ...(command.zone !== undefined ? { zone: command.zone } : {}),
     ...(command.broughtFrom !== undefined ? { broughtFrom: { ...command.broughtFrom } } : {}),
     // A note card is born with its identity; the id is deterministic (the host's next seq),
     // so every replica agrees on it without another round trip.
@@ -3540,21 +4214,46 @@ function choose(
   if (owner === undefined) {
     return reject('no-core-group', `${from} is not in a group this step writes to`);
   }
-  const current = state.artifacts.find(
+  let current = state.artifacts.find(
     (artifact) =>
       artifact.stepId === step.id &&
       artifact.artifactId === declared.id &&
       artifact.owner === owner,
   );
-  const choices: Record<string, string> = current ? { ...choicesOf(current) } : {};
-  if (command.option === null) delete choices[command.noteId];
-  else choices[command.noteId] = command.option;
+  if (current === undefined) {
+    // A loop re-entry starts the step's live artifacts empty; the earlier cast is still in
+    // the record, so the new cast extends its history instead of wiping it (ADR 0049).
+    const entryIndex = state.stringIndex ?? 0;
+    current = state.outputs
+      .filter(
+        (artifact) =>
+          artifact.stepId === step.id &&
+          artifact.artifactId === declared.id &&
+          artifact.owner === owner &&
+          (artifact.entry === undefined || artifact.entry === entryIndex),
+      )
+      .sort((first, second) => second.updatedAt - first.updatedAt)[0];
+  }
+  // A consent verdict is stamped with the proposal card's current version (ADR 0049): a
+  // choice cast on an older version stays in the trail but no longer counts.
+  const targetCard =
+    declared.consent === true
+      ? state.artifacts.find(
+          (value) =>
+            value.stepId === step.id &&
+            value.artifactId === of &&
+            value.noteId === command.noteId &&
+            value.deleted !== true,
+        )
+      : undefined;
+  const version = targetCard === undefined ? 1 : proposalVersionOf(targetCard);
+  const next = recordChoice(current, command.noteId, command.option, version, context.now);
   const artifact: Artifact = {
     stepId: step.id,
     artifactId: declared.id,
     owner,
     scope: declared.scope,
-    text: JSON.stringify(choices),
+    text: encodeChoiceValue(next.current, next.history),
     ...heldFlag(state, step.id, declared, owner),
     ...externalFlag(state, owner),
     updatedAt: context.now,
@@ -3757,8 +4456,42 @@ function editNote(
   if (text === '') return reject('empty-note', 'a note needs some text');
   if (text.length > 2000) return reject('invalid', 'a note is at most 2000 characters');
   const step = found.step;
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (command.review !== undefined) {
+    if (declared?.review !== true) {
+      return reject('invalid', `${command.artifactId} does not take a review date`);
+    }
+    if (command.review !== null && !isCalendarDate(command.review)) {
+      return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+    }
+  }
+  if (command.driver !== undefined && command.driver !== null) {
+    if (declared?.driver !== true) {
+      return reject('invalid', `${command.artifactId} does not take a driver line`);
+    }
+    const driver = command.driver.trim();
+    if (driver.length < 1 || driver.length > 280) {
+      return reject('invalid', 'a driver line is 1 to 280 characters');
+    }
+  }
+  if (command.rule !== undefined) {
+    if (
+      declared?.kind !== 'notes' ||
+      (command.rule !== null && !(declared.rules ?? []).includes(command.rule))
+    ) {
+      return reject('invalid', `${command.artifactId} does not take the ${command.rule} rule`);
+    }
+  }
+  let retires: readonly { readonly boardId?: string; readonly noteId: string }[] | undefined;
+  if (command.retires !== undefined) {
+    if (declared?.retires !== true) {
+      return reject('invalid', `${command.artifactId} does not take a retires list`);
+    }
+    const read = readRetires(command.retires);
+    if (!read.ok) return reject('invalid', read.detail);
+    retires = read.value;
+  }
   if (command.attachedTo !== undefined) {
-    const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
     if (declared?.attachTo === undefined) {
       return reject(
         'invalid',
@@ -3802,14 +4535,58 @@ function editNote(
       }
     }
   }
+  const {
+    review: previousReview,
+    driver: previousDriver,
+    rule: previousRule,
+    retires: previousRetires,
+    ...base
+  } = found.artifact;
+  const review =
+    command.review === undefined
+      ? previousReview
+      : command.review === null
+        ? undefined
+        : command.review;
+  const driverRaw =
+    command.driver === undefined
+      ? previousDriver
+      : command.driver === null
+        ? undefined
+        : command.driver.trim();
+  const nextRule =
+    command.rule === undefined ? previousRule : command.rule === null ? undefined : command.rule;
+  const nextRetires = command.retires === undefined ? previousRetires : retires;
+  const retiresChanged =
+    JSON.stringify(previousRetires ?? null) !== JSON.stringify(nextRetires ?? null);
+  const ruleChanged = nextRule !== previousRule;
+  // An edit that changes the text, rule or retires list of a versioned proposal creates a new
+  // version (ADR 0049); its confirmation and every verdict on the old version stop counting.
+  const version =
+    declared?.versioned === true
+      ? proposalVersionOf(found.artifact) +
+        (text === found.artifact.text && !retiresChanged && !ruleChanged ? 0 : 1)
+      : found.artifact.version;
+  // A topic card's author edits their own topic: the edit is its own confirmation, so
+  // only the room's votes on the new version are needed (ADR 0053).
+  const topicConfirmed =
+    declared?.topic === true && version !== undefined && version !== found.artifact.version
+      ? { confirmedVersion: version }
+      : {};
   return {
     ok: true,
     events: [
       {
         type: 'noteEdited',
         artifact: {
-          ...found.artifact,
+          ...base,
           text,
+          ...(review !== undefined ? { review } : {}),
+          ...(driverRaw !== undefined ? { driver: driverRaw } : {}),
+          ...(nextRule !== undefined ? { rule: nextRule } : {}),
+          ...(nextRetires !== undefined ? { retires: nextRetires } : {}),
+          ...(version !== undefined ? { version } : {}),
+          ...topicConfirmed,
           ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
           updatedAt: context.now,
         },
@@ -3850,6 +4627,130 @@ function colorNote(
       {
         type: 'noteColored',
         artifact: { ...found.artifact, ink: command.ink, updatedAt: context.now },
+      },
+    ],
+  };
+}
+
+/** The outcome tags a topic card may carry (ADR 0053). */
+const TOPIC_OUTCOMES: readonly string[] = ['report', 'explore', 'decide'];
+
+/** The sender's own live card on a topic board, or why it cannot be edited. */
+function ownTopicCard(
+  state: SessionState,
+  from: string,
+  artifactId: string,
+  noteId: string,
+):
+  | { readonly ok: true; readonly artifact: Artifact; readonly step: StepPlan }
+  | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string } {
+  const found = ownCard(state, from, artifactId, noteId, ['notes']);
+  if (!found.ok) return found;
+  const declared = found.step.artifacts.find((artifact) => artifact.id === artifactId);
+  if (declared?.topic !== true) {
+    return {
+      ok: false,
+      reason: 'invalid',
+      detail: `the artifact ${artifactId} does not take a topic outcome or time box`,
+    };
+  }
+  return found;
+}
+
+/**
+ * Set or clear the outcome tag on the sender's own topic card (ADR 0053). Only the
+ * card's author may move its tag; a facilitator has no special right over it.
+ */
+function setTopicOutcome(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'setTopicOutcome' }>,
+  context: CommandContext,
+): CommandResult {
+  const found = ownTopicCard(state, from, command.artifactId, command.noteId);
+  if (!found.ok) return found;
+  if (command.outcome !== null && !TOPIC_OUTCOMES.includes(command.outcome)) {
+    return reject('invalid', 'a topic outcome is report, explore or decide');
+  }
+  if ((found.artifact.outcome ?? null) === command.outcome) return { ok: true, events: [] };
+  const declared = found.step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  const version =
+    declared?.versioned === true ? proposalVersionOf(found.artifact) + 1 : found.artifact.version;
+  const revision =
+    version !== undefined
+      ? { version, ...(declared?.versioned === true ? { confirmedVersion: version } : {}) }
+      : {};
+  if (command.outcome === null) {
+    const { outcome: _outcome, ...rest } = found.artifact;
+    return {
+      ok: true,
+      events: [
+        { type: 'topicUpdated', artifact: { ...rest, ...revision, updatedAt: context.now } },
+      ],
+    };
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'topicUpdated',
+        artifact: {
+          ...found.artifact,
+          outcome: command.outcome,
+          ...revision,
+          updatedAt: context.now,
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * Set or clear the time box in minutes on the sender's own topic card (ADR 0053). The
+ * bounds mirror the topic schema: whole minutes from 1 to 120.
+ */
+function setTopicTimeBox(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'setTopicTimeBox' }>,
+  context: CommandContext,
+): CommandResult {
+  const found = ownTopicCard(state, from, command.artifactId, command.noteId);
+  if (!found.ok) return found;
+  if (
+    command.minutes !== null &&
+    (!Number.isInteger(command.minutes) || command.minutes < 1 || command.minutes > 120)
+  ) {
+    return reject('invalid', 'a topic time box is a whole number of minutes from 1 to 120');
+  }
+  if ((found.artifact.timeBoxMinutes ?? null) === command.minutes) return { ok: true, events: [] };
+  const declared = found.step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  const version =
+    declared?.versioned === true ? proposalVersionOf(found.artifact) + 1 : found.artifact.version;
+  const revision =
+    version !== undefined
+      ? { version, ...(declared?.versioned === true ? { confirmedVersion: version } : {}) }
+      : {};
+  if (command.minutes === null) {
+    const { timeBoxMinutes: _minutes, ...rest } = found.artifact;
+    return {
+      ok: true,
+      events: [
+        { type: 'topicUpdated', artifact: { ...rest, ...revision, updatedAt: context.now } },
+      ],
+    };
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'topicUpdated',
+        artifact: {
+          ...found.artifact,
+          timeBoxMinutes: command.minutes,
+          ...revision,
+          updatedAt: context.now,
+        },
       },
     ],
   };
@@ -4178,17 +5079,6 @@ function isDescendant(
   return false;
 }
 
-/** True for a real calendar date written `YYYY-MM-DD` (ADR 0035 §11). */
-function isIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const year = Number(value.slice(0, 4));
-  const month = Number(value.slice(5, 7));
-  const day = Number(value.slice(8, 10));
-  if (month < 1 || month > 12 || day < 1) return false;
-  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return day <= days;
-}
-
 /**
  * The card the step's routing hands `peer` this round (ADR 0035 §9), or null when the step
  * does not route cards, the peer wrote none of `of`, or their deal has no card for them.
@@ -4284,9 +5174,14 @@ function takeSeat(state: SessionState, from: string): CommandResult {
   const seats = step.roles.seats ?? 0;
   if (seats <= 0) return reject('invalid', 'this step declares no seats');
   const stringIndex = state.stringIndex ?? 0;
-  const seated =
-    state.openSeats.find((entry) => entry.stringIndex === stringIndex && entry.stepId === step.id)
-      ?.seated ?? [];
+  const sameAs = step.roles.sameAs;
+  if (sameAs !== undefined) {
+    const allowed = closedSeatsOf(state, stringIndex, sameAs);
+    if (!allowed.includes(from)) {
+      return reject('invalid', `only whoever held the ${sameAs} seat when it ended may sit here`);
+    }
+  }
+  const seated = seatsOf(state, stringIndex, step.id);
   if (!seated.includes(from) && seated.length >= seats) {
     return reject('invalid', 'all the seats are taken');
   }
@@ -4307,13 +5202,17 @@ function leaveSeat(
   if (target !== from && !holds(sender, 'facilitate')) {
     return reject('missing-capability', 'only a facilitator may free somebody else’s seat');
   }
+  if (target !== from && step.artifacts.some((artifact) => artifact.writer === 'role')) {
+    return reject(
+      'invalid',
+      'a facilitator cannot free a seat on a role-written step; the sitter leaves it themselves',
+    );
+  }
   if (target !== from && !memberOf(state, target)) {
     return reject('unknown-peer', `${target} is not in the room`);
   }
   const stringIndex = state.stringIndex ?? 0;
-  const seated =
-    state.openSeats.find((entry) => entry.stringIndex === stringIndex && entry.stepId === step.id)
-      ?.seated ?? [];
+  const seated = seatsOf(state, stringIndex, step.id);
   if (!seated.includes(target)) {
     return reject(
       'invalid',
@@ -4353,6 +5252,12 @@ function postBoardNote(
   if (text.length > LEDGER_TEXT_MAX) {
     return reject('invalid', `a note is at most ${LEDGER_TEXT_MAX} characters`);
   }
+  if (command.review !== undefined && !isCalendarDate(command.review)) {
+    return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+  }
+  if (command.rule !== undefined) {
+    return reject('invalid', 'a rule is recorded only by a consent decision');
+  }
   const artifact: Artifact = {
     stepId: BOARD_STEP_ID,
     artifactId: board.id,
@@ -4360,6 +5265,7 @@ function postBoardNote(
     scope: 'participant',
     text,
     noteId: `n${state.seq + 1}`,
+    ...(command.review !== undefined ? { review: command.review, reviewBy: from } : {}),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
@@ -4375,6 +5281,9 @@ function editBoardNote(
   const board = boardOf(state, command.boardId);
   if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
   const card = boardNoteOf(state, board.id, command.noteId);
+  if (card?.decision !== undefined) {
+    return reject('invalid', 'a recorded decision cannot be edited');
+  }
   if (card?.ledger !== undefined) {
     return reject('invalid', 'an entry brought in from a ledger cannot be edited');
   }
@@ -4402,6 +5311,9 @@ function deleteBoardNote(
   if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
   const card = boardNoteOf(state, board.id, command.noteId);
   if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (card.decision !== undefined) {
+    return reject('invalid', 'a recorded decision cannot be deleted');
+  }
   if (card.ledger !== undefined) {
     const sender = memberOf(state, from) as SessionMember;
     if (card.owner !== from && !holds(sender, 'facilitate')) {
@@ -4425,17 +5337,118 @@ function markBoardNote(
 ): CommandResult {
   const board = boardOf(state, command.boardId);
   if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
-  if (command.status !== null && command.status !== 'addressed') {
-    return reject('invalid', 'a board note is addressed or open');
+  if (command.status !== null && command.status !== 'addressed' && command.status !== 'retired') {
+    return reject('invalid', 'a board note is addressed, retired or open');
   }
   const card = boardNoteOf(state, board.id, command.noteId);
   if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (card.rule !== undefined) {
+    return reject('invalid', 'a consented rule is changed only by a consent decision');
+  }
+  const sender = memberOf(state, from);
+  if (sender?.agent === true && (command.status === 'retired' || card.status === 'retired')) {
+    return reject(
+      'not-owner',
+      'an agent may retire or restore a board note only for a named person',
+    );
+  }
+  if (card.status === 'retired' && command.status !== 'retired' && card.zone !== undefined) {
+    const zone = board.zones?.find((candidate) => candidate.id === card.zone);
+    if (zone?.capacity !== undefined) {
+      const occupants = state.artifacts.filter(
+        (value) =>
+          value.stepId === BOARD_STEP_ID &&
+          value.artifactId === board.id &&
+          value.zone === zone.id &&
+          value.deleted !== true &&
+          value.status !== 'retired' &&
+          value.noteId !== card.noteId,
+      ).length;
+      if (occupants >= zone.capacity) {
+        return reject(
+          'zone-full',
+          `the ${zone.label} zone is full (${occupants} of ${zone.capacity} cards)`,
+        );
+      }
+    }
+  }
   const { status: _status, statusBy: _statusBy, reason: _reason, ...plain } = card;
   const artifact: Artifact =
     command.status === null
       ? { ...plain, updatedAt: context.now }
-      : { ...plain, status: 'addressed', statusBy: from, updatedAt: context.now };
+      : { ...plain, status: command.status, statusBy: from, updatedAt: context.now };
   return { ok: true, events: [{ type: 'noteMarked', artifact }] };
+}
+
+/** Set or clear a board note's review date (`YYYY-MM-DD`, ADR 0051). */
+function setBoardReview(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'setBoardReview' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  if (command.review !== null && !isCalendarDate(command.review)) {
+    return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+  }
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  const sender = memberOf(state, from);
+  if (sender?.agent === true) {
+    return reject('not-owner', 'an agent may set a board review date only for a named person');
+  }
+  const { review: _review, reviewBy: _reviewBy, ...plain } = card;
+  const artifact: Artifact =
+    command.review === null
+      ? { ...plain, updatedAt: context.now }
+      : { ...plain, review: command.review, reviewBy: from, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'noteReviewed', artifact }] };
+}
+
+/**
+ * Place a side-board note in one of the board's zones, or clear its zone (ADR 0051). Like
+ * `markBoardNote`, any contributor may move a shared board entry along its pipeline; a full
+ * zone refuses with `zone-full`. Retired notes do not occupy a zone's capacity.
+ */
+function moveBoardNote(
+  state: SessionState,
+  command: Extract<Command, { type: 'moveBoardNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (command.zone !== null) {
+    const zone = board.zones?.find((candidate) => candidate.id === command.zone);
+    if (zone === undefined) {
+      return reject('invalid', `${command.zone} is not a zone of board ${board.id}`);
+    }
+    if (zone.capacity !== undefined && card.zone !== zone.id) {
+      const occupants = state.artifacts.filter(
+        (value) =>
+          value.stepId === BOARD_STEP_ID &&
+          value.artifactId === board.id &&
+          value.zone === zone.id &&
+          value.deleted !== true &&
+          value.status !== 'retired' &&
+          value.noteId !== card.noteId,
+      ).length;
+      if (occupants >= zone.capacity) {
+        return reject(
+          'zone-full',
+          `the ${zone.label ?? zone.id} zone is full (${occupants} of ${zone.capacity} cards)`,
+        );
+      }
+    }
+  }
+  const { zone: _zone, ...plain } = card;
+  const artifact: Artifact =
+    command.zone === null
+      ? { ...plain, updatedAt: context.now }
+      : { ...plain, zone: command.zone, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'noteMoved', artifact }] };
 }
 
 /**
@@ -4456,6 +5469,9 @@ function keepBoardNote(
   if (typeof command.keep !== 'boolean') return reject('invalid', 'keep is true or false');
   const card = boardNoteOf(state, board.id, command.noteId);
   if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (card.decision !== undefined && !command.keep) {
+    return reject('invalid', 'an agreed decision is the group’s record and stays kept');
+  }
   if (card.owner !== from) {
     return reject('not-owner', 'only the entry’s author keeps it for next time');
   }
@@ -4541,6 +5557,269 @@ function markCommitment(
  * facilitator may (checked by the capability table), and only before the walk: a card the walk
  * has seated stations from is fixed once the walk begins. The presenter's own tear is `deleteNote`.
  */
+
+/**
+ * Confirm an amended proposal's current text (`contribute`, ADR 0049). Only the proposal's
+ * author (the card's owner) may; the two-sided resolution check requires it after an objection.
+ */
+function confirmProposal(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'confirmProposal' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'notes' || declared.versioned !== true) {
+    return reject('unknown-artifact', `this step collects no proposal under ${command.artifactId}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = gateClosedRefusal(state, step.id, from);
+  if (refused) return refused;
+  const card = state.artifacts.find(
+    (value) =>
+      value.stepId === step.id &&
+      value.artifactId === command.artifactId &&
+      value.noteId === command.noteId &&
+      value.deleted !== true,
+  );
+  if (!card) {
+    return reject('unknown-note', `no live proposal ${command.noteId} on ${command.artifactId}`);
+  }
+  if (card.owner !== from) {
+    return reject('not-owner', 'only the proposal’s author confirms the amended text');
+  }
+  const version = proposalVersionOf(card);
+  if (command.version !== undefined && command.version !== version) {
+    return reject('invalid', `the proposal is at version ${version}, not ${command.version}`);
+  }
+  if (card.confirmedVersion === version) return { ok: true, events: [] };
+  const artifact: Artifact = { ...card, confirmedVersion: version, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'proposalConfirmed', artifact }] };
+}
+
+/** The card id a recorded decision gets for one agreed proposal version (deterministic). */
+function decisionCardId(noteId: string, version: number): string {
+  return `decision-${noteId}-v${version}`;
+}
+
+/** Whether a decision for this proposal version is already in the session record. */
+function decisionRecorded(
+  state: SessionState,
+  proposal: string,
+  version: number,
+  noteId: string,
+): boolean {
+  return [...state.outputs, ...state.artifacts].some(
+    (value) =>
+      value.deleted !== true &&
+      (value.noteId === noteId ||
+        (value.decision?.proposal === proposal && value.decision.version === version)),
+  );
+}
+
+/**
+ * Build the events that record every agreed proposal of a consent round as a decision
+ * (ADR 0049, ADR 0051). With a `decisions` side board the entries go there through
+ * `recordAgreedDecision`; otherwise onto the current step's `decisions` notes artifact.
+ * Mechanical from the consent rule: never a facilitator's judgement, never an unagreed card.
+ */
+function decisionEventsFor(
+  state: SessionState,
+  structure: StructurePlan,
+  entryIndex: number,
+  proposalsId: string,
+  targetStep: StepPlan,
+  context: CommandContext,
+  boardId?: string,
+):
+  | { readonly ok: true; readonly events: readonly Event[] }
+  | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string } {
+  const summary = consentStateOf(state, structure, entryIndex, proposalsId);
+  const agreed = summary.cards.filter((card) => card.status === 'agreed');
+  if (agreed.length === 0) return { ok: true, events: [] };
+  const board =
+    boardId !== undefined
+      ? (state.string.boards ?? []).find((candidate) => candidate.id === boardId)
+      : (state.string.boards ?? []).find((candidate) => candidate.id === DECISIONS_BOARD_ID);
+  if (boardId !== undefined && board === undefined) {
+    return {
+      ok: false,
+      reason: 'unknown-artifact',
+      detail: `this string declares no board ${boardId}`,
+    };
+  }
+  const decisionsDeclared = targetStep.artifacts.find(
+    (artifact) => artifact.id === 'decisions' && artifact.kind === 'notes',
+  );
+  if (board === undefined && decisionsDeclared === undefined) {
+    return {
+      ok: false,
+      reason: 'unknown-artifact',
+      detail: 'this room has no decisions board or decisions artifact to record in',
+    };
+  }
+  const newAgreed = agreed.filter(
+    (card) =>
+      !decisionRecorded(
+        state,
+        card.noteId,
+        card.version,
+        decisionCardId(card.noteId, card.version),
+      ),
+  );
+  if (
+    board?.keep === true &&
+    keptEntryCount(state, board.id) + newAgreed.length > LEDGER_MAX_ENTRIES_PER_BOARD
+  ) {
+    return {
+      ok: false,
+      reason: 'ledger-board-full',
+      detail: `recording ${newAgreed.length} decision(s) would pass the ${LEDGER_MAX_ENTRIES_PER_BOARD}-entry limit on board ${board.id}`,
+    };
+  }
+  const events: Event[] = [];
+  for (const card of newAgreed) {
+    const noteId = decisionCardId(card.noteId, card.version);
+    if (board !== undefined) {
+      const outcome = recordAgreedDecision(state, {
+        text: card.text,
+        by: card.owner,
+        at: context.now,
+        boardId: board.id,
+        noteId,
+        ...(card.review !== undefined ? { review: card.review } : {}),
+        ...(card.rule !== undefined ? { rule: card.rule } : {}),
+        ...(card.retires !== undefined ? { retires: card.retires } : {}),
+      });
+      if (!outcome.ok) {
+        if (outcome.reason === 'ledger-board-full') return outcome;
+        continue;
+      }
+      events.push(
+        ...outcome.events.map((event) =>
+          event.type === 'artifactPosted'
+            ? {
+                ...event,
+                artifact: {
+                  ...event.artifact,
+                  decision: { proposal: card.noteId, version: card.version },
+                },
+              }
+            : event,
+        ),
+      );
+    }
+    if (decisionsDeclared !== undefined) {
+      events.push({
+        type: 'artifactPosted',
+        artifact: {
+          stepId: targetStep.id,
+          artifactId: decisionsDeclared.id,
+          owner: card.owner,
+          scope: decisionsDeclared.scope,
+          text: card.text,
+          noteId,
+          ...(card.review !== undefined ? { review: card.review, reviewBy: card.owner } : {}),
+          ...(card.rule !== undefined ? { rule: card.rule } : {}),
+          decision: { proposal: card.noteId, version: card.version },
+          updatedAt: context.now,
+        },
+      });
+    }
+  }
+  return { ok: true, events };
+}
+
+/**
+ * Record the agreed proposals as decisions on demand (`facilitate`, ADR 0049, ADR 0051).
+ * Idempotent: an agreed proposal already recorded for its version is left alone.
+ */
+function recordDecisions(
+  state: SessionState,
+  command: Extract<Command, { type: 'recordDecisions' }>,
+  context: CommandContext,
+): CommandResult {
+  if (!state.current) return reject('no-session', 'the session has not started');
+  if (state.summary) return reject('invalid', 'no step is running');
+  const structure = currentStructure(state);
+  const step = currentStep(state);
+  if (!structure || !step) return reject('invalid', 'the current step is gone');
+  if (step.recordDecisions === undefined) {
+    return reject('invalid', 'decisions are recorded only on a step that declares recording');
+  }
+  if (step.recordDecisions !== command.proposals) {
+    return reject(
+      'invalid',
+      `this step records decisions for ${step.recordDecisions}, not ${command.proposals}`,
+    );
+  }
+  const proposalsDeclared = structure.steps
+    .flatMap((candidate) => candidate.artifacts)
+    .find((artifact) => artifact.id === command.proposals && artifact.kind === 'notes');
+  if (proposalsDeclared === undefined) {
+    return reject('unknown-artifact', `this structure declares no proposals ${command.proposals}`);
+  }
+  const entryIndex = state.stringIndex ?? 0;
+  if (consentChoicePendingFor(state, structure, entryIndex, command.proposals)) {
+    return reject(
+      'invalid',
+      'decisions cannot be recorded while a consent choice over these proposals is held or its gate is open',
+    );
+  }
+  const outcome = decisionEventsFor(
+    state,
+    structure,
+    entryIndex,
+    command.proposals,
+    step,
+    context,
+    command.boardId,
+  );
+  return outcome.ok ? { ok: true, events: outcome.events } : reject(outcome.reason, outcome.detail);
+}
+
+/** Whether a consent choice over these proposals is still held or its gate is open. */
+function consentChoicePendingFor(
+  state: SessionState,
+  structure: StructurePlan,
+  entryIndex: number,
+  proposalsId: string,
+): boolean {
+  const consentIds = new Set(
+    structure.steps.flatMap((step) =>
+      step.artifacts
+        .filter(
+          (artifact) =>
+            artifact.kind === 'choice' && artifact.consent === true && artifact.of === proposalsId,
+        )
+        .map((artifact) => artifact.id),
+    ),
+  );
+  if (consentIds.size === 0) return false;
+  const current = currentStep(state);
+  if (
+    state.gate !== null &&
+    state.gate.closed === null &&
+    current?.artifacts.some(
+      (artifact) =>
+        artifact.kind === 'choice' && artifact.consent === true && artifact.of === proposalsId,
+    ) === true
+  ) {
+    return true;
+  }
+  return [...state.outputs, ...state.artifacts].some(
+    (artifact) =>
+      consentIds.has(artifact.artifactId) &&
+      artifact.held === true &&
+      (artifact.entry === undefined || artifact.entry === entryIndex),
+  );
+}
+
 function makeListener(
   state: SessionState,
   command: Extract<Command, { type: 'makeListener' }>,
@@ -4820,45 +6099,14 @@ export function votePointsOf(artifact: Artifact, step = 1): VotePoint[] {
 
 /** One owner's choices for a `choice` artifact: `{ [noteId]: optionId }` (ADR 0035 §12). */
 export function choicesOf(artifact: Artifact): Readonly<Record<string, string>> {
-  try {
-    const parsed = JSON.parse(artifact.text) as unknown;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter(
-        (entry): entry is [string, string] => typeof entry[1] === 'string',
-      ),
-    );
-  } catch {
-    return {};
-  }
+  const parsed = parseChoiceValue(artifact.text);
+  return Object.fromEntries(
+    Object.entries(parsed.current).map(([noteId, choice]) => [noteId, choice.option]),
+  );
 }
 
 /** One author's grid cells: `{ [rowId]: { [columnId]: value } }` (ADR 0043). */
-export type GridCellValue = boolean | number | string;
-export type GridCells = Readonly<Record<string, Readonly<Record<string, GridCellValue>>>>;
-
-/** The cells one value carries, parsed (absent or malformed: none). */
-export function cellsOf(artifact: Artifact | undefined): GridCells {
-  if (artifact === undefined) return {};
-  try {
-    const parsed = JSON.parse(artifact.text) as unknown;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-    const cells: Record<string, Record<string, GridCellValue>> = {};
-    for (const [row, value] of Object.entries(parsed)) {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
-      const columns: Record<string, GridCellValue> = {};
-      for (const [column, cell] of Object.entries(value)) {
-        if (typeof cell === 'boolean' || typeof cell === 'number' || typeof cell === 'string') {
-          columns[column] = cell;
-        }
-      }
-      if (Object.keys(columns).length > 0) cells[row] = columns;
-    }
-    return cells;
-  } catch {
-    return {};
-  }
-}
+export { cellsOf, type GridCellValue, type GridCells } from './grid.js';
 
 /** The longest text a grid cell holds, in characters (ADR 0043). */
 const GRID_TEXT_LIMIT = 140;
@@ -4928,6 +6176,16 @@ function setCell(
       return reject('invalid', `a cell text is at most ${GRID_TEXT_LIMIT} characters`);
     }
     value = text;
+  } else if (column.cell === 'person') {
+    if (sender.agent) return reject('agents-excluded', 'agents never nominate a person');
+    if (typeof command.value !== 'string') {
+      return reject('invalid', `${column.id} holds a person from the roster`);
+    }
+    const picked = memberOf(state, command.value);
+    if (!picked) return reject('unknown-peer', `${command.value} is not in the room`);
+    if (picked.agent) return reject('invalid', 'a person cell picks a human, not an agent');
+    if (isGuestMember(picked)) return reject('invalid', 'a person cell picks a human, not a guest');
+    value = command.value;
   } else {
     if (typeof command.value !== 'number' || !Number.isInteger(command.value)) {
       return reject('invalid', `${column.id} holds a whole-number score`);
@@ -5601,10 +6859,65 @@ function proposeString(
 
 function acceptProposal(
   state: SessionState,
+  from: string,
   command: Extract<Command, { type: 'acceptProposal' }>,
+  context: CommandContext,
 ): CommandResult {
   const proposal = state.proposals.find((candidate) => candidate.id === command.proposalId);
   if (!proposal) return reject('unknown-proposal', `no proposal ${command.proposalId}`);
+  if (proposal.kind === 'agenda-expansion') {
+    const sender = memberOf(state, from);
+    if (sender?.agent === true) {
+      return reject('invalid', 'agents do not consent to an expansion proposal');
+    }
+    if (state.current !== null || state.summary === null || state.stringIndex === null) {
+      return reject('invalid', 'an expansion proposal is accepted on its summary screen');
+    }
+    if (state.summary.stringIndex !== proposal.entryIndex || state.summary.last) {
+      return reject('invalid', 'this expansion proposal belongs to another summary');
+    }
+    if (
+      proposal.base !== undefined &&
+      JSON.stringify(state.string) !== JSON.stringify(proposal.base)
+    ) {
+      return reject('invalid', 'the string changed after the expansion was proposed');
+    }
+    const consent = expansionConsentOf(state, proposal, context.now);
+    if (consent.status !== 'agreed') {
+      const blocked =
+        consent.objects.length > 0
+          ? 'objected'
+          : consent.notYet.length > 0
+            ? 'a not yet'
+            : consent.noAnswer.length > 0
+              ? 'not every eligible person has answered'
+              : `not agreed (${consent.status})`;
+      return reject('invalid', `the room has not consented to the expansion: ${blocked}`);
+    }
+    const fresh = deriveExpansionProposal(
+      state,
+      proposal.entryIndex ?? 0,
+      context.now,
+      proposal.id,
+    );
+    if (fresh === null) return reject('invalid', 'no agreed topics remain');
+    const nextEntry = fresh.string.steps[(proposal.entryIndex ?? 0) + 1];
+    const nextStructure =
+      nextEntry === undefined
+        ? undefined
+        : fresh.string.structures.find((plan) => plan.id === nextEntry.structureId);
+    const finished = structureOfPlan(state, state.summary.structureId);
+    const written = finished?.summaryScreen ?? DEFAULT_SUMMARY;
+    const prompt = fillSummary(
+      written.prompt,
+      finished?.title ?? state.summary.structureId,
+      nextStructure?.title ?? 'the end of the string',
+    );
+    return {
+      ok: true,
+      events: [{ type: 'proposalAccepted', proposalId: proposal.id, string: fresh.string, prompt }],
+    };
+  }
   const started = notStarted(state);
   if (started) return started;
   return {
@@ -5613,13 +6926,571 @@ function acceptProposal(
   };
 }
 
+/** Return the room to the first step of the source entry that produced the expansion. */
+function reopenExpansionSourceEvents(
+  state: SessionState,
+  proposal: StringProposal,
+  context: CommandContext,
+): Event[] {
+  const entryIndex = proposal.entryIndex ?? 0;
+  const entry = state.string.steps[entryIndex];
+  if (entry === undefined) return [];
+  const structure = structureOfPlan(state, entry.structureId);
+  const step = structure?.steps[0];
+  if (structure === undefined || step === undefined) return [];
+  const groups = groupsForStep(step, state.roster, [], 0);
+  const topicsId = structure.expands?.topics;
+  const artifacts =
+    topicsId === undefined
+      ? boardNotes(state)
+      : [
+          ...expansionTopicsOf(state, entryIndex, topicsId).map((card) => ({
+            ...card,
+            stepId: step.id,
+            ...(card.bornStepId === undefined ? { bornStepId: card.stepId } : {}),
+          })),
+          ...boardNotes(state),
+        ];
+  return [
+    {
+      type: 'stepStarted',
+      structureId: structure.id,
+      stepIndex: 0,
+      stringIndex: entryIndex,
+      from: 'next',
+      skipped: [],
+      groups,
+      artifacts,
+      timer: runningTimer(step, 1, context, entryStepDurationMs(entry, structure, step)),
+      rotation: null,
+      roleRound: null,
+      stationWalk: null,
+    },
+  ];
+}
+
 function rejectProposal(
   state: SessionState,
+  from: string,
   command: Extract<Command, { type: 'rejectProposal' }>,
+  context: CommandContext,
 ): CommandResult {
   const proposal = state.proposals.find((candidate) => candidate.id === command.proposalId);
   if (!proposal) return reject('unknown-proposal', `no proposal ${command.proposalId}`);
+  if (proposal.kind === 'agenda-expansion') {
+    const sender = memberOf(state, from);
+    if (sender?.agent === true) {
+      return reject('invalid', 'agents do not object to an expansion proposal');
+    }
+    if (
+      state.current !== null ||
+      state.summary === null ||
+      state.summary.stringIndex !== proposal.entryIndex ||
+      state.summary.last
+    ) {
+      return reject('invalid', 'this expansion proposal is not open on a summary');
+    }
+    return {
+      ok: true,
+      events: [
+        { type: 'proposalRejected', proposalId: proposal.id },
+        ...reopenExpansionSourceEvents(state, proposal, context),
+      ],
+    };
+  }
   return { ok: true, events: [{ type: 'proposalRejected', proposalId: proposal.id }] };
+}
+
+/** Answer agree, not yet or object to an open expansion proposal (ADR 0053). */
+function answerExpansion(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'answerExpansion' }>,
+  context: CommandContext,
+): CommandResult {
+  const proposal = state.proposals.find((candidate) => candidate.id === command.proposalId);
+  if (!proposal) return reject('unknown-proposal', `no proposal ${command.proposalId}`);
+  if (proposal.kind !== 'agenda-expansion') {
+    return reject('invalid', 'only an expansion proposal takes expansion answers');
+  }
+  const sender = memberOf(state, from);
+  if (sender === undefined || sender.agent === true) {
+    return reject('invalid', 'agents do not answer an expansion proposal');
+  }
+  if (!consentEligiblePeers(state).includes(from)) {
+    return reject('invalid', 'only an eligible human member can answer the expansion proposal');
+  }
+  if (
+    command.option !== null &&
+    command.option !== 'agree' &&
+    command.option !== 'not-yet' &&
+    command.option !== 'object'
+  ) {
+    return reject('invalid', 'an expansion answer is agree, not-yet or object');
+  }
+  if (
+    state.current !== null ||
+    state.summary === null ||
+    state.summary.stringIndex !== proposal.entryIndex ||
+    state.summary.last
+  ) {
+    return reject('invalid', 'this expansion proposal is not open on a summary');
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'expansionAnswered',
+        proposalId: proposal.id,
+        peer: from,
+        option: command.option,
+        at: context.now,
+      },
+    ],
+  };
+}
+
+// ------------------------------------------------------------------ process changes (ADR 0054)
+
+/** Propose a process change for the room's consent; any member or agent may ask. */
+function proposeProcessChange(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'proposeProcessChange' }>,
+  context: CommandContext,
+): CommandResult {
+  if (state.stopped) return reject('invalid', 'the session is over');
+  const kind = command.kind;
+  if (
+    kind !== 'extend' &&
+    kind !== 'skip' &&
+    kind !== 'repeat' &&
+    kind !== 'next-structure' &&
+    kind !== 'other'
+  ) {
+    return reject('invalid', 'a process change is extend, skip, repeat, next-structure or other');
+  }
+  let where: 'step' | 'summary';
+  if (kind === 'next-structure') {
+    if (state.current !== null || state.summary === null) {
+      return reject('invalid', 'a next-structure change is proposed on the summary screen');
+    }
+    if (state.summary.last) {
+      return reject('invalid', 'the closing summary has no next structure to change');
+    }
+    if (command.entry === undefined) {
+      return reject('invalid', 'a next-structure change needs an entry');
+    }
+    const checked = changeNext(state, {
+      type: 'changeNext',
+      entry: command.entry,
+      ...(command.structure !== undefined ? { structure: command.structure } : {}),
+      ...(command.following !== undefined ? { following: command.following } : {}),
+    });
+    if (!checked.ok) return checked;
+    where = 'summary';
+  } else if (kind === 'other') {
+    if (state.current === null && state.summary === null) {
+      return reject('no-session', 'the session has not started');
+    }
+    const text = command.text?.trim() ?? '';
+    if (text === '' || text.length > 600) {
+      return reject('invalid', 'other needs 1 to 600 characters of text');
+    }
+    where = state.summary !== null ? 'summary' : 'step';
+  } else {
+    if (state.current === null || state.summary !== null) {
+      return reject('invalid', 'a process change about the current step needs a running step');
+    }
+    const step = currentStep(state);
+    if (!step) return reject('invalid', 'the current step is gone');
+    if (kind === 'extend') {
+      if (
+        !Number.isInteger(command.minutes) ||
+        (command.minutes ?? 0) < 1 ||
+        (command.minutes ?? 0) > 60
+      ) {
+        return reject('invalid', 'extend needs a whole number of minutes from 1 to 60');
+      }
+      if (step.tempo?.kind === 'async' || step.tempo?.kind === 'cohort') {
+        return reject('invalid', 'this step has no step timer to extend');
+      }
+      if (step.timer?.extendable === false) {
+        return reject('invalid', 'this step does not allow extending');
+      }
+      if (!state.timer) return reject('invalid', 'this step has no timer to extend');
+    } else if (kind === 'repeat' && state.cohorts !== null) {
+      return reject('invalid', 'repeating a step is not available inside a cohort span');
+    }
+    where = 'step';
+  }
+  const stringIndex = state.stringIndex ?? 0;
+  const structureId =
+    where === 'summary' ? (state.summary?.structureId ?? '') : (state.current?.structureId ?? '');
+  const step = where === 'step' ? currentStep(state) : undefined;
+  const text = command.text?.trim();
+  const change: ProcessChange = {
+    id: `proc-${state.seq + 1}`,
+    by: from,
+    at: context.now,
+    kind,
+    where,
+    stringIndex,
+    structureId,
+    ...(step !== undefined
+      ? {
+          stepId: step.id,
+          stepIndex: state.current?.stepIndex ?? 0,
+          round: runningRound(state),
+        }
+      : {}),
+    ...(kind === 'extend' && command.minutes !== undefined ? { minutes: command.minutes } : {}),
+    ...(kind === 'other' && text !== undefined ? { text } : {}),
+    ...(kind === 'next-structure' && command.entry !== undefined ? { entry: command.entry } : {}),
+    ...(kind === 'next-structure' && command.structure !== undefined
+      ? { structure: command.structure }
+      : {}),
+    ...(kind === 'next-structure' && command.following !== undefined
+      ? { following: command.following }
+      : {}),
+    status: 'open',
+    answers: [],
+  };
+  return { ok: true, events: [{ type: 'processProposed', change }] };
+}
+
+/**
+ * Answer an open process change (agree / not yet / object; null clears). Only eligible human
+ * members answer, never agents. When every eligible human agrees, the engine records the
+ * room's agreement and applies the structured change (or records `other` without applying it).
+ */
+function answerProcessChange(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'answerProcessChange' }>,
+  context: CommandContext,
+): CommandResult {
+  const change = state.processChanges?.find((candidate) => candidate.id === command.changeId);
+  if (!change) return reject('unknown-proposal', `no process change ${command.changeId}`);
+  if (change.status !== 'open') return reject('invalid', 'this process change is no longer open');
+  if (!processChangeScopeMatches(state, change)) {
+    return reject('stale-step', 'the room has moved on from that step');
+  }
+  const sender = memberOf(state, from);
+  if (sender === undefined || sender.agent === true) {
+    return reject('invalid', 'agents do not answer a process change');
+  }
+  if (!consentEligiblePeers(state).includes(from)) {
+    return reject('invalid', 'only an eligible human member can answer a process change');
+  }
+  if (
+    command.option !== null &&
+    command.option !== 'agree' &&
+    command.option !== 'not-yet' &&
+    command.option !== 'object'
+  ) {
+    return reject('invalid', 'a process answer is agree, not-yet or object');
+  }
+  const answered: Event = {
+    type: 'processAnswered',
+    changeId: change.id,
+    peer: from,
+    option: command.option,
+    at: context.now,
+  };
+  const after = applyEvents(state, [answered], context.now);
+  const updated = after.processChanges?.find((candidate) => candidate.id === change.id) ?? change;
+  return { ok: true, events: [answered, ...processAgreedEvents(after, updated, context)] };
+}
+
+/**
+ * The events an agreed change produces: processApplied and its effect, or processBlocked when
+ * the effect cannot run yet (the answer is kept and the change stays open).
+ */
+function processAgreedEvents(
+  state: SessionState,
+  change: ProcessChange,
+  context: CommandContext,
+): readonly Event[] {
+  const tally = processChangeTallyOf(state, change);
+  if (tally.status !== 'agreed') return [];
+  const applied: Event = {
+    type: 'processApplied',
+    changeId: change.id,
+    at: context.now,
+    agreedBy: [...tally.agree],
+  };
+  const withApplied = applyEvents(state, [applied], context.now);
+  const effect = processEffectEvents(withApplied, change, context);
+  if (!effect.ok) {
+    return [
+      {
+        type: 'processBlocked',
+        changeId: change.id,
+        reason: effect.reason,
+        detail: effect.detail,
+        at: context.now,
+      },
+    ];
+  }
+  return [applied, ...effect.events];
+}
+
+/** Withdraw one's own open process change; objections or not-yet keep the plan anyway. */
+function withdrawProcessChange(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'withdrawProcessChange' }>,
+  context: CommandContext,
+): CommandResult {
+  const change = state.processChanges?.find((candidate) => candidate.id === command.changeId);
+  if (!change) return reject('unknown-proposal', `no process change ${command.changeId}`);
+  if (change.by !== from) {
+    return reject('not-owner', 'only the proposer may withdraw a process change');
+  }
+  if (change.status !== 'open') return reject('invalid', 'this process change is no longer open');
+  if (!processChangeScopeMatches(state, change)) {
+    return reject('stale-step', 'the room has moved on from that step');
+  }
+  return {
+    ok: true,
+    events: [{ type: 'processWithdrawn', changeId: change.id, at: context.now }],
+  };
+}
+
+/** Commands that can change who is eligible to answer a process change. */
+const PROCESS_RETALLY_COMMANDS: Readonly<Partial<Record<Command['type'], true>>> = {
+  admit: true,
+  inviteMember: true,
+  inviteGuest: true,
+  grant: true,
+  revoke: true,
+  kick: true,
+};
+
+/**
+ * Re-tally open process changes after a roster or capability change and apply any that are
+ * now agreed in the same command, so an "agreed but open" change is unreachable. An objection
+ * cast while its owner was eligible keeps blocking (processChangeTallyOf), so removing an
+ * objector does not complete agreement.
+ */
+function settleProcessChangesAfterRosterChange(
+  state: SessionState,
+  type: Command['type'],
+  result: CommandResult,
+  context: CommandContext,
+): CommandResult {
+  if (!result.ok || PROCESS_RETALLY_COMMANDS[type] !== true) return result;
+  let current = applyEvents(state, result.events, context.now);
+  const events: Event[] = [...result.events];
+  for (const candidate of activeProcessChangesOf(current)) {
+    const change = current.processChanges?.find((entry) => entry.id === candidate.id);
+    if (
+      change === undefined ||
+      change.status !== 'open' ||
+      !processChangeScopeMatches(current, change) ||
+      processChangeTallyOf(current, change).status !== 'agreed'
+    ) {
+      continue;
+    }
+    const next = processAgreedEvents(current, change, context);
+    if (next.length === 0) continue;
+    if (
+      next.length === 1 &&
+      next[0]?.type === 'processBlocked' &&
+      change.blocked?.reason === next[0].reason &&
+      change.blocked.detail === next[0].detail
+    ) {
+      continue;
+    }
+    events.push(...next);
+    current = applyEvents(current, next, context.now);
+  }
+  return events.length === result.events.length ? result : { ok: true, events };
+}
+
+/** The engine events a structured process change produces once the room agrees to it. */
+function processEffectEvents(
+  state: SessionState,
+  change: ProcessChange,
+  context: CommandContext,
+): CommandResult {
+  switch (change.kind) {
+    case 'other':
+      return { ok: true, events: [] };
+    case 'extend': {
+      const minutes = change.minutes ?? 0;
+      const byMs = minutes * 60_000;
+      if (!state.current || state.summary) {
+        return reject('stale-step', 'the room has moved on from that step');
+      }
+      const timer = state.timer;
+      if (timer !== null) {
+        if (timer.endsAt !== undefined) {
+          const endsAt = Math.max(context.now, Math.max(context.now, timer.endsAt) + byMs);
+          return {
+            ok: true,
+            events: [
+              {
+                type: 'timerChanged',
+                timer: {
+                  round: timer.round,
+                  rounds: timer.rounds,
+                  durationMs: timer.durationMs,
+                  endsAt,
+                },
+              },
+            ],
+          };
+        }
+        const remainingMs = Math.max(0, (timer.remainingMs ?? timer.durationMs) + byMs);
+        return {
+          ok: true,
+          events: [
+            {
+              type: 'timerChanged',
+              timer: {
+                round: timer.round,
+                rounds: timer.rounds,
+                durationMs: timer.durationMs,
+                remainingMs,
+              },
+            },
+          ],
+        };
+      }
+      const step = currentStep(state);
+      if (!step || step.tempo?.kind === 'async' || step.tempo?.kind === 'cohort') {
+        return reject('no-timer', 'this step has no timer to extend');
+      }
+      const entry = state.string.steps[state.stringIndex ?? 0];
+      const structure = currentStructure(state);
+      const durationMs = entryStepDurationMs(entry, structure, step) + byMs;
+      return {
+        ok: true,
+        events: [
+          {
+            type: 'timerChanged',
+            timer: {
+              round: runningRound(state),
+              rounds: step.rounds,
+              durationMs,
+              endsAt: context.now + durationMs,
+            },
+          },
+        ],
+      };
+    }
+    case 'skip':
+      return processSkipEvents(state, context);
+    case 'repeat':
+      return processRepeatEvents(state, context);
+    case 'next-structure': {
+      if (change.entry === undefined) {
+        return reject('invalid', 'the process change names no structure');
+      }
+      return changeNext(state, {
+        type: 'changeNext',
+        entry: change.entry,
+        ...(change.structure !== undefined ? { structure: change.structure } : {}),
+        ...(change.following !== undefined ? { following: change.following } : {}),
+      });
+    }
+  }
+}
+
+/** Skip the whole current step: the next step starts, or the structure finishes. */
+function processSkipEvents(state: SessionState, context: CommandContext): CommandResult {
+  if (!state.current || state.summary) return reject('invalid', 'the current step is gone');
+  const index = state.stringIndex ?? 0;
+  const entry = state.string.steps[index];
+  const structure = currentStructure(state);
+  const step = currentStep(state);
+  if (!entry || !structure || !step) return reject('invalid', 'the current step is gone');
+  const seatRefusal = sameAsSeatLeaveRefusal(state, step);
+  if (seatRefusal !== null) return seatRefusal;
+  if (state.cohorts) {
+    const last = spanLastStep(state.cohorts);
+    if (entry.run === 'next-step' || last + 1 >= structure.steps.length) {
+      return finishStructure(state, context);
+    }
+    return { ok: true, events: closeAllCohortNodesEvents(state, context, true) };
+  }
+  const close =
+    state.gate && state.gate.closed === null ? gateClosedEvents(state, 'hand', context) : [];
+  const effective = close.length > 0 ? applyEvents(state, close, context.now) : state;
+  const transition = transitionFromStep(effective, context, true);
+  if (transition.ok) return { ok: true, events: [...close, ...transition.events] };
+  if (transition.reason === 'not-last-step') {
+    const finished = finishStructure(effective, context);
+    if (!finished.ok) return finished;
+    return { ok: true, events: [...close, ...finished.events] };
+  }
+  return transition;
+}
+
+/** Start the current step again from its beginning, keeping work already collected. */
+function processRepeatEvents(state: SessionState, context: CommandContext): CommandResult {
+  if (!state.current || state.summary) return reject('invalid', 'the current step is gone');
+  if (state.cohorts) {
+    return reject('invalid', 'repeating a step is not available inside a cohort span');
+  }
+  const index = state.stringIndex ?? 0;
+  const entry = state.string.steps[index];
+  const structure = currentStructure(state);
+  const step = currentStep(state);
+  if (!entry || !structure || !step) return reject('invalid', 'the current step is gone');
+  const stepIndex = state.current.stepIndex;
+  const close =
+    state.gate && state.gate.closed === null ? gateClosedEvents(state, 'hand', context) : [];
+  const base = close.length > 0 ? applyEvents(state, close, context.now) : state;
+  const rotation = rotationAtStart(step, base, index, structure.id, stepIndex);
+  const seats = seatStep({
+    state: base,
+    step,
+    stepIndex,
+    stringIndex: index,
+    structureId: structure.id,
+    previousGroups: base.groups,
+    previousStep: step,
+    rotation,
+    spotlight: spotlightOfStep(step, base.spotlights, index),
+  });
+  const artifacts = [
+    ...carryArtifacts(
+      step,
+      base.artifacts,
+      [],
+      index,
+      base.outputs,
+      stepIdsOf(structure),
+      true,
+      remapGroupOwners(base.groups, seats.groups),
+      structure.steps,
+    ),
+    ...boardNotes(base),
+  ];
+  return {
+    ok: true,
+    events: [
+      ...close,
+      {
+        type: 'stepStarted',
+        structureId: structure.id,
+        stepIndex,
+        stringIndex: index,
+        from: 'repeat',
+        skipped: [],
+        groups: seats.groups,
+        artifacts,
+        timer: runningTimer(step, 1, context, entryStepDurationMs(entry, structure, step)),
+        rotation,
+        roleRound: seats.roleRound,
+        stationWalk: seats.stationWalk,
+      },
+      ...gateOpenEvents(step, index, context.now),
+    ],
+  };
 }
 
 // ------------------------------------------------------------------ timers
@@ -5650,12 +7521,15 @@ function startTimer(state: SessionState, context: CommandContext): CommandResult
       ],
     };
   }
+  const entry = currentEntry(state);
+  const structure = currentStructure(state);
+  const durationMs = entryStepDurationMs(entry, structure, step);
   return {
     ok: true,
     events: [
       {
         type: 'timerChanged',
-        timer: { ...timerOf(step, 1), endsAt: context.now + step.durationMs },
+        timer: { ...timerOf(step, 1, durationMs), endsAt: context.now + durationMs },
       },
     ],
   };
@@ -5836,7 +7710,7 @@ function closeGate(
   if (command.stepId !== undefined && command.stepId !== gate.stepId) {
     return reject('stale-step', `the current step is ${gate.stepId}, not ${command.stepId}`);
   }
-  return { ok: true, events: gateClosedEvents(state, 'hand') };
+  return { ok: true, events: gateClosedEvents(state, 'hand', context) };
 }
 
 /** One day on the host clock: the minimum spacing between two digests to one person. */

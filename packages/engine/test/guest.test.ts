@@ -320,6 +320,70 @@ describe('guest consent and scope', () => {
     );
   });
 
+  it('shows zones in the guest ask and stores a zone on postNote for zoned notes', () => {
+    const plan = oneStep({
+      id: 'guest-zone-plan',
+      steps: [
+        {
+          id: 's1',
+          title: 'Zoned cards',
+          prompt: 'Write a card in a column.',
+          grouping: { kind: 'all' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'cards',
+              kind: {
+                kind: 'notes',
+                zones: [
+                  { id: 'did-well', label: 'Did well' },
+                  { id: 'could-improve', label: 'Could improve' },
+                ],
+              },
+              label: 'Cards',
+              scope: 'participant',
+              carry: 'none',
+              multiple: true,
+            },
+          ],
+          visibility: 'all',
+        },
+      ],
+    });
+    const { host } = session({ plan });
+    expect(invite(host, { artifactId: 'cards' }).accepted).toBe(true);
+    expect(run(host, GUEST_PEER, { type: 'giveConsent' }).accepted).toBe(true);
+    expect(guestViewOf(host.state, GUEST_PEER)?.ask.zones).toEqual([
+      { id: 'did-well', label: 'Did well' },
+      { id: 'could-improve', label: 'Could improve' },
+    ]);
+    expect(
+      run(host, GUEST_PEER, {
+        type: 'postNote',
+        artifactId: 'cards',
+        text: 'Listened well.',
+        zone: 'did-well',
+      }).accepted,
+    ).toBe(true);
+    expect(
+      host.state.artifacts.find(
+        (artifact) => artifact.artifactId === 'cards' && artifact.owner === GUEST_PEER,
+      )?.zone,
+    ).toBe('did-well');
+    expect(
+      run(host, GUEST_PEER, {
+        type: 'postNote',
+        artifactId: 'cards',
+        text: 'Wrong column.',
+        zone: 'no-such-zone',
+      }),
+    ).toMatchObject({ accepted: false, reason: 'invalid' });
+    // A card may still omit the zone; the column is a placement, not a required field.
+    expect(
+      run(host, GUEST_PEER, { type: 'postNote', artifactId: 'cards', text: 'No column.' }).accepted,
+    ).toBe(true);
+  });
+
   it('relays consent with relayedBy and refuses writes when the step is not open', () => {
     const { host } = session();
     expect(invite(host, { seat: SEAT2, artifactId: 'later', stepId: 's2' }).accepted).toBe(true);

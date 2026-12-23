@@ -31,6 +31,7 @@ import {
   harvestOutputIds,
   isCustomStructureId,
   lsStringSchema,
+  migrateLegacyTempoOverrides,
   parseLsString,
   plansFor,
   readStringFile,
@@ -171,6 +172,8 @@ export interface DraftEntry {
   readonly structureId: string;
   /** Override of the structure's own invitation, or undefined to use the definition's. */
   readonly invitation?: string;
+  /** Override of the structure's own step prompt, or undefined to use the definition's. */
+  readonly prompt?: string;
   /** A per-use scale of the structure's step durations, in percent. */
   readonly durationMs: number;
   /**
@@ -310,9 +313,16 @@ export type BuildResult =
 export const DEFAULT_TITLE = 'My LS string';
 export const DEFAULT_INVITATION = 'What do we want to make progress on?';
 
+function copySideBoard(board: SideBoard): SideBoard {
+  return {
+    ...board,
+    ...(board.zones !== undefined ? { zones: board.zones.map((zone) => ({ ...zone })) } : {}),
+  };
+}
+
 /** A fresh copy of the three shipped side boards (ADR 0035 §5). */
 function shippedBoards(): SideBoard[] {
-  return SHIPPED_BOARDS.map((board) => ({ ...board }));
+  return SHIPPED_BOARDS.map(copySideBoard);
 }
 
 /**
@@ -685,14 +695,15 @@ export function setDuration(draft: BuilderDraft, index: number, percent: number)
   return replace(draft, index, { ...entry, durationMs });
 }
 
-/** Replace an entry, dropping empty `invitation` and `tempo` keys so drafts stay comparable. */
+/** Replace an entry, dropping empty `invitation`, `prompt` and `tempo` keys so drafts stay comparable. */
 function replace(draft: BuilderDraft, index: number, entry: DraftEntry): BuilderDraft {
   const entries = draft.entries.map((candidate, position) => {
     if (position !== index) return candidate;
-    const { invitation, tempo, ...rest } = entry;
+    const { invitation, prompt, tempo, ...rest } = entry;
     return {
       ...rest,
       ...(invitation === undefined ? {} : { invitation }),
+      ...(prompt === undefined ? {} : { prompt }),
       ...(tempo === undefined || Object.keys(tempo).length === 0 ? {} : { tempo }),
     };
   });
@@ -1061,7 +1072,7 @@ export function setBoard(draft: BuilderDraft, board: SideBoard, present: boolean
   if (boards.some((candidate) => candidate.id === board.id) || boards.length >= MAX_BOARDS) {
     return draft;
   }
-  return { ...draft, boards: [...boards, { ...board }] };
+  return { ...draft, boards: [...boards, copySideBoard(board)] };
 }
 
 /** Rename one side board, keeping its id and prompt. */
@@ -1247,9 +1258,11 @@ export function noCarryTargetsReason(
   const structure = resolveStructure(structureId, source);
   if (!structure || consumedArtifacts(structure).length > 0) return undefined;
   const first = structure.steps[0];
-  const framing = first?.artifacts.some((artifact) => artifact.writer === 'facilitator') ?? false;
+  const framing = first?.artifacts.find((artifact) => artifact.writer !== undefined);
   if (framing) {
-    return `${structure.title} opens with the facilitator’s framing, so nothing from the step before can be passed into it.`;
+    return framing.writer === 'role'
+      ? `${structure.title} opens with a role holder’s artifact, so nothing from the step before can be passed into it.`
+      : `${structure.title} opens with the facilitator’s framing, so nothing from the step before can be passed into it.`;
   }
   return `${structure.title} takes nothing in from the step before, so there is nothing to map.`;
 }
@@ -1328,7 +1341,7 @@ export function toStringInput(draft: BuilderDraft): unknown {
         }
       : {}),
     ...(draft.boards !== undefined && draft.boards.length > 0
-      ? { boards: draft.boards.map((board) => ({ ...board })) }
+      ? { boards: draft.boards.map(copySideBoard) }
       : {}),
     ...(draft.structures !== undefined && draft.structures.length > 0
       ? { structures: draft.structures.map((structure) => ({ ...structure })) }
@@ -1336,6 +1349,7 @@ export function toStringInput(draft: BuilderDraft): unknown {
     steps: draft.entries.map((entry) => ({
       structureId: entry.structureId,
       ...(entry.invitation !== undefined ? { invitation: entry.invitation } : {}),
+      ...(entry.prompt !== undefined ? { prompt: entry.prompt } : {}),
       // The schema's `durationMs` is a per-use *scale*; 100 is the identity and is omitted so
       // an untouched entry round-trips exactly as the plain structure.
       ...(entry.durationMs !== FULL_DURATION ? { durationMs: entry.durationMs } : {}),
@@ -1501,7 +1515,7 @@ function readStringDocument(text: string): ImportResult | undefined {
 }
 
 /** Rebuild a draft from a validated string. */
-export function draftOf(string: {
+export function draftOf(input: {
   readonly id: string;
   readonly title: string;
   readonly summary: string;
@@ -1512,11 +1526,13 @@ export function draftOf(string: {
   readonly steps: readonly {
     readonly structureId: string;
     readonly invitation?: string;
+    readonly prompt?: string;
     readonly durationMs?: number;
     readonly tempo?: Readonly<Record<string, Tempo>>;
     readonly carryOver: readonly CarryOver[];
   }[];
 }): BuilderDraft {
+  const string = migrateLegacyTempoOverrides(input);
   return {
     id: string.id,
     title: string.title,
@@ -1532,7 +1548,7 @@ export function draftOf(string: {
         }
       : {}),
     ...(string.boards !== undefined && string.boards.length > 0
-      ? { boards: string.boards.map((board) => ({ ...board })) }
+      ? { boards: string.boards.map(copySideBoard) }
       : {}),
     ...(string.structures !== undefined && string.structures.length > 0
       ? { structures: string.structures.map((structure) => ({ ...structure })) }
@@ -1541,6 +1557,7 @@ export function draftOf(string: {
       key: `${step.structureId}-${index + 1}`,
       structureId: step.structureId,
       ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
+      ...(step.prompt !== undefined ? { prompt: step.prompt } : {}),
       durationMs: step.durationMs ?? FULL_DURATION,
       ...(step.tempo !== undefined
         ? (() => {
@@ -1592,31 +1609,34 @@ export function draftFromPlan(plan: {
   readonly steps: readonly {
     readonly structureId: string;
     readonly invitation?: string;
+    readonly prompt?: string;
     readonly tempo?: Readonly<Record<string, Tempo>>;
     readonly carryOver: readonly CarryOver[];
   }[];
   readonly structures?: readonly PlanStructureLike[];
 }): BuilderDraft {
-  const customDefinitions = (plan.structures ?? []).flatMap((structure) => {
+  const migrated = migrateLegacyTempoOverrides(plan);
+  const customDefinitions = (migrated.structures ?? []).flatMap((structure) => {
     const definition = structureDefinitionFromPlan(structure);
     return definition === undefined ? [] : [definition];
   });
   return draftOf({
-    id: plan.id,
-    title: plan.title,
-    summary: plan.summary,
-    invitation: plan.invitation,
-    ...(plan.cadence !== undefined ? { cadence: plan.cadence } : {}),
-    ...(plan.boards !== undefined ? { boards: plan.boards } : {}),
+    id: migrated.id,
+    title: migrated.title,
+    summary: migrated.summary,
+    invitation: migrated.invitation,
+    ...(migrated.cadence !== undefined ? { cadence: migrated.cadence } : {}),
+    ...(migrated.boards !== undefined ? { boards: migrated.boards } : {}),
     ...(customDefinitions.length > 0 ? { structures: customDefinitions } : {}),
-    steps: plan.steps.map((step, index) => {
+    steps: migrated.steps.map((step, index) => {
       const planned =
-        plan.structures?.[index] ??
-        plan.structures?.find((structure) => structure.id === step.structureId);
+        migrated.structures?.[index] ??
+        migrated.structures?.find((structure) => structure.id === step.structureId);
       const definition = resolveStructure(step.structureId);
       return {
         structureId: step.structureId,
         ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
+        ...(step.prompt !== undefined ? { prompt: step.prompt } : {}),
         durationMs: definition && planned ? durationScaleOf(definition, planned) : FULL_DURATION,
         ...(step.tempo !== undefined && Object.keys(step.tempo).length > 0
           ? { tempo: copyTempoRecord(step.tempo) }

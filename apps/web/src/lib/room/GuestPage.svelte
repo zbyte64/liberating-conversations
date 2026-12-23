@@ -9,6 +9,7 @@
     guestNoteCards,
     guestScoreView,
     guestStatusLine,
+    guestZoneOf,
     hasAnswered,
   } from '#lib/guest-view';
 
@@ -28,7 +29,7 @@
       },
     ) => void;
     readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
-    readonly onPostNote: (artifactId: string, text: string) => void;
+    readonly onPostNote: (artifactId: string, text: string, zone?: string) => void;
     readonly onEditNote: (artifactId: string, noteId: string, text: string) => void;
     readonly onDeleteNote: (artifactId: string, noteId: string) => void;
   }
@@ -47,12 +48,15 @@
   }: Props = $props();
 
   let draft = $state('');
+  let zone = $state('');
   let editingId = $state<string | null>(null);
   let editingText = $state('');
 
   const scoreView = $derived(view === null ? null : guestScoreView(view));
   const choiceView = $derived(view === null ? null : guestChoiceView(view));
   const noteCards = $derived(view === null ? [] : guestNoteCards(view));
+  const zones = $derived(view?.ask.zones ?? []);
+  const zonePrompt = $derived(zones.find((column) => column.id === zone)?.prompt);
   const consented = $derived(view?.consented === true);
   const open = $derived(view?.open === true);
   const canWrite = $derived(consented && open);
@@ -61,8 +65,9 @@
     event.preventDefault();
     if (!view || !canWrite) return;
     const text = draft.trim();
-    if (text === '') return;
-    onPostNote(view.ask.artifactId, text);
+    const zones = view.ask.zones ?? [];
+    if (text === '' || (zones.length > 0 && zone === '')) return;
+    onPostNote(view.ask.artifactId, text, zones.length > 0 ? zone : undefined);
     draft = '';
   }
 
@@ -190,6 +195,11 @@
             <ul class="flex flex-col gap-3" data-testid="guest-note-list">
               {#each noteCards as card (card.noteId)}
                 <li class="note-face flex min-w-0 flex-col gap-2" data-testid="guest-note">
+                  {#if view !== null && guestZoneOf(view, card.zone) !== undefined}
+                    <p class="label-caps opacity-75" data-testid="guest-note-zone">
+                      {guestZoneOf(view, card.zone)?.label}
+                    </p>
+                  {/if}
                   {#if editingId === card.noteId}
                     <form
                       class="flex flex-col gap-2"
@@ -248,6 +258,22 @@
 
           {#if canWrite}
             <form class="flex flex-col gap-2" onsubmit={submitNote} data-testid="guest-note-form">
+              {#if zones.length > 0}
+                <label class="flex flex-col gap-1">
+                  <span class="label-caps opacity-80">Column</span>
+                  <select class="select w-full" bind:value={zone} data-testid="guest-zone">
+                    <option value="">Choose a column</option>
+                    {#each zones as column (column.id)}
+                      <option value={column.id}>{column.label}</option>
+                    {/each}
+                  </select>
+                  {#if zonePrompt !== undefined}
+                    <span class="text-xs opacity-75" data-testid="guest-zone-prompt">
+                      {zonePrompt}
+                    </span>
+                  {/if}
+                </label>
+              {/if}
               <label class="flex flex-col gap-1">
                 <span class="label-caps opacity-80">Your answer</span>
                 <textarea
@@ -261,7 +287,7 @@
               <button
                 type="submit"
                 class="btn btn-primary self-start"
-                disabled={draft.trim() === ''}
+                disabled={draft.trim() === '' || ((view.ask.zones?.length ?? 0) > 0 && zone === '')}
                 data-testid="guest-note-send"
               >
                 Send

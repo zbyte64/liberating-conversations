@@ -5,6 +5,18 @@
  */
 import { z } from 'zod';
 
+import { zoneSchema } from './schema.js';
+
+/** True for a real calendar date written `YYYY-MM-DD`. */
+function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (month < 1 || month > 12 || day < 1) return false;
+  return day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
 export const LEDGER_FORMAT = 'libcon.ledger';
 export const LEDGER_VERSION = '0.1';
 
@@ -35,7 +47,25 @@ export const ledgerEntrySchema = z
     text: z.string().min(1).max(LEDGER_TEXT_MAX),
     by: ledgerPersonSchema,
     at: z.number().finite().nonnegative(),
-    status: z.literal('addressed').optional(),
+    /** `addressed`: handled; `retired`: no longer active, kept as record (ADR 0051). */
+    status: z.enum(['addressed', 'retired']).optional(),
+    /** Who set `status` (the retire/reopen mark, ADR 0051). */
+    statusBy: ledgerPersonSchema.optional(),
+    /** The date the entry comes up for review (`YYYY-MM-DD`, ADR 0051). */
+    review: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'a review date is a calendar date in YYYY-MM-DD')
+      .refine(isCalendarDate, { message: 'a review date must be a real calendar date' })
+      .optional(),
+    /** Who set `review` (ADR 0051). */
+    reviewBy: ledgerPersonSchema.optional(),
+    /** The zone the entry sits in on its board, when the board declares zones (ADR 0051). */
+    zone: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,31}$/, 'zone ids are lower-case kebab-case')
+      .optional(),
+    /** A group-consented rule carried as an entry (`lazy-consent`, ADR 0049). */
+    rule: z.literal('lazy-consent').optional(),
   })
   .meta({ id: 'LedgerEntry' });
 
@@ -45,8 +75,26 @@ export const ledgerBoardSchema = z
     id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'board ids are lower-case kebab-case'),
     label: z.string().min(1).max(48),
     prompt: z.string().min(1).max(200).optional(),
+    /** The board's zone columns, when it has them (ADR 0051). */
+    zones: z
+      .array(zoneSchema)
+      .min(1)
+      .max(12)
+      .refine((zones) => new Set(zones.map((zone) => zone.id)).size === zones.length, {
+        message: 'zone ids must be unique',
+      })
+      .optional(),
     entries: z.array(ledgerEntrySchema).max(LEDGER_MAX_ENTRIES_PER_BOARD),
   })
+  .refine(
+    (board) =>
+      board.entries.every(
+        (entry) =>
+          entry.zone === undefined ||
+          (board.zones !== undefined && board.zones.some((zone) => zone.id === entry.zone)),
+      ),
+    { message: 'every entry zone must be declared by its board zones' },
+  )
   .meta({ id: 'LedgerBoard' });
 
 /** One open commitment carried into the next run. */
@@ -57,6 +105,7 @@ export const ledgerCommitmentSchema = z
     due: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, 'a due date is a calendar date in YYYY-MM-DD')
+      .refine(isCalendarDate, { message: 'a due date must be a real calendar date' })
       .optional(),
     helpers: z.array(z.string().min(1).max(80)).max(LEDGER_MAX_HELPERS),
     at: z.number().finite().nonnegative(),

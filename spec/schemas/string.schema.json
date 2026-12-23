@@ -85,6 +85,11 @@
           "minimum": 250,
           "maximum": 3600000
         },
+        "timeBoxMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        },
         "tempo": {
           "type": "object",
           "propertyNames": {
@@ -297,12 +302,49 @@
         },
         "keep": {
           "type": "boolean"
+        },
+        "zones": {
+          "minItems": 1,
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Zone"
+          }
         }
       },
       "required": [
         "id",
         "label"
       ]
+    },
+    "Zone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false
     },
     "StructureDefinition": {
       "type": "object",
@@ -407,6 +449,9 @@
               "maxLength": 400
             }
           }
+        },
+        "expands": {
+          "$ref": "#/$defs/Expansion"
         },
         "steps": {
           "minItems": 1,
@@ -602,6 +647,87 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,31}$"
     },
+    "Expansion": {
+      "type": "object",
+      "properties": {
+        "topics": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "consent": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "routes": {
+          "type": "object",
+          "properties": {
+            "report": {
+              "type": "string",
+              "minLength": 2,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "explore": {
+              "type": "string",
+              "minLength": 2,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "decide": {
+              "type": "string",
+              "minLength": 2,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            }
+          },
+          "required": [
+            "report",
+            "explore",
+            "decide"
+          ],
+          "additionalProperties": false
+        },
+        "defaultOutcome": {
+          "$ref": "#/$defs/TopicOutcome"
+        },
+        "defaultMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "minMinutes": {
+          "type": "object",
+          "properties": {
+            "report": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "explore": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "decide": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "topics",
+        "consent",
+        "routes"
+      ],
+      "additionalProperties": false,
+      "description": "The rule that expands a consented agenda into items."
+    },
+    "TopicOutcome": {
+      "type": "string",
+      "enum": [
+        "report",
+        "explore",
+        "decide"
+      ]
+    },
     "StructureStep": {
       "type": "object",
       "properties": {
@@ -705,13 +831,50 @@
               "enum": [
                 "rotate",
                 "chosen",
-                "open"
+                "open",
+                "derived"
               ]
             },
             "seats": {
               "type": "integer",
-              "minimum": 3,
+              "minimum": 1,
               "maximum": 8
+            },
+            "sameAs": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "from": {
+              "type": "object",
+              "properties": {
+                "artifact": {
+                  "$ref": "#/$defs/ArtifactId"
+                },
+                "column": {
+                  "$ref": "#/$defs/ArtifactId"
+                },
+                "fallback": {
+                  "type": "object",
+                  "properties": {
+                    "artifact": {
+                      "$ref": "#/$defs/ArtifactId"
+                    },
+                    "column": {
+                      "$ref": "#/$defs/ArtifactId"
+                    }
+                  },
+                  "required": [
+                    "artifact",
+                    "column"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "artifact",
+                "column"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -753,6 +916,15 @@
         },
         "skipWhenWhole": {
           "type": "boolean"
+        },
+        "speakingOrder": {
+          "$ref": "#/$defs/SpeakingOrder"
+        },
+        "loop": {
+          "$ref": "#/$defs/StepLoop"
+        },
+        "recordDecisions": {
+          "$ref": "#/$defs/ArtifactId"
         }
       },
       "required": [
@@ -1005,14 +1177,19 @@
         "writer": {
           "type": "string",
           "enum": [
-            "facilitator"
+            "facilitator",
+            "role"
           ]
         },
         "hiddenFrom": {
           "type": "string",
           "enum": [
-            "client"
+            "client",
+            "role"
           ]
+        },
+        "readOnly": {
+          "type": "boolean"
         },
         "label": {
           "type": "string",
@@ -1048,6 +1225,10 @@
             "kind": {
               "type": "string",
               "const": "notes"
+            },
+            "topic": {
+              "type": "boolean",
+              "const": true
             },
             "attachTo": {
               "$ref": "#/$defs/ArtifactId"
@@ -1117,6 +1298,29 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 300
+            },
+            "versioned": {
+              "type": "boolean"
+            },
+            "review": {
+              "type": "boolean"
+            },
+            "driver": {
+              "type": "boolean"
+            },
+            "rules": {
+              "minItems": 1,
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "lazy-consent"
+                ]
+              }
+            },
+            "retires": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -1507,35 +1711,6 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,31}$"
     },
-    "Zone": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,31}$"
-        },
-        "label": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 48
-        },
-        "prompt": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 160
-        },
-        "capacity": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        }
-      },
-      "required": [
-        "id",
-        "label"
-      ],
-      "additionalProperties": false
-    },
     "ScoreScale": {
       "type": "string",
       "enum": [
@@ -1641,7 +1816,8 @@
           "enum": [
             "tick",
             "text",
-            "score"
+            "score",
+            "person"
           ]
         }
       },
@@ -1737,7 +1913,8 @@
             "verdict-board",
             "statement-builder",
             "grid-board",
-            "score-board"
+            "score-board",
+            "side-boards"
           ]
         },
         "artifacts": {
@@ -1795,6 +1972,54 @@
       ],
       "additionalProperties": false,
       "description": "The purpose-built visual surface a step renders."
+    },
+    "SpeakingOrder": {
+      "type": "object",
+      "properties": {
+        "noPass": {
+          "type": "boolean"
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600
+        }
+      },
+      "description": "A spoken round a step asks for."
+    },
+    "StepLoop": {
+      "type": "object",
+      "properties": {
+        "while": {
+          "type": "string",
+          "const": "consent-unresolved"
+        },
+        "proposals": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "questions": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "resolve": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "onlyUnresolved": {
+          "type": "boolean"
+        },
+        "max": {
+          "default": 3,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "while",
+        "proposals"
+      ],
+      "description": "A published loop rule on a step."
     }
   }
 }

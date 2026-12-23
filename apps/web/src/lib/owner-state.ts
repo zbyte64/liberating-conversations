@@ -9,6 +9,7 @@
  */
 import { deriveRoomKey, open, seal, utf8, type SealedPayload } from '@libcon/protocol';
 import type { SequencedEvent, SessionState } from '@libcon/engine';
+import { migrateLegacyTempoOverrides } from '@libcon/structures';
 
 /** What the owner's tab keeps: the state at its committed seq, plus the events that lead to it. */
 export interface OwnerSnapshot {
@@ -81,10 +82,14 @@ async function decryptRecord(
     const recordState = state as Record<string, unknown>;
     if (recordState['sessionId'] !== roomId || typeof recordState['seq'] !== 'number') return null;
     const log = Array.isArray(data['log']) ? (data['log'] as SequencedEvent[]) : [];
+    const saved = state as SessionState;
     return {
       roomId,
       savedAt: stored['savedAt'],
-      state: state as SessionState,
+      state:
+        saved.string === undefined
+          ? saved
+          : { ...saved, string: migrateLegacyTempoOverrides(saved.string) },
       log,
     };
   } catch {

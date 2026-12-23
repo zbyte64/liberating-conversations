@@ -184,6 +184,7 @@
       }
 
       textarea,
+      select,
       input[type='text'],
       input[type='password'] {
         width: 100%;
@@ -209,6 +210,7 @@
       }
 
       textarea:focus-visible,
+      select:focus-visible,
       input:focus-visible,
       button:focus-visible,
       .choice:has(input:focus-visible) {
@@ -546,12 +548,25 @@
           { id: 'not-yet', label: 'Not yet' },
           { id: 'object', label: 'Object' },
         ];
+        var STRATEGY_OPTIONS = [
+          { id: 'modify', label: 'Modify the proposal' },
+          { id: 'shorter-term', label: 'Shorten the term' },
+          { id: 'measure', label: 'Measure the concern' },
+          { id: 'defer', label: 'Defer' },
+        ];
         var PHASE_LABELS = {
           propose: 'Compose',
+          clarify: 'Clarifying questions',
+          reactions: 'Quick reactions',
           consent: 'Consent',
+          resolve: 'Resolve objections',
+          reconsent: 'Re-consent',
+          decide: 'Record decisions',
           revealed: 'Revealed',
           closed: 'Closed',
         };
+        var CONSENT_LINE =
+          'Consent to what you can live with, not only what you prefer. Agree if you can live with it; not yet asks to be heard; object blocks until the room amends it.';
         var DEFAULT_PREFIX = 'We propose that ';
         var DEFAULT_PRIVACY =
           'Your answers are stored in the Artifact, readable by the operator; sealing is a rule of the page, not encryption.';
@@ -563,7 +578,14 @@
           roundSignature: null,
           roundError: '',
           proposals: [],
+          questions: [],
+          replies: [],
+          reactions: {},
           consent: {},
+          reconsent: {},
+          amendments: [],
+          confirmations: {},
+          proposalEdits: {},
           draft: '',
           busy: false,
           storageReady: false,
@@ -736,33 +758,180 @@
           return null;
         }
 
+        function contribKey(name) {
+          return 'contrib/' + state.prefix + '/' + name;
+        }
+
+        function myPeerId() {
+          return state.prefix ? 'm-' + state.prefix : null;
+        }
+
+        function isRecord(value) {
+          return typeof value === 'object' && value !== null && !Array.isArray(value);
+        }
+
+        function asArray(value) {
+          return Array.isArray(value) ? value : [];
+        }
+
+        function positiveVersion(value) {
+          var version = Number(value);
+          return Number.isFinite(version) && version > 0 ? Math.floor(version) : 1;
+        }
+
+        function normalizeChoiceEntry(value) {
+          if (typeof value === 'string') {
+            var option = normalizeConsentOption(value);
+            return option ? { option: option, version: 1 } : null;
+          }
+          if (!isRecord(value)) return null;
+          var entryOption = normalizeConsentOption(value.option);
+          if (!entryOption) return null;
+          return { option: entryOption, version: positiveVersion(value.version) };
+        }
+
+        function normalizeChoiceMap(raw) {
+          var cleaned = {};
+          if (!isRecord(raw)) return cleaned;
+          Object.keys(raw).forEach(function (noteId) {
+            var entry = normalizeChoiceEntry(raw[noteId]);
+            if (entry) cleaned[noteId] = entry;
+          });
+          return cleaned;
+        }
+
+        function normalizeTextMap(raw) {
+          var cleaned = {};
+          if (!isRecord(raw)) return cleaned;
+          Object.keys(raw).forEach(function (key) {
+            if (typeof raw[key] === 'string' && raw[key].trim() !== '') {
+              cleaned[key] = raw[key];
+            }
+          });
+          return cleaned;
+        }
+
+        function normalizeProposalQuestions(raw) {
+          return asArray(raw)
+            .filter(function (item) {
+              return (
+                isRecord(item) &&
+                typeof item.proposalId === 'string' &&
+                typeof item.text === 'string' &&
+                item.text.trim() !== ''
+              );
+            })
+            .map(function (item) {
+              return { proposalId: String(item.proposalId), text: String(item.text) };
+            });
+        }
+
+        function normalizeReplyDrafts(raw) {
+          return asArray(raw)
+            .filter(function (item) {
+              return (
+                isRecord(item) &&
+                typeof item.replyTo === 'string' &&
+                typeof item.text === 'string' &&
+                item.text.trim() !== ''
+              );
+            })
+            .map(function (item) {
+              return {
+                replyTo: String(item.replyTo),
+                proposalId:
+                  typeof item.proposalId === 'string' ? String(item.proposalId) : '',
+                text: String(item.text),
+              };
+            });
+        }
+
+        function normalizeAmendmentDrafts(raw) {
+          var cleaned = [];
+          asArray(raw).forEach(function (item) {
+            if (
+              !isRecord(item) ||
+              typeof item.proposalId !== 'string' ||
+              typeof item.text !== 'string' ||
+              item.text.trim() === ''
+            ) {
+              return;
+            }
+            var strategy = normalizeStrategyOption(item.strategy);
+            cleaned.push({
+              key:
+                typeof item.key === 'string' && item.key !== ''
+                  ? item.key
+                  : String(cleaned.length + 1),
+              proposalId: String(item.proposalId),
+              text: String(item.text),
+              strategy: strategy || 'modify',
+            });
+          });
+          return cleaned;
+        }
+
+        function normalizeConfirmations(raw) {
+          var cleaned = {};
+          if (!isRecord(raw)) return cleaned;
+          Object.keys(raw).forEach(function (noteId) {
+            var version = Number(raw[noteId]);
+            if (Number.isFinite(version) && version > 0) {
+              cleaned[noteId] = Math.floor(version);
+            }
+          });
+          return cleaned;
+        }
+
+        function normalizeStrategyOption(value) {
+          if (typeof value !== 'string') return null;
+          var found = STRATEGY_OPTIONS.some(function (option) {
+            return option.id === value;
+          });
+          return found ? value : null;
+        }
+
         async function loadOwnContributions() {
           if (!state.prefix) {
             state.proposals = [];
+            state.questions = [];
+            state.replies = [];
+            state.reactions = {};
             state.consent = {};
+            state.reconsent = {};
+            state.amendments = [];
+            state.confirmations = {};
+            state.proposalEdits = {};
             return;
           }
-          var proposalKey = 'contrib/' + state.prefix + '/proposals';
-          var consentKey = 'contrib/' + state.prefix + '/consent';
-          var proposalsRaw = await readSharedKey(proposalKey);
-          var consentRaw = await readSharedKey(consentKey);
-
-          var proposals = parseJson(proposalsRaw, []);
-          state.proposals = Array.isArray(proposals)
-            ? proposals.filter(function (item) {
-                return typeof item === 'string';
-              })
-            : [];
-
-          var consent = parseJson(consentRaw, {});
-          var cleaned = {};
-          if (consent && typeof consent === 'object' && !Array.isArray(consent)) {
-            Object.keys(consent).forEach(function (noteId) {
-              var option = normalizeConsentOption(consent[noteId]);
-              if (option) cleaned[noteId] = option;
-            });
-          }
-          state.consent = cleaned;
+          var proposals = parseJson(await readSharedKey(contribKey('proposals')), []);
+          state.proposals = asArray(proposals).filter(function (item) {
+            return typeof item === 'string';
+          });
+          state.questions = normalizeProposalQuestions(
+            parseJson(await readSharedKey(contribKey('questions')), []),
+          );
+          state.replies = normalizeReplyDrafts(
+            parseJson(await readSharedKey(contribKey('replies')), []),
+          );
+          state.reactions = normalizeTextMap(
+            parseJson(await readSharedKey(contribKey('reactions')), {}),
+          );
+          state.consent = normalizeChoiceMap(
+            parseJson(await readSharedKey(contribKey('consent')), {}),
+          );
+          state.reconsent = normalizeChoiceMap(
+            parseJson(await readSharedKey(contribKey('reconsent')), {}),
+          );
+          state.amendments = normalizeAmendmentDrafts(
+            parseJson(await readSharedKey(contribKey('amendments')), []),
+          );
+          state.confirmations = normalizeConfirmations(
+            parseJson(await readSharedKey(contribKey('confirmations')), {}),
+          );
+          state.proposalEdits = normalizeTextMap(
+            parseJson(await readSharedKey(contribKey('proposalEdits')), {}),
+          );
         }
 
         function currentRound() {
@@ -796,6 +965,98 @@
           return round.proposals.filter(function (proposal) {
             return proposal && typeof proposal === 'object' && typeof proposal.text === 'string';
           });
+        }
+
+        function consentOptionsOf(round) {
+          if (round && Array.isArray(round.options) && round.options.length > 0) {
+            var options = round.options
+              .filter(function (option) {
+                return (
+                  isRecord(option) &&
+                  normalizeConsentOption(option.id) !== null &&
+                  typeof option.label === 'string'
+                );
+              })
+              .map(function (option) {
+                return { id: normalizeConsentOption(option.id), label: String(option.label) };
+              });
+            if (options.length > 0) return options;
+          }
+          return OPTIONS;
+        }
+
+        function strategyOptionsOf(round) {
+          if (round && Array.isArray(round.strategyOptions) && round.strategyOptions.length > 0) {
+            var options = round.strategyOptions
+              .filter(function (option) {
+                return (
+                  isRecord(option) &&
+                  typeof option.id === 'string' &&
+                  option.id !== '' &&
+                  typeof option.label === 'string'
+                );
+              })
+              .map(function (option) {
+                return { id: String(option.id), label: String(option.label) };
+              });
+            if (options.length > 0) return options;
+          }
+          return STRATEGY_OPTIONS;
+        }
+
+        function optionLabel(id, options) {
+          var list = options || OPTIONS;
+          var found = list.find(function (option) {
+            return option.id === id;
+          });
+          if (found) return found.label;
+          var standard = OPTIONS.find(function (option) {
+            return option.id === id;
+          });
+          return standard ? standard.label : id;
+        }
+
+        function personName(round, peer) {
+          if (round && isRecord(round.people) && typeof round.people[peer] === 'string') {
+            return round.people[peer];
+          }
+          return String(peer);
+        }
+
+        function namesOf(round, peers) {
+          var list = asArray(peers).filter(function (peer) {
+            return typeof peer === 'string' && peer !== '';
+          });
+          if (list.length === 0) return '';
+          return list
+            .map(function (peer) {
+              return personName(round, peer);
+            })
+            .join(', ');
+        }
+
+        function proposalVersion(proposal) {
+          return positiveVersion(proposal.version);
+        }
+
+        function isOwnProposal(round, proposal) {
+          var me = myPeerId();
+          if (me === null) return false;
+          if (typeof proposal.owner === 'string' && proposal.owner !== '') {
+            return proposal.owner === me;
+          }
+          if (round && isRecord(round.people) && typeof round.people[me] === 'string') {
+            return proposal.author === round.people[me];
+          }
+          return false;
+        }
+
+        function proposalById(round, noteId) {
+          var list = proposalsOf(round);
+          for (var index = 0; index < list.length; index += 1) {
+            if (String(list[index].noteId) === String(noteId)) return list[index];
+          }
+          return null;
         }
 
         function tallyCountsOf(tallies, noteId) {
@@ -838,53 +1099,293 @@
           return counts;
         }
 
-        function verdictOf(counts) {
-          var total = counts.agree + counts['not-yet'] + counts.object;
-          if (total === 0) {
-            return {
-              outcome: 'unanswered',
-              label: 'No one responded',
-              detail: 'Unanswered is never agreed.',
-              className: 'verdict-unanswered',
-            };
-          }
-          if (counts.object > 0) {
-            var objections =
-              counts.object + (counts.object === 1 ? ' objection' : ' objections');
-            var detail =
-              counts['not-yet'] > 0
-                ? objections +
-                  '; ' +
-                  counts['not-yet'] +
-                  (counts['not-yet'] === 1 ? ' person' : ' people') +
-                  ' asked to be heard first.'
-                : objections + '.';
-            return {
-              outcome: 'objected',
-              label: 'Objected',
-              detail: detail,
-              className: 'verdict-objected',
-            };
-          }
+        function tallyInfoOf(round, proposal) {
+          var noteId = String(proposal.noteId);
+          var entry = round && isRecord(round.tallies) ? round.tallies[noteId] : undefined;
+          var entryObject = isRecord(entry) ? entry : {};
+          var counts = tallyCountsOf(round ? round.tallies : null, noteId);
+          var outcome =
+            typeof proposal.outcome === 'string'
+              ? proposal.outcome
+              : typeof entryObject.outcome === 'string'
+                ? entryObject.outcome
+                : null;
+          var noAnswer = Array.isArray(proposal.noAnswer)
+            ? proposal.noAnswer
+            : Array.isArray(entryObject.noAnswer)
+              ? entryObject.noAnswer
+              : [];
+          var lazyConsent = Array.isArray(proposal.lazyConsent)
+            ? proposal.lazyConsent
+            : Array.isArray(entryObject.lazyConsent)
+              ? entryObject.lazyConsent
+              : [];
+          var superseded = Array.isArray(proposal.superseded)
+            ? proposal.superseded
+            : Array.isArray(entryObject.superseded)
+              ? entryObject.superseded
+              : [];
+          var version =
+            proposal.version !== undefined
+              ? positiveVersion(proposal.version)
+              : entryObject.version !== undefined
+                ? positiveVersion(entryObject.version)
+                : 1;
           return {
-            outcome: 'agreed',
-            label: 'Agreed',
-            detail:
-              counts['not-yet'] > 0
-                ? 'No objections; ' +
-                  counts['not-yet'] +
-                  (counts['not-yet'] === 1 ? ' person' : ' people') +
-                  ' asked to be heard first.'
-                : 'No objections.',
-            className: 'verdict-agreed',
+            counts: counts,
+            outcome: outcome,
+            noAnswer: noAnswer,
+            lazyConsent: lazyConsent,
+            superseded: superseded,
+            version: version,
+            confirmed: proposal.confirmed === true || entryObject.confirmed === true,
           };
         }
 
-        function optionLabel(id) {
-          var found = OPTIONS.find(function (option) {
-            return option.id === id;
-          });
-          return found ? found.label : id;
+        function verdictOf(proposal, info) {
+          var counts = info.counts || { agree: 0, 'not-yet': 0, object: 0 };
+          var outcome = info.outcome;
+          var total = counts.agree + counts['not-yet'] + counts.object;
+          if (!outcome) {
+            if (counts.object > 0) outcome = 'objected';
+            else if (counts['not-yet'] > 0) outcome = 'clarify';
+            else if (info.noAnswer.length > 0) outcome = 'waiting';
+            else if (counts.agree > 0) outcome = 'agreed';
+            else outcome = 'unanswered';
+          }
+          if (outcome === 'pending') {
+            return {
+              outcome: 'pending',
+              label: 'Waiting for the reveal',
+              detail: 'Tallies open when the step ends.',
+              className: 'verdict-pending',
+            };
+          }
+          if (outcome === 'agreed') {
+            var agreedDetail = 'Everyone eligible agreed.';
+            if (info.lazyConsent.length > 0) {
+              agreedDetail +=
+                ' ' +
+                info.lazyConsent.length +
+                (info.lazyConsent.length === 1 ? ' person was' : ' people were') +
+                ' counted as consent by the room’s lazy-consent rule.';
+            }
+            return {
+              outcome: 'agreed',
+              label: 'Agreed',
+              detail: agreedDetail,
+              className: 'verdict-agreed',
+            };
+          }
+          if (outcome === 'clarify') {
+            var asked = counts['not-yet'];
+            return {
+              outcome: 'clarify',
+              label: 'Back to questions',
+              detail:
+                (asked > 0
+                  ? asked + (asked === 1 ? ' person chose' : ' people chose') + ' not yet'
+                  : 'Someone chose not yet') +
+                '; the proposal returns to clarifying questions.',
+              className: 'verdict-pending',
+            };
+          }
+          if (outcome === 'objected') {
+            var objections = counts.object > 0 ? counts.object : 1;
+            return {
+              outcome: 'objected',
+              label: 'Objected',
+              detail:
+                objections +
+                (objections === 1 ? ' objection' : ' objections') +
+                '. The room resolves objections together.',
+              className: 'verdict-objected',
+            };
+          }
+          if (outcome === 'awaiting') {
+            return {
+              outcome: 'awaiting',
+              label: 'Awaiting resolution',
+              detail:
+                'Waiting for the objector to clear the objection and the proposer to confirm the amended text.',
+              className: 'verdict-pending',
+            };
+          }
+          if (outcome === 'deferred') {
+            return {
+              outcome: 'deferred',
+              label: 'Deferred',
+              detail: 'Deferred by agreement; not adopted this round.',
+              className: 'verdict-pending',
+            };
+          }
+          if (outcome === 'waiting') {
+            var missing = info.noAnswer.length;
+            return {
+              outcome: 'waiting',
+              label: 'Waiting for answers',
+              detail:
+                (missing > 0
+                  ? missing + (missing === 1 ? ' person has' : ' people have') + ' not answered yet'
+                  : 'Someone has not answered yet') +
+                '; silence is not consent.',
+              className: 'verdict-pending',
+            };
+          }
+          return {
+            outcome: 'unanswered',
+            label: 'No answer yet',
+            detail:
+              total === 0
+                ? 'Nobody answered; unanswered is never agreed.'
+                : 'No answer yet; silence is not consent.',
+            className: 'verdict-unanswered',
+          };
+        }
+
+        function proposalMetaParts(round, proposal) {
+          var parts = [];
+          if (typeof proposal.author === 'string' && proposal.author.trim() !== '') {
+            parts.push('Proposed by ' + proposal.author.trim());
+          }
+          if (typeof proposal.driver === 'string' && proposal.driver.trim() !== '') {
+            parts.push('Driver: ' + proposal.driver.trim());
+          }
+          if (typeof proposal.review === 'string' && proposal.review.trim() !== '') {
+            parts.push('Review: ' + proposal.review.trim());
+          }
+          if (proposal.rule === 'lazy-consent') {
+            parts.push('Rule: lazy consent');
+          }
+          if (proposal.decision !== undefined) {
+            parts.push('Recorded decision');
+          }
+          if (proposalVersion(proposal) > 1 || proposal.version !== undefined) {
+            parts.push('Version ' + proposalVersion(proposal));
+          }
+          return parts;
+        }
+
+        function proposalMetaLine(round, proposal) {
+          var parts = proposalMetaParts(round, proposal);
+          if (round && isRecord(round.people) && typeof proposal.owner === 'string') {
+            var mapped = round.people[proposal.owner];
+            if (
+              typeof mapped === 'string' &&
+              mapped !== '' &&
+              parts.indexOf('Proposed by ' + proposal.author) === -1 &&
+              typeof proposal.author !== 'string'
+            ) {
+              parts.unshift('Proposed by ' + mapped);
+            }
+          }
+          return parts.join(' · ');
+        }
+
+        function appendProposalMeta(card, round, proposal) {
+          var meta = proposalMetaLine(round, proposal);
+          if (meta !== '') {
+            card.appendChild(el('p', { class: 'meta', text: meta }));
+          }
+        }
+
+        function appendOwnAnswer(card, map, proposal, options) {
+          var noteId = String(proposal.noteId);
+          var stored = map[noteId];
+          if (!stored) return;
+          if (stored.version !== proposalVersion(proposal)) {
+            card.appendChild(
+              el('p', {
+                class: 'own-answer',
+                text:
+                  'Your earlier answer (version ' +
+                  stored.version +
+                  ') does not count for version ' +
+                  proposalVersion(proposal) +
+                  '; choose again.',
+              }),
+            );
+            return;
+          }
+          card.appendChild(
+            el('p', {
+              class: 'own-answer',
+              text: 'Your answer: ' + optionLabel(stored.option, options),
+            }),
+          );
+        }
+
+        function appendTallyResult(card, round, proposal) {
+          var info = tallyInfoOf(round, proposal);
+          if (info.counts === null && info.outcome === null) return;
+          var counts = info.counts || { agree: 0, 'not-yet': 0, object: 0 };
+          var verdict = verdictOf(proposal, info);
+          var options = consentOptionsOf(round);
+          card.appendChild(
+            el(
+              'dl',
+              { class: 'tallies' },
+              options.map(function (option) {
+                return el(
+                  'div',
+                  { class: 'tally' },
+                  el('dt', { text: option.label }),
+                  el('dd', { text: String(counts[option.id] || 0) }),
+                );
+              }),
+            ),
+          );
+          card.appendChild(
+            el(
+              'div',
+              { class: 'verdict-row' },
+              el('span', { class: 'verdict ' + verdict.className, text: verdict.label }),
+              el('p', { class: 'verdict-detail', text: verdict.detail }),
+            ),
+          );
+          if (info.lazyConsent.length > 0) {
+            card.appendChild(
+              el('p', {
+                class: 'meta',
+                text:
+                  'Counted as consent by the lazy-consent rule: ' +
+                  namesOf(round, info.lazyConsent) +
+                  '.',
+              }),
+            );
+          }
+          if (info.noAnswer.length > 0) {
+            card.appendChild(
+              el('p', {
+                class: 'meta',
+                text: 'No answer yet: ' + namesOf(round, info.noAnswer) + '.',
+              }),
+            );
+          }
+          if (info.superseded.length > 0) {
+            var replaced = el('div', { class: 'meta' }, el('strong', { text: 'Earlier tally:' }));
+            info.superseded.forEach(function (old) {
+              var oldCounts = tallyCountsOf(
+                { [String(proposal.noteId)]: old.tallies || old },
+                String(proposal.noteId),
+              ) || { agree: 0, 'not-yet': 0, object: 0 };
+              replaced.appendChild(
+                el('p', {
+                  class: 'meta',
+                  text:
+                    'Version ' +
+                    positiveVersion(old.version) +
+                    ' tally (superseded): ' +
+                    options
+                      .map(function (option) {
+                        return option.label + ': ' + (oldCounts[option.id] || 0);
+                      })
+                      .join(', '),
+                }),
+              );
+            });
+            card.appendChild(replaced);
+          }
         }
 
         function privacyBand(round) {
@@ -984,7 +1485,12 @@
           main.appendChild(privacyBand(activeRound));
 
           if (activeRound.phase === 'propose') renderPropose(activeRound);
-          else if (activeRound.phase === 'consent') renderConsent(activeRound);
+          else if (activeRound.phase === 'clarify') renderClarify(activeRound);
+          else if (activeRound.phase === 'reactions') renderReactions(activeRound);
+          else if (activeRound.phase === 'consent') renderConsent(activeRound, 'consent');
+          else if (activeRound.phase === 'resolve') renderResolve(activeRound);
+          else if (activeRound.phase === 'reconsent') renderConsent(activeRound, 'reconsent');
+          else if (activeRound.phase === 'decide') renderDecide(activeRound);
           else if (activeRound.phase === 'revealed') renderRevealed(activeRound);
           else if (activeRound.phase === 'closed') renderClosed(activeRound);
           else {
@@ -1153,69 +1659,680 @@
           main.appendChild(el('div', { class: 'stack' }, form));
         }
 
-        function renderConsent(round) {
-          main.appendChild(el('h1', { text: 'Consent round' }));
+        function appendPrompt(round) {
           if (typeof round.prompt === 'string' && round.prompt.trim() !== '') {
             main.appendChild(el('p', { class: 'prompt', text: round.prompt }));
           }
+        }
+
+        function appendRoundRule(round) {
+          if (!round || !isRecord(round.lazyConsentRule)) return;
+          var rule = round.lazyConsentRule;
+          if (typeof rule.text !== 'string' || rule.text.trim() === '') return;
+          main.appendChild(
+            el(
+              'p',
+              { class: 'privacy' },
+              el('strong', { text: 'Room rule. ' }),
+              '“' + rule.text.trim() + '”',
+              typeof rule.by === 'string' && rule.by.trim() !== ''
+                ? ' (agreed by the room, proposed by ' + rule.by.trim() + ').'
+                : ' (agreed by the room).',
+              ' At the gate deadline, silence on this step counts as consent for the stated proposal version; without this rule it stays no answer yet.',
+            ),
+          );
+        }
+
+        function appendLoopRule(round) {
+          if (!round || !isRecord(round.loop)) return;
+          var rawMax = Number(round.loop.max);
+          var max = Number.isFinite(rawMax) && rawMax >= 1 ? Math.floor(rawMax) : 3;
+          var rawPasses = Number(round.loop.passes);
+          var passes =
+            Number.isFinite(rawPasses) && rawPasses >= 1 ? ' (pass ' + Math.floor(rawPasses) + ' of ' + max + ')' : '';
           main.appendChild(
             el('p', {
               class: 'muted',
-              text: 'Choose Agree, Not yet, or Object for each proposal. Only you see your answers until the reveal.',
+              'data-testid': 'loop-rule',
+              text:
+                'This consent loop runs at most ' +
+                max +
+                (max === 1 ? ' pass' : ' passes') +
+                ' by rule' +
+                passes +
+                '; after that unresolved proposals stay unrecorded and the round moves to decisions.',
             }),
           );
+        }
 
-          var proposals = proposalsOf(round);
-          if (proposals.length === 0) {
-            main.appendChild(
-              el('p', {
-                class: 'muted',
-                text: 'No proposals are open yet. They appear here once the steward publishes them.',
-              }),
-            );
-            return;
-          }
+        function roundQuestionsOf(round) {
+          return asArray(round.questions)
+            .filter(function (item) {
+              return (
+                isRecord(item) &&
+                typeof item.text === 'string' &&
+                typeof item.proposalId === 'string'
+              );
+            })
+            .map(function (item) {
+              return {
+                noteId: typeof item.noteId === 'string' ? item.noteId : '',
+                proposalId: String(item.proposalId),
+                text: String(item.text),
+                author: typeof item.author === 'string' ? item.author : '',
+                owner: typeof item.owner === 'string' ? item.owner : '',
+              };
+            });
+        }
 
-          proposals.forEach(function (proposal, index) {
-            var noteId = String(proposal.noteId);
-            var current = state.consent[noteId];
-            var fieldset = el('fieldset', {});
-            fieldset.appendChild(
-              el('legend', { class: 'sr-only', text: 'Your answer for proposal ' + (index + 1) }),
-            );
-            var choices = el('div', { class: 'choices' });
-            OPTIONS.forEach(function (option) {
-              var radioId = 'consent-' + index + '-' + option.id;
-              var radio = el('input', {
-                id: radioId,
-                type: 'radio',
-                name: 'consent-' + index,
-                value: option.id,
-              });
-              radio.checked = current === option.id;
-              radio.disabled = state.busy;
-              radio.addEventListener('change', function () {
-                if (radio.checked) setConsent(noteId, option.id);
-              });
-              var label = el(
+        function roundRepliesOf(round) {
+          return asArray(round.replies)
+            .filter(function (item) {
+              return (
+                isRecord(item) &&
+                typeof item.text === 'string' &&
+                typeof item.replyTo === 'string'
+              );
+            })
+            .map(function (item) {
+              return {
+                noteId: typeof item.noteId === 'string' ? item.noteId : '',
+                replyTo: String(item.replyTo),
+                text: String(item.text),
+                author: typeof item.author === 'string' ? item.author : '',
+                owner: typeof item.owner === 'string' ? item.owner : '',
+              };
+            });
+        }
+
+        function roundReactionsOf(round) {
+          return asArray(round.reactions)
+            .filter(function (item) {
+              return (
+                isRecord(item) &&
+                typeof item.text === 'string' &&
+                typeof item.proposalId === 'string'
+              );
+            })
+            .map(function (item) {
+              return {
+                noteId: typeof item.noteId === 'string' ? item.noteId : '',
+                proposalId: String(item.proposalId),
+                text: String(item.text),
+                author: typeof item.author === 'string' ? item.author : '',
+                owner: typeof item.owner === 'string' ? item.owner : '',
+              };
+            });
+        }
+
+        function roundAmendmentsOf(round) {
+          return asArray(round.amendments)
+            .filter(function (item) {
+              return (
+                isRecord(item) &&
+                typeof item.text === 'string' &&
+                typeof item.proposalId === 'string'
+              );
+            })
+            .map(function (item) {
+              return {
+                noteId: typeof item.noteId === 'string' ? item.noteId : '',
+                proposalId: String(item.proposalId),
+                text: String(item.text),
+                author: typeof item.author === 'string' ? item.author : '',
+                owner: typeof item.owner === 'string' ? item.owner : '',
+                strategy: typeof item.strategy === 'string' ? item.strategy : '',
+                strategyLabel:
+                  typeof item.strategyLabel === 'string' ? item.strategyLabel : '',
+              };
+            });
+        }
+
+        function roundDecisionsOf(round) {
+          return asArray(round.decisions)
+            .filter(function (item) {
+              return isRecord(item) && typeof item.text === 'string';
+            })
+            .map(function (item) {
+              return {
+                noteId: typeof item.noteId === 'string' ? item.noteId : '',
+                text: String(item.text),
+                author: typeof item.author === 'string' ? item.author : '',
+                review: typeof item.review === 'string' ? item.review : '',
+                rule: item.rule === 'lazy-consent' ? 'lazy-consent' : '',
+              };
+            });
+        }
+
+        function choiceFieldset(round, proposal, artifactKey, index) {
+          var noteId = String(proposal.noteId);
+          var version = proposalVersion(proposal);
+          var map = artifactKey === 'reconsent' ? state.reconsent : state.consent;
+          var stored = map[noteId];
+          var current = stored && stored.version === version ? stored.option : null;
+          var options = consentOptionsOf(round);
+          var fieldset = el('fieldset', {});
+          fieldset.appendChild(
+            el('legend', { class: 'sr-only', text: 'Your answer for proposal ' + (index + 1) }),
+          );
+          var choices = el('div', { class: 'choices' });
+          options.forEach(function (option) {
+            var radioId = artifactKey + '-' + index + '-' + option.id;
+            var radio = el('input', {
+              id: radioId,
+              type: 'radio',
+              name: artifactKey + '-' + index,
+              value: option.id,
+            });
+            radio.checked = current === option.id;
+            radio.disabled = state.busy;
+            radio.addEventListener('change', function () {
+              if (radio.checked) setChoice(artifactKey, noteId, option.id, version);
+            });
+            choices.appendChild(
+              el(
                 'label',
                 { class: 'choice', for: radioId, dataset: { option: option.id } },
                 radio,
                 el('span', { text: option.label }),
-              );
-              choices.appendChild(label);
-            });
-            fieldset.appendChild(choices);
+              ),
+            );
+          });
+          fieldset.appendChild(choices);
+          return fieldset;
+        }
 
+        function emptyProposals() {
+          main.appendChild(
+            el('p', {
+              class: 'muted',
+              text: 'No proposals are open yet. They appear here once the steward publishes them.',
+            }),
+          );
+        }
+
+        function renderConsent(round, artifactKey) {
+          var isReconsent = artifactKey === 'reconsent';
+          main.appendChild(
+            el('h1', {
+              text: isReconsent ? 'Re-consent amended proposals' : 'Consent round',
+            }),
+          );
+          appendPrompt(round);
+          main.appendChild(
+            el('p', {
+              class: 'muted',
+              text: isReconsent
+                ? 'Only proposals that were amended or still need a clear or confirmation are here. ' +
+                  CONSENT_LINE
+                : CONSENT_LINE + ' Only you see your answers until the reveal.',
+            }),
+          );
+          appendRoundRule(round);
+          appendLoopRule(round);
+          var proposals = proposalsOf(round);
+          if (proposals.length === 0) {
+            emptyProposals();
+            return;
+          }
+          proposals.forEach(function (proposal, index) {
             var card = el(
               'article',
               { class: 'proposal' },
               el('p', { class: 'proposal-text', text: proposal.text }),
             );
-            if (typeof proposal.author === 'string' && proposal.author.trim() !== '') {
-              card.appendChild(el('p', { class: 'meta', text: 'Proposed by ' + proposal.author }));
+            appendProposalMeta(card, round, proposal);
+            card.appendChild(choiceFieldset(round, proposal, artifactKey, index));
+            appendOwnAnswer(
+              card,
+              isReconsent ? state.reconsent : state.consent,
+              proposal,
+              consentOptionsOf(round),
+            );
+            main.appendChild(card);
+          });
+        }
+
+        function renderClarify(round) {
+          main.appendChild(el('h1', { text: 'Clarifying questions' }));
+          appendPrompt(round);
+          main.appendChild(
+            el('p', {
+              class: 'muted',
+              text: 'Ask what you need to know to understand each proposal: what it means, who does what, by when. The proposal’s author answers under the question. Hold opinions for the reactions round.',
+            }),
+          );
+          var proposals = proposalsOf(round);
+          if (proposals.length === 0) {
+            emptyProposals();
+            return;
+          }
+          var publishedQuestions = roundQuestionsOf(round);
+          var publishedReplies = roundRepliesOf(round);
+          proposals.forEach(function (proposal, index) {
+            var noteId = String(proposal.noteId);
+            var card = el(
+              'article',
+              { class: 'proposal' },
+              el('p', { class: 'proposal-text', text: proposal.text }),
+            );
+            appendProposalMeta(card, round, proposal);
+
+            var questions = publishedQuestions.filter(function (question) {
+              return String(question.proposalId) === noteId;
+            });
+            questions.forEach(function (question, questionIndex) {
+              var block = el('div', { class: 'stack' });
+              block.appendChild(
+                el(
+                  'p',
+                  { class: 'proposal-text', text: question.text },
+                  el('span', {
+                    class: 'meta',
+                    text:
+                      question.author !== ''
+                        ? ' — ' + question.author + ' asks'
+                        : ' — clarifying question',
+                  }),
+                ),
+              );
+              var replies = publishedReplies.filter(function (reply) {
+                return String(reply.replyTo) === String(question.noteId);
+              });
+              replies.forEach(function (reply) {
+                block.appendChild(
+                  el('p', {
+                    class: 'own-answer',
+                    text:
+                      (reply.author !== '' ? reply.author + ': ' : 'Answer: ') + reply.text,
+                  }),
+                );
+              });
+              state.replies
+                .filter(function (reply) {
+                  return (
+                    String(reply.replyTo) === String(question.noteId) &&
+                    !replies.some(function (published) {
+                      return published.text === reply.text;
+                    })
+                  );
+                })
+                .forEach(function (reply) {
+                  block.appendChild(
+                    el('p', {
+                      class: 'meta',
+                      text: 'Your answer saved for the steward: ' + reply.text,
+                    }),
+                  );
+                });
+              if (isOwnProposal(round, proposal) && question.noteId !== '') {
+                var replyInput = el('textarea', {
+                  id: 'reply-input-' + index + '-' + questionIndex,
+                  placeholder: 'Answer what you understand by it',
+                  disabled: state.busy,
+                });
+                var replyButton = el('button', {
+                  class: 'btn btn-primary',
+                  type: 'submit',
+                  text: state.busy ? 'Saving…' : 'Add reply',
+                  disabled: state.busy,
+                });
+                var replyForm = el(
+                  'form',
+                  {
+                    class: 'stack',
+                    onsubmit: function (event) {
+                      event.preventDefault();
+                      addReply(question.noteId, noteId, replyInput.value);
+                    },
+                  },
+                  el('label', {
+                    class: 'field-label',
+                    for: replyInput.id,
+                    text: 'Your reply (the proposal’s author)',
+                  }),
+                  replyInput,
+                  el('div', { class: 'form-row' }, replyButton),
+                );
+                block.appendChild(replyForm);
+              } else {
+                block.appendChild(
+                  el('p', {
+                    class: 'hint',
+                    text: 'The proposal’s author answers replies.',
+                  }),
+                );
+              }
+              card.appendChild(block);
+            });
+
+            state.questions
+              .filter(function (item) {
+                return (
+                  item.proposalId === noteId &&
+                  !questions.some(function (published) {
+                    return published.text === item.text;
+                  })
+                );
+              })
+              .forEach(function (item) {
+                card.appendChild(
+                  el('p', {
+                    class: 'meta',
+                    text: 'Your question saved for the steward: ' + item.text,
+                  }),
+                );
+              });
+
+            var questionInput = el('textarea', {
+              id: 'question-input-' + index,
+              placeholder: 'What do you need to know to understand this proposal?',
+              disabled: state.busy,
+            });
+            var questionButton = el('button', {
+              class: 'btn btn-primary',
+              type: 'submit',
+              text: state.busy ? 'Saving…' : 'Ask a question',
+              disabled: state.busy,
+            });
+            card.appendChild(
+              el(
+                'form',
+                {
+                  class: 'stack',
+                  onsubmit: function (event) {
+                    event.preventDefault();
+                    addQuestion(noteId, questionInput.value);
+                  },
+                },
+                el('label', {
+                  class: 'field-label',
+                  for: questionInput.id,
+                  text: 'Ask a clarifying question',
+                }),
+                questionInput,
+                el('div', { class: 'form-row' }, questionButton),
+              ),
+            );
+            main.appendChild(card);
+          });
+        }
+
+        function renderReactions(round) {
+          main.appendChild(el('h1', { text: 'Quick reactions' }));
+          appendPrompt(round);
+          main.appendChild(
+            el('p', {
+              class: 'muted',
+              text: 'Write a few sentences on how each proposal lands: what excites you and what worries you. Do not reply to each other. Reactions stay held and open together when the step ends.',
+            }),
+          );
+          var proposals = proposalsOf(round);
+          if (proposals.length === 0) {
+            emptyProposals();
+            return;
+          }
+          var published = roundReactionsOf(round);
+          proposals.forEach(function (proposal, index) {
+            var noteId = String(proposal.noteId);
+            var card = el(
+              'article',
+              { class: 'proposal' },
+              el('p', { class: 'proposal-text', text: proposal.text }),
+            );
+            appendProposalMeta(card, round, proposal);
+            published
+              .filter(function (reaction) {
+                return String(reaction.proposalId) === noteId;
+              })
+              .forEach(function (reaction) {
+                card.appendChild(
+                  el(
+                    'p',
+                    { class: 'own-answer' },
+                    el('strong', { text: reaction.author || 'Someone' }),
+                    ': ' + reaction.text,
+                  ),
+                );
+              });
+            var reactionInput = el('textarea', {
+              id: 'reaction-input-' + index,
+              placeholder: 'A few sentences on how this lands',
+              disabled: state.busy,
+            });
+            reactionInput.value = state.reactions[noteId] || '';
+            reactionInput.addEventListener('input', function () {
+              state.reactions[noteId] = reactionInput.value;
+            });
+            var reactionButton = el('button', {
+              class: 'btn btn-primary',
+              type: 'submit',
+              text: state.busy ? 'Saving…' : 'Save reaction',
+              disabled: state.busy,
+            });
+            card.appendChild(
+              el(
+                'form',
+                {
+                  class: 'stack',
+                  onsubmit: function (event) {
+                    event.preventDefault();
+                    saveReaction(noteId, reactionInput.value);
+                  },
+                },
+                el('label', {
+                  class: 'field-label',
+                  for: reactionInput.id,
+                  text: 'Your reaction to this proposal',
+                }),
+                reactionInput,
+                el('div', { class: 'form-row' }, reactionButton),
+              ),
+            );
+            main.appendChild(card);
+          });
+        }
+
+        function renderResolve(round) {
+          main.appendChild(el('h1', { text: 'Resolve objections' }));
+          appendPrompt(round);
+          main.appendChild(
+            el('p', {
+              class: 'muted',
+              text: 'Add amendment notes and choose a strategy for each: modify the proposal, shorten the term, measure the concern or defer. The proposer edits the proposal and confirms the amended text; the objector clears the objection. A proposal resolves only when both happen.',
+            }),
+          );
+          appendRoundRule(round);
+          appendLoopRule(round);
+          var proposals = proposalsOf(round);
+          if (proposals.length === 0) {
+            emptyProposals();
+            return;
+          }
+          var publishedAmendments = roundAmendmentsOf(round);
+          proposals.forEach(function (proposal, index) {
+            var noteId = String(proposal.noteId);
+            var version = proposalVersion(proposal);
+            var card = el(
+              'article',
+              { class: 'proposal' },
+              el('p', { class: 'proposal-text', text: proposal.text }),
+            );
+            appendProposalMeta(card, round, proposal);
+            appendTallyResult(card, round, proposal);
+
+            var amendments = publishedAmendments.filter(function (amendment) {
+              return String(amendment.proposalId) === noteId;
+            });
+            amendments.forEach(function (amendment) {
+              var strategyLabel =
+                amendment.strategyLabel !== ''
+                  ? amendment.strategyLabel
+                  : optionLabel(amendment.strategy, strategyOptionsOf(round));
+              card.appendChild(
+                el(
+                  'div',
+                  { class: 'own-item' },
+                  el(
+                    'div',
+                    {},
+                    el('p', { text: amendment.text }),
+                    el('p', {
+                      class: 'meta',
+                      text:
+                        'Amendment' +
+                        (amendment.author !== '' ? ' from ' + amendment.author : '') +
+                        (amendment.strategy !== '' ? ' · Strategy: ' + strategyLabel : ''),
+                    }),
+                  ),
+                ),
+              );
+            });
+            state.amendments
+              .filter(function (amendment) {
+                return (
+                  amendment.proposalId === noteId &&
+                  !amendments.some(function (published) {
+                    return published.text === amendment.text;
+                  })
+                );
+              })
+              .forEach(function (amendment) {
+                card.appendChild(
+                  el('p', {
+                    class: 'meta',
+                    text:
+                      'Your amendment saved for the steward: ' +
+                      amendment.text +
+                      ' · Strategy: ' +
+                      optionLabel(amendment.strategy, strategyOptionsOf(round)),
+                  }),
+                );
+              });
+
+            var amendmentInput = el('textarea', {
+              id: 'amendment-input-' + index,
+              placeholder: 'What change answers the concern?',
+              disabled: state.busy,
+            });
+            var strategySelect = el('select', {
+              id: 'strategy-select-' + index,
+              'aria-label': 'Strategy for this amendment',
+              disabled: state.busy,
+            });
+            strategyOptionsOf(round).forEach(function (option) {
+              var opt = el('option', { value: option.id, text: option.label });
+              strategySelect.appendChild(opt);
+            });
+            var amendmentButton = el('button', {
+              class: 'btn btn-primary',
+              type: 'submit',
+              text: state.busy ? 'Saving…' : 'Add amendment',
+              disabled: state.busy,
+            });
+            card.appendChild(
+              el(
+                'form',
+                {
+                  class: 'stack',
+                  onsubmit: function (event) {
+                    event.preventDefault();
+                    addAmendment(noteId, amendmentInput.value, strategySelect.value);
+                  },
+                },
+                el('label', {
+                  class: 'field-label',
+                  for: amendmentInput.id,
+                  text: 'Add an amendment to this proposal',
+                }),
+                amendmentInput,
+                el('label', {
+                  class: 'field-label',
+                  for: strategySelect.id,
+                  text: 'Strategy for this amendment',
+                }),
+                strategySelect,
+                el('div', { class: 'form-row' }, amendmentButton),
+              ),
+            );
+
+            card.appendChild(choiceFieldset(round, proposal, 'consent', index));
+            appendOwnAnswer(card, state.consent, proposal, consentOptionsOf(round));
+
+            if (isOwnProposal(round, proposal)) {
+              var pendingEdit = state.proposalEdits[noteId];
+              var hasPendingEdit =
+                typeof pendingEdit === 'string' &&
+                pendingEdit.trim() !== '' &&
+                pendingEdit.trim() !== proposal.text;
+              var confirmed =
+                proposal.confirmed === true || state.confirmations[noteId] === version;
+              if (hasPendingEdit) {
+                card.appendChild(
+                  el('p', {
+                    class: 'hint',
+                    text: 'Your edited text is saved for the steward; confirm the new version once it is published.',
+                  }),
+                );
+              }
+              var editInput = el('textarea', {
+                id: 'edit-input-' + index,
+                'aria-label': 'Proposal text',
+                disabled: state.busy,
+              });
+              editInput.value = hasPendingEdit ? pendingEdit : proposal.text;
+              var editButton = el('button', {
+                class: 'btn btn-secondary',
+                type: 'submit',
+                text: state.busy ? 'Saving…' : 'Save amended text',
+                disabled: state.busy,
+              });
+              var confirmButton = el('button', {
+                class: 'btn btn-primary',
+                type: 'button',
+                text: confirmed
+                  ? 'Confirmed'
+                  : 'Confirm this text (version ' + version + ')',
+                disabled: state.busy || confirmed || hasPendingEdit,
+              });
+              confirmButton.addEventListener('click', function () {
+                confirmProposalAuthor(noteId, version);
+              });
+              card.appendChild(
+                el(
+                  'form',
+                  {
+                    class: 'stack',
+                    onsubmit: function (event) {
+                      event.preventDefault();
+                      saveProposalEdit(noteId, editInput.value);
+                    },
+                  },
+                  el('label', {
+                    class: 'field-label',
+                    for: editInput.id,
+                    text: 'Your proposal text (only the proposer edits it)',
+                  }),
+                  editInput,
+                  el('div', { class: 'form-row' }, editButton, confirmButton),
+                ),
+              );
+              card.appendChild(
+                el('p', {
+                  class: 'hint',
+                  text: confirmed
+                    ? 'The proposer has confirmed this version.'
+                    : 'The proposer confirms the amended text; editing creates a new version and old verdicts stop counting.',
+                }),
+              );
+            } else {
+              card.appendChild(
+                el('p', {
+                  class: 'hint',
+                  text: 'The proposer edits and confirms the amended text.',
+                }),
+              );
             }
-            card.appendChild(fieldset);
             main.appendChild(card);
           });
         }
@@ -1226,12 +2343,9 @@
             { class: 'proposal' },
             el('p', { class: 'proposal-text', text: proposal.text }),
           );
-          if (typeof proposal.author === 'string' && proposal.author.trim() !== '') {
-            card.appendChild(el('p', { class: 'meta', text: 'Proposed by ' + proposal.author }));
-          }
-          var noteId = String(proposal.noteId);
-          var counts = tallyCountsOf(round.tallies, noteId);
-          if (counts === null) {
+          appendProposalMeta(card, round, proposal);
+          var info = tallyInfoOf(round, proposal);
+          if (info.counts === null && info.outcome === null) {
             card.appendChild(
               el('p', {
                 class: 'meta',
@@ -1240,44 +2354,49 @@
             );
             return card;
           }
-          var verdict = verdictOf(counts);
-          var tallies = el(
-            'dl',
-            { class: 'tallies' },
-            OPTIONS.map(function (option) {
-              return el(
-                'div',
-                { class: 'tally' },
-                el('dt', { text: option.label }),
-                el('dd', { text: String(counts[option.id] || 0) }),
-              );
+          appendTallyResult(card, round, proposal);
+          appendOwnAnswer(card, state.consent, proposal, consentOptionsOf(round));
+          return card;
+        }
+
+        function renderDecide(round) {
+          main.appendChild(el('h1', { text: 'Record decisions' }));
+          appendPrompt(round);
+          main.appendChild(
+            el('p', {
+              class: 'muted',
+              text: 'Agreed proposals are recorded as decisions with their review date. Anything that did not reach consent is not a decision.',
             }),
           );
-          card.appendChild(tallies);
-          card.appendChild(
-            el(
-              'div',
-              { class: 'verdict-row' },
-              el('span', { class: 'verdict ' + verdict.className, text: verdict.label }),
-              el('p', { class: 'verdict-detail', text: verdict.detail }),
-            ),
-          );
-          if (state.consent[noteId]) {
-            card.appendChild(
-              el('p', {
-                class: 'own-answer',
-                text: 'Your answer: ' + optionLabel(state.consent[noteId]),
-              }),
-            );
+          var decisions = roundDecisionsOf(round);
+          if (decisions.length > 0) {
+            decisions.forEach(function (decision) {
+              var card = el(
+                'article',
+                { class: 'proposal' },
+                el('p', { class: 'proposal-text', text: decision.text }),
+              );
+              var meta = ['Decision'];
+              if (decision.author !== '') meta.push('Proposed by ' + decision.author);
+              if (decision.review !== '') meta.push('Review: ' + decision.review);
+              if (decision.rule === 'lazy-consent') meta.push('Rule: lazy consent');
+              card.appendChild(el('p', { class: 'meta', text: meta.join(' · ') }));
+              main.appendChild(card);
+            });
           }
-          return card;
+          var proposals = proposalsOf(round);
+          if (proposals.length > 0) {
+            proposals.forEach(function (proposal) {
+              main.appendChild(proposalSummary(round, proposal));
+            });
+          } else if (decisions.length === 0) {
+            emptyProposals();
+          }
         }
 
         function renderRevealed(round) {
           main.appendChild(el('h1', { text: 'Revealed tallies' }));
-          if (typeof round.prompt === 'string' && round.prompt.trim() !== '') {
-            main.appendChild(el('p', { class: 'prompt', text: round.prompt }));
-          }
+          appendPrompt(round);
           var proposals = proposalsOf(round);
           if (proposals.length === 0) {
             main.appendChild(
@@ -1336,8 +2455,7 @@
             await savePersonalCode(code);
             state.code = code;
             state.prefix = prefix;
-            state.consent = {};
-            state.proposals = [];
+            resetOwnContributions();
             state.draft = '';
             state.codeChecked = true;
             await loadOwnContributions();
@@ -1351,11 +2469,22 @@
           }
         }
 
+        function resetOwnContributions() {
+          state.proposals = [];
+          state.questions = [];
+          state.replies = [];
+          state.reactions = {};
+          state.consent = {};
+          state.reconsent = {};
+          state.amendments = [];
+          state.confirmations = {};
+          state.proposalEdits = {};
+        }
+
         function resetCode() {
           state.code = null;
           state.prefix = null;
-          state.proposals = [];
-          state.consent = {};
+          resetOwnContributions();
           state.draft = '';
           showStatus('');
           render();
@@ -1420,24 +2549,209 @@
           }
         }
 
-        async function setConsent(noteId, option) {
-          if (state.busy) return;
+        async function setChoice(artifactKey, noteId, option, version) {
+          if (state.busy || !state.prefix) return;
+          var mapName = artifactKey === 'reconsent' ? 'reconsent' : 'consent';
           var next = {};
-          Object.keys(state.consent).forEach(function (key) {
-            next[key] = state.consent[key];
+          Object.keys(state[mapName]).forEach(function (key) {
+            next[key] = state[mapName][key];
           });
-          next[noteId] = option;
+          next[noteId] = { option: option, version: positiveVersion(version) };
           try {
-            await writeSharedKey(
-              'contrib/' + state.prefix + '/consent',
-              JSON.stringify(next),
-            );
-            state.consent = next;
+            await writeSharedKey(contribKey(mapName), JSON.stringify(next));
+            state[mapName] = next;
             showStatus('Your answer is saved.');
+            render();
           } catch (error) {
             showError(
               error && error.message ? error.message : 'Could not save your answer.',
             );
+            render();
+          }
+        }
+
+        async function addQuestion(proposalId, rawText) {
+          if (state.busy || !state.prefix) return;
+          var text = String(rawText || '').trim();
+          if (text === '') {
+            showError('Write a question before sending it.');
+            return;
+          }
+          if (
+            state.questions.some(function (item) {
+              return item.proposalId === proposalId && item.text === text;
+            })
+          ) {
+            showStatus('That question is already saved.');
+            return;
+          }
+          var next = state.questions.concat([{ proposalId: proposalId, text: text }]);
+          state.busy = true;
+          render();
+          try {
+            await writeSharedKey(contribKey('questions'), JSON.stringify(next));
+            state.questions = next;
+            showStatus('Question saved for the steward.');
+          } catch (error) {
+            showError(
+              error && error.message ? error.message : 'Could not save your question.',
+            );
+          } finally {
+            state.busy = false;
+            render();
+          }
+        }
+
+        async function addReply(replyTo, proposalId, rawText) {
+          if (state.busy || !state.prefix) return;
+          var text = String(rawText || '').trim();
+          if (text === '') {
+            showError('Write a reply before sending it.');
+            return;
+          }
+          if (
+            state.replies.some(function (item) {
+              return item.replyTo === replyTo && item.text === text;
+            })
+          ) {
+            showStatus('That reply is already saved.');
+            return;
+          }
+          var next = state.replies.concat([
+            { replyTo: replyTo, proposalId: proposalId, text: text },
+          ]);
+          state.busy = true;
+          render();
+          try {
+            await writeSharedKey(contribKey('replies'), JSON.stringify(next));
+            state.replies = next;
+            showStatus('Reply saved for the steward.');
+          } catch (error) {
+            showError(
+              error && error.message ? error.message : 'Could not save your reply.',
+            );
+          } finally {
+            state.busy = false;
+            render();
+          }
+        }
+
+        async function saveReaction(noteId, rawText) {
+          if (state.busy || !state.prefix) return;
+          var text = String(rawText || '').trim();
+          var next = {};
+          Object.keys(state.reactions).forEach(function (key) {
+            if (key !== noteId) next[key] = state.reactions[key];
+          });
+          if (text !== '') next[noteId] = text;
+          state.busy = true;
+          render();
+          try {
+            await writeSharedKey(contribKey('reactions'), JSON.stringify(next));
+            state.reactions = next;
+            showStatus(text === '' ? 'Reaction cleared.' : 'Reaction saved for the steward.');
+          } catch (error) {
+            showError(
+              error && error.message ? error.message : 'Could not save your reaction.',
+            );
+          } finally {
+            state.busy = false;
+            render();
+          }
+        }
+
+        async function addAmendment(proposalId, rawText, rawStrategy) {
+          if (state.busy || !state.prefix) return;
+          var text = String(rawText || '').trim();
+          if (text === '') {
+            showError('Write an amendment before adding it.');
+            return;
+          }
+          var strategy = normalizeStrategyOption(rawStrategy) || 'modify';
+          var next = state.amendments.slice();
+          var existing = next.findIndex(function (item) {
+            return item.proposalId === proposalId && item.text === text;
+          });
+          if (existing === -1) {
+            next.push({
+              key: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+              proposalId: proposalId,
+              text: text,
+              strategy: strategy,
+            });
+          } else {
+            next[existing] = {
+              key: next[existing].key,
+              proposalId: proposalId,
+              text: text,
+              strategy: strategy,
+            };
+          }
+          state.busy = true;
+          render();
+          try {
+            await writeSharedKey(contribKey('amendments'), JSON.stringify(next));
+            state.amendments = next;
+            showStatus('Amendment saved for the steward.');
+          } catch (error) {
+            showError(
+              error && error.message ? error.message : 'Could not save your amendment.',
+            );
+          } finally {
+            state.busy = false;
+            render();
+          }
+        }
+
+        async function saveProposalEdit(noteId, rawText) {
+          if (state.busy || !state.prefix) return;
+          var text = String(rawText || '').trim();
+          if (text === '') {
+            showError('A proposal needs some text.');
+            return;
+          }
+          var round = currentRound();
+          var proposal = round ? proposalById(round, noteId) : null;
+          var next = {};
+          Object.keys(state.proposalEdits).forEach(function (key) {
+            if (key !== noteId) next[key] = state.proposalEdits[key];
+          });
+          if (proposal === null || text !== proposal.text) next[noteId] = text;
+          state.busy = true;
+          render();
+          try {
+            await writeSharedKey(contribKey('proposalEdits'), JSON.stringify(next));
+            state.proposalEdits = next;
+            showStatus('Amended text saved for the steward.');
+          } catch (error) {
+            showError(
+              error && error.message ? error.message : 'Could not save the amended text.',
+            );
+          } finally {
+            state.busy = false;
+            render();
+          }
+        }
+
+        async function confirmProposalAuthor(noteId, version) {
+          if (state.busy || !state.prefix) return;
+          var next = {};
+          Object.keys(state.confirmations).forEach(function (key) {
+            next[key] = state.confirmations[key];
+          });
+          next[noteId] = positiveVersion(version);
+          state.busy = true;
+          render();
+          try {
+            await writeSharedKey(contribKey('confirmations'), JSON.stringify(next));
+            state.confirmations = next;
+            showStatus('Confirmation saved for the steward.');
+          } catch (error) {
+            showError(
+              error && error.message ? error.message : 'Could not save the confirmation.',
+            );
+          } finally {
+            state.busy = false;
             render();
           }
         }

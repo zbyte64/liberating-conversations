@@ -7,7 +7,8 @@
  * in (`Artifact.entry`). A value without an entry (written before entries were recorded) is
  * matched by its step id alone.
  */
-import { cellsOf, choicesOf, listOf, placementsOf, votesOf } from './commands.js';
+import { cellsOf, listOf, placementsOf, votesOf } from './commands.js';
+import { consentStateOf, lazyConsentRuleOf, parseChoiceValue } from './consent.js';
 import type { Artifact, ArtifactPlan, SessionState, StructurePlan } from './model.js';
 import { ratingOf } from './routing.js';
 import {
@@ -145,14 +146,19 @@ export function linesOf(
       return live.flatMap((artifact) => listOf(artifact));
     case 'votes':
       return voteLines(state, live, instance, artifacts, declared.step ?? 1, outputs);
-    case 'choice':
+    case 'choice': {
+      if (declared.consent === true && declared.of !== undefined) {
+        return consentLines(state, declared, live, instance, outputs);
+      }
       return live.flatMap((artifact) =>
-        Object.entries(choicesOf(artifact)).map(([noteId, option]) => {
+        Object.entries(parseChoiceValue(artifact.text).current).map(([noteId, choice]) => {
           const label =
-            (declared.options ?? []).find((candidate) => candidate.id === option)?.label ?? option;
+            (declared.options ?? []).find((candidate) => candidate.id === choice.option)?.label ??
+            choice.option;
           return `“${cardText(instance, outputs, noteId)}”: ${label}`;
         }),
       );
+    }
     case 'placement':
       return live.flatMap((artifact) =>
         Object.entries(placementsOf(artifact)).flatMap(([noteId, values]) =>
@@ -190,6 +196,95 @@ export function linesOf(
     default:
       return [];
   }
+}
+
+/**
+ * Readable lines for a consent choice (ADR 0049): current verdicts by version, any superseded
+ * version's tally kept in the trail (D5), and who was counted by the room's lazy-consent rule.
+ */
+function consentLines(
+  state: SessionState,
+  declared: ArtifactPlan,
+  liveValues: readonly Artifact[],
+  instance: readonly Artifact[],
+  outputs: readonly Artifact[],
+): string[] {
+  const of = declared.of as string;
+  // Held values are not public yet; a proposal edited during a held ballot must not leak
+  // the sealed votes as a superseded tally in a readable export.
+  const live = liveValues.filter((value) => value.held !== true);
+  const state2: SessionState = {
+    ...state,
+    artifacts: state.artifacts.filter((value) => value.held !== true),
+    outputs: state.outputs.filter((value) => value.held !== true),
+  };
+  const structure = state.string.structures.find((candidate) =>
+    candidate.steps.some((step) =>
+      step.artifacts.some((artifact) => artifact.id === declared.id && artifact.of === of),
+    ),
+  );
+  const entry = live.find((value) => value.entry !== undefined)?.entry ?? state.stringIndex ?? 0;
+  if (structure === undefined) {
+    return live.flatMap((artifact) =>
+      Object.entries(parseChoiceValue(artifact.text).current).map(([noteId, choice]) => {
+        const label =
+          (declared.options ?? []).find((candidate) => candidate.id === choice.option)?.label ??
+          choice.option;
+        return `“${cardText(instance, outputs, noteId)}”: ${label}`;
+      }),
+    );
+  }
+  const summary = consentStateOf(state2, structure, entry, of);
+  const optionLabel = (id: string): string =>
+    (declared.options ?? []).find((candidate) => candidate.id === id)?.label ?? id;
+  const lines: string[] = [];
+  for (const card of summary.cards) {
+    const text = cardText(instance, outputs, card.noteId);
+    const currentByVersion = new Map<string, readonly string[]>();
+    for (const value of live) {
+      const parsed = parseChoiceValue(value.text);
+      const record = [...parsed.history]
+        .reverse()
+        .find(
+          (candidate) => candidate.noteId === card.noteId && candidate.version === card.version,
+        );
+      if (record === undefined || record.option === null) continue;
+      const voters = currentByVersion.get(record.option) ?? [];
+      currentByVersion.set(record.option, [...voters, ownerLabel(state, value.owner)]);
+    }
+    for (const option of declared.options ?? []) {
+      const voters = currentByVersion.get(option.id);
+      if (voters === undefined || voters.length === 0) continue;
+      lines.push(`“${text}” (v${card.version}): ${optionLabel(option.id)} — ${voters.join(', ')}`);
+    }
+    if (card.lazyConsent.length > 0) {
+      const rule = lazyConsentRuleOf(state2);
+      const names = card.lazyConsent.map((peer) => ownerLabel(state, peer)).join(', ');
+      lines.push(
+        `Lazy consent${rule === undefined ? '' : ` (room rule: “${rule.text}”)`}: ${names} gave no answer before the deadline and were counted as consent for “${text}” (v${card.version}).`,
+      );
+    }
+    for (const old of card.superseded) {
+      const parts: string[] = [];
+      for (const option of declared.options ?? []) {
+        const count =
+          option.id === 'agree'
+            ? old.agree.length
+            : option.id === 'not-yet'
+              ? old.notYet.length
+              : option.id === 'object'
+                ? old.objects.length
+                : 0;
+        if (count > 0) parts.push(`${optionLabel(option.id)}: ${count}`);
+      }
+      if (parts.length > 0) {
+        lines.push(
+          `“${text}” — version ${old.version} (superseded; old tally kept in the trail): ${parts.join(', ')}`,
+        );
+      }
+    }
+  }
+  return lines;
 }
 
 /**
@@ -302,6 +397,7 @@ function gridLines(
     if (column?.cell === 'score') {
       return grid.scale !== undefined ? `${String(value)}/${grid.scale.max}` : String(value);
     }
+    if (column?.cell === 'person') return ownerLabel(state, String(value));
     return `“${String(value)}”`;
   };
   return values.flatMap((artifact) => {
@@ -337,12 +433,41 @@ function noteLines(cards: readonly Artifact[]): string[] {
   const emit = (card: Artifact, depth: number): void => {
     if (seen.has(card)) return;
     seen.add(card);
-    lines.push(`${'  '.repeat(depth)}${card.text}`);
+    const meta: string[] = [];
+    if (card.outcome !== undefined) {
+      meta.push(card.outcome.charAt(0).toUpperCase() + card.outcome.slice(1));
+    }
+    if (card.timeBoxMinutes !== undefined) meta.push(`${card.timeBoxMinutes} min`);
+    lines.push(
+      `${'  '.repeat(depth)}${card.text}${meta.length > 0 ? ` (${meta.join(', ')})` : ''}`,
+    );
     if (card.noteId === undefined) return;
     for (const child of children.get(card.noteId) ?? []) emit(child, depth + 1);
   };
   for (const card of roots) emit(card, 0);
   return lines;
+}
+
+/**
+ * One side-board entry as a reader sees it (ADR 0051): credit, provenance/status tags
+ * (`earlier`, `kept`, `addressed`, `retired`, `review YYYY-MM-DD`, `zone …`), then its words.
+ */
+export function boardNoteLine(state: SessionState, note: Artifact): string {
+  const attribution = (value: string): string =>
+    state.roster.find((member) => member.peer === value)?.name ?? value;
+  const tags: string[] = [];
+  if (note.ledger !== undefined) tags.push('earlier');
+  if (note.kept === true) tags.push('kept');
+  if (note.status === 'addressed') tags.push('addressed');
+  if (note.status === 'retired') {
+    tags.push(note.statusBy !== undefined ? `retired by ${attribution(note.statusBy)}` : 'retired');
+  }
+  if (note.review !== undefined) tags.push(`review ${note.review}`);
+  if (note.reviewBy !== undefined) tags.push(`review set by ${attribution(note.reviewBy)}`);
+  if (note.zone !== undefined) tags.push(`zone ${note.zone}`);
+  const who = note.ledger !== undefined ? note.ledger.by.name : ownerLabel(state, note.owner);
+  const mark = tags.length > 0 ? ` (${tags.join(', ')})` : '';
+  return `${who}${mark}: ${note.text}`;
 }
 
 /**
@@ -471,4 +596,49 @@ function voteLines(
         ? `${target}: ${count} ${count === 1 ? 'dot' : 'dots'}`
         : `${target}: ${count} ${count === 1 ? 'point' : 'points'}`,
     );
+}
+
+/**
+ * Readable lines for the run's spoken rounds (ADR 0052): the order of names and passes only,
+ * never what anyone said. Completed rounds first, then the round running now (if any).
+ */
+export function turnRoundLines(state: SessionState): string[] {
+  const lines: string[] = [];
+  const stepLabel = (structureId: string, stepId: string): string => {
+    const structure = state.string.structures.find((plan) => plan.id === structureId);
+    const step = structure?.steps.find((candidate) => candidate.id === stepId);
+    return step?.title ?? stepId;
+  };
+  const names = (order: readonly string[]): string =>
+    order.map((peer) => ownerLabel(state, peer)).join(' → ');
+  for (const record of state.turnRounds ?? []) {
+    const parts = [names(record.order)];
+    if (record.starter !== undefined && record.order[0] !== record.starter) {
+      parts.push(`started by ${ownerLabel(state, record.starter)}`);
+    }
+    if (record.passes.length > 0) {
+      parts.push(`passed: ${record.passes.map((peer) => ownerLabel(state, peer)).join(', ')}`);
+    }
+    if (record.seconds !== undefined) parts.push(`${record.seconds} s each`);
+    if (record.noPass) parts.push('no passing');
+    parts.push(record.ended === 'finished' ? 'completed' : 'stopped');
+    lines.push(
+      `- Round ${record.id} (${stepLabel(record.structureId, record.stepId)}): ${parts.join('; ')}`,
+    );
+  }
+  const active = state.turn ?? null;
+  if (active) {
+    const parts = [names(active.order)];
+    const current = active.order[active.index];
+    if (current !== undefined) parts.push(`now: ${ownerLabel(state, current)}`);
+    if (active.passes.length > 0) {
+      parts.push(`passed: ${active.passes.map((peer) => ownerLabel(state, peer)).join(', ')}`);
+    }
+    if (active.seconds !== undefined) parts.push(`${active.seconds} s each`);
+    if (active.noPass) parts.push('no passing');
+    lines.push(
+      `- Round ${active.id} (${stepLabel(active.structureId, active.stepId)}, in progress): ${parts.join('; ')}`,
+    );
+  }
+  return lines;
 }

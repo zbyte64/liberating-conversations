@@ -16,6 +16,7 @@ import type {
   CohortSpan,
   Event,
   GateState,
+  GridPlan,
   Group,
   LsStringPlan,
   PendingKnock,
@@ -26,11 +27,14 @@ import type {
   StationWalk,
   StepPosition,
   Tempo,
+  TurnRecord,
+  TurnRound,
 } from './model.js';
 import { BOARD_STEP_ID } from './model.js';
 import { carryIntoNode } from './cohort.js';
 import { DEFAULT_MEMBER_CAPABILITIES, holds, HOST_CAPABILITIES } from './capabilities.js';
 import { anonymizeScoreValues } from './privacy.js';
+import { speakersOf } from './turn.js';
 
 export { BOARD_STEP_ID };
 
@@ -55,6 +59,15 @@ export function emptyString(): LsStringPlan {
   };
 }
 
+/**
+ * The string to start again or save as a reusable string (ADR 0048, ADR 0053): the planned
+ * string before any mid-session topic expansion. A running session without a recorded plan
+ * falls back to its current string.
+ */
+export function plannedStringOf(state: SessionState): LsStringPlan {
+  return state.plannedString ?? state.string;
+}
+
 /** The initial state of a session that has not started yet. */
 export function createSession(options: {
   readonly sessionId: string;
@@ -73,6 +86,7 @@ export function createSession(options: {
     stringIndex: null,
     current: null,
     reached: [],
+    stepVisits: [],
     skipped: [],
     groups: [],
     artifacts: [],
@@ -96,6 +110,9 @@ export function createSession(options: {
     tags: [],
     entryTags: [],
     spotlights: [],
+    turn: null,
+    turnRounds: [],
+    lazyConsents: [],
     proposals: [],
     updatedAt: 0,
     seq: 0,
@@ -127,6 +144,7 @@ export function cloneState(state: SessionState): SessionState {
     lobby: state.lobby.map((knock) => ({ ...knock, requested: [...knock.requested] })),
     current: state.current ? { ...state.current } : null,
     reached: (state.reached ?? []).map((entry) => ({ ...entry })),
+    stepVisits: (state.stepVisits ?? []).map((entry) => ({ ...entry })),
     skipped: [...state.skipped],
     groups: cloneGroups(state.groups),
     artifacts: state.artifacts.map((artifact) => ({ ...artifact })),
@@ -144,12 +162,19 @@ export function cloneState(state: SessionState): SessionState {
     roleRound: state.roleRound ? cloneRoleRound(state.roleRound) : null,
     stationWalk: state.stationWalk ? cloneStationWalk(state.stationWalk) : null,
     joins: state.joins.map((entry) => ({ ...entry, helpers: [...entry.helpers] })),
-    openSeats: state.openSeats.map((entry) => ({ ...entry, seated: [...entry.seated] })),
+    openSeats: state.openSeats.map((entry) => ({
+      ...entry,
+      seated: [...entry.seated],
+      ...(entry.closed !== undefined ? { closed: [...entry.closed] } : {}),
+    })),
     releases: state.releases.map((entry) => ({
       ...entry,
       ...(entry.owners !== undefined ? { owners: [...entry.owners] } : {}),
     })),
     ...(state.runs !== undefined ? { runs: state.runs.map((record) => ({ ...record })) } : {}),
+    ...(state.dueReviews !== undefined
+      ? { dueReviews: state.dueReviews.map((entry) => ({ ...entry })) }
+      : {}),
     banned: [...state.banned],
     settings: { ...state.settings },
     clusters: state.clusters.map((entry) => ({
@@ -166,11 +191,61 @@ export function cloneState(state: SessionState): SessionState {
       ...spotlight,
       consultants: [...spotlight.consultants],
     })),
+    turn: state.turn ? cloneTurn(state.turn) : null,
+    turnRounds: (state.turnRounds ?? []).map(cloneTurnRecord),
+    ...(state.lazyConsents !== undefined
+      ? {
+          lazyConsents: state.lazyConsents.map((record) => ({
+            ...record,
+            peers: [...record.peers],
+            versions: { ...record.versions },
+          })),
+        }
+      : {}),
     proposals: state.proposals.map((proposal) => ({
       ...proposal,
       string: cloneString(proposal.string),
+      ...(proposal.base !== undefined ? { base: cloneString(proposal.base) } : {}),
     })),
+    ...(state.plannedString !== undefined
+      ? { plannedString: cloneString(state.plannedString) }
+      : {}),
+    ...(state.expansionAnswers !== undefined
+      ? { expansionAnswers: state.expansionAnswers.map((answer) => ({ ...answer })) }
+      : {}),
+    ...(state.processChanges !== undefined
+      ? {
+          processChanges: state.processChanges.map((change) => ({
+            ...change,
+            answers: change.answers.map((answer) => ({ ...answer })),
+            ...(change.agreedBy !== undefined ? { agreedBy: [...change.agreedBy] } : {}),
+            ...(change.blocked !== undefined ? { blocked: { ...change.blocked } } : {}),
+            ...(change.entry !== undefined ? { entry: { ...change.entry } } : {}),
+            ...(change.following !== undefined
+              ? { following: change.following.map((carry) => ({ ...carry })) }
+              : {}),
+            ...(change.structure !== undefined
+              ? {
+                  structure: {
+                    ...change.structure,
+                    steps: change.structure.steps.map((step) => ({ ...step })),
+                  },
+                }
+              : {}),
+          })),
+        }
+      : {}),
   };
+}
+
+/** Mark open process changes expired; the trail keeps how each one ended. */
+function expireProcessChanges(next: Draft, at: number, where?: 'step' | 'summary'): void {
+  if (next.processChanges === undefined) return;
+  next.processChanges = next.processChanges.map((change) =>
+    change.status === 'open' && (where === undefined || change.where === where)
+      ? { ...change, status: 'expired' as const, expiredAt: at }
+      : change,
+  );
 }
 
 function cloneGroups(groups: readonly Group[]): Group[] {
@@ -251,7 +326,16 @@ function cloneString(string: LsStringPlan): LsStringPlan {
   return {
     ...string,
     ...(string.cadence ? { cadence: { ...string.cadence } } : {}),
-    ...(string.boards ? { boards: string.boards.map((board) => ({ ...board })) } : {}),
+    ...(string.boards
+      ? {
+          boards: string.boards.map((board) => ({
+            ...board,
+            ...(board.zones !== undefined
+              ? { zones: board.zones.map((zone) => ({ ...zone })) }
+              : {}),
+          })),
+        }
+      : {}),
     steps: string.steps.map((step) => ({
       ...step,
       ...(step.tempo
@@ -266,6 +350,14 @@ function cloneString(string: LsStringPlan): LsStringPlan {
     structures: string.structures.map((structure) => ({
       ...structure,
       attribution: { ...structure.attribution },
+      ...(structure.expands !== undefined
+        ? {
+            expands: {
+              ...structure.expands,
+              routes: { ...structure.expands.routes },
+            },
+          }
+        : {}),
       ...(structure.boards
         ? {
             boards: structure.boards.map((board) => ({
@@ -338,7 +430,63 @@ function moveOwnership(state: Draft, from: string, to: string): Draft {
   return state;
 }
 
-/** Carry open seats, round seats and commitment joins over to a person's new socket id. */
+/** The grid declaration of a value, when the value is a grid cell record. */
+function gridPlanFor(state: Draft, artifact: Artifact): GridPlan | undefined {
+  const entry =
+    artifact.entry !== undefined
+      ? state.string.steps[artifact.entry]
+      : state.string.steps[state.stringIndex ?? 0];
+  const current = entry
+    ? state.string.structures.find((candidate) => candidate.id === entry.structureId)
+    : undefined;
+  const structures =
+    current === undefined
+      ? state.string.structures
+      : [current, ...state.string.structures.filter((candidate) => candidate !== current)];
+  for (const structure of structures) {
+    const step = structure.steps.find((candidate) => candidate.id === artifact.stepId);
+    const declared = step?.artifacts.find((candidate) => candidate.id === artifact.artifactId);
+    if (declared?.kind === 'grid' && declared.grid !== undefined) return declared.grid;
+  }
+  return undefined;
+}
+
+/**
+ * Rewrite a grid value's cells for a peer's new socket id: people-row keys and the values of
+ * person columns follow the person, so a nomination still names them after a reload (ADR 0050).
+ * Returns the new text, or null when nothing changed.
+ */
+function remapGridText(text: string, grid: GridPlan, from: string, to: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  const peopleRows = grid.rows.kind === 'people';
+  const personColumns = new Set(
+    grid.columns.filter((column) => column.cell === 'person').map((column) => column.id),
+  );
+  const next: Record<string, Record<string, unknown>> = {};
+  let changed = false;
+  for (const [row, rawColumns] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof rawColumns !== 'object' || rawColumns === null || Array.isArray(rawColumns))
+      continue;
+    const nextRow = peopleRows && row === from ? to : row;
+    if (nextRow !== row) changed = true;
+    const columns: Record<string, unknown> = { ...(next[nextRow] ?? {}) };
+    for (const [column, cell] of Object.entries(rawColumns as Record<string, unknown>)) {
+      const nextCell = personColumns.has(column) && cell === from ? to : cell;
+      if (nextCell !== cell) changed = true;
+      columns[column] = nextCell;
+    }
+    next[nextRow] = columns;
+  }
+  return changed ? JSON.stringify(next) : null;
+}
+
+/** Carry open seats, round seats, grid person references and commitment joins to a new socket id. */
 function moveIdentityReferences(state: Draft, from: string, to: string): void {
   if (state.roleRound) {
     state.roleRound = cloneRoleRound({
@@ -359,11 +507,13 @@ function moveIdentityReferences(state: Draft, from: string, to: string): void {
       ),
     });
   }
-  state.openSeats = state.openSeats.map((entry) =>
-    entry.seated.includes(from)
-      ? { ...entry, seated: entry.seated.map((peer) => (peer === from ? to : peer)) }
-      : entry,
-  );
+  state.openSeats = state.openSeats.map((entry) => ({
+    ...entry,
+    seated: entry.seated.map((peer) => (peer === from ? to : peer)),
+    ...(entry.closed !== undefined
+      ? { closed: entry.closed.map((peer) => (peer === from ? to : peer)) }
+      : {}),
+  }));
   state.joins = state.joins.map((entry) => ({
     ...entry,
     owner: entry.owner === from ? to : entry.owner,
@@ -391,6 +541,44 @@ function moveIdentityReferences(state: Draft, from: string, to: string): void {
     };
   }
   if (state.asker === from) state.asker = to;
+  if (state.lazyConsents !== undefined) {
+    state.lazyConsents = state.lazyConsents.map((record) => ({
+      ...record,
+      peers: record.peers.map((peer) => (peer === from ? to : peer)),
+      versions: { ...record.versions },
+    }));
+  }
+  if (state.processChanges !== undefined) {
+    const rename = (peer: string): string => (peer === from ? to : peer);
+    state.processChanges = state.processChanges.map((change) => ({
+      ...change,
+      by: rename(change.by),
+      answers: change.answers.map((answer) => ({ ...answer, peer: rename(answer.peer) })),
+      ...(change.agreedBy !== undefined
+        ? { agreedBy: change.agreedBy.map((peer) => rename(peer)) }
+        : {}),
+      ...(change.blocked !== undefined ? { blocked: { ...change.blocked } } : {}),
+    }));
+  }
+  // A speaking round keeps following the same person into their new socket id.
+  if (state.turn) {
+    const rename = (peer: string): string => (peer === from ? to : peer);
+    state.turn = cloneTurn({
+      ...state.turn,
+      order: state.turn.order.map(rename),
+      starter: rename(state.turn.starter),
+      passes: state.turn.passes.map(rename),
+    });
+  }
+  if (state.turnRounds !== undefined) {
+    const rename = (peer: string): string => (peer === from ? to : peer);
+    state.turnRounds = state.turnRounds.map((record) => ({
+      ...cloneTurnRecord(record),
+      order: [...new Set(record.order.map(rename))],
+      starter: rename(record.starter),
+      passes: [...new Set(record.passes.map(rename))],
+    }));
+  }
   // Ledger provenance names the person by peer too, so a later run keeps the same owner
   // after a rekey (ADR 0048).
   const rekeyLedger = (artifact: Artifact): Artifact =>
@@ -400,10 +588,21 @@ function moveIdentityReferences(state: Draft, from: string, to: string): void {
           ledger: { ...artifact.ledger, by: { ...artifact.ledger.by, peer: to } },
         }
       : artifact;
-  state.artifacts = state.artifacts.map(rekeyLedger);
-  state.outputs = state.outputs.map(rekeyLedger);
+  const remapGrid = (artifact: Artifact): Artifact => {
+    if (artifact.deleted === true) return artifact;
+    const grid = gridPlanFor(state, artifact);
+    if (grid === undefined) return artifact;
+    if (grid.rows.kind !== 'people' && !grid.columns.some((column) => column.cell === 'person')) {
+      return artifact;
+    }
+    const text = remapGridText(artifact.text, grid, from, to);
+    return text === null ? artifact : { ...artifact, text };
+  };
+  const remapValue = (artifact: Artifact): Artifact => remapGrid(rekeyLedger(artifact));
+  state.artifacts = state.artifacts.map(remapValue);
+  state.outputs = state.outputs.map(remapValue);
   if (state.summary) {
-    state.summary = { ...state.summary, artifacts: state.summary.artifacts.map(rekeyLedger) };
+    state.summary = { ...state.summary, artifacts: state.summary.artifacts.map(remapValue) };
   }
 }
 
@@ -463,6 +662,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       if (event.rotation !== undefined) {
         next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       }
+      syncTurnRoster(next, at);
       return next;
     }
     case 'memberInvited': {
@@ -537,6 +737,9 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       // consolidate it under the old id first, so the move below carries all of it across and
       // nothing is left owned by a socket that no longer has a member entry.
       if (next.roster.some((member) => member.peer === event.peer)) {
+        // Drop the briefly admitted socket's turn seat before the old seat is renamed onto it,
+        // so the person keeps their original place instead of appearing twice.
+        dropTurnSeat(next, event.peer, at);
         moveOwnership(next, event.peer, event.from);
       }
       // The move clears `invited`: the first claim is when a personally invited member took
@@ -626,6 +829,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         };
       }
       moveIdentityReferences(next, event.from, event.peer);
+      syncTurnRoster(next, at);
       return next;
     }
     case 'memberLeft': {
@@ -642,6 +846,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       releaseSeats(next, event.peer);
       dropFromGate(next, event.peer);
+      syncTurnRoster(next, at);
       return next;
     }
     case 'kicked': {
@@ -658,6 +863,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       if (next.asker === event.peer) delete next.asker;
       releaseSeats(next, event.peer);
       dropFromGate(next, event.peer);
+      syncTurnRoster(next, at);
       return next;
     }
     case 'roomHostActing': {
@@ -721,6 +927,10 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         next.tags = [];
         next.entryTags = [];
         next.spotlights = [];
+        next.proposals = [];
+        next.turnRounds = [];
+        next.lazyConsents = [];
+        next.stepVisits = [];
         next.roster = next.roster.map((member) => {
           if (member.nudgedSteps === undefined) return member;
           const { nudgedSteps: _nudged, ...rest } = member;
@@ -728,9 +938,22 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         });
       }
       next.string = event.string;
+      next.plannedString = cloneString(event.string);
+      next.entryStartedAt = at;
+      next.expansionAnswers = [];
+      delete next.processChanges;
       next.stringIndex = event.stringIndex;
+      delete next.dueReviews;
       next.current = { structureId: event.structureId, stepIndex: event.stepIndex };
       next.reached = [{ stringIndex: event.stringIndex, stepIndex: event.stepIndex }];
+      next.stepVisits = [
+        {
+          stringIndex: event.stringIndex,
+          structureId: event.structureId,
+          stepId: stepIdAt(event.string, event.structureId, event.stepIndex),
+          count: 1,
+        },
+      ];
       next.skipped = [...event.skipped];
       next.groups = cloneGroups(event.groups);
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
@@ -747,6 +970,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.roleRound = event.roleRound ? cloneRoleRound(event.roleRound) : null;
       next.stationWalk = event.stationWalk ? cloneStationWalk(event.stationWalk) : null;
       next.stopped = false;
+      next.turn = null;
       next.run = run;
       next.runs = [
         ...(next.runs ?? []).filter((record) => record.run !== run),
@@ -761,14 +985,48 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
         structureId: event.structureId,
         stepIndex: event.stepIndex,
       };
+      if (event.from === 'next' || event.from === 'start') next.entryStartedAt = at;
       next.stringIndex = event.stringIndex;
       next.current = position;
       markReached(next, event.stringIndex, event.stepIndex);
+      if (event.from !== 'round' && event.from !== 'repeat') {
+        const stepId = stepIdAt(next.string, event.structureId, event.stepIndex);
+        if (event.from === 'start' || event.from === 'next') {
+          next.stepVisits = [
+            { stringIndex: event.stringIndex, structureId: event.structureId, stepId, count: 1 },
+          ];
+        } else {
+          const visits = next.stepVisits ?? [];
+          const existing = visits.find(
+            (visit) =>
+              visit.stringIndex === event.stringIndex &&
+              visit.structureId === event.structureId &&
+              visit.stepId === stepId,
+          );
+          next.stepVisits =
+            existing === undefined
+              ? [
+                  ...visits,
+                  {
+                    stringIndex: event.stringIndex,
+                    structureId: event.structureId,
+                    stepId,
+                    count: 1,
+                  },
+                ]
+              : visits.map((visit) =>
+                  visit === existing ? { ...visit, count: visit.count + 1 } : visit,
+                );
+        }
+      }
       // A new round of the same step keeps what the structure skipped so far.
-      if (event.from !== 'round') {
+      if (event.from === 'repeat') {
+        next.skipped = [...next.skipped];
+      } else if (event.from !== 'round') {
         next.skipped =
           event.from === 'step' ? [...next.skipped, ...event.skipped] : [...event.skipped];
       }
+      expireProcessChanges(next, at);
       next.timer = event.timer ? { ...event.timer } : null;
       next.groups = cloneGroups(event.groups);
       next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
@@ -788,6 +1046,8 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
       next.roleRound = event.roleRound ? cloneRoleRound(event.roleRound) : null;
       next.stationWalk = event.stationWalk ? cloneStationWalk(event.stationWalk) : null;
+      // A round belongs to the step it runs in; moving on ends it as stopped.
+      closeTurn(next, at, 'stopped');
       return next;
     }
     case 'rosterChanged': {
@@ -914,6 +1174,7 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       };
       // The structure is over: no step is running while the summary is up.
       next.current = null;
+      expireProcessChanges(next, at, 'step');
       next.groups = [];
       next.timer = null;
       next.gate = null;
@@ -927,11 +1188,13 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       }
       next.roleRound = null;
       next.stationWalk = null;
+      closeTurn(next, at, 'stopped');
       return next;
     }
     case 'nextChanged': {
       next.string = cloneString(event.string);
       if (next.summary) next.summary = { ...next.summary, prompt: event.prompt };
+      expireProcessChanges(next, at, 'summary');
       return next;
     }
     case 'timerChanged': {
@@ -949,11 +1212,30 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
     }
     case 'noteEdited':
     case 'noteColored':
-    case 'noteMoved': {
+    case 'noteMoved':
+    case 'noteReviewed':
+    case 'proposalConfirmed':
+    case 'topicUpdated': {
       // A card keeps its identity: replace it by (step, artifact, owner, noteId), never by
       // owner alone — one person's board holds many cards.
       next.artifacts = upsertArtifact(next.artifacts, event.artifact);
       next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
+      return next;
+    }
+    case 'reviewsDue': {
+      if (event.entries.length === 0) delete next.dueReviews;
+      else next.dueReviews = event.entries.map((entry) => ({ ...entry }));
+      return next;
+    }
+    case 'lazyConsented': {
+      next.lazyConsents = [
+        ...(next.lazyConsents ?? []),
+        {
+          ...event.record,
+          peers: [...event.record.peers],
+          versions: { ...event.record.versions },
+        },
+      ];
       return next;
     }
     case 'noteKept':
@@ -1057,6 +1339,29 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       );
       return next;
     }
+    case 'seatsClosed': {
+      // The step ended with these holders (ADR 0055): keep them beside the live seats so a
+      // later sameAs step reads the record even after a departure frees the live seat.
+      const existing = next.openSeats.find(
+        (entry) => entry.stringIndex === event.stringIndex && entry.stepId === event.stepId,
+      );
+      next.openSeats = existing
+        ? next.openSeats.map((entry) =>
+            entry.stringIndex === event.stringIndex && entry.stepId === event.stepId
+              ? { ...entry, closed: [...event.seated] }
+              : entry,
+          )
+        : [
+            ...next.openSeats,
+            {
+              stringIndex: event.stringIndex,
+              stepId: event.stepId,
+              seated: [...event.seated],
+              closed: [...event.seated],
+            },
+          ];
+      return next;
+    }
     case 'artifactsClustered': {
       // One clustering per (step, artifact): a later command replaces the earlier answer
       // rather than stacking two readings of the same harvest.
@@ -1146,6 +1451,19 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       }
       return next;
     }
+    case 'turnStarted': {
+      next.turn = cloneTurn(event.turn);
+      return next;
+    }
+    case 'turnAdvanced': {
+      next.turn = cloneTurn(event.turn);
+      return next;
+    }
+    case 'turnEnded': {
+      next.turnRounds = [...(next.turnRounds ?? []), cloneTurnRecord(event.record)];
+      next.turn = null;
+      return next;
+    }
     case 'spotlightSet': {
       // One record per (string entry, round): a later choice replaces the earlier one.
       const { stringIndex, round } = event.spotlight;
@@ -1185,6 +1503,72 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
             ];
       return next;
     }
+    case 'processProposed': {
+      const change = {
+        ...event.change,
+        answers: event.change.answers.map((answer) => ({ ...answer })),
+        ...(event.change.agreedBy !== undefined ? { agreedBy: [...event.change.agreedBy] } : {}),
+        ...(event.change.entry !== undefined ? { entry: { ...event.change.entry } } : {}),
+        ...(event.change.following !== undefined
+          ? { following: event.change.following.map((carry) => ({ ...carry })) }
+          : {}),
+      };
+      next.processChanges = [
+        ...(next.processChanges ?? []).filter((existing) => existing.id !== change.id),
+        change,
+      ].slice(-32);
+      return next;
+    }
+    case 'processAnswered': {
+      next.processChanges = (next.processChanges ?? []).map((change) => {
+        if (change.id !== event.changeId) return change;
+        const { blocked: _blocked, ...rest } = change;
+        const others = change.answers.filter((answer) => answer.peer !== event.peer);
+        const answers =
+          event.option === null
+            ? others
+            : [...others, { peer: event.peer, option: event.option, at: event.at }];
+        return { ...rest, answers };
+      });
+      return next;
+    }
+    case 'processBlocked': {
+      next.processChanges = (next.processChanges ?? []).map((change) =>
+        change.id === event.changeId && change.status === 'open'
+          ? {
+              ...change,
+              blocked: {
+                reason: event.reason,
+                detail: event.detail,
+                at: event.at,
+              },
+            }
+          : change,
+      );
+      return next;
+    }
+    case 'processWithdrawn': {
+      next.processChanges = (next.processChanges ?? []).map((change) => {
+        if (change.id !== event.changeId || change.status !== 'open') return change;
+        const { blocked: _blocked, ...rest } = change;
+        return { ...rest, status: 'withdrawn' as const, withdrawnAt: event.at };
+      });
+      return next;
+    }
+    case 'processApplied': {
+      next.processChanges = (next.processChanges ?? []).map((change) => {
+        if (change.id !== event.changeId) return change;
+        const { blocked: _blocked, ...rest } = change;
+        return {
+          ...rest,
+          status: 'applied' as const,
+          appliedAt: event.at,
+          appliedBy: 'room-agreement' as const,
+          agreedBy: [...event.agreedBy],
+        };
+      });
+      return next;
+    }
     case 'stringProposed': {
       const others = next.proposals.filter((proposal) => proposal.id !== event.proposal.id);
       // Bounded: a room that has been open for a long time keeps the newest handful, so the
@@ -1195,16 +1579,203 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       ].slice(-8);
       return next;
     }
+    case 'expansionAnswered': {
+      const others = (next.expansionAnswers ?? []).filter(
+        (answer) => !(answer.proposalId === event.proposalId && answer.peer === event.peer),
+      );
+      next.expansionAnswers =
+        event.option === null
+          ? others
+          : [
+              ...others,
+              {
+                proposalId: event.proposalId,
+                peer: event.peer,
+                option: event.option,
+                at: event.at,
+              },
+            ];
+      return next;
+    }
     case 'proposalAccepted': {
+      expireProcessChanges(next, at, 'summary');
       next.proposals = next.proposals.filter((proposal) => proposal.id !== event.proposalId);
+      next.expansionAnswers = (next.expansionAnswers ?? []).filter(
+        (answer) => answer.proposalId !== event.proposalId,
+      );
       next.string = cloneString(event.string);
+      if (next.summary && event.prompt !== undefined) {
+        next.summary = { ...next.summary, prompt: event.prompt };
+      }
       return next;
     }
     case 'proposalRejected': {
+      expireProcessChanges(next, at, 'summary');
       next.proposals = next.proposals.filter((proposal) => proposal.id !== event.proposalId);
+      next.expansionAnswers = (next.expansionAnswers ?? []).filter(
+        (answer) => answer.proposalId !== event.proposalId,
+      );
       return next;
     }
   }
+}
+
+/** A speaking round copied so snapshots never share its lists. */
+function cloneTurn(turn: TurnRound): TurnRound {
+  return { ...turn, order: [...turn.order], passes: [...turn.passes] };
+}
+
+/** A completed speaking round copied the same way. */
+function cloneTurnRecord(record: TurnRecord): TurnRecord {
+  return { ...record, order: [...record.order], passes: [...record.passes] };
+}
+
+/** The finished record of an active round. */
+function recordOf(turn: TurnRound, at: number, ended: TurnRecord['ended']): TurnRecord {
+  return {
+    id: turn.id,
+    stringIndex: turn.stringIndex,
+    structureId: turn.structureId,
+    stepId: turn.stepId,
+    order: [...turn.order],
+    starter: turn.starter,
+    direction: turn.direction,
+    passes: [...turn.passes],
+    ...(turn.seconds !== undefined ? { seconds: turn.seconds } : {}),
+    noPass: turn.noPass,
+    startedAt: turn.startedAt,
+    endedAt: at,
+    ended,
+  };
+}
+
+/** Put the active round's record in history and clear it. */
+function closeTurn(state: Draft, at: number, ended: TurnRecord['ended']): void {
+  if (!state.turn) return;
+  state.turnRounds = [...(state.turnRounds ?? []), recordOf(state.turn, at, ended)];
+  state.turn = null;
+}
+
+/**
+ * Keep the active round's order matching the humans present: people who left drop out, a new
+ * human joins at the end, and if the current speaker left the next one takes the turn (a fresh
+ * per-speaker deadline). With no speaker left the round ends as stopped.
+ */
+/** A copy of a round with new lists and index, keeping its identity and options. */
+function turnWith(
+  turn: TurnRound,
+  order: readonly string[],
+  passes: readonly string[],
+  index: number,
+  turnEndsAt: number | undefined,
+): TurnRound {
+  return {
+    id: turn.id,
+    stringIndex: turn.stringIndex,
+    structureId: turn.structureId,
+    stepId: turn.stepId,
+    order: [...order],
+    index,
+    direction: turn.direction,
+    starter: turn.starter,
+    noPass: turn.noPass,
+    passes: [...passes],
+    startedAt: turn.startedAt,
+    ...(turn.seconds !== undefined ? { seconds: turn.seconds } : {}),
+    ...(turnEndsAt !== undefined ? { turnEndsAt } : {}),
+  };
+}
+
+/**
+ * Remove one seat from the active round (a briefly admitted socket before a rekey), lowering
+ * the current index when the seat sat before it and stopping the round if none is left.
+ */
+function dropTurnSeat(state: Draft, peer: string, at: number): void {
+  const turn = state.turn ?? null;
+  if (turn === null) return;
+  const seat = turn.order.indexOf(peer);
+  if (seat < 0) return;
+  const order = turn.order.filter((candidate) => candidate !== peer);
+  const passes = turn.passes.filter((candidate) => candidate !== peer);
+  if (order.length === 0) {
+    state.turnRounds = [
+      ...(state.turnRounds ?? []),
+      recordOf({ ...turn, order, passes }, at, 'stopped'),
+    ];
+    state.turn = null;
+    return;
+  }
+  const index =
+    seat < turn.index
+      ? turn.index - 1
+      : seat === turn.index
+        ? Math.min(seat, order.length - 1)
+        : turn.index;
+  const deadline =
+    seat === turn.index && turn.seconds !== undefined ? at + turn.seconds * 1000 : turn.turnEndsAt;
+  state.turn = turnWith(turn, order, passes, index, deadline);
+}
+
+function syncTurnRoster(state: Draft, at: number): void {
+  const turn = state.turn ?? null;
+  if (turn === null) return;
+  const present = new Set(speakersOf(state.roster));
+  const currentPeer = turn.order[turn.index];
+  // Dedupe by keeping the first occurrence: a rekey can briefly leave two ids for one person.
+  const seen = new Set<string>();
+  const order: string[] = [];
+  for (const peer of turn.order) {
+    if (!present.has(peer) || seen.has(peer)) continue;
+    seen.add(peer);
+    order.push(peer);
+  }
+  for (const peer of speakersOf(state.roster)) {
+    if (seen.has(peer)) continue;
+    seen.add(peer);
+    order.push(peer);
+  }
+  const seenPasses = new Set<string>();
+  const passes: string[] = [];
+  for (const peer of turn.passes) {
+    if (!present.has(peer) || seenPasses.has(peer)) continue;
+    seenPasses.add(peer);
+    passes.push(peer);
+  }
+  if (order.length === 0) {
+    state.turnRounds = [
+      ...(state.turnRounds ?? []),
+      recordOf({ ...turn, order, passes }, at, 'stopped'),
+    ];
+    state.turn = null;
+    return;
+  }
+  const withDeadline = (index: number, turnEndsAt: number | undefined): TurnRound =>
+    turnWith(turn, order, passes, index, turnEndsAt);
+  if (currentPeer !== undefined && present.has(currentPeer)) {
+    state.turn = withDeadline(order.indexOf(currentPeer), turn.turnEndsAt);
+    return;
+  }
+  const oldOrder = new Set(turn.order);
+  let nextPeer: string | undefined;
+  for (let index = turn.index + 1; index < turn.order.length; index += 1) {
+    const candidate = turn.order[index];
+    if (candidate !== undefined && present.has(candidate)) {
+      nextPeer = candidate;
+      break;
+    }
+  }
+  // A human who joined after the round started is appended after the old order.
+  if (nextPeer === undefined) nextPeer = order.find((peer) => !oldOrder.has(peer));
+  if (nextPeer === undefined) {
+    state.turnRounds = [
+      ...(state.turnRounds ?? []),
+      recordOf({ ...turn, order, passes }, at, 'stopped'),
+    ];
+    state.turn = null;
+    return;
+  }
+  const deadline = turn.seconds === undefined ? undefined : at + turn.seconds * 1000;
+  state.turn = withDeadline(order.indexOf(nextPeer), deadline);
 }
 
 /** Keep the highest step index one string entry reached. */
@@ -1236,6 +1807,13 @@ function recorded(artifact: Artifact, entry: number | null): Artifact {
  * in the list: the board's flow layout reads that order, so an edit never rearranges the
  * other cards.
  */
+/** The id of a structure plan's step at an index, or empty when the plan is missing it. */
+function stepIdAt(string: LsStringPlan, structureId: string, stepIndex: number): string {
+  return (
+    string.structures.find((structure) => structure.id === structureId)?.steps[stepIndex]?.id ?? ''
+  );
+}
+
 function upsertArtifact(artifacts: readonly Artifact[], artifact: Artifact): Artifact[] {
   const copy = { ...artifact, ...(artifact.pos ? { pos: { ...artifact.pos } } : {}) };
   const at = artifacts.findIndex(
@@ -1258,6 +1836,18 @@ export function seatsOf(
   return (
     state.openSeats.find((entry) => entry.stringIndex === stringIndex && entry.stepId === stepId)
       ?.seated ?? []
+  );
+}
+
+/** Who held an open-seat step's seats when that step ended (ADR 0055); empty before it ends. */
+export function closedSeatsOf(
+  state: SessionState,
+  stringIndex: number,
+  stepId: string,
+): readonly string[] {
+  return (
+    state.openSeats.find((entry) => entry.stringIndex === stringIndex && entry.stepId === stepId)
+      ?.closed ?? []
   );
 }
 

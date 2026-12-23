@@ -55,13 +55,15 @@
   import { resolveRoomKey, roomSessionFor, stripKeyFromAddress } from '#lib/room-client';
   import { RoomSession, type KnockEntry, type RoomState } from '#lib/room-session';
   import FlowPanels from '#lib/FlowPanels.svelte';
-  import { isNextStepStep, openBoardCount } from '#lib/surfaces/boards';
+  import { dueForReviewExtraCount, isNextStepStep, openBoardCount } from '#lib/surfaces/boards';
+  import { pinnedRoleOf } from '#lib/surfaces/pinned';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { reducedMotion, transition } from '#lib/surfaces/motion';
   import { setNoteActions } from '#lib/surfaces/note-actions';
   import { attachInkFlow, configureInkRoster, initInkChoice } from '#lib/notes/ink-choice.svelte';
   import SideBoards from '#lib/surfaces/SideBoards.svelte';
   import OpenCommitments from '#lib/surfaces/OpenCommitments.svelte';
+  import DueForReview from '#lib/surfaces/DueForReview.svelte';
   import { surfaceFor } from '#lib/surfaces/index';
   import { kindOf } from '#lib/surfaces/motion-kind';
   import SessionExport from '#lib/SessionExport.svelte';
@@ -319,8 +321,13 @@
   function guestChoose(artifactId: string, noteId: string, option: string | null): void {
     guestSession?.command({ type: 'choose', artifactId, noteId, option });
   }
-  function guestPostNote(artifactId: string, text: string): void {
-    guestSession?.command({ type: 'postNote', artifactId, text });
+  function guestPostNote(artifactId: string, text: string, zone?: string): void {
+    guestSession?.command({
+      type: 'postNote',
+      artifactId,
+      text,
+      ...(zone !== undefined ? { zone } : {}),
+    });
   }
   function guestEditNote(artifactId: string, noteId: string, text: string): void {
     guestSession?.command({ type: 'editNote', artifactId, noteId, text });
@@ -563,6 +570,19 @@
       : liveRemaining(flowView.remainingMs, flowView.timerRunning, viewAt, clockNow),
   );
   const liveTimeLeft = $derived(formatRemaining(liveMs));
+  /** The entry's time box ticks between flow events; overrun is offered, never forced. */
+  const liveTimeBoxMs = $derived(
+    flowView?.timeBox === null || flowView?.timeBox === undefined
+      ? null
+      : liveRemaining(flowView.timeBox.remainingMs, true, viewAt, clockNow),
+  );
+  const liveTimeBoxOverrun = $derived(liveTimeBoxMs !== null && liveTimeBoxMs <= 0);
+  /** The current speaker's per-speaker timer, ticking between flow events (ADR 0052). */
+  const liveSpeakerMs = $derived(
+    flowView?.turn?.remainingMs === null || flowView?.turn?.remainingMs === undefined
+      ? null
+      : liveRemaining(flowView.turn.remainingMs, true, viewAt, clockNow),
+  );
 
   /**
    * The timer has run out: the step's timer exists (running, or paused at zero) and zero remains.
@@ -951,8 +971,13 @@
       ownerAway = flow.ownerAway();
       deriveRoles();
       // A running timer has no events to redraw it: advance the page's clock once a second
-      // so the countdown moves. A paused timer is frozen (its view is not running).
-      if (flowView?.timerRunning) {
+      // so the countdown moves. A paused timer is frozen (its view is not running). The entry
+      // time box is measured from the entry's start, so it also needs the live clock.
+      if (
+        flowView?.timerRunning ||
+        (flowView?.turn?.remainingMs ?? null) !== null ||
+        (flowView?.timeBox ?? null) !== null
+      ) {
         const now = Date.now();
         if (Math.floor(now / 1000) !== Math.floor(clockNow / 1000)) clockNow = now;
       }
@@ -1482,9 +1507,18 @@
   const stepVisibility = $derived(
     structure?.steps.find((step) => step.id === flowView?.stepId)?.visibility ?? 'group',
   );
+  /** The Selection Process role and term, pinned at the top of the board instead of the anchor. */
+  const pinnedRole = $derived(flowView ? pinnedRoleOf(flowView) : undefined);
   /** A step that draws no surface of its own takes its writing in the anchor's composer. */
   const showComposer = $derived(
-    flowView !== null && surfaceFor(flowView.surface?.component) === null && !cohortWaiting,
+    flowView !== null &&
+      surfaceFor(flowView.surface?.component) === null &&
+      !cohortWaiting &&
+      flowView.artifacts.some(
+        (artifact) =>
+          artifact.artifactId !== pinnedRole?.artifactId &&
+          (artifact.kind === 'notes' || artifact.kind === 'commitment' || artifact.kind === 'list'),
+      ),
   );
   /** The first sentence of a structure's summary, the fallback promise when none is declared. */
   function firstSentence(text: string): string {
@@ -1769,6 +1803,8 @@
         : { type: 'rejectProposal', proposalId },
     );
     if (decision !== 'acceptProposal' || !proposal) return;
+    // A mid-session agenda expansion rewrites the running string, not the planner's draft.
+    if (flowView?.started) return;
     const draft = draftFromPlan(proposal.string);
     const message = `${proposal.byName}’s string is now the draft`;
     if (typeof localStorage !== 'undefined') saveLocally(draft, localStorage, data.roomId);
@@ -1778,15 +1814,18 @@
   /** An agent is in the room: participants get the Agent desk too, read-only. */
   const hasAgents = $derived(agentPeers.some((agent) => agent.removed !== true));
 
-  /** Open (unaddressed) side-board items: the drawer's badge. */
+  /** Open (unaddressed) side-board items and due reviews: the drawer's badge. */
   const boardOpenCount = $derived(
     flowView
       ? openBoardCount(flowView.boards) +
+          dueForReviewExtraCount(flowView.boards, flowView.dueForReview) +
           flowView.openCommitments.filter((commitment) => commitment.status === undefined).length
       : 0,
   );
   const hasBoards = $derived(
-    (flowView?.boards.length ?? 0) > 0 || (flowView?.openCommitments.length ?? 0) > 0,
+    (flowView?.boards.length ?? 0) > 0 ||
+      (flowView?.openCommitments.length ?? 0) > 0 ||
+      (flowView?.dueForReview.length ?? 0) > 0,
   );
 
   const railItems = $derived<RailItem[]>([
@@ -2094,10 +2133,15 @@
       stepKey={`${flowView.structureIndex}:${flowView.stepId}:${flowView.round}:${flowView.cohort?.myNode ?? ''}`}
       routing={flowView.routing}
       myCard={flowView.myCard}
+      roleHolders={flowView.roleHolders}
+      canFacilitate={flowView.canFacilitate}
+      openSeat={flowView.openSeats !== undefined}
+      nameOf={(peer) => flowView?.roster.find((member) => member.peer === peer)?.name ?? peer}
+      excludeArtifacts={pinnedRole ? [pinnedRole.artifactId] : []}
       onSaveNote={(artifactId, text, attachedTo, options) =>
         flow?.saveNote(artifactId, text, attachedTo, undefined, options)}
-      onEditNote={(artifactId, noteId, text, attachedTo) =>
-        flow?.editNote(artifactId, noteId, text, attachedTo)}
+      onEditNote={(artifactId, noteId, text, attachedTo, options) =>
+        flow?.editNote(artifactId, noteId, text, attachedTo, options)}
       onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
     />
   {/if}
@@ -2273,6 +2317,12 @@
 {#snippet overlayNode()}
   {#if flowView && hasBoards}
     <Sheet bind:open={boardsOpen} id="sheet-boards" title="Side boards" testid="sheet-boards" wide>
+      <DueForReview
+        reviews={flowView.dueForReview}
+        onSetBoardReview={(boardId, noteId, review) =>
+          flow?.setBoardReview(boardId, noteId, review)}
+        onMarkBoardNote={(boardId, noteId, status) => flow?.markBoardNote(boardId, noteId, status)}
+      />
       <OpenCommitments
         commitments={flowView.openCommitments}
         ownPeerId={flow?.ownPeerId ?? ''}
@@ -2289,6 +2339,9 @@
         onEditBoardNote={(boardId, noteId, text) => flow?.editBoardNote(boardId, noteId, text)}
         onDeleteBoardNote={(boardId, noteId) => flow?.deleteBoardNote(boardId, noteId)}
         onMarkBoardNote={(boardId, noteId, status) => flow?.markBoardNote(boardId, noteId, status)}
+        onSetBoardReview={(boardId, noteId, review) =>
+          flow?.setBoardReview(boardId, noteId, review)}
+        onMoveBoardNote={(boardId, noteId, zone) => flow?.moveBoardNote(boardId, noteId, zone)}
         onKeepBoardNote={(boardId, noteId, keep) => flow?.keepBoardNote(boardId, noteId, keep)}
       />
     </Sheet>
@@ -2853,7 +2906,7 @@
             bind:this={surfaceRoot}
           >
             <div
-              class="min-h-0 flex-1"
+              class={exportInBoard ? 'flex-none' : 'min-h-0 flex-1'}
               class:cohort-read-only={cohortWaiting}
               inert={cohortWaiting}
             >
@@ -2865,6 +2918,24 @@
                 onNextStructure={() => flow?.nextStructure()}
                 onChangeNext={(structureId) => flow?.changeNext(structureId)}
                 onStartNextRun={() => flow?.startNextRun()}
+                speakerMs={liveSpeakerMs}
+                timeBoxOverrun={liveTimeBoxOverrun}
+                onStartTurnRound={(options) => flow?.startTurnRound(options)}
+                onEndTurn={() => flow?.endTurn()}
+                onPassTurn={() => flow?.passTurn()}
+                onStopTurnRound={() => flow?.stopTurnRound()}
+                onSetTurnSeconds={(seconds) => flow?.setTurnSeconds(seconds)}
+                onSetTopicOutcome={(artifactId, noteId, outcome) =>
+                  flow?.command({ type: 'setTopicOutcome', artifactId, noteId, outcome })}
+                onSetTopicTimeBox={(artifactId, noteId, minutes) =>
+                  flow?.command({ type: 'setTopicTimeBox', artifactId, noteId, minutes })}
+                onDecideProposal={decideProposal}
+                onAnswerExpansion={(proposalId, option) =>
+                  flow?.command({ type: 'answerExpansion', proposalId, option })}
+                onProposeProcessChange={(options) => flow?.proposeProcessChange(options)}
+                onAnswerProcessChange={(changeId, option) =>
+                  flow?.answerProcessChange(changeId, option)}
+                onWithdrawProcessChange={(changeId) => flow?.withdrawProcessChange(changeId)}
                 onSaveNote={(artifact, text, attachedTo, broughtFrom, options) =>
                   flow?.saveNote(artifact, text, attachedTo, broughtFrom, options)}
                 onVote={(options) => flow?.vote(options)}
@@ -2874,6 +2945,8 @@
                   flow?.setCell(artifactId, row, column, value)}
                 onScore={(artifactId, target) => flow?.score({ artifactId, ...target })}
                 onChoose={(artifactId, noteId, option) => flow?.choose(artifactId, noteId, option)}
+                onConfirmProposal={(artifactId, noteId) =>
+                  flow?.confirmProposal(artifactId, noteId)}
                 onPlaceCard={(artifactId, noteId, values) =>
                   flow?.placeCard(artifactId, noteId, values)}
                 onJoinCommitment={(options) => flow?.joinCommitment(options)}
@@ -2885,13 +2958,17 @@
                 onDeleteBoardNote={(boardId, noteId) => flow?.deleteBoardNote(boardId, noteId)}
                 onMarkBoardNote={(boardId, noteId, status) =>
                   flow?.markBoardNote(boardId, noteId, status)}
+                onSetBoardReview={(boardId, noteId, review) =>
+                  flow?.setBoardReview(boardId, noteId, review)}
+                onMoveBoardNote={(boardId, noteId, zone) =>
+                  flow?.moveBoardNote(boardId, noteId, zone)}
                 onKeepBoardNote={(boardId, noteId, keep) =>
                   flow?.keepBoardNote(boardId, noteId, keep)}
                 onMarkCommitment={(stepId, artifactId, status) =>
                   flow?.markCommitment(stepId, artifactId, status)}
                 onFlagEntry={(artifactId, entry, tags) => flow?.flagEntry(artifactId, entry, tags)}
-                onEditNote={(artifactId, noteId, text, attachedTo) =>
-                  flow?.editNote(artifactId, noteId, text, attachedTo)}
+                onEditNote={(artifactId, noteId, text, attachedTo, options) =>
+                  flow?.editNote(artifactId, noteId, text, attachedTo, options)}
                 onMoveNote={(artifactId, noteId, x, y, zone) =>
                   flow?.moveNote(artifactId, noteId, x, y, zone)}
                 onMarkNote={(artifactId, noteId, status, reason) =>

@@ -10,9 +10,11 @@ import {
   artifactIdSchema,
   boardIdSchema,
   boardSchema,
+  expansionSchema,
   gridColumnSchema,
   gridRowsSchema,
   gridScaleSchema,
+  consentTempoIssue,
   gridWriteSchema,
   stepVisibilitySchema,
   teamConditionSchema,
@@ -137,6 +139,7 @@ const artifactPlanSchema = z.object({
     .max(8)
     .optional(),
   consent: z.literal(true).optional(),
+  topic: z.literal(true).optional(),
   prefix: z.string().min(1).max(60).optional(),
   slots: planSlotsSchema.optional(),
   sentence: z.string().min(1).max(300).optional(),
@@ -144,8 +147,9 @@ const artifactPlanSchema = z.object({
   depth: z.number().int().min(2).max(12).optional(),
   due: z.boolean().optional(),
   joinable: z.boolean().optional(),
-  writer: z.literal('facilitator').optional(),
-  hiddenFrom: z.literal('client').optional(),
+  writer: z.enum(['facilitator', 'role']).optional(),
+  hiddenFrom: z.enum(['client', 'role']).optional(),
+  readOnly: z.boolean().optional(),
   axes: z.array(artifactIdSchema).min(1).max(4).optional(),
   between: artifactIdSchema.optional(),
   relations: z
@@ -158,6 +162,15 @@ const artifactPlanSchema = z.object({
   carryStatus: z.array(z.string()).max(4).optional(),
   dropStatus: z.array(z.string()).max(4).optional(),
   multiple: z.boolean().optional(),
+  versioned: z.boolean().optional(),
+  review: z.boolean().optional(),
+  driver: z.boolean().optional(),
+  rules: z
+    .array(z.enum(['lazy-consent']))
+    .min(1)
+    .max(4)
+    .optional(),
+  retires: z.boolean().optional(),
   grid: gridPlanSchema.optional(),
 });
 
@@ -195,8 +208,21 @@ const stepPlanSchema = z.object({
   roles: z
     .object({
       round: z.number().int().min(0).max(6),
-      pick: z.enum(['rotate', 'chosen', 'open']),
-      seats: z.number().int().min(3).max(8).optional(),
+      pick: z.enum(['rotate', 'chosen', 'open', 'derived']),
+      seats: z.number().int().min(1).max(8).optional(),
+      sameAs: stepIdSchema.optional(),
+      from: z
+        .object({
+          artifact: artifactIdSchema,
+          column: artifactIdSchema,
+          fallback: z
+            .object({
+              artifact: artifactIdSchema,
+              column: artifactIdSchema,
+            })
+            .optional(),
+        })
+        .optional(),
     })
     .optional(),
   routing: z
@@ -208,6 +234,23 @@ const stepPlanSchema = z.object({
     })
     .optional(),
   skipWhenWhole: z.boolean().optional(),
+  speakingOrder: z
+    .object({
+      noPass: z.boolean().optional(),
+      seconds: z.number().int().min(5).max(3600).optional(),
+    })
+    .optional(),
+  loop: z
+    .object({
+      while: z.literal('consent-unresolved'),
+      proposals: artifactIdSchema,
+      questions: stepIdSchema.optional(),
+      resolve: stepIdSchema.optional(),
+      onlyUnresolved: z.boolean().optional(),
+      max: z.number().int().min(1).max(20).default(3),
+    })
+    .optional(),
+  recordDecisions: artifactIdSchema.optional(),
   surface: surfacePlanSchema.optional(),
   artifacts: z.array(artifactPlanSchema).max(8).default([]),
 });
@@ -236,6 +279,7 @@ export const structurePlanSchema = z
         prompt: z.string().min(1).max(400),
       })
       .optional(),
+    expands: expansionSchema.optional(),
     boards: z
       .array(boardSchema)
       .min(1)
@@ -255,6 +299,102 @@ export const structurePlanSchema = z
           code: 'custom',
           message: `step ${step.id} draws board ${step.surface.board}, which the plan does not declare`,
           path: ['steps', index, 'surface', 'board'],
+        });
+      }
+    }
+    for (const [index, step] of plan.steps.entries()) {
+      if (step.roles?.sameAs !== undefined) {
+        if (step.roles.pick !== 'open') {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'only open seats take sameAs',
+            path: ['steps', index, 'roles', 'sameAs'],
+          });
+        } else {
+          const targetIndex = plan.steps.findIndex(
+            (candidate) => candidate.id === step.roles?.sameAs,
+          );
+          if (targetIndex < 0) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `step ${step.id} sameAs names unknown step ${step.roles.sameAs}`,
+              path: ['steps', index, 'roles', 'sameAs'],
+            });
+          } else if (targetIndex >= index) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `step ${step.id} sameAs must name an earlier step`,
+              path: ['steps', index, 'roles', 'sameAs'],
+            });
+          } else if (plan.steps[targetIndex]?.roles?.pick !== 'open') {
+            ctx.addIssue({
+              code: 'custom',
+              message: `step ${step.id} sameAs target ${step.roles.sameAs} is not an open-seat step`,
+              path: ['steps', index, 'roles', 'sameAs'],
+            });
+          }
+        }
+      }
+      for (const artifact of step.artifacts) {
+        if (artifact.kind === 'notes' && artifact.retires === true && artifact.versioned !== true) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `${artifact.id} takes a retires list only when versioned`,
+            path: ['steps', index, 'artifacts'],
+          });
+        }
+      }
+      const consent = consentTempoIssue({
+        artifacts: step.artifacts.map((artifact) => ({
+          kind: {
+            kind: artifact.kind,
+            ...(artifact.consent === true ? { consent: true as const } : {}),
+          },
+        })),
+        ...(step.tempo !== undefined ? { tempo: step.tempo } : {}),
+      });
+      if (consent !== undefined) {
+        ctx.addIssue({ code: 'custom', message: consent, path: ['steps', index, 'tempo'] });
+      }
+      if (step.loop !== undefined) {
+        if (
+          !step.artifacts.some(
+            (artifact) =>
+              artifact.kind === 'choice' &&
+              artifact.consent === true &&
+              artifact.of === step.loop?.proposals,
+          )
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `loop proposals ${step.loop.proposals} has no consent choice in step ${step.id}`,
+            path: ['steps', index, 'loop', 'proposals'],
+          });
+        }
+        for (const [key, id] of [
+          ['questions', step.loop.questions],
+          ['resolve', step.loop.resolve],
+        ] as const) {
+          if (id === undefined) continue;
+          if (!plan.steps.some((candidate) => candidate.id === id)) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `loop ${key} names unknown step ${id}`,
+              path: ['steps', index, 'loop', key],
+            });
+          }
+        }
+      }
+      if (
+        step.recordDecisions !== undefined &&
+        !step.artifacts.some(
+          (artifact) => artifact.id === step.recordDecisions && artifact.kind === 'notes',
+        )
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `recordDecisions ${step.recordDecisions} must name a notes artifact of step ${step.id}`,
+          path: ['steps', index, 'recordDecisions'],
         });
       }
     }

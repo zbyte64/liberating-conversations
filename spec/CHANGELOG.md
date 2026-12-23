@@ -3,6 +3,345 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-22 — process changes by consent and the range-of-tolerance figure
+
+Additive, no version bump (ADR 0054; catalog §10 smaller notes). No structure schema change:
+the process-change vocabulary rides the existing commands and events, and the figure is a web
+view.
+
+- **Process changes.** Any member or agent may `proposeProcessChange { kind, minutes?, text?,
+  entry?, structure?, following? }` (`contribute`): `extend` the current step by 1–60 minutes,
+  `skip` or `repeat` the current step, `next-structure` on a non-closing summary (composed
+  exactly as `changeNext`), or `other` free text (1–600 characters) that applies nothing
+  automatically. Only eligible humans answer `answerProcessChange { changeId, option: 'agree' |
+  'not-yet' | 'object' | null }` (`contribute`; agents and non-eligible senders refused
+  `invalid`, every answer public with its name). A change is agreed only when every eligible
+  human's latest answer is `agree`; object/not-yet keeps the plan, silence never agrees and
+  there is no countdown. An objection cast while its owner was eligible keeps blocking after
+  removal or loss of `contribute` (ADR 0049 §11). Roster/capability commands re-tally open
+  changes in the same command and apply any that are agreed there. On agreement the engine
+  emits `processApplied { changeId, at, agreedBy }` attributed to the room's agreement and
+  applies the structured change (timer change, skip leaving the whole step rather than a
+  round or consent loop, repeat step, next structure, or nothing for `other`); if the effect
+  cannot run yet, the answer is kept and `processBlocked { changeId, reason, detail, at }`
+  surfaces why while the change stays open. `withdrawProcessChange { changeId }` lets the
+  proposer withdraw (`not-owner` otherwise). Rekey carries `by`, answers and `agreedBy` to
+  the new peer id. Open changes expire when the step or summary changes. Events:
+  `processProposed`, `processAnswered`, `processBlocked`, `processWithdrawn`,
+  `processApplied`; optional state list `processChanges`; `FlowView.processChanges` (with
+  `blockedReason` and `canWithdraw` for an agent proposer's own question) and
+  `FlowSession.proposeProcessChange` /
+  `answerProcessChange` / `withdrawProcessChange`; the web renders a compact panel with the
+  proposed change, its cost, answers by name and Agree / Not yet / Object. Direct facilitator
+  timer, step and `changeNext` controls are unchanged.
+- **MCP and exports.** Bridge tools `propose_process_change`, `process_change_status` and
+  `withdraw_process_change`; there is no answer tool because agents never consent.
+  `libcon://step` carries `processChanges`; `libcon://process` serves the open questions and
+  trail. The Markdown export gains a "Process changes" section; the JSON event log records
+  proposed, answered, applied, withdrawn and expired steps.
+- **Range-of-tolerance figure.** On steps with a `choice` `consent: true`, the verdict board
+  adds a "What can I live with?" disclosure opening an original token-coloured SVG figure
+  (a small preference inside a larger tolerance, three overlapping tolerance regions and their
+  overlap) with `role="img"`, an `aria-label` and the text alongside: object only when a
+  proposal would harm the aim. Non-consent choices do not show it.
+
+## 2026-12-22 — open-seat binding, self-contained consent and guest zones
+
+Additive, no version bump (ADR 0055).
+
+- **Seat binding.** An open-seat `roles` declaration may carry `sameAs: '<stepId>'` naming an
+  earlier open-seat step of the same structure. When an open-seat step ends, `seatsClosed
+  { stringIndex, stepId, seated }` is recorded (and copied into `OpenSeats.closed`; live
+  `seated` is unchanged, departures clear only `seated`, rekeys remap both). `takeSeat` refuses
+  anyone not in the referenced step's closed holders (`invalid`); leaving the referenced step
+  (`advanceStep`/process skip through `sameAsSeatLeaveRefusal`) is refused while the later-bound
+  seat is empty; `leaveSeat { peer }` by a facilitator is refused on steps declaring a
+  `writer: 'role'` artifact (`invalid`). Plans and string files preserve `sameAs`;
+  `structurePlanSchema` validates the same four `sameAs` rules; `closedSeatsOf(state,
+  stringIndex, stepId)` reads the record, and `OpenSeatsView.only` carries the bound holders to
+  the room ("Only <name> can sit here").
+- **Guest zones.** `postNote` accepts an optional `zone` for a zoned notes artifact (must be a
+  declared zone, honours capacity, stored on the card). `GuestAsk` exposes `zones`; the guest
+  page offers a column picker with the zone prompt, shows each card's column label, and sends
+  `zone` with `postNote`.
+- **Structures.** `proposal-forming`, `picture-forming` and `focus-review` now carry their
+  consent gate inside the structure (`choice consent` over the draft/plan with a `loop` back to
+  the draft/sum-up step, max 3, versioned edits and author confirmation); the starter strings
+  are one-structure strings. `proposal-forming`'s driver is versioned and read-only in its
+  consent step (looping back to `driver-sentence`), and `driver-sentence` uses the
+  `statement-builder` surface over prior slot dots while its driver card stays writable.
+  `picture-forming`'s dimensions consent loops back to `dimensions`. `focus-review`'s sum-up
+  seat binds to `self` with `roles.sameAs` and its reviewers step notes the guest read-back and
+  room-title practice. The focus review is still documented as run only at the focus person's
+  request.
+
+## 2026-12-22 — proposal forming, picture forming and focus-person review
+
+Additive, no version bump (catalog recommendations 9–10). No schema change: the three new
+built-in structures compose declarations that already exist (`roles.pick: 'open'`,
+`writer: 'role'`, `held`/`reveal`, `attachTo`, `zones`, `readOnly`, `choice consent`,
+`votes` with `perSlot`, `option` `versioned`/`review`/`driver`/`rules`).
+
+- **`proposal-forming`** (starter string `proposal-forming`: proposal-forming → consent-round):
+  three-slot driver sentence (conditions → effect → relevance) with per-slot votes and a
+  consent choice on the assembled sentence; a four-zone information board (`constraints`,
+  `resources`, `other-information`, `open-questions`); held generative questions; held ideas
+  attached to those questions; one to three open tuner seats whose seated holders alone write
+  `proposals` (`writer: 'role'`, versioned, review/driver/rules), with the board carried
+  read-only. The starter string carries `proposals` into `consent-round`.
+- **`picture-forming`** (starter string `picture-forming`): held dimensions with a consent
+  choice that the list is complete, held ideas attached to each dimension, and one or two open
+  synthesiser seats whose seated holders alone write `proposals`; the starter string carries
+  them into `consent-round`.
+- **`focus-review`** (starter string `focus-review`, a sibling of Peer Appreciation): a single
+  open focus-person seat writes `self-feedback` (did-well / could-improve, held and revealed at
+  step end), reviewers write held `feedback` revealed together (guests may be invited to
+  `feedback` on the `reviewers` step), the focus person takes the single open seat again to sum
+  up last (`sum-up`) and draft improvement-plan `proposals`; both are role-scoped writes. The
+  starter string carries `proposals` into `consent-round`.
+- New structure ids appear in the catalog, plan summaries and per-structure playbooks; the
+  design and facilitate skills describe the open-seat and role-writer boundaries, and the
+  focus review is documented as run only at the focus person's request. No engine, protocol or
+  wire changes.
+
+## 2026-12-22 — agenda-driven circle meeting
+
+Additive, no version bump (ADR 0053).
+
+- **Topic cards.** A `notes` artifact may declare `topic: true`; its cards gain optional
+  `outcome: 'report' | 'explore' | 'decide'` and `timeBoxMinutes: 1..120`, set by the card's
+  author alone: `setTopicOutcome { artifactId, noteId, outcome }` and `setTopicTimeBox
+  { artifactId, noteId, minutes }` (`contribute`, events `topicUpdated { artifact }`; others
+  refused `unknown-note`, bad values `invalid`). Topic cards are versioned: a tag, box or text
+  edit bumps `version` (the author's edit also sets `confirmedVersion`), so earlier votes stop
+  counting. The fields carry across steps and appear in `ArtifactView`/`NoteCardView` and
+  exports as meta.
+- **Expansion rule.** `StructureDefinition`/`StructurePlan.expands?: { topics, consent,
+  routes: { report, explore, decide }, defaultOutcome?, defaultMinutes?, minMinutes? }`;
+  `notes.topic` and `artifactPlan.topic`; `StringStep.timeBoxMinutes?: 1..120` (also on the
+  plan entry). Route structure plans are included by `plansFor`/`planForString` in the plan,
+  string files and expanded strings. New engine `expansionTopicsOf` and `deriveExpansionProposal`
+  derive agreed topics from `consentStateOf` (every eligible human agreed on the current
+  version, no not-yet or object; silence agrees only under the room's lazy-consent rule with a
+  passed deadline) in write order, one entry per topic with its text as invitation, its
+  outcome route, and its time box raised to the route's `minMinutes` floor (1–120);
+  objected/not-yet/unanswered topics are left out.
+- **Proposal, consent and refusal.** On finishing an `expands` structure with a following
+  entry, `finishStructure` appends `stringProposed` with a `StringProposal` (`kind:
+  'agenda-expansion'`, `base`, `entryIndex`, `detail`). New command `answerExpansion
+  { proposalId, option: 'agree' | 'not-yet' | 'object' | null }` (`contribute`, event
+  `expansionAnswered { proposalId, peer, option, at }`) records each eligible human's answer;
+  agents and non-eligible senders are refused `invalid`. Engine `expansionConsentOf` exposes
+  the tally; `acceptProposal` accepts an expansion only on the matching non-closing summary
+  with status `agreed` and recomputes the summary prompt; `rejectProposal` on an expansion
+  removes it and returns to the agenda's first step, leaving the string unchanged.
+  `nextStructure` and `changeNext` are refused while an expansion is open. A `timeBoxMinutes`
+  entry scales its step durations to the box (minimum 30 s per step); `FlowView.timeBox` /
+  `libcon://step` `timeBox: { minutes, remainingMs, overrun }` offers the room a choice on
+  overrun and never auto-advances. `SessionState.plannedString` (also `plannedStringOf(state)`)
+  keeps the string as planned before any expansion; `startNextRun` / `tickCadence` and reusable
+  strings start from it. An expansion proposal is attributed to the expansion rule
+  (`EXPANSION_RULE`), not to the facilitator who finished the structure, in the view and
+  activity log; its `byName` is "the expansion rule".
+- **Structures and templates.** New structures `check-in`, `admin`, `agenda`, `update-backlog`,
+  `meeting-evaluation`, `read-back`, `checklist-review`, `metrics-review`, `progress-notes`,
+  `agenda-labels` and a `side-boards` surface; the `agenda` expansion routes `report →
+  read-back`, `explore → 1-2-4-all`, `decide → consent-round`. Starter strings `circle-meeting`
+  and `tactical-meeting`; `TemplateEntry.prompt?` is preserved by `buildTemplate` and the
+  builder. MCP adds `set_topic_outcome` and `set_topic_time_box`; the web topic queue shows and
+  edits the author's meta (untagged cards show the agenda's default values), the mid-session
+  proposal panel shows the expansion diff with agree/not-yet/object answers, and an overrun
+  time box shows an offer to the group. There is no MCP tool for expansion consent: agents are
+  never eligible to answer.
+
+## 2026-12-22 — role-scoped writer, person cells and Selection Process
+
+Additive, no version bump (ADR 0050).
+
+- **Role-scoped writer.** `StepArtifact.writer` gains `'role'`: only the step's role holders
+  may write the artifact — the group client of a rotate step, the spotlight client of a
+  chosen step, the seated people of an open-seat step, or the derived holder of `pick:
+  'derived'`. A `role` writer requires the step to declare `roles`. `hiddenFrom` gains
+  `'role'`: the step's role holders cannot see or write it (the nominee steps aside for the
+  room's consent; consent eligibility resolves the hidden derived holder from the step's
+  `roles.from` latest values, so a loop keeps the right nominee out). The shared helper is
+  `roleHoldersOf(state, step)`. `roles.seats` minimum drops from 3 to 1. Artifact
+  declarations gain `readOnly?: true`: a carried artifact stays visible and inspectable but
+  every write or choice on it is refused `invalid`, and the flag round-trips through plans,
+  string files and summaries.
+- **Person cells.** `gridColumnSchema.cell` gains `'person'`: the value is a human peer id
+  from the room roster; `setCell` refuses agents, guests and non-members, and allows self.
+  Grid views gain `people`, `writer` and `writable`; `tallyPersonColumn(grid, column, values)`
+  counts a person column across rows with self-nomination flags; readable output names the
+  person.
+- **Derived roles.** `roles: { round: 1, pick: 'derived', from: { artifact, column, fallback? } }`
+  computes the holder from the revealed values of a person column by the published rule
+  (`SELECTION_RULE`): most nominations; a tie goes to a self-nominee among the tied; still
+  tied, a deterministic lot seeded by room, string, artifact and column ids (including
+  fallback ids; the step id is deliberately absent so every step of one selection picks the
+  same person). Candidates are active humans (agents, guests, banned and departed members are
+  dropped). The fallback grid supplies a row's first nomination when the primary grid (a
+  change round) has none for that row; `setCell` remaps people-row keys and person cell values
+  when a person's socket id changes. `derivedSelectionOf(state, step)` returns the counts,
+  tie, holder, method and lot. `FlowView`, `libcon://step` and the web `SelectionPanel` show
+  the rule, tally and holder (`selection`, `roleHolders`, omitted for agents on an
+  `agents-excluded` step); there is no facilitator or agent pick.
+- **Structure.** The library gains `selection-process` (28 min, our words; credited in
+  `attribution` to SoFA *Many Voices One Song* CC BY-SA 3.0 and S3 *Role Selection* CC BY-SA
+  4.0): role and term → qualifications (notes + consent choice) → held nominations grid
+  (people rows, `own-row`, person Nominee + text Why) → read (qualifications and consent ride
+  along visible and `readOnly`) → held change round (same columns) → frozen proposal shown →
+  held consent hidden from the nominee with a `consent-unresolved` loop back to the change
+  round → nominee answers last (`writer: 'role'`: accept / not yet / object, carried consent
+  `readOnly`) with a `due` term commitment → result. The role card is `versioned: true`,
+  written on the board in step 1, then carried `readOnly` into every later step and pinned at
+  the top of the board; carried grids are frozen `readOnly` without a writer. The published
+  selection rule uses plain words ("still tied: drawn by lot, and the screen says so").
+- **Web and docs.** `grid-board` selects a person from the roster and shows who writes a
+  restricted grid; `StepComposer`, `ArtifactPanels`, `GridBoard` and `VerdictBoard` show
+  restricted artifacts read-only with copy naming the writer; `verdict-board` hides a consent
+  choice from the role holder with "you step aside". The generated schemas and playbooks are
+  refreshed; the design and facilitate skills describe selection as a building block and
+  forbid an agent from proposing a person.
+
+## 2026-12-22 — speaking-order companion
+
+Additive, no version bump (ADR 0052).
+
+- **Step declaration.** A structure step may declare `speakingOrder?: { noPass?: boolean,
+  seconds?: number }` (seconds 5–3600), carried through the plan and string file; the room
+  shows a pre-armed spoken round on that step.
+- **State and events.** State gains an active `turn` and per-run `turnRounds`. The order is
+  derived, never chosen: human members present only (agents, guests and invited-but-unclaimed
+  members never enter), listed in admission order; each round starts after the previous
+  round's starter in that order (or at the first human present when that starter is gone) and
+  alternates direction. `turn` records `{ id, stringIndex, structureId, stepId, order, index,
+  direction, starter, seconds?, turnEndsAt?, noPass, passes, startedAt }`; a completed
+  `TurnRecord` adds `endedAt` and `ended: 'finished' | 'stopped'`. Events:
+  `turnStarted { turn }`, `turnAdvanced { turn }`, `turnEnded { record }`. Joins append to
+  the order, leaves remove the person, and a current speaker's departure hands the turn to
+  the next unspoken person (or ends the round stopped); rekeys follow the person. Starting a
+  new step, showing a summary or starting a new run ends/clears live rounds.
+- **Commands.** `startTurnRound { seconds?: number | null, noPass?: boolean }` (`facilitate`;
+  omitted seconds take the step's declaration, null clears), `endTurn {}` (the current
+  speaker, or a facilitator only when the per-speaker timer has run out),
+  `passTurn {}` (the current speaker, refused in a `noPass` round),
+  `stopTurnRound {}` (`facilitate`) and `setTurnSeconds { seconds: number | null }`
+  (`facilitate`). Refusals: `no-speakers`, `turn-active`, `no-turn`, `not-your-turn`,
+  `turn-untimed`, `turn-not-silent`, `turn-no-pass` (and `invalid` for bad seconds).
+- **Views, exports and tools.** `FlowView`, `libcon://step` and the step's plan include
+  `speakingOrder` and the active `turn` (client-local `remainingMs` when timed);
+  `libcon://turn` serves the active turn, the step declaration and completed rounds; the
+  Markdown export lists each round's order, passes, seconds and outcome with no content.
+  Bridge tools: `start_turn_round`, `end_turn`, `stop_turn_round`, `set_turn_seconds`; plain
+  HTTP serves `/resources/turn`.
+
+## 2026-12-22 — ledger governance: review dates, retired entries and board zones
+
+Additive, no version bump (ADR 0051).
+
+- **Side-board fields.** Board notes gain optional `review` (`YYYY-MM-DD`, compared in UTC),
+  `reviewBy` (the peer/name who set it, like `statusBy`), `status: 'retired'` (beside
+  `'addressed'`), `statusBy` and `rule: 'lazy-consent'`; `SideBoard.zones?` (1–12 `Zone`s)
+  declares pipeline columns. Commands `setBoardReview { boardId, noteId, review, relayFor? }`
+  (event `noteReviewed { artifact }`), `moveBoardNote { boardId, noteId, zone }` (`zone-full`
+  or `invalid` refusals), `postBoardNote` accepts `review` but refuses `rule`, and
+  `markBoardNote { boardId, noteId, status, relayFor? }` accepts `'addressed' | 'retired' |
+  null`. Retire, restore and re-date are `contribute` group marks open to admitted humans;
+  agents must relay a named person with `relayFor` (else `not-owner`), restoring into a full
+  zone is `zone-full`, and a card carrying `rule` refuses any `markBoardNote` status change.
+  Text, Keep and delete stay author-only.
+- **Due for review.** `dueForReviewOf(state, now)` returns `{ boardId, noteId, review }[]` for
+  kept, visible, non-retired keep-board notes at or past their review date. The host records
+  them in state `dueReviews` via event `reviewsDue { entries }`, evaluated at a run start
+  (`start` with a ledger, `startNextRun`) and on the state-host tick. `FlowView.dueForReview`,
+  `libcon://progress` `dueForReview` (ids and dates) and `libcon://ledger` `dueForReview`
+  expose them; the web side-boards sheet shows the section, a badge count and actions to set a
+  new date or retire.
+- **Ledger and preset.** `LedgerEntry` carries `review?`, `reviewBy?`, `status?: 'addressed' |
+  'retired'`, `statusBy?`, `zone?` and `rule?` (attribution as `LedgerPerson`); `LedgerBoard`
+  carries `zones?`; schema validation requires real calendar dates for `review`/`due` and entry
+  zones declared by the board; `ledgerOf`/`seedLedger` round-trip the fields and retired
+  entries stay in the ledger as record. `ledgerOf` exports `rule` only for consent decision
+  cards or ledger-carried rule records. `GOVERNANCE_BOARD` / `SIDE_BOARD_PRESETS` add a
+  "Governance backlog" keep-board preset with zones Driver → Requirement → Proposal → Decision
+  → Review. `recordAgreedDecision` turns an agreed decision into board events with a review
+  date, `reviewBy`, optional retirements, a cap check (`ledger-board-full` at 200 kept entries),
+  `kept` only on keep boards, and acceptance of a removed `by` that still owns a record card;
+  `recordDecisions { proposals, boardId? }` uses each newly agreed proposal card's own
+  versioned `retires` list (from a notes artifact declaring `retires: true`) on the consent
+  path (the only way to retire a rule card), preflights the batch cap and sets `reviewBy` on
+  step decisions. `keepBoardNote` refuses unkeeping a decision card. MCP adds
+  `set_board_review` and `move_board_note`, extends `post_board_note`/`mark_board_note`
+  (including `onBehalfOf` relay), and `libcon://progress`/`libcon://ledger` include due
+  entries; session Markdown tags entries `retired by X` / `review YYYY-MM-DD` / `review set by
+  X`.
+
+## 2026-12-22 — Consent Round v2 and the async consent gate rule
+
+Additive, no version bump (ADR 0049).
+
+- **Proposal versions and retires.** A notes artifact may declare `versioned`, `review`,
+  `driver`, `rules: ['lazy-consent']` and `retires` (`retires` requires `versioned`).
+  `Artifact` gains `version?` (absent means 1), `confirmedVersion?`, `driver?`, `retires?`
+  (`{ boardId?, noteId }[]`) and `decision?: { proposal, version }`; `review?` and `rule?`
+  apply to proposal cards too. `postNote` takes `review`, `driver`, `rule` and `retires` where
+  declared; `editNote` takes `review`/`driver`/`rule` (`null` clears) and `retires`, and bumps
+  `version` when the text, rule or retires list of a `versioned` card changes. Choice values store
+  `{ choices: { [noteId]: { option, version, at } }, history: [...] }` (legacy maps read as
+  version 1); a verdict on an older version stops counting while the old tally stays in the
+  trail. A cast on a revisited consent step extends the newest record in `state.outputs`, so
+  loop re-entry keeps earlier verdicts and history. Prior objectors come from the latest cast
+  per owner/version; a pre-reveal change to agree or an edit with no objection no longer
+  forces `awaiting`/confirmation, and an objection cast while its owner was eligible stays
+  active if they later lose `contribute` or leave.
+- **Two-sided resolution and commands.** `confirmProposal { artifactId, noteId, version? }`
+  (`contribute`, relayable; the card's author only) → `proposalConfirmed { artifact }`. A
+  proposal that met an objection is resolved only when every prior objector chose `agree` on
+  the current version and the proposer confirmed it; a confirmed `defer` strategy settles it as
+  deferred. `recordDecisions { proposals, boardId? }` (`facilitate`, idempotent; allowed only
+  on a step that declares `recordDecisions` and only when no consent choice over those
+  proposals is held or its gate is open) → kept board `artifactPosted` decisions through
+  `recordAgreedDecision`, each using the proposal card's own versioned `retires` list (no
+  `retires` command/MCP argument), with `decision` provenance and optional `review`/`rule`,
+  plus step `decisions` notes. `finishStructure` records agreed decisions for a structure that
+  declares recording. Steps may declare `loop: { while: 'consent-unresolved', proposals,
+  questions?, resolve?, onlyUnresolved?, max? }` (published re-consent loop; `max` defaults to
+  3, shown on the verdict board and in the playbook; state tracks `stepVisits`, and at the
+  bound unresolved proposals stay unrecorded and the round continues to `decide`). Editing or
+  deleting a recorded decision card is refused `invalid`.
+- **Async consent gates and lazy consent.** A consent `choice` step with `async` or `cohort`
+  tempo must use gate `silence: 'not-yet'`; the step, plan, expanded-string and tempo-override
+  checks and `planForString` reject any other silence. A person who has not answered is shown
+  as **no answer yet**, never as a `not-yet` verdict. An agreed decision carrying `rule:
+  'lazy-consent'` (recorded by the engine or seeded from the ledger) is the room's rule; when
+  a consent gate closes at its deadline under it, a `lazyConsented { record: { entry, stepId,
+  artifactId, nodeId?, peers, versions, at } }` event is appended to state `lazyConsents` and
+  those people count as consent for the captured proposal versions only. Readable/export
+  output says so and groups each consent line once per step without held values; superseded
+  lines always mark the old tally kept in the trail. Without the rule the gate stays open past
+  its deadline and silence stays unanswered.
+- **Consent Round v2.** The shipped `consent-round` (same id) now has steps `propose` (driver,
+  review, rule, retires) → `clarify` → `reactions` (held) → `consent` (held) → `resolve`
+  (amendment notes, strategy choice modify/shorter-term/measure/defer, confirmation) →
+  `reconsent` (unresolved only, looping at most 3 passes) → `decide` (recorded decisions with
+  review date). The verdict board shows versions, old tallies, no-answer and lazy-consent
+  names, the loop bound, and an edit control for the proposer on versioned proposals; its
+  view-model is `apps/web/src/lib/surfaces/verdict-view.ts`. An objection/awaiting card keeps
+  tallies and the viewer's own answer from consolidated consent state after the first resolve
+  pass. Old strings naming `consent-round` run the new steps; saved strings, expanded strings,
+  builder drafts and saved sessions that override `rework` migrate it to `resolve` on read.
+- **MCP and skills.** `post_note` accepts `review`, `driver`, `rule` and `retires`; `edit_note`
+  is added (`contribute`, relayable; accepts `review`, `driver`, `rule`, `retires`); `choose` explains
+  not-yet and no-answer; `confirm_proposal` and `record_decisions` are added; `record_decisions`
+  has no `retires` argument; `libcon://step` carries `lazyConsentRule` and consent cards'
+  `version`, `noAnswer`, `lazyConsent`, `superseded` and `confirmed`; `libcon://contract` choose
+  inputs carry `consent` and `lazyConsentRule`. The Facilitate, Design and Steward skills, the
+  headless Artifact page (all v2 phases with contributions for questions/replies, reactions,
+  consent/reconsent versions, amendments/strategies, edits, confirmations and decisions), and
+  the generated playbooks describe the new flow. `proposalConfirmed` is redacted like other
+  artifact events, and guest read-backs filter choices to the proposal's current version.
+
 ## 2026-12-22 — anonymous survey redaction
 
 No protocol or schema change; behavior and copy clarification (amends ADR 0042).

@@ -981,6 +981,41 @@ describe('session export: stored plans migrate on read', () => {
     expect(surface).not.toHaveProperty('layout');
     expect(surface).not.toHaveProperty('template');
   });
+
+  it('migrates a saved session string whose override names the removed rework step', () => {
+    const base = createSession({ sessionId: ROOM, stateHost: 'p0' });
+    const tempo = { kind: 'async', gate: { hand: true, silence: 'not-yet' } };
+    const oldState = {
+      ...base,
+      string: {
+        id: 'old-consent',
+        title: 'Old consent',
+        summary: 'Saved before Consent Round v2.',
+        invitation: 'What do we propose?',
+        steps: [
+          {
+            structureId: 'consent-round',
+            run: 'full',
+            carryOver: [],
+            tempo: { rework: tempo },
+          },
+        ],
+        structures: [],
+      },
+    } as unknown as SessionState;
+    const json = JSON.stringify({
+      format: 'libcon.session',
+      version: '0.1',
+      roomId: ROOM,
+      exportedAt: 0,
+      snapshot: snapshotOf(oldState, 0),
+      events: [],
+    });
+    const imported = importSessionJson(json);
+    if (!imported.ok) throw new Error(imported.error);
+    expect(imported.state.string.steps[0]?.tempo).toEqual({ resolve: tempo });
+    expect(imported.file.snapshot.state.string.steps[0]?.tempo).toEqual({ resolve: tempo });
+  });
 });
 
 describe('session export: SVG board zones come from the stored zone and declaration', () => {

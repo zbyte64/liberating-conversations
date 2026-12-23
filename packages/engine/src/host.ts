@@ -14,6 +14,7 @@
  * number it did not expect knows it missed something and asks for a snapshot.
  */
 import { extendedRotation, tickCadence, tickGate, validateCommand } from './commands.js';
+import { tickDueReviews } from './ledger.js';
 import { applyEvent, cloneState, createSession, isGuestMember } from './state.js';
 import { holds } from './capabilities.js';
 import type {
@@ -165,7 +166,7 @@ export class SessionHost {
     }
     const events: SequencedEvent[] = [];
     let state = this.#state;
-    for (const event of result.events) {
+    const emit = (event: Parameters<typeof applyEvent>[1]): void => {
       const seq = state.seq + 1;
       state = { ...applyEvent(state, event, now), seq };
       const sequenced: SequencedEvent = { seq, at: now, by: from, event };
@@ -173,6 +174,11 @@ export class SessionHost {
       // Reported as it is numbered, so a host that keeps a log has it contiguous even when a
       // command produces several events at once.
       this.#onNumbered?.(sequenced);
+    };
+    for (const event of result.events) emit(event);
+    // A run start surfaces the kept entries whose review date has already passed (ADR 0051).
+    if (command.type === 'start' || command.type === 'startNextRun') {
+      for (const event of tickDueReviews(state, { now })) emit(event);
     }
     this.#state = state;
     return { accepted: true, events, state };
@@ -190,7 +196,12 @@ export class SessionHost {
       gateEvents.length === 0
         ? this.#state
         : gateEvents.reduce((current, event) => applyEvent(current, event, now), this.#state);
-    const events = [...gateEvents, ...tickCadence(afterGate, { now })];
+    const cadenceEvents = tickCadence(afterGate, { now });
+    const afterCadence =
+      cadenceEvents.length === 0
+        ? afterGate
+        : cadenceEvents.reduce((current, event) => applyEvent(current, event, now), afterGate);
+    const events = [...gateEvents, ...cadenceEvents, ...tickDueReviews(afterCadence, { now })];
     if (events.length === 0) return [];
     const sequenced: SequencedEvent[] = [];
     let state = this.#state;

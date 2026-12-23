@@ -48,7 +48,7 @@ export interface SessionMember {
    */
   readonly invited?: boolean;
   /**
-   * A guest respondent's scope (ADR 0047): one artifact of one step, optional read-back and
+   * A guest respondent's scope (ADR 0047): one artifact of one step, optional readback and
    * the record of their consent. Present only on a member whose `kind` is `guest`.
    */
   readonly guest?: GuestInvite;
@@ -114,8 +114,8 @@ export interface GridColumnPlan {
   readonly id: string;
   readonly label: string;
   readonly prompt?: string;
-  /** What a cell holds: a tick (`true`), a short text, or a score on the grid's scale. */
-  readonly cell: 'tick' | 'text' | 'score';
+  /** What a cell holds: a tick (`true`), a short text, a score on the grid's scale, or a person peer id. */
+  readonly cell: 'tick' | 'text' | 'score' | 'person';
 }
 
 /** A labelled row of a `grid` artifact. */
@@ -180,6 +180,8 @@ export interface ArtifactPlan {
   readonly options?: readonly { readonly id: string; readonly label: string }[];
   /** `choice`: the options are the fixed per-card consent set (ADR 0035 §7). */
   readonly consent?: true;
+  /** `notes`: topic cards (ADR 0053) whose author may set an outcome and a time box. */
+  readonly topic?: true;
   /** `notes`: the sentence-composer starter (ADR 0035 §8). */
   readonly prefix?: string;
   /** `notes`: the columns a slot card fills (2–6, unique ids; ADR 0035 §8). */
@@ -194,14 +196,26 @@ export interface ArtifactPlan {
   readonly attachTo?: string;
   /** A self-attaching notes artifact's maximum chain depth, the root counting as 1 (ADR 0035 §4). */
   readonly depth?: number;
+  /** `notes`: an edit that changes the text creates a new version (ADR 0049). */
+  readonly versioned?: boolean;
+  /** `notes`: cards may carry a review date (`YYYY-MM-DD`, ADR 0049). */
+  readonly review?: boolean;
+  /** `notes`: cards may carry a driver line (ADR 0049). */
+  readonly driver?: boolean;
+  /** `notes`: rule tags a card may carry (`lazy-consent`, ADR 0049). */
+  readonly rules?: readonly string[];
+  /** `notes`: cards may declare earlier board entries their decision retires (ADR 0049, ADR 0051). */
+  readonly retires?: boolean;
   /** A commitment that asks for a by-when date (ADR 0035 §11). */
   readonly due?: boolean;
   /** A commitment others may join as helpers (ADR 0035 §11). */
   readonly joinable?: boolean;
-  /** `facilitator`: only a peer with `facilitate` may write it (the step's `writer`). */
-  readonly writer?: 'facilitator';
-  /** `client`: the step's client (its `roles`) cannot see these values, and cannot write them. */
-  readonly hiddenFrom?: 'client';
+  /** `facilitator`: only a peer with `facilitate` may write it; `role`: only the step's role holders may. */
+  readonly writer?: 'facilitator' | 'role';
+  /** `client`: the step's client cannot see or write these values; `role`: the step's role holders cannot. */
+  readonly hiddenFrom?: 'client' | 'role';
+  /** True: a frozen record read in this step and written by nobody (ADR 0050). */
+  readonly readOnly?: boolean;
   /** `position` / `placement`: the axes a value places on, in declaration order. */
   readonly axes?: readonly string[];
   /** `links`: the notes artifact whose cards a link joins, and the relations a link may name. */
@@ -398,9 +412,17 @@ export interface StepPlan {
    */
   readonly roles?: {
     readonly round: number;
-    readonly pick: 'rotate' | 'chosen' | 'open';
-    /** `pick: 'open'`: how many seats the circle holds (3–8; ADR 0035 §13). */
+    readonly pick: 'rotate' | 'chosen' | 'open' | 'derived';
+    /** `pick: 'open'`: how many seats the circle holds (1–8; ADR 0035 §13). */
     readonly seats?: number;
+    /** `pick: 'open'`: only a person who held that earlier step's seat when it ended may sit here (ADR 0055). */
+    readonly sameAs?: string;
+    /** `pick: 'derived'`: the grid artifact and person column tallied, with an optional fallback (ADR 0050). */
+    readonly from?: {
+      readonly artifact: string;
+      readonly column: string;
+      readonly fallback?: { readonly artifact: string; readonly column: string };
+    };
   };
   /**
    * Blind routing (the card mill): the notes artifact `of` whose cards this step hands out,
@@ -420,6 +442,23 @@ export interface StepPlan {
    * and the next step's would both seat the whole room. Absent: the step always runs.
    */
   readonly skipWhenWhole?: boolean;
+  /** A spoken round the step asks for (ADR 0052), shown pre-armed in the companion. */
+  readonly speakingOrder?: {
+    readonly noPass?: boolean;
+    readonly seconds?: number;
+  };
+  /** The published re-consent loop rule (ADR 0049). */
+  readonly loop?: {
+    readonly while: 'consent-unresolved';
+    readonly proposals: string;
+    readonly questions?: string;
+    readonly resolve?: string;
+    readonly onlyUnresolved?: boolean;
+    /** Most times a looping step runs (passes); absent means 3. */
+    readonly max?: number;
+  };
+  /** Record agreed proposals of this notes artifact as decisions when the step starts (ADR 0049). */
+  readonly recordDecisions?: string;
   readonly artifacts: readonly ArtifactPlan[];
 }
 
@@ -467,6 +506,8 @@ export interface StructurePlan {
     readonly title: string;
     readonly prompt: string;
   };
+  /** Topic expansion (ADR 0053): the published routing from consented topics to items. */
+  readonly expands?: ExpansionRulePlan;
   /** The SVG boards the structure's steps draw, by id (ADR 0040 §4); opaque to the engine. */
   readonly boards?: readonly SvgBoardPlan[];
   readonly steps: readonly StepPlan[];
@@ -507,6 +548,15 @@ export interface CadenceStatus {
   readonly asker: string | null;
 }
 
+/** One zone column a side board or notes artifact declares (ADR 0040 §6, ADR 0051). */
+export interface ZonePlan {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt?: string;
+  /** Most cards the zone holds (1–50, ADR 0044); absent means no limit. */
+  readonly capacity?: number;
+}
+
 /** One string-level side board (ADR 0035 §5): a label, optional prompt and ledger flag (ADR 0046). */
 export interface BoardPlan {
   readonly id: string;
@@ -514,6 +564,15 @@ export interface BoardPlan {
   readonly prompt?: string;
   /** A ledger board (ADR 0046): entries their author marks Keep outlive the run. */
   readonly keep?: boolean;
+  /** Optional zone columns for the board's notes (ADR 0051). */
+  readonly zones?: ZonePlan[];
+}
+
+/** One kept entry whose review date has come (ADR 0051), recorded on the room's state. */
+export interface DueReview {
+  readonly boardId: string;
+  readonly noteId: string;
+  readonly review: string;
 }
 
 /** One person a ledger entry is credited to; `peer` lets a same-room re-import keep ownership. */
@@ -527,7 +586,15 @@ export interface LedgerEntry {
   readonly text: string;
   readonly by: LedgerPerson;
   readonly at: number;
-  readonly status?: 'addressed';
+  readonly status?: 'addressed' | 'retired';
+  /** Who set `status` (the retire/reopen mark, ADR 0051). */
+  readonly statusBy?: LedgerPerson;
+  readonly review?: string;
+  /** Who set `review` (ADR 0051). */
+  readonly reviewBy?: LedgerPerson;
+  readonly zone?: string;
+  /** A group-consented rule carried as an entry (`lazy-consent`, ADR 0049). */
+  readonly rule?: 'lazy-consent';
 }
 
 /** One board in a room ledger file. */
@@ -535,6 +602,7 @@ export interface LedgerBoard {
   readonly id: string;
   readonly label: string;
   readonly prompt?: string;
+  readonly zones?: ZonePlan[];
   readonly entries: readonly LedgerEntry[];
 }
 
@@ -570,6 +638,19 @@ export interface LedgerProvenance {
   readonly helpers?: readonly string[];
 }
 
+/** The outcome a topic asks of the meeting (ADR 0053). */
+export type TopicOutcome = 'report' | 'explore' | 'decide';
+
+/** The published rule that expands consented topics into one structure per agreed topic. */
+export interface ExpansionRulePlan {
+  readonly topics: string;
+  readonly consent: string;
+  readonly routes: Readonly<Record<TopicOutcome, string>>;
+  readonly defaultOutcome?: TopicOutcome;
+  readonly defaultMinutes?: number;
+  readonly minMinutes?: Readonly<Partial<Record<TopicOutcome, number>>>;
+}
+
 /** One entry of an LS string, as the session runs it. */
 export interface StringEntry {
   readonly structureId: string;
@@ -577,6 +658,8 @@ export interface StringEntry {
   readonly invitation?: string;
   /** Override of the structure's own prompt for this use. */
   readonly prompt?: string;
+  /** An absolute time box for this entry in minutes (1–120, ADR 0053). */
+  readonly timeBoxMinutes?: number;
   /** Per-use tempo overrides by step id of this structure. */
   readonly tempo?: Readonly<Record<string, Tempo>>;
   /** Run every step (`full`), or this entry's next-step screen only (`next-step`). */
@@ -689,8 +772,34 @@ export interface Artifact {
    * that stands alone.
    */
   readonly replyTo?: string;
+  /** A topic card's outcome tag (ADR 0053), set by its author. */
+  readonly outcome?: TopicOutcome;
+  /** A topic card's time box in minutes (ADR 0053), set by its author. */
+  readonly timeBoxMinutes?: number;
   /** A commitment's by-when date (`YYYY-MM-DD`), when its artifact asks for one (ADR 0035 §11). */
   readonly due?: string;
+  /** A note card's review date (`YYYY-MM-DD`, ADR 0049, ADR 0051); absent when it has none. */
+  readonly review?: string;
+  /** The peer who set `review` (ADR 0051), like `statusBy`. */
+  readonly reviewBy?: string;
+  /** A group-consented rule this side-board note or proposal states (`lazy-consent`, ADR 0049). */
+  readonly rule?: 'lazy-consent';
+  /** A proposal card's version (1 when absent; an amendment increments it, ADR 0049). */
+  readonly version?: number;
+  /** The proposal version the proposer confirmed (`confirmProposal`, ADR 0049). */
+  readonly confirmedVersion?: number;
+  /** An optional driver line on a proposal card (ADR 0049). */
+  readonly driver?: string;
+  /**
+   * Earlier board entries this proposal's agreed decision retires (ADR 0049, ADR 0051),
+   * declared on the proposal card and versioned with it.
+   */
+  readonly retires?: readonly { readonly boardId?: string; readonly noteId: string }[];
+  /**
+   * Present on a decision recorded from an agreed proposal (ADR 0049): the proposal card it
+   * came from and the version agreed. Marks the entry as a group decision.
+   */
+  readonly decision?: { readonly proposal: string; readonly version: number };
   /**
    * On a ledger board (ADR 0046), true once the entry's author marked it Keep so it goes into
    * the room's ledger for next time. Absent until then.
@@ -746,7 +855,7 @@ export interface Cluster {
   readonly members: readonly { readonly owner: string; readonly artifactId: string }[];
 }
 
-/** A proposed string, waiting for a human to accept or reject it (Phase 6 "design"). */
+/** A proposed string, waiting for a human to accept, object to or reject (Phase 6 "design", ADR 0053). */
 export interface StringProposal {
   readonly id: string;
   /** The peer that proposed it. */
@@ -754,6 +863,88 @@ export interface StringProposal {
   /** Host-clock timestamp of the proposal. */
   readonly at: number;
   readonly string: LsStringPlan;
+  /** `agenda-expansion` proposals are derived mid-session from a consented topic list (ADR 0053). */
+  readonly kind?: 'string' | 'agenda-expansion';
+  /** The string before an expansion, for a readable diff against the proposed string. */
+  readonly base?: LsStringPlan;
+  /** The source entry an expansion follows (its index in the string). */
+  readonly entryIndex?: number;
+  /** A one-line explanation of what the expansion includes and leaves out. */
+  readonly detail?: string;
+  /** When set (host clock), silence can count as consent only under the room's lazy-consent rule. */
+  readonly deadlineAt?: number;
+}
+
+/** One eligible human's answer to an expansion proposal (ADR 0053). */
+export interface ExpansionAnswer {
+  readonly proposalId: string;
+  readonly peer: string;
+  readonly option: 'agree' | 'not-yet' | 'object';
+  readonly at: number;
+}
+
+/** The kinds of process change a room may propose by consent (ADR 0054). */
+export type ProcessChangeKind = 'extend' | 'skip' | 'repeat' | 'next-structure' | 'other';
+
+/** A human's answer to a process change: agree, not yet or object. */
+export type ProcessChangeOption = 'agree' | 'not-yet' | 'object';
+
+/** Whether a process change is still open or how it ended. */
+export type ProcessChangeRecordStatus = 'open' | 'applied' | 'withdrawn' | 'expired';
+
+/** One eligible human's recorded answer to a process change. */
+export interface ProcessChangeAnswer {
+  readonly peer: string;
+  readonly option: ProcessChangeOption;
+  readonly at: number;
+}
+
+/** Why an agreed process change could not apply yet; the answers stay recorded. */
+export interface ProcessChangeBlocked {
+  readonly reason: RejectionReason;
+  readonly detail: string;
+  readonly at: number;
+}
+
+/**
+ * A process change proposed during a session (ADR 0054). Any member or agent may propose, but
+ * only eligible humans answer; the structured change applies only after every one of them
+ * agrees, and the question expires when the step (or summary) it was asked on changes. `other`
+ * records the agreement without applying anything automatically.
+ */
+export interface ProcessChange {
+  readonly id: string;
+  readonly by: string;
+  readonly at: number;
+  readonly kind: ProcessChangeKind;
+  /** The step a change is about, or the summary screen a next-structure change is asked on. */
+  readonly where: 'step' | 'summary';
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly stepId?: string;
+  readonly stepIndex?: number;
+  readonly round?: number;
+  /** `extend`: how many minutes to add. */
+  readonly minutes?: number;
+  /** `other`: the free text the room is asked to agree to. */
+  readonly text?: string;
+  /** `next-structure`: the replacement entry, as `changeNext` takes it. */
+  readonly entry?: StringEntry;
+  /** `next-structure`: the structure plan when it is not carried in the string. */
+  readonly structure?: StructurePlan;
+  /** `next-structure`: carry-overs of the entry after it, when replaced. */
+  readonly following?: readonly CarryOver[];
+  readonly status: ProcessChangeRecordStatus;
+  readonly answers: readonly ProcessChangeAnswer[];
+  /** Set when every eligible human agreed but the effect could not run; the change stays open. */
+  readonly blocked?: ProcessChangeBlocked;
+  readonly appliedAt?: number;
+  /** The change applied because the room agreed, never because one proposer or agent decided. */
+  readonly appliedBy?: 'room-agreement';
+  /** The eligible humans who agreed when the change applied (the room's agreement). */
+  readonly agreedBy?: readonly string[];
+  readonly withdrawnAt?: number;
+  readonly expiredAt?: number;
 }
 
 /** The timer for the current step, as the state host knows it.
@@ -812,6 +1003,16 @@ export interface SessionState {
    * early must not apply a later step's carry filter to the cards it never carried.
    */
   readonly reached?: readonly { readonly stringIndex: number; readonly stepIndex: number }[];
+  /**
+   * How often each step has started in an entry (1 on its first pass). The published consent
+   * loop uses it to stop at `loop.max` rather than looping forever (ADR 0049).
+   */
+  readonly stepVisits?: readonly {
+    readonly stringIndex: number;
+    readonly structureId: string;
+    readonly stepId: string;
+    readonly count: number;
+  }[];
   /**
    * The widening steps the running structure has skipped so far, in order. Reset when the next
    * entry starts; kept across rounds. The client shows these so nobody thinks a step vanished.
@@ -888,6 +1089,11 @@ export interface SessionState {
   /** The peer named as this run's asker when askers rotate (ADR 0048). */
   readonly asker?: string;
   /**
+   * Kept entries whose review date has come, as the state host last saw on its tick or at a
+   * run start (ADR 0051). Absent when none are due.
+   */
+  readonly dueReviews?: readonly DueReview[];
+  /**
    * Peer ids the host kicked, with the seq of the kick. A kick is permanent for the session:
    * the capability to remove somebody would be pointless if they could knock again.
    */
@@ -921,12 +1127,45 @@ export interface SessionState {
   }[];
   /** Spotlights chosen for the rounds of a running structure entry (a spotlight). */
   readonly spotlights: readonly Spotlight[];
+  /** The speaking-order round currently running, or null (ADR 0052). */
+  readonly turn?: TurnRound | null;
+  /** Completed speaking-order rounds of this run, oldest first (ADR 0052). */
+  readonly turnRounds?: readonly TurnRecord[];
+  /** Lazy-consent records from consent gates closed at their deadline (ADR 0049). */
+  readonly lazyConsents?: readonly LazyConsentRecord[];
   /** Strings proposed for this room and not yet accepted or rejected, newest last. */
   readonly proposals: readonly StringProposal[];
+  /** The planned string of this run, without accepted topic expansions (ADR 0053). */
+  readonly plannedString?: LsStringPlan;
+  /** Host-clock timestamp when the current string entry started (ADR 0053). */
+  readonly entryStartedAt?: number;
+  /** Answers to open expansion proposals, one per peer per proposal (ADR 0053). */
+  readonly expansionAnswers?: readonly ExpansionAnswer[];
+  /** Process changes proposed in this session and how each ended (ADR 0054). */
+  readonly processChanges?: readonly ProcessChange[];
   /** Host-clock timestamp of the last applied event. */
   readonly updatedAt: number;
   /** The highest event seq applied. 0 means "no events yet". */
   readonly seq: number;
+}
+
+/**
+ * One lazy-consent record (ADR 0049): when a consent step's gate closed at its deadline with
+ * a room lazy-consent rule in force, the silence of eligible people counts as consent for the
+ * proposal versions captured at that moment. Never recorded as a personal `agree` or as a
+ * `not-yet` verdict.
+ */
+export interface LazyConsentRecord {
+  readonly entry: number;
+  readonly stepId: string;
+  readonly artifactId: string;
+  /** Set inside a cohort span: the node whose gate closed. */
+  readonly nodeId?: string;
+  /** The eligible people whose silence the gate closed over (counted only where unanswered). */
+  readonly peers: readonly string[];
+  /** The proposal version each proposal card stood at when the gate closed (`noteId -> version`). */
+  readonly versions: Readonly<Record<string, number>>;
+  readonly at: number;
 }
 
 /**
@@ -939,6 +1178,49 @@ export interface Spotlight {
   readonly round: number;
   readonly client?: string;
   readonly consultants: readonly string[];
+}
+
+/** A spoken round's public record (ADR 0052): order and passes only, never words. */
+export interface TurnRound {
+  /** 1-based within the run. */
+  readonly id: number;
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly stepId: string;
+  /** Human members present, in the order they will speak (direction already applied). */
+  readonly order: readonly string[];
+  /** Index into `order` of the current speaker. */
+  readonly index: number;
+  /** 1 is admission order, -1 reverse; alternates each round. */
+  readonly direction: 1 | -1;
+  /** Who started this round (the previous round's starter rotates out). */
+  readonly starter: string;
+  /** Per-speaker seconds, when this round is timed. */
+  readonly seconds?: number;
+  /** Host-clock deadline of the current speaker, when `seconds` is set. */
+  readonly turnEndsAt?: number;
+  /** Passing is refused in this round (e.g. a consent-verdict round). */
+  readonly noPass: boolean;
+  /** Peers who passed their turn in this round. */
+  readonly passes: readonly string[];
+  readonly startedAt: number;
+}
+
+/** One completed speaking round, kept for exports and the next round's rotation (ADR 0052). */
+export interface TurnRecord {
+  readonly id: number;
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly stepId: string;
+  readonly order: readonly string[];
+  readonly starter: string;
+  readonly direction: 1 | -1;
+  readonly passes: readonly string[];
+  readonly seconds?: number;
+  readonly noPass: boolean;
+  readonly startedAt: number;
+  readonly endedAt: number;
+  readonly ended: 'finished' | 'stopped';
 }
 
 /** A station of a `stations` step: the card that names it, and the presenter who wrote it. */
@@ -1013,6 +1295,8 @@ export interface OpenSeats {
   readonly stringIndex: number;
   readonly stepId: string;
   readonly seated: readonly string[];
+  /** Who held the seats when the step ended (ADR 0055); kept when a departure frees a live seat. */
+  readonly closed?: readonly string[];
 }
 
 /** The summary screen between two structures, as the session holds it. */
@@ -1127,6 +1411,25 @@ export type Command =
   | { readonly type: 'startNextRun' }
   /** Name a different human member as this run's asker (`facilitate`, ADR 0048). */
   | { readonly type: 'setAsker'; readonly peer: string }
+  /**
+   * Start a spoken round (ADR 0052, `facilitate`): the order and direction follow the
+   * published rule from the previous round, never a facilitator's choice. `seconds` is the
+   * per-speaker timer (5–3600); null clears it; absent takes the step's declaration.
+   * `noPass` overrides the step's declaration for this round.
+   */
+  | {
+      readonly type: 'startTurnRound';
+      readonly seconds?: number | null;
+      readonly noPass?: boolean;
+    }
+  /** End the current speaker's turn (`Done`): the current speaker, or a facilitator once their timer has run out. */
+  | { readonly type: 'endTurn' }
+  /** Pass the current speaker's turn (the current speaker only; refused when `noPass`). */
+  | { readonly type: 'passTurn' }
+  /** End the running spoken round early (`facilitate`). */
+  | { readonly type: 'stopTurnRound' }
+  /** Set or clear the running round's per-speaker seconds (`facilitate`; re-anchors the current turn). */
+  | { readonly type: 'setTurnSeconds'; readonly seconds: number | null }
   /** Leave the summary screen: start the next entry, or the current entry's next step. */
   | { readonly type: 'nextStructure' }
   /**
@@ -1252,8 +1555,18 @@ export type Command =
       readonly ink?: number;
       /** A commitment's by-when date (`YYYY-MM-DD`); only when the commitment artifact asks for one. */
       readonly due?: string;
+      /** A proposal card's review date (`YYYY-MM-DD`, ADR 0049); only when the notes artifact declares `review`. */
+      readonly review?: string;
+      /** A proposal card's driver line (ADR 0049); only when the notes artifact declares `driver`. */
+      readonly driver?: string;
+      /** A proposal card's rule tag (`lazy-consent`, ADR 0049); only when the notes artifact declares it. */
+      readonly rule?: 'lazy-consent';
+      /** Earlier entries this proposal retires when agreed (ADR 0049, ADR 0051); versioned with it. */
+      readonly retires?: readonly { readonly boardId?: string; readonly noteId: string }[];
       /** The slot this card fills; required when the notes artifact declares `slots` (ADR 0035 §8). */
       readonly slot?: string;
+      /** The zone this card takes on a zoned notes artifact (ADR 0040 §6; ADR 0055 for guests). */
+      readonly zone?: string;
       readonly artifact?: string;
       readonly list?: readonly string[];
       /** Which entry a list replaces (a callout for a "call out the name" step). */
@@ -1273,6 +1586,14 @@ export type Command =
       readonly text: string;
       /** Re-hang the card on another live card of the step's `attachTo` artifact. */
       readonly attachedTo?: string;
+      /** Set or clear the proposal's review date (`YYYY-MM-DD`, ADR 0049). */
+      readonly review?: string | null;
+      /** Set or clear the proposal's driver line (ADR 0049). */
+      readonly driver?: string | null;
+      /** Set or clear the proposal's rule tag (`lazy-consent`, ADR 0049); only when declared. */
+      readonly rule?: 'lazy-consent' | null;
+      /** Replace the board entries the proposal retires when agreed (ADR 0049, ADR 0051). */
+      readonly retires?: readonly { readonly boardId?: string; readonly noteId: string }[];
     }
   /**
    * Recolour one of the sender's own note cards (`notes`): `ink` is a palette index 0–5, or
@@ -1285,6 +1606,49 @@ export type Command =
       readonly noteId: string;
       readonly ink: number | null;
     }
+  /** Set or clear the outcome tag on the sender's own topic card (ADR 0053). */
+  | {
+      readonly type: 'setTopicOutcome';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly outcome: TopicOutcome | null;
+    }
+  /** Set or clear the time box in minutes on the sender's own topic card (ADR 0053). */
+  | {
+      readonly type: 'setTopicTimeBox';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly minutes: number | null;
+    }
+  /** Answer agree, not yet or object to an open expansion proposal (ADR 0053). */
+  | {
+      readonly type: 'answerExpansion';
+      readonly proposalId: string;
+      readonly option: 'agree' | 'not-yet' | 'object' | null;
+    }
+  /**
+   * Ask the room to change the process by consent (ADR 0054): extend the current step by
+   * `minutes`, skip or repeat it, change the next structure on a summary (`entry`, optional
+   * `structure` and `following`, exactly as `changeNext`), or `other` free text that applies
+   * nothing automatically.
+   */
+  | {
+      readonly type: 'proposeProcessChange';
+      readonly kind: ProcessChangeKind;
+      readonly minutes?: number;
+      readonly text?: string;
+      readonly entry?: StringEntry;
+      readonly structure?: StructurePlan;
+      readonly following?: readonly CarryOver[];
+    }
+  /** Answer agree, not yet or object to an open process change; null clears the answer. */
+  | {
+      readonly type: 'answerProcessChange';
+      readonly changeId: string;
+      readonly option: ProcessChangeOption | null;
+    }
+  /** Withdraw one's own open process change (`contribute`; proposer only). */
+  | { readonly type: 'withdrawProcessChange'; readonly changeId: string }
   /**
    * Join or leave a joinable commitment as a helper (ADR 0035 §11). `owner` names the person
    * whose commitment is joined (never the sender); `stepId` defaults to the current step.
@@ -1308,7 +1672,15 @@ export type Command =
    */
   | { readonly type: 'leaveSeat'; readonly peer?: string }
   /** Write a note on one string-level side board (`@board`, ADR 0035 §5). */
-  | { readonly type: 'postBoardNote'; readonly boardId: string; readonly text: string }
+  | {
+      readonly type: 'postBoardNote';
+      readonly boardId: string;
+      readonly text: string;
+      /** An optional review date (`YYYY-MM-DD`) chosen by the author (ADR 0051). */
+      readonly review?: string;
+      /** A group-consented rule this note states (`lazy-consent`, ADR 0049). */
+      readonly rule?: 'lazy-consent';
+    }
   /** Edit one of the sender's own board notes. */
   | {
       readonly type: 'editBoardNote';
@@ -1318,12 +1690,63 @@ export type Command =
     }
   /** Tear off one of the sender's own board notes. */
   | { readonly type: 'deleteBoardNote'; readonly boardId: string; readonly noteId: string }
-  /** Mark a board note `addressed`, or clear it with `null` (anyone admitted may, ADR 0035 §5). */
+  /**
+   * Mark a board note `addressed` or `retired`, or clear the mark with `null` (anyone admitted
+   * may, ADR 0035 §5, ADR 0051). A retired entry stays in the record but is not active.
+   */
   | {
       readonly type: 'markBoardNote';
       readonly boardId: string;
       readonly noteId: string;
-      readonly status: 'addressed' | null;
+      readonly status: 'addressed' | 'retired' | null;
+      /** Proxy authorship: the person whose retire/restore mark this is (`relay` required). */
+      readonly relayFor?: string;
+    }
+  /**
+   * Set or clear a side-board note's review date (`YYYY-MM-DD`), or clear it with `null`
+   * (contribute, ADR 0051). The group schedules its own review; the words stay the author's.
+   */
+  | {
+      readonly type: 'setBoardReview';
+      readonly boardId: string;
+      readonly noteId: string;
+      readonly review: string | null;
+      /** Proxy authorship: the person whose review date this is (`relay` required). */
+      readonly relayFor?: string;
+    }
+  /**
+   * Place a side-board note in one of its board's zones, or clear its zone with `null`
+   * (contribute, ADR 0051). A full zone refuses with `zone-full`.
+   */
+  | {
+      readonly type: 'moveBoardNote';
+      readonly boardId: string;
+      readonly noteId: string;
+      readonly zone: string | null;
+    }
+  /**
+   * Confirm an amended proposal's current text (`contribute`, ADR 0049). Only the proposal's
+   * author (the card's owner) may; the two-sided resolution check requires it after an
+   * objection. `version` must name the current version when given.
+   */
+  | {
+      readonly type: 'confirmProposal';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly version?: number;
+      /** Proxy authorship: the proposal author whose confirmation this is (`relay` required). */
+      readonly relayFor?: string;
+    }
+  /**
+   * Record the agreed proposals of a consent round as decisions (`facilitate`, ADR 0049,
+   * ADR 0051): onto the room's `decisions` side board when the string declares one, else onto
+   * the current step's `decisions` notes artifact. Idempotent; never records a proposal that
+   * is not agreed.
+   */
+  | {
+      readonly type: 'recordDecisions';
+      readonly proposals: string;
+      readonly boardId?: string;
     }
   /**
    * Keep or unkeep one of the sender's own entries on a ledger board (ADR 0046). Author only:
@@ -1586,8 +2009,8 @@ export type Event =
       readonly stepIndex: number;
       /** The string entry this step belongs to. */
       readonly stringIndex: number;
-      /** `step`: the next step of the structure; `round`: the next round of the same step. */
-      readonly from: 'start' | 'step' | 'round' | 'next';
+      /** `step`: the next step; `round`: the next round; `repeat`: the step started again. */
+      readonly from: 'start' | 'step' | 'round' | 'next' | 'repeat';
       readonly groups: readonly Group[];
       readonly artifacts: readonly Artifact[];
       readonly timer: TimerState | null;
@@ -1667,14 +2090,32 @@ export type Event =
   | { readonly type: 'noteEdited'; readonly artifact: Artifact }
   /** One note card's ink was set or cleared; the record is the whole card, so undo can restore it. */
   | { readonly type: 'noteColored'; readonly artifact: Artifact }
+  /** A topic card's outcome or time box was set or cleared (ADR 0053). */
+  | { readonly type: 'topicUpdated'; readonly artifact: Artifact }
+  /** One eligible human answered an expansion proposal (ADR 0053). */
+  | {
+      readonly type: 'expansionAnswered';
+      readonly proposalId: string;
+      readonly peer: string;
+      readonly option: 'agree' | 'not-yet' | 'object' | null;
+      readonly at: number;
+    }
   /** One note card moved on its board. */
   | { type: 'noteMoved'; readonly artifact: Artifact }
   /** One note card was torn off. The removed card travels with the event: undo re-posts it. */
   | { readonly type: 'noteDeleted'; readonly artifact: Artifact }
   /** One note card's status was set or cleared; the record is the whole card. */
   | { readonly type: 'noteMarked'; readonly artifact: Artifact }
+  /** One board note's review date was set or cleared (ADR 0051). */
+  | { readonly type: 'noteReviewed'; readonly artifact: Artifact }
+  /** A proposer confirmed an amended proposal's current version (ADR 0049). */
+  | { readonly type: 'proposalConfirmed'; readonly artifact: Artifact }
+  /** Silence at a consent gate deadline counted as consent under the room's rule (ADR 0049). */
+  | { readonly type: 'lazyConsented'; readonly record: LazyConsentRecord }
   /** A board note was marked Keep (or unkept) for the ledger (ADR 0046). */
   | { readonly type: 'noteKept'; readonly artifact: Artifact }
+  /** The kept entries whose review dates have come, as a host tick or run start saw (ADR 0051). */
+  | { readonly type: 'reviewsDue'; readonly entries: readonly DueReview[] }
   /** A commitment was marked done or dropped, or cleared back to open (ADR 0046). */
   | { readonly type: 'commitmentMarked'; readonly artifact: Artifact }
   /** A vote was added (`points` > 0) or taken back (`points` = 0). */
@@ -1714,6 +2155,13 @@ export type Event =
       readonly stringIndex: number;
       readonly stepId: string;
       readonly peer: string;
+    }
+  /** An open-seat step ended with these people seated; kept for `roles.sameAs` (ADR 0055). */
+  | {
+      readonly type: 'seatsClosed';
+      readonly stringIndex: number;
+      readonly stepId: string;
+      readonly seated: readonly string[];
     }
   /** One person's choices for a `choice` artifact were written (`option` absent: cleared). */
   | { readonly type: 'chose'; readonly artifact: Artifact; readonly relayedBy?: string }
@@ -1761,6 +2209,39 @@ export type Event =
     }
   /** A round's spotlight changed: the whole record after the change. */
   | { readonly type: 'spotlightSet'; readonly spotlight: Spotlight }
+  /** A spoken round started (ADR 0052): the whole record with the computed order. */
+  | { readonly type: 'turnStarted'; readonly turn: TurnRound }
+  /** The current speaker moved, passed, was advanced or the timer changed. */
+  | { readonly type: 'turnAdvanced'; readonly turn: TurnRound }
+  /** The spoken round ended (last speaker done, stopped, or no speaker left). */
+  | { readonly type: 'turnEnded'; readonly record: TurnRecord }
+  /** A process change was proposed for the room's consent (ADR 0054). */
+  | { readonly type: 'processProposed'; readonly change: ProcessChange }
+  /** An eligible human answered a process change; `option: null` clears their answer. */
+  | {
+      readonly type: 'processAnswered';
+      readonly changeId: string;
+      readonly peer: string;
+      readonly option: ProcessChangeOption | null;
+      readonly at: number;
+    }
+  /** The proposer withdrew their open process change. */
+  | { readonly type: 'processWithdrawn'; readonly changeId: string; readonly at: number }
+  /** Every eligible human agreed: the engine applies the change for the room's agreement. */
+  | {
+      readonly type: 'processApplied';
+      readonly changeId: string;
+      readonly at: number;
+      readonly agreedBy: readonly string[];
+    }
+  /** Every eligible human agreed, but the effect could not run yet; the change stays open. */
+  | {
+      readonly type: 'processBlocked';
+      readonly changeId: string;
+      readonly reason: RejectionReason;
+      readonly detail: string;
+      readonly at: number;
+    }
   /** A string was proposed for the room (design mode). */
   | { readonly type: 'stringProposed'; readonly proposal: StringProposal }
   /** A human accepted a proposal: its string replaces the room's carried string. */
@@ -1768,6 +2249,8 @@ export type Event =
       readonly type: 'proposalAccepted';
       readonly proposalId: string;
       readonly string: LsStringPlan;
+      /** For a mid-session expansion: the summary prompt recomputed for the new next structure. */
+      readonly prompt?: string;
     }
   | { readonly type: 'proposalRejected'; readonly proposalId: string };
 
@@ -1815,7 +2298,14 @@ export type RejectionReason =
   | 'guest-scope'
   | 'guest-consent'
   | 'no-cadence'
-  | 'run-not-finished';
+  | 'run-not-finished'
+  | 'no-speakers'
+  | 'turn-active'
+  | 'no-turn'
+  | 'not-your-turn'
+  | 'turn-untimed'
+  | 'turn-not-silent'
+  | 'turn-no-pass';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

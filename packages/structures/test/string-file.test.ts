@@ -36,6 +36,7 @@ import {
   summarizeStructure,
   toExpandedString,
   toStringFile,
+  type LsString,
   type StructureInput,
 } from '../src/index.js';
 
@@ -688,5 +689,77 @@ describe('per-step tempo and reveal gate survive a file round-trip', () => {
     expect(read.file.string.steps[0]?.tempo).toEqual({
       solo: { kind: 'async', gate: { hand: true, silence: 'abstain' } },
     });
+  });
+});
+
+describe('legacy Consent Round tempo overrides migrate (ADR 0049)', () => {
+  const tempo = {
+    kind: 'async' as const,
+    gate: { hand: true, silence: 'not-yet' as const },
+  };
+  const modern = () =>
+    toStringFile(
+      parseLsString({
+        id: 'legacy-consent',
+        title: 'Legacy consent',
+        summary: 'A saved Consent Round string with an old override.',
+        invitation: 'What do we propose?',
+        steps: [
+          {
+            structureId: 'consent-round',
+            tempo: { resolve: tempo },
+          },
+        ],
+      }),
+      resolve,
+    );
+
+  it('reads a saved string file whose override names the removed rework step', () => {
+    interface RawLegacyFile {
+      string: { steps: Array<{ tempo?: Record<string, unknown> }> };
+      structures: Array<{
+        id: string;
+        steps: Array<{ id: string; loop?: { resolve?: string } }>;
+      }>;
+    }
+    const raw = JSON.parse(JSON.stringify(modern())) as RawLegacyFile;
+    const plan = raw.structures.find((structure) => structure.id === 'consent-round');
+    if (plan === undefined) throw new Error('missing consent-round plan');
+    for (const step of plan.steps) {
+      if (step.id === 'resolve') step.id = 'rework';
+      if (step.loop?.resolve === 'resolve') step.loop.resolve = 'rework';
+    }
+    const entry = raw.string.steps[0];
+    if (entry === undefined) throw new Error('missing string entry');
+    entry.tempo = { rework: tempo };
+
+    const read = readStringFile(JSON.stringify(raw));
+    expect(read.ok, read.ok ? '' : read.error).toBe(true);
+    if (!read.ok) return;
+    expect(read.file.string.steps[0]?.tempo).toEqual({ resolve: tempo });
+    const migratedPlan = read.file.structures.find((structure) => structure.id === 'consent-round');
+    expect(migratedPlan?.steps.some((step) => step.id === 'resolve')).toBe(true);
+  });
+
+  it('migrates the override when parsing a string or expanding it', () => {
+    const legacy = {
+      ...modern().string,
+      steps: [
+        {
+          structureId: 'consent-round',
+          run: 'full',
+          carryOver: [],
+          tempo: { rework: tempo },
+        },
+      ],
+    } as unknown as LsString;
+    expect(parseLsString(legacy).steps[0]?.tempo).toEqual({ resolve: tempo });
+    const expanded = toExpandedString(legacy, resolve);
+    expect(expanded.string.steps[0]?.tempo).toEqual({ resolve: tempo });
+    expect(
+      expanded.structures
+        .find((structure) => structure.id === 'consent-round')
+        ?.steps.some((step) => step.id === 'resolve'),
+    ).toBe(true);
   });
 });

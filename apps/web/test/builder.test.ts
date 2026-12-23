@@ -17,7 +17,16 @@
  * 7. export → import round-trips to a deeply equal draft, and a foreign document is refused;
  * 8. the two starter templates load into the builder ready to build.
  */
-import { SHIPPED_BOARDS, STUCK_RUNGS, TEAM_CONDITIONS, type Tempo } from '@libcon/structures';
+import {
+  GOVERNANCE_BOARD,
+  SHIPPED_BOARDS,
+  SIDE_BOARD_PRESETS,
+  STUCK_RUNGS,
+  TEAM_CONDITIONS,
+  parseLsString,
+  toStringFile,
+  type Tempo,
+} from '@libcon/structures';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -683,6 +692,40 @@ describe('builder: the browser copy', () => {
     expect(storage.getItem(builderStorageKey('room_b'))).toBeNull();
   });
 
+  it('loads a saved Consent Round draft whose override names the removed rework step', () => {
+    const tempo: Tempo = { kind: 'async', gate: { hand: true, silence: 'not-yet' } };
+    const modern = toStringFile(
+      parseLsString({
+        id: 'legacy-draft',
+        title: 'Legacy draft',
+        summary: 'A saved draft with an old Consent Round override.',
+        invitation: 'What do we propose?',
+        steps: [{ structureId: 'consent-round', tempo: { resolve: tempo } }],
+      }),
+    );
+    interface RawLegacyFile {
+      string: { steps: Array<{ tempo?: Record<string, unknown> }> };
+      structures: Array<{
+        id: string;
+        steps: Array<{ id: string; loop?: { resolve?: string } }>;
+      }>;
+    }
+    const raw = JSON.parse(JSON.stringify(modern)) as RawLegacyFile;
+    const plan = raw.structures.find((structure) => structure.id === 'consent-round');
+    if (plan === undefined) throw new Error('missing consent-round plan');
+    for (const step of plan.steps) {
+      if (step.id === 'resolve') step.id = 'rework';
+      if (step.loop?.resolve === 'resolve') step.loop.resolve = 'rework';
+    }
+    const entry = raw.string.steps[0];
+    if (entry === undefined) throw new Error('missing string entry');
+    entry.tempo = { rework: tempo };
+    const storage = memoryStorage();
+    storage.setItem(builderStorageKey('room_legacy'), JSON.stringify(raw));
+    const loaded = loadLocally(storage, 'room_legacy');
+    expect(loaded?.entries[0]?.tempo).toEqual({ resolve: tempo });
+  });
+
   it('loads nothing when nothing was saved', () => {
     expect(loadLocally(memoryStorage(), 'room_a')).toBeUndefined();
   });
@@ -826,6 +869,44 @@ describe('builder: side boards', () => {
     expect(built.ok).toBe(true);
     if (built.ok) expect(built.string.boards).toBeUndefined();
   });
+
+  it('offers the Governance backlog preset with its pipeline zones and keep on', () => {
+    expect(SIDE_BOARD_PRESETS.map((board) => board.id)).toEqual([
+      'parking-lot',
+      'agreements',
+      'decisions',
+      'governance-backlog',
+    ]);
+    expect(GOVERNANCE_BOARD).toMatchObject({
+      id: 'governance-backlog',
+      label: 'Governance backlog',
+      keep: true,
+    });
+    expect(GOVERNANCE_BOARD.zones?.map((zone) => zone.label)).toEqual([
+      'Driver',
+      'Requirement',
+      'Proposal',
+      'Decision',
+      'Review',
+    ]);
+    let draft = draftOf(ONE_TWO_FOUR_ALL);
+    draft = setBoard(draft, SHIPPED_BOARDS[0]!, false);
+    draft = setBoard(draft, GOVERNANCE_BOARD, true);
+    const built = build(draft);
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const board = built.string.boards?.find((entry) => entry.id === 'governance-backlog');
+    expect(board).toEqual(GOVERNANCE_BOARD);
+    expect(board?.zones?.map((zone) => zone.id)).toEqual([
+      'driver',
+      'requirement',
+      'proposal',
+      'decision',
+      'review',
+    ]);
+    // The added preset's zones are a copy, not the frozen preset array itself.
+    expect(board?.zones).not.toBe(GOVERNANCE_BOARD.zones);
+  });
 });
 
 describe('builder: cadence settings', () => {
@@ -879,12 +960,14 @@ describe('builder: where is the group stuck?', () => {
     }
     expect(palette('choose').map((entry) => entry.id)).toEqual([
       'consent-round',
+      'selection-process',
       '25-10-crowdsourcing',
       'min-specs',
       'impact-effort-map',
       'brainwriting-round',
       'statement-builder',
       'scored-options',
+      'agenda',
       '1-2-4-all',
     ]);
     expect(palette('divided').map((entry) => entry.id)).toEqual([

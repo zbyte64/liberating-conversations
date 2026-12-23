@@ -12,8 +12,15 @@ import {
   boardNotesOf,
   cellsOf,
   choicesOf,
+  closedSeatsOf,
+  consentStateOf,
+  isGuestMember,
+  lazyConsentRuleOf,
+  parseChoiceValue,
   parseScoreText,
   placementsOf,
+  proposalVersionOf,
+  roleHoldersOf,
   seatsOf,
   summarizeScores,
   votesOf,
@@ -25,6 +32,7 @@ import {
   type ScoreValue,
   type SessionState,
   type StepPlan,
+  type StructurePlan,
 } from '@libcon/engine';
 
 /** One owner's visible placement on a card: the peer or group id and its axis fractions. */
@@ -78,16 +86,30 @@ export interface ChoiceOptionTally {
   readonly voters: readonly string[];
 }
 
-/** The outcome of a per-card consent round (ADR 0035 §7). */
-export type ConsentOutcome = 'agreed' | 'objected' | 'unanswered' | 'pending';
+/** The outcome of a per-card consent round (ADR 0035 §7, ADR 0049). */
+export type ConsentOutcome =
+  | 'agreed'
+  | 'objected'
+  | 'clarify'
+  | 'awaiting'
+  | 'deferred'
+  | 'waiting'
+  | 'unanswered'
+  | 'pending';
 
-/** The outcome tallies imply once a ballot is open: no answers is `unanswered`, never agreed. */
+/**
+ * The outcome tallies imply once a ballot is open: an objection is `objected`, a not-yet asks
+ * to be heard (`clarify`), no answers is `unanswered` and is never agreed. The engine's
+ * consent state additionally knows every eligible person, so an unanswered person keeps the
+ * outcome `waiting` there.
+ */
 export function consentOutcomeFromTallies(
   tallies: readonly { readonly option: string; readonly count: number }[],
 ): ConsentOutcome {
   if (!tallies.some((tally) => tally.count > 0)) return 'unanswered';
-  const objected = tallies.some((tally) => tally.option === 'object' && tally.count > 0);
-  return objected ? 'objected' : 'agreed';
+  if (tallies.some((tally) => tally.option === 'object' && tally.count > 0)) return 'objected';
+  if (tallies.some((tally) => tally.option === 'not-yet' && tally.count > 0)) return 'clarify';
+  return 'agreed';
 }
 
 /** A card of the choice's target artifact, with its visible tallies and my choice. */
@@ -100,10 +122,24 @@ export interface ChoiceCardView {
   /** The option I picked for this card, or null before I choose one. */
   readonly mine: string | null;
   /**
-   * Set for a consent choice: agreed, objected, unanswered when nobody responded, or pending
-   * while the ballot is still held.
+   * Set for a consent choice: agreed, objected, clarify (an asked-to-be-heard), awaiting (a
+   * two-sided resolution is incomplete), deferred, waiting (no answer yet from someone),
+   * unanswered (no one responded), or pending while the ballot is still held.
    */
   readonly outcome?: ConsentOutcome;
+  /** A proposal card's version (1 when absent; ADR 0049). */
+  readonly version?: number;
+  /** Consent only, once open: eligible people who have not answered this version. */
+  readonly noAnswer?: readonly string[];
+  /** Consent only, once open: eligible people counted as consent by the room's lazy rule. */
+  readonly lazyConsent?: readonly string[];
+  /** Consent only, once open: earlier versions' tallies kept in the trail (D5). */
+  readonly superseded?: readonly {
+    readonly version: number;
+    readonly tallies: readonly ChoiceOptionTally[];
+  }[];
+  /** Consent only: the proposer confirmed this version. */
+  readonly confirmed?: boolean;
 }
 
 /** One `choice` artifact of the current step, as surfaces need it. */
@@ -114,6 +150,14 @@ export interface ChoiceView {
   readonly consent: boolean;
   readonly revealed: boolean;
   readonly cards: readonly ChoiceCardView[];
+  /** The room's agreed lazy-consent rule, when this async/cohort consent step applies it (ADR 0049). */
+  readonly lazyConsentRule?: { readonly text: string; readonly by?: string };
+  /** Who writes the choice: absent for everyone, or a facilitator / the step's role holders. */
+  readonly writer?: 'facilitator' | 'role';
+  /** True when this viewer may not write it (writer rule, or the artifact is hidden from them). */
+  readonly readOnly?: true;
+  /** True when the artifact is hidden from this viewer (a role holder stepped aside). */
+  readonly hidden?: true;
 }
 
 /** A held ballot's sealed status: how many people cast something, never what they cast. */
@@ -144,10 +188,31 @@ export interface BoardNoteView {
   readonly text: string;
   readonly status?: string;
   readonly statusBy?: string;
+  /** The display name of whoever set `status` (ADR 0051). */
+  readonly statusByName?: string;
+  /** The note's review date when it has one (`YYYY-MM-DD`, ADR 0051). */
+  readonly review?: string;
+  /** The peer who set `review`, like `statusBy` (ADR 0051). */
+  readonly reviewBy?: string;
+  /** The display name of whoever set `review` (ADR 0051). */
+  readonly reviewByName?: string;
+  /** The zone the note sits in on its board, when the board declares zones (ADR 0051). */
+  readonly zone?: string;
+  /** A group-consented rule this note states (`lazy-consent`, ADR 0049). */
+  readonly rule?: 'lazy-consent';
   /** True once its author marked it Keep for the ledger (ADR 0046). */
   readonly kept?: boolean;
   /** True when the entry was brought in from a ledger; its text is read-only. */
   readonly imported?: boolean;
+}
+
+/** One zone column a side board declares (ADR 0051). */
+export interface BoardZoneView {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt?: string;
+  /** Most active cards the zone holds (1–50); absent means no limit. */
+  readonly capacity?: number;
 }
 
 /** One declared side board with its live notes, in write order. */
@@ -157,7 +222,23 @@ export interface BoardView {
   readonly prompt?: string;
   /** True for a ledger board (ADR 0046): entries their author marks Keep outlive the run. */
   readonly keep?: boolean;
+  /** The board's zone columns in declaration order (ADR 0051). */
+  readonly zones?: readonly BoardZoneView[];
   readonly notes: readonly BoardNoteView[];
+}
+
+/** One kept entry whose review date has come (ADR 0051). */
+export interface DueReviewView {
+  readonly boardId: string;
+  readonly boardLabel: string;
+  readonly noteId: string;
+  readonly owner: string;
+  readonly ownerName: string;
+  readonly text: string;
+  readonly review: string;
+  readonly reviewBy?: string;
+  readonly reviewByName?: string;
+  readonly imported?: boolean;
 }
 
 /** One commitment carried into this run from a ledger (ADR 0046). */
@@ -178,12 +259,18 @@ export interface OpenSeatsView {
   readonly seats: number;
   readonly seated: readonly string[];
   readonly mine: boolean;
+  /** On a `sameAs` step, the closed holders of the bound step who may sit here (ADR 0055). */
+  readonly only?: readonly string[];
 }
 
 /** What the primitive helpers need from the surrounding view computation. */
 export interface PrimitiveContext {
   readonly state: SessionState;
   readonly step: StepPlan;
+  /** The structure plan running, so consent state reads the whole structure instance (ADR 0049). */
+  readonly structure?: StructurePlan;
+  /** The string entry index of the running structure instance (default 0). */
+  readonly entryIndex?: number;
   readonly ownPeerId: string;
   readonly ownGroupId: string | undefined;
   readonly nameOfOwner: (owner: string) => string;
@@ -340,9 +427,20 @@ export function placementViews(ctx: PrimitiveContext): PlacementView[] {
 
 /** The visible choice views of the current step. */
 export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
+  const ownMember = ctx.state.roster.find((member) => member.peer === ctx.ownPeerId);
+  const canFacilitate = ownMember?.capabilities.includes('facilitate') ?? false;
+  const roleHolders = roleHoldersOf(ctx.state, ctx.step);
   return ctx.step.artifacts
     .filter((artifact) => artifact.kind === 'choice')
     .map((artifact) => {
+      const hidden =
+        (artifact.hiddenFrom === 'role' && roleHolders.includes(ctx.ownPeerId)) ||
+        (ctx.agent && ctx.visibilityOf(ctx.step.id, artifact.id) === 'agents-excluded');
+      const readOnly =
+        hidden ||
+        artifact.readOnly === true ||
+        (artifact.writer === 'facilitator' && !canFacilitate) ||
+        (artifact.writer === 'role' && !roleHolders.includes(ctx.ownPeerId));
       const options = (artifact.options ?? []).map((option) => ({
         id: option.id,
         label: option.label,
@@ -351,12 +449,46 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
       const visibleValues = values.filter(ctx.visible);
       const revealed = revealedOf(artifact, values);
       const consent = artifact.consent === true;
+      const structure = ctx.structure;
+      const consentState =
+        consent && artifact.of !== undefined && structure !== undefined
+          ? consentStateOf(ctx.state, structure, ctx.entryIndex ?? 0, artifact.of)
+          : undefined;
+      const stateByNote = new Map(
+        (consentState?.cards ?? []).map((card) => [card.noteId, card] as const),
+      );
+      const optionFor = (
+        value: Artifact,
+        noteId: string,
+        version: number | undefined,
+      ): string | null => {
+        if (version === undefined) return choicesOf(value)[noteId] ?? null;
+        const records = parseChoiceValue(value.text).history.filter(
+          (record) => record.noteId === noteId && record.version === version,
+        );
+        const last = records[records.length - 1];
+        return last === undefined || last.option === null ? null : last.option;
+      };
       const cards = visibleCards(ctx, artifact.of ?? '').map((card) => {
         const noteId = card.noteId as string;
+        const version = consent ? proposalVersionOf(card) : undefined;
+        const cardState = stateByNote.get(noteId);
+        const fromState = consent && revealed && cardState !== undefined;
         const tallies: ChoiceOptionTally[] = options.map((option) => {
-          const voters = visibleValues
-            .filter((value) => choicesOf(value)[noteId] === option.id)
-            .map((value) => value.owner);
+          const stateVoters =
+            option.id === 'agree'
+              ? cardState?.agree
+              : option.id === 'not-yet'
+                ? cardState?.notYet
+                : option.id === 'object'
+                  ? cardState?.objects
+                  : undefined;
+          const voters =
+            fromState && stateVoters !== undefined
+              ? [...stateVoters]
+              : visibleValues
+                  .filter((value) => optionFor(value, noteId, version) === option.id)
+                  .map((value) => value.owner);
           return {
             option: option.id,
             label: option.label,
@@ -367,10 +499,57 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
         const ownValue = visibleValues.find((value) =>
           isMine(ctx, value, artifact.scope === 'group'),
         );
-        const mine = ownValue === undefined ? null : (choicesOf(ownValue)[noteId] ?? null);
+        const mine =
+          consent && revealed && cardState !== undefined
+            ? cardState.agree.includes(ctx.ownPeerId)
+              ? 'agree'
+              : cardState.notYet.includes(ctx.ownPeerId)
+                ? 'not-yet'
+                : cardState.objects.includes(ctx.ownPeerId)
+                  ? 'object'
+                  : null
+            : ownValue === undefined
+              ? null
+              : optionFor(ownValue, noteId, version);
         let outcome: ConsentOutcome | undefined;
+        let noAnswer: readonly string[] | undefined;
+        let lazyConsent: readonly string[] | undefined;
+        let superseded: ChoiceCardView['superseded'];
+        let confirmed: boolean | undefined;
         if (consent) {
-          outcome = revealed ? consentOutcomeFromTallies(tallies) : 'pending';
+          const base =
+            cardState === undefined
+              ? consentOutcomeFromTallies(tallies)
+              : (cardState.status as ConsentOutcome);
+          if (!revealed) {
+            outcome = 'pending';
+          } else {
+            outcome = base;
+            if (cardState !== undefined) {
+              noAnswer = [...cardState.noAnswer];
+              lazyConsent = [...cardState.lazyConsent];
+              superseded = cardState.superseded.map((old) => ({
+                version: old.version,
+                tallies: options.map((option) => {
+                  const owners =
+                    option.id === 'agree'
+                      ? old.agree
+                      : option.id === 'not-yet'
+                        ? old.notYet
+                        : option.id === 'object'
+                          ? old.objects
+                          : [];
+                  return {
+                    option: option.id,
+                    label: option.label,
+                    count: owners.length,
+                    voters: [...owners],
+                  };
+                }),
+              }));
+              confirmed = cardState.confirmed;
+            }
+          }
         }
         return {
           noteId,
@@ -380,8 +559,16 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
           tallies,
           mine,
           ...(outcome !== undefined ? { outcome } : {}),
+          ...(version !== undefined ? { version } : {}),
+          ...(noAnswer !== undefined ? { noAnswer } : {}),
+          ...(lazyConsent !== undefined ? { lazyConsent } : {}),
+          ...(superseded !== undefined ? { superseded } : {}),
+          ...(confirmed !== undefined ? { confirmed } : {}),
         };
       });
+      const rule = consent ? lazyConsentRuleOf(ctx.state) : undefined;
+      const applies =
+        consent && (ctx.step.tempo?.kind === 'async' || ctx.step.tempo?.kind === 'cohort');
       return {
         artifactId: artifact.id,
         of: artifact.of ?? '',
@@ -389,6 +576,17 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
         consent,
         revealed,
         cards,
+        ...(rule !== undefined && applies
+          ? {
+              lazyConsentRule: {
+                text: rule.text,
+                ...(rule.by !== undefined ? { by: rule.by } : {}),
+              },
+            }
+          : {}),
+        ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
+        ...(readOnly ? { readOnly: true as const } : {}),
+        ...(hidden ? { hidden: true as const } : {}),
       };
     });
 }
@@ -579,7 +777,7 @@ export interface GridColumnView {
   readonly id: string;
   readonly label: string;
   readonly prompt?: string;
-  readonly cell: 'tick' | 'text' | 'score';
+  readonly cell: 'tick' | 'text' | 'score' | 'person';
 }
 
 /** One row of a grid: a peer's row, a declared label, or a card of the notes artifact it reads. */
@@ -610,6 +808,14 @@ export interface GridView {
   readonly rows: readonly GridRowView[];
   readonly columns: readonly GridColumnView[];
   readonly scale?: { readonly min: number; readonly max: number };
+  /** Who writes the grid: absent for everyone, or a facilitator / the step's role holders. */
+  readonly writer?: 'facilitator' | 'role';
+  /** True when this grid is a frozen record (nobody may write it in this step). */
+  readonly readOnly?: true;
+  /** True unless the writer rule locks this viewer out of every row. */
+  readonly writable: boolean;
+  /** The humans a person cell may pick (agents and guests excluded), in roster order. */
+  readonly people: readonly { readonly id: string; readonly name: string }[];
   /** True while the declaration holds values until a release or step end. */
   readonly held: boolean;
   /** True once the values are open to the room (or the artifact is not held). */
@@ -628,6 +834,10 @@ export interface GridView {
 export function gridViews(ctx: PrimitiveContext): GridView[] {
   const ownMember = ctx.state.roster.find((member) => member.peer === ctx.ownPeerId);
   const canFacilitate = ownMember?.capabilities.includes('facilitate') ?? false;
+  const roleHolders = roleHoldersOf(ctx.state, ctx.step);
+  const people = ctx.state.roster
+    .filter((member) => !member.agent && !isGuestMember(member))
+    .map((member) => ({ id: member.peer, name: member.name }));
   return ctx.step.artifacts.flatMap((artifact) => {
     const grid = artifact.grid;
     if (artifact.kind !== 'grid' || grid === undefined) return [];
@@ -637,7 +847,10 @@ export function gridViews(ctx: PrimitiveContext): GridView[] {
       (value) => ctx.visible(value) && (revealed || value.owner === ctx.ownPeerId),
     );
     const baseWritable =
+      artifact.readOnly !== true &&
       !(artifact.writer === 'facilitator' && !canFacilitate) &&
+      !(artifact.writer === 'role' && !roleHolders.includes(ctx.ownPeerId)) &&
+      !(artifact.hiddenFrom === 'role' && roleHolders.includes(ctx.ownPeerId)) &&
       !(ctx.agent && ctx.visibilityOf(ctx.step.id, artifact.id) === 'agents-excluded');
     const rowWritable = (rowOwner: string | undefined): boolean => {
       if (!baseWritable) return false;
@@ -755,6 +968,10 @@ export function gridViews(ctx: PrimitiveContext): GridView[] {
         label: artifact.label ?? artifact.id,
         write: grid.write,
         rows,
+        ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
+        ...(artifact.readOnly === true ? { readOnly: true as const } : {}),
+        writable: baseWritable,
+        people,
         columns: grid.columns.map((column) => ({
           id: column.id,
           label: column.label,
@@ -932,19 +1149,85 @@ export function boardViews(
     label: board.label,
     ...(board.prompt !== undefined ? { prompt: board.prompt } : {}),
     ...(board.keep === true ? { keep: true } : {}),
-    notes: boardNotesOf(state, board.id).map((card) => ({
-      boardId: board.id,
-      noteId: card.noteId as string,
-      owner: card.owner,
-      ownerName:
-        card.ledger !== undefined ? `${card.ledger.by.name} (earlier)` : nameOfOwner(card.owner),
-      text: card.text,
-      ...(card.status !== undefined ? { status: card.status } : {}),
-      ...(card.statusBy !== undefined ? { statusBy: card.statusBy } : {}),
-      ...(card.kept === true ? { kept: true } : {}),
-      ...(card.ledger !== undefined ? { imported: true } : {}),
-    })),
+    ...(board.zones !== undefined
+      ? {
+          zones: board.zones.map((zone) => ({
+            id: zone.id,
+            label: zone.label,
+            ...(zone.prompt !== undefined ? { prompt: zone.prompt } : {}),
+            ...(zone.capacity !== undefined ? { capacity: zone.capacity } : {}),
+          })),
+        }
+      : {}),
+    notes: boardNotesOf(state, board.id).map((card) => {
+      const attribution = (value: string | undefined): string | undefined =>
+        value === undefined
+          ? undefined
+          : (state.roster.find((member) => member.peer === value)?.name ?? value);
+      const statusByName = attribution(card.statusBy);
+      const reviewByName = attribution(card.reviewBy);
+      return {
+        boardId: board.id,
+        noteId: card.noteId as string,
+        owner: card.owner,
+        ownerName:
+          card.ledger !== undefined ? `${card.ledger.by.name} (earlier)` : nameOfOwner(card.owner),
+        text: card.text,
+        ...(card.status !== undefined ? { status: card.status } : {}),
+        ...(card.statusBy !== undefined ? { statusBy: card.statusBy } : {}),
+        ...(statusByName !== undefined ? { statusByName } : {}),
+        ...(card.review !== undefined ? { review: card.review } : {}),
+        ...(card.reviewBy !== undefined ? { reviewBy: card.reviewBy } : {}),
+        ...(reviewByName !== undefined ? { reviewByName } : {}),
+        ...(card.zone !== undefined ? { zone: card.zone } : {}),
+        ...(card.rule !== undefined ? { rule: card.rule } : {}),
+        ...(card.kept === true ? { kept: true } : {}),
+        ...(card.ledger !== undefined ? { imported: true } : {}),
+      };
+    }),
   }));
+}
+
+/**
+ * The kept entries whose review dates have come, as the state host's tick or a run start
+ * recorded them (ADR 0051), with each card's live words. An entry that has since been
+ * retired, unkept or given a different date is left out.
+ */
+export function dueForReviewViews(state: SessionState): DueReviewView[] {
+  const views: DueReviewView[] = [];
+  for (const due of state.dueReviews ?? []) {
+    const board = (state.string.boards ?? []).find((candidate) => candidate.id === due.boardId);
+    const card = state.artifacts.find(
+      (candidate) =>
+        candidate.stepId === BOARD_STEP_ID &&
+        candidate.artifactId === due.boardId &&
+        candidate.noteId === due.noteId &&
+        candidate.deleted !== true,
+    );
+    if (board === undefined || card === undefined) continue;
+    if (card.kept !== true || card.status === 'retired' || card.review !== due.review) continue;
+    const ownerName =
+      card.ledger !== undefined
+        ? `${card.ledger.by.name} (earlier)`
+        : (state.roster.find((member) => member.peer === card.owner)?.name ?? 'Someone (removed)');
+    const reviewByName =
+      card.reviewBy === undefined
+        ? undefined
+        : (state.roster.find((member) => member.peer === card.reviewBy)?.name ?? card.reviewBy);
+    views.push({
+      boardId: board.id,
+      boardLabel: board.label,
+      noteId: due.noteId,
+      owner: card.owner,
+      ownerName,
+      text: card.text,
+      review: due.review,
+      ...(card.reviewBy !== undefined ? { reviewBy: card.reviewBy } : {}),
+      ...(reviewByName !== undefined ? { reviewByName } : {}),
+      ...(card.ledger !== undefined ? { imported: true } : {}),
+    });
+  }
+  return views;
 }
 
 /** The commitments carried into this run from a ledger (ADR 0046), in ledger order. */
@@ -976,10 +1259,16 @@ export function openSeatsView(
   ownPeerId: string,
 ): OpenSeatsView | undefined {
   if (step.roles?.pick !== 'open') return undefined;
-  const seated = seatsOf(state, state.stringIndex ?? 0, step.id);
+  const stringIndex = state.stringIndex ?? 0;
+  const seated = seatsOf(state, stringIndex, step.id);
+  const only =
+    step.roles.sameAs === undefined
+      ? undefined
+      : closedSeatsOf(state, stringIndex, step.roles.sameAs);
   return {
     seats: step.roles.seats ?? 0,
     seated: [...seated],
     mine: seated.includes(ownPeerId),
+    ...(only !== undefined ? { only: [...only] } : {}),
   };
 }

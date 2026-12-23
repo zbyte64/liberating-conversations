@@ -1,11 +1,20 @@
 <script lang="ts">
   // The string's side boards (ADR 0035 §5): parking lot, agreements, decisions. They live in the
   // room's drawer at every point of the run (before, during and after), and the Next Step screen
-  // reviews them inline with open items first, then the ones already marked addressed.
-  import type { BoardView } from '@libcon/agent-peer';
+  // reviews them inline with open items first, then the ones already marked addressed. A board
+  // may declare zones (ADR 0051), drawn as columns; retired entries stay in a separate record
+  // list rather than the active columns.
+  import type { BoardNoteView, BoardView } from '@libcon/agent-peer';
 
   import { inkOfCard, tiltOf, type InkMember } from './board';
-  import { orderBoardNotes, openBoardCount } from './boards';
+  import {
+    boardControlKey,
+    commitReviewDraft,
+    requestRetire,
+    reviewInputValue,
+    zoneAfterMoveAttempt,
+  } from './board-controls';
+  import { boardZoneColumns, orderBoardNotes, openBoardCount, retiredBoardNotes } from './boards';
 
   interface Props {
     readonly boards: readonly BoardView[];
@@ -20,7 +29,15 @@
     readonly onPostBoardNote: (boardId: string, text: string) => void;
     readonly onEditBoardNote: (boardId: string, noteId: string, text: string) => void;
     readonly onDeleteBoardNote: (boardId: string, noteId: string) => void;
-    readonly onMarkBoardNote: (boardId: string, noteId: string, status: 'addressed' | null) => void;
+    readonly onMarkBoardNote: (
+      boardId: string,
+      noteId: string,
+      status: 'addressed' | 'retired' | null,
+    ) => void;
+    /** Set or clear one entry's review date (ADR 0051). */
+    readonly onSetBoardReview?: (boardId: string, noteId: string, review: string | null) => void;
+    /** Move one entry to a zone its board declares, or clear its zone (ADR 0051). */
+    readonly onMoveBoardNote?: (boardId: string, noteId: string, zone: string | null) => void;
     /** Keep or unkeep one of this person's own entries on a ledger board. */
     readonly onKeepBoardNote?: (boardId: string, noteId: string, keep: boolean) => void;
   }
@@ -36,11 +53,17 @@
     onEditBoardNote,
     onDeleteBoardNote,
     onMarkBoardNote,
+    onSetBoardReview,
+    onMoveBoardNote,
     onKeepBoardNote,
   }: Props = $props();
 
   /** What a person is typing on each side board, keyed by board id. */
   let boardDrafts = $state<Record<string, string>>({});
+  /** Unsent review dates, keyed by board and note. */
+  let reviewDrafts = $state<Record<string, string>>({});
+  /** The note whose Retire button has been armed and needs a second click. */
+  let pendingRetire = $state<string | null>(null);
   /** The note being edited and its draft text. */
   let editingNote = $state<string | null>(null);
   let editDraft = $state('');
@@ -76,7 +99,224 @@
       editingNote = null;
     }
   }
+
+  function saveReview(boardId: string, noteId: string): void {
+    commitReviewDraft(
+      reviewDrafts,
+      boardControlKey(boardId, noteId),
+      boardId,
+      noteId,
+      (board, note, review) => onSetBoardReview?.(board, note, review),
+    );
+  }
+
+  function setZoneFromSelect(
+    boardId: string,
+    noteId: string,
+    value: string,
+    currentZone: string | undefined,
+  ): string {
+    return zoneAfterMoveAttempt(currentZone, value, (zone) =>
+      onMoveBoardNote?.(boardId, noteId, zone),
+    );
+  }
+
+  function clickRetire(boardId: string, noteId: string): void {
+    const result = requestRetire(pendingRetire, boardControlKey(boardId, noteId));
+    pendingRetire = result.pending;
+    if (result.confirmed) onMarkBoardNote(boardId, noteId, 'retired');
+  }
 </script>
+
+{#snippet noteCard(board: BoardView, note: BoardNoteView)}
+  {@const addressed = note.status === 'addressed'}
+  {@const retired = note.status === 'retired'}
+  {@const key = boardControlKey(board.id, note.noteId)}
+  <li
+    class="board-note note-face"
+    class:addressed
+    class:retired
+    data-testid="board-note"
+    data-note={note.noteId}
+    data-status={note.status ?? 'open'}
+    data-zone={note.zone ?? ''}
+    style:background={inkOfCard(note, roster)}
+    style:--tilt="{tiltOf(note.noteId)}deg"
+  >
+    {#if editingNote === note.noteId}
+      <form class="board-edit-form" onsubmit={(event) => saveEdit(event, board.id, note.noteId)}>
+        <label class="sr-only" for={`board-edit-${note.noteId}`}>Edit note</label>
+        <textarea
+          id={`board-edit-${note.noteId}`}
+          class="textarea textarea-sm w-full text-base"
+          data-testid="board-edit-input"
+          rows="2"
+          maxlength="2000"
+          bind:value={editDraft}
+          onkeydown={(event) => editKey(event)}></textarea>
+        <div class="flex gap-2">
+          <button type="submit" class="btn btn-xs btn-primary" data-testid="board-edit-save">
+            Save
+          </button>
+          <button type="button" class="btn btn-xs btn-ghost" onclick={() => (editingNote = null)}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    {:else}
+      <p class="board-note-text note-text">{note.text}</p>
+    {/if}
+    <footer class="note-foot">
+      <span class="note-author">{note.ownerName}</span>
+      {#if note.status}
+        <span class="note-tag" data-testid="board-note-status">{note.status}</span>
+      {/if}
+      {#if retired && note.statusByName}
+        <span class="note-tag" data-testid="board-note-retired-by">
+          retired by {note.statusByName}
+        </span>
+      {/if}
+      {#if note.review}
+        <span class="note-tag" data-testid="board-note-review">review {note.review} (UTC)</span>
+      {/if}
+      {#if note.reviewByName}
+        <span class="note-tag" data-testid="board-note-review-by">
+          review set by {note.reviewByName}
+        </span>
+      {/if}
+      {#if note.kept}
+        <span class="note-tag" data-testid="board-note-kept">kept</span>
+      {/if}
+    </footer>
+    <div class="board-note-actions">
+      {#if retired}
+        <button
+          type="button"
+          class="btn btn-xs"
+          data-testid="board-restore"
+          onclick={() => onMarkBoardNote(board.id, note.noteId, null)}
+        >
+          Restore
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="btn btn-xs"
+          data-testid="board-mark"
+          onclick={() => onMarkBoardNote(board.id, note.noteId, addressed ? null : 'addressed')}
+        >
+          {addressed ? 'Reopen' : 'Mark addressed'}
+        </button>
+        {#if pendingRetire === key}
+          <button
+            type="button"
+            class="btn btn-xs"
+            data-testid="board-retire-confirm"
+            onclick={() => clickRetire(board.id, note.noteId)}
+          >
+            Confirm retire
+          </button>
+          <button
+            type="button"
+            class="btn btn-xs btn-ghost"
+            data-testid="board-retire-cancel"
+            onclick={() => (pendingRetire = null)}
+          >
+            Cancel
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="btn btn-xs btn-ghost"
+            data-testid="board-retire"
+            onclick={() => clickRetire(board.id, note.noteId)}
+          >
+            Retire
+          </button>
+        {/if}
+      {/if}
+      {#if board.keep && note.owner === ownPeerId}
+        <button
+          type="button"
+          class="btn btn-xs"
+          class:btn-primary={note.kept === true}
+          aria-pressed={note.kept === true}
+          data-testid="board-keep"
+          onclick={() => onKeepBoardNote?.(board.id, note.noteId, note.kept !== true)}
+        >
+          Keep for next time
+        </button>
+      {/if}
+      {#if onSetBoardReview}
+        <label class="board-control">
+          <span class="sr-only">Review date for this note (UTC)</span>
+          <input
+            type="date"
+            class="input input-xs"
+            data-testid="board-review-date"
+            data-note={note.noteId}
+            title="Review date (UTC)"
+            value={reviewInputValue(reviewDrafts[key], note.review)}
+            oninput={(event) => (reviewDrafts[key] = event.currentTarget.value)}
+          />
+        </label>
+        <button
+          type="button"
+          class="btn btn-xs"
+          data-testid="board-review-set"
+          disabled={reviewDrafts[key] === undefined}
+          onclick={() => saveReview(board.id, note.noteId)}
+        >
+          Set review date (UTC)
+        </button>
+      {/if}
+      {#if board.zones !== undefined && board.zones.length > 0 && onMoveBoardNote}
+        <label class="board-control">
+          <span class="sr-only">Zone for this note</span>
+          <select
+            class="select select-xs"
+            data-testid="board-zone-select"
+            data-note={note.noteId}
+            value={note.zone ?? ''}
+            onchange={(event) => {
+              event.currentTarget.value = setZoneFromSelect(
+                board.id,
+                note.noteId,
+                event.currentTarget.value,
+                note.zone,
+              );
+            }}
+          >
+            <option value="">No zone</option>
+            {#each board.zones as zone (zone.id)}
+              <option value={zone.id}>{zone.label}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if note.owner === ownPeerId && !note.imported}
+        <button
+          type="button"
+          class="btn btn-xs btn-ghost"
+          data-testid="board-edit"
+          onclick={() => startEdit(note.noteId, note.text)}
+        >
+          Edit
+        </button>
+      {/if}
+      {#if note.owner === ownPeerId || (canFacilitate && note.imported)}
+        <button
+          type="button"
+          class="btn btn-xs btn-ghost"
+          data-testid="board-delete"
+          onclick={() => onDeleteBoardNote(board.id, note.noteId)}
+        >
+          Delete
+        </button>
+      {/if}
+    </div>
+  </li>
+{/snippet}
 
 <section
   class="side-boards"
@@ -92,6 +332,11 @@
   {/if}
   {#each boards as board (board.id)}
     {@const ordered = orderBoardNotes(board.notes, openFirst)}
+    {@const active = ordered.filter((note) => note.status !== 'retired')}
+    {@const retired = retiredBoardNotes(board.notes)}
+    {@const openOnBoard = board.notes.filter(
+      (note) => note.status !== 'addressed' && note.status !== 'retired',
+    ).length}
     <section
       class="board"
       aria-labelledby={`board-${board.id}-heading`}
@@ -100,9 +345,7 @@
     >
       <h2 id={`board-${board.id}-heading`} class="board-label">
         {board.label}
-        <span class="board-open" data-testid="board-open-count">
-          {board.notes.filter((note) => note.status !== 'addressed').length} open
-        </span>
+        <span class="board-open" data-testid="board-open-count">{openOnBoard} open</span>
       </h2>
       {#if board.prompt}
         <p class="board-prompt">{board.prompt}</p>
@@ -113,110 +356,50 @@
           theirs.
         </p>
       {/if}
-      {#if ordered.length === 0}
-        <p class="side-board-empty" data-testid="board-empty">Nothing on this board yet.</p>
-      {:else}
-        <ul class="board-notes" data-testid="board-notes">
-          {#each ordered as note (note.noteId)}
-            {@const addressed = note.status === 'addressed'}
-            <li
-              class="board-note note-face"
-              class:addressed
-              data-testid="board-note"
-              data-note={note.noteId}
-              data-status={note.status ?? 'open'}
-              style:background={inkOfCard(note, roster)}
-              style:--tilt="{tiltOf(note.noteId)}deg"
-            >
-              {#if editingNote === note.noteId}
-                <form
-                  class="board-edit-form"
-                  onsubmit={(event) => saveEdit(event, board.id, note.noteId)}
-                >
-                  <label class="sr-only" for={`board-edit-${note.noteId}`}>Edit note</label>
-                  <textarea
-                    id={`board-edit-${note.noteId}`}
-                    class="textarea textarea-sm w-full text-base"
-                    data-testid="board-edit-input"
-                    rows="2"
-                    maxlength="2000"
-                    bind:value={editDraft}
-                    onkeydown={(event) => editKey(event)}></textarea>
-                  <div class="flex gap-2">
-                    <button
-                      type="submit"
-                      class="btn btn-xs btn-primary"
-                      data-testid="board-edit-save"
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      class="btn btn-xs btn-ghost"
-                      onclick={() => (editingNote = null)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              {:else}
-                <p class="board-note-text note-text">{note.text}</p>
+      {#if board.zones !== undefined && board.zones.length > 0}
+        {@const columns = boardZoneColumns(board.notes, board.zones)}
+        <div class="board-zones" data-testid="board-zones">
+          {#each columns as column (`${column.id ?? '\u0000none'}`)}
+            <section class="board-zone" data-testid="board-zone" data-zone={column.id ?? ''}>
+              <h3 class="board-zone-label">
+                {column.label}
+                {#if column.capacity !== undefined}
+                  <span class="board-zone-cap">{column.notes.length} / {column.capacity}</span>
+                {/if}
+              </h3>
+              {#if column.prompt}
+                <p class="board-prompt">{column.prompt}</p>
               {/if}
-              <footer class="note-foot">
-                <span class="note-author">{note.ownerName}</span>
-                {#if note.status}
-                  <span class="note-tag" data-testid="board-note-status">{note.status}</span>
-                {/if}
-                {#if note.kept}
-                  <span class="note-tag" data-testid="board-note-kept">kept</span>
-                {/if}
-              </footer>
-              <div class="board-note-actions">
-                <button
-                  type="button"
-                  class="btn btn-xs"
-                  data-testid="board-mark"
-                  onclick={() =>
-                    onMarkBoardNote(board.id, note.noteId, addressed ? null : 'addressed')}
-                >
-                  {addressed ? 'Reopen' : 'Mark addressed'}
-                </button>
-                {#if board.keep && note.owner === ownPeerId}
-                  <button
-                    type="button"
-                    class="btn btn-xs"
-                    class:btn-primary={note.kept === true}
-                    aria-pressed={note.kept === true}
-                    data-testid="board-keep"
-                    onclick={() => onKeepBoardNote?.(board.id, note.noteId, note.kept !== true)}
-                  >
-                    Keep for next time
-                  </button>
-                {/if}
-                {#if note.owner === ownPeerId && !note.imported}
-                  <button
-                    type="button"
-                    class="btn btn-xs btn-ghost"
-                    data-testid="board-edit"
-                    onclick={() => startEdit(note.noteId, note.text)}
-                  >
-                    Edit
-                  </button>
-                {/if}
-                {#if note.owner === ownPeerId || (canFacilitate && note.imported)}
-                  <button
-                    type="button"
-                    class="btn btn-xs btn-ghost"
-                    data-testid="board-delete"
-                    onclick={() => onDeleteBoardNote(board.id, note.noteId)}
-                  >
-                    Delete
-                  </button>
-                {/if}
-              </div>
-            </li>
+              {#if column.notes.length === 0}
+                <p class="side-board-empty" data-testid="board-zone-empty">Nothing here yet.</p>
+              {:else}
+                <ul class="board-notes" data-testid="board-notes">
+                  {#each column.notes as note (note.noteId)}
+                    {@render noteCard(board, note)}
+                  {/each}
+                </ul>
+              {/if}
+            </section>
+          {/each}
+        </div>
+      {:else if active.length === 0 && retired.length === 0}
+        <p class="side-board-empty" data-testid="board-empty">Nothing on this board yet.</p>
+      {:else if active.length > 0}
+        <ul class="board-notes" data-testid="board-notes">
+          {#each active as note (note.noteId)}
+            {@render noteCard(board, note)}
           {/each}
         </ul>
+      {/if}
+      {#if retired.length > 0}
+        <div class="board-retired" data-testid="board-retired">
+          <h3 class="board-retired-label">Retired (kept as record)</h3>
+          <ul class="board-notes" data-testid="board-retired-notes">
+            {#each retired as note (note.noteId)}
+              {@render noteCard(board, note)}
+            {/each}
+          </ul>
+        </div>
       {/if}
       <form class="board-form" onsubmit={(event) => addBoardNote(event, board.id)}>
         <label class="min-w-0 flex-1">
@@ -285,6 +468,52 @@
     font-size: 0.8rem;
     opacity: 0.7;
   }
+  .board-zones {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.75rem;
+    align-items: start;
+  }
+  .board-zone {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+    padding: 0.6rem;
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+  }
+  .board-zone-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4rem;
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    opacity: 0.85;
+  }
+  .board-zone-cap {
+    font-size: 0.68rem;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.75;
+  }
+  .board-retired {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding-top: 0.35rem;
+    border-top: 1px dashed var(--color-base-content);
+    border-color: color-mix(in srgb, var(--color-base-content) 20%, transparent);
+  }
+  .board-retired-label {
+    margin: 0;
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.7;
+  }
   .side-board-empty {
     margin: 0;
     font-size: 0.85rem;
@@ -305,10 +534,17 @@
     text-decoration: line-through;
     text-decoration-thickness: 1px;
   }
+  .board-note.retired {
+    opacity: 0.6;
+  }
   .board-note-actions {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0.35rem;
+  }
+  .board-control {
+    display: inline-flex;
   }
   .board-edit-form {
     display: flex;

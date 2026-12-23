@@ -71,6 +71,14 @@
           "minLength": 1,
           "maxLength": 200
         },
+        "zones": {
+          "minItems": 1,
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Zone"
+          }
+        },
         "entries": {
           "maxItems": 200,
           "type": "array",
@@ -84,6 +92,35 @@
         "label",
         "entries"
       ]
+    },
+    "Zone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false
     },
     "LedgerEntry": {
       "type": "object",
@@ -102,7 +139,28 @@
         },
         "status": {
           "type": "string",
-          "const": "addressed"
+          "enum": [
+            "addressed",
+            "retired"
+          ]
+        },
+        "statusBy": {
+          "$ref": "#/$defs/LedgerPerson"
+        },
+        "review": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "reviewBy": {
+          "$ref": "#/$defs/LedgerPerson"
+        },
+        "zone": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "rule": {
+          "type": "string",
+          "const": "lazy-consent"
         }
       },
       "required": [

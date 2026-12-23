@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { isCustomStructureId, SHIPPED_BOARDS } from '@libcon/structures';
+  import { isCustomStructureId, SIDE_BOARD_PRESETS } from '@libcon/structures';
   import {
     ArrowRight,
     CheckCheck,
@@ -238,7 +238,7 @@
   /** The string's side boards and the shipped presets it does not carry yet. */
   const boards = $derived(draft.boards ?? []);
   const missingBoards = $derived(
-    SHIPPED_BOARDS.filter((board) => !boards.some((current) => current.id === board.id)),
+    SIDE_BOARD_PRESETS.filter((board) => !boards.some((current) => current.id === board.id)),
   );
 
   /** Change one async step's deadline kind, keeping other gate fields. */
@@ -1496,6 +1496,11 @@
                 onclick={() => update(setBoard(draft, board, true))}
               >
                 <span class="text-sm font-semibold">{board.label}</span>
+                {#if board.zones && board.zones.length > 0}
+                  <span class="text-xs opacity-75" data-testid="builder-board-zones">
+                    {board.zones.map((zone) => zone.label).join(' → ')}
+                  </span>
+                {/if}
                 {#if board.prompt}
                   <span class="text-xs opacity-75">{board.prompt}</span>
                 {/if}

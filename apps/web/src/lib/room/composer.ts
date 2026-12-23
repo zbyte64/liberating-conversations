@@ -71,6 +71,74 @@ export interface ComposerCards {
   readonly cards: readonly ArtifactView[];
 }
 
+/** Optional proposal metadata shown under a proposal composer (ADR 0049). */
+export interface ProposalExtras {
+  readonly driver: string;
+  readonly review: string;
+  readonly rule: boolean;
+}
+
+/** No proposal extras selected yet. */
+export const EMPTY_PROPOSAL_EXTRAS: ProposalExtras = { driver: '', review: '', rule: false };
+
+/** The metadata an existing proposal card already carries, for editing. */
+export function proposalExtrasOf(
+  card: Pick<ArtifactView, 'driver' | 'review' | 'rule'> | undefined,
+): ProposalExtras {
+  return {
+    driver: card?.driver ?? '',
+    review: card?.review ?? '',
+    rule: card?.rule === 'lazy-consent',
+  };
+}
+
+/** True when a notes artifact declares any proposal metadata field (ADR 0049). */
+export function proposalHasExtras(
+  artifact: Pick<ArtifactView, 'kind' | 'driverLine' | 'reviewable' | 'rules'>,
+): boolean {
+  return (
+    artifact.kind === 'notes' &&
+    (artifact.driverLine === true ||
+      artifact.reviewable === true ||
+      (artifact.rules ?? []).includes('lazy-consent'))
+  );
+}
+
+/** Options for posting a new proposal: only declared fields, and only non-empty values. */
+export function proposalAddOptions(
+  artifact: Pick<ArtifactView, 'driverLine' | 'reviewable' | 'rules'>,
+  extras: ProposalExtras | undefined,
+): { readonly driver?: string; readonly review?: string; readonly rule?: 'lazy-consent' } {
+  const driver = (extras?.driver ?? '').trim();
+  const review = (extras?.review ?? '').trim();
+  return {
+    ...(artifact.driverLine === true && driver !== '' ? { driver } : {}),
+    ...(artifact.reviewable === true && review !== '' ? { review } : {}),
+    ...((artifact.rules ?? []).includes('lazy-consent') && extras?.rule === true
+      ? { rule: 'lazy-consent' as const }
+      : {}),
+  };
+}
+
+/** Options for editing a proposal: declared fields are sent, null clears an emptied value. */
+export function proposalEditOptions(
+  artifact: Pick<ArtifactView, 'driverLine' | 'reviewable' | 'rules'>,
+  extras: ProposalExtras | undefined,
+): {
+  readonly driver?: string | null;
+  readonly review?: string | null;
+  readonly rule?: 'lazy-consent' | null;
+} {
+  const driver = (extras?.driver ?? '').trim();
+  const review = (extras?.review ?? '').trim();
+  const allowsRule = (artifact.rules ?? []).includes('lazy-consent');
+  return {
+    ...(artifact.driverLine === true ? { driver: driver === '' ? null : driver } : {}),
+    ...(artifact.reviewable === true ? { review: review === '' ? null : review } : {}),
+    ...(allowsRule ? { rule: extras?.rule === true ? ('lazy-consent' as const) : null } : {}),
+  };
+}
+
 /** The card rule for one notes artifact in the running step. */
 export function composerCardsFor(
   artifacts: readonly ArtifactView[],
@@ -127,4 +195,48 @@ export function commitmentUnchanged(
   save: CommitmentSave,
 ): boolean {
   return existing !== undefined && existing.text === save.text && existing.dueDate === save.due;
+}
+
+/** What a step composer may do for one artifact: hide it, disable it, or let the person write. */
+export interface ComposerWriterState {
+  readonly disabled: boolean;
+  readonly hide: boolean;
+  readonly label?: string;
+}
+
+/**
+ * Who may write one artifact, matching the engine's writer gate (ADR 0050). A role-scoped
+ * artifact stays visible with a disabled composer and says how to take the seat.
+ */
+export function composerWriterState(input: {
+  readonly artifact: Pick<ArtifactView, 'readOnly' | 'writer'>;
+  readonly ownPeerId: string;
+  readonly roleHolders: readonly string[];
+  readonly canFacilitate: boolean;
+  readonly nameOf: (peer: string) => string;
+  readonly openSeat: boolean;
+}): ComposerWriterState {
+  const { artifact } = input;
+  if (artifact.readOnly === true) {
+    return { disabled: true, hide: true, label: 'Read-only in this step.' };
+  }
+  if (artifact.writer === 'facilitator' && !input.canFacilitate) {
+    return { disabled: true, hide: true, label: 'Only the facilitator writes this.' };
+  }
+  if (artifact.writer !== 'role' || input.roleHolders.includes(input.ownPeerId)) {
+    return { disabled: false, hide: false };
+  }
+  if (input.openSeat) {
+    return {
+      disabled: true,
+      hide: false,
+      label: 'Only the person in the seat writes here — take the seat to write',
+    };
+  }
+  const holders = input.roleHolders.map((peer) => input.nameOf(peer)).join(', ');
+  return {
+    disabled: true,
+    hide: false,
+    label: holders === '' ? 'Only the role holder writes this.' : `Only ${holders} writes this.`,
+  };
 }

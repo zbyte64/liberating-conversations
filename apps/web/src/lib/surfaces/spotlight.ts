@@ -131,6 +131,11 @@ export interface OpenSeatsState {
   readonly seats: number;
   readonly chairs: readonly SeatChair[];
   readonly filled: number;
+  readonly seatsLeft: number;
+  /** The names of the people seated now, in seat order. */
+  readonly seatedNames: readonly string[];
+  /** Why the viewer cannot take a bound seat, when the record allows someone else (ADR 0055). */
+  readonly reservedText?: string;
   readonly full: boolean;
   readonly mine: boolean;
   /** True when the circle is full: the seated are asked to free a chair for a waiting person. */
@@ -151,7 +156,21 @@ export interface OpenSeatsInput {
   readonly canFacilitate: boolean;
   /** Peers known to be agents, filtered out even if a stale state named them. */
   readonly agentPeers: readonly string[];
+  /** The people the record allows into this seat (`sameAs`, ADR 0055). */
+  readonly only?: readonly string[];
   readonly nameOf: (peer: string) => string;
+}
+
+/** The sentence a bound open seat shows when the viewer cannot sit in it (ADR 0055). */
+export function openSeatsReservedText(input: {
+  readonly only?: readonly string[];
+  readonly nameOf: (peer: string) => string;
+}): string | undefined {
+  if (input.only === undefined) return undefined;
+  if (input.only.length === 0)
+    return 'No one can sit here. The facilitator can finish this structure.';
+  const names = [...new Set(input.only.map(input.nameOf))];
+  return `Only ${names.join(' or ')} can sit here.`;
 }
 
 /** Derive the chair circle, controls and full-circle prompt from the open-seat view. */
@@ -162,6 +181,12 @@ export function openSeatsState(input: OpenSeatsInput): OpenSeatsState {
   const filled = Math.min(seated.length, seats);
   const mine = !input.agent && seated.includes(input.ownPeerId);
   const full = seats > 0 && seated.length >= seats;
+  const allowed = input.only === undefined || input.only.includes(input.ownPeerId);
+  const seatsLeft = Math.max(0, seats - seated.length);
+  const reservedText = openSeatsReservedText({
+    ...(input.only !== undefined ? { only: input.only } : {}),
+    nameOf: input.nameOf,
+  });
   const chairs: SeatChair[] = Array.from({ length: seats }, (_, index) => {
     const peer = seated[index];
     if (peer === undefined) return { index, mine: false };
@@ -176,10 +201,13 @@ export function openSeatsState(input: OpenSeatsInput): OpenSeatsState {
     seats,
     chairs,
     filled,
+    seatsLeft,
+    seatedNames: seated.map(input.nameOf),
+    ...(reservedText !== undefined && !mine ? { reservedText } : {}),
     full,
     mine,
     promptFree: full,
-    canTake: !input.agent && !mine && !full && seats > 0,
+    canTake: !input.agent && !mine && !full && seats > 0 && allowed,
     canLeave: !input.agent && mine,
     canFree: !input.agent && input.canFacilitate && seated.length > 0,
   };

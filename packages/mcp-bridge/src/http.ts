@@ -21,6 +21,7 @@ import type { BridgePeer } from './peer.js';
 const RESOURCE_NAMES = [
   'session',
   'step',
+  'turn',
   'contract',
   'progress',
   'artifacts',

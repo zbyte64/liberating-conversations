@@ -184,13 +184,41 @@ describe('Impact & Effort Map', () => {
   });
 });
 
-describe('Consent Round (§7, §8)', () => {
+describe('Consent Round v2 (§7, §8, ADR 0049)', () => {
   const definition = definitionOf(CONSENT_ROUND_ID);
 
-  it('composes proposals with a prefix and votes per card with consent options', () => {
+  it('composes versioned proposals with driver, review and lazy-consent rule fields', () => {
     const proposals = artifactOf(stepOf(definition, 'propose'), 'proposals');
-    expect(proposals.kind).toMatchObject({ kind: 'notes', prefix: 'We propose that ' });
+    expect(proposals.kind).toMatchObject({
+      kind: 'notes',
+      prefix: 'We propose that ',
+      versioned: true,
+      review: true,
+      driver: true,
+      rules: ['lazy-consent'],
+    });
     expect(proposals.multiple).toBe(true);
+    const plan = planOf(CONSENT_ROUND_ID);
+    expect(
+      plan.steps.find((step) => step.id === 'propose')?.artifacts.find((a) => a.id === 'proposals'),
+    ).toMatchObject({
+      multiple: true,
+      versioned: true,
+      review: true,
+      driver: true,
+      rules: ['lazy-consent'],
+    });
+  });
+
+  it('asks clarifying questions, holds reactions and consent, and routes not-yet back to questions', () => {
+    expect(artifactOf(stepOf(definition, 'clarify'), 'questions').kind).toMatchObject({
+      kind: 'notes',
+      attachTo: 'proposals',
+    });
+    const reactions = artifactOf(stepOf(definition, 'reactions'), 'reactions');
+    expect(reactions.kind).toMatchObject({ kind: 'notes', attachTo: 'proposals' });
+    expect(resolvedHold(reactions)).toBe(true);
+    expect(resolvedReveal(reactions)).toBe('step-end');
     const verdict = artifactOf(stepOf(definition, 'consent'), 'verdict');
     expect(verdict.kind).toMatchObject({
       kind: 'choice',
@@ -204,10 +232,14 @@ describe('Consent Round (§7, §8)', () => {
     });
     expect(resolvedHold(verdict)).toBe(true);
     expect(resolvedReveal(verdict)).toBe('step-end');
+    expect(stepOf(definition, 'consent').loop).toEqual({
+      while: 'consent-unresolved',
+      proposals: 'proposals',
+      questions: 'clarify',
+      resolve: 'resolve',
+      max: 3,
+    });
     const plan = planOf(CONSENT_ROUND_ID);
-    expect(
-      plan.steps.find((step) => step.id === 'propose')?.artifacts.find((a) => a.id === 'proposals'),
-    ).toMatchObject({ multiple: true });
     expect(
       plan.steps.find((step) => step.id === 'consent')?.artifacts.find((a) => a.id === 'verdict'),
     ).toMatchObject({
@@ -217,18 +249,58 @@ describe('Consent Round (§7, §8)', () => {
       held: true,
       reveal: 'step-end',
     });
+    expect(plan.steps.find((step) => step.id === 'consent')?.loop).toEqual({
+      while: 'consent-unresolved',
+      proposals: 'proposals',
+      questions: 'clarify',
+      resolve: 'resolve',
+      max: 3,
+    });
   });
 
-  it('reworks objected proposals with attached notes on the verdict board', () => {
-    const rework = stepOf(definition, 'rework');
-    expect(artifactOf(rework, 'rework').kind).toMatchObject({
+  it('resolves objections with amendments and a strategy choice, then re-consents only unresolved proposals', () => {
+    const resolve = stepOf(definition, 'resolve');
+    expect(artifactOf(resolve, 'amendments').kind).toMatchObject({
       kind: 'notes',
       attachTo: 'proposals',
     });
-    expect(artifactOf(rework, 'verdict').held).toBe(false);
+    expect(artifactOf(resolve, 'verdict').held).toBe(false);
+    expect(artifactOf(resolve, 'strategy').kind).toMatchObject({
+      kind: 'choice',
+      of: 'amendments',
+      options: [
+        { id: 'modify', label: 'Modify the proposal' },
+        { id: 'shorter-term', label: 'Shorten the term' },
+        { id: 'measure', label: 'Measure the concern' },
+        { id: 'defer', label: 'Defer' },
+      ],
+    });
+    const reconsent = stepOf(definition, 'reconsent');
+    expect(artifactOf(reconsent, 'reconsent').kind).toMatchObject({
+      kind: 'choice',
+      of: 'proposals',
+      consent: true,
+    });
+    expect(resolvedHold(artifactOf(reconsent, 'reconsent'))).toBe(true);
+    expect(reconsent.loop).toEqual({
+      while: 'consent-unresolved',
+      proposals: 'proposals',
+      questions: 'clarify',
+      resolve: 'resolve',
+      onlyUnresolved: true,
+      max: 3,
+    });
     expect(definition.steps.every((step) => step.surface?.component === 'verdict-board')).toBe(
       true,
     );
+  });
+
+  it('records agreed proposals as decisions and says what consent means', () => {
+    const decide = stepOf(definition, 'decide');
+    expect(artifactOf(decide, 'decisions').kind).toMatchObject({ kind: 'notes' });
+    expect(decide.recordDecisions).toBe('proposals');
+    expect(definition.tips?.join(' ')).toMatch(/can live with/i);
+    expect(definition.attribution.note).toMatch(/CC BY-SA 4\.0/);
   });
 });
 

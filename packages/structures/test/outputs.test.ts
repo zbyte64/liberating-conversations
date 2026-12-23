@@ -189,6 +189,9 @@ describe('what goes well next', () => {
       'statement-builder',
       'value-chain-map',
       'scored-options',
+      'agenda',
+      'proposal-forming',
+      'picture-forming',
     ]);
     expect(suggestNext('what-so-what-now-what')).toEqual([
       '1-2-4-all',
@@ -207,6 +210,9 @@ describe('what goes well next', () => {
       'statement-builder',
       'value-chain-map',
       'scored-options',
+      'agenda',
+      'proposal-forming',
+      'picture-forming',
     ]);
   });
 

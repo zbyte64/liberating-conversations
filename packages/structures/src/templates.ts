@@ -11,7 +11,12 @@
  * - a carry-over is only created when the artifact id it moves exists in the earlier
  *   structure, so a template can never reference an artifact nobody collects.
  */
+import { ADMIN_ID } from './admin.js';
+import { AGENDA_LABELS_ID } from './agenda-labels.js';
+import { AGENDA_ID } from './agenda.js';
 import { BRAINWRITING_ROUND_ID } from './brainwriting-round.js';
+import { CHECKLIST_REVIEW_ID } from './checklist-review.js';
+import { CHECK_IN_ID } from './check-in.js';
 import { CONSENT_ROUND_ID } from './consent-round.js';
 import { CREATIVE_DESTRUCTION_ID } from './creative-destruction.js';
 import { CRITICAL_UNCERTAINTIES_ID } from './critical-uncertainties.js';
@@ -24,14 +29,21 @@ import { IMPACT_EFFORT_MAP_ID } from './impact-effort-map.js';
 import { IMPROMPTU_NETWORKING_ID } from './impromptu-networking.js';
 import { LEAN_COFFEE_ID } from './lean-coffee.js';
 import { findStructure } from './library.js';
+import { MEETING_EVALUATION_ID } from './meeting-evaluation.js';
+import { METRICS_REVIEW_ID } from './metrics-review.js';
 import { MIN_SPECS_ID } from './min-specs.js';
 import { NEXT_STEP_ID } from './next-step.js';
 import { NINE_WHYS_ID } from './nine-whys.js';
 import { ONE_TWO_FOUR_ALL_ID } from './one-two-four-all.js';
+import { PROGRESS_NOTES_ID } from './progress-notes.js';
+import { PROPOSAL_FORMING_ID } from './proposal-forming.js';
+import { PICTURE_FORMING_ID } from './picture-forming.js';
+import { FOCUS_REVIEW_ID } from './focus-review.js';
 import { SHIFT_AND_SHARE_ID } from './shift-and-share.js';
 import { TEAM_PULSE_ID } from './team-pulse.js';
 import { STATEMENT_BUILDER_ID } from './statement-builder.js';
 import { TROIKA_CONSULTING_ID } from './troika-consulting.js';
+import { UPDATE_BACKLOG_ID } from './update-backlog.js';
 import { VALUE_CHAIN_MAP_ID } from './value-chain-map.js';
 import { WHAT_SO_WHAT_NOW_WHAT_ID } from './what-so-what-now-what.js';
 import {
@@ -54,6 +66,8 @@ export interface TemplateEntry {
   readonly structureId: string;
   /** Override the structure's own invitation for this use (kept in the result's steps). */
   readonly invitation?: string;
+  /** Override the structure's own step prompt for this use (kept in the result's steps). */
+  readonly prompt?: string;
   /** Scale the structure's steps, in tenths of a percent (700 runs a 70% version). */
   readonly durationMs?: number;
   /** Carry these artifacts from the previous structure into this one. */
@@ -89,6 +103,11 @@ export const TEAM_RETRO_TEMPLATE_ID = 'team-retro';
 export const BRING_ALIGNMENT_TEMPLATE_ID = 'bring-alignment';
 export const BLAMELESS_REVIEW_TEMPLATE_ID = 'blameless-review';
 export const GROUP_STORY_TEMPLATE_ID = 'group-story';
+export const CIRCLE_MEETING_TEMPLATE_ID = 'circle-meeting';
+export const TACTICAL_MEETING_TEMPLATE_ID = 'tactical-meeting';
+export const PROPOSAL_FORMING_TEMPLATE_ID = 'proposal-forming';
+export const PICTURE_FORMING_TEMPLATE_ID = 'picture-forming';
+export const FOCUS_REVIEW_TEMPLATE_ID = 'focus-review';
 
 /** The side boards every recipe ships with (ADR 0035 §5); a planner can edit or remove them. */
 export const SHIPPED_BOARDS: readonly SideBoard[] = Object.freeze([
@@ -107,6 +126,31 @@ export const SHIPPED_BOARDS: readonly SideBoard[] = Object.freeze([
     label: 'Decisions',
     prompt: 'What the room has decided, and why.',
   },
+]);
+
+/**
+ * The governance backlog board preset (ADR 0051): a keep board whose columns are the pipeline
+ * a governance item moves through — driver, requirement, proposal, decision, review. A planner
+ * adds it to a string; it is not one of the default three boards a fresh draft carries.
+ */
+export const GOVERNANCE_BOARD: SideBoard = Object.freeze({
+  id: 'governance-backlog',
+  label: 'Governance backlog',
+  prompt: 'What governance work is waiting, and where each item stands.',
+  keep: true,
+  zones: [
+    { id: 'driver', label: 'Driver' },
+    { id: 'requirement', label: 'Requirement' },
+    { id: 'proposal', label: 'Proposal' },
+    { id: 'decision', label: 'Decision' },
+    { id: 'review', label: 'Review' },
+  ],
+});
+
+/** Every built-in side board preset the builder offers: the three defaults plus the backlog. */
+export const SIDE_BOARD_PRESETS: readonly SideBoard[] = Object.freeze([
+  ...SHIPPED_BOARDS,
+  GOVERNANCE_BOARD,
 ]);
 
 /**
@@ -544,6 +588,151 @@ const groupStory: TemplateSpec = {
   ],
 };
 
+/**
+ * "Circle meeting: Check-in → ADMIN → Agenda → Update backlog → Meeting evaluation": our own
+ * circle-meeting arc, after S3 *Governance Meeting* and *Many Voices One Song* ch. 5. The
+ * agenda's consent expands into one structure per agreed topic — Read-back for a report,
+ * 1-2-4-All for an exploration, Consent Round for a decision — before the backlog is updated
+ * and the meeting evaluated.
+ */
+const circleMeeting: TemplateSpec = {
+  id: CIRCLE_MEETING_TEMPLATE_ID,
+  title: 'Circle meeting',
+  summary:
+    'A circle meeting: check-in, ADMIN, a consented agenda that expands into one structure per agreed topic, update backlog, closing evaluation.',
+  invitation: 'What should the circle take up today, and can everyone live with it?',
+  // The side boards carry between meetings: what people keep on them waits for the next run.
+  boards: SHIPPED_BOARDS.map((board) => ({ ...board, keep: true })),
+  entries: [
+    {
+      structureId: CHECK_IN_ID,
+      invitation: 'How are you arriving, and what is on your mind? One line, no replies.',
+    },
+    {
+      structureId: ADMIN_ID,
+      invitation: 'What are the logistics: attendance, time, minutes, information, next date?',
+    },
+    {
+      structureId: AGENDA_ID,
+      invitation: 'What should the meeting take up, how, and for how long?',
+    },
+    {
+      structureId: UPDATE_BACKLOG_ID,
+      invitation: 'What stays open for next time, and what has been handled?',
+    },
+    {
+      structureId: MEETING_EVALUATION_ID,
+      invitation: 'What should we do more of, less of, or keep doing next time?',
+    },
+  ],
+};
+
+/**
+ * "Tactical meeting: Check-in → Checklist review → Metrics review → Progress notes → Agenda
+ * labels → Next Step → Check-in": our own operational-meeting arc, built from the shipped
+ * definitions. No governance decisions; triage ends in joinable commitments; no source text is
+ * copied.
+ */
+const tacticalMeeting: TemplateSpec = {
+  id: TACTICAL_MEETING_TEMPLATE_ID,
+  title: 'Tactical meeting',
+  summary:
+    'Our own operational-meeting arc: check-in, checklist grid, metrics review, progress notes, agenda labels, triage into joinable commitments, closing round. No governance decisions.',
+  invitation: 'What needs coordinating today, and what does each person need?',
+  entries: [
+    {
+      structureId: CHECK_IN_ID,
+      invitation: 'How are you arriving, and what is on your mind? One line, no replies.',
+    },
+    {
+      structureId: CHECKLIST_REVIEW_ID,
+      invitation: 'Check your own row of the recurring-actions checklist.',
+    },
+    {
+      structureId: METRICS_REVIEW_ID,
+      invitation: 'How is the work actually going since last time?',
+    },
+    {
+      structureId: PROGRESS_NOTES_ID,
+      invitation: 'What moved since the last meeting?',
+    },
+    {
+      structureId: AGENDA_LABELS_ID,
+      invitation: 'What needs time on the agenda today? Write short labels only.',
+    },
+    {
+      structureId: NEXT_STEP_ID,
+      invitation:
+        'For each agenda label: what do you need from the room, and what can others join?',
+      prompt:
+        'Triage each label: the owner asks for what they need and offers a commitment others can join. Do not decide for another person’s work; no governance decisions here.',
+    },
+    {
+      structureId: CHECK_IN_ID,
+      invitation: 'What are you taking away from this meeting? One line, no replies.',
+    },
+  ],
+};
+
+/**
+ * "Proposal forming": shape a proposal from the room's knowledge (driver consent → four-zone
+ * info board → generative questions → attached ideas → open tuner seats drafting through
+ * `writer: 'role'`) and consent to the draft inside the structure.
+ */
+const proposalFormingTemplate: TemplateSpec = {
+  id: PROPOSAL_FORMING_TEMPLATE_ID,
+  title: 'Proposal forming',
+  summary:
+    'Shape a proposal from what the whole group knows: consent to the driver, fill four information zones, write generative questions with ideas attached, let one to three volunteers take the tuner seats and draft it, then consent to the draft.',
+  invitation: 'What situation matters to us, and what should we propose about it?',
+  entries: [
+    {
+      structureId: PROPOSAL_FORMING_ID,
+      invitation: 'What situation matters to us, and what should we propose about it?',
+    },
+  ],
+};
+
+/**
+ * "Picture forming": a lighter arc — consented dimensions, ideas hung on each dimension,
+ * synthesisers draft in open seats, then consent to the draft inside the structure.
+ */
+const pictureFormingTemplate: TemplateSpec = {
+  id: PICTURE_FORMING_TEMPLATE_ID,
+  title: 'Picture forming',
+  summary:
+    'A lighter way to write a proposal together: list the dimensions a proposal must answer, consent that the list is complete, hang ideas on each dimension, let one or two synthesisers draft it, then consent to the draft.',
+  invitation: 'What dimensions must any proposal answer here, and what ideas belong under each?',
+  entries: [
+    {
+      structureId: PICTURE_FORMING_ID,
+      invitation:
+        'What dimensions must any proposal answer here, and what ideas belong under each?',
+    },
+  ],
+};
+
+/**
+ * "Focus-person review": the focus person writes their own cards first, reviewers' held cards
+ * reveal together, the focus person sums up last and drafts improvement-plan cards, and the
+ * room consents to the plan inside the structure.
+ */
+const focusReviewTemplate: TemplateSpec = {
+  id: FOCUS_REVIEW_TEMPLATE_ID,
+  title: 'Focus-person review',
+  summary:
+    'A review led by the focus person: their own did-well and could-improve cards open first, reviewers (guests welcome) write held cards revealed together, the focus person sums up last and drafts improvement-plan cards, then the group consents to the plan.',
+  invitation:
+    'I asked for this review: what should I keep doing, what should I improve, and what will we agree I try next?',
+  entries: [
+    {
+      structureId: FOCUS_REVIEW_ID,
+      invitation:
+        'I asked for this review: what should I keep doing, what should I improve, and what will we agree I try next?',
+    },
+  ],
+};
+
 /** The starter templates and situation recipes a new string can begin from. */
 export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([
   kickoff,
@@ -562,6 +751,11 @@ export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([
   bringAlignment,
   blamelessReview,
   groupStory,
+  circleMeeting,
+  tacticalMeeting,
+  proposalFormingTemplate,
+  pictureFormingTemplate,
+  focusReviewTemplate,
 ]);
 
 /** Look a template up by id. */
@@ -577,6 +771,14 @@ function collectsArtifact(structureId: string, artifactId: string): boolean {
       step.artifacts.some((artifact) => artifact.id === artifactId),
     ) ?? false
   );
+}
+
+/** A side board with its own zone array, so a template shares nothing with a built string. */
+function copyBoard(board: SideBoard): SideBoard {
+  return {
+    ...board,
+    ...(board.zones !== undefined ? { zones: board.zones.map((zone) => ({ ...zone })) } : {}),
+  };
 }
 
 /** Turn a template into a complete, schema-valid string. Throws on a template that misfits. */
@@ -611,6 +813,7 @@ export function buildTemplate(template: TemplateSpec): LsString {
       run: 'full' as const,
       carryOver,
       ...(entry.invitation !== undefined ? { invitation: entry.invitation } : {}),
+      ...(entry.prompt !== undefined ? { prompt: entry.prompt } : {}),
       ...(entry.durationMs !== undefined ? { durationMs: entry.durationMs } : {}),
     };
   });
@@ -624,7 +827,7 @@ export function buildTemplate(template: TemplateSpec): LsString {
       findStructure(first.structureId)?.invitation ??
       'What shall we work on?',
     steps,
-    ...(boards.length > 0 ? { boards: boards.map((board) => ({ ...board })) } : {}),
+    ...(boards.length > 0 ? { boards: boards.map(copyBoard) } : {}),
   };
   return parseLsString(string);
 }

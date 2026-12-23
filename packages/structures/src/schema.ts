@@ -26,6 +26,15 @@ export function isScoreScale(value: unknown): value is ScoreScale {
   return typeof value === 'string' && (SCORE_SCALES as readonly string[]).includes(value);
 }
 
+/** The outcome an agenda topic asks of the meeting (ADR 0053). */
+export const TOPIC_OUTCOMES = ['report', 'explore', 'decide'] as const;
+export const topicOutcomeSchema = z.enum(TOPIC_OUTCOMES).meta({ id: 'TopicOutcome' });
+export type TopicOutcome = (typeof TOPIC_OUTCOMES)[number];
+
+/** The bounds of a topic's time box in minutes (ADR 0053). */
+export const TOPIC_MINUTES_MIN = 1;
+export const TOPIC_MINUTES_MAX = 120;
+
 /** A card status a notes artifact may carry, e.g. `circled` or `struck`. */
 export const statusIdSchema = z
   .string()
@@ -37,6 +46,43 @@ export const artifactIdSchema = z
   .string()
   .regex(/^[a-z][a-z0-9-]{0,31}$/, 'artifact ids are lower-case kebab-case')
   .meta({ id: 'ArtifactId', description: 'Stable id of an artifact within one structure.' });
+
+/** A structure id, as a string entry or an expansion route names it. */
+const structureIdSchema = z
+  .string()
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'an identifier that is at least 2 characters long')
+  .min(2);
+
+/**
+ * Agenda expansion (ADR 0053): when this structure finishes with a revealed consent choice
+ * over its topic cards, the engine proposes one structure instance per agreed topic, in the
+ * order the topics were written. Each outcome routes to a structure id by this published
+ * table; the topic's outcome tag defaults to `defaultOutcome` (or `explore`) and its time box
+ * defaults to `defaultMinutes` (or 5). The proposal is visible and any member may object
+ * before it runs.
+ */
+export const expansionSchema = z
+  .strictObject({
+    topics: artifactIdSchema,
+    consent: artifactIdSchema,
+    routes: z.strictObject({
+      report: structureIdSchema,
+      explore: structureIdSchema,
+      decide: structureIdSchema,
+    }),
+    defaultOutcome: topicOutcomeSchema.optional(),
+    defaultMinutes: z.number().int().min(TOPIC_MINUTES_MIN).max(TOPIC_MINUTES_MAX).optional(),
+    /** Per-outcome floors for a topic's time box (ADR 0053). */
+    minMinutes: z
+      .strictObject({
+        report: z.number().int().min(1).max(120).optional(),
+        explore: z.number().int().min(1).max(120).optional(),
+        decide: z.number().int().min(1).max(120).optional(),
+      })
+      .optional(),
+  })
+  .meta({ id: 'Expansion', description: 'The rule that expands a consented agenda into items.' });
+export type Expansion = z.infer<typeof expansionSchema>;
 
 /**
  * A zone a notes artifact declares (ADR 0040 §6): its stable id, its name, an optional prompt
@@ -66,8 +112,8 @@ export const gridColumnSchema = z
     label: z.string().min(1).max(64),
     /** A short hint shown under the column label (optional). */
     prompt: z.string().min(1).max(140).optional(),
-    /** What a cell in this column holds: a tick, a short text, or a score on the grid's scale. */
-    cell: z.enum(['tick', 'text', 'score']).default('tick'),
+    /** What a cell in this column holds: a tick, a short text, a score on the grid's scale, or a person picked from the room roster. */
+    cell: z.enum(['tick', 'text', 'score', 'person']).default('tick'),
   })
   .meta({ id: 'GridColumn' });
 export type GridColumn = z.infer<typeof gridColumnSchema>;
@@ -224,6 +270,26 @@ export const gateSchema = z
     }
   })
   .meta({ id: 'Gate' });
+
+/**
+ * Why a step cannot run a consent choice at this tempo, or undefined when it can (ADR 0049):
+ * an async or cohort consent step must use gate `silence: 'not-yet'` so silence can never be
+ * recorded as consent by the gate itself.
+ */
+export function consentTempoIssue(step: {
+  readonly artifacts: ReadonlyArray<{
+    readonly kind: { readonly kind: string; readonly consent?: true };
+  }>;
+  readonly tempo?: { readonly kind: string; readonly gate?: { readonly silence?: string } };
+}): string | undefined {
+  const hasConsent = step.artifacts.some(
+    (artifact) => artifact.kind.kind === 'choice' && artifact.kind.consent === true,
+  );
+  if (!hasConsent) return undefined;
+  if (step.tempo?.kind !== 'async' && step.tempo?.kind !== 'cohort') return undefined;
+  if (step.tempo.gate?.silence === 'not-yet') return undefined;
+  return 'a consent choice step with async or cohort tempo must use gate silence not-yet';
+}
 
 /**
  * How a step runs: `sync` (a running step timer), `async` (a gate that closes the step), or
@@ -404,9 +470,9 @@ export const LINK_RELATIONS = ['knows', 'influences', 'advises', 'depends-on'] a
  *   derived `total` (`sum` or `difference`) only as a sort key. A survey may declare
  *   `anonymous: true`, which reveals aggregate totals only, never per-person values.
  * - `grid` — a rows × columns table (ADR 0043): rows are the room's people, fixed labels or the
- *   cards of a notes artifact of the same step; columns hold a tick, a short text or a score on
- *   a declared scale. Each author's cells live in their own value; `write` says whose rows they
- *   may fill (`own-row`, `any`, or `others-rows`).
+ *   cards of a notes artifact of the same step; columns hold a tick, a short text, a score on
+ *   a declared scale, or a person picked from the room roster. Each author's cells live in
+ *   their own value; `write` says whose rows they may fill (`own-row`, `any`, or `others-rows`).
  */
 export const artifactKindSchema = z
   .discriminatedUnion('kind', [
@@ -416,6 +482,11 @@ export const artifactKindSchema = z
     z
       .strictObject({
         kind: z.literal('notes'),
+        /**
+         * Topic cards (ADR 0053): the author may tag a card with an outcome — report,
+         * explore or decide — and a time box in minutes. The agenda expansion reads them.
+         */
+        topic: z.literal(true).optional(),
         /**
          * Each note attaches to one card of this other notes artifact of the same step
          * (Ecocycle's first steps on trapped items), or to another card of **this** artifact
@@ -462,6 +533,26 @@ export const artifactKindSchema = z
          * (ADR 0035 §8). Requires `slots`.
          */
         sentence: z.string().min(1).max(300).optional(),
+        /**
+         * Proposal versioning (ADR 0049): an edit that changes the text creates a new version
+         * (`Artifact.version`), and consent verdicts keep the version they were cast on.
+         */
+        versioned: z.boolean().optional(),
+        /** Cards of this artifact may carry a review date (`YYYY-MM-DD`, ADR 0049). */
+        review: z.boolean().optional(),
+        /** Cards of this artifact may carry a driver line (ADR 0049). */
+        driver: z.boolean().optional(),
+        /** Rule tags a card of this artifact may carry (`lazy-consent`, ADR 0049). */
+        rules: z
+          .array(z.enum(['lazy-consent']))
+          .min(1)
+          .max(4)
+          .optional(),
+        /**
+         * Proposal cards of this artifact may declare earlier board entries their decision
+         * retires (`Artifact.retires`, ADR 0049, ADR 0051); versioned with the card.
+         */
+        retires: z.boolean().optional(),
       })
       .meta({ title: 'NotesArtifact' }),
     z
@@ -875,13 +966,24 @@ export const stepArtifactSchema = z
      * {@link resolvedReveal}: ballot kinds reveal at step end, every other kind on release.
      */
     reveal: z.enum(['release', 'step-end', 'gate', 'never']).optional(),
-    /** `facilitator`: only a facilitator may write it (cards, moves, tear-offs and positions). */
-    writer: z.enum(['facilitator']).optional(),
     /**
-     * `client`: the step's client (its `roles`) cannot see these values and cannot write them.
-     * Only a step that declares `roles` may hide an artifact (checked on the step).
+     * Who may write this artifact: `facilitator` (only a facilitator) or `role` (only the
+     * step's role holders: the client of a rotate/chosen step, the seated people of an open
+     * step, or the derived holder). A `role` writer requires the step to declare `roles`.
      */
-    hiddenFrom: z.enum(['client']).optional(),
+    writer: z.enum(['facilitator', 'role']).optional(),
+    /**
+     * `client`: the step's client (its `roles`) cannot see these values and cannot write them;
+     * `role`: the step's role holders cannot see or write them. Only a step that declares
+     * `roles` may hide an artifact (checked on the step).
+     */
+    hiddenFrom: z.enum(['client', 'role']).optional(),
+    /**
+     * A frozen record, read in this step and written by nobody (engine `writerRefusal` refuses
+     * every write, including a facilitator's): a carried grid or consent verdict whose text is
+     * fixed once the step that collected it ended (ADR 0050).
+     */
+    readOnly: z.boolean().optional(),
     /** Label shown in the UI, e.g. "My notes". */
     label: z.string().min(1).max(64),
   })
@@ -1125,6 +1227,7 @@ export const surfaceSchema = z
       'statement-builder',
       'grid-board',
       'score-board',
+      'side-boards',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
@@ -1219,6 +1322,11 @@ export const surfaceSchema = z
   })
   .meta({ id: 'StepSurface', description: 'The purpose-built visual surface a step renders.' });
 
+/** A step id reference inside a structure (a loop target). */
+const stepIdRefSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{0,31}$/, 'step ids are lower-case kebab-case');
+
 /** One step of a structure. */
 export const structureStepSchema = z
   .object({
@@ -1268,13 +1376,35 @@ export const structureStepSchema = z
      * round's client, and a round step names its own round (1–6). `open` (Fishbowl, ADR 0035
      * §13): nobody is chosen; people take one of `seats` free seats and leave it themselves,
      * so the step is a single sitting (`round` is 1) and the grouping is the whole room (`all`).
+     * `derived` (Selection Process, ADR 0050): the holder is computed from a person column of
+     * a revealed grid by the published rule (most nominations; a self-nominee breaks a tie;
+     * then a deterministic lot); never a facilitator pick.
      */
     roles: z
       .object({
         round: z.number().int().min(0).max(6),
-        pick: z.enum(['rotate', 'chosen', 'open']).default('rotate'),
-        /** For `pick: 'open'`: how many seats the circle holds (3–8); absent for other picks. */
-        seats: z.number().int().min(3).max(8).optional(),
+        pick: z.enum(['rotate', 'chosen', 'open', 'derived']).default('rotate'),
+        /** For `pick: 'open'`: how many seats the circle holds (1–8); absent for other picks. */
+        seats: z.number().int().min(1).max(8).optional(),
+        /** For `pick: 'open'`: only a holder of that earlier open-seat step when it ended may sit (ADR 0055). */
+        sameAs: stepIdRefSchema.optional(),
+        /**
+         * For `pick: 'derived'`: the grid artifact and its person column to tally, and
+         * optionally a fallback grid and person column read per row when the first has no
+         * nomination for that row (a change round). Both artifacts must be declared on the step.
+         */
+        from: z
+          .strictObject({
+            artifact: artifactIdSchema,
+            column: artifactIdSchema,
+            fallback: z
+              .strictObject({
+                artifact: artifactIdSchema,
+                column: artifactIdSchema,
+              })
+              .optional(),
+          })
+          .optional(),
       })
       .optional(),
     /**
@@ -1299,6 +1429,46 @@ export const structureStepSchema = z
      * the engine skips it, so a small room does not repeat a step with the same people.
      */
     skipWhenWhole: z.boolean().optional(),
+    /**
+     * A spoken round the step wants (ADR 0052): the room's speaking-order companion shows
+     * pre-armed. `seconds` is the per-speaker time (5–3600); `noPass` forbids passing.
+     * Declaring the field at all, even empty, says the step asks for a round.
+     */
+    speakingOrder: z
+      .object({
+        noPass: z.boolean().optional(),
+        seconds: z.number().int().min(5).max(3600).optional(),
+      })
+      .meta({ id: 'SpeakingOrder', description: 'A spoken round a step asks for.' })
+      .optional(),
+    /**
+     * The published re-consent rule (ADR 0049): when leaving this step, return to `questions`
+     * while any proposal asks to be heard (`not-yet`) and to `resolve` while any proposal is
+     * objected or its amendment awaits a clear/confirmation. Never facilitator judgement.
+     * `onlyUnresolved` carries only amended or objected proposals into this step (re-consent).
+     */
+    loop: z
+      .object({
+        while: z.literal('consent-unresolved'),
+        /** The proposals notes artifact of the round. */
+        proposals: artifactIdSchema,
+        /** The step to return to for proposals that asked to be heard (clarifying questions). */
+        questions: stepIdRefSchema.optional(),
+        /** The step to return to for objections and amendments (resolve objections). */
+        resolve: stepIdRefSchema.optional(),
+        /** Carry only the proposals that still need the loop into this step. */
+        onlyUnresolved: z.boolean().optional(),
+        /** Most times a looping step runs (passes); at the bound unresolved proposals stay unrecorded. */
+        max: z.number().int().min(1).max(20).default(3),
+      })
+      .meta({ id: 'StepLoop', description: 'A published loop rule on a step.' })
+      .optional(),
+    /**
+     * Record the agreed proposals as decisions when this step starts (ADR 0049, ADR 0051):
+     * the proposals artifact id. With a Decisions side board the decisions go there; otherwise
+     * into the step's `decisions` notes artifact, mechanically derived from the consent rule.
+     */
+    recordDecisions: artifactIdSchema.optional(),
   })
   .superRefine((step, ctx) => {
     if (step.roles !== undefined && step.grouping.kind === 'solo') {
@@ -1319,7 +1489,7 @@ export const structureStepSchema = z
       if (step.roles.seats === undefined) {
         ctx.addIssue({
           code: 'custom',
-          message: 'open seats need a seat count (3–8)',
+          message: 'open seats need a seat count (1–8)',
           path: ['roles', 'seats'],
         });
       }
@@ -1342,6 +1512,74 @@ export const structureStepSchema = z
         code: 'custom',
         message: 'only open seats take a seat count',
         path: ['roles', 'seats'],
+      });
+    }
+    if (step.roles !== undefined && step.roles.pick !== 'open' && step.roles.sameAs !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'only open seats take sameAs',
+        path: ['roles', 'sameAs'],
+      });
+    }
+    if (step.roles?.pick === 'derived') {
+      if (step.roles.from === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a derived role needs a tally source (from: { artifact, column })',
+          path: ['roles', 'from'],
+        });
+      }
+      if (step.roles.round !== 1) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a derived role is a single sitting, so round is 1',
+          path: ['roles', 'round'],
+        });
+      }
+      if (step.grouping.kind !== 'all') {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a derived role needs the whole room in one group (grouping all)',
+          path: ['roles'],
+        });
+      }
+      const from = step.roles.from;
+      for (const source of [from, from?.fallback]) {
+        if (source === undefined) continue;
+        const grid = step.artifacts.find((artifact) => artifact.id === source.artifact);
+        if (grid?.kind.kind !== 'grid') {
+          ctx.addIssue({
+            code: 'custom',
+            message: `derived role tally ${source.artifact} must name a grid artifact of step ${step.id}`,
+            path: ['roles', 'from'],
+          });
+          continue;
+        }
+        if (!grid.kind.columns.some((column) => column.id === source.column)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `derived role tally ${source.artifact} has no column ${source.column}`,
+            path: ['roles', 'from'],
+          });
+          continue;
+        }
+        if (
+          !grid.kind.columns.some(
+            (column) => column.id === source.column && column.cell === 'person',
+          )
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `derived role tally column ${source.column} must hold a person`,
+            path: ['roles', 'from'],
+          });
+        }
+      }
+    } else if (step.roles?.from !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'only a derived role takes from',
+        path: ['roles', 'from'],
       });
     }
     if (step.grouping.kind === 'groupsOf' && step.grouping.without !== undefined) {
@@ -1431,18 +1669,83 @@ export const structureStepSchema = z
     }
     if (step.roles === undefined) {
       for (const artifact of step.artifacts) {
-        if (artifact.hiddenFrom === undefined) continue;
-        ctx.addIssue({
-          code: 'custom',
-          message: `${artifact.id} is hidden from the client, but the step declares no roles`,
-          path: ['artifacts'],
-        });
+        if (artifact.hiddenFrom !== undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `${artifact.id} is hidden from the ${artifact.hiddenFrom}, but the step declares no roles`,
+            path: ['artifacts'],
+          });
+        }
+        if (artifact.writer === 'role') {
+          ctx.addIssue({
+            code: 'custom',
+            message: `${artifact.id} is written by the role, but the step declares no roles`,
+            path: ['artifacts'],
+          });
+        }
       }
     }
     if (step.tempo?.kind === 'cohort') {
       const issue = cohortEligibilityIssue(step);
       if (issue !== undefined) {
         ctx.addIssue({ code: 'custom', message: issue, path: ['tempo'] });
+      }
+    }
+    const consentTempo = consentTempoIssue(step);
+    if (consentTempo !== undefined) {
+      ctx.addIssue({ code: 'custom', message: consentTempo, path: ['tempo'] });
+    }
+    for (const artifact of step.artifacts) {
+      if (
+        artifact.kind.kind === 'notes' &&
+        artifact.kind.retires === true &&
+        artifact.kind.versioned !== true
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `${artifact.id} takes a retires list only when versioned`,
+          path: ['artifacts'],
+        });
+      }
+    }
+    if (step.loop !== undefined) {
+      for (const [key, id] of [
+        ['questions', step.loop.questions],
+        ['resolve', step.loop.resolve],
+      ] as const) {
+        if (id === undefined) continue;
+        if (id === step.id) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `loop ${key} cannot point at the same step`,
+            path: ['loop', key],
+          });
+        }
+      }
+      const hasConsent = step.artifacts.some(
+        (artifact) =>
+          artifact.kind.kind === 'choice' &&
+          artifact.kind.consent === true &&
+          artifact.kind.of === step.loop?.proposals,
+      );
+      if (!hasConsent) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `loop proposals ${step.loop.proposals} has no consent choice in step ${step.id}`,
+          path: ['loop', 'proposals'],
+        });
+      }
+    }
+    if (step.recordDecisions !== undefined) {
+      const proposals = step.artifacts.find(
+        (artifact) => artifact.id === step.recordDecisions && artifact.kind.kind === 'notes',
+      );
+      if (proposals === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `recordDecisions ${step.recordDecisions} must name a notes artifact of step ${step.id}`,
+          path: ['recordDecisions'],
+        });
       }
     }
   })
@@ -1587,6 +1890,8 @@ export const structureDefinitionSchema = z
           .default('Before we move on: what came out of {structure} that {next} should build on?'),
       })
       .optional(),
+    /** Agenda expansion (ADR 0053): what happens after this structure's consent step. */
+    expands: expansionSchema.optional(),
     steps: z.array(structureStepSchema).min(1).max(24),
   })
   .superRefine((structure, ctx) => {
@@ -1612,6 +1917,36 @@ export const structureDefinitionSchema = z
           code: 'custom',
           message: `produces ${id}, which no step declares`,
           path: ['produces'],
+        });
+      }
+    }
+    if (structure.expands !== undefined) {
+      const artifacts = structure.steps.flatMap((step) =>
+        step.artifacts.map((artifact) => ({ step: step.id, artifact })),
+      );
+      const topics = artifacts.find((entry) => entry.artifact.id === structure.expands?.topics);
+      if (
+        topics === undefined ||
+        topics.artifact.kind.kind !== 'notes' ||
+        topics.artifact.kind.topic !== true
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `expands names topics ${structure.expands.topics}, which is not a topic notes artifact`,
+          path: ['expands', 'topics'],
+        });
+      }
+      const consent = artifacts.find((entry) => entry.artifact.id === structure.expands?.consent);
+      if (
+        consent === undefined ||
+        consent.artifact.kind.kind !== 'choice' ||
+        consent.artifact.kind.consent !== true ||
+        consent.artifact.kind.of !== structure.expands.topics
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `expands names consent ${structure.expands.consent}, which is not a consent choice over ${structure.expands.topics}`,
+          path: ['expands', 'consent'],
         });
       }
     }
@@ -1694,6 +2029,51 @@ export const structureDefinitionSchema = z
     }
     structure.steps.forEach((step, index) => {
       const previous = structure.steps[index - 1];
+      if (step.roles?.sameAs !== undefined) {
+        const targetIndex = structure.steps.findIndex(
+          (candidate) => candidate.id === step.roles?.sameAs,
+        );
+        if (targetIndex < 0) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `step ${step.id} sameAs names unknown step ${step.roles.sameAs}`,
+            path: ['steps', index, 'roles', 'sameAs'],
+          });
+        } else if (targetIndex >= index) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `step ${step.id} sameAs must name an earlier step`,
+            path: ['steps', index, 'roles', 'sameAs'],
+          });
+        } else if (structure.steps[targetIndex]?.roles?.pick !== 'open') {
+          ctx.addIssue({
+            code: 'custom',
+            message: `step ${step.id} sameAs target ${step.roles.sameAs} is not an open-seat step`,
+            path: ['steps', index, 'roles', 'sameAs'],
+          });
+        }
+      }
+      if (step.loop !== undefined) {
+        for (const [key, id] of [
+          ['questions', step.loop.questions],
+          ['resolve', step.loop.resolve],
+        ] as const) {
+          if (id === undefined) continue;
+          if (!structure.steps.some((candidate) => candidate.id === id)) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `step ${step.id} loops back to unknown step ${id}`,
+              path: ['steps', index, 'loop', key],
+            });
+          } else if (id === step.id) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `step ${step.id} cannot loop back to itself`,
+              path: ['steps', index, 'loop', key],
+            });
+          }
+        }
+      }
       if (step.grouping.kind === 'fold') {
         const { from, axis } = step.grouping;
         const source = previous?.artifacts.find((artifact) => artifact.id === from);

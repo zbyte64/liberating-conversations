@@ -297,7 +297,11 @@ function resultEntries(
   declared: ArtifactPlan,
   values: readonly Artifact[],
 ): ResultEntry[] {
-  if (declared.kind === 'votes' || declared.kind === 'score') {
+  if (
+    declared.kind === 'votes' ||
+    declared.kind === 'score' ||
+    (declared.kind === 'choice' && declared.consent === true)
+  ) {
     const lines = linesOf(state, declared, values, instance, step.artifacts, outputs).filter(
       (line) => line.trim() !== '',
     );

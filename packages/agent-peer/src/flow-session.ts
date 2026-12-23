@@ -26,7 +26,10 @@ import {
   advanceHold,
   advanceWarning,
   cadenceStatusOf,
+  derivedSelectionOf,
+  roleHoldersOf,
   roleInGroup,
+  SELECTION_RULE,
   ratingOf,
   rolesOf,
   routedTo,
@@ -37,6 +40,16 @@ import {
   statementReadOnly,
   votesOf,
   choicesOf,
+  consentStateOf,
+  expansionConsentOf,
+  loopPassCountOf,
+  activeProcessChangesOf,
+  processChangeAnswerNames,
+  processChangeCost,
+  processChangeLabel,
+  processChangeTallyOf,
+  parseChoiceValue,
+  proposalVersionOf,
   placementsOf,
   cellsOf,
   linesOf,
@@ -54,12 +67,15 @@ import {
   type CarryOver,
   type CohortNode,
   type Command,
+  type DerivationMethod,
   type FlowTransport,
   type Gate,
   type GateCloseReason,
   type Ledger,
   type LsStringPlan,
   type NoteOrigin,
+  type ProcessChangeKind,
+  type ProcessChangeOption,
   type ScoreValue,
   type SequencedEvent,
   type SessionState,
@@ -75,6 +91,7 @@ import {
   defaultCarryOver,
   isCustomStructureId,
   lsStringSchema,
+  migrateLegacyTempoOverrides,
   plansFor,
   resolveStructure,
   structurePlanSchema,
@@ -85,9 +102,9 @@ import {
 import { activityOf, type ActivityEntry } from './activity.js';
 import {
   boardViews,
+  dueForReviewViews,
   openCommitmentViews,
   choiceViews,
-  consentOutcomeFromTallies,
   gridViews,
   heldCountsOf,
   openSeatsView,
@@ -98,6 +115,7 @@ import {
   slotTallies,
   type BoardView,
   type ChoiceView,
+  type DueReviewView,
   type OpenCommitmentView,
   type GridView,
   type OpenSeatsView,
@@ -114,10 +132,12 @@ import { verdictOf } from './verdict.js';
 export type {
   BoardNoteView,
   BoardView,
+  BoardZoneView,
   ChoiceCardView,
   ChoiceOptionTally,
   ChoiceView,
   ConsentOutcome,
+  DueReviewView,
   GridCellAuthorView,
   GridColumnView,
   GridRowView,
@@ -167,9 +187,10 @@ export const DEFAULT_STRUCTURE = '1-2-4-all';
  * override the structure's own for this use.
  */
 export function planForString(string: LsString): LsStringPlan {
-  const plans = plansFor(string, (id) => resolveStructure(id, string));
+  const migrated = migrateLegacyTempoOverrides(string);
+  const plans = plansFor(migrated, (id) => resolveStructure(id, migrated));
   const byId = new Map(plans.map((plan) => [plan.id, plan]));
-  for (const entry of string.steps) {
+  for (const entry of migrated.steps) {
     const plan = byId.get(entry.structureId);
     if (!plan) continue;
     for (const stepId of Object.keys(entry.tempo ?? {})) {
@@ -179,16 +200,29 @@ export function planForString(string: LsString): LsStringPlan {
     }
   }
   const structures = plans.map((plan) => {
-    const entry = string.steps.find((step) => step.structureId === plan.id);
+    const entry = migrated.steps.find((step) => step.structureId === plan.id);
     const scale = entry?.durationMs ?? 1000;
     const overrides = entry?.tempo ?? {};
     const steps = plan.steps.map((step) => {
       const tempo = overrides[step.id] ?? step.tempo;
-      return {
+      const resolved = {
         ...step,
         durationMs: Math.max(5_000, Math.round((step.durationMs * scale) / 1000)),
         ...(tempo !== undefined ? { tempo: copyTempo(tempo) } : {}),
       };
+      const hasConsent = resolved.artifacts.some(
+        (artifact) => artifact.kind === 'choice' && artifact.consent === true,
+      );
+      if (
+        hasConsent &&
+        (resolved.tempo?.kind === 'async' || resolved.tempo?.kind === 'cohort') &&
+        resolved.tempo.gate.silence !== 'not-yet'
+      ) {
+        throw new Error(
+          `${plan.id} step ${step.id}: a consent choice step with async or cohort tempo must use gate silence not-yet`,
+        );
+      }
+      return resolved;
     });
     return {
       id: plan.id,
@@ -199,6 +233,17 @@ export function planForString(string: LsString): LsStringPlan {
       ...(plan.tends !== undefined ? { tends: [...plan.tends] } : {}),
       invitation: entry?.invitation ?? plan.invitation,
       attribution: plan.attribution,
+      ...(plan.expands
+        ? {
+            expands: {
+              ...plan.expands,
+              routes: { ...plan.expands.routes },
+              ...(plan.expands.minMinutes !== undefined
+                ? { minMinutes: { ...plan.expands.minMinutes } }
+                : {}),
+            },
+          }
+        : {}),
       ...(plan.boards ? { boards: plan.boards.map((board) => copyBoardPlan(board)) } : {}),
       steps,
     };
@@ -217,11 +262,21 @@ export function planForString(string: LsString): LsStringPlan {
           },
         }
       : {}),
-    ...(string.boards ? { boards: string.boards.map((board) => ({ ...board })) } : {}),
-    steps: string.steps.map((step) => ({
+    ...(string.boards
+      ? {
+          boards: string.boards.map((board) => ({
+            ...board,
+            ...(board.zones !== undefined
+              ? { zones: board.zones.map((zone) => ({ ...zone })) }
+              : {}),
+          })),
+        }
+      : {}),
+    steps: migrated.steps.map((step) => ({
       structureId: step.structureId,
       ...(step.invitation !== undefined ? { invitation: step.invitation } : {}),
       ...(step.prompt !== undefined ? { prompt: step.prompt } : {}),
+      ...(step.timeBoxMinutes !== undefined ? { timeBoxMinutes: step.timeBoxMinutes } : {}),
       ...(step.tempo !== undefined
         ? {
             tempo: Object.fromEntries(
@@ -473,6 +528,18 @@ export function checkCommandPlans(state: SessionState, command: Command): string
     if (command.structure !== undefined) structures.set(command.structure.id, command.structure);
     return boardBudgetIssue([...structures.values()]);
   }
+  if (command.type === 'proposeProcessChange' && command.kind === 'next-structure') {
+    const issue =
+      command.structure === undefined
+        ? undefined
+        : checkStructurePlan(command.structure, undefined, command.entry);
+    if (issue !== undefined) return issue;
+    const structures = new Map(
+      state.string.structures.map((structure) => [structure.id, structure]),
+    );
+    if (command.structure !== undefined) structures.set(command.structure.id, command.structure);
+    return boardBudgetIssue([...structures.values()]);
+  }
   return undefined;
 }
 
@@ -517,6 +584,32 @@ export interface SpotlightView {
   /** Absent until the facilitator (or the round's client) names one. */
   readonly client?: string | undefined;
   readonly consultants: readonly string[];
+}
+
+/** The active speaking-order round, as the room shows it (ADR 0052). */
+export interface TurnView {
+  readonly id: number;
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly stepId: string;
+  /** Human members in speaking order (direction applied), by peer id. */
+  readonly order: readonly string[];
+  readonly index: number;
+  readonly direction: 1 | -1;
+  readonly starter: string;
+  /** Per-speaker seconds, when this round is timed. */
+  readonly seconds?: number;
+  /** Client-local milliseconds left on the current speaker's timer, or null without one. */
+  readonly remainingMs: number | null;
+  readonly noPass: boolean;
+  readonly passes: readonly string[];
+  readonly startedAt: number;
+}
+
+/** A step's declared speaking-round hint (ADR 0052). */
+export interface StepSpeakingOrderView {
+  readonly noPass?: boolean;
+  readonly seconds?: number;
 }
 
 /** A widening step the structure went past, as the room sees it. */
@@ -570,6 +663,22 @@ export interface NoteCardView {
   readonly ink?: number;
   /** The card (noteId) this card answers on the same notes artifact; absent on a root. */
   readonly replyTo?: string;
+  /** A proposal card's review date (`YYYY-MM-DD`, ADR 0049). */
+  readonly review?: string;
+  /** The peer who set `review` (ADR 0051). */
+  readonly reviewBy?: string;
+  /** A proposal card's driver line (ADR 0049). */
+  readonly driver?: string;
+  /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
+  readonly rule?: 'lazy-consent';
+  /** A proposal card's version (ADR 0049). */
+  readonly version?: number;
+  /** The version the proposer confirmed (ADR 0049). */
+  readonly confirmedVersion?: number;
+  /** An agenda topic card's outcome tag (ADR 0053); absent when untagged. */
+  readonly outcome?: 'report' | 'explore' | 'decide';
+  /** An agenda topic card's time box in minutes (ADR 0053); absent when untagged. */
+  readonly timeBoxMinutes?: number;
   /**
    * The relayer's display name when this value was written on its author's behalf
    * (`relayFor`); absent when its owner wrote it. The owner stays the author.
@@ -631,13 +740,36 @@ export interface ArtifactView {
   readonly ink?: number;
   /** The card (noteId) this card answers on the same notes artifact; absent on a root. */
   readonly replyTo?: string;
+  /** A proposal card's review date (`YYYY-MM-DD`, ADR 0049). */
+  readonly review?: string;
+  /** The peer who set `review` (ADR 0051). */
+  readonly reviewBy?: string;
+  /** A proposal card's driver line (ADR 0049). */
+  readonly driver?: string;
+  /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
+  readonly rule?: 'lazy-consent';
+  /** A proposal card's version (ADR 0049). */
+  readonly version?: number;
+  /** The version the proposer confirmed (ADR 0049). */
+  readonly confirmedVersion?: number;
+  /** Declaration flags for proposal cards (ADR 0049). */
+  readonly versioned?: boolean;
+  readonly reviewable?: boolean;
+  readonly driverLine?: boolean;
+  readonly rules?: readonly string[];
+  /** An agenda topic card's outcome tag (ADR 0053); absent when untagged. */
+  readonly outcome?: 'report' | 'explore' | 'decide';
+  /** An agenda topic card's time box in minutes (ADR 0053); absent when untagged. */
+  readonly timeBoxMinutes?: number;
+  /** Topic cards (ADR 0053): authors may set an outcome and a time box on their cards. */
+  readonly topic?: true;
   /**
    * The relayer's display name when this value was written on its author's behalf
    * (`relayFor`); absent when its owner wrote it. The owner stays the author.
    */
   readonly relayedBy?: string;
-  /** Only the facilitator may write this artifact (the declaration's `writer`). */
-  readonly writer?: 'facilitator';
+  /** Who may write this artifact: only the facilitator, or only the step's role holders. */
+  readonly writer?: 'facilitator' | 'role';
   /** True when the artifact is settled and read-only for everyone (a voted statement, §8). */
   readonly readOnly?: boolean;
   /** The statuses a card of this artifact may carry (the declaration's `statuses`). */
@@ -784,6 +916,8 @@ export interface SummaryView {
   readonly last: boolean;
   /** The structure the summary leads into, which a facilitator may still change; null when last. */
   readonly next: { readonly structureId: string; readonly title: string } | null;
+  /** Why the summary's Next is blocked (an open agenda expansion), when it is. */
+  readonly nextBlocked?: string;
   /** The structure's curated harvest outputs, named for the screen, in plain words. */
   readonly artifacts: readonly SummaryArtifactView[];
   /**
@@ -796,6 +930,62 @@ export interface SummaryView {
   readonly roomHasItems: boolean;
 }
 
+/** One person's count in a derived role's tally. */
+export interface SelectionEntryView {
+  readonly peer: string;
+  readonly name: string;
+  readonly count: number;
+  readonly selfNominee: boolean;
+}
+
+/** A derived role's published rule, tally, tie handling and holder (`roles.pick: 'derived'`). */
+export interface SelectionView {
+  readonly artifact: string;
+  readonly column: string;
+  readonly fallback?: { readonly artifact: string; readonly column: string };
+  /** The published rule, in one sentence. */
+  readonly rule: string;
+  readonly counts: readonly SelectionEntryView[];
+  readonly tied: readonly string[];
+  readonly holder: string | null;
+  readonly holderName: string | null;
+  readonly method: DerivationMethod;
+  readonly lot?: { readonly candidates: readonly string[]; readonly index: number };
+}
+
+/** One open process change as the room sees it (ADR 0054). */
+export interface ProcessChangeView {
+  readonly id: string;
+  readonly kind: ProcessChangeKind;
+  readonly by: string;
+  readonly byName: string;
+  readonly agent: boolean;
+  readonly label: string;
+  readonly cost: string;
+  readonly text?: string;
+  readonly minutes?: number;
+  /** Why the room's agreement could not apply yet; the change stays open. */
+  readonly blockedReason?: string;
+  readonly status: 'open';
+  /** Recorded answers so far, by option, as names (no hidden ballots). */
+  readonly answers: {
+    readonly agree: readonly string[];
+    readonly notYet: readonly string[];
+    readonly objects: readonly string[];
+    readonly noAnswer: readonly string[];
+  };
+  readonly tally: {
+    readonly eligible: number;
+    readonly agree: number;
+    readonly notYet: number;
+    readonly objects: number;
+    readonly noAnswer: number;
+  };
+  readonly mine: ProcessChangeOption | null;
+  readonly canAnswer: boolean;
+  readonly canWithdraw: boolean;
+}
+
 /** What the page binds to. */
 export interface FlowView {
   /** True once the state host has started the structure. */
@@ -806,6 +996,12 @@ export interface FlowView {
   readonly run: number;
   /** The string's cadence and current run status, or null when the string has no cadence. */
   readonly cadence: CadenceStatus | null;
+  /** The current step's declared speaking round, shown pre-armed; null when none (ADR 0052). */
+  readonly speakingOrder: StepSpeakingOrderView | null;
+  /** The active speaking-order round, or null when none runs (ADR 0052). */
+  readonly turn: TurnView | null;
+  /** The current step's published consent loop bound and which pass this is (ADR 0049). */
+  readonly consentLoop?: { readonly max: number; readonly passes: number };
   readonly stepId: string;
   readonly stepTitle: string;
   /**
@@ -854,6 +1050,10 @@ export interface FlowView {
   readonly clientOf?: string | undefined;
   /** The spotlights chosen so far in this structure run, one per round (`roles.pick: 'chosen'`). */
   readonly spotlights: readonly SpotlightView[];
+  /** The step's role holders by peer id (rotate clients, chosen client, seated people, derived holder). */
+  readonly roleHolders: readonly string[];
+  /** A derived role's rule, tally and holder (`roles.pick: 'derived'`, ADR 0050). */
+  readonly selection?: SelectionView;
   readonly myNotes: string;
   /**
    * Every note card this person wrote in the running structure, across all its steps, in the
@@ -898,6 +1098,8 @@ export interface FlowView {
   readonly slotTallies: readonly SlotTally[];
   /** The string's side boards and their live notes, visible to everyone (ADR 0035 §5). */
   readonly boards: readonly BoardView[];
+  /** Kept entries whose review date has come, as the host last surfaced (ADR 0051). */
+  readonly dueForReview: readonly DueReviewView[];
   /** Open commitments carried in from a ledger (ADR 0046), read-only until marked. */
   readonly openCommitments: readonly OpenCommitmentView[];
   /** The open-seat circle of the current step, when it declares `roles.pick: 'open'`. */
@@ -925,6 +1127,20 @@ export interface FlowView {
   readonly releasable?: readonly { readonly stepId: string; readonly artifactId: string }[];
   /** Timer actions the current step allows. */
   readonly timerPolicy: TimerPolicyView;
+  /** The running entry's time box, when the entry carries one (ADR 0053); null otherwise. */
+  readonly timeBox: {
+    readonly minutes: number;
+    /** Milliseconds left when this view was built; the page subtracts local elapsed time. */
+    readonly remainingMs: number;
+    /** True once the entry time box has run out; the room is offered a choice, never forced on. */
+    readonly overrun: boolean;
+  } | null;
+  /** Defaults an untagged topic card takes from the running agenda (ADR 0053), or null. */
+  readonly topicDefaults: {
+    readonly defaultOutcome: 'report' | 'explore' | 'decide';
+    readonly defaultMinutes: number;
+    readonly minMinutes?: Readonly<Partial<Record<'report' | 'explore' | 'decide', number>>>;
+  } | null;
   /**
    * The current step's tempo: `async` runs a gate instead of the step timer. A cohort span
    * reports `async` too (its gate is the viewer's node gate; the span is in `cohort`).
@@ -967,7 +1183,28 @@ export interface FlowView {
     readonly agent: boolean;
     /** The plan itself, for the diff against the room's current draft. */
     readonly string: LsStringPlan;
+    /** `agenda-expansion` proposals are derived mid-session from a consented agenda (ADR 0053). */
+    readonly kind?: 'string' | 'agenda-expansion';
+    /** The string before an expansion, for the diff. */
+    readonly base?: LsStringPlan;
+    /** The one-line explanation of what the expansion includes and leaves out. */
+    readonly detail?: string;
+    /** The agenda entry an expansion follows (its index in the string). */
+    readonly entryIndex?: number;
+    /** The room's consent to an expansion's order and timing (ADR 0053). */
+    readonly consent?: {
+      readonly status:
+        'agreed' | 'objected' | 'clarify' | 'awaiting' | 'deferred' | 'waiting' | 'unanswered';
+      readonly eligible: number;
+      readonly agree: number;
+      readonly notYet: number;
+      readonly objects: number;
+      readonly noAnswer: number;
+      readonly mine: 'agree' | 'not-yet' | 'object' | null;
+    };
   }[];
+  /** Open process changes for the running step or summary, newest first (ADR 0054). */
+  readonly processChanges: readonly ProcessChangeView[];
   /** The current step's clusters, with member values resolved for display. */
   readonly clusters: readonly {
     readonly artifactId: string;
@@ -1051,6 +1288,10 @@ export interface FlowView {
       readonly ink?: number;
       /** The card (noteId) this card answers on the same notes artifact; absent on a root. */
       readonly replyTo?: string;
+      /** An agenda topic card's outcome tag (ADR 0053); absent when untagged. */
+      readonly outcome?: 'report' | 'explore' | 'decide';
+      /** An agenda topic card's time box in minutes (ADR 0053); absent when untagged. */
+      readonly timeBoxMinutes?: number;
       /** Where the card was brought up from, when a person copied it up a rung. */
       readonly broughtFrom?: {
         /** The author's display name on the card it was copied from. */
@@ -1514,6 +1755,54 @@ export class FlowSession {
     if (command) this.command(command);
   }
 
+  /** Ask the room to change the process by consent (ADR 0054). */
+  proposeProcessChange(options: {
+    readonly kind: ProcessChangeKind;
+    readonly minutes?: number;
+    readonly text?: string;
+    /** `next-structure`: the structure to run next instead (on a summary screen). */
+    readonly structureId?: string;
+  }): void {
+    if (options.kind === 'next-structure') {
+      const next =
+        options.structureId === undefined
+          ? undefined
+          : changeNextCommand(this.#state(), options.structureId);
+      if (next === undefined || next.type !== 'changeNext') {
+        this.#refuse('invalid', {
+          type: 'proposeProcessChange',
+          kind: 'next-structure',
+        });
+        this.#announce();
+        return;
+      }
+      this.command({
+        type: 'proposeProcessChange',
+        kind: 'next-structure',
+        entry: next.entry,
+        ...(next.structure !== undefined ? { structure: next.structure } : {}),
+        ...(next.following !== undefined ? { following: next.following } : {}),
+      });
+      return;
+    }
+    this.command({
+      type: 'proposeProcessChange',
+      kind: options.kind,
+      ...(options.minutes !== undefined ? { minutes: options.minutes } : {}),
+      ...(options.text !== undefined ? { text: options.text } : {}),
+    });
+  }
+
+  /** Answer agree, not yet or object to an open process change; null clears this person's answer. */
+  answerProcessChange(changeId: string, option: ProcessChangeOption | null): void {
+    this.command({ type: 'answerProcessChange', changeId, option });
+  }
+
+  /** Withdraw one's own open process change. */
+  withdrawProcessChange(changeId: string): void {
+    this.command({ type: 'withdrawProcessChange', changeId });
+  }
+
   /** One dot for somebody's entry or note card (`vote`), or the same command to take it back. */
   vote(options: {
     readonly artifactId: string;
@@ -1626,9 +1915,14 @@ export class FlowSession {
     this.command(peer === undefined ? { type: 'leaveSeat' } : { type: 'leaveSeat', peer });
   }
 
-  /** Write a note on one string-level side board. */
-  postBoardNote(boardId: string, text: string): void {
-    this.command({ type: 'postBoardNote', boardId, text });
+  /** Write a note on one string-level side board, optionally with a review date (ADR 0051). */
+  postBoardNote(boardId: string, text: string, review?: string): void {
+    this.command({
+      type: 'postBoardNote',
+      boardId,
+      text,
+      ...(review !== undefined ? { review } : {}),
+    });
   }
 
   /** Edit one of this person's own notes on a side board. */
@@ -1641,9 +1935,22 @@ export class FlowSession {
     this.command({ type: 'deleteBoardNote', boardId, noteId });
   }
 
-  /** Mark a side-board note `addressed`, or clear the mark with `null` (anyone admitted). */
-  markBoardNote(boardId: string, noteId: string, status: 'addressed' | null): void {
+  /**
+   * Mark a side-board note `addressed` or `retired`, or clear the mark with `null` (anyone
+   * admitted; ADR 0035 §5, ADR 0051).
+   */
+  markBoardNote(boardId: string, noteId: string, status: 'addressed' | 'retired' | null): void {
     this.command({ type: 'markBoardNote', boardId, noteId, status });
+  }
+
+  /** Set or clear a side-board note's review date (ADR 0051). */
+  setBoardReview(boardId: string, noteId: string, review: string | null): void {
+    this.command({ type: 'setBoardReview', boardId, noteId, review });
+  }
+
+  /** Place a side-board note in one of its board's zones, or clear it with null (ADR 0051). */
+  moveBoardNote(boardId: string, noteId: string, zone: string | null): void {
+    this.command({ type: 'moveBoardNote', boardId, noteId, zone });
   }
 
   /** Keep or unkeep this person's own entry on a ledger board (ADR 0046). */
@@ -1701,6 +2008,37 @@ export class FlowSession {
     this.command({ type: 'skipTimer' });
   }
 
+  /** Start a spoken round (facilitate, ADR 0052): the order follows the published rule. */
+  startTurnRound(
+    options: { readonly seconds?: number | null; readonly noPass?: boolean } = {},
+  ): void {
+    this.command({
+      type: 'startTurnRound',
+      ...(options.seconds !== undefined ? { seconds: options.seconds } : {}),
+      ...(options.noPass !== undefined ? { noPass: options.noPass } : {}),
+    });
+  }
+
+  /** End this person's turn (`endTurn`), or a facilitator's advance past a silent speaker. */
+  endTurn(): void {
+    this.command({ type: 'endTurn' });
+  }
+
+  /** Pass this person's own turn (`passTurn`); refused in a no-pass round. */
+  passTurn(): void {
+    this.command({ type: 'passTurn' });
+  }
+
+  /** Stop the running spoken round (facilitate, ADR 0052). */
+  stopTurnRound(): void {
+    this.command({ type: 'stopTurnRound' });
+  }
+
+  /** Set or clear the running round's per-speaker seconds (facilitate, ADR 0052). */
+  setTurnSeconds(seconds: number | null): void {
+    this.command({ type: 'setTurnSeconds', seconds });
+  }
+
   /** The ink new notes take (0–5), or null when new notes keep their author's own ink. */
   get preferredInk(): number | null {
     return this.#preferredInk;
@@ -1739,6 +2077,9 @@ export class FlowSession {
     options: {
       readonly slot?: string;
       readonly due?: string;
+      readonly review?: string;
+      readonly driver?: string;
+      readonly rule?: 'lazy-consent';
       readonly relayFor?: string;
       readonly ink?: number;
       readonly replyTo?: string;
@@ -1757,6 +2098,9 @@ export class FlowSession {
       ...(broughtFrom !== undefined ? { broughtFrom } : {}),
       ...(options.slot !== undefined ? { slot: options.slot } : {}),
       ...(options.due !== undefined && options.due !== '' ? { due: options.due } : {}),
+      ...(options.review !== undefined && options.review !== '' ? { review: options.review } : {}),
+      ...(options.driver !== undefined && options.driver !== '' ? { driver: options.driver } : {}),
+      ...(options.rule !== undefined ? { rule: options.rule } : {}),
       ...(options.relayFor !== undefined ? { relayFor: options.relayFor } : {}),
       ...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {}),
       ...(ink !== undefined ? { ink } : {}),
@@ -1764,13 +2108,45 @@ export class FlowSession {
   }
 
   /** Edit one of this person's own cards in place; its identity and place stay. */
-  editNote(artifactId: string, noteId: string, text: string, attachedTo?: string): void {
+  editNote(
+    artifactId: string,
+    noteId: string,
+    text: string,
+    attachedTo?: string,
+    options: {
+      readonly review?: string | null;
+      readonly driver?: string | null;
+      readonly rule?: 'lazy-consent' | null;
+    } = {},
+  ): void {
     this.command({
       type: 'editNote',
       artifactId,
       noteId,
       text,
       ...(attachedTo !== undefined ? { attachedTo } : {}),
+      ...(options.review !== undefined ? { review: options.review } : {}),
+      ...(options.driver !== undefined ? { driver: options.driver } : {}),
+      ...(options.rule !== undefined ? { rule: options.rule } : {}),
+    });
+  }
+
+  /** Confirm an amended proposal's current text (the proposer's side of the two-sided check). */
+  confirmProposal(artifactId: string, noteId: string, relayFor?: string): void {
+    this.command({
+      type: 'confirmProposal',
+      artifactId,
+      noteId,
+      ...(relayFor !== undefined ? { relayFor } : {}),
+    });
+  }
+
+  /** Record the agreed proposals as decisions (facilitate; idempotent). */
+  recordDecisions(proposals: string, boardId?: string): void {
+    this.command({
+      type: 'recordDecisions',
+      proposals,
+      ...(boardId !== undefined ? { boardId } : {}),
     });
   }
 
@@ -1879,11 +2255,16 @@ export class FlowSession {
     const entryIndex = state.stringIndex;
     const inEntry = (value: Artifact): boolean =>
       entryIndex === null || value.entry === undefined || value.entry === entryIndex;
-    /** The step that declares `artifactId` under `stepId`, in any structure of the string. */
+    /** The step that declares `artifactId` under `stepId`, preferring the current structure. */
     const declaringStep = (stepId: string, artifactId: string): StepPlan | undefined => {
-      for (const structure of state.string.structures) {
-        const declared = structure.steps.find((candidate) => candidate.id === stepId);
-        if (declared?.artifacts.some((candidate) => candidate.id === artifactId)) return declared;
+      const structures = state.string.structures;
+      const ordered =
+        structure === undefined
+          ? structures
+          : [structure, ...structures.filter((candidate) => candidate !== structure)];
+      for (const candidate of ordered) {
+        const declared = candidate.steps.find((stepOption) => stepOption.id === stepId);
+        if (declared?.artifacts.some((artifact) => artifact.id === artifactId)) return declared;
       }
       return undefined;
     };
@@ -1919,6 +2300,16 @@ export class FlowSession {
           : span.firstStep
         : (state.current?.stepIndex ?? 0);
     const step = structure?.steps[viewStepIndex];
+    const roleHolders = step === undefined ? [] : roleHoldersOf(state, step);
+    const derivedSelection = step === undefined ? null : derivedSelectionOf(state, step);
+    // A derived tally names people and counts; an agent on an agents-excluded step sees neither
+    // the grid's values nor the holder the tally would expose.
+    const hideSelectionFromAgent =
+      meAgent &&
+      step !== undefined &&
+      derivedSelection !== null &&
+      visibilityOf(step.id, derivedSelection.artifact) === 'agents-excluded';
+    const visibleRoleHolders = hideSelectionFromAgent ? [] : roleHolders;
     // Two boundaries, both view contracts (the room key is the trust boundary, ADR 0028):
     // a held value is its author's until a facilitator releases it, and an agent reads only
     // what the step shares with agents (plus its own values).
@@ -1957,8 +2348,7 @@ export class FlowSession {
       value.owner !== this.#ownPeerId &&
       value.owner !== ownGroup?.id &&
       !myMembers.includes(value.owner) &&
-      step?.artifacts.find((artifact) => artifact.id === value.artifactId)?.writer !==
-        'facilitator' &&
+      step?.artifacts.find((artifact) => artifact.id === value.artifactId)?.writer === undefined &&
       visibilityOf(value.stepId, value.artifactId) === 'group';
     // A card a carry filter left behind (`carryStatus`: the uncircled journal entry, the 15% card
     // not brought to the group) stays its author's: the step that filtered it never received
@@ -1969,7 +2359,9 @@ export class FlowSession {
       value.owner !== this.#ownPeerId &&
       leftBehind().has(`${value.artifactId}\u0000${value.owner}\u0000${value.noteId}`);
     // A value hidden from the client (`hiddenFrom`) is not shown to the client of the running
-    // step: the consultants' pad is shut until they turn back (catalog §2.4).
+    // step: the consultants' pad is shut until they turn back (catalog §2.4). `hiddenFrom:
+    // 'role'` likewise keeps it from the step's role holders (the nominee steps aside for the
+    // room's consent, ADR 0050).
     const visible = (value: Artifact): boolean =>
       (value.held !== true || value.owner === this.#ownPeerId) &&
       !outsideMyGroup(value) &&
@@ -1977,9 +2369,12 @@ export class FlowSession {
       !(
         step !== undefined &&
         value.stepId === step.id &&
-        step.artifacts.find((artifact) => artifact.id === value.artifactId)?.hiddenFrom ===
+        ((step.artifacts.find((artifact) => artifact.id === value.artifactId)?.hiddenFrom ===
           'client' &&
-        roleInGroup(step, myMembers, this.#ownPeerId, spotlight) === 'client'
+          roleInGroup(step, myMembers, this.#ownPeerId, spotlight) === 'client') ||
+          (step.artifacts.find((artifact) => artifact.id === value.artifactId)?.hiddenFrom ===
+            'role' &&
+            roleHolders.includes(this.#ownPeerId)))
       ) &&
       (!meAgent ||
         visibilityOf(value.stepId, value.artifactId) === 'all' ||
@@ -2217,6 +2612,16 @@ export class FlowSession {
         ...(value.reason !== undefined ? { reason: value.reason } : {}),
         ...(value.ink !== undefined ? { ink: value.ink } : {}),
         ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
+        ...(value.review !== undefined ? { review: value.review } : {}),
+        ...(value.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
+        ...(value.driver !== undefined ? { driver: value.driver } : {}),
+        ...(value.rule !== undefined ? { rule: value.rule } : {}),
+        ...(value.version !== undefined ? { version: value.version } : {}),
+        ...(value.confirmedVersion !== undefined
+          ? { confirmedVersion: value.confirmedVersion }
+          : {}),
+        ...(value.outcome !== undefined ? { outcome: value.outcome } : {}),
+        ...(value.timeBoxMinutes !== undefined ? { timeBoxMinutes: value.timeBoxMinutes } : {}),
         ...(value.relayedBy !== undefined ? { relayedBy: nameOfOwner(value.relayedBy) } : {}),
       };
     };
@@ -2712,16 +3117,47 @@ export class FlowSession {
                 value.noteId !== undefined &&
                 value.deleted !== true,
             );
+            const consents =
+              info.last.of !== undefined
+                ? consentStateOf(state, block, entryIndex, info.last.of)
+                : undefined;
+            const cardStateById = new Map(
+              (consents?.cards ?? []).map((card) => [card.noteId, card]),
+            );
             for (const card of targetCards) {
               const noteId = card.noteId as string;
-              const tallies = optionDefs.map((option) => ({
-                option: option.id,
-                label: option.label,
-                count: artifactValues.filter((value) => choicesOf(value)[noteId] === option.id)
-                  .length,
-              }));
+              const version = proposalVersionOf(card);
+              const tallies = optionDefs.map((option) => {
+                const voters = artifactValues
+                  .filter((value) => {
+                    const records = parseChoiceValue(value.text).history.filter(
+                      (record) => record.noteId === noteId && record.version === version,
+                    );
+                    const last = records[records.length - 1];
+                    return last?.option === option.id;
+                  })
+                  .map((value) => value.owner);
+                return {
+                  option: option.id,
+                  label: option.label,
+                  count: voters.length,
+                  voters,
+                };
+              });
+              const cardState = cardStateById.get(noteId);
               const verdict = verdictOf(
-                { outcome: consentOutcomeFromTallies(tallies), tallies },
+                {
+                  outcome: cardState?.status as never,
+                  tallies,
+                  version,
+                  ...(cardState !== undefined
+                    ? {
+                        noAnswer: cardState.noAnswer,
+                        lazyConsent: cardState.lazyConsent,
+                        confirmed: cardState.confirmed,
+                      }
+                    : {}),
+                },
                 true,
               );
               curated.push({
@@ -2959,6 +3395,30 @@ export class FlowSession {
         : { artifacts: raw, notes: [], roomHasItems };
     };
     const remainingMs = remainingForClient(state.timer, this.#hostOffset(), this.#now());
+    const activeTurnRecord = state.turn ?? null;
+    const activeTurn: TurnView | null =
+      activeTurnRecord === null
+        ? null
+        : {
+            id: activeTurnRecord.id,
+            stringIndex: activeTurnRecord.stringIndex,
+            structureId: activeTurnRecord.structureId,
+            stepId: activeTurnRecord.stepId,
+            order: [...activeTurnRecord.order],
+            index: activeTurnRecord.index,
+            direction: activeTurnRecord.direction,
+            starter: activeTurnRecord.starter,
+            ...(activeTurnRecord.seconds !== undefined
+              ? { seconds: activeTurnRecord.seconds }
+              : {}),
+            remainingMs:
+              activeTurnRecord.seconds !== undefined && activeTurnRecord.turnEndsAt !== undefined
+                ? Math.max(0, activeTurnRecord.turnEndsAt - this.#hostOffset() - this.#now())
+                : null,
+            noPass: activeTurnRecord.noPass,
+            passes: [...activeTurnRecord.passes],
+            startedAt: activeTurnRecord.startedAt,
+          };
     const entry = state.stringIndex === null ? undefined : state.string.steps[state.stringIndex];
     const structureIndex = state.stringIndex ?? 0;
     const runStructure = entry
@@ -3000,6 +3460,16 @@ export class FlowSession {
           artifacts: summaryContent.artifacts,
           notes: summaryContent.notes,
           roomHasItems: summaryContent.roomHasItems,
+          ...(state.proposals.some(
+            (proposal) =>
+              proposal.kind === 'agenda-expansion' &&
+              proposal.entryIndex === state.summary?.stringIndex,
+          )
+            ? {
+                nextBlocked:
+                  'The expansion proposal is open: consent to it or return to the topics first.',
+              }
+            : {}),
         }
       : null;
     // What this step collects, as this person sees it: the whole step's values when the step
@@ -3101,11 +3571,28 @@ export class FlowSession {
           ...(value?.reason !== undefined ? { reason: value.reason } : {}),
           ...(value?.ink !== undefined ? { ink: value.ink } : {}),
           ...(value?.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
+          ...(value?.review !== undefined ? { review: value.review } : {}),
+          ...(value?.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
+          ...(value?.driver !== undefined ? { driver: value.driver } : {}),
+          ...(value?.rule !== undefined ? { rule: value.rule } : {}),
+          ...(value?.version !== undefined ? { version: value.version } : {}),
+          ...(value?.confirmedVersion !== undefined
+            ? { confirmedVersion: value.confirmedVersion }
+            : {}),
+          ...(value?.outcome !== undefined ? { outcome: value.outcome } : {}),
+          ...(value?.timeBoxMinutes !== undefined ? { timeBoxMinutes: value.timeBoxMinutes } : {}),
+          ...(artifact.topic === true ? { topic: true as const } : {}),
+          ...(artifact.versioned === true ? { versioned: true } : {}),
+          ...(artifact.review === true ? { reviewable: true } : {}),
+          ...(artifact.driver === true ? { driverLine: true } : {}),
+          ...(artifact.rules !== undefined ? { rules: [...artifact.rules] } : {}),
           ...(value?.relayedBy !== undefined ? { relayedBy: nameOfOwner(value.relayedBy) } : {}),
           ...(artifact.statuses !== undefined ? { statuses: [...artifact.statuses] } : {}),
           ...(artifact.marker !== undefined ? { marker: artifact.marker } : {}),
           ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
-          ...(statementReadOnly(state, artifact) ? { readOnly: true } : {}),
+          ...(statementReadOnly(state, artifact) || artifact.readOnly === true
+            ? { readOnly: true }
+            : {}),
           ...(artifact.axes !== undefined ? { axes: [...artifact.axes] } : {}),
           ...(artifact.between !== undefined ? { between: artifact.between } : {}),
           ...(artifact.relations !== undefined ? { relations: [...artifact.relations] } : {}),
@@ -3151,6 +3638,8 @@ export class FlowSession {
         : {
             state,
             step,
+            ...(runStructure !== undefined ? { structure: runStructure } : {}),
+            entryIndex: state.stringIndex ?? 0,
             ownPeerId: this.#ownPeerId,
             ownGroupId: ownGroup?.id,
             nameOfOwner,
@@ -3166,6 +3655,7 @@ export class FlowSession {
     const slotTallyViews = primitiveContext === null ? [] : slotTallies(primitiveContext);
     const heldCounts = primitiveContext === null ? {} : heldCountsOf(primitiveContext);
     const boards = boardViews(state, nameOfOwner);
+    const dueForReview = dueForReviewViews(state);
     const openCommitments = openCommitmentViews(state);
     const openSeats = step === undefined ? undefined : openSeatsView(state, step, this.#ownPeerId);
     const timer = step?.timer;
@@ -3400,6 +3890,10 @@ export class FlowSession {
                 ...(value.zone !== undefined ? { zone: value.zone } : {}),
                 ...(value.ink !== undefined ? { ink: value.ink } : {}),
                 ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
+                ...(value.outcome !== undefined ? { outcome: value.outcome } : {}),
+                ...(value.timeBoxMinutes !== undefined
+                  ? { timeBoxMinutes: value.timeBoxMinutes }
+                  : {}),
                 ...(value.broughtFrom !== undefined
                   ? {
                       broughtFrom: {
@@ -3428,6 +3922,26 @@ export class FlowSession {
       stopped: state.stopped,
       run: state.run ?? 1,
       cadence: cadenceStatusOf(state),
+      speakingOrder:
+        step?.speakingOrder === undefined
+          ? null
+          : {
+              ...(step.speakingOrder.noPass !== undefined
+                ? { noPass: step.speakingOrder.noPass }
+                : {}),
+              ...(step.speakingOrder.seconds !== undefined
+                ? { seconds: step.speakingOrder.seconds }
+                : {}),
+            },
+      ...(step?.loop !== undefined && structure !== undefined
+        ? {
+            consentLoop: {
+              max: step.loop.max ?? 3,
+              passes: loopPassCountOf(state, structureIndex, structure.id, step.id),
+            },
+          }
+        : {}),
+      turn: activeTurn,
       stepId: step?.id ?? '',
       stepTitle: step?.title ?? '',
       question: entry?.invitation ?? state.string.invitation ?? structure?.invitation ?? '',
@@ -3470,6 +3984,29 @@ export class FlowSession {
           ...(spotlight.client !== undefined ? { client: spotlight.client } : {}),
           consultants: [...spotlight.consultants],
         })),
+      roleHolders: visibleRoleHolders,
+      ...(derivedSelection === null || hideSelectionFromAgent
+        ? {}
+        : {
+            selection: {
+              artifact: derivedSelection.artifact,
+              column: derivedSelection.column,
+              ...(derivedSelection.fallback !== undefined
+                ? { fallback: derivedSelection.fallback }
+                : {}),
+              rule: SELECTION_RULE,
+              counts: derivedSelection.counts.map((entry) => ({
+                ...entry,
+                name: nameOfOwner(entry.peer),
+              })),
+              tied: derivedSelection.tied,
+              holder: derivedSelection.holder,
+              holderName:
+                derivedSelection.holder === null ? null : nameOfOwner(derivedSelection.holder),
+              method: derivedSelection.method,
+              ...(derivedSelection.lot !== undefined ? { lot: derivedSelection.lot } : {}),
+            },
+          }),
       myNotes: overview ? '' : ownNotes.join('\n\n'),
       myNotesBoard: overview ? [] : myNotesBoard,
       myCard: overview ? null : myCard,
@@ -3497,6 +4034,7 @@ export class FlowSession {
       sealed: overview ? [] : sealed,
       slotTallies: overview ? [] : slotTallyViews,
       boards,
+      dueForReview,
       openCommitments,
       ...(openSeats !== undefined ? { openSeats } : {}),
       timerPolicy: {
@@ -3507,6 +4045,31 @@ export class FlowSession {
       summary,
       timeLeft: formatRemaining(remainingMs),
       remainingMs,
+      timeBox:
+        entry?.timeBoxMinutes === undefined
+          ? null
+          : (() => {
+              const hostNow = this.#now() + this.#hostOffset();
+              const boxRemaining =
+                state.entryStartedAt === undefined
+                  ? entry.timeBoxMinutes * 60_000
+                  : Math.max(0, entry.timeBoxMinutes * 60_000 - (hostNow - state.entryStartedAt));
+              return {
+                minutes: entry.timeBoxMinutes,
+                remainingMs: boxRemaining,
+                overrun: state.entryStartedAt !== undefined && boxRemaining <= 0,
+              };
+            })(),
+      topicDefaults:
+        runStructure?.expands === undefined
+          ? null
+          : {
+              defaultOutcome: runStructure.expands.defaultOutcome ?? 'explore',
+              defaultMinutes: runStructure.expands.defaultMinutes ?? 5,
+              ...(runStructure.expands.minMinutes !== undefined
+                ? { minMinutes: { ...runStructure.expands.minMinutes } }
+                : {}),
+            },
       tempo,
       gate,
       cohort,
@@ -3522,14 +4085,91 @@ export class FlowSession {
       agent: meAgent,
       capabilities: me ? [...me.capabilities] : [],
       visibility: step?.visibility ?? 'group',
-      proposals: state.proposals.map((proposal) => ({
-        id: proposal.id,
-        by: proposal.by,
-        byName: nameOf(proposal.by),
-        title: proposal.string.title,
-        agent: state.roster.find((member) => member.peer === proposal.by)?.agent === true,
-        string: proposal.string,
-      })),
+      processChanges: activeProcessChangesOf(state).map((change) => {
+        const tally = processChangeTallyOf(state, change);
+        const answers = processChangeAnswerNames(state, change);
+        const proposer = state.roster.find((member) => member.peer === change.by);
+        const mine =
+          [...change.answers].reverse().find((answer) => answer.peer === this.#ownPeerId)?.option ??
+          null;
+        const mineMember = state.roster.find((member) => member.peer === this.#ownPeerId);
+        const eligible =
+          !meAgent &&
+          mineMember !== undefined &&
+          tally.eligible.includes(this.#ownPeerId) &&
+          holds(mineMember, 'contribute');
+        return {
+          id: change.id,
+          kind: change.kind,
+          by: change.by,
+          byName: proposer?.name ?? 'someone',
+          agent: proposer?.agent === true,
+          label: processChangeLabel(state, change),
+          cost: processChangeCost(change),
+          ...(change.text !== undefined ? { text: change.text } : {}),
+          ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+          ...(change.blocked !== undefined ? { blockedReason: change.blocked.detail } : {}),
+          status: 'open' as const,
+          answers,
+          tally: {
+            eligible: tally.eligible.length,
+            agree: tally.agree.length,
+            notYet: tally.notYet.length,
+            objects: tally.objects.length,
+            noAnswer: tally.noAnswer.length,
+          },
+          mine,
+          canAnswer: eligible,
+          canWithdraw: change.by === this.#ownPeerId,
+        };
+      }),
+      proposals: (state.summary === null
+        ? state.proposals
+        : state.proposals.filter(
+            (proposal) =>
+              proposal.kind === 'agenda-expansion' &&
+              proposal.entryIndex === state.summary?.stringIndex,
+          )
+      ).map((proposal) => {
+        const consent =
+          proposal.kind === 'agenda-expansion'
+            ? expansionConsentOf(state, proposal, this.#now() + this.#hostOffset())
+            : undefined;
+        const mine =
+          proposal.kind === 'agenda-expansion'
+            ? ([...(state.expansionAnswers ?? [])]
+                .filter(
+                  (answer) => answer.proposalId === proposal.id && answer.peer === this.#ownPeerId,
+                )
+                .at(-1)?.option ?? null)
+            : null;
+        return {
+          id: proposal.id,
+          by: proposal.by,
+          byName: proposal.kind === 'agenda-expansion' ? 'the expansion rule' : nameOf(proposal.by),
+          title:
+            proposal.kind === 'agenda-expansion' ? 'Expansion proposal' : proposal.string.title,
+          agent: state.roster.find((member) => member.peer === proposal.by)?.agent === true,
+          string: proposal.string,
+          ...(proposal.kind !== undefined ? { kind: proposal.kind } : {}),
+          ...(proposal.base !== undefined ? { base: proposal.base } : {}),
+          ...(proposal.detail !== undefined ? { detail: proposal.detail } : {}),
+          ...(proposal.entryIndex !== undefined ? { entryIndex: proposal.entryIndex } : {}),
+          ...(consent !== undefined
+            ? {
+                consent: {
+                  status: consent.status,
+                  eligible: consent.eligible.length,
+                  agree: consent.agree.length,
+                  notYet: consent.notYet.length,
+                  objects: consent.objects.length,
+                  noAnswer: consent.noAnswer.length,
+                  mine,
+                },
+              }
+            : {}),
+        };
+      }),
       clusters: overview ? [] : clusters,
       tags: overview ? [] : tags,
       ...(step?.surface && !overview

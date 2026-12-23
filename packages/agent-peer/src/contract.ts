@@ -13,6 +13,7 @@
 import {
   cadenceStatusOf,
   currentStep,
+  isGuestMember,
   type CadenceStatus,
   type ScoreCriterion,
   type ScoreQuestion,
@@ -53,6 +54,10 @@ export interface ContractChooseInput extends ContractInputBase {
   readonly kind: 'choose';
   readonly options: readonly { readonly id: string; readonly label: string }[];
   readonly over: readonly ContractCard[];
+  /** True when the choice is per-card consent (agree / not-yet / object, ADR 0035 §7). */
+  readonly consent?: true;
+  /** The room's agreed lazy-consent rule, when this async/cohort consent step applies it (ADR 0049). */
+  readonly lazyConsentRule?: { readonly text: string; readonly by?: string };
 }
 
 export interface ContractVoteInput extends ContractInputBase {
@@ -97,11 +102,13 @@ export interface ContractGridInput extends ContractInputBase {
     readonly id: string;
     readonly label: string;
     readonly prompt?: string;
-    readonly cell: 'tick' | 'text' | 'score';
+    readonly cell: 'tick' | 'text' | 'score' | 'person';
   }[];
   readonly scale?: { readonly min: number; readonly max: number };
   /** Maximum length of a text cell (characters). */
   readonly maxText: number;
+  /** The humans a person cell may pick (agents and guests excluded). */
+  readonly people: readonly { readonly id: string; readonly label: string }[];
 }
 
 export type ContractInput =
@@ -261,7 +268,9 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
   const inputs: ContractInput[] = [];
   const unsupported: string[] = [];
   for (const declared of step.artifacts) {
-    if (declared.kind === 'none' || declared.writer === 'facilitator') continue;
+    if (declared.kind === 'none' || declared.writer !== undefined || declared.readOnly === true) {
+      continue;
+    }
     const label = declared.label ?? declared.id;
     const held = declared.held === true;
     const reveal: ContractReveal = held ? (declared.reveal ?? 'release') : 'immediate';
@@ -279,7 +288,8 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           reveal,
         });
         break;
-      case 'choice':
+      case 'choice': {
+        const choiceView = view.choices.find((candidate) => candidate.artifactId === declared.id);
         inputs.push({
           kind: 'choose',
           artifactId: declared.id,
@@ -289,10 +299,15 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
             label: option.label,
           })),
           over: pointersOnly ? [] : cardsOf(view, declared.of),
+          ...(declared.consent === true ? { consent: true as const } : {}),
+          ...(choiceView?.lazyConsentRule !== undefined
+            ? { lazyConsentRule: choiceView.lazyConsentRule }
+            : {}),
           held,
           reveal,
         });
         break;
+      }
       case 'votes':
         inputs.push({
           kind: 'vote',
@@ -373,6 +388,13 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           })),
           ...(grid.scale !== undefined ? { scale: { ...grid.scale } } : {}),
           maxText: GRID_TEXT_MAX,
+          people: [...state.roster]
+            .filter((member) => !member.agent && !isGuestMember(member))
+            .sort(
+              (first, second) =>
+                first.joinedAt - second.joinedAt || first.peer.localeCompare(second.peer),
+            )
+            .map((member) => ({ id: member.peer, label: member.name })),
           held,
           reveal,
         });

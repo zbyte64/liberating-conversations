@@ -98,6 +98,10 @@
     /** Dots this person may still place (the step's allocation minus their cast dots). */
     readonly dotsLeft?: number;
     readonly composerPlaceholder?: string;
+    /** True when this board's artifact is role-scoped and the viewer does not hold the seat. */
+    readonly composerDisabled?: boolean;
+    /** Why the composer is disabled (shown in place of the form's usual prompt). */
+    readonly composerDisabledLabel?: string;
     /** Who sees what this board's composer posts, when the surface knows the step's audience. */
     readonly audience?: Audience;
     readonly audienceLabel?: string;
@@ -138,6 +142,8 @@
     onDot,
     dotsLeft,
     composerPlaceholder = 'Write a note… Enter to post',
+    composerDisabled = false,
+    composerDisabledLabel,
     audience,
     audienceLabel,
     cardExtras,
@@ -554,7 +560,7 @@
   function post(event?: SubmitEvent): void {
     event?.preventDefault();
     const text = draft.trim();
-    if (text === '' || !onAdd) return;
+    if (text === '' || !onAdd || composerDisabled) return;
     awaitCard(text, (card) => {
       if (onDelete === undefined) return;
       pushUndo(`Undo: post "${shortText(text)}"`, () => {
@@ -832,40 +838,47 @@
     {/if}
 
     {#if onAdd && !readOnly}
+      {#if composerDisabled && composerDisabledLabel !== undefined}
+        <p class="composer-writer-note" role="status" data-testid="composer-writer-only">
+          {composerDisabledLabel}
+        </p>
+      {/if}
       <form class="board-composer note-composer" onsubmit={post}>
-        <div class="composer-main">
-          <InkMenu ink={$preferredInk} onPick={chooseInk} />
-          <div class="composer-field">
-            <textarea
-              class="textarea max-h-32 min-h-12 [field-sizing:content] text-base"
-              data-testid="note-input"
-              bind:this={composerEl}
-              bind:value={draft}
-              onkeydown={composerKey}
-              placeholder={composerPlaceholder}
-              maxlength="2000"
-              rows="1"></textarea>
-            <EmojiPicker
-              target={() => composerEl}
-              onInput={(value) => {
-                draft = value;
-              }}
-            />
+        <fieldset class="contents" disabled={composerDisabled}>
+          <div class="composer-main">
+            <InkMenu ink={$preferredInk} onPick={chooseInk} />
+            <div class="composer-field">
+              <textarea
+                class="textarea max-h-32 min-h-12 [field-sizing:content] text-base"
+                data-testid="note-input"
+                bind:this={composerEl}
+                bind:value={draft}
+                onkeydown={composerKey}
+                placeholder={composerPlaceholder}
+                maxlength="2000"
+                rows="1"></textarea>
+              <EmojiPicker
+                target={() => composerEl}
+                onInput={(value) => {
+                  draft = value;
+                }}
+              />
+            </div>
           </div>
-        </div>
-        <button
-          type="submit"
-          class="btn btn-primary btn-circle"
-          data-testid="save-note"
-          aria-label="Post note"
-        >
-          <Plus size={20} aria-hidden="true" />
-        </button>
-        {#if audience}
-          <div class="composer-meta">
-            <AudienceTag {audience} label={audienceLabel} plain />
-          </div>
-        {/if}
+          <button
+            type="submit"
+            class="btn btn-primary btn-circle"
+            data-testid="save-note"
+            aria-label="Post note"
+          >
+            <Plus size={20} aria-hidden="true" />
+          </button>
+          {#if audience}
+            <div class="composer-meta">
+              <AudienceTag {audience} label={audienceLabel} plain />
+            </div>
+          {/if}
+        </fieldset>
       </form>
     {/if}
   </div>

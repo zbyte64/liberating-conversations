@@ -576,6 +576,9 @@
           stepKey={`${view.structureIndex}:${view.stepId}:${view.round}`}
           routing={view.routing}
           myCard={view.myCard}
+          roleHolders={view.roleHolders}
+          canFacilitate={view.canFacilitate}
+          nameOf={(peer) => view.roster.find((member) => member.peer === peer)?.name ?? peer}
           onSaveNote={(artifactId, text, attachedTo, options) =>
             onSaveNote(artifactId, text, attachedTo, undefined, options)}
           {onEditNote}

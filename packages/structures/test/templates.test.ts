@@ -11,10 +11,12 @@ import {
   BRING_ALIGNMENT_TEMPLATE_ID,
   CHOOSE_IDEAS_TEMPLATE_ID,
   CONSENT_ROUND_ID,
+  CIRCLE_MEETING_TEMPLATE_ID,
   CREATIVE_DESTRUCTION_ID,
   DECIDE_TEMPLATE_ID,
   FIFTEEN_PERCENT_SOLUTIONS_ID,
   FISHBOWL_ID,
+  FOCUS_REVIEW_TEMPLATE_ID,
   GET_UNSTUCK_TEMPLATE_ID,
   GROUP_STORY_TEMPLATE_ID,
   HEAR_THE_SPREAD_TEMPLATE_ID,
@@ -26,6 +28,8 @@ import {
   NINE_WHYS_ID,
   ONE_TWO_FOUR_ALL_ID,
   PEER_HELP_TEMPLATE_ID,
+  PICTURE_FORMING_TEMPLATE_ID,
+  PROPOSAL_FORMING_TEMPLATE_ID,
   PURPOSE_TEMPLATE_ID,
   RETROSPECTIVE_TEMPLATE_ID,
   RISK_CHECK_TEMPLATE_ID,
@@ -37,6 +41,7 @@ import {
   CRITICAL_UNCERTAINTIES_ID,
   STATEMENT_BUILDER_ID,
   STRATEGY_CHECK_TEMPLATE_ID,
+  TACTICAL_MEETING_TEMPLATE_ID,
   TEAM_AGREEMENTS_TEMPLATE_ID,
   TEAM_RETRO_TEMPLATE_ID,
   TEMPLATES,
@@ -74,6 +79,11 @@ describe('starter templates', () => {
       BRING_ALIGNMENT_TEMPLATE_ID,
       BLAMELESS_REVIEW_TEMPLATE_ID,
       GROUP_STORY_TEMPLATE_ID,
+      CIRCLE_MEETING_TEMPLATE_ID,
+      TACTICAL_MEETING_TEMPLATE_ID,
+      PROPOSAL_FORMING_TEMPLATE_ID,
+      PICTURE_FORMING_TEMPLATE_ID,
+      FOCUS_REVIEW_TEMPLATE_ID,
     ]);
     for (const id of [
       KICKOFF_TEMPLATE_ID,
@@ -261,7 +271,14 @@ describe('starter templates', () => {
       'decisions',
     ]);
     for (const template of TEMPLATES) {
-      expect(buildTemplate(template).boards, template.id).toEqual(SHIPPED_BOARDS);
+      const boards = buildTemplate(template).boards ?? [];
+      if (template.id === CIRCLE_MEETING_TEMPLATE_ID) {
+        expect(boards, template.id).toEqual(
+          SHIPPED_BOARDS.map((board) => ({ ...board, keep: true })),
+        );
+      } else {
+        expect(boards, template.id).toEqual(SHIPPED_BOARDS);
+      }
     }
   });
 

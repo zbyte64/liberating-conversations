@@ -24,6 +24,7 @@ import PartnerCard from './PartnerCard.svelte';
 import PlacementBoard from './PlacementBoard.svelte';
 import ReckoningBoard from './ReckoningBoard.svelte';
 import ScoreBoard from './ScoreBoard.svelte';
+import SideBoardsSurface from './SideBoardsSurface.svelte';
 import StatementBuilder from './StatementBuilder.svelte';
 import TroikaSeats from './TroikaSeats.svelte';
 import SpecSieve from './SpecSieve.svelte';
@@ -67,6 +68,7 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent | null>> 
   'statement-builder': StatementBuilder,
   'grid-board': GridBoard,
   'score-board': ScoreBoard,
+  'side-boards': SideBoardsSurface,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */
