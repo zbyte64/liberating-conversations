@@ -151,6 +151,7 @@
               class="textarea textarea-sm w-full text-base"
               data-testid="chain-why-input"
               data-note={card.noteId}
+              data-note-composer={artifactId}
               rows="1"
               maxlength="2000"
               placeholder="Why? Add the reason this matters…"
@@ -178,13 +179,18 @@
           </button>
         {/if}
       </div>
-    {:else if owned && last && !readOnly && maxDepth !== undefined && node.depth >= maxDepth}
-      <p class="chain-limit" data-testid="chain-max">Deepest why · {maxDepth} of {maxDepth}</p>
-    {/if}
-    {#if readOnly && last}
-      <p class="chain-read" data-testid="chain-read">Read this card to your partner</p>
     {/if}
   </article>
+  {#if owned && last && !readOnly && maxDepth !== undefined && node.depth >= maxDepth}
+    <div class="note-strip">
+      <p class="chain-limit" data-testid="chain-max">Deepest why · {maxDepth} of {maxDepth}</p>
+    </div>
+  {/if}
+  {#if readOnly && last}
+    <div class="note-strip">
+      <p class="chain-read" data-testid="chain-read">Read this card to your partner</p>
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet branch(node: ChainNode)}
@@ -235,6 +241,7 @@
           id="chain-root-input"
           class="textarea w-full text-base"
           data-testid="chain-root-input"
+          data-note-composer={artifactId}
           rows="2"
           maxlength="2000"
           placeholder="What are you here for? Enter to add your card…"
@@ -327,8 +334,9 @@
     padding-bottom: 0.4rem;
   }
   .chain-card {
-    width: clamp(11rem, 18vw, 15rem);
+    width: var(--note-w);
     max-width: 100%;
+    min-height: var(--note-min-h);
   }
   .chain-text {
     min-width: 0;
@@ -397,6 +405,7 @@
   }
   .chain-ladder.column-view .chain-card {
     width: 100%;
+    min-height: var(--note-col-min-h);
   }
   .chain-ladder.column-view .chain-children {
     padding: 0 0 0 1rem;

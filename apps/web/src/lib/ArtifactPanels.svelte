@@ -275,7 +275,7 @@
         {#if artifact.text}
           {@const valueSymbols = symbolsOf(artifact.text)}
           <article
-            class="note-face"
+            class="note-face panel-note"
             class:held={artifact.held}
             data-testid="artifact-value-card"
             style:background={inkOfCard(artifact, roster)}
@@ -382,7 +382,7 @@
             {#each artifact.entries as entry, position (position)}
               {@const entrySymbols = symbolsOf(entry)}
               <li
-                class="note-face"
+                class="note-face panel-note"
                 data-testid="artifact-entry"
                 style:background={inkOfCard(artifact, roster)}
                 style:--tilt="{tiltOf(`${artifact.artifactId}:${artifact.owner}:${position}`)}deg"
@@ -497,70 +497,72 @@
     {:else}
       {#each choice.cards as card (card.noteId)}
         {@const cardSymbols = symbolsOf(card.text)}
-        <div
-          class="note-face min-w-0"
-          data-testid="choice-card"
-          data-note={card.noteId}
-          style:background={inkOfCard(card, roster)}
-          style:--tilt="{tiltOf(card.noteId)}deg"
-        >
-          {#if cardSymbols !== null}
-            <p class="note-text symbol-text" data-testid="choice-card-text">
-              <span class="symbol-glyphs" aria-hidden="true">
-                {#each cardSymbols as symbol, symbolIndex (symbolIndex)}
-                  <span>{symbol}</span>
-                {/each}
-              </span>
-              <span class="sr-only">{card.text}</span>
-            </p>
-          {:else}
-            <p class="note-text" data-testid="choice-card-text">{card.text}</p>
-          {/if}
-          <footer class="note-foot">
-            <span class="note-author">{card.owner === ownPeerId ? 'You' : card.ownerName}</span>
-          </footer>
-          <div class="flex flex-wrap gap-2" role="group" aria-label={`Choose for ${card.text}`}>
-            {#each choice.options as option (option.id)}
-              <button
-                type="button"
-                class="btn btn-sm"
-                class:btn-primary={card.mine === option.id}
-                aria-pressed={card.mine === option.id}
-                disabled={choice.readOnly === true || choice.hidden === true}
-                data-testid="choice-option"
-                data-option={option.id}
-                onclick={() =>
-                  onChoose(
-                    choice.artifactId,
-                    card.noteId,
-                    card.mine === option.id ? null : option.id,
-                  )}
-              >
-                {optionLabel(choice, option)}
-              </button>
-            {/each}
-          </div>
-          {#if choice.consent && card.outcome !== undefined}
-            <p class="text-sm font-semibold" data-testid="consent-outcome">
-              {card.outcome === 'agreed'
-                ? 'Agreed'
-                : card.outcome === 'objected'
-                  ? 'Objected'
-                  : card.outcome === 'unanswered'
-                    ? 'No one responded'
-                    : 'Waiting for the reveal'}
-            </p>
-          {/if}
-          {#if choice.revealed}
-            <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="choice-tallies">
-              {#each card.tallies as tally (tally.option)}
-                <li data-testid="choice-tally" data-option={tally.option}>
-                  {optionLabel(choice, { id: tally.option, label: tally.label })}:
-                  <strong>{tally.count}</strong>
-                </li>
+        <div class="note-unit" data-testid="choice-card" data-note={card.noteId}>
+          <article
+            class="note-face panel-note min-w-0"
+            style:background={inkOfCard(card, roster)}
+            style:--tilt="{tiltOf(card.noteId)}deg"
+          >
+            {#if cardSymbols !== null}
+              <p class="note-text symbol-text" data-testid="choice-card-text">
+                <span class="symbol-glyphs" aria-hidden="true">
+                  {#each cardSymbols as symbol, symbolIndex (symbolIndex)}
+                    <span>{symbol}</span>
+                  {/each}
+                </span>
+                <span class="sr-only">{card.text}</span>
+              </p>
+            {:else}
+              <p class="note-text" data-testid="choice-card-text">{card.text}</p>
+            {/if}
+            <footer class="note-foot">
+              <span class="note-author">{card.owner === ownPeerId ? 'You' : card.ownerName}</span>
+            </footer>
+          </article>
+          <div class="note-strip">
+            <div class="flex flex-wrap gap-2" role="group" aria-label={`Choose for ${card.text}`}>
+              {#each choice.options as option (option.id)}
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  class:btn-primary={card.mine === option.id}
+                  aria-pressed={card.mine === option.id}
+                  disabled={choice.readOnly === true || choice.hidden === true}
+                  data-testid="choice-option"
+                  data-option={option.id}
+                  onclick={() =>
+                    onChoose(
+                      choice.artifactId,
+                      card.noteId,
+                      card.mine === option.id ? null : option.id,
+                    )}
+                >
+                  {optionLabel(choice, option)}
+                </button>
               {/each}
-            </ul>
-          {/if}
+            </div>
+            {#if choice.consent && card.outcome !== undefined}
+              <p class="text-sm font-semibold" data-testid="consent-outcome">
+                {card.outcome === 'agreed'
+                  ? 'Agreed'
+                  : card.outcome === 'objected'
+                    ? 'Objected'
+                    : card.outcome === 'unanswered'
+                      ? 'No one responded'
+                      : 'Waiting for the reveal'}
+              </p>
+            {/if}
+            {#if choice.revealed}
+              <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="choice-tallies">
+                {#each card.tallies as tally (tally.option)}
+                  <li data-testid="choice-tally" data-option={tally.option}>
+                    {optionLabel(choice, { id: tally.option, label: tally.label })}:
+                    <strong>{tally.count}</strong>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
         </div>
       {/each}
     {/if}
@@ -575,6 +577,8 @@
       sealed={sealed.find((entry) => entry.artifactId === score.artifactId)}
       {ownPeerId}
       {onScore}
+      {roster}
+      {artifacts}
     />
   </div>
 {/each}
@@ -603,74 +607,76 @@
     {:else}
       {#each placement.cards as card (card.noteId)}
         {@const cardSymbols = symbolsOf(card.text)}
-        <div
-          class="note-face min-w-0"
-          data-testid="placement-card"
-          data-note={card.noteId}
-          style:background={inkOfCard(card, roster)}
-          style:--tilt="{tiltOf(card.noteId)}deg"
-        >
-          {#if cardSymbols !== null}
-            <p class="note-text symbol-text" data-testid="placement-card-text">
-              <span class="symbol-glyphs" aria-hidden="true">
-                {#each cardSymbols as symbol, symbolIndex (symbolIndex)}
-                  <span>{symbol}</span>
-                {/each}
-              </span>
-              <span class="sr-only">{card.text}</span>
-            </p>
-          {:else}
-            <p class="note-text" data-testid="placement-card-text">{card.text}</p>
-          {/if}
-          <footer class="note-foot">
-            <span class="note-author">{card.owner === ownPeerId ? 'You' : card.ownerName}</span>
-          </footer>
-          {#each placement.axes as axis (axis)}
-            {@const spread = card.spread[axis]}
-            <label class="flex min-w-0 flex-col gap-1">
-              <span class="text-sm font-semibold">
-                {axis}
-                <span class="opacity-70" data-testid="placement-value">
-                  {percent(card.mine?.[axis])}
+        <div class="note-unit" data-testid="placement-card" data-note={card.noteId}>
+          <article
+            class="note-face panel-note min-w-0"
+            style:background={inkOfCard(card, roster)}
+            style:--tilt="{tiltOf(card.noteId)}deg"
+          >
+            {#if cardSymbols !== null}
+              <p class="note-text symbol-text" data-testid="placement-card-text">
+                <span class="symbol-glyphs" aria-hidden="true">
+                  {#each cardSymbols as symbol, symbolIndex (symbolIndex)}
+                    <span>{symbol}</span>
+                  {/each}
                 </span>
-              </span>
-              <input
-                type="range"
-                class="range range-sm w-full"
-                min="0"
-                max="1"
-                step="0.01"
-                value={card.mine?.[axis] ?? 0.5}
-                aria-label={`${card.text}: ${axis}`}
-                aria-valuetext={percent(card.mine?.[axis])}
-                data-testid="placement-slider"
-                data-axis={axis}
-                onchange={(event) =>
-                  onPlaceCard(placement.artifactId, card.noteId, {
-                    [axis]: Number(event.currentTarget.value),
-                  })}
-              />
-              {#if placement.revealed && spread !== undefined && spread.count > 0}
-                <span class="text-xs opacity-75" data-testid="placement-spread">
-                  {spread.count} placed, {Math.round((spread.min ?? 0) * 100)}%–{Math.round(
-                    (spread.max ?? 0) * 100,
-                  )}%
+                <span class="sr-only">{card.text}</span>
+              </p>
+            {:else}
+              <p class="note-text" data-testid="placement-card-text">{card.text}</p>
+            {/if}
+            <footer class="note-foot">
+              <span class="note-author">{card.owner === ownPeerId ? 'You' : card.ownerName}</span>
+            </footer>
+          </article>
+          <div class="note-strip">
+            {#each placement.axes as axis (axis)}
+              {@const spread = card.spread[axis]}
+              <label class="flex min-w-0 flex-col gap-1">
+                <span class="text-sm font-semibold">
+                  {axis}
+                  <span class="opacity-70" data-testid="placement-value">
+                    {percent(card.mine?.[axis])}
+                  </span>
                 </span>
-              {/if}
-            </label>
-          {/each}
-          {#if card.mine !== null}
-            <p>
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost"
-                data-testid="placement-clear"
-                onclick={() => onPlaceCard(placement.artifactId, card.noteId, null)}
-              >
-                Take my placement off
-              </button>
-            </p>
-          {/if}
+                <input
+                  type="range"
+                  class="range range-sm w-full"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={card.mine?.[axis] ?? 0.5}
+                  aria-label={`${card.text}: ${axis}`}
+                  aria-valuetext={percent(card.mine?.[axis])}
+                  data-testid="placement-slider"
+                  data-axis={axis}
+                  onchange={(event) =>
+                    onPlaceCard(placement.artifactId, card.noteId, {
+                      [axis]: Number(event.currentTarget.value),
+                    })}
+                />
+                {#if placement.revealed && spread !== undefined && spread.count > 0}
+                  <span class="text-xs opacity-75" data-testid="placement-spread">
+                    {spread.count} placed, {Math.round((spread.min ?? 0) * 100)}%–{Math.round(
+                      (spread.max ?? 0) * 100,
+                    )}%
+                  </span>
+                {/if}
+              </label>
+            {/each}
+            {#if card.mine !== null}
+              <p>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  data-testid="placement-clear"
+                  onclick={() => onPlaceCard(placement.artifactId, card.noteId, null)}
+                >
+                  Take my placement off
+                </button>
+              </p>
+            {/if}
+          </div>
         </div>
       {/each}
     {/if}
@@ -694,7 +700,7 @@
             {#each cluster.members as member, memberIndex (memberIndex)}
               {@const memberSymbols = symbolsOf(member.text)}
               <li
-                class="note-face"
+                class="note-face panel-note"
                 data-testid="cluster-member"
                 style:background={inkOfCard(
                   {
@@ -761,7 +767,7 @@
           {#each entries as entry, entryIndex (entryIndex)}
             {@const entrySymbols = symbolsOf(entry)}
             <li
-              class="note-face"
+              class="note-face panel-note"
               data-testid="dot-entry"
               style:background={inkOfCard(candidate, roster)}
               style:--tilt="{tiltOf(

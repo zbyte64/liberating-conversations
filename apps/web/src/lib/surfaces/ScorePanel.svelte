@@ -4,7 +4,7 @@
   // the spread per criterion first and the derived total only as a sort key. An anonymous
   // survey shows names never, only totals; only the host's device and its standby hold the
   // raw answers.
-  import type { ScoreView, SealedView } from '@libcon/agent-peer';
+  import type { ArtifactView, ScoreView, SealedView } from '@libcon/agent-peer';
   import {
     anonymousSurveyHiddenLine,
     formatSpread,
@@ -16,6 +16,7 @@
   import { sealedSentence } from '#lib/surfaces/sealed';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { inkOfCard, tiltOf, type InkMember } from './board';
   import type { SurfaceProps } from './props';
 
   interface Props {
@@ -27,6 +28,10 @@
     readonly onScore: SurfaceProps['onScore'];
     /** A read-only surface (a review step) shows the spread without answer controls. */
     readonly readOnly?: boolean;
+    /** The room's replicated roster, so each option carries its author's ink. */
+    readonly roster?: readonly InkMember[];
+    /** The step's artifacts, for a card's chosen ink when it has one. */
+    readonly artifacts?: readonly ArtifactView[];
   }
 
   let {
@@ -36,7 +41,20 @@
     ownPeerId,
     onScore,
     readOnly = false,
+    roster = [],
+    artifacts = [],
   }: Props = $props();
+
+  /** The ink of one scoring card: its author's (or chosen) ink, like the note it came from. */
+  function inkFor(item: ScoreView['items'][number]): string {
+    const card = artifacts.find(
+      (artifact) =>
+        artifact.kind === 'notes' &&
+        artifact.noteId === item.key &&
+        (item.owner === undefined || artifact.owner === item.owner),
+    );
+    return inkOfCard(card ?? { owner: item.owner ?? '' }, roster);
+  }
 
   /** A glyph paired with every RAG word, so the level never relies on colour alone. */
   function levelGlyph(value: ScoreValue): string {
@@ -94,66 +112,70 @@
       <ul class="flex min-w-0 flex-col gap-3" data-testid="score-cards">
         {#each score.items as item (item.key)}
           {@const symbols = symbolsOf(item.text)}
-          <li
-            class="note-face flex min-w-0 flex-col gap-2"
-            data-testid="score-card"
-            data-note={item.key}
-          >
-            <p class="note-text" data-testid="score-card-text">
-              {#if symbols}
-                <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
-                <span class="sr-only">{item.text}</span>
-              {:else}
-                {item.text}
-              {/if}
-            </p>
-            <footer class="note-foot">
-              <span class="note-author">
-                {item.owner === ownPeerId ? 'You' : (item.ownerName ?? '')}
-              </span>
-            </footer>
-            {#each score.criteria as criterion (criterion.id)}
-              <div
-                class="prompt-stack"
-                role="group"
-                aria-label={`${item.text}: ${criterion.label}`}
-                data-testid="score-criterion"
-                data-criterion={criterion.id}
-              >
-                <ZonePrompt
-                  {structureId}
-                  groupId={`${score.artifactId}:${item.key}:${criterion.id}`}
-                  label={criterion.label}
-                  prompt={criterion.low !== undefined || criterion.high !== undefined
-                    ? `${criterion.low ?? ''} to ${criterion.high ?? ''}`
-                    : undefined}
-                  level={4}
-                  answers={false}
-                />
-                <div class="flex flex-wrap gap-1.5">
-                  {#each levels as level (String(level))}
-                    <button
-                      type="button"
-                      class="score-level"
-                      class:btn-primary={item.mine[criterion.id] === level}
-                      class:active={item.mine[criterion.id] === level}
-                      aria-pressed={item.mine[criterion.id] === level}
-                      aria-label={`${criterion.label}: ${levelText(level)}`}
-                      data-testid="score-level"
-                      data-level={String(level)}
-                      onclick={() =>
-                        onScore(score.artifactId, {
-                          noteId: item.key,
-                          criterion: criterion.id,
-                          value: level,
-                        })}
-                    >
-                      {levelText(level)}
-                    </button>
-                  {/each}
+          <li class="note-unit" data-testid="score-card" data-note={item.key}>
+            <article
+              class="note-face panel-note"
+              style:background={inkFor(item)}
+              style:--tilt="{tiltOf(item.key)}deg"
+            >
+              <p class="note-text" data-testid="score-card-text">
+                {#if symbols}
+                  <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                  <span class="sr-only">{item.text}</span>
+                {:else}
+                  {item.text}
+                {/if}
+              </p>
+              <footer class="note-foot">
+                <span class="note-author">
+                  {item.owner === ownPeerId ? 'You' : (item.ownerName ?? '')}
+                </span>
+              </footer>
+            </article>
+            <div class="note-strip">
+              {#each score.criteria as criterion (criterion.id)}
+                <div
+                  class="prompt-stack"
+                  role="group"
+                  aria-label={`${item.text}: ${criterion.label}`}
+                  data-testid="score-criterion"
+                  data-criterion={criterion.id}
+                >
+                  <ZonePrompt
+                    {structureId}
+                    groupId={`${score.artifactId}:${item.key}:${criterion.id}`}
+                    label={criterion.label}
+                    prompt={criterion.low !== undefined || criterion.high !== undefined
+                      ? `${criterion.low ?? ''} to ${criterion.high ?? ''}`
+                      : undefined}
+                    level={4}
+                    answers={false}
+                  />
+                  <div class="flex flex-wrap gap-1.5">
+                    {#each levels as level (String(level))}
+                      <button
+                        type="button"
+                        class="score-level"
+                        class:btn-primary={item.mine[criterion.id] === level}
+                        class:active={item.mine[criterion.id] === level}
+                        aria-pressed={item.mine[criterion.id] === level}
+                        aria-label={`${criterion.label}: ${levelText(level)}`}
+                        data-testid="score-level"
+                        data-level={String(level)}
+                        onclick={() =>
+                          onScore(score.artifactId, {
+                            noteId: item.key,
+                            criterion: criterion.id,
+                            value: level,
+                          })}
+                      >
+                        {levelText(level)}
+                      </button>
+                    {/each}
+                  </div>
                 </div>
-              </div>
-            {/each}
+              {/each}
+            </div>
           </li>
         {/each}
       </ul>
@@ -204,42 +226,50 @@
         {#each score.items as item (item.key)}
           {@const spreadSymbols = symbolsOf(item.text)}
           <li
-            class="note-face flex min-w-0 flex-col gap-2"
+            class="note-unit"
             data-testid="score-spread-card"
             data-note={item.key}
             data-rank={item.rank}
           >
-            <p class="note-text" data-testid="score-card-text">
-              {#if spreadSymbols}
-                <span class="note-symbol" aria-hidden="true">{spreadSymbols.join(' ')}</span>
-                <span class="sr-only">{item.text}</span>
-              {:else}
-                {item.text}
-              {/if}
-            </p>
-            <footer class="note-foot">
-              <span class="note-author">
-                {item.owner === ownPeerId ? 'You' : (item.ownerName ?? '')}
-              </span>
-            </footer>
-            <ul class="flex min-w-0 flex-col gap-1 text-sm" data-testid="score-spread-criteria">
-              {#each item.spreads as spread (spread.id)}
-                <li
-                  class="flex min-w-0 flex-wrap items-baseline gap-x-2"
-                  data-testid="score-spread"
-                >
-                  <span class="font-semibold">{spread.label}:</span>
-                  <span class="tabular opacity-85">
-                    {spread.count === 0 ? 'No scores yet' : formatSpread(score.scale, spread)}
-                  </span>
-                </li>
-              {/each}
-            </ul>
-            {#if item.total !== undefined}
-              <p class="text-xs opacity-70" data-testid="score-total">
-                Total (sort key only): <strong class="tabular">{item.total}</strong>
+            <article
+              class="note-face panel-note"
+              style:background={inkFor(item)}
+              style:--tilt="{tiltOf(item.key)}deg"
+            >
+              <p class="note-text" data-testid="score-card-text">
+                {#if spreadSymbols}
+                  <span class="note-symbol" aria-hidden="true">{spreadSymbols.join(' ')}</span>
+                  <span class="sr-only">{item.text}</span>
+                {:else}
+                  {item.text}
+                {/if}
               </p>
-            {/if}
+              <footer class="note-foot">
+                <span class="note-author">
+                  {item.owner === ownPeerId ? 'You' : (item.ownerName ?? '')}
+                </span>
+              </footer>
+            </article>
+            <div class="note-strip">
+              <ul class="flex min-w-0 flex-col gap-1 text-sm" data-testid="score-spread-criteria">
+                {#each item.spreads as spread (spread.id)}
+                  <li
+                    class="flex min-w-0 flex-wrap items-baseline gap-x-2"
+                    data-testid="score-spread"
+                  >
+                    <span class="font-semibold">{spread.label}:</span>
+                    <span class="tabular opacity-85">
+                      {spread.count === 0 ? 'No scores yet' : formatSpread(score.scale, spread)}
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+              {#if item.total !== undefined}
+                <p class="text-xs opacity-70" data-testid="score-total">
+                  Total (sort key only): <strong class="tabular">{item.total}</strong>
+                </p>
+              {/if}
+            </div>
           </li>
         {/each}
       </ol>

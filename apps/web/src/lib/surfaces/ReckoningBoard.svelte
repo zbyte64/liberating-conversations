@@ -262,6 +262,7 @@
             id="way-input"
             class="textarea w-full"
             data-testid="way-input"
+            data-note-composer={WAYS_ID}
             rows="2"
             maxlength="2000"
             bind:value={draft}></textarea>
@@ -331,6 +332,7 @@
                         <textarea
                           class="textarea w-full"
                           data-testid="edit-way-input"
+                          data-note-edit
                           rows="2"
                           maxlength="2000"
                           bind:value={wayEdit}
@@ -444,6 +446,7 @@
                               <textarea
                                 class="textarea w-full"
                                 data-testid="first-step-edit-input"
+                                data-note-edit
                                 rows="2"
                                 maxlength="240"
                                 bind:value={stepEdit}
@@ -519,6 +522,7 @@
                         <textarea
                           class="textarea w-full"
                           data-testid="first-step-field"
+                          data-note-composer={FIRST_STEPS_ID}
                           rows="2"
                           maxlength="240"
                           aria-label="First step for: {card.text}"

@@ -22,6 +22,15 @@
 
 /* Shadows are theme tokens: motion.ts lifts and sets cards to these, so light and dark agree. */
 :root {
+  /* One post-it size everywhere (DESIGN.md Sticky note): viewport-relative so a card keeps its
+   * shape from step to step, whatever panel, board, wall or summary holds it. */
+  --note-w: clamp(12rem, 26vw, 22rem);
+  --note-min-h: 7.75rem;
+  /* The column view (the simple view): every column card has one width, slightly narrower
+   * than the narrowest column container on a 412px phone (measure: 334px), and one minimum
+   * height so the same note keeps its shape from step to step in every column. */
+  --note-col-w: min(36rem, calc(100vw - 5.5rem));
+  --note-col-min-h: 7.75rem;
   --shadow-paper: 0 1px 2px rgb(20 22 31 / 0.14), 0 6px 14px -6px rgb(20 22 31 / 0.25);
   --shadow-lifted: 0 2px 4px rgb(20 22 31 / 0.18), 0 16px 30px -10px rgb(20 22 31 / 0.4);
 }
@@ -81,7 +90,7 @@
   display: grid;
   /* Cards grow with the board: a wide screen gets fewer, larger cards per row, never a
    * scatter of small ones in an empty field. */
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(12rem, 22cqi, 19rem)), 1fr));
+  grid-template-columns: repeat(auto-fill, min(100%, var(--note-w)));
   /* Rows take the card's content height, never the card's minimum: a long note grows its row
    * instead of spilling onto the dot and claim controls of the card below. */
   grid-auto-rows: max-content;
@@ -163,7 +172,13 @@
 }
 
 .board-tray .sticky-note {
-  width: 11rem;
+  width: min(100%, var(--note-w));
+}
+
+/* A card face with step-specific widgets in a strip beneath it (outside the face). */
+.board-tray .note-unit {
+  flex: 0 0 auto;
+  width: min(100%, var(--note-w));
 }
 
 /* On a phone the tray is one horizontally scrolling row of compact chips, so three or four
@@ -187,6 +202,10 @@
     padding-bottom: 0.15rem;
     overflow-x: auto;
     overscroll-behavior-x: contain;
+  }
+
+  .board-tray .note-unit {
+    width: 8rem;
   }
 
   .board-tray .sticky-note {
@@ -327,9 +346,9 @@
 
 /* A board card is a flow item or an absolutely placed card; its face is the shared one above. */
 .sticky-note {
-  width: auto;
+  width: min(100%, var(--note-w));
   max-width: none;
-  min-height: clamp(6.5rem, 11cqi, 9rem);
+  min-height: var(--note-min-h);
   transition: box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
   cursor: grab;
   touch-action: none;
@@ -343,6 +362,56 @@
   position: absolute;
   width: clamp(11rem, 20cqi, 18rem);
   max-width: 44%;
+}
+
+/* A placed card — and a card in a placed reply stack — scales with its diagram, the one
+ * deliberate exception to the fixed card size. */
+.sticky-note.placed,
+.note-stack.placed .sticky-note {
+  min-height: clamp(6.5rem, 11cqi, 9rem);
+}
+
+/* A card face plus its step-specific strip: the strip sits directly under the face, never
+ * inside it, so the face keeps the same box on every step. */
+.note-unit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.note-board.diagram .note-unit.placed {
+  position: absolute;
+  width: var(--placed-card-width);
+  max-width: none;
+}
+
+.note-unit.placed > .sticky-note.placed {
+  position: relative;
+}
+
+.note-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  width: min(100%, var(--note-w));
+  max-width: none;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.note-strip:empty {
+  display: none;
+}
+
+.prompt-poster-board > [data-column] .note-strip,
+.artifacts-column .note-strip,
+.fifteen-card[data-column] .note-strip,
+.w3-ladder[data-column] .note-strip,
+.chatterfall[data-column] .note-strip,
+.side-boards[data-column] .note-strip {
+  width: min(100%, var(--note-col-w));
 }
 
 /* The column view (the simple view): one full-width column of cards, mine first (NoteBoard
@@ -374,10 +443,43 @@
   overflow: visible;
 }
 
-.note-board[data-column] .sticky-note {
-  width: 100%;
-  min-height: 0;
+/* In the column view every card has the one column width, centred, and the one minimum height,
+ * whichever surface's container holds it on the phone. A placed diagram card keeps its own
+ * geometry width (it is not one of these selectors). */
+.note-board[data-column] .sticky-note,
+.prompt-poster-board > [data-column] :is(.note-face, .panel-note),
+.artifacts-column :is(.panel-note, .note-face),
+.summary-screen[data-column] .summary-card,
+.fifteen-card[data-column] :is(.sticky-note, .note-face),
+.w3-ladder[data-column] .rung-note,
+.chatterfall[data-column] .wall-note,
+.side-boards[data-column] .board-note {
+  width: min(100%, var(--note-col-w)) !important;
+  max-width: none !important;
+  margin-inline: auto;
+  min-height: var(--note-col-min-h) !important;
+}
+
+/* A reply stack itself takes the column width, so its root card and its tucked replies share
+ * one centred column. */
+.note-board[data-column] .note-stack,
+.artifacts-column .note-stack,
+.summary-screen[data-column] .note-stack,
+.fifteen-card[data-column] .note-stack,
+.w3-ladder[data-column] .note-stack,
+.side-boards[data-column] .note-stack {
+  width: min(100%, var(--note-col-w)) !important;
+  max-width: none !important;
+  margin-inline: auto;
+}
+
+/* Generic-step cards and the summary use the same card face and the same two tokens; in the
+ * column view they, like a board's cards, fill the column and stand straight. */
+.panel-note,
+.summary-card {
+  width: min(100%, var(--note-w));
   max-width: none;
+  min-height: var(--note-min-h);
 }
 
 .board-frame[data-column] :is(.sticky-note, .note-face) {
@@ -401,6 +503,46 @@
     .board-composer .btn-circle,
     .sticky-note .btn
   ) {
+  min-height: 2.75rem;
+}
+
+/* Replies keep their tuck under the card above in the column view; a full-width reply would
+ * spill past its own indent. */
+.board-frame[data-column] .note-stack > * + *,
+.artifacts-column .note-stack > * + *,
+.summary-screen[data-column] .note-stack > * + *,
+.fifteen-card[data-column] .note-stack > * + *,
+.w3-ladder[data-column] .note-stack > * + *,
+.side-boards[data-column] .note-stack > * + * {
+  width: calc(100% - 1.25rem) !important;
+}
+
+/* In the column view every card's text and foot keep a 44px row whether or not the card has
+ * controls, so the same note is the same height on a board, in a generic panel and in the
+ * summary. */
+:is(
+    .board-frame[data-column],
+    .artifacts-column,
+    .summary-screen[data-column],
+    .chatterfall[data-column],
+    .fifteen-card[data-column],
+    .side-boards[data-column]
+  )
+  :is(.sticky-note, .note-face)
+  .note-text {
+  min-height: 2.75rem;
+}
+
+:is(
+    .board-frame[data-column],
+    .artifacts-column,
+    .summary-screen[data-column],
+    .chatterfall[data-column],
+    .fifteen-card[data-column],
+    .side-boards[data-column]
+  )
+  :is(.sticky-note, .note-face)
+  .note-foot {
   min-height: 2.75rem;
 }
 
@@ -711,7 +853,7 @@
   min-height: 0;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  grid-template-columns: repeat(auto-fill, min(100%, var(--note-w)));
   gap: 0.75rem;
   align-content: start;
   padding: 0.25rem;
@@ -859,7 +1001,7 @@
 }
 
 .rung-note {
-  width: 12rem;
+  width: min(100%, var(--note-w));
 }
 
 .rung-form {
@@ -957,6 +1099,29 @@
 .surface > .board-frame {
   flex: 1 1 0;
   min-height: 8rem;
+}
+
+/* The person's own earlier cards on a running step sit below the step's surface and flow at
+ * their natural height; the stage scrolls rather than the surface collapsing under them. */
+.earlier-notes {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.earlier-notes .board-frame {
+  height: auto;
+}
+
+.earlier-notes .board-wrap {
+  flex: none;
+}
+
+.earlier-notes .note-board {
+  flex: none;
+  overflow: visible;
 }
 
 /* A prompt stack around a board takes the space the board used to take, so its prompt card
@@ -1069,7 +1234,7 @@
 }
 
 .fifteen-note {
-  width: 12rem;
+  width: min(100%, var(--note-w));
 }
 
 .fifteen-note.shared {

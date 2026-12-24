@@ -12,6 +12,7 @@
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
   import { formatDuration, nextSuggestions, palette, type PaletteEntry } from '#lib/builder';
   import { longPressTip } from '#lib/ui/tip';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
 
   // The screen shown between two structures of an LS string (ROADMAP Phase 3, bullet 5).
   //
@@ -139,6 +140,8 @@
   // Finishing a structure replaces the console button with this screen; keep focus on the screen.
   onMount(() => heading?.focus());
 
+  const column = $derived(viewPrefs.column);
+
   const structureCategory = $derived(categoryOf(summary.structureId));
   const nextCategory = $derived(
     summary.next === null ? null : categoryOf(summary.next.structureId),
@@ -165,8 +168,9 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <section
-  class="flex flex-col gap-6 px-4 pt-6 pb-8 md:gap-8 md:px-8 md:pt-10"
+  class="summary-screen flex flex-col gap-6 px-4 pt-6 pb-8 md:gap-8 md:px-8 md:pt-10"
   aria-labelledby="summary-heading"
+  data-column={column ? '' : undefined}
   data-testid="summary-screen"
 >
   <header class="flex flex-col gap-3">
@@ -237,7 +241,9 @@
       })),
     )}
     <ul
-      class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] items-start gap-3"
+      class={column
+        ? 'grid grid-cols-1 items-start gap-3'
+        : 'grid grid-cols-[repeat(auto-fill,min(100%,var(--note-w)))] items-start gap-3'}
       data-testid="{prefix}s"
     >
       {#each stacks as stack (stack.root.noteId)}

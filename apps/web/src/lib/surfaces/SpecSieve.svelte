@@ -257,6 +257,7 @@
           id="spec-input"
           class="textarea w-full"
           data-testid="spec-input"
+          data-note-composer={SPECS_ID}
           rows="2"
           maxlength="2000"
           bind:value={draft}></textarea>
@@ -302,6 +303,7 @@
                   <textarea
                     class="textarea w-full"
                     data-testid="edit-spec-input"
+                    data-note-edit
                     rows="2"
                     maxlength="2000"
                     bind:value={editText}

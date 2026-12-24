@@ -10,10 +10,11 @@
   import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
 
-  import type { SurfaceProps } from './props';
+  import { asCard, type SurfaceProps } from './props';
   import { budgetState, type BudgetVotes } from './budget';
   import { cardVoteState, placementVoteTarget, rankPicks } from './placement-votes';
   import { revealOpenPhrase, sealedOf, sealedSentence } from './sealed';
+  import NoteBoard from './NoteBoard.svelte';
   import StepComposer from '../room/StepComposer.svelte';
   import { getUndoContext } from '../ui/undo.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
@@ -673,146 +674,159 @@
   }))}
   {@const symbols = symbolsOf(card.text)}
   {@const zoneId = myValues === undefined ? undefined : zoneOfCard(placement, card, axes)}
-  <li class="placement-card" data-testid="placement-card" data-note={card.noteId}>
-    <p class="placement-card-title">
-      <span class="placement-marker">{index + 1}</span>
-      <span>
+  <li class="placement-card note-unit" data-testid="placement-card" data-note={card.noteId}>
+    <article
+      class="note-face panel-note"
+      style:background={inkOfCard(card, view.roster)}
+      style:--tilt="{tiltOf(card.noteId)}deg"
+    >
+      <p class="note-text" data-testid="placement-card-text">
         {#if symbols}
           <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
           <span class="sr-only">{card.text}</span>
         {:else}
           {card.text}
         {/if}
-      </span>
-    </p>
-    {#if myValues !== undefined}
-      <p class="text-xs opacity-75" data-testid="placement-mine">
-        {scope === 'group' ? 'Your group: ' : 'You: '}{pointText(myValues, axes)}
       </p>
-      <button
-        type="button"
-        class="btn btn-ghost btn-xs self-start"
-        data-testid="placement-clear"
-        onclick={() => clearPlacement(placement, card)}
-      >
-        Take it off the plane
-      </button>
-    {:else}
-      <p class="text-xs opacity-75" data-testid="placement-mine">
-        {scope === 'group'
-          ? 'Your group has not placed this yet.'
-          : 'You have not placed this yet.'}
-      </p>
-    {/if}
-    {#if inColumn}
-      {#if myValues === undefined}
-        <span class="sr-only" data-testid="placement-unplaced" data-note={card.noteId}>
-          Not placed yet
+      <footer class="note-foot">
+        <span class="note-author">
+          {card.owner === ownPeerId ? 'You' : card.ownerName}
         </span>
-      {/if}
-      {#if declaredZones.length > 0}
-        <label class="placement-move">
-          <span class="label-caps">Move to…</span>
-          <select
-            class="select select-sm"
-            data-testid="placement-move"
-            aria-label={`Move ${card.text} to a place`}
-            value={zoneId ?? ''}
-            onchange={(event) => moveToZone(placement, card, axes, event.currentTarget.value)}
-          >
-            <option value="">Not placed yet</option>
-            {#each declaredZones as zone (zone.id)}
-              <option value={zone.id}>{zone.label.replace(/\n/g, ' ')}</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-      {#if placement.axes.length > 0}
-        <div class="placement-sliders" role="group" aria-label={`Position of ${card.text}`}>
-          {#each placement.axes as axis (axis)}
-            {@const value = myValues?.[axis] ?? 0.5}
-            <label class="placement-slider">
-              <span>{axisName(board, axis)}</span>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                step="1"
-                value={Math.round(value * 100)}
-                aria-label={`${axisName(board, axis)} for ${card.text}`}
-                aria-valuetext={myValues === undefined
-                  ? 'Not placed yet'
-                  : `${Math.round(value * 100)}%`}
-                onchange={(event) =>
-                  moveAxis(placement, card, axis, Number(event.currentTarget.value) / 100)}
-              />
-              <span class="tabular">
-                {myValues === undefined ? '—' : `${Math.round(value * 100)}%`}
-              </span>
-            </label>
-          {/each}
-        </div>
-      {/if}
-    {/if}
-    {#if placement.revealed}
-      {#each summaries as { axis, summary } (axis)}
-        <p class="placement-spread text-xs" data-testid="placement-spread" data-axis={axis}>
-          {spreadText(summary, axis, card)}
+      </footer>
+    </article>
+    <div class="note-strip placement-strip">
+      <p class="placement-card-title">
+        <span class="placement-marker">{index + 1}</span>
+      </p>
+      {#if myValues !== undefined}
+        <p class="text-xs opacity-75" data-testid="placement-mine">
+          {scope === 'group' ? 'Your group: ' : 'You: '}{pointText(myValues, axes)}
         </p>
-      {/each}
-    {/if}
-    {#if votesId !== undefined}
-      {@const vote = voteFor(placement, card)}
-      <div class="placement-vote-row" data-testid="placement-vote" data-note={card.noteId}>
-        {#if voteBudget.budget}
-          <button
-            type="button"
-            class="placement-vote-dot"
-            data-testid="placement-vote-dot"
-            aria-label={`Put ${voteBudget.chipLabel} on ${card.text}`}
-            disabled={!vote.canAdd}
-            onclick={() => castVote(placement, card)}
-          >
-            <span class="placement-vote-mark" aria-hidden="true"></span>
-            {voteBudget.chipLabel}
-          </button>
-          {#if vote.mine}
-            <button
-              type="button"
-              class="btn btn-ghost btn-xs"
-              data-testid="placement-vote-remove"
-              aria-label={`Take a dot back from ${card.text}`}
-              disabled={votesLocked}
-              onclick={() => castVote(placement, card, true)}
-            >
-              Take back
-            </button>
-          {/if}
-        {:else}
-          <button
-            type="button"
-            class="placement-vote-dot"
-            class:on={vote.mine}
-            data-testid="placement-vote-dot"
-            aria-pressed={vote.mine}
-            aria-label={vote.mine
-              ? `Take your dot back from ${card.text}`
-              : `Give a dot to ${card.text}`}
-            disabled={(!vote.mine && !vote.canAdd) || (votesLocked && vote.mine)}
-            onclick={() => castVote(placement, card)}
-          >
-            <span class="placement-vote-mark" aria-hidden="true"></span>
-            {vote.mine ? 'Your dot' : 'Give a dot'}
-          </button>
-        {/if}
-        {#if votesRevealed}
-          <span class="placement-vote-count" data-testid="placement-vote-count">
-            {vote.dots}
-            {vote.dots === 1 ? 'dot' : 'dots'}
+        <button
+          type="button"
+          class="btn btn-ghost btn-xs self-start"
+          data-testid="placement-clear"
+          onclick={() => clearPlacement(placement, card)}
+        >
+          Take it off the plane
+        </button>
+      {:else}
+        <p class="text-xs opacity-75" data-testid="placement-mine">
+          {scope === 'group'
+            ? 'Your group has not placed this yet.'
+            : 'You have not placed this yet.'}
+        </p>
+      {/if}
+      {#if inColumn}
+        {#if myValues === undefined}
+          <span class="sr-only" data-testid="placement-unplaced" data-note={card.noteId}>
+            Not placed yet
           </span>
         {/if}
-      </div>
-    {/if}
+        {#if declaredZones.length > 0}
+          <label class="placement-move">
+            <span class="label-caps">Move to…</span>
+            <select
+              class="select select-sm"
+              data-testid="placement-move"
+              aria-label={`Move ${card.text} to a place`}
+              value={zoneId ?? ''}
+              onchange={(event) => moveToZone(placement, card, axes, event.currentTarget.value)}
+            >
+              <option value="">Not placed yet</option>
+              {#each declaredZones as zone (zone.id)}
+                <option value={zone.id}>{zone.label.replace(/\n/g, ' ')}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        {#if placement.axes.length > 0}
+          <div class="placement-sliders" role="group" aria-label={`Position of ${card.text}`}>
+            {#each placement.axes as axis (axis)}
+              {@const value = myValues?.[axis] ?? 0.5}
+              <label class="placement-slider">
+                <span>{axisName(board, axis)}</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={Math.round(value * 100)}
+                  aria-label={`${axisName(board, axis)} for ${card.text}`}
+                  aria-valuetext={myValues === undefined
+                    ? 'Not placed yet'
+                    : `${Math.round(value * 100)}%`}
+                  onchange={(event) =>
+                    moveAxis(placement, card, axis, Number(event.currentTarget.value) / 100)}
+                />
+                <span class="tabular">
+                  {myValues === undefined ? '—' : `${Math.round(value * 100)}%`}
+                </span>
+              </label>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+      {#if placement.revealed}
+        {#each summaries as { axis, summary } (axis)}
+          <p class="placement-spread text-xs" data-testid="placement-spread" data-axis={axis}>
+            {spreadText(summary, axis, card)}
+          </p>
+        {/each}
+      {/if}
+      {#if votesId !== undefined}
+        {@const vote = voteFor(placement, card)}
+        <div class="placement-vote-row" data-testid="placement-vote" data-note={card.noteId}>
+          {#if voteBudget.budget}
+            <button
+              type="button"
+              class="placement-vote-dot"
+              data-testid="placement-vote-dot"
+              aria-label={`Put ${voteBudget.chipLabel} on ${card.text}`}
+              disabled={!vote.canAdd}
+              onclick={() => castVote(placement, card)}
+            >
+              <span class="placement-vote-mark" aria-hidden="true"></span>
+              {voteBudget.chipLabel}
+            </button>
+            {#if vote.mine}
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs"
+                data-testid="placement-vote-remove"
+                aria-label={`Take a dot back from ${card.text}`}
+                disabled={votesLocked}
+                onclick={() => castVote(placement, card, true)}
+              >
+                Take back
+              </button>
+            {/if}
+          {:else}
+            <button
+              type="button"
+              class="placement-vote-dot"
+              class:on={vote.mine}
+              data-testid="placement-vote-dot"
+              aria-pressed={vote.mine}
+              aria-label={vote.mine
+                ? `Take your dot back from ${card.text}`
+                : `Give a dot to ${card.text}`}
+              disabled={(!vote.mine && !vote.canAdd) || (votesLocked && vote.mine)}
+              onclick={() => castVote(placement, card)}
+            >
+              <span class="placement-vote-mark" aria-hidden="true"></span>
+              {vote.mine ? 'Your dot' : 'Give a dot'}
+            </button>
+          {/if}
+          {#if votesRevealed}
+            <span class="placement-vote-count" data-testid="placement-vote-count">
+              {vote.dots}
+              {vote.dots === 1 ? 'dot' : 'dots'}
+            </span>
+          {/if}
+        </div>
+      {/if}
+    </div>
   </li>
 {/snippet}
 
@@ -830,7 +844,21 @@
     </p>
   {:else if view.placements.length === 0}
     {#if writeArtifacts.length > 0}
+      {@const writeCards = writeArtifacts.flatMap((value) => {
+        const card = asCard(value);
+        return card === null ? [] : [card];
+      })}
       <div class="placement-write">
+        {#if writeCards.length > 0}
+          <NoteBoard
+            cards={writeCards}
+            {ownPeerId}
+            roster={view.roster}
+            stepId={view.stepId}
+            readOnly
+            testId="placement-write-board"
+          />
+        {/if}
         <StepComposer
           artifacts={writeArtifacts}
           {ownPeerId}
@@ -982,9 +1010,9 @@
                       {@const marker =
                         placement.cards.findIndex((candidate) => candidate.noteId === card.noteId) +
                         1}
-                      <li>
+                      <li class="placement-tray-item">
                         <div
-                          class="placement-tray-chip note-face"
+                          class="placement-tray-chip note-face panel-note"
                           class:dragging={drag?.artifactId === placement.artifactId &&
                             drag.noteId === card.noteId}
                           role="slider"
@@ -1005,22 +1033,24 @@
                           onkeydown={(event) => keyOn(event, placement, card, axes)}
                           onblur={(event) => blurMove(event, placement, card)}
                         >
-                          <span class="placement-tray-row">
-                            <span class="placement-marker">{marker}</span>
-                            <span class="placement-unplaced-text note-text">
-                              {#if symbolsOf(card.text)}
-                                <span class="note-symbol" aria-hidden="true">
-                                  {symbolsOf(card.text)?.join(' ')}
-                                </span>
-                                <span class="sr-only">{card.text}</span>
-                              {:else}
-                                {card.text}
-                              {/if}
-                            </span>
+                          <span class="placement-unplaced-text note-text">
+                            {#if symbolsOf(card.text)}
+                              <span class="note-symbol" aria-hidden="true">
+                                {symbolsOf(card.text)?.join(' ')}
+                              </span>
+                              <span class="sr-only">{card.text}</span>
+                            {:else}
+                              {card.text}
+                            {/if}
                           </span>
                           <span class="note-foot">
-                            <span class="note-author">{card.ownerName}</span>
+                            <span class="note-author">
+                              {card.owner === ownPeerId ? 'You' : card.ownerName}
+                            </span>
                           </span>
+                        </div>
+                        <div class="note-strip placement-tray-strip">
+                          <span class="placement-marker">{marker}</span>
                         </div>
                       </li>
                     {/each}
@@ -1151,106 +1181,141 @@
                       axis,
                       summary: summarizeSpread(card.spread[axis]),
                     }))}
-                    <li class="placement-card" data-testid="placement-card" data-note={card.noteId}>
-                      <p class="placement-card-title">
-                        <span class="placement-marker">{index + 1}</span>
-                        <span>
-                          {#if symbolsOf(card.text)}
-                            <span class="note-symbol" aria-hidden="true">
-                              {symbolsOf(card.text)?.join(' ')}
-                            </span>
-                            <span class="sr-only">{card.text}</span>
-                          {:else}
-                            {card.text}
-                          {/if}
-                        </span>
-                      </p>
+                    <li
+                      class="placement-card note-unit"
+                      data-testid="placement-card"
+                      data-note={card.noteId}
+                    >
                       {#if myValues !== undefined}
-                        <p class="text-xs opacity-75" data-testid="placement-mine">
-                          {scope === 'group' ? 'Your group: ' : 'You: '}{pointText(myValues, axes)}
-                        </p>
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-xs self-start"
-                          data-testid="placement-clear"
-                          onclick={() => clearPlacement(placement, card)}
+                        <article
+                          class="note-face panel-note"
+                          style:background={inkOfCard(card, view.roster)}
+                          style:--tilt="{tiltOf(card.noteId)}deg"
                         >
-                          Take it off the plane
-                        </button>
-                      {:else}
-                        <p class="text-xs opacity-75" data-testid="placement-mine">
-                          {scope === 'group'
-                            ? 'Your group has not placed this yet.'
-                            : 'You have not placed this yet.'}
-                        </p>
-                      {/if}
-                      {#if placement.revealed}
-                        {#each summaries as { axis, summary } (axis)}
-                          <p
-                            class="placement-spread text-xs"
-                            data-testid="placement-spread"
-                            data-axis={axis}
-                          >
-                            {spreadText(summary, axis, card)}
+                          <p class="note-text" data-testid="placement-card-text">
+                            {#if symbolsOf(card.text)}
+                              <span class="note-symbol" aria-hidden="true">
+                                {symbolsOf(card.text)?.join(' ')}
+                              </span>
+                              <span class="sr-only">{card.text}</span>
+                            {:else}
+                              {card.text}
+                            {/if}
                           </p>
-                        {/each}
+                          <footer class="note-foot">
+                            <span class="note-author">
+                              {card.owner === ownPeerId ? 'You' : card.ownerName}
+                            </span>
+                          </footer>
+                        </article>
                       {/if}
-                      {#if votesId !== undefined}
-                        {@const vote = voteFor(placement, card)}
-                        <div
-                          class="placement-vote-row"
-                          data-testid="placement-vote"
-                          data-note={card.noteId}
-                        >
-                          {#if voteBudget.budget}
-                            <button
-                              type="button"
-                              class="placement-vote-dot"
-                              data-testid="placement-vote-dot"
-                              aria-label={`Put ${voteBudget.chipLabel} on ${card.text}`}
-                              disabled={!vote.canAdd}
-                              onclick={() => castVote(placement, card)}
+                      <div class="placement-strip" class:note-strip={myValues !== undefined}>
+                        <p class="placement-card-title">
+                          <span class="placement-marker">{index + 1}</span>
+                          {#if myValues === undefined}
+                            <span>
+                              {#if symbolsOf(card.text)}
+                                <span class="note-symbol" aria-hidden="true">
+                                  {symbolsOf(card.text)?.join(' ')}
+                                </span>
+                                <span class="sr-only">{card.text}</span>
+                              {:else}
+                                {card.text}
+                              {/if}
+                            </span>
+                          {/if}
+                        </p>
+                        {#if myValues !== undefined}
+                          <p class="text-xs opacity-75" data-testid="placement-mine">
+                            {scope === 'group' ? 'Your group: ' : 'You: '}{pointText(
+                              myValues,
+                              axes,
+                            )}
+                          </p>
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-xs self-start"
+                            data-testid="placement-clear"
+                            onclick={() => clearPlacement(placement, card)}
+                          >
+                            Take it off the plane
+                          </button>
+                        {:else}
+                          <p class="text-xs opacity-75" data-testid="placement-mine">
+                            {scope === 'group'
+                              ? 'Your group has not placed this yet.'
+                              : 'You have not placed this yet.'}
+                          </p>
+                        {/if}
+                        {#if placement.revealed}
+                          {#each summaries as { axis, summary } (axis)}
+                            <p
+                              class="placement-spread text-xs"
+                              data-testid="placement-spread"
+                              data-axis={axis}
                             >
-                              <span class="placement-vote-mark" aria-hidden="true"></span>
-                              {voteBudget.chipLabel}
-                            </button>
-                            {#if vote.mine}
+                              {spreadText(summary, axis, card)}
+                            </p>
+                          {/each}
+                        {/if}
+                        {#if votesId !== undefined}
+                          {@const vote = voteFor(placement, card)}
+                          <div
+                            class="placement-vote-row"
+                            data-testid="placement-vote"
+                            data-note={card.noteId}
+                          >
+                            {#if voteBudget.budget}
                               <button
                                 type="button"
-                                class="btn btn-ghost btn-xs"
-                                data-testid="placement-vote-remove"
-                                aria-label={`Take a dot back from ${card.text}`}
-                                disabled={votesLocked}
-                                onclick={() => castVote(placement, card, true)}
+                                class="placement-vote-dot"
+                                data-testid="placement-vote-dot"
+                                aria-label={`Put ${voteBudget.chipLabel} on ${card.text}`}
+                                disabled={!vote.canAdd}
+                                onclick={() => castVote(placement, card)}
                               >
-                                Take back
+                                <span class="placement-vote-mark" aria-hidden="true"></span>
+                                {voteBudget.chipLabel}
+                              </button>
+                              {#if vote.mine}
+                                <button
+                                  type="button"
+                                  class="btn btn-ghost btn-xs"
+                                  data-testid="placement-vote-remove"
+                                  aria-label={`Take a dot back from ${card.text}`}
+                                  disabled={votesLocked}
+                                  onclick={() => castVote(placement, card, true)}
+                                >
+                                  Take back
+                                </button>
+                              {/if}
+                            {:else}
+                              <button
+                                type="button"
+                                class="placement-vote-dot"
+                                class:on={vote.mine}
+                                data-testid="placement-vote-dot"
+                                aria-pressed={vote.mine}
+                                aria-label={vote.mine
+                                  ? `Take your dot back from ${card.text}`
+                                  : `Give a dot to ${card.text}`}
+                                disabled={(!vote.mine && !vote.canAdd) ||
+                                  (votesLocked && vote.mine)}
+                                onclick={() => castVote(placement, card)}
+                              >
+                                <span class="placement-vote-mark" aria-hidden="true"></span>
+                                {vote.mine ? 'Your dot' : 'Give a dot'}
                               </button>
                             {/if}
-                          {:else}
-                            <button
-                              type="button"
-                              class="placement-vote-dot"
-                              class:on={vote.mine}
-                              data-testid="placement-vote-dot"
-                              aria-pressed={vote.mine}
-                              aria-label={vote.mine
-                                ? `Take your dot back from ${card.text}`
-                                : `Give a dot to ${card.text}`}
-                              disabled={(!vote.mine && !vote.canAdd) || (votesLocked && vote.mine)}
-                              onclick={() => castVote(placement, card)}
-                            >
-                              <span class="placement-vote-mark" aria-hidden="true"></span>
-                              {vote.mine ? 'Your dot' : 'Give a dot'}
-                            </button>
-                          {/if}
-                          {#if votesRevealed}
-                            <span class="placement-vote-count" data-testid="placement-vote-count">
-                              {vote.dots}
-                              {vote.dots === 1 ? 'dot' : 'dots'}
-                            </span>
-                          {/if}
-                        </div>
-                      {/if}
+                            {#if votesRevealed}
+                              <span class="placement-vote-count" data-testid="placement-vote-count">
+                                {vote.dots}
+                                {vote.dots === 1 ? 'dot' : 'dots'}
+                              </span>
+                            {/if}
+                          </div>
+                        {/if}
+                      </div>
                     </li>
                   {/each}
                 </ol>
@@ -1405,17 +1470,21 @@
     padding: 0;
     list-style: none;
   }
+  .placement-tray-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    width: min(100%, var(--note-w));
+    min-width: 0;
+  }
   .placement-tray-chip {
-    max-width: 20rem;
+    width: 100%;
     cursor: grab;
     touch-action: none;
     user-select: none;
   }
-  .placement-tray-row {
-    display: flex;
+  .placement-tray-strip {
     align-items: flex-start;
-    gap: 0.4rem;
-    min-width: 0;
   }
   .placement-tray-chip.dragging {
     cursor: grabbing;
@@ -1607,13 +1676,13 @@
     list-style: none;
   }
   .placement-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
+    gap: 0.4rem;
     min-width: 0;
-    padding: 0.6rem 0.75rem;
-    border-radius: 0.75rem;
-    background: var(--color-base-200);
+    padding: 0;
+    background: none;
+  }
+  .placement-strip {
+    align-items: flex-start;
   }
   .placement-card-title {
     display: flex;
@@ -1738,7 +1807,7 @@
     min-height: 2.75rem;
   }
   .placement-surface.column-view .placement-card {
-    padding: 0.75rem;
+    padding: 0;
   }
   .placement-surface.column-view .btn,
   .placement-surface.column-view .placement-vote-dot {

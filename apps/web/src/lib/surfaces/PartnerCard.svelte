@@ -157,6 +157,7 @@
         audience={audience.audience}
         audienceLabel={audience.label}
         testId="partner-board"
+        composerArtifact={notesId}
         composerPlaceholder="What partners told me… Enter to post"
         emptyText="Anything worth remembering from the conversation."
         onAdd={(text) => onSaveNote(notesId, text)}

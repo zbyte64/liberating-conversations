@@ -27,6 +27,8 @@
           structureId={view.structureId}
           {ownPeerId}
           {onScore}
+          roster={view.roster}
+          artifacts={view.artifacts}
           readOnly={view.surface?.readOnly === true}
         />
       {/each}

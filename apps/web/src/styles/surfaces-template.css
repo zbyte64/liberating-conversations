@@ -407,7 +407,7 @@
     min-height: 0;
   }
   .axis-surface:has(.axis-notes-column) .axis-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 24rem);
   }
   .axis-field {
     flex: 1 1 0;

@@ -354,8 +354,7 @@
                       </p>
                       <footer class="statement-foot note-foot">
                         <span class="note-author">
-                          {card.ownerName}{#if card.owner === ownPeerId}
-                            (you){/if}
+                          {card.owner === ownPeerId ? 'You' : card.ownerName}
                         </span>
                         <RelayedBy name={relayedByNote.get(card.noteId)} />
                         {#if pick.winner?.noteId === card.noteId}
@@ -409,6 +408,7 @@
                     placeholder="Write it… Enter to save"
                     data-testid="slot-input"
                     data-slot={slot.id}
+                    data-note-composer={notesId}
                     bind:value={drafts[slot.id]}
                     onkeydown={submitOnEnter}></textarea>
                 </span>
@@ -490,6 +490,10 @@
   }
   .statement-card {
     min-width: 0;
+  }
+  .statement-note {
+    width: min(100%, var(--note-w));
+    min-height: var(--note-min-h);
   }
   .statement-foot {
     justify-content: space-between;

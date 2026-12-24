@@ -122,6 +122,7 @@
       audience={audience.audience}
       audienceLabel={audience.label}
       testId="ladder-board"
+      composerArtifact={notesId}
       emptyText="Write your first note: it travels with you up the ladder."
       onAdd={(text) => onSaveNote(notesId, text)}
       onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}

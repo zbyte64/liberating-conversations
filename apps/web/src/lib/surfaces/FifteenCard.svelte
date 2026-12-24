@@ -242,28 +242,32 @@
       <ul class="fifteen-kept-list">
         {#each kept as card (card.noteId)}
           {@const symbols = symbolsOf(card.text)}
-          <li
-            class="sticky-note wall-note held"
-            data-testid="fifteen-kept-card"
-            data-note={card.noteId}
-            style:background={inkOfCard(card, view.roster)}
-            style:--tilt="{tiltOf(card.noteId)}deg"
-          >
-            {#if symbols !== null}
-              <p class="note-text symbol-text">
-                <span class="symbol-glyphs" aria-hidden="true">
-                  {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
-                </span>
-                <span class="sr-only">{card.text}</span>
-              </p>
-            {:else}
-              <p class="note-text">{card.text}</p>
-            {/if}
-            <footer class="note-foot">
-              <span class="note-author">{card.ownerName}</span>
-              <RelayedBy name={card.relayedBy} />
-              <AudienceTag audience="you" testId="fifteen-kept-private" />
-              {#if consulting}
+          <li class="fifteen-kept-item">
+            <article
+              class="sticky-note wall-note held"
+              data-testid="fifteen-kept-card"
+              data-note={card.noteId}
+              style:background={inkOfCard(card, view.roster)}
+              style:--tilt="{tiltOf(card.noteId)}deg"
+            >
+              {#if symbols !== null}
+                <p class="note-text symbol-text">
+                  <span class="symbol-glyphs" aria-hidden="true">
+                    {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
+                  </span>
+                  <span class="sr-only">{card.text}</span>
+                </p>
+              {:else}
+                <p class="note-text">{card.text}</p>
+              {/if}
+              <footer class="note-foot">
+                <span class="note-author">{card.ownerName}</span>
+                <RelayedBy name={card.relayedBy} />
+                <AudienceTag audience="you" testId="fifteen-kept-private" />
+              </footer>
+            </article>
+            {#if consulting}
+              <div class="note-strip">
                 <button
                   type="button"
                   class="btn btn-xs tip"
@@ -279,8 +283,8 @@
                 >
                   <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
                 </button>
-              {/if}
-            </footer>
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -344,6 +348,7 @@
             class="textarea textarea-sm w-full text-base"
             data-testid="fifteen-help-input"
             data-note={card.noteId}
+            data-note-composer={HELP}
             rows="1"
             maxlength="2000"
             placeholder="Offer help on this card… Enter to post"
@@ -520,15 +525,18 @@
           roster={view.roster}
           stepId={view.stepId}
           testId="fifteen-board"
+          composerArtifact={NOTES}
           composerPlaceholder="Add a card… Enter to post"
           emptyText="Write the part you can act on yourself."
           onAdd={(text) => onSaveNote(NOTES, text)}
           onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
           onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
           onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-          cardAttachments={helpArtifact === undefined ? undefined : helpThread}
         >
-          {#snippet cardExtras(card)}
+          {#snippet cardStrip(card)}
+            {#if helpArtifact !== undefined}
+              {@render helpThread(card)}
+            {/if}
             {@const tags = flagsFor(card)}
             {@const shareLabel =
               card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group'}
@@ -667,6 +675,18 @@
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+
+  .fifteen-kept-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    width: min(100%, var(--note-w));
+    min-width: 0;
+  }
+
+  .fifteen-card[data-column] .fifteen-kept-item {
+    width: min(100%, var(--note-col-w));
   }
 
   .fifteen-help {

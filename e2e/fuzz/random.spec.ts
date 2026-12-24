@@ -9,7 +9,8 @@ import { runFuzz, type FuzzCase } from './walk';
  * The LS-string fuzzer: `pnpm fuzz`. Each run builds a random string in the builder, seats a
  * random room (0 to FUZZ_MAX_GUESTS guests on desktops, tablets and phones, light and dark,
  * some knocking late) and walks the string to its closing summary while everybody does random
- * things to each step's board. What every string must do is asserted at each state; see
+ * things to each step's board. What every string must do is asserted at each state — including
+ * that a person's marker post-it persists and keeps its size through the structure — see
  * `walk.ts`. Not part of `pnpm test:e2e`: it is random by design.
  *
  *   pnpm fuzz                              one run on a fresh seed
